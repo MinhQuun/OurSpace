@@ -6,16 +6,16 @@ Updated: 2026-10-23 (Asia/Saigon). This report records implementation evidence, 
 
 - Workspace: `D:/MinhQuun/Tmp/OurSpace`.
 - Repository: `https://github.com/MinhQuun/OurSpace`, PUBLIC expressly approved by Product Owner.
-- Branch: `codex/ourspace-build`; base commit `ae050dfd8e8cafb0cbb4670269fef58999cb8dbe`.
+- Current development branch: `master` (new Product Owner objective, 2026-10-23). Previous `codex/ourspace-build` preserved; base commit `ae050dfd8e8cafb0cbb4670269fef58999cb8dbe`.
 - Existing uncommitted Goal V1.1 additions retained; PUBLIC amendment supersedes private-repository gates only. Application Authentication/Authorization requirements remain.
-- No production, billing, cloud account secrets, force push, history rewrite, or merge authorized/performed.
+- No production, billing, cloud account secrets, force push or history rewrite authorized/performed. Fast-forward recovery into master explicitly authorized and completed.
 
 ## Stage status
 
 | Stage | Status | Evidence / remaining work |
 |---|---|---|
-| 00 | IN_PROGRESS | Source/history audit and requirements registry verified; registry push pending |
-| 01 | NOT_STARTED | Skeleton, database, CI |
+| 00 | DONE | Audit and registry pushed and verified; source mappings retain explicit unresolved statuses |
+| 01 | IN_PROGRESS | Uncommitted skeleton preserved; dependencies and checks pending |
 | 02 | NOT_STARTED | Security POC |
 | 03 | NOT_STARTED | Shared platform |
 | 04 | NOT_STARTED | M02 |
@@ -60,4 +60,26 @@ Acceptance: inventory all approved decisions/AC/policies and supporting draft fa
 - All 1,010 BRD decision/AC source line locators validated against original identifiers. The 60 decisions without explicit AC mapping remain UNMAPPED; remaining mappings are draft references requiring review.
 - Registry contains source, module, owner, priority, test and status; all implementation states NOT_IMPLEMENTED, tests empty, desktop/mobile NOT_RUN. AC priority remains UNMAPPED pending actual BRD scope analysis. Cross-module owner is deliberately CROSS_MODULE until technical ownership is resolved.
 - Validation: 8 Python tests PASS, including reproducibility, missing mappings and no false acceptance. Application lint/typecheck not applicable to this Python inventory task; Python syntax and Git whitespace gates run before commit.
-- Commit/push pending for this task. Next: Stage 01 skeleton only after verified push.
+- Commit `77502eb0f80205ca274bc950400e45201f319ebb` PUSHED and verified on the previous branch, then on master by fast-forward recovery.
+
+## Recovery checkpoint — master workflow amendment
+
+- Read new objective from user attachment on 2026-10-23. It explicitly supersedes the previous no-master development workflow.
+- Fetched origin; no divergence: master was `ae050df`, build branch was `77502eb`. Switched to master, fast-forwarded origin/master then origin/codex/ourspace-build, pushed master. HEAD and remote master both verified as `77502eb0f80205ca274bc950400e45201f319ebb`.
+- Untracked Next.js scaffold was preserved in-place and copied to ignored `.local/recovery-before-master` before switching. No files deleted; old branch retained.
+- Goal updated for direct master commits/pushes, no new feature branches or routine PR. Full stages and product requirements retained.
+- Docker daemon verified accessible with authorized elevated read-only inspection: version 28.5.1. Earlier sandbox error is not an environment blocker.
+- Stage 01 next: finish package installation, lint/typecheck/unit/build, then commit the scaffold separately. It currently implements no product P0.
+
+## Task 01.1 — Runnable Next.js scaffold
+
+Acceptance: a real local Next.js server and build, strict TypeScript, lint/test commands, a non-sensitive health endpoint; no product acceptance inferred from scaffold UI.
+
+- Workflow amendment `7a5acc8679ce18f238e68701371774c58d126cb6` PUSHED and remote master verified.
+- Next.js 16.4.2 / React 19.3.1 / TypeScript 5.9.3 / Vitest 4.1.12 pinned with lockfile. Registry metadata and official installation docs checked; local Next.js bundled guides also consulted. Node 20.20.2 meets engines.
+- npm 10.8.2 peer resolver crashed with `edgesOut`; installing dev dependencies with `--legacy-peer-deps` completed. ESLint 9.39.5 retained because installed React and accessibility plugins exclude ESLint 10 in their peer ranges; follow-up toolchain upgrade needed.
+- PASS: lint, strict typecheck, 1 endpoint unit test, production build; live dev server on `127.0.0.1:3100` returned HTTP 200 for `/` and `/api/health`, exact health payload `{"status":"ok"}`. Typecheck generates route types for fresh checkouts.
+- Dependency risk OPEN: npm audit reports 5 high entries in one dev-only chain: eslint-config-next → next lint plugin → fast-glob → micromatch → braces (GHSA-vfj7-8cjw-p6xm). Registry latest braces is 3.0.3, still affected. No forced downgrade or disabling checks; production direct dependency installation audit had zero findings. Recheck before release; this does not meet Stage 14 dependency hardening gate.
+- UI is a preparation page with no private data and no claimed P0 business functionality. Auth/database/domain modules/E2E/CI remain for subsequent tasks.
+- Run: `npm install --legacy-peer-deps`, `npm run dev`, `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`. No environment secrets needed for scaffold. No production deployment performed.
+- Next task: local PostgreSQL configuration and migration runner with database integration tests, followed by CI and module service boundaries.
