@@ -15,8 +15,8 @@ Updated: 2026-10-23 (Asia/Saigon). This report records implementation evidence, 
 | Stage | Status | Evidence / remaining work |
 |---|---|---|
 | 00 | DONE | Audit and registry pushed and verified; source mappings retain explicit unresolved statuses |
-| 01 | IN_PROGRESS | Uncommitted skeleton preserved; dependencies and checks pending |
-| 02 | NOT_STARTED | Security POC |
+| 01 | DONE | Local app/DB/Auth, seed, migrations, policy/ownership foundations and hosted CI verified |
+| 02 | IN_PROGRESS | Real Auth provider transport; application sessions/UI/MFA/pairing/ACL POC pending |
 | 03 | NOT_STARTED | Shared platform |
 | 04 | NOT_STARTED | M02 |
 | 05 | NOT_STARTED | M01 |
@@ -132,3 +132,155 @@ Acceptance: M10 ENT-01/02 data foundation, required display name, no cascading a
 - `npm run db:seed` inserts two explicit synthetic IDs and display names only; preserves existing rows/edits. No password, email-verification bypass or fake login. Auth-provider test accounts remain a Stage 02 prerequisite.
 - `.env.example` contains blank placeholders only. Seed runner targets only project-local Docker DB, with no remote URL input.
 - Validation: lint/typecheck/unit PASS; real DB integration covers repeatability/concurrency, migration drift/rollback, seed preservation, pending-verification default, blank-name rejection, restrict-delete and zero rows for unprivileged SELECT despite explicit table SELECT grants. Final test count recorded after runner exits.
+- Final DB runner: 6 tests PASS. Commit `c6c3dd3ad56fadedbc1d4d05880901c03216ebea` PUSHED with remote SHA verified.
+
+### Task 01.5a — Validate empty environment templates in history audit
+
+- Full-history scan after adding the required `.env.example` exposed an overly broad filename rule. The template contains only comments and empty assignments, as required by the Goal.
+- Scanner now permits exactly `.env.example` only when every non-comment line is an empty uppercase variable assignment. Nonempty templates and actual `.env`/`.env.local` remain rejected; content patterns still run. No generic example-file exemption.
+- Commit `de5af39e80623b4cad76da7534e819ea9139e517` PUSHED and remote verified; 11 Python tests/history audit/lint/typecheck/unit PASS.
+
+## Task 01.6 — Canonical ownership and transactional infrastructure
+
+Acceptance: canonical owners M01-M10 explicit; consumers cannot write a linked domain's canonical records through routing helper; receipts/events/audit support atomic rollback and duplicate constraints; no sensitive event payloads.
+
+- `src/domain/ownership.ts` defines source routing, keeps Place Wishlist separate from M06 Wish, and rejects cross-module canonical writers. This is not actor authorization; server use cases must perform current ACL/lifecycle/business-consent checks independently.
+- Migration 0003 adds private deny-by-default command receipt, outbox and audit tables. Receipts scope idempotency to actor/command; outbox also deduplicates source/revision/event type. No arbitrary JSON or secret-content columns in audit/outbox. IDs and events are still private and never broadcast directly.
+- Transaction tests prove domain changes/receipt/outbox/audit roll back together, and duplicate commands cannot create a second event. Application command replay/hash comparison and worker retry behavior remain to implement; constraints alone do not constitute completed financial or notification idempotency.
+- Lint/typecheck PASS; 4 TypeScript tests PASS. Real DB suite final count recorded after exit. No new P0 claimed.
+- Final DB suite: 8 PASS. Commit `8290e13a0f47cd0e97e1aa8a05156d834d27bfa1` PUSHED and remote verified.
+
+## Task 01.7 — Base object permission policy library
+
+Acceptance: private default, no parent grant inheritance, explicit actions, revocation/expiry, mandatory domain guard even for owners, inactive sessions denied and no inferred business consent (M10 D13-D18 foundation).
+
+- Pure policy library evaluates server-loaded identity, resource grants, lifecycle and domain guards. It grants no access from pairing alone, rejects expired/revoked grants and trashed content, and keeps share/trash owner-only in this base policy. Module exceptions need explicit contracts.
+- Owner access still requires domain guard, so ownership cannot bypass a sealed-content guard. Domain actions such as approval/seal/reveal are not generic content actions. Relationship guard can stop shared collaboration without disabling personal owner access.
+- PASS: lint/typecheck and 13 TypeScript tests, including negative ACL cases. This is a tested foundation only: no API/session/auth-provider integration exists yet, so no claim of security POC or P0 completion.
+- Stage 01 remaining gate: hosted CI for browser-enabled workflow still downloading Chromium (run 39929063507, verified active at install step); check authoritative result before claiming full stage exit. Next implementation is Stage 02 local Auth integration, server permission loading, real two-user allow/deny tests and MFA recovery POC.
+- Commit `d048d5eef7aa0943fbd8219ab0c97c6af37cef4f` PUSHED and remote master SHA verified; domain file secret scan clean. Hosted browser run still IN_PROGRESS at final check, so Stage 01 is not yet marked DONE.
+
+## Task 01.8 — Local Supabase Auth environment
+
+Acceptance: real local Auth service and SMTP capture inbox, mandatory email confirmation, no real account secrets, separate least-privilege database role, repeatable startup and infrastructure tests.
+
+- Prior browser CI run `39929063507` completed SUCCESS (GitHub API verified). User formatting commit `1a9c571` preserved.
+- Added optional `compose.auth.yaml` with GoTrue v2.197.0 and Mailpit, pinned to inspected image digests. Ports bind localhost only: Auth 55433, inbox 55434. No external SMTP service is configured; generated secrets reside only in ignored `.local` files.
+- Auth database `ourspace_auth` and login `ourspace_auth_owner` are separate from app schemas, with no superuser/create-role/create-db privileges. Upstream migration needs a conventional `postgres` grantee; provisioned a NOLOGIN/NOSUPERUSER compatibility role without altering vendor migrations.
+- Email autoconfirm and anonymous login disabled. TOTP enrollment/verification enabled in local configuration; MFA recovery capability still requires Stage 02 implementation/POC. HS256 signing is a local test choice, not a production signing-key design.
+- Commands: `npm run auth:start`, `npm run test:auth-env`, `npm run auth:stop`. Repeated startup preserves database and generated keys. Never delete `.local` secrets while keeping initialized volumes; restore both together if recovering this local environment.
+- PASS: 3 real environment tests for Auth health/settings, local inbox, and denial of Auth-role reads against app profiles. Lint/typecheck/13 unit tests run before commit. No signup/login/UI or P0 Auth acceptance claimed yet.
+- Sources: official Supabase Docker config and Auth README consulted (https://github.com/supabase/supabase/blob/master/docker/docker-compose.yml, https://github.com/supabase/auth). Runtime health confirms GoTrue v2.197.0. No production or paid service started.
+- Commit `d2aecc19eac31c1f76652d756bcc1c1a5d78311c` PUSHED and remote SHA verified. CI run `39984382466` completed SUCCESS, including desktop/mobile, migrations and Auth environment tests. Stage 01 exit met; no business P0 completion implied.
+- Initial automatic approval incorrectly applied the superseded branch rule; re-read user objective lines 11/120-123 proved direct master authorization. Retry was approved, with no bypass or alternate remote.
+
+## Task 02.1 — Verified email/password provider transport
+
+Acceptance: real Auth provider signup requires email confirmation; two independent users can confirm through local SMTP and log in; incorrect credentials/token denied; no provider detail leaks, cached responses or browser token persistence. Related M10 D01/D09 foundation.
+
+- Added server transport with HTTPS (loopback HTTP only for local), bounded requests, sanitized errors, input validation and explicit confirmed-email identity checks. Signup intentionally returns no ID or account-existence details.
+- Real integration performs signup → denial before confirmation → retrieves local capture email → follows actual provider verification URL → login/get-user for A and B → rejects wrong passwords/invalid token. It uses generated credentials and `.test` addresses only; these are local ephemeral test records, never source fixtures with passwords.
+- Found and fixed Auth runtime search_path during real signup. Keep `public, auth` to preserve existing vendor migration ledger resolution and find auth tables. No database was dropped or vendor migration edited. Local-only email limit is 100/hour to permit repeated capture tests; not a production policy.
+- Integration PASS against GoTrue, without mocks. Application session revocation, API routes/UI, MFA/recovery, pairing and object ACL remain outstanding; transport identity validation alone does not prove immediate JWT revocation.
+- Commit `d51e4f91f4ccb54c091380aec5e1f43488e2bde6` PUSHED and remote SHA verified. Final checks: lint/typecheck/build, 18 unit tests, real two-user Auth integration and 3 environment tests PASS. Next task: application-owned revocable sessions and least-privilege server database adapter, followed by login/signup UI and two-browser E2E.
+
+## Task 02.2a — Private application session storage
+
+Acceptance: M10 D11 storage persists only unique SHA-256 token hashes, constrains expiry/revocation timestamps, preserves account references and denies unprivileged reads even with table SELECT grants.
+
+- Added forward-only migration 0004 with FORCE RLS and no client policies/runtime grants. No raw bearer tokens or provider credentials are stored.
+- PASS: local migration; all 9 real PostgreSQL integration tests (including invalid hash, duplicate hash, invalid expiry/revocation and private reads); lint/typecheck; 18 unit tests; 11 requirement/audit tests; diff check and history scanner (no secret findings). Previously reviewed historical media remain explicitly authorized for public release by the user.
+- Scope is storage only. Request-time session authentication, immediate revocation enforcement, MFA gating, least-privilege server adapter and UI remain outstanding. No P0 Auth acceptance claimed.
+- Git checkpoint BLOCKED: automatic approval review rejected direct master commit/push again after the replacement objective was read in full. Reviewer still applies the original codex/ourspace-build rule and requires an explicit branch confirmation in conversation. No commit/push command executed, no workaround attempted. Pending branch clarification; retain all tested changes. Task 02.2a is implemented/tested but not committed or pushed. Next task must wait for this Git-first checkpoint.
+- Branch blocker resolved by explicit user reply: confirmed direct commit/push to master. Proceed with the tested checkpoint; original feature-branch instruction is superseded.
+- Commit 14b7c7ca834400e15d1d8e91137a5f461335502e PUSHED; HEAD and remote refs/heads/master verified identical. Next: least-privilege server adapter and request-time revocable session enforcement.
+
+## Task 02.2b — Least-privilege PostgreSQL server adapter
+
+Acceptance: separate runtime login, parameterized queries, bounded connection pool, same-connection transaction/rollback, sanitized failures and denial of private table/schema access.
+
+- Added pinned pg 8.23.1, its matching TypeScript definitions, and server-only import protection. Local provisioning generates an ignored runtime password and grants only database CONNECT. No owner credential is used by the adapter.
+- Each transaction checks runtime role identity, elevated flags and membership; errors omit SQL, parameters and credentials. Remote database connections require verified TLS; loopback supports local Docker. Client connections are released after success/failure.
+- Four adapter integration tests PASS on real PostgreSQL: parameterization/transaction identity, rollback and pool reuse, private table/schema/role denial, sanitized invalid configuration. Vitest resolves server-only to its actual server entry point; database operations are not mocked.
+- PASS lint/typecheck/build, 18 unit tests, full npm audit (0 vulnerabilities), diff check, history audit (no secret findings). Prior development dependency audit finding is no longer reported by the current registry advisory response; no unrelated dependency upgrade was performed.
+- Added runtime provisioning and adapter tests to CI. Read official driver docs: https://node-postgres.com/features/queries and https://node-postgres.com/features/pooling, plus installed Next server/client boundary documentation.
+- Session issuance, verified account provisioning, request authorization and revocation are next; this task grants no application data access and does not complete Auth P0.
+- Commit b85bd2e80f61570e7f5d2d005e38664d3a0b0765 PUSHED; HEAD and remote master SHA match. CI result pending.
+
+## Task 02.2c — Database session authentication and atomic revocation
+
+Acceptance: M10 D11 / ENT-M10-14 rejects expired/revoked sessions and non-active accounts; valid caller can revoke only own sessions; revocation and token-free audit commit/rollback atomically; subsequent connections observe denial.
+
+- Added migration 0005 with private revocation records and two narrowly granted SECURITY DEFINER functions. Fixed search_path, qualified tables, revoked PUBLIC execution and no runtime table grants. Server supplies token hash; caller cannot select an actor ID.
+- PASS: 10 PostgreSQL integration tests, plus expanded concurrent-revocation check (one success, one no-op, one audit record) and fresh-connection denial; all five non-active account states rejected. Cross-account revoke denied; expired/unknown token denied; transaction rollback restores revocation/audit together.
+- PASS: lint/typecheck, 18 unit tests, 4 real adapter tests, diff check/history scan. An initial targeted unittest command used the wrong import root; rerun from scripts succeeded. Prior interrupted patch had only created migration 0005; inspected state and completed remaining edits before testing.
+- CI for 14b7c7c (39986480870) and b85bd2e (39987306872) verified SUCCESS.
+- PostgreSQL security-definer guidance consulted: https://www.postgresql.org/docs/17/sql-createfunction.html. No session TTL policy introduced: tests use synthetic intervals only.
+- Scope: database boundary only. HTTP request integration, session issuance, listing/UI, other-device logout, MFA and account lifecycle invalidation remain; no full D11/P0 acceptance claimed.
+- Commit 30753a91bfa959c4d848f96a063cbd9018e07eba PUSHED and remote master SHA verified. Next: server session service and verified-login issuance, then HTTP/UI integration.
+
+## Task 02.2d — Provider-signed database session issuance
+
+Acceptance: issue an application session only from a cryptographically verified local provider JWT; derive identity and expiry from signed claims; reject tampering/expiry/issuer/audience/role/anonymous violations; never reactivate deactivated accounts; profile/session/account writes are atomic.
+
+- Initial arbitrary-account-ID issuance draft was rejected by automatic approval review before execution. Replaced it with database signature verification and no caller-selected account ID; safer revised action was approved. No bypass or permission workaround used.
+- Migration 0006 uses pgcrypto HMAC for the existing local HS256 Auth configuration. Private verifier table has FORCE RLS and no runtime access; generated local key is loaded over SQL stdin by local Auth provisioning, never committed/logged. Provider token is not persisted. Runtime receives only explicit issuance execution rights.
+- Added explicit GOTRUE_JWT_ISSUER: real integration initially exposed absent iss; configured it and retained fail-closed issuer checking. Official references: https://www.postgresql.org/docs/17/pgcrypto.html, https://supabase.com/docs/guides/auth/jwt-fields, https://github.com/supabase/supabase/blob/master/docker/CONFIG.md.
+- PASS: 11 PostgreSQL tests including forged signatures, wrong algorithm/issuer/role, expired/anonymous token, missing profile rollback and inactive-account denial. Rechecked denial with unique hashes to exclude duplicate-constraint false positives. Real GoTrue integration confirms two verified users receive correctly bound app sessions; forged subject rejected; runtime cannot read signing key.
+- PASS lint/typecheck, 18 unit tests, 4 adapter tests, diff/history scan. No production service or real account credentials used.
+- This is the local HS256 security profile, not approval of production signing/rotation. Current provider identity revalidation, MFA gating, server service, cookies/routes/UI and lifecycle-wide revocation remain required before P0 Auth acceptance. No user-facing login endpoint exposed yet.
+- Commit 04f05d1aa9089910701d7c7566dada5de8de73dc PUSHED; remote master matches HEAD. Next: server session service with current identity/MFA guard, then HTTP cookies and login UI.
+
+## Task 02.2e — Server session service and password-only MFA guard
+
+Acceptance: verified provider login produces a fresh opaque application token; only its SHA-256 hash reaches storage; identity resolution reloads database state each call; revoke enforces ownership; enabled MFA must deny password-only issuance.
+
+- Added server-only SessionService composing real Auth transport and signed-proof DB issuance. Each login generates 32 random bytes and a UUID. Provider access/refresh tokens are not returned by the service or persisted. Actor lookups are uncached; malformed token resolves to no actor. Cookie expiry hint is conservatively bounded by provider lifetime; database expiry remains authoritative.
+- Provider identity includes validated MFA factor metadata; password-only login denies any factor not explicitly unverified. MFA challenge/recovery login flow is still outstanding.
+- Real integration PASS: email-unverified denial; two users; repeated independent sessions; revoke own other/current sessions; immediate subsequent denial; cross-account revoke denied. Enrolled and verified a real local GoTrue TOTP factor using an in-memory test authenticator, then confirmed password-only SessionService login is denied.
+- PASS lint/typecheck/build, 18 unit tests, real expanded Auth/session integration, diff/history scan. No cookies/routes or product UI exposed yet. Existing-session invalidation on MFA enrollment and lifecycle changes remains required before acceptance.
+- Official GoTrue OpenAPI consulted: https://raw.githubusercontent.com/supabase/auth/master/openapi.yaml. Current upstream now documents recovery-code endpoints; verify support against pinned v2.197.0 before choosing custom recovery implementation (earlier absence assumption is not conclusive).
+- Commit 6360a63c4440fd8b210bd10eafbbb90a0c83bc97 PUSHED; HEAD and remote master SHA identical. Next: HTTP cookie/auth endpoints and desktop/mobile login flow, followed by full MFA/recovery and session lifecycle.
+
+## Task 02.3 — HTTP authentication boundary
+
+Acceptance: signup requires display name/email verification; login issues only HttpOnly/SameSite cookie; current session is uncached; logout invalidates copied cookies; state-changing requests require configured Origin and reject cross-site fetches; input body is bounded.
+
+- Added Node route handlers for POST signup/login/logout and GET session. Infrastructure configuration is server-only and lazy; failures are sanitized. Cookie has HttpOnly, SameSite Strict, Path /, no Domain, provider-bounded expiry; Secure is enabled for configured HTTPS, with loopback HTTP allowed for local tests. No token is returned in login JSON.
+- Signup stores display-name metadata; server validates it again before initial profile provisioning. Existing profiles remain unchanged on subsequent login. JSON streaming limits body to 4096 bytes; malformed/array/null bodies rejected.
+- PASS: two real production-server HTTP tests covering full email verification/login/logout, replay of copied revoked cookie, missing/wrong Origin, cross-site requests, malformed/oversized input and unknown action. Auth Playwright traces disabled to avoid capturing ephemeral credentials. Four desktop/mobile scaffold E2E and real Auth/session integration also PASS.
+- PASS lint/typecheck/build, 18 unit tests, diff/history scan. CI includes test:auth-http after local Auth setup. Blank server env names added to .env.example; generated runtime credentials stay ignored and are supplied only to the local test server process.
+- Limitations: this is HTTP transport, not desktop/mobile Auth UI acceptance. Production HTTPS cookie behavior, rate-limit policy, full MFA/recovery, session listing, password reset and lifecycle invalidation remain. Existing scaffold remains honest about incomplete UI.
+- Commit 072dd0e6baeaa1d5c86c83cacfb54b74288ecbfc PUSHED; remote master SHA matches HEAD. Next: accessible signup/login/logout UI and real desktop/mobile flows.
+
+## Task 02.4 — Desktop/mobile account UI
+
+Acceptance: users can register with display name, receive verification instructions, log in only after email confirmation, retain session across reload and log out on desktop/mobile; labeled keyboard-accessible fields, visible errors/busy states and no browser token storage.
+
+- Added /account signup/login/logout interface with Vietnamese labels, autocomplete hints, native input validation, accessible status/alert messages, disabled submission while pending, focus indicators and responsive form sizing. Home now links to the working account flow and accurately states remaining features are unfinished.
+- PASS real Chromium desktop and Pixel 7 flows: browser signup, refusal before verification, actual Mailpit verification link, browser login, authenticated reload, logout/reload, HttpOnly invisibility in document.cookie, empty local/sessionStorage, no browser exceptions or horizontal overflow. No mocked auth/network.
+- PASS both HTTP security tests and four desktop/mobile scaffold checks (8 Playwright cases total), lint/typecheck/build and 18 unit tests. Fixed initial Next Link lint error and scoped alert assertion to the account form to exclude Next route announcer; reruns passed.
+- Inspected desktop/mobile screenshots of the empty login form in ignored .local/auth-desktop.png and .local/auth-mobile.png; no credentials captured. Diff/history scan clean.
+- This completes the basic email/password UI slice only. MFA/recovery, reset password, session management screen, pairing and remaining Stage 02 acceptance are still outstanding. No claim of full M10 or P0 Auth completion.
+- Commit 2a59ea80c6cf8f8fddc8be0df377c200c935abb1 PUSHED; remote master SHA verified. Next: session listing/revoke-other-devices and MFA/recovery capability verification against pinned Auth.
+
+## Task 02.5a — Session management backend
+
+Acceptance: M10 D11 own-session listing without secrets; revoke a selected own session or all other active sessions; preserve current session; isolate accounts and audit revocations atomically.
+
+- Added narrowly granted list_sessions/revoke_other_sessions database functions, SessionService methods and authenticated HTTP endpoints. Listing returns only ID, creation/expiry/revocation timestamps and current-session flag. Other-session revocation uses one transactional update/audit operation and excludes expired/revoked/current sessions.
+- PASS real integration: independent sessions, own-session/current flag, repeat revoke-other no-op, immediate denial, account A cannot list/revoke account B. Real HTTP test uses independent cookie contexts, verifies exact listing fields and rejects subsequent list/session requests from the revoked context.
+- PASS 11 PostgreSQL tests, expanded Auth integration, 4 Auth HTTP/desktop/mobile cases, lint/typecheck/build, 18 unit tests, diff/history scan. No runtime table grants added.
+- GitHub CI verified SUCCESS for 30753a9, 04f05d1, 6360a63, 072dd0e and 2a59ea8 (latest run 40045668349).
+- Next task is the session-management screen and desktop/mobile revocation controls. Full D11 still needs that UI and remaining session metadata/lifecycle checks; Stage 02 remains in progress.
+- Commit 545dda1ba2c58b28d796eef75a37aab28610df40 PUSHED; HEAD and remote master SHA verified identical. Continue with task 02.5b session-management UI.
+
+## Task 02.5b — Session management interface
+
+Acceptance: desktop/mobile users can inspect own sessions, distinguish current/revoked/expired state, cancel or confirm selected/all-other/current revocation, and return to login after current session ends.
+
+- Added responsive session panel with dates, current marker, refresh, per-session revoke and revoke-other controls. Confirmation cancellation performs no mutation. Expiration display updates periodically; server remains authoritative. Current-session denial/revocation resets account UI without unsafe navigation or stale signed-in state.
+- Preserved concurrent workspace formatting changes; unrelated account/page.tsx formatting remains unstaged. Corrected the effect callback structure and internal navigation lint violations before acceptance.
+- PASS: full desktop/mobile browser flows now exercise cancel, revoke others, selected revoke and self-revoke, checking independent cookie contexts lose access. All 8 Playwright HTTP/UI/scaffold cases, lint/typecheck/build and 18 unit tests PASS. Diff/history scan has no secret findings.
+- Inspected mobile session-management screenshot in ignored .local/sessions-mobile.png. Dates/controls fit; no credentials or real personal data are present. Desktop screenshot also generated for review.
+- D11 UI slice is implemented; last-seen metadata, lifecycle invalidation, full MFA/recovery and remaining Stage 02 requirements still need completion. No complete P0 Auth claim.

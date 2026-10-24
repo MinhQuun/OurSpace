@@ -1,0 +1,97 @@
+import { randomUUID, randomBytes, createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { afterAll, expect, test } from 'vitest';
+import { AuthProvider } from '../src/modules/m10/auth/provider.server';
+import { createDatabase } from '../src/server/database.server';
+import { SessionService } from '../src/modules/m10/auth/session.server';
+import { localTotp } from './local-totp';
+
+const auth = new AuthProvider('http://127.0.0.1:55433');
+const db = createDatabase(`postgresql://ourspace_runtime:${readFileSync('.local/runtime-db-password', 'utf8').trim()}@127.0.0.1:55432/ourspace`);
+afterAll(() => db.close());
+const sessions = new SessionService(db, auth);
+
+async function confirmationLink(email: string): Promise<string> {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const listing = await (await fetch('http://127.0.0.1:55434/api/v1/messages')).json();
+    const message = listing.messages.find((item: { To: { Address: string }[] }) => item.To.some(to => to.Address === email));
+    if (message) {
+      const detail = await (await fetch(`http://127.0.0.1:55434/api/v1/message/${encodeURIComponent(message.ID)}`)).json();
+      const link = String(detail.HTML).match(/http:\/\/127\.0\.0\.1:55433\/verify[^"<>\s]+/);
+      if (link) return link[0].replaceAll('&amp;', '&');
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  throw new Error('Local confirmation message was not received');
+}
+
+test('real provider requires email confirmation and isolates two identities', async () => {
+  const identities: string[] = [];
+  const issued: Awaited<ReturnType<SessionService['login']>>[] = [];
+  for (const label of ['a', 'b']) {
+    const email = `provider-${label}-${randomUUID()}@ourspace.test`;
+    const password = randomUUID() + '!Aa9';
+    await auth.signUp(email, password);
+    await expect(auth.signIn(email, password)).rejects.toMatchObject({ kind: 'denied' });
+    await expect(sessions.login(email, password, 'Synthetic')).rejects.toMatchObject({ kind: 'denied' });
+    const link = await confirmationLink(email);
+    const verification = await fetch(link, { redirect: 'manual' });
+    expect(verification.status).toBe(303);
+    const session = await auth.signIn(email, password);
+    expect(typeof session.accessToken).toBe('string');
+    const identity = await auth.identity(session.accessToken);
+    expect(identity.email === email).toBe(true);
+    identities.push(identity.id);
+    const current = await sessions.login(email, password, `Synthetic ${label}`);
+    issued.push(current);
+    expect(await sessions.actor(current.token)).toBe(identity.id);
+    const other = await sessions.login(email, password);
+    expect(other.token === current.token).toBe(false);
+    expect(await sessions.revoke(current.token, other.id)).toBe(true);
+    expect(await sessions.actor(other.token)).toBeNull();
+    const additional = await sessions.login(email, password);
+    const ownList = await sessions.list(current.token);
+    expect(ownList.some(item => item.id === current.id && item.is_current)).toBe(true);
+    expect(ownList.some(item => item.id === additional.id && !item.is_current)).toBe(true);
+    expect(await sessions.revokeOthers(current.token)).toBe(1);
+    expect(await sessions.actor(additional.token)).toBeNull();
+    expect(await sessions.actor(current.token)).toBe(identity.id);
+    expect(await sessions.revokeOthers(current.token)).toBe(0);
+    const hash = createHash('sha256').update(randomBytes(32)).digest('hex');
+    const appSessionId = randomUUID();
+    await db.query('SELECT app_internal.issue_verified_session($1,$2,$3,$4)',
+      [session.accessToken, `Synthetic ${label}`, appSessionId, hash]);
+    expect((await db.query('SELECT app_internal.session_actor($1) AS actor', [hash])).rows[0].actor).toBe(identity.id);
+    await expect(db.query('SELECT * FROM app_internal.auth_verifier')).rejects.toThrow('Database operation unavailable');
+    const parts = session.accessToken.split('.');
+    const forgedClaims = JSON.parse(Buffer.from(parts[1], 'base64url').toString());
+    forgedClaims.sub = randomUUID();
+    const forged = parts[0] + '.' + Buffer.from(JSON.stringify(forgedClaims)).toString('base64url') + '.' + parts[2];
+    await expect(db.query('SELECT app_internal.issue_verified_session($1,$2,$3,$4)',
+      [forged, 'Forged', randomUUID(), hash])).rejects.toThrow('Database operation unavailable');
+    await expect(auth.signIn(email, randomUUID() + '!Aa9')).rejects.toMatchObject({ kind: 'denied' });
+    if (label === 'a') {
+      const post = async (path: string, body: unknown) => {
+        const response = await fetch('http://127.0.0.1:55433' + path, {
+          method: 'POST', headers: { Authorization: `Bearer ${session.accessToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        expect(response.status).toBe(200);
+        return response.json();
+      };
+      const factor = await post('/factors', { factor_type: 'totp', friendly_name: 'Local integration authenticator' });
+      const challenge = await post(`/factors/${factor.id}/challenge`, {});
+      await post(`/factors/${factor.id}/verify`, { challenge_id: challenge.id, code: localTotp(factor.totp.secret) });
+      expect((await auth.identity(session.accessToken)).mfaRequired).toBe(true);
+      await expect(sessions.login(email, password)).rejects.toMatchObject({ kind: 'denied' });
+    }
+  }
+  expect(new Set(identities).size).toBe(2);
+  expect(await sessions.revoke(issued[0].token, issued[1].id)).toBe(false);
+  expect((await sessions.list(issued[0].token)).some(item => item.id === issued[1].id)).toBe(false);
+  expect(await sessions.revoke(issued[0].token, issued[0].id)).toBe(true);
+  expect(await sessions.actor(issued[0].token)).toBeNull();
+  expect(await sessions.actor(issued[1].token)).toBe(identities[1]);
+  expect(await sessions.actor('malformed')).toBeNull();
+  await expect(auth.identity('invalid-test-token')).rejects.toMatchObject({ kind: 'denied' });
+}, 30_000);

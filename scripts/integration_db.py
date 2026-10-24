@@ -3,6 +3,12 @@ import subprocess
 import tempfile
 import unittest
 import uuid
+import base64
+import hashlib
+import hmac
+import json
+import secrets
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -67,12 +73,148 @@ ROLLBACK;''', self.database)
                 sql(statement, self.database)
         self.assertEqual(sql('SELECT count(*) FROM m10.profiles;', self.database), '2')
 
+    def command_and_event(self):
+        return """
+INSERT INTO app_internal.command_receipts(actor_id, command_id, module, action, request_hash)
+VALUES ('10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', 'M10', 'profile.updated', repeat('a',64));
+INSERT INTO app_internal.outbox(event_id, actor_id, command_id, source_module, source_id, source_revision, event_type)
+VALUES ('30000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', 'M10', '10000000-0000-4000-8000-000000000001', 1, 'profile.updated');
+INSERT INTO app_internal.audit_events(event_id, actor_id, command_id, module, action, resource_id)
+VALUES ('40000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', 'M10', 'profile.updated', '10000000-0000-4000-8000-000000000001');
+"""
+
+    def test_domain_write_receipt_outbox_audit_rollback_together(self):
+        migrate(database=self.database)
+        seed(self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql("BEGIN; UPDATE m10.profiles SET display_name='Must roll back';" + self.command_and_event() + 'SELECT 1/0; COMMIT;', self.database)
+        for table in ['command_receipts', 'outbox', 'audit_events']:
+            self.assertEqual(sql(f'SELECT count(*) FROM app_internal.{table};', self.database), '0')
+        self.assertEqual(sql("SELECT count(*) FROM m10.profiles WHERE display_name='Must roll back';", self.database), '0')
+
+    def test_duplicate_command_cannot_create_second_event(self):
+        migrate(database=self.database)
+        seed(self.database)
+        sql('BEGIN;' + self.command_and_event() + 'COMMIT;', self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql('BEGIN;' + self.command_and_event() + 'COMMIT;', self.database)
+        for table in ['command_receipts', 'outbox', 'audit_events']:
+            self.assertEqual(sql(f'SELECT count(*) FROM app_internal.{table};', self.database), '1')
+
     def test_failure_rolls_back_schema_and_history(self):
         with tempfile.TemporaryDirectory() as directory:
             Path(directory, '0001_failure.sql').write_text('CREATE SCHEMA rollback_probe; SELECT 1/0;', encoding='utf-8')
             with self.assertRaises(subprocess.CalledProcessError):
                 migrate(directory, self.database)
         self.assertEqual(sql("SELECT count(*) FROM pg_namespace WHERE nspname IN ('rollback_probe', 'app_migrations');", self.database), '0')
+
+    def test_session_authentication_and_revocation_boundaries(self):
+        migrate(database=self.database)
+        seed(self.database)
+        sql('''UPDATE m10.accounts SET state = 'active';
+INSERT INTO m10.sessions(id, account_id, token_hash, created_at, expires_at) VALUES
+('50000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',repeat('a',64),now()-interval '1 minute',now()+interval '1 hour'),
+('50000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002',repeat('b',64),now()-interval '1 minute',now()+interval '1 hour'),
+('50000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000001',repeat('c',64),now()-interval '2 hours',now()-interval '1 hour');''', self.database)
+        role = 'probe_' + uuid.uuid4().hex
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f'''BEGIN; CREATE ROLE {role} NOLOGIN;
+GRANT USAGE ON SCHEMA app_internal TO {role}; SET LOCAL ROLE {role};
+SELECT app_internal.session_actor(repeat('a',64)); COMMIT;''', self.database)
+        result = sql(f'''BEGIN; CREATE ROLE {role} NOLOGIN;
+GRANT USAGE ON SCHEMA app_internal TO {role};
+GRANT EXECUTE ON FUNCTION app_internal.session_actor(text), app_internal.revoke_session(text,uuid) TO {role};
+SET LOCAL ROLE {role};
+SELECT app_internal.session_actor(repeat('a',64));
+SELECT app_internal.session_actor(repeat('c',64)) IS NULL;
+SELECT app_internal.session_actor('invalid') IS NULL;
+SELECT app_internal.revoke_session(repeat('a',64),'50000000-0000-4000-8000-000000000002');
+SELECT app_internal.revoke_session(repeat('a',64),'50000000-0000-4000-8000-000000000001');
+SELECT app_internal.session_actor(repeat('a',64)) IS NULL;
+SELECT app_internal.session_actor(repeat('b',64));
+SELECT app_internal.revoke_session(repeat('a',64),'50000000-0000-4000-8000-000000000001');
+RESET ROLE;
+SELECT count(*) FROM m10.session_revocations;
+ROLLBACK;''', self.database)
+        self.assertEqual(result.splitlines(), [
+            '10000000-0000-4000-8000-000000000001', 't', 't', 'f', 't', 't',
+            '10000000-0000-4000-8000-000000000002', 'f', '1'])
+        self.assertEqual(sql('SELECT count(*) FROM m10.session_revocations;', self.database), '0')
+        for state in ['pending_verification', 'deactivated', 'deletion_requested', 'deletion_processing', 'deleted']:
+            sql(f"UPDATE m10.accounts SET state = '{state}';", self.database)
+            self.assertEqual(sql("SELECT app_internal.session_actor(repeat('a',64)) IS NULL;", self.database), 't')
+        sql("UPDATE m10.accounts SET state = 'active';", self.database)
+        revoke = "SELECT app_internal.revoke_session(repeat('a',64),'50000000-0000-4000-8000-000000000001');"
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            attempts = [pool.submit(sql, revoke, self.database) for _ in range(2)]
+            self.assertEqual(sorted(attempt.result() for attempt in attempts), ['f', 't'])
+        # Fresh database connections observe committed revocation immediately.
+        self.assertEqual(sql("SELECT app_internal.session_actor(repeat('a',64)) IS NULL;", self.database), 't')
+        self.assertEqual(sql('SELECT count(*) FROM m10.session_revocations;', self.database), '1')
+
+    def test_issuance_requires_signed_identity_and_preserves_account_state(self):
+        migrate(database=self.database)
+        key = secrets.token_urlsafe(48)
+        sql(f"INSERT INTO app_internal.auth_verifier VALUES (true, 'https://auth.ourspace.test', '{key}');", self.database)
+        account = str(uuid.uuid4())
+        claims = dict(iss='https://auth.ourspace.test', aud='authenticated', role='authenticated',
+                      sub=account, email='synthetic@ourspace.test', is_anonymous=False,
+                      iat=int(time.time())-5, exp=int(time.time())+300)
+
+        def token(payload, signing_key=key, algorithm='HS256'):
+            def encode(value):
+                return base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip('=')
+            body = encode({'alg': algorithm, 'typ': 'JWT'}) + '.' + encode(payload)
+            signature = base64.urlsafe_b64encode(hmac.new(signing_key.encode(), body.encode(), hashlib.sha256).digest()).decode().rstrip('=')
+            return body + '.' + signature
+
+        def issue(jwt, name='Synthetic user'):
+            return sql(f"SELECT app_internal.issue_verified_session('{jwt}','{name}','{uuid.uuid4()}','{secrets.token_hex(32)}');", self.database)
+
+        for invalid in [token(claims, secrets.token_urlsafe(48)), token(claims, algorithm='none'),
+                        token({**claims, 'exp': 1}), token({**claims, 'iss': 'https://wrong.test'}),
+                        token({**claims, 'role': 'service_role'}), token({**claims, 'is_anonymous': True}),
+                        token({**claims, 'sub': str(uuid.uuid4())}, secrets.token_urlsafe(48))]:
+            with self.assertRaises(subprocess.CalledProcessError):
+                issue(invalid)
+        self.assertEqual(sql('SELECT count(*) FROM m10.accounts;', self.database), '0')
+        with self.assertRaises(subprocess.CalledProcessError):
+            issue(token(claims), ' ')
+        self.assertEqual(sql('SELECT count(*) FROM m10.accounts;', self.database), '0')
+        issue(token(claims))
+        self.assertEqual(sql('SELECT account_id FROM m10.sessions;', self.database), account)
+        sql("UPDATE m10.accounts SET state='deactivated';", self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            issue(token(claims))
+        self.assertEqual(sql('SELECT state FROM m10.accounts;', self.database), 'deactivated')
+
+    def test_session_constraints_and_private_storage(self):
+        migrate(database=self.database)
+        seed(self.database)
+        insert = """INSERT INTO m10.sessions(id, account_id, token_hash, created_at, expires_at)
+VALUES ('50000000-0000-4000-8000-000000000001',
+'10000000-0000-4000-8000-000000000001', repeat('a',64),
+'2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z');"""
+        sql(insert, self.database)
+        for statement in [
+            "UPDATE m10.sessions SET token_hash = 'raw-bearer-token';",
+            "UPDATE m10.sessions SET expires_at = created_at;",
+            "UPDATE m10.sessions SET revoked_at = created_at - interval '1 second';",
+            insert.replace('50000000-0000-4000-8000-000000000001', '50000000-0000-4000-8000-000000000002'),
+        ]:
+            with self.assertRaises(subprocess.CalledProcessError):
+                sql(statement, self.database)
+        role = 'probe_' + uuid.uuid4().hex
+        result = sql(f'''BEGIN;
+CREATE ROLE {role} NOLOGIN;
+GRANT USAGE ON SCHEMA m10 TO {role};
+GRANT SELECT ON m10.sessions TO {role};
+SET LOCAL ROLE {role};
+SELECT count(*) FROM m10.sessions;
+ROLLBACK;''', self.database)
+        self.assertEqual(result, '0')
+        sql("UPDATE m10.sessions SET revoked_at = '2026-01-01T12:00:00Z';", self.database)
+        self.assertEqual(sql('SELECT count(*) FROM m10.sessions WHERE revoked_at IS NOT NULL;', self.database), '1')
 
 
 if __name__ == '__main__':

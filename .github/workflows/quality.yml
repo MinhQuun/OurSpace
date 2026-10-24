@@ -38,6 +38,15 @@ jobs:
       - run: npm run db:migrate
       - run: npm run db:seed
       - run: npm run test:db
+      - run: npm run db:runtime
+      - run: npm run test:database
+      - run: npm run auth:start
+      - run: npm run test:auth-env
+      - run: npm run test:auth
+      - run: npm run test:auth-http
+      - name: Stop local auth
+        if: always()
+        run: docker compose -f compose.yaml -f compose.auth.yaml stop auth mail
       - name: Stop local database
         if: always()
         run: docker compose stop db
