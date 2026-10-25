@@ -515,3 +515,130 @@ Acceptance: authenticated users can enroll and verify TOTP, view and acknowledge
 - PASS lint, production build, typecheck and all 7 Auth HTTP/browser cases (3 HTTP, 2 desktop, 2 mobile). Real local Auth/browser tests enroll, verify, issue codes, reject acknowledgment without confirmation, enable MFA, prepare removal, reload, finish removal and log in again. Browser storage remains empty and HttpOnly receipts are not visible to JavaScript. Desktop/mobile screenshots inspected; no horizontal overflow.
 - Diff check PASS; history/worktree audit scanned 288 blobs with no findings. Historical binary media remains manually reviewed under the owner's public-release authorization; heuristic scanning is not proof of absence of all sensitive content.
 - Remaining: QR setup, expanded cancellation/recovery-replacement browser coverage, receipt lifetime/recovery review, refined failure UX and other Stage 02 requirements. This task does not complete D10 or Stage 02. Next: test interrupted setup/recovery replacement through the UI.
+- Commit 3f3923e7b937b1ec49a97c2a6bf8f025a74dd506 PUSHED; remote master SHA matches HEAD. Next: interrupted setup/recovery replacement browser acceptance, then remaining Stage 02 work.
+
+## Task 02.6w - Interrupted MFA setup browser acceptance
+
+Acceptance: after reload loses transient setup material, a user can cancel/restart pending enrollment, replace undisplayed recovery codes and complete MFA. Replaced recovery codes must fail actual login.
+
+- Expanded real browser lifecycle coverage on desktop and mobile: reload pending setup, cancel and restart, verify TOTP, issue codes, reload to hide codes/acknowledgment, replace codes, prove old recovery code rejected from an isolated browser context, then enable and disable normally.
+- PASS both expanded browser cases (21 seconds), lint and typecheck. Existing production build used because this task changes only test coverage. Initial test failure was an encoding issue in newly inserted test strings, corrected before the successful run. No application failure observed in these scenarios.
+- Stage 02 remains incomplete. Next: QR enrollment support and remaining security lifecycle requirements; preserve full Stage 00-15 scope.
+- Diff/history audit PASS: 295 blobs, no findings; historical binary review limitations unchanged.
+- Commit 26f0e2821fcb44f1f33e503d7fab0c7a81203198 PUSHED; remote master matches HEAD. Next: QR enrollment support and remaining Stage 02 security requirements.
+
+## Task 02.6x - Local TOTP QR enrollment
+
+Acceptance: render a scannable TOTP QR without external image services, retain manual setup key, and remove QR with transient setup material after reload/completion.
+
+- Added client canvas QR rendering using pinned qrcode 1.5.4; no external QR request or persisted image. QR URI follows the same transient lifecycle as the manual secret. Canvas pixels clear on unmount; manual key remains usable if rendering fails. Library API reference: https://github.com/soldair/node-qrcode.
+- PASS lint, build, typecheck and both expanded real desktop/mobile MFA browser scenarios. Independent jsQR decoder reads actual canvas pixels and proves otpauth TOTP payload matches the real provider secret; tests verify QR disappears after reload/completion and continue through recovery replacement, enable and disable. No QR secret was written to screenshots or logs.
+- npm install audit reports zero vulnerabilities. Windows optional-package cleanup warnings did not prevent installation/build/tests. Diff reviewed; dependency lock changes correspond to QR encoder/types/test decoder.
+- Stage 02 remains incomplete. Next: review remaining MFA recovery/rotation and password reset requirements against M10 before proceeding to pairing/security foundations.
+- History/worktree heuristic audit PASS: 297 blobs, no findings; authorized historical binary review caveat unchanged.
+- Commit 4700c60bbe212716016668492ad5fe47bf1dc01a PUSHED; remote master matches HEAD. Next: remaining M10 MFA recovery/rotation and password reset requirements.
+
+## Task 02.7a - Password recovery provider transport and capability probe
+
+Acceptance: request recovery without returning account metadata, exchange emailed recovery proof, update only the authenticated identity, reject invalid/later-used proof and old password. This is a server transport task, not completed reset-password P0.
+
+- Added bounded recovery email/token validation and provider recover/verify/password-update methods. Password update has no caller-supplied target account ID and validates returned identity. No HTTP reset endpoint/UI is exposed yet. API reference: https://raw.githubusercontent.com/supabase/auth/v2.197.0/openapi.yaml.
+- Real provider probe found a concurrency limitation: two simultaneous exchanges of the same recovery token both succeeded. Sequential replay is denied. Do not rely on provider redemption alone for BR-M10-22 / UC-M10-09. Next application boundary must serialize/consume a token digest before provider exchange and keep recovery intent separate from normal login.
+- Targeted real test PASS for known/unknown-email request, invalid proof denial, password change on proven identity, old password rejection, other identity unchanged and later token replay denied. Concurrent probe records supported outcomes without claiming single-use concurrency acceptance. Lint/typecheck PASS.
+- Remaining before exposure: application one-time/concurrency guard, expiration evidence, password-change session revocation/security audit, MFA step-up, durable recovery flow, generic response and desktop/mobile UI. Stage 02 and UC-M10-09 incomplete.
+- Full Auth integration PASS: 7 scenarios (33.31 seconds). Diff/history heuristic audit PASS: 303 blobs, no findings; historical binary caveat unchanged.
+- Commit 37f8fe3a1d814d41e110d3ef85853e19660fd1bf PUSHED; remote master matches HEAD. Next: application recovery token consumption/concurrency boundary before HTTP exposure.
+
+## Task 02.7b - Application recovery token single-consumption boundary
+
+Acceptance: concurrent redemption through separate application service instances permits exactly one provider exchange; replay is denied, consumption cannot be undone by runtime table access, raw proof is not stored.
+
+- Migration 0021 adds a private RLS-forced digest ledger and a narrow SECURITY DEFINER insert-on-conflict function. Runtime receives execute only, no table grants. RecoveryService hashes the proof and commits consumption before calling Auth; no in-memory lock or provider race assumption.
+- PASS targeted real PostgreSQL/Auth test: two service instances concurrently exchange one emailed proof, exactly one succeeds, subsequent replay is denied. Invalid provider proof remains consumed; runtime direct read/delete denied. Lint/typecheck PASS; migration and runtime grant applied locally.
+- On timeout/failure after committed consumption, user must request a new email proof; this deliberately prevents ambiguous provider side effects from reopening the token. No endpoint/UI is exposed yet. Rate limiting/ledger retention and full recovery intent, expiry, MFA, password mutation revocation/audit remain required before complete reset acceptance.
+- Next: credential-change revocation/security event boundary and recovery session orchestration. Stage 02 remains incomplete.
+- PostgreSQL regression PASS: 14 tests (52.781 seconds). Diff/history heuristic audit PASS: 306 blobs, no findings; historical binary review caveat unchanged.
+- Commit 8123fb4c6b2edd8d5f687ac26fb3a6300cedb77c PUSHED; remote master matches HEAD. Next: credential-change revocation/audit and recovery orchestration before HTTP exposure.
+
+## Task 02.7c - Credential session invalidation boundary
+
+Acceptance: signed identity invalidates only its own sessions, writes a private security event atomically, and pre-boundary provider tokens cannot issue a new application session. Retrying the same event is idempotent.
+
+- Migration 0022 adds credential invalidation epoch, private security event table and a narrow signed-identity function. It locks the account, enforces AAL2 for active verified MFA, increments security version and revokes sessions with an explicit reason in one transaction. No target account ID is accepted. Same-account event retry is a no-op.
+- Session issuance checks signed iat against the cutoff under the same account row lock. JWTs issued in the cutoff second are conservatively rejected; fresh login in a later second succeeds. Existing grants/signatures and MFA checks are preserved.
+- PASS targeted real Auth/PostgreSQL test: own session denied on next request, other account unaffected, stale token issuance denied, event replay no-op, event table private and subsequent fresh login succeeds. Lint/typecheck PASS; migration/runtime grants applied locally.
+- This primitive records credential session invalidation, not a claim that provider password mutation completed. The next orchestration must coordinate pre/post invalidation around provider mutation, handle failures and prevent refreshed old provider sessions from bypassing recovery policy. No reset HTTP endpoint/UI exists yet; UC-M10-09 and Stage 02 remain incomplete.
+- Full Auth regression PASS: 9 real scenarios (35.98 seconds). Diff/history heuristic audit PASS: 311 blobs, no findings; historical binary review caveat unchanged.
+- Commit f5bfacb416bde9a7469e32a96baf9ae37451c5c5 PUSHED; remote master matches HEAD. Next: coordinate provider password mutation, recovery proof/MFA and app-session invalidation before API/UI.
+
+## Task 02.7d - Durable credential mutation gate
+
+Acceptance: once credential mutation starts, fresh as well as old JWTs cannot create application sessions until same-account capability completion; wrong identity/receipt and terminal replay are rejected.
+
+- Migration 0023 adds private pending/completed credential change records with one pending change per account. Begin locks account and atomically revokes sessions; session issuance checks the pending record under the same lock. Finish requires signed same identity, matching capability digest and active account, rechecks MFA assurance through invalidation and advances the cutoff before clearing the gate.
+- PASS targeted real Auth/PostgreSQL scenario: old session revoked, later fresh password login blocked while pending, foreign identity/wrong receipt denied, actual provider password updated, completion accepted once, fresh new-password login succeeds and old password fails. Lint/typecheck PASS; migration/runtime grants applied locally.
+- The database cannot itself prove external provider mutation; server orchestration must verify it before finish. Receipt delivery before mutation, lost-response renewal, MFA recovery and HTTP/UI remain next. No public reset endpoint is exposed. Stage 02/UC-M10-09 remain incomplete.
+- Full Auth regression PASS: 10 real scenarios (40.35 seconds). Diff/history heuristic audit PASS: 315 blobs, no findings; historical binary caveat unchanged. Preserved editor formatting in existing integration tests.
+- Commit 031e75de36ed7476d52127a4e649c809047a6cf5 PUSHED; remote master matches HEAD. AST comparison confirmed existing test behavior unchanged by formatting. Next: recovery prepare/resume service with receipt delivery before provider mutation.
+
+## Task 02.7e - Recovery prepare/complete service
+
+Acceptance: prepare revokes app sessions without changing provider password, complete validates/locks capability before mutation and verifies new credentials before clearing gate; wrong receipt/replay cause no password change; interrupted provider update is reconcilable.
+
+- Added private pending-change lookup with account-first lock, active identity/capability checks and signed MFA assurance enforcement. RecoveryService.prepare exchanges one-time email proof, performs TOTP/recovery step-up if required, creates a random receipt and opens the durable gate. Internal provider proof must be sealed by the future HTTP transport, never serialized into JSON.
+- Complete holds the account lock across provider update and same-account password verification, then finalizes the gate. A denied update (including already-set password after interruption) is not accepted alone: fresh sign-in using the chosen password must succeed for the same identity. Other errors leave the gate pending. No replacement app session is issued automatically.
+- PASS real service scenarios: normal reset, recovery after provider was already changed, and TOTP-enabled account reset preserving MFA. Wrong receipt leaves old password intact; terminal replay fails; old app session revoked; normal login with new password (and MFA when enabled) succeeds after completion. Expanded targeted test 8.90 seconds; lint/typecheck/diff check PASS. Migration/runtime grant applied locally.
+- Remaining before HTTP exposure: protected proof/receipt transport, expired/lost prepare response recovery, users not yet materialized in app DB, recovery throttling/expiry tests and desktop/mobile UI. Provider refresh-session policy also needs verification. Stage 02/UC-M10-09 incomplete.
+- History/worktree heuristic audit PASS: 319 blobs, no findings; historical binary caveat unchanged.
+- Commit 18c370dce1072c74fe15973c56a704b288c82ac1 PUSHED; remote master matches HEAD. Next: lost/expired prepare renewal, account materialization and protected reset transport.
+
+## Task 02.7f - Renew a lost password-recovery prepare response
+
+Acceptance: a new valid recovery email proof can replace a pending change receipt without opening the session gate; old receipt is invalidated and the renewed receipt can complete reset.
+
+- Migration 0025 keeps the account lock/assurance checks, rotates receipt digest for the existing pending change and returns that stable ID. RecoveryService uses the returned ID rather than the newly proposed ID. Fresh email proof is still consumed once and MFA step-up remains required by prepare.
+- Initial targeted run hit the real provider's recovery email cooldown. Test now respects 60-second cooldown rather than weakening provider configuration. Lint/typecheck/diff check PASS. Migration applied locally; existing grant preserved.
+- Remaining: first-login account materialization, protected HTTP proof/receipt transport, token expiry and browser flows. Stage 02 and reset-password P0 remain incomplete.
+- Targeted real renewal test PASS (63.71 seconds): distinct new emailed proof, stable change ID, changed receipt, old receipt denied, gate stays closed, old password unchanged until completion, new-password login succeeds afterward. History/worktree heuristic audit PASS: 324 blobs, no findings; historical binary caveat unchanged.
+- Commit c7ace5f9ae263b9dea6a0fa52cfe7231440610b1 PUSHED; remote master matches HEAD. Next: recovery for verified accounts before first app login and protected reset HTTP transport.
+
+## Task 02.7g - Recovery before first application login
+
+Acceptance: verified provider identity can reset before an application account/profile has been materialized; existing inactive/deletion states remain unchanged and denied.
+
+- Migration 0026 materializes the signed subject as an active account only when absent, or transitions pending_verification under the account lock. Existing inactive/deletion states fail and transaction rollback preserves them. Profile creation remains normal first-login behavior, using verified provider profile data; reset does not invent a display name or issue a session.
+- PASS real Auth service reset before any app login, followed by first successful new-password login and old-password denial. PASS expanded PostgreSQL signed-identity test (12.161 seconds), including all four inactive/deletion states unchanged and zero credential changes created. Lint/typecheck/diff check PASS; migration applied locally.
+- Next: protected HTTP proof/receipt transport, recovery expiry/throttling and full desktop/mobile reset flow. Stage 02/UC-M10-09 remain incomplete.
+- History/worktree heuristic audit PASS: 328 blobs, no findings; historical binary caveat unchanged.
+- Commit 3fda344ff33b30a7c8a4bf0006ee561dda3145f1 PUSHED; remote master matches HEAD. Next: protected HTTP recovery proof/receipt transport and browser reset flow.
+
+## Task 02.7h - Authenticated recovery proof envelope
+
+Acceptance: protect internal provider proof/receipt for future cookie transport, reject tampering/wrong key/wrong origin/expired envelopes and bound cookie payload size.
+
+- Added server-only AES-256-GCM codec using Node crypto, random 96-bit nonce per seal and origin/purpose/version-bound authenticated context. Strict 32-byte base64url key, UUID/receipt/token/expiry validation, canonical encoding and 3800-character envelope bound. Errors never include proof data. This envelope is not an application session and does not replace DB capability checks.
+- PASS all 21 unit tests, lint/typecheck/diff check. New tests cover randomized encryption, round trip without plaintext exposure, exact expiry boundary, nonce/tag/ciphertext modifications, cross-origin/wrong-key rejection, malformed/oversized input and invalid configuration. No live credential or persistent encryption key is created by this task.
+- HTTP cookie flags/key configuration and expiry capped by actual signed provider expiry remain the next integration task. Current codec accepts explicit caller expiry; route must derive it from trusted provider proof, not client input. Production key rotation/secret management remains a readiness gate. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 332 blobs, no findings; historical binary review caveat unchanged.
+- Commit 08e78f16d57d4e0608257dccc088aaa17a8654fc PUSHED; remote master matches HEAD. Next: reset HTTP actions with configured encryption key, signed-proof expiry and protected cookie transport.
+
+## Task 02.7i - Password reset HTTP actions with sealed cookie
+
+Acceptance: request/prepare/complete reset over same-origin bounded JSON requests, keep provider proof/receipt out of JSON, use authenticated encrypted HttpOnly cookie expiring with provider proof, require confirmation and reject missing/tampered cookie.
+
+- Added password-recovery, password-prepare and password-complete actions. Known/unknown email and provider cooldown responses share accepted JSON. Configuration is checked before consuming proof. Prepare seals the internally validated provider token/receipt, uses actual signed JWT exp, sets HttpOnly/SameSite Strict/path-scoped cookie (Secure on HTTPS), and clears the app cookie. Complete requires confirmation and clears both cookies after successful service completion.
+- Added server-only RECOVERY_COOKIE_KEY configuration placeholder; tests generate an ephemeral random key for the server process, not a committed secret. Missing/invalid configuration fails closed. No refresh token is stored in cookie; encrypted access token remains subject to DB/provider checks.
+- PASS production build, lint/typecheck and targeted real HTTP reset test: CSRF denial, equal known/unknown request response, safe JSON keys/no-store, protected cookie flags/expiry, revoked app session, confirmation requirement, tampered cookie rejection, cleared receipt/replay denial, old password rejection and new password login.
+- Remaining: email link landing/custom template and desktop/mobile reset UI, UX for MFA step-up errors, expiry/provider refresh invalidation and abuse controls. HTTP exposure here is local/development; production deployment remains unauthorized. Stage 02/UC-M10-09 incomplete.
+- Full Auth HTTP/desktop/mobile regression PASS: 8 cases (47.3 seconds). Diff/history heuristic audit PASS: 335 blobs, no findings; historical binary caveat unchanged. Preserved editor formatting in Auth route.
+- Commit 6e46fc6e48d63d2d1e66a84105a0ed523703bcd2 PUSHED; remote master matches HEAD. Next: email recovery landing/template, protected browser reset UI, then remaining Stage 02 security work.
+
+## Task 02.7j - Email landing and browser password reset
+
+Acceptance: scanner GET requests do not consume recovery proof; real email opens reset UI, prepare requires explicit submission, reload preserves the protected completion capability, and desktop/mobile can complete reset and log in with the new password.
+
+- Local GoTrue recovery URL now targets the application landing route. It validates token shape/type and redirects only to a relative reset URL, moves proof into a fragment, and emits no-store/no-referrer. Browser removes the fragment and retains proof only in memory until explicit prepare; encrypted HttpOnly cookie supports reload after prepare. State endpoint exposes only a prepared boolean.
+- Added Vietnamese request/prepare/complete/success UI with optional MFA proof, password confirmation and explicit session-revocation consent. No browser storage/provider token exposure. Account page links to recovery.
+- PASS production build, lint/typecheck; targeted HTTP/browser checks 3/3; full real Auth HTTP and desktop/mobile regression 10/10 (53.0 seconds). Reviewed both completion screenshots, with no horizontal overflow. Initial UI failures were test navigation races (Email from old account form); test now waits for recovery form before filling.
+- Remaining: MFA error/expiry browser paths, provider refresh invalidation, abuse controls and production ingress query redaction/key management. The email landing request still carries the emailed proof in its query; production logging must redact it. Stage 02 and full reset P0 remain incomplete.
+- Real provider/service recovery regression PASS: 4 selected tests, 9 unrelated skipped (74.69 seconds), including concurrent consumption and receipt renewal. History/worktree heuristic audit: 341 blobs, no findings; historical binary caveat unchanged.
