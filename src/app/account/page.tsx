@@ -1,9 +1,14 @@
-import AccountForm from './account-form';
-import Link from 'next/link';
+import AccountForm from "./account-form";
+import Link from "next/link";
 
 export default function AccountPage() {
-  return <main className="account-page">
-    <Link className="eyebrow" href="/">OUR SPACE</Link>
-    <AccountForm />
-  </main>;
+  return (
+    <main className="account-page">
+      <Link className="eyebrow" href="/">
+        OUR SPACE
+      </Link>
+      <AccountForm />
+      <Link href="/account/security">Cài đặt xác thực hai bước</Link>
+    </main>
+  );
 }

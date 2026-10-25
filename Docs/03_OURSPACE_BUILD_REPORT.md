@@ -284,3 +284,234 @@ Acceptance: desktop/mobile users can inspect own sessions, distinguish current/r
 - PASS: full desktop/mobile browser flows now exercise cancel, revoke others, selected revoke and self-revoke, checking independent cookie contexts lose access. All 8 Playwright HTTP/UI/scaffold cases, lint/typecheck/build and 18 unit tests PASS. Diff/history scan has no secret findings.
 - Inspected mobile session-management screenshot in ignored .local/sessions-mobile.png. Dates/controls fit; no credentials or real personal data are present. Desktop screenshot also generated for review.
 - D11 UI slice is implemented; last-seen metadata, lifecycle invalidation, full MFA/recovery and remaining Stage 02 requirements still need completion. No complete P0 Auth claim.
+- Commit 182e9d7bc78e4e4887ffb35d9b83e3ea4c6ef462 PUSHED; remote master SHA matches HEAD. Next: last-seen/session lifecycle coverage and pinned-provider MFA/recovery capability verification.
+
+## Task 02.5c — Last-seen and account-state session invalidation
+
+Acceptance: ENT-M10-13 last-seen reflects successful session use; changing account to a non-active state revokes existing sessions atomically with audit; reactivation cannot resurrect old tokens.
+
+- Added forward migration 0008: last_seen initialized from creation for existing sessions; authenticated lookups update it using trusted database time. Session listing/UI expose last-seen without adding token/hash fields.
+- Account state-change trigger permanently revokes outstanding sessions and records account_inactive evidence in the same transaction. Returning state to active does not clear revocations. No account lifecycle UI or deletion workflow is claimed complete by this trigger.
+- PASS 12 real PostgreSQL tests, including last-seen movement, deactivate/reactivate denial and no duplicate audit on later state changes; all non-active states still deny lookup. Expanded Auth integration, 4 HTTP/desktop/mobile session-management cases, lint/typecheck/build and 18 unit tests PASS. Diff/history scan clean.
+- Function return-shape migration replaces only list_sessions definition, then local provisioning reapplies its explicit grant. No tables or user records dropped; migrations remain immutable after application. Unrelated account/page.tsx formatting preserved unstaged.
+- Next: verify pinned-provider MFA/recovery support, implement complete MFA challenge/recovery and security lifecycle handling. Stage 02 remains incomplete.
+- Commit 9c91653df64150f46666a40e7a06cb7545a0aa9e PUSHED; HEAD and remote master SHA match. Continue with MFA/recovery provider verification and implementation.
+
+## Task 02.6a — Real TOTP provider transport
+
+Acceptance: enroll a TOTP factor, create challenge, reject incorrect code, verify correct code with same identity and AAL2, reject replay; return sanitized failures and no token logging.
+
+- Added enrollment/challenge/verification methods to AuthProvider with UUID/code/response validation, current identity checks and AAL2 verification after provider validation. Reused the server session response parser. No MFA browser endpoint or storage of provider tokens introduced.
+- PASS real GoTrue integration: enrollment, incorrect code denial, correct verification, same user, replay denial and continued password-only application login denial. Lint/typecheck and 18 unit tests PASS; diff/history scan clean.
+- Recovery evidence corrected: tagged v2.197.0 OpenAPI omits recovery-codes, but tagged source api.go includes status/generate/verify/regenerate/delete routes. Authenticated status returned 404 with error_code=mfa_factor_not_found, proving no enrolled factor rather than a missing route. Earlier absence inference must not drive a custom implementation.
+- GitHub latest release is still v2.197.0 and its release notes explicitly include recovery endpoints. Next task: enable/verify native recovery configuration and test one-use/rotation behavior before integrating full MFA UI.
+- Sources: https://raw.githubusercontent.com/supabase/auth/v2.197.0/internal/api/api.go and https://github.com/supabase/auth/releases/tag/v2.197.0. Full M10 D10 remains incomplete.
+- Commit 3ccc5884527dceb136a245fdf1a7d5134276851d PUSHED; remote master matches HEAD. Next: native recovery generation/verification/rotation capability and full MFA orchestration.
+
+## Task 02.6b — Native recovery-code provider transport
+
+Acceptance: verified AAL2 required for code generation; status exposes counts only; codes are single-use, concurrency-safe, account-bound and invalidated by rotation; recovered session retains identity and AAL2.
+
+- Enabled GoTrue native recovery enrollment/verification in localhost configuration. Kept provider defaults for count/length/lockout; these are local infrastructure defaults, not newly approved product policy. No custom recovery-code store or provider upgrade needed.
+- Added generate/regenerate, status and redemption transport with bounded response/input validation and shared elevated-session identity/AAL2 checks. Plaintext codes live only in method results/test memory, are never logged or persisted by the application; status rejects any unexpected code payload.
+- PASS actual pinned GoTrue: AAL1 generation denied; AAL2 generation succeeds; status count decreases on use; replay rejected; simultaneous redemption yields exactly one success; rotation rejects an old unused code and accepts a new code; account B cannot redeem A's code.
+- PASS lint/typecheck, 18 unit tests, expanded real Auth/TOTP/recovery integration, diff/history scan. No browser recovery flow or full D10 acceptance claimed.
+- Sources: tagged internal/api/recovery_codes.go and internal/conf/configuration.go under https://github.com/supabase/auth/tree/v2.197.0. Next: MFA enrollment/login orchestration with safe pending-state handling, recovery display/acknowledgment and existing-session invalidation.
+- Commit fad2d06cec4af2af54971b11130b69ccbc77c483 PUSHED; remote master SHA verified identical. Continue with MFA/recovery application orchestration and UI.
+
+## Task 02.6c — MFA-aware application login
+
+Acceptance: password-only attempts on MFA accounts yield no app session; correct TOTP or unused recovery code yields an account-bound app session; wrong factor/replayed recovery denied; no provider credentials returned to browser.
+
+- SessionService now reauthenticates email/password for each attempt, inspects verified provider factors, challenges an authorized TOTP factor or redeems native recovery, and only then passes the elevated provider proof to DB issuance. Optional factor selection is constrained to the user's verified TOTP IDs.
+- HTTP login accepts a validated secondFactor object and returns mfa_required after successful password verification when needed. No pending provider-token cookie, client JWT or persistent password state was introduced; each request is self-contained.
+- PASS real integration: missing factor denied, unauthorized factor ID denied, TOTP and recovery app sessions succeed, used recovery rejected. HTTP tests verify mfa_required leaves client unauthenticated, TOTP/recovery set working cookies, replay after logout leaves no valid session.
+- PASS lint/typecheck/build, 18 unit tests, expanded Auth integration and all 4 Auth HTTP/desktop/mobile cases; diff/history scan clean. UI second-factor inputs and enrollment/recovery acknowledgment are next.
+- Limits: application enrollment must still coordinate DB MFA policy and existing-session invalidation. Direct local provider enrollment in tests is a capability fixture, not a completed product enrollment flow. Full D10 remains incomplete.
+- Commit f84134bb1ad2a8da12f79d4063e62f9ae39e963d PUSHED; remote master SHA matches HEAD. Next: second-factor login UI, then MFA enrollment with recovery acknowledgment and lifecycle invalidation.
+
+## Task 02.6d — Desktop/mobile second-factor login
+
+Acceptance: provider-required MFA reveals accessible TOTP/recovery inputs; either method can establish a real app session; used recovery codes remain denied; switching methods clears the code and no credentials persist in browser storage.
+
+- Added progressive second-factor entry after the server's mfa_required response. Each attempt re-sends credentials to the existing server flow; no provider token or password is persisted. Numeric six-digit TOTP input and recovery input have labels, validation and one-time-code autocomplete. Method changes unmount the old code input.
+- PASS lint, typecheck, production build and all 4 real Auth HTTP/desktop/mobile cases. Expanded browser tests cover TOTP success, recovery success, method-switch clearing, replay denial with unauthenticated session, no local/session storage and reload clearing. Desktop/mobile screenshots inspected after clearing all credentials; no horizontal overflow.
+- Diff/history heuristic scan: no findings across 200 historical blobs. Historical media remains covered by the user's public-release authorization. Unrelated account/page.tsx formatting remains unstaged.
+- Stage 02 remains IN_PROGRESS. Product MFA enrollment, recovery acknowledgment, database MFA policy and existing-session invalidation are still outstanding; this task completes only the login UI.
+- Commit 525017faa842c116f66cf348cf78ac3ca2d3b1c7 PUSHED; HEAD and origin/master SHA verified identical. Next: MFA enrollment/recovery acknowledgment and database policy/session invalidation.
+
+## Task 02.6e — MFA cancellation/removal provider boundary
+
+Acceptance: cancel unverified enrollment without enabling MFA; removal of verified factors/recovery requires provider step-up; another account cannot remove a factor; removed factors/codes cannot authenticate.
+
+- Added server transport for factor unenrollment and recovery deletion with response validation and existing sanitized error handling. No public application endpoint added before lifecycle coordination is ready.
+- PASS lint/typecheck and 2 real provider integration scenarios: cancellation then re-enrollment; repeated cancellation denied; password-only removal denied for both TOTP/recovery; foreign-account removal denied; elevated removal succeeds; deleted recovery code and removed TOTP challenge rejected; fresh identity has no enabled factor.
+- Diff/history audit: no findings across 203 blobs; previously authorized media unchanged. Unrelated account/page.tsx formatting remains unstaged.
+- Native API behavior verified against pinned source: https://github.com/supabase/auth/blob/v2.197.0/internal/api/mfa.go and https://github.com/supabase/auth/blob/v2.197.0/internal/api/recovery_codes.go.
+- UC-M10-10 still requires a durable pending enrollment and recovery acknowledgment before product activation. Provider verification activates its factor immediately, so orchestration must represent that intermediate state explicitly and recover safely after interruptions. App session invalidation is not implied by provider session downgrade. These remain next work; no complete D10 claim.
+- Commit ae828a401fd13366fea4ec9f8ba01f95a718c0fb PUSHED; remote master SHA matches HEAD. Next: durable MFA enrollment transitions, recovery acknowledgment and application session invalidation.
+
+## Task 02.6f — Durable MFA enrollment lifecycle schema
+
+Acceptance: product activation requires verification and recovery acknowledgment; one live enrollment per account even under concurrent writes; cancellation/disable can remain resumable; terminal records cannot resurrect; metadata remains private.
+
+- Migration 0009 adds m10.mfa_enrollments with pending/verified/enabled and two-phase cancelling/cancelled, disabling/disabled states. Stores provider factor identity and milestone timestamps only, never tokens, TOTP secrets or recovery values. Immutable identity/milestones and monotonically advancing version protect transition history.
+- Database constraints require verified factor and issued/acknowledged recovery before enabling. Partial unique index includes interrupted cleanup states. Terminal records remain preserved; replacement enrollment gets a new ID. RLS FORCE, no policies/runtime grants; authenticated orchestration must supply validated provider proof in the next task.
+- PASS 13 PostgreSQL integration cases, then targeted expanded MFA test with two concurrent inserts (exactly one accepted). Covered invalid activation, missing acknowledgment, identity/milestone tampering, RLS denial, blocked replacement during disabling, terminal replay and successful replacement after completion. Local migration applied and checksums verified. Lint/typecheck and diff/history audit PASS (206 historical blobs, no findings).
+- Schema is foundational evidence only: provider reconciliation, signed-proof transition functions, session invalidation and desktop/mobile settings flow remain incomplete. Stage 02 stays IN_PROGRESS; no full D10 acceptance claimed.
+- Commit 3ff2d16933f914f66884e1000d4233a5ee5bd49e PUSHED; HEAD and remote master SHA verified identical. Next: authenticated enrollment orchestration and app-session invalidation, followed by settings UI.
+
+## Task 02.6g — Atomic application-session revocation on MFA transitions
+
+Acceptance: changing enrollment security state permanently revokes that account's existing application sessions and records the reason atomically; another account remains unaffected; rollback preserves both prior state and sessions.
+
+- Migration 0010 adds mfa_changed revocation evidence and a private trigger for enrollment state transitions. Already revoked sessions are not updated or audited twice. Metadata-only updates leave sessions unchanged. Provider session downgrade is not treated as application cookie revocation.
+- PASS all 14 real PostgreSQL integration cases. New case covers forced rollback, two sessions revoked on verification, partner isolation, acknowledgment/activation revocation, disabling/disabled revocation and exact audit count. Lint/typecheck and diff/history audit PASS (209 blobs, no findings). Local migration applied and checksums verified.
+- Scope: trigger handles existing session invalidation only. Signed-proof orchestration and issuance policy must still serialize concurrent login/MFA changes and enforce required assurance before the product MFA flow is exposed. No new runtime grants or browser endpoints; Stage 02 and D10 remain incomplete.
+- Commit 773cdb5b449212dd27f88349adcf6315826e3b2a PUSHED; remote master SHA matches HEAD. Next: signed-proof enrollment functions and serialized MFA-aware session issuance.
+
+## Task 02.6h — Database MFA assurance at session issuance
+
+Acceptance: a verified live enrollment requires signature-validated AAL2 at database issuance; pending enrollment does not silently enable MFA; login racing verification cannot leave an active password-only session.
+
+- Migration 0011 replaces issuance with the same function signature/grants, adding assurance checks against durable enrollment state. Verified cancellation/disable-in-progress retains the requirement until cleanup completes. Unknown/missing assurance fails closed. Existing provider signature/identity and account-state checks remain.
+- Enrollment state transitions update account security_version, sharing the row lock already used by issuance. The transaction that follows verification observes its assurance requirement; issuance that precedes verification is revoked by the transition trigger.
+- PASS 14 PostgreSQL cases including expanded signed-token assurance and concurrent login/verification; 2 real Auth provider scenarios after local migration; lint/typecheck and diff/history audit (212 blobs, no findings). Tested pending login, missing/aal1/unknown assurance denial, aal2 issuance, cancellation-in-progress denial and completed cancellation behavior.
+- Scope remains local signed-provider profile. Authenticated enrollment mutation functions, safe provider reconciliation, recovery acknowledgment UI and production signing/rotation remain outstanding. Full D10/Stage 02 are not complete.
+- Commit f66b68749f50c09cf633a3bf988cc9e6f449d394 PUSHED; HEAD and remote master SHA match. Next: authenticated enrollment mutation functions and provider orchestration.
+
+## Task 02.6i — Authenticated enrollment initiation/status
+
+Acceptance: enrollment initiation requires a valid application session and signed provider identity for the same account; retrying the same request is idempotent; competing enrollment is rejected; status exposes only the caller's metadata.
+
+- Migration 0012 adds begin_mfa_enrollment and current_mfa_enrollment. Actor comes from the session, is compared to verified JWT subject and rechecked after acquiring account lock. A repeated pending enrollment ID returns the same record without version change; another live ID fails. Status omits provider factor identifiers and all secret material.
+- Runtime provisioning grants only these two functions, without table access. Local migration and grants applied. PASS 2 expanded real-provider integration scenarios: cross-identity denial, concurrent same-ID retry, different-ID conflict, metadata-only result, revoked-session initiation/status denial and direct-table denial.
+- PASS all 14 PostgreSQL migration/integration cases, lint/typecheck, diff/history audit (215 blobs, no findings). User account/page.tsx formatting preserved unstaged.
+- No settings endpoint exposed yet. Next: provider-factor binding, verified transition with signed assurance, recovery issuance/acknowledgment orchestration and UI. Full D10 and Stage 02 remain incomplete.
+- Commit 1391369f40a66adb69af570c69460136b0a0d60b PUSHED; HEAD and remote master SHA verified identical. Next: authenticated factor binding and verification/acknowledgment transitions.
+
+## Task 02.6j — Versioned factor binding and signed verification transition
+
+Acceptance: only the session's signed identity can bind a factor; bound identity cannot be replaced; verification requires signed AAL2 and current version; concurrent verification changes state once and revokes old application sessions.
+
+- Migration 0013 adds a narrowly granted server function for pending factor binding/verification. Account lock precedes enrollment lock, session is rechecked, version is compared, and verification requires prior binding. Binding retry at current version is a no-op. Verification leaves product state verified, not enabled.
+- PASS 3 real provider integration scenarios, including new enrollment/factor binding, stale-version rejection, factor substitution rejection, AAL1 denial, actual TOTP verification, concurrent transition (one success), old-cookie invalidation, fresh MFA login and status verified/version 3 with enabled_at null. Cross-identity mutation denial added and re-run PASS. Local migration/grants applied; lint/typecheck and diff/history scan PASS (219 blobs, no findings).
+- Boundary: signed JWT proves identity/assurance, not a specific factor ID. Trusted server orchestration must source factor IDs from authenticated provider responses and check current factor ownership before invoking this function; no public endpoint accepts this mutation yet. Recovery issuance/acknowledgment and interrupted-operation handling remain next, so D10/Stage 02 remain incomplete.
+- Commit c5557eb933a6616b05d010da5922cbeb3ad466dc PUSHED; HEAD and remote master SHA match. Next: recovery issuance/acknowledgment transitions and server orchestration.
+
+## Task 02.6k — Recovery acknowledgment gates product activation
+
+Acceptance: verified enrollment cannot activate before recovery issuance; acknowledgment requires the matching issuance receipt, live session, signed same-account AAL2 and current version; concurrent acknowledgment activates once and revokes existing sessions.
+
+- Migration 0014 adds a private SHA-256 receipt digest and a narrowly granted recovery transition function. Issuance records only metadata; acknowledgment matches the digest, records timestamps, enables MFA and clears the digest in one transaction. Same-receipt issuance retry is a no-op. Different issuance is rejected pending an explicit rotation/reconciliation workflow.
+- PASS 3 real Auth scenarios with expanded recovery lifecycle: pre-issuance acknowledgment denied, AAL1 denied, real provider code generation, stale version/wrong receipt denied, concurrent acknowledgment exactly one success, session revoked, recovery login succeeds and status reports enabled/version 5 without receipt digest.
+- PASS 14 PostgreSQL migration/integration cases, lint/typecheck and diff/history audit (223 blobs, no findings). Local migration and least-privilege grants applied. No codes, JWTs or receipt plaintext written to source/database/report.
+- Still required: server orchestration must generate receipt randomness, deliver it only alongside actual provider-generated codes, recheck provider ownership/status and reconcile interrupted delivery/rotation. No browser endpoint exposed yet; D10/Stage 02 remain incomplete.
+- Commit f588fa62c2ec8ac2db94aae6274edd3ac3217cd0 PUSHED; HEAD and remote master SHA match. Earlier automatic approval review could not run due to usage limit; retry succeeded without bypassing review. Next: server MFA orchestration with safe resumption and recovery delivery.
+
+## Task 02.6l — Server enrollment and verification orchestration
+
+Acceptance: reauthenticate the current account before setup; resolve factor identity from private DB state; verify against provider; commit verified state and replacement app session together while old sessions are revoked.
+
+- Added server-only MfaService.start/verify. Start serializes application enroll requests with account locking and returns only enrollment/version plus provider TOTP setup material. Verify rejects stale versions before provider mutation, resolves the bound factor internally and checks the verified factor belongs to the same provider identity.
+- Migration 0015 provides a caller-scoped bound-factor lookup with an explicit runtime function grant, no table grant. Verification transition and replacement opaque session issuance share one DB transaction. Provider JWTs remain request-local and are not returned or persisted.
+- PASS 4 real provider integration scenarios including service enrollment, stale verification rejection, TOTP verification, invalidation of both prior app sessions, valid replacement and revoked-session replay denial. Typecheck and diff/history scan PASS (227 blobs, no findings). Local migration/grants applied.
+- Limits: provider side effects cannot roll back with a database transaction. Interrupted initial enrollment must be reconciled before retry; recovery generation/acknowledgment and cancellation are not yet wired into this service. No public route is exposed until these paths are handled. Stage 02 remains IN_PROGRESS.
+- Lint completed successfully (exit 0); all task checks above passed.
+- Commit 016c26a650cb9f67a27782c5c45ad1859ea23ad4 PUSHED; HEAD and remote master SHA match. Formatter also expanded the edited integration test/service layout. Next: recovery orchestration and interrupted setup reconciliation before settings routes/UI.
+
+## Task 02.6m — Recovery issuance and acknowledgment service
+
+Acceptance: require fresh password/TOTP proof and the bound verified factor; return real provider recovery codes with a random receipt; activate only with matching receipt/current version and replace revoked session atomically.
+
+- Added MfaService.issueRecovery/acknowledgeRecovery. Issuance locks/checks DB state before calling provider, returns plaintext codes only in the explicit one-time result, and persists only receipt digest. Acknowledgment checks provider recovery availability, records activation and issues the replacement opaque session in one transaction.
+- PASS 4 real Auth integration scenarios. Expanded service test covers complete start/verify/issue/acknowledge path, wrong receipt denial preserving the current session, successful activation invalidating it, working replacement and actual recovery-code login. Lint/typecheck and diff/history audit PASS (232 blobs, no findings).
+- Recovery material/token payloads are not logged, cached or committed. Provider side effects and response delivery still require reconciliation after interruptions; no public endpoint/UI exposed yet. Next: recover safely from lost enrollment/recovery responses and allow cancellation before exposing setup. Stage 02/D10 remain incomplete.
+- Commit 79e7a4a7ae141f67098b1433b25394e075b87ad5 PUSHED; HEAD and remote master SHA match. Next: interrupted recovery delivery reconciliation and setup cancellation.
+
+## Task 02.6n — Recovery redelivery invalidates stale acknowledgment
+
+Acceptance: after losing an issuance response, authenticated user can replace the recovery set; old receipt cannot acknowledge new codes; old codes no longer authenticate; current status provides the version needed to resume.
+
+- Migration 0016 and MfaService.replaceRecovery reserve/commit a new receipt digest before provider rotation. A second transaction rechecks the reservation/version and holds the account lock during provider mutation. Thus an older receipt is already invalid even if rotation or delivery fails. Same reservation check is a no-op; stale versions fail before mutation.
+- Added authenticated metadata-only service status. Original issuance timestamp is preserved; replacement advances version without falsely enabling MFA. No plaintext recovery store introduced.
+- PASS 4 real Auth scenarios, including service issuance/replacement, status resume, old-receipt denial, old-code denial, new acknowledgment and new-code login. Lint/typecheck and diff/history audit PASS (235 blobs, no findings). Local migration and explicit function grant applied.
+- Limits: this path replaces an existing provider recovery set. Recovery-set absence after a failed initial generation, interrupted TOTP enrollment, cancellation and full failure-injection coverage remain to be handled before public settings endpoints. Stage 02/D10 remain incomplete.
+- Commit a048f475bcdeacbeb23c90dec18bfd8ba2768a77 PUSHED; HEAD and remote master SHA match. Next: provider recovery absence reconciliation and cancellation/resume of interrupted setup.
+
+## Task 02.6o — Reconcile missing provider recovery sets
+
+Acceptance: redelivery can recreate a missing provider set or rotate an existing set, while authentication/network errors remain failures and never imply absence.
+
+- Provider transport recognizes only GET recovery status 404 with exact mfa_factor_not_found as absence. Added optional-status method; ordinary recoveryStatus retains failure behavior. No raw provider error text is propagated.
+- Redelivery checks current provider status under its existing account lock/reservation before choosing generate or regenerate. The old receipt remains invalidated before either operation.
+- PASS 4 real Auth scenarios: test removes the synthetic user's actual recovery set after app issuance, confirms absence, recreates through service, rotates again, rejects prior codes/receipt and completes activation/new-code login. Invalid token status remains denied. Lint/typecheck and diff/history audit PASS (240 blobs, no findings).
+- Remaining before settings endpoints: interrupted TOTP setup reconciliation, cancellation/disable orchestration and broader failure/concurrency coverage. Stage 02/D10 remain incomplete.
+- Commit 235b7fd278802c85e215391aa775bbfcd2ed2d9d PUSHED; HEAD and remote master SHA match. Edited service/provider/test files also received formatter layout changes. Next: interrupted TOTP setup and cancellation/disable orchestration.
+
+## Task 02.6p — Cancel unverified TOTP setup
+
+Acceptance: authenticated owner can cancel pending setup, remove only its bound unverified factor, terminate enrollment and replace revoked app session; verified factors cannot use this path; already-removed factor permits reconciliation.
+
+- Added scoped cancellation function and MfaService.cancelPending. Account lock/version check precedes provider cleanup. Provider identity is refreshed under lock; any verified factor denies this low-assurance cancellation path. Terminal enrollment metadata is retained through cancelling/cancelled transitions; replacement app session commits with them.
+- Provider identity now exposes validated unverified TOTP IDs to server orchestration. Missing bound factor is treated as completed cleanup after interruption; authentication/provider failures remain errors.
+- PASS 5 real Auth scenarios, plus targeted re-run after adding verified-setup cancellation denial. New scenario covers cancellation, old-cookie revocation, empty active status, provider factor removal, fresh setup, external factor removal followed by reconciliation and stale-cookie replay denial. Lint/typecheck and diff/history scan PASS (244 blobs, no findings). Migration/grants applied locally.
+- Remaining: orphan initial provider factors when DB binding never committed, cancellation of verified-but-not-enabled setup, full MFA disable and public settings UI. Stage 02/D10 remain incomplete.
+- Commit 93d060f813dd695297dd848fa64dff572ba07059 PUSHED; HEAD and remote master SHA match. Next: reconcile orphan setup factors and implement elevated cancellation/disable.
+
+## Task 02.6q — Reconcile orphan unverified TOTP factors
+
+Acceptance: retry setup when provider factor creation succeeded but DB binding did not; remove only the authenticated user's unverified Our Space factors, preserving unrelated factors and refusing verified MFA.
+
+- Provider identity exposes a separately filtered list for unverified TOTP factors with exact Our Space friendly name. Start refreshes identity under the account lock, denies verified MFA, cleans only those unbound factors and then generates/binds new setup material. Existing bound enrollments still require explicit cancellation rather than silent replacement.
+- PASS 5 real Auth scenarios, plus targeted expanded test creating an actual orphan Our Space factor and a differently named factor. Retry removes the orphan (challenge denied), leaves the unrelated factor intact, supports cancellation/restart and reconciles missing bound factors. Lint/typecheck and diff/history audit PASS (250 blobs, no findings).
+- Next: elevated cancellation/disable with safe recovery after provider-side deletion, then HTTP/settings UI and desktop/mobile evidence. Stage 02/D10 remain incomplete.
+- Commit 60673e54939dcf57538199af4f6c1a8d7da63a46 PUSHED; HEAD and remote master SHA match. Next: elevated cancellation and disable, including interrupted provider cleanup.
+
+## Task 02.6r — Authorized resumable MFA removal boundary
+
+Acceptance: removal intent needs a live session plus same-account signed AAL2; finalization after provider cleanup requires signed active identity and the previously authorized random capability; wrong capability/replay fails and old sessions are revoked.
+
+- Migration 0018 adds private removal receipt digest and authorize/finish functions. Authorization chooses cancelling or disabling, clears pending recovery acknowledgment and revokes sessions. Finalization checks active account, signed subject, transitional state and receipt, then clears the receipt and preserves terminal enrollment metadata.
+- Finalization can use a fresh password-authenticated provider token plus capability because a deleted TOTP factor cannot supply another challenge. The capability must originate from AAL2 authorization; server orchestration must verify actual provider cleanup before finalizing. No public endpoint is exposed yet.
+- PASS 5 real Auth scenarios, including AAL1 authorization denial, AAL2 removal intent, session revocation, wrong receipt denial, actual recovery/TOTP deletion, fresh identity completion, replay denial and subsequent password login. PASS 14 PostgreSQL migration/integration cases, lint/typecheck, diff/history audit (271 blobs, no findings). Local migration/grants applied.
+- Preserved intervening user formatting commit d87aa8a. Next: server prepare/resume removal methods with cleanup checks and safe receipt delivery, then HTTP/settings UI. Stage 02/D10 remain incomplete.
+- Commit 2452b43a16ea01d92a45bbe3890ff5c396149d3b PUSHED; HEAD and remote master SHA match. Next: server removal prepare/resume orchestration with provider cleanup verification.
+
+## Task 02.6s — Server MFA removal prepare/resume
+
+Acceptance: step-up authorizes removal before provider mutation; capability is checked before cleanup; resume handles already-removed factor; completion checks provider state and rejects wrong/replayed capability.
+
+- Added prepareRemoval/resumeRemoval service methods and a private capability-scoped lookup that locks the account before external cleanup. Prepare accepts TOTP or recovery step-up and returns a random receipt without deleting factors. Resume requires password authentication, receipt and step-up while factors remain; after verified cleanup it finalizes the terminal state. New normal login is required afterward.
+- Cleanup removes recovery set before the bound TOTP factor, then rereads identity/status to prove both absent. Provider failures roll back DB finalization; the previously committed capability remains available for retry. No raw provider token is persisted/returned.
+- PASS 6 real Auth integration scenarios and a targeted expanded re-run covering enabled-MFA disable with recovery cleanup plus verified-setup cancellation resumed after external TOTP removal. Wrong receipt/replay denied, old sessions revoked, normal login works after completion. Lint/typecheck and diff/history audit PASS (275 blobs, no findings). Migration/grants applied locally.
+- Remaining before HTTP/UI exposure: deliver removal receipt safely across requests and recover from losing the prepare response before provider mutation; complete error mapping and browser desktop/mobile flows. Stage 02/D10 remain incomplete.
+- Commit 5cee3b3310264ab2ebbf5297ac7ff3bc1f6b5eae PUSHED; HEAD and remote master SHA match. Next: lost prepare-response recovery and safe removal receipt transport, then MFA settings routes/UI.
+
+## Task 02.6t — Renew lost removal-prepare response
+
+Acceptance: while provider factor remains, user can log in with MFA and reauthorize a pending cancellation/disable; a new receipt invalidates the old receipt and preserves intent/current-version checks.
+
+- Migration 0020 permits AAL2-authorized receipt replacement in cancelling/disabling states. Service prepareRemoval supports those states after a fresh password/second-factor check. Same-state renewal preserves lifecycle intent and advances version; terminal states remain excluded.
+- PASS 6 real Auth scenarios. Removal service test now loses/replaces the prepare capability for both cancellation and disable, proves old receipt denial, then completes with the new receipt (including cleanup already completed at provider). Lint/typecheck and diff/history audit PASS (280 blobs, no findings). Local migration applied; function signature/grant preserved.
+- Scope: renewal requires the factor still available for step-up. The next HTTP task must deliver a durable HttpOnly removal receipt before initiating provider deletion; completed cleanup resumes via that receipt. Full browser workflows remain outstanding; Stage 02/D10 not complete.
+- Commit 5f157d9c2c57d08c80235b763bd1012cf8931ff9 PUSHED; remote SHA matches HEAD. Diff check allowed only the existing extra EOF blank line in immutable applied migration 0020; other whitespace checks passed. Next: HTTP MFA actions and durable HttpOnly removal receipt.
+
+## Task 02.6u — MFA HTTP actions and protected receipts
+
+Acceptance: expose authenticated setup/verification/recovery/cancellation/removal actions with same-origin protection; provider tokens and app session tokens never appear in JSON; recovery/removal receipts are HttpOnly cookies and removal cleanup happens only on a subsequent request carrying the receipt.
+
+- Wired MfaService into runtime and Auth route. Added caller-scoped status, setup/verify/issue/replace/acknowledge/cancel/prepare/resume actions, bounded input validation and explicit confirmation flags for acknowledgment/cancellation/removal. Existing origin checks and no-store headers apply throughout.
+- Receipts are cookie-scoped to /api/auth, HttpOnly, SameSite Strict and Secure for HTTPS. Prepare delivers receipt and clears the app cookie; resume reads that cookie and clears it after completion. Setup secrets/codes are returned only where required for user enrollment; signed provider tokens and opaque app session tokens remain out of JSON.
+- PASS production build, lint/typecheck, all 5 Auth HTTP/desktop/mobile cases. New real HTTP test enables and disables MFA, verifies safe response keys/cookie flags, rejects missing origin and missing confirmation, checks revoked session, resume marker, cleared receipt/replay denial and subsequent login. Diff/history audit clean (284 blobs).
+- Receipt cookies currently use browser-session lifetime and survive reloads, not guaranteed browser data clearing/restart; persistent lifetime and recovery-proofing remain security review work. Removal-state GET is only a cookie-presence hint, never authorization. Database conflict failures still return sanitized unavailable pending refined UX handling. Settings UI and full D10 desktop/mobile acceptance remain next; Stage 02 incomplete.
+- Commit c87ddc75a6858e22ed266b7b0f5ae9977b942e83 PUSHED; HEAD and remote master SHA match. Next: MFA settings UI, recovery/removal resumption UX and full desktop/mobile lifecycle tests.
+
+## Task 02.6v — MFA settings on desktop and mobile
+
+Acceptance: authenticated users can enroll and verify TOTP, view and acknowledge recovery codes, and prepare/resume MFA removal after reload; sensitive setup material stays out of browser storage and disappears after completion.
+
+- Added /account/security with server-backed lifecycle status, reauthentication forms, explicit confirmation, transient setup key/recovery codes, cancellation/replacement controls and cookie-backed removal continuation. Account page links to security settings. Missing session clears displayed setup material.
+- PASS lint, production build, typecheck and all 7 Auth HTTP/browser cases (3 HTTP, 2 desktop, 2 mobile). Real local Auth/browser tests enroll, verify, issue codes, reject acknowledgment without confirmation, enable MFA, prepare removal, reload, finish removal and log in again. Browser storage remains empty and HttpOnly receipts are not visible to JavaScript. Desktop/mobile screenshots inspected; no horizontal overflow.
+- Diff check PASS; history/worktree audit scanned 288 blobs with no findings. Historical binary media remains manually reviewed under the owner's public-release authorization; heuristic scanning is not proof of absence of all sensitive content.
+- Remaining: QR setup, expanded cancellation/recovery-replacement browser coverage, receipt lifetime/recovery review, refined failure UX and other Stage 02 requirements. This task does not complete D10 or Stage 02. Next: test interrupted setup/recovery replacement through the UI.
