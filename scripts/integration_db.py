@@ -18,6 +18,339 @@ from seed_local import seed
 
 
 class MigrationIntegrationTests(unittest.TestCase):
+    def test_disconnect_step_up_uses_signed_fresh_password_not_refresh_iat(self):
+        migrate(database=self.database)
+        seed(self.database)
+        account='10000000-0000-4000-8000-000000000001'
+        key=secrets.token_urlsafe(48)
+        sql(f"INSERT INTO app_internal.auth_verifier VALUES (true,'https://auth.ourspace.test','{key}'); UPDATE m10.accounts SET state='active'; INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('a',64),now()+interval '1 hour');",self.database)
+        now=int(time.time())
+        claims=dict(iss='https://auth.ourspace.test',aud='authenticated',role='authenticated',sub=account,email='synthetic@ourspace.test',is_anonymous=False,iat=now-1,exp=now+300,aal='aal1',amr=[dict(method='password',timestamp=now-1)])
+        def proof(payload,signing_key=key):
+            def encode(value): return base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip('=')
+            body=encode(dict(alg='HS256',typ='JWT'))+'.'+encode(payload)
+            return body+'.'+base64.urlsafe_b64encode(hmac.new(signing_key.encode(),body.encode(),hashlib.sha256).digest()).decode().rstrip('=')
+        session_char="a"
+        def check(payload,signing_key=key):
+            return sql(f"SELECT app_internal.disconnect_actor(repeat('{session_char}',64),'{proof(payload,signing_key)}');",self.database)
+        self.assertEqual(check(claims),account)
+        for changed in [dict(amr=[]),dict(amr=None),dict(amr=[dict(method='password',timestamp=now-301)]),dict(amr=[dict(method='password',timestamp=now+300)]),dict(amr=[dict(method='token_refresh',timestamp=now-1)]),dict(sub=str(uuid.uuid4())),dict(exp=now-1)]:
+            with self.assertRaises(subprocess.CalledProcessError): check({**claims,**changed})
+        with self.assertRaises(subprocess.CalledProcessError): check(claims,secrets.token_urlsafe(48))
+        enrollment=str(uuid.uuid4())
+        sql(f"INSERT INTO m10.mfa_enrollments(id,account_id) VALUES ('{enrollment}','{account}'); UPDATE m10.mfa_enrollments SET state='verified',provider_factor_id='{uuid.uuid4()}',verified_at=clock_timestamp();",self.database)
+        # MFA verification intentionally revokes old sessions; use a new AAL2 session fixture.
+        session_char="b"
+        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('b',64),now()+interval '1 hour');",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): check(claims)
+        for amr in [claims['amr'],claims['amr']+[dict(method='totp',timestamp=now-301)]]:
+            with self.assertRaises(subprocess.CalledProcessError): check({**claims,'aal':'aal2','amr':amr})
+        self.assertEqual(check({**claims,'aal':'aal2','amr':claims['amr']+[dict(method='totp',timestamp=now-1)]}),account)
+        sql("UPDATE m10.sessions SET revoked_at=now();",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): check(claims)
+
+    def test_disconnect_origin_is_member_bound_immutable_and_thirty_days(self):
+        migrate(database=self.database)
+        seed(self.database)
+        a = '10000000-0000-4000-8000-000000000001'
+        b = '10000000-0000-4000-8000-000000000002'
+        key, space = str(uuid.uuid4()), str(uuid.uuid4())
+        sql(f"""BEGIN;
+UPDATE m10.accounts SET state='active';
+INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{key}','{a}',repeat('a',64));
+UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{key}';
+UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{key}';
+INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{key}');
+INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+COMMIT;""",self.database)
+        insert=f"INSERT INTO m10.space_disconnects(space_id,initiated_by) VALUES ('{space}','{a}');"
+        with self.assertRaises(subprocess.CalledProcessError): sql(insert,self.database)
+        self.assertEqual(sql('SELECT count(*) FROM m10.space_disconnects;',self.database),'0')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"BEGIN; UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}'; {insert.replace(a,str(uuid.uuid4()))} COMMIT;",self.database)
+        self.assertEqual(sql(f"SELECT state FROM m10.couple_spaces WHERE id='{space}';",self.database),'active')
+        sql(f"BEGIN; {insert} UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE m10.couple_spaces SET state='frozen' WHERE id='{space}'; COMMIT;",self.database)
+        self.assertEqual(sql("SET timezone='America/New_York'; SELECT extract(epoch FROM processing_until-initiated_at)::bigint FROM m10.space_disconnects;",self.database),str(30*86400))
+        self.assertEqual(sql("SELECT count(*) FROM m10.couple_memberships WHERE space_state='frozen';",self.database),'2')
+        for statement in [insert,'DELETE FROM m10.space_disconnects;',"UPDATE m10.space_disconnects SET initiated_at=now();",f"UPDATE m10.couple_spaces SET state='active' WHERE id='{space}';"]:
+            with self.assertRaises(subprocess.CalledProcessError): sql(statement,self.database)
+        role='disconnect_test_'+uuid.uuid4().hex
+        try:
+            sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA m10 TO {role}; GRANT SELECT ON m10.space_disconnects TO {role};',self.database)
+            self.assertEqual(sql(f'BEGIN; SET LOCAL ROLE {role}; SELECT count(*) FROM m10.space_disconnects; COMMIT;',self.database),'0')
+        finally: sql(f'DROP OWNED BY {role}; DROP ROLE {role};',self.database)
+
+    def test_pairing_request_budget_concurrency_identity_and_expiry(self):
+        migrate(database=self.database)
+        seed(self.database)
+        a = '10000000-0000-4000-8000-000000000001'
+        b = '10000000-0000-4000-8000-000000000002'
+        role = 'budget_test_' + uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.consume_pairing_request(text,text) TO {role}; UPDATE m10.accounts SET state='active';",self.database)
+        try:
+            for account,token in [(a,'a'),(a,'b'),(b,'c')]:
+                sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            def consume(token='a',action='inspect'):
+                return sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT allowed::text || ':' || retry_after::text FROM app_internal.consume_pairing_request(repeat('{token}',64),'{action}'); COMMIT;",self.database)
+            with self.assertRaises(subprocess.CalledProcessError): consume()
+            sql("INSERT INTO app_internal.pairing_request_policies VALUES ('inspect',3,60),('revoke',2,60);",self.database)
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                results=list(pool.map(lambda i: consume('a' if i%2 else 'b'),range(8)))
+            self.assertEqual(results.count('true:0'),3)
+            self.assertEqual(sum(value.startswith('false:') for value in results),5)
+            self.assertTrue(all(1 <= int(v.split(':')[1]) <= 60 for v in results if v.startswith('false:')))
+            self.assertEqual(consume('c'),'true:0')
+            self.assertEqual(consume('a','revoke'),'true:0')
+            self.assertEqual(sql(f"SELECT requests FROM app_internal.pairing_request_budgets WHERE account_id='{a}' AND action='inspect';",self.database),'3')
+            sql(f"UPDATE app_internal.pairing_request_budgets SET window_started_at=now()-interval '61 seconds' WHERE account_id='{a}';",self.database)
+            self.assertEqual(consume(),'true:0')
+            with self.assertRaises(subprocess.CalledProcessError): consume('d')
+            with self.assertRaises(subprocess.CalledProcessError):
+                sql(f'BEGIN; SET LOCAL ROLE {role}; SELECT * FROM app_internal.pairing_request_budgets; COMMIT;',self.database)
+            sql("UPDATE m10.sessions SET revoked_at=now() WHERE token_hash=repeat('a',64);",self.database)
+            with self.assertRaises(subprocess.CalledProcessError): consume()
+        finally:
+            sql(f'DROP OWNED BY {role}; DROP ROLE {role};',self.database)
+
+    def test_pairing_identity_inspection_is_capability_and_participant_scoped(self):
+        migrate(database=self.database)
+        seed(self.database)
+        a = '10000000-0000-4000-8000-000000000001'
+        b = '10000000-0000-4000-8000-000000000002'
+        c = str(uuid.uuid4())
+        key = str(uuid.uuid4())
+        role = 'inspect_test_' + uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.inspect_pairing_invitation(text,uuid,text),app_internal.list_pairing_invitations(text) TO {role}; INSERT INTO m10.accounts(id) VALUES ('{c}'); UPDATE m10.accounts SET state='active';",self.database)
+        try:
+            for account,token in [(a,'a'),(b,'b'),(c,'c')]:
+                sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{key}','{a}',repeat('d',64));",self.database)
+            def inspect(actor,digest='e',columns='count(*)'):
+                return sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT {columns} FROM app_internal.inspect_pairing_invitation(repeat('{actor}',64),'{key}',repeat('{digest}',64)); COMMIT;",self.database)
+            def listing(actor):
+                return sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT count(*) FROM app_internal.list_pairing_invitations(repeat('{actor}',64)); COMMIT;",self.database)
+            self.assertEqual(inspect('a'),'1')
+            self.assertEqual(inspect('b'),'0')
+            self.assertEqual(inspect('e','d'),'0')
+            self.assertEqual(inspect('b','d','creator_id'),a)
+            self.assertEqual(inspect('b','d','recipient_id IS NULL'),'t')
+            self.assertEqual(listing('b'),'0')
+            sql(f"UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{key}';",self.database)
+            self.assertEqual(inspect('c','d'),'0')
+            self.assertEqual(inspect('b'),'1')
+            self.assertEqual(listing('b'),'1')
+            fields=json.loads(inspect('a',columns='row_to_json(inspect_pairing_invitation)'))
+            self.assertEqual(set(fields),{'id','state','expires_at','version','creator_id','creator_name','recipient_id','recipient_name','space_id'})
+            self.assertEqual(fields['recipient_id'],b)
+            sql(f"UPDATE m10.accounts SET state='deactivated' WHERE id='{b}';",self.database)
+            self.assertEqual(inspect('b'),'0')
+            self.assertEqual(inspect('a',columns='recipient_name IS NULL'),'t')
+            sql(f"UPDATE m10.pairing_invitations SET state='revoked',ended_at=clock_timestamp() WHERE id='{key}';",self.database)
+            self.assertEqual(inspect('c','d'),'0')
+            self.assertEqual(inspect('a',columns='state'),'revoked')
+        finally:
+            sql(f'DROP OWNED BY {role}; DROP ROLE {role};',self.database)
+
+    def test_final_pairing_confirmation_runtime_concurrency_and_rollback(self):
+        migrate(database=self.database)
+        seed(self.database)
+        a = '10000000-0000-4000-8000-000000000001'
+        b = '10000000-0000-4000-8000-000000000002'
+        c = str(uuid.uuid4())
+        role = 'confirm_test_' + uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.confirm_pairing(text,uuid,uuid,uuid,bigint,boolean) TO {role}; INSERT INTO m10.accounts(id) VALUES ('{c}'); UPDATE m10.accounts SET state='active';",self.database)
+        try:
+            for account,token in [(a,'a'),(b,'b'),(c,'c')]:
+                sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            def invite(creator):
+                key=str(uuid.uuid4())
+                sql(f"INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{key}','{creator}','{secrets.token_hex(32)}'); UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{key}';",self.database)
+                return key
+            first,second=invite(a),invite(c)
+            def command(key=first,actor='a',recipient=b,version=2,confirmed='true',receipt=None,suffix=''):
+                return f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.confirm_pairing(repeat('{actor}',64),'{receipt or uuid.uuid4()}','{key}','{recipient}',{version},{confirmed}); {suffix} COMMIT;"
+            def denied(statement):
+                with self.assertRaises(subprocess.CalledProcessError): sql(statement,self.database)
+            for statement in [command(actor='b'),command(recipient=c),command(version=1),command(confirmed='false'),command(suffix='SELECT 1/0;')]:
+                denied(statement)
+            self.assertEqual(sql('SELECT count(*) FROM m10.couple_spaces;',self.database),'0')
+            self.assertEqual(sql('SELECT count(*) FROM app_internal.audit_events;',self.database),'0')
+            self.assertEqual(sql(f"SELECT state FROM m10.pairing_invitations WHERE id='{first}';",self.database),'awaiting_confirmation')
+            receipt1,receipt2=str(uuid.uuid4()),str(uuid.uuid4())
+            statements=[command(receipt=receipt1),command(key=second,actor='c',receipt=receipt2)]
+            def attempt(statement):
+                try: return sql(statement,self.database)
+                except subprocess.CalledProcessError: return 'denied'
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                outcomes=list(pool.map(attempt,statements))
+            self.assertEqual(outcomes.count('denied'),1)
+            winner=0 if outcomes[0]!='denied' else 1
+            self.assertEqual(sql(statements[winner],self.database),outcomes[winner])
+            self.assertEqual(sql('SELECT count(*) FROM m10.couple_spaces;',self.database),'1')
+            self.assertEqual(sql('SELECT count(*) FROM m10.couple_memberships;',self.database),'2')
+            for table in ['command_receipts','audit_events','outbox']:
+                self.assertEqual(sql(f'SELECT count(*) FROM app_internal.{table};',self.database),'1')
+            denied(f'BEGIN; SET LOCAL ROLE {role}; SELECT * FROM m10.couple_memberships; COMMIT;')
+            self.assertEqual(sql("SELECT count(*) FROM m10.pairing_invitations WHERE state='awaiting_confirmation';",self.database),'1')
+        finally:
+            sql(f'DROP OWNED BY {role}; DROP ROLE {role};',self.database)
+
+    def test_invitation_decisions_authorization_race_and_replay(self):
+        migrate(database=self.database)
+        seed(self.database)
+        a = '10000000-0000-4000-8000-000000000001'
+        b = '10000000-0000-4000-8000-000000000002'
+        c = str(uuid.uuid4())
+        role = 'decision_test_' + uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.decide_pairing_invitation(text,uuid,uuid,text,text) TO {role}; INSERT INTO m10.accounts(id) VALUES ('{c}'); UPDATE m10.accounts SET state='active';",self.database)
+        try:
+            for account,token in [(a,'a'),(b,'b'),(c,'c')]:
+                sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            def invite(expired=False):
+                key=str(uuid.uuid4())
+                dates=",created_at,expires_at" if expired else ''
+                values=",now()-interval '3 days',now()-interval '1 day'" if expired else ''
+                sql(f"INSERT INTO m10.pairing_invitations(id,creator_id,token_hash{dates}) VALUES ('{key}','{a}','{hashlib.sha256(key.encode()).hexdigest()}'{values});",self.database)
+                return key
+            def command(key,actor,action,receipt=None,wrong=False):
+                digest='0'*64 if wrong else hashlib.sha256(key.encode()).hexdigest()
+                return f"BEGIN; SET LOCAL ROLE {role}; SELECT state FROM app_internal.decide_pairing_invitation(repeat('{actor}',64),'{receipt or uuid.uuid4()}','{key}','{action}','{digest}'); COMMIT;"
+            def denied(statement):
+                with self.assertRaises(subprocess.CalledProcessError): sql(statement,self.database)
+            key=invite()
+            denied(command(key,'a','accept'))
+            denied(command(key,'b','revoke'))
+            denied(command(key,'b','accept',wrong=True))
+            receipt=str(uuid.uuid4())
+            self.assertEqual(sql(command(key,'b','accept',receipt),self.database),'awaiting_confirmation')
+            self.assertEqual(sql(command(key,'b','accept',receipt),self.database),'awaiting_confirmation')
+            denied(command(key,'c','accept'))
+            denied(command(key,'c','reject'))
+            self.assertEqual(sql('SELECT count(*) FROM app_internal.audit_events;',self.database),'1')
+            self.assertEqual(sql(command(key,'b','reject'),self.database),'rejected')
+            denied(command(key,'b','accept'))
+            denied(command(invite(True),'b','accept'))
+            key=invite()
+            def attempt(statement):
+                try: return sql(statement,self.database)
+                except subprocess.CalledProcessError: return 'denied'
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                outcomes=list(pool.map(attempt,[command(key,'b','accept'),command(key,'a','revoke')]))
+            self.assertIn('revoked',outcomes)
+            self.assertEqual(sql(f"SELECT state FROM m10.pairing_invitations WHERE id='{key}';",self.database),'revoked')
+            denied(command(key,'b','accept'))
+            self.assertEqual(sql('SELECT count(*) FROM m10.couple_spaces;',self.database),'0')
+        finally:
+            sql(f'DROP OWNED BY {role}; DROP ROLE {role};',self.database)
+
+    def test_create_invitation_runtime_authorization_idempotency_and_audit(self):
+        migrate(database=self.database)
+        seed(self.database)
+        a = '10000000-0000-4000-8000-000000000001'
+        b = '10000000-0000-4000-8000-000000000002'
+        role = 'invite_test_' + uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.create_pairing_invitation(text,uuid,text) TO {role};",self.database)
+        try:
+            sql(f"UPDATE m10.accounts SET state='active' WHERE id='{a}'; INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{a}',repeat('a',64),now()+interval '1 hour'),('{uuid.uuid4()}','{b}',repeat('b',64),now()+interval '1 hour');",self.database)
+            invitation = str(uuid.uuid4())
+            def command(session='a', key=invitation, digest='c', suffix=''):
+                return f"BEGIN; SET LOCAL ROLE {role}; SELECT id FROM app_internal.create_pairing_invitation(repeat('{session}',64),'{key}',repeat('{digest}',64)); {suffix} COMMIT;"
+            for token in ['b','d']:
+                with self.assertRaises(subprocess.CalledProcessError): sql(command(token),self.database)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                for result in pool.map(lambda _: sql(command(),self.database),range(2)):
+                    self.assertEqual(result,invitation)
+            for table in ['m10.pairing_invitations','app_internal.command_receipts','app_internal.audit_events','app_internal.outbox']:
+                self.assertEqual(sql(f'SELECT count(*) FROM {table};',self.database),'1')
+                with self.assertRaises(subprocess.CalledProcessError):
+                    sql(f'BEGIN; SET LOCAL ROLE {role}; SELECT * FROM {table}; COMMIT;',self.database)
+            with self.assertRaises(subprocess.CalledProcessError): sql(command(digest='e'),self.database)
+            with self.assertRaises(subprocess.CalledProcessError): sql(command(key=str(uuid.uuid4()),digest='f',suffix='SELECT 1/0;'),self.database)
+            self.assertEqual(sql('SELECT count(*) FROM m10.pairing_invitations;',self.database),'1')
+            space = str(uuid.uuid4())
+            sql(f"""BEGIN;
+UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+COMMIT;""",self.database)
+            with self.assertRaises(subprocess.CalledProcessError): sql(command(key=str(uuid.uuid4()),digest='e'),self.database)
+            sql("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE token_hash=repeat('a',64);",self.database)
+            with self.assertRaises(subprocess.CalledProcessError): sql(command(),self.database)
+            self.assertEqual(sql('SELECT count(*) FROM m10.couple_spaces;',self.database),'1')
+        finally:
+            sql(f'DROP OWNED BY {role}; DROP ROLE {role};',self.database)
+
+    def test_couple_space_exact_membership_and_competing_activation(self):
+        migrate(database=self.database)
+        seed(self.database)
+        a = '10000000-0000-4000-8000-000000000001'
+        b = '10000000-0000-4000-8000-000000000002'
+        c = str(uuid.uuid4())
+        sql(f"INSERT INTO m10.accounts(id,state) VALUES ('{c}','active');", self.database)
+        def invitation(recipient):
+            key = str(uuid.uuid4())
+            sql(f"""INSERT INTO m10.pairing_invitations(id,creator_id,token_hash)
+VALUES ('{key}','{a}','{secrets.token_hex(32)}');
+UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{recipient}',accepted_at=clock_timestamp() WHERE id='{key}';
+UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{key}';""", self.database)
+            return key
+        first, second = invitation(b), invitation(c)
+        def activation(invite, recipient, incomplete=False):
+            space = str(uuid.uuid4())
+            statement = f"BEGIN; INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invite}'); INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1)"
+            if not incomplete:
+                statement += f",('{space}','{recipient}',2)"
+            return statement + '; COMMIT;'
+        for statement in [activation(first,b,True), activation(first,c)]:
+            with self.assertRaises(subprocess.CalledProcessError):
+                sql(statement, self.database)
+        self.assertEqual(sql('SELECT count(*) FROM m10.couple_spaces;', self.database), '0')
+        def attempt(statement):
+            try:
+                sql(statement,self.database)
+                return True
+            except subprocess.CalledProcessError:
+                return False
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(attempt,[activation(first,b),activation(second,c)]))
+        self.assertEqual(sum(results),1)
+        self.assertEqual(sql('SELECT count(*) FROM m10.couple_spaces;', self.database),'1')
+        self.assertEqual(sql('SELECT count(*) FROM m10.couple_memberships;', self.database),'2')
+        for statement in ["DELETE FROM m10.couple_memberships;", "UPDATE m10.couple_memberships SET slot=3;", "UPDATE m10.couple_memberships SET space_state='frozen';"]:
+            with self.assertRaises(subprocess.CalledProcessError):
+                sql(statement,self.database)
+        sql("UPDATE m10.couple_spaces SET state='disconnecting'; UPDATE m10.couple_spaces SET state='frozen';",self.database)
+        self.assertEqual(sql("SELECT count(*) FROM m10.couple_memberships WHERE space_state='frozen';",self.database),'2')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql("UPDATE m10.couple_spaces SET state='active';",self.database)
+
+    def test_pairing_invitation_consent_expiry_and_immutability(self):
+        migrate(database=self.database)
+        seed(self.database)
+        a = '10000000-0000-4000-8000-000000000001'
+        b = '10000000-0000-4000-8000-000000000002'
+        invitation = str(uuid.uuid4())
+        sql(f"INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));", self.database)
+        self.assertEqual(sql("SELECT expires_at-created_at = interval '48 hours' FROM m10.pairing_invitations;", self.database), 't')
+        def denied(statement):
+            with self.assertRaises(subprocess.CalledProcessError):
+                sql(statement, self.database)
+        denied("UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp();")
+        denied(f"UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{a}',accepted_at=clock_timestamp();")
+        denied("UPDATE m10.pairing_invitations SET state='expired',ended_at=clock_timestamp();")
+        sql(f"UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp();", self.database)
+        self.assertEqual(sql("SELECT state || ':' || version FROM m10.pairing_invitations;", self.database), 'awaiting_confirmation:2')
+        denied("UPDATE m10.pairing_invitations SET state='pending',accepted_by=NULL,accepted_at=NULL;")
+        sql("UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp();", self.database)
+        denied("UPDATE m10.pairing_invitations SET state='pending',confirmed_at=NULL,ended_at=NULL,accepted_by=NULL,accepted_at=NULL;")
+        denied(f"DELETE FROM m10.accounts WHERE id='{a}';")
+        expired = str(uuid.uuid4())
+        sql(f"INSERT INTO m10.pairing_invitations(id,creator_id,token_hash,created_at,expires_at) VALUES ('{expired}','{a}',repeat('b',64),now()-interval '3 days',now()-interval '1 day');", self.database)
+        denied(f"UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=created_at+interval '1 hour' WHERE id='{expired}';")
+        sql(f"UPDATE m10.pairing_invitations SET state='expired',ended_at=clock_timestamp() WHERE id='{expired}';", self.database)
+        self.assertEqual(sql("SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid='m10.pairing_invitations'::regclass;", self.database), 't')
+
     def test_mfa_transitions_revoke_only_own_sessions_atomically(self):
         migrate(database=self.database)
         seed(self.database)

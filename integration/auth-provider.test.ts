@@ -1,11 +1,14 @@
+import { SpaceService } from "../src/modules/m10/spaces/service.server";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { Pool } from "pg";
 import { afterAll, expect, test } from "vitest";
 import { AuthProvider } from "../src/modules/m10/auth/provider.server";
 import { createDatabase } from "../src/server/database.server";
 import { SessionService } from "../src/modules/m10/auth/session.server";
 import { localTotp } from "./local-totp";
 import { RecoveryService } from "../src/modules/m10/auth/recovery.server";
+import { PairingService } from "../src/modules/m10/pairing/service.server";
 import { MfaService } from "../src/modules/m10/auth/mfa.server";
 
 const auth = new AuthProvider("http://127.0.0.1:55433");
@@ -1189,7 +1192,6 @@ test("credential change gate blocks fresh sessions until same-account receipt co
   });
 }, 30_000);
 
-
 test("recovery service prepares before mutation and completes or reconciles provider update", async () => {
   for (const mode of ["normal", "interrupted", "mfa"]) {
     const email = `reset-service-${randomUUID()}@ourspace.test`;
@@ -1197,33 +1199,77 @@ test("recovery service prepares before mutation and completes or reconciles prov
     const next = randomUUID() + "!Bb8";
     await auth.signUp(email, password);
     await fetch(await confirmationLink(email), { redirect: "manual" });
-    const old = await sessions.login(email, password, "Synthetic reset service");
+    const old = await sessions.login(
+      email,
+      password,
+      "Synthetic reset service",
+    );
     let secret = "";
     if (mode === "mfa") {
       const login = await auth.signIn(email, password);
       const factor = await auth.enrollTotp(login.accessToken);
       secret = factor.secret;
-      await auth.verifyTotp(login.accessToken, factor.id,
-        await auth.challengeTotp(login.accessToken, factor.id), localTotp(secret));
+      await auth.verifyTotp(
+        login.accessToken,
+        factor.id,
+        await auth.challengeTotp(login.accessToken, factor.id),
+        localTotp(secret),
+      );
     }
     await auth.requestPasswordRecovery(email);
     const link = new URL(await confirmationLink(email));
     const service = new RecoveryService(db, auth);
-    const prepared = await service.prepare(link.searchParams.get("token")!, secret ? { method: "totp", code: localTotp(secret) } : undefined);
+    const prepared = await service.prepare(
+      link.searchParams.get("token")!,
+      secret ? { method: "totp", code: localTotp(secret) } : undefined,
+    );
     expect(await sessions.actor(old.token)).toBeNull();
     await auth.signIn(email, password); // prepare has not changed provider password
-    await expect(service.complete(prepared.accessToken, prepared.id,
-      randomBytes(32).toString("base64url"), next)).rejects.toThrow();
+    await expect(
+      service.complete(
+        prepared.accessToken,
+        prepared.id,
+        randomBytes(32).toString("base64url"),
+        next,
+      ),
+    ).rejects.toThrow();
     await auth.signIn(email, password); // wrong receipt has no credential side effect
-    if (mode === "interrupted") await auth.updatePassword(prepared.accessToken, next);
-    await service.complete(prepared.accessToken, prepared.id, prepared.receipt, next);
-    await expect(auth.signIn(email, password)).rejects.toMatchObject({ kind: "denied" });
-    await expect(service.complete(prepared.accessToken, prepared.id, prepared.receipt, randomUUID()+"!Cc7")).rejects.toThrow();
+    if (mode === "interrupted")
+      await auth.updatePassword(prepared.accessToken, next);
+    await service.complete(
+      prepared.accessToken,
+      prepared.id,
+      prepared.receipt,
+      next,
+    );
+    await expect(auth.signIn(email, password)).rejects.toMatchObject({
+      kind: "denied",
+    });
+    await expect(
+      service.complete(
+        prepared.accessToken,
+        prepared.id,
+        prepared.receipt,
+        randomUUID() + "!Cc7",
+      ),
+    ).rejects.toThrow();
     await new Promise((resolve) => setTimeout(resolve, 1100));
-    expect(Boolean(await sessions.actor((await sessions.login(email, next, undefined, secret ? { method: "totp", code: localTotp(secret) } : undefined)).token))).toBe(true);
+    expect(
+      Boolean(
+        await sessions.actor(
+          (
+            await sessions.login(
+              email,
+              next,
+              undefined,
+              secret ? { method: "totp", code: localTotp(secret) } : undefined,
+            )
+          ).token,
+        ),
+      ),
+    ).toBe(true);
   }
 }, 30_000);
-
 
 test("fresh recovery email renews lost prepare receipt while keeping the login gate closed", async () => {
   const email = `renew-reset-${randomUUID()}@ourspace.test`;
@@ -1240,18 +1286,28 @@ test("fresh recovery email renews lost prepare receipt while keeping the login g
   await new Promise((resolve) => setTimeout(resolve, 61_000));
   await auth.requestPasswordRecovery(email);
   const nextLink = new URL(await confirmationLink(email));
-  expect(nextLink.searchParams.get("token") === firstLink.searchParams.get("token")).toBe(false);
+  expect(
+    nextLink.searchParams.get("token") === firstLink.searchParams.get("token"),
+  ).toBe(false);
   const renewed = await service.prepare(nextLink.searchParams.get("token")!);
   expect(renewed.id === first.id).toBe(true);
   expect(renewed.receipt === first.receipt).toBe(false);
-  await expect(service.complete(first.accessToken, first.id, first.receipt, next)).rejects.toThrow();
+  await expect(
+    service.complete(first.accessToken, first.id, first.receipt, next),
+  ).rejects.toThrow();
   await expect(sessions.login(email, password)).rejects.toThrow();
   await auth.signIn(email, password);
-  await service.complete(renewed.accessToken, renewed.id, renewed.receipt, next);
+  await service.complete(
+    renewed.accessToken,
+    renewed.id,
+    renewed.receipt,
+    next,
+  );
   await new Promise((resolve) => setTimeout(resolve, 1100));
-  expect(Boolean(await sessions.actor((await sessions.login(email, next)).token))).toBe(true);
+  expect(
+    Boolean(await sessions.actor((await sessions.login(email, next)).token)),
+  ).toBe(true);
 }, 90_000);
-
 
 test("verified account can reset before its first application login", async () => {
   const email = `first-reset-${randomUUID()}@ourspace.test`;
@@ -1263,8 +1319,262 @@ test("verified account can reset before its first application login", async () =
   const link = new URL(await confirmationLink(email));
   const service = new RecoveryService(db, auth);
   const prepared = await service.prepare(link.searchParams.get("token")!);
-  await service.complete(prepared.accessToken, prepared.id, prepared.receipt, next);
+  await service.complete(
+    prepared.accessToken,
+    prepared.id,
+    prepared.receipt,
+    next,
+  );
   await new Promise((resolve) => setTimeout(resolve, 1100));
-  expect(Boolean(await sessions.actor((await sessions.login(email, next)).token))).toBe(true);
+  expect(
+    Boolean(await sessions.actor((await sessions.login(email, next)).token)),
+  ).toBe(true);
+  await expect(auth.signIn(email, password)).rejects.toMatchObject({
+    kind: "denied",
+  });
+}, 30_000);
+
+test("password reset revokes prior provider refresh sessions without affecting another identity", async () => {
+  const email = `refresh-reset-${randomUUID()}@ourspace.test`;
+  const otherEmail = `refresh-other-${randomUUID()}@ourspace.test`;
+  const password = randomUUID() + "!Aa9";
+  const next = randomUUID() + "!Bb8";
+  for (const address of [email, otherEmail]) {
+    await auth.signUp(address, password);
+    expect(
+      (await fetch(await confirmationLink(address), { redirect: "manual" }))
+        .status,
+    ).toBe(303);
+  }
+  const first = await auth.signIn(email, password);
+  const second = await auth.signIn(email, password);
+  const other = await auth.signIn(otherEmail, password);
+  const refresh = (refreshToken: string) =>
+    fetch("http://127.0.0.1:55433/token?grant_type=refresh_token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+  // Rotate one old session before reset to cover a live token family as well.
+  const rotatedResponse = await refresh(first.refreshToken);
+  expect(rotatedResponse.status).toBe(200);
+  const rotated = await rotatedResponse.json();
+  await auth.requestPasswordRecovery(email);
+  const link = new URL(await confirmationLink(email));
+  const service = new RecoveryService(db, auth);
+  const prepared = await service.prepare(link.searchParams.get("token")!);
+  await service.complete(
+    prepared.accessToken,
+    prepared.id,
+    prepared.receipt,
+    next,
+  );
+  for (const token of [
+    first.refreshToken,
+    rotated.refresh_token,
+    second.refreshToken,
+  ]) {
+    expect((await refresh(token)).status).toBe(400);
+  }
+  expect((await refresh(other.refreshToken)).status).toBe(200);
+  const fresh = await auth.signIn(email, next);
+  expect((await refresh(fresh.refreshToken)).status).toBe(200);
+}, 30_000);
+
+
+test("expired provider email proof is denied without changing credentials and a new email recovers", async () => {
+  const email = `expired-reset-${randomUUID()}@ourspace.test`;
+  const password = randomUUID() + "!Aa9";
+  const next = randomUUID() + "!Bb8";
+  await auth.signUp(email, password);
+  await fetch(await confirmationLink(email), { redirect: "manual" });
+  const identity = await auth.identity((await auth.signIn(email, password)).accessToken);
+  await auth.requestPasswordRecovery(email);
+  const expiredLink = new URL(await confirmationLink(email));
+  // Test fixture only: age this synthetic user's actual provider timestamp.
+  // No system clock/config changes and no mocked provider responses.
+  const fixture = new Pool({ host: "127.0.0.1", port: 55432, database: "ourspace_auth",
+    user: "ourspace_auth_owner", password: readFileSync(".local/auth-db-password", "utf8").trim(), max: 1 });
+  try {
+    const aged = await fixture.query(
+      "UPDATE auth.users SET recovery_sent_at = now() - interval '2 days' WHERE id = $1 AND email = $2 RETURNING id",
+      [identity.id, email],
+    );
+    expect(aged.rowCount).toBe(1);
+  } finally { await fixture.end(); }
+  const service = new RecoveryService(db, auth);
+  await expect(service.prepare(expiredLink.searchParams.get("token")!)).rejects.toMatchObject({ kind: "denied" });
+  await auth.signIn(email, password);
+  await expect(auth.signIn(email, next)).rejects.toMatchObject({ kind: "denied" });
+  await auth.requestPasswordRecovery(email);
+  const freshLink = new URL(await confirmationLink(email));
+  expect(freshLink.searchParams.get("token") !== expiredLink.searchParams.get("token")).toBe(true);
+  const prepared = await service.prepare(freshLink.searchParams.get("token")!);
+  await service.complete(prepared.accessToken, prepared.id, prepared.receipt, next);
+  await auth.signIn(email, next);
   await expect(auth.signIn(email, password)).rejects.toMatchObject({ kind: "denied" });
+}, 30_000);
+
+
+test("pairing service joins two real verified sessions only after both consent", async () => {
+  const users = [];
+  for (const label of ["A","B","C"]) {
+    const email = `pair-${randomUUID()}@ourspace.test`;
+    const password = randomUUID()+"!Aa9";
+    await auth.signUp(email,password,`Synthetic partner ${label}`);
+    await fetch(await confirmationLink(email),{ redirect:"manual" });
+    users.push(await sessions.login(email,password));
+  }
+  const [a,b,c] = users;
+  const pairing = new PairingService(db);
+  const proposal = pairing.proposal();
+  const invitation = await pairing.create(a.token,proposal);
+  const retry = await pairing.create(a.token,proposal);
+  expect(invitation.id === retry.id && invitation.token === retry.token).toBe(true);
+  expect((await pairing.list(a.token)).length).toBe(1);
+  expect((await pairing.list(b.token)).length).toBe(0);
+  await expect(pairing.inspect(b.token,invitation.id)).rejects.toMatchObject({kind:"denied"});
+  const preview = await pairing.inspect(b.token,invitation.id,invitation.token);
+  expect(preview.creator_name).toBe("Synthetic partner A");
+  expect(preview.recipient_id).toBeNull();
+  expect(JSON.stringify(preview).includes(invitation.token)).toBe(false);
+  await expect(pairing.decide(b.token,randomUUID(),invitation.id,"accept",false,invitation.token)).rejects.toMatchObject({kind:"invalid_input"});
+  const acceptCommand = randomUUID();
+  const accepted = await pairing.decide(b.token,acceptCommand,invitation.id,"accept",true,invitation.token);
+  expect(accepted.state).toBe("awaiting_confirmation");
+  expect((await pairing.decide(b.token,acceptCommand,invitation.id,"accept",true,invitation.token)).version).toBe(accepted.version);
+  await expect(pairing.inspect(c.token,invitation.id,invitation.token)).rejects.toMatchObject({kind:"denied"});
+  const pending = await pairing.inspect(a.token,invitation.id);
+  expect(pending.recipient_name).toBe("Synthetic partner B");
+  expect(pending.space_id).toBeNull();
+  const confirmCommand = randomUUID();
+  const paired = await pairing.confirm(a.token,confirmCommand,invitation.id,pending.recipient_id!,Number(pending.version),true);
+  expect(await pairing.confirm(a.token,confirmCommand,invitation.id,pending.recipient_id!,Number(pending.version),true)).toEqual(paired);
+  expect((await pairing.inspect(b.token,invitation.id)).space_id).toBe(paired.spaceId);
+  await expect(pairing.create(b.token)).rejects.toThrow();
+  expect((await pairing.list(c.token)).length).toBe(0);
+  await sessions.revoke(a.token,a.id);
+  await expect(pairing.inspect(a.token,invitation.id)).rejects.toMatchObject({kind:"denied"});
+},30_000);
+
+
+test("disconnect guard and atomic command accept real password TOTP and recovery proofs", async () => {
+  const owner = new Pool({ host: "127.0.0.1", port: 55432, database: "ourspace",
+    user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 2 });
+  const credentials = { email: `disconnect-${randomUUID()}@ourspace.test`, password: randomUUID()+"!Aa9" };
+  try {
+    await auth.signUp(credentials.email, credentials.password);
+    expect((await fetch(await confirmationLink(credentials.email), { redirect: "manual" })).status).toBe(303);
+    const app = await sessions.login(credentials.email, credentials.password, "Synthetic disconnect");
+    const identity = await sessions.actor(app.token);
+    const check = async (session: string, proof: string) => {
+      const result = await owner.query("SELECT app_internal.disconnect_actor($1,$2) AS actor", [createHash("sha256").update(session).digest("hex"), proof]);
+      return result.rows[0].actor;
+    };
+    const password = await auth.signIn(credentials.email, credentials.password);
+    expect(await check(app.token, password.accessToken)).toBe(identity);
+    const service = new MfaService(db, auth);
+    const setup = await service.start(app.token, credentials, randomUUID());
+    const verified = await service.verify(app.token, credentials, setup.enrollmentId, setup.version, localTotp(setup.secret));
+    const login = await auth.signIn(credentials.email, credentials.password);
+    await expect(check(verified.session.token, login.accessToken)).rejects.toMatchObject({ code: "42501" });
+    const challenge = await auth.challengeTotp(login.accessToken, (await auth.identity(login.accessToken)).totpFactorIds[0]);
+    const factor = (await auth.identity(login.accessToken)).totpFactorIds[0];
+    const totp = await auth.verifyTotp(login.accessToken, factor, challenge, localTotp(setup.secret));
+    expect(await check(verified.session.token, totp.accessToken)).toBe(identity);
+    const codes = await auth.generateRecoveryCodes(totp.accessToken);
+    const recoveryLogin = await auth.signIn(credentials.email, credentials.password);
+    const recovery = await auth.verifyRecoveryCode(recoveryLogin.accessToken, codes[0]);
+    // Only method names are asserted; bearer proof and one-time codes never logged.
+    const methods = JSON.parse(Buffer.from(recovery.accessToken.split(".")[1], "base64url").toString()).amr.map((entry: { method: string }) => entry.method);
+    expect(methods).toContain("password");
+    expect(methods).toContain("mfa/recovery_code");
+    expect(await check(verified.session.token, recovery.accessToken)).toBe(identity);
+    const partnerCredentials = { email: `disconnect-partner-${randomUUID()}@ourspace.test`, password: randomUUID()+"!Aa9" };
+    await auth.signUp(partnerCredentials.email, partnerCredentials.password);
+    await fetch(await confirmationLink(partnerCredentials.email), { redirect: "manual" });
+    const partner = await sessions.login(partnerCredentials.email, partnerCredentials.password, "Synthetic partner");
+    const pairing = new PairingService(db);
+    const stale = await pairing.create(verified.session.token);
+    const invitation = await pairing.create(verified.session.token);
+    const accepted = await pairing.decide(partner.token, randomUUID(), invitation.id, "accept", true, invitation.token);
+    const partnerId = (await sessions.actor(partner.token))!;
+    const space = await pairing.confirm(verified.session.token, randomUUID(), invitation.id, partnerId, Number(accepted.version), true);
+    const spaces = new SpaceService(db, auth);
+    const status = (token: string) => spaces.list(token);
+    const activeSpaces = await status(verified.session.token);
+    expect(activeSpaces).toHaveLength(1);
+    expect(Object.keys(activeSpaces[0]).sort()).toEqual(["id","state","version","created_at","partner_id","partner_name","disconnected_at","processing_until"].sort());
+    expect(activeSpaces[0]).toMatchObject({ id: space.spaceId, state: "active", partner_id: partnerId, disconnected_at: null, processing_until: null });
+    expect((await status(partner.token))[0].partner_id).toBe(identity);
+    await expect(status(randomBytes(32).toString("base64url"))).rejects.toMatchObject({ kind: "denied" });
+    // Partner need not remain online or consent to disconnect.
+    await sessions.revoke(partner.token, partner.id);
+    const command = randomUUID();
+    const params = [createHash("sha256").update(verified.session.token).digest("hex"), recovery.accessToken, command, space.spaceId, 1, true];
+    const statement = "SELECT app_internal.disconnect_space($1,$2,$3,$4,$5,$6) AS id";
+    await expect(db.query(statement, [...params.slice(0,5),false])).rejects.toMatchObject({ reason: "invalid_input" });
+    await expect(db.query(statement, [...params.slice(0,4),2,true])).rejects.toMatchObject({ reason: "conflict" });
+    const otherProof = await auth.signIn(partnerCredentials.email, partnerCredentials.password);
+    await expect(db.query(statement, [params[0],otherProof.accessToken,...params.slice(2)])).rejects.toMatchObject({ reason: "denied" });
+    await expect(db.query(statement, [params[0],params[1],command,randomUUID(),1,true])).rejects.toMatchObject({ reason: "denied" });
+    await expect(db.query(statement, [createHash("sha256").update(partner.token).digest("hex"),otherProof.accessToken,...params.slice(2)])).rejects.toMatchObject({ reason: "denied" });
+    for (const table of ["m10.couple_spaces","m10.space_disconnects","m10.pairing_invitations","app_internal.audit_events"]) {
+      await expect(db.query(`SELECT * FROM ${table}`)).rejects.toMatchObject({ reason: "denied" });
+    }
+    await expect(db.query("SELECT app_internal.disconnect_actor($1,$2)",params.slice(0,2))).rejects.toMatchObject({ reason: "denied" });
+    await expect(spaces.disconnect(verified.session.token, credentials,command,space.spaceId,1,false)).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(spaces.disconnect(verified.session.token, partnerCredentials,command,space.spaceId,1,true)).rejects.toMatchObject({ kind: "denied" });
+    await expect(spaces.disconnect(verified.session.token, credentials,command,space.spaceId,1,true)).rejects.toMatchObject({ kind: "mfa_required" });
+    const transaction = await owner.connect();
+    try {
+      await transaction.query("BEGIN");
+      await transaction.query(statement, params);
+      await transaction.query("ROLLBACK");
+    } finally { transaction.release(); }
+    expect((await owner.query("SELECT state FROM m10.couple_spaces WHERE id=$1", [space.spaceId])).rows[0].state).toBe("active");
+    expect((await owner.query("SELECT count(*)::int AS n FROM m10.space_disconnects WHERE space_id=$1", [space.spaceId])).rows[0].n).toBe(0);
+    const writer = await owner.connect();
+    const gate = "SELECT app_internal.lock_active_space_write($1,$2) AS actor";
+    await expect(owner.query(gate, [params[0],randomUUID()])).rejects.toMatchObject({ code: "42501" });
+    await expect(db.query(gate, [params[0],space.spaceId])).rejects.toMatchObject({ reason: "denied" });
+    let pending: ReturnType<typeof db.query> | undefined;
+    try {
+      await writer.query("BEGIN");
+      expect((await writer.query(gate, [params[0],space.spaceId])).rows[0].actor).toBe(identity);
+      const pid = (await writer.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+      pending = db.query(statement, params);
+      // Observe actual PostgreSQL lock blocking, not an assumed timing delay.
+      await expect.poll(async () => (await owner.query(
+        "SELECT count(*)::int AS n FROM pg_stat_activity WHERE $1::int=ANY(pg_blocking_pids(pid))", [pid],
+      )).rows[0].n).toBeGreaterThan(0);
+      await writer.query("COMMIT");
+      expect((await pending).rows[0].id).toBe(space.spaceId);
+    } finally {
+      await writer.query("ROLLBACK");
+      writer.release();
+      if (pending) await pending.catch(() => undefined);
+    }
+    await expect(owner.query(gate, [params[0],space.spaceId])).rejects.toMatchObject({ code: "42501" });
+    expect(await spaces.disconnect(verified.session.token, credentials,command,space.spaceId,1,true,{method:"totp",code:localTotp(setup.secret)})).toEqual({spaceId:space.spaceId});
+    expect(await spaces.disconnect(verified.session.token, credentials,command,space.spaceId,1,true,{method:"recovery",code:codes[1]})).toEqual({spaceId:space.spaceId});
+    const concurrent = await Promise.all([db.query(statement, params), db.query(statement, params)]);
+    expect(concurrent.map(result => result.rows[0].id)).toEqual([space.spaceId, space.spaceId]);
+    await expect(db.query(statement, [params[0],params[1],randomUUID(),space.spaceId,1,true])).rejects.toMatchObject({ reason: "conflict" });
+    expect((await owner.query("SELECT state FROM m10.couple_spaces WHERE id=$1", [space.spaceId])).rows[0].state).toBe("frozen");
+    expect((await owner.query("SELECT state FROM m10.pairing_invitations WHERE id=$1", [stale.id])).rows[0].state).toBe("revoked");
+    expect((await owner.query("SELECT count(*)::int AS n FROM app_internal.audit_events WHERE command_id=$1", [command])).rows[0].n).toBe(1);
+    expect((await owner.query("SELECT count(*)::int AS n FROM app_internal.outbox WHERE command_id=$1", [command])).rows[0].n).toBe(1);
+    const frozenSpaces = await status(verified.session.token);
+    expect(frozenSpaces[0].state).toBe("frozen");
+    expect(frozenSpaces[0].processing_until!.getTime()-frozenSpaces[0].disconnected_at!.getTime()).toBe(30*86400*1000);
+    await expect(status(partner.token)).rejects.toMatchObject({ kind: "denied" });
+    const partnerAgain = await sessions.login(partnerCredentials.email, partnerCredentials.password);
+    expect((await status(partnerAgain.token))[0]).toMatchObject({ id: space.spaceId, state: "frozen", partner_id: identity });
+    await expect(db.query(statement, [params[0],params[1],command,space.spaceId,2,true])).rejects.toMatchObject({ reason: "invalid_input" });
+    await sessions.revoke(verified.session.token, verified.session.id);
+    await expect(db.query(statement, params)).rejects.toMatchObject({ reason: "denied" });
+    await expect(status(verified.session.token)).rejects.toMatchObject({ kind: "denied" });
+    await expect(check(verified.session.token, recovery.accessToken)).rejects.toMatchObject({ code: "42501" });
+  } finally { await owner.end(); }
 }, 30_000);
