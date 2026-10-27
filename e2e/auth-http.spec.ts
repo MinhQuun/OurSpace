@@ -1,5 +1,7 @@
+import { Pool } from "pg";
+import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, createHash, randomUUID } from "node:crypto";
 import { AuthProvider } from "../src/modules/m10/auth/provider.server";
 import { localTotp } from "../integration/local-totp";
 
@@ -489,13 +491,13 @@ test("pairing HTTP enforces session, origin, capability and two-party consent", 
   );
   const [a, b, c] = contexts;
   const headers = { Origin: "http://127.0.0.1:3102" };
-  const credentials: {email:string;password:string}[] = [];
+  const credentials: { email: string; password: string }[] = [];
   try {
     expect((await a.get("/api/pairing/list")).status()).toBe(401);
     for (const request of contexts) {
       const email = `pair-http-${randomUUID()}@ourspace.test`,
         password = randomUUID() + "!Aa9";
-      credentials.push({email,password});
+      credentials.push({ email, password });
       expect(
         (
           await request.post("/api/auth/signup", {
@@ -657,23 +659,207 @@ test("pairing HTTP enforces session, origin, capability and two-party consent", 
     ).toBe(200);
     const current = (await (await a.get("/api/spaces/list")).json()).spaces[0];
     expect(current.state).toBe("active");
+    const aclOwner = new Pool({
+      host: "127.0.0.1",
+      port: 55432,
+      database: "ourspace",
+      user: "ourspace_owner",
+      password: readFileSync(".local/db-password", "utf8").trim(),
+      max: 1,
+    });
+    const resourceId = randomUUID(),
+      kind = "http_" + randomUUID().replaceAll("-", "");
+    try {
+      const members = (
+        await aclOwner.query(
+          "SELECT account_id FROM m10.couple_memberships WHERE space_id=$1 ORDER BY slot",
+          [current.id],
+        )
+      ).rows;
+      await aclOwner.query(
+        "INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ($1,'M01',$2,$3)",
+        [resourceId, kind, members[0].account_id],
+      );
+      await aclOwner.query(
+        "INSERT INTO app_internal.resource_role_policies(module,kind,role) VALUES ('M01',$1,'viewer')",
+        [kind],
+      );
+      const optionsUrl=`/api/permissions/options?resourceId=${resourceId}`;
+      const available=await a.get(optionsUrl);
+      expect(available.status()).toBe(200);
+      expect(available.headers()['cache-control']).toBe('no-store');
+      const choices=(await available.json()).options;
+      expect(choices).toEqual([{resource_version:'1',space_id:current.id,recipient_id:members[1].account_id,recipient_name:'Synthetic pairing',role:'viewer'}]);
+      expect(await (await b.get(optionsUrl)).json()).toEqual({options:[]});
+      expect(await (await c.get(optionsUrl)).json()).toEqual({options:[]});
+      expect(await (await a.get(`/api/permissions/options?resourceId=${randomUUID()}`)).json()).toEqual({options:[]});
+      expect((await a.get(optionsUrl+'&subject='+members[1].account_id)).status()).toBe(400);
+      const data = {
+        resourceId,
+        commandId: randomUUID(),
+        spaceId: current.id,
+        recipientId: members[1].account_id,
+        role: "viewer",
+        version: 1,
+        confirmed: true,
+      };
+      expect((await a.post("/api/permissions/grant", { data })).status()).toBe(
+        403,
+      );
+      expect(
+        (
+          await a.post("/api/permissions/grant", {
+            headers,
+            data: { ...data, confirmed: false },
+          })
+        ).status(),
+      ).toBe(400);
+      expect(
+        (
+          await a.post("/api/permissions/grant", {
+            headers,
+            data: { ...data, padding: "x".repeat(4097) },
+          })
+        ).status(),
+      ).toBe(400);
+      expect(
+        (await b.post("/api/permissions/grant", { headers, data })).status(),
+      ).toBe(403);
+      const issued = await a.post("/api/permissions/grant", { headers, data });
+      expect(issued.status()).toBe(200);
+      expect(issued.headers()["cache-control"]).toBe("no-store");
+      const grant = await issued.json();
+      expect(await (await a.get(optionsUrl)).json()).toEqual({options:[]});
+      expect(
+        await (
+          await a.post("/api/permissions/grant", { headers, data })
+        ).json(),
+      ).toEqual(grant);
+      const listUrl = `/api/permissions/grants?resourceId=${resourceId}`;
+      expect((await (await a.get(listUrl)).json()).grants).toHaveLength(1);
+      expect(await (await b.get(listUrl)).json()).toEqual({ grants: [] });
+      expect(
+        (
+          await b.get(`/api/permissions/inspect?resourceId=${resourceId}`)
+        ).status(),
+      ).toBe(200);
+      const revoke = {
+        resourceId,
+        commandId: randomUUID(),
+        grantId: grant.grantId,
+        version: 2,
+        confirmed: true,
+      };
+      expect(
+        (
+          await b.post("/api/permissions/revoke", { headers, data: revoke })
+        ).status(),
+      ).toBe(403);
+      expect(
+        (
+          await a.post("/api/permissions/revoke", {
+            headers,
+            data: { ...revoke, version: 1 },
+          })
+        ).status(),
+      ).toBe(409);
+      expect(
+        await (
+          await a.post("/api/permissions/revoke", { headers, data: revoke })
+        ).json(),
+      ).toEqual(grant);
+      expect(
+        (
+          await b.get(`/api/permissions/inspect?resourceId=${resourceId}`)
+        ).status(),
+      ).toBe(404);
+      expect(await (await a.get(listUrl)).json()).toEqual({ grants: [] });
+      expect((await (await a.get(optionsUrl)).json()).options[0]).toMatchObject({resource_version:'3',role:'viewer'});
+      await aclOwner.query(
+        "UPDATE app_internal.pairing_request_budgets SET requests=20 WHERE account_id=$1 AND action='permission_grant'",
+        [members[0].account_id],
+      );
+      const limited = await a.post("/api/permissions/grant", { headers, data });
+      expect(limited.status()).toBe(429);
+      expect(Number(limited.headers()["retry-after"])).toBeGreaterThan(0);
+      expect(
+        (
+          await a.post("/api/permissions/revoke", { headers, data: revoke })
+        ).status(),
+      ).toBe(200);
+    } finally {
+      await aclOwner.query(
+        "DELETE FROM app_internal.resource_role_policies WHERE module='M01' AND kind=$1",
+        [kind],
+      );
+      await aclOwner.end();
+    }
+
     expect((await (await c.get("/api/spaces/list")).json()).spaces).toEqual([]);
-    const disconnect = { ...credentials[0], spaceId: current.id, version: Number(current.version), commandId: randomUUID(), confirmed: true };
-    expect((await a.post("/api/spaces/disconnect", { data: disconnect })).status()).toBe(403);
-    expect((await a.post("/api/spaces/disconnect", { headers, data: {...disconnect, confirmed:false} })).status()).toBe(400);
-    expect((await a.post("/api/spaces/disconnect", { headers, data: {...disconnect, ...credentials[1]} })).status()).toBe(403);
-    expect((await c.post("/api/spaces/disconnect", { headers, data: {...disconnect,...credentials[2]} })).status()).toBe(403);
+    const disconnect = {
+      ...credentials[0],
+      spaceId: current.id,
+      version: Number(current.version),
+      commandId: randomUUID(),
+      confirmed: true,
+    };
+    expect(
+      (await a.post("/api/spaces/disconnect", { data: disconnect })).status(),
+    ).toBe(403);
+    expect(
+      (
+        await a.post("/api/spaces/disconnect", {
+          headers,
+          data: { ...disconnect, confirmed: false },
+        })
+      ).status(),
+    ).toBe(400);
+    expect(
+      (
+        await a.post("/api/spaces/disconnect", {
+          headers,
+          data: { ...disconnect, ...credentials[1] },
+        })
+      ).status(),
+    ).toBe(403);
+    expect(
+      (
+        await c.post("/api/spaces/disconnect", {
+          headers,
+          data: { ...disconnect, ...credentials[2] },
+        })
+      ).status(),
+    ).toBe(403);
     expect((await b.post("/api/auth/logout", { headers })).status()).toBe(200);
-    const stopped = await a.post("/api/spaces/disconnect", { headers, data: disconnect });
+    const stopped = await a.post("/api/spaces/disconnect", {
+      headers,
+      data: disconnect,
+    });
     expect(stopped.status()).toBe(200);
     expect(stopped.headers()["cache-control"]).toBe("no-store");
-    expect(await stopped.json()).toEqual({spaceId:current.id});
-    expect((await a.post("/api/spaces/disconnect", { headers, data: disconnect })).status()).toBe(200);
-    expect((await (await a.get("/api/spaces/list")).json()).spaces[0].state).toBe("frozen");
-    expect((await a.post("/api/spaces/disconnect", { headers, data: {padding:"x".repeat(5000)} })).status()).toBe(400);
+    expect(await stopped.json()).toEqual({ spaceId: current.id });
+    expect(
+      (
+        await a.post("/api/spaces/disconnect", { headers, data: disconnect })
+      ).status(),
+    ).toBe(200);
+    expect(
+      (await (await a.get("/api/spaces/list")).json()).spaces[0].state,
+    ).toBe("frozen");
+    expect(
+      (
+        await a.post("/api/spaces/disconnect", {
+          headers,
+          data: { padding: "x".repeat(5000) },
+        })
+      ).status(),
+    ).toBe(400);
     let exhausted = false;
-    for (let index=0; index<10; index++) {
-      const attempt = await a.post("/api/spaces/disconnect", { headers, data: {...disconnect,confirmed:false} });
+    for (let index = 0; index < 10; index++) {
+      const attempt = await a.post("/api/spaces/disconnect", {
+        headers,
+        data: { ...disconnect, confirmed: false },
+      });
       if (attempt.status() === 429) {
         expect(Number(attempt.headers()["retry-after"])).toBeGreaterThan(0);
         exhausted = true;
@@ -688,5 +874,112 @@ test("pairing HTTP enforces session, origin, capability and two-party consent", 
     expect((await a.get("/api/pairing/list")).status()).toBe(401);
   } finally {
     await Promise.all(contexts.map((context) => context.dispose()));
+  }
+});
+
+test("permission Inspector HTTP hides private objects and rechecks sessions", async ({
+  request,
+}) => {
+  const owner = new Pool({
+    host: "127.0.0.1",
+    port: 55432,
+    database: "ourspace",
+    user: "ourspace_owner",
+    password: readFileSync(".local/db-password", "utf8").trim(),
+    max: 1,
+  });
+  const actor = randomUUID(),
+    outsider = randomUUID(),
+    resource = randomUUID(),
+    session = randomUUID();
+  const token = randomBytes(32).toString("base64url");
+  const url = `/api/permissions/inspect?resourceId=${resource}`;
+  const headers = { Cookie: `ourspace_session=${session}:${token}` };
+  try {
+    expect((await request.get(url)).status()).toBe(401);
+    await owner.query(
+      "INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')",
+      [actor, outsider],
+    );
+    await owner.query(
+      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+      [session, actor, createHash("sha256").update(token).digest("hex")],
+    );
+    await owner.query(
+      "INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ($1,'M01','diary',$2)",
+      [resource, outsider],
+    );
+    const hidden = await request.get(url, { headers });
+    const missing = await request.get(
+      `/api/permissions/inspect?resourceId=${randomUUID()}`,
+      { headers },
+    );
+    expect(hidden.status()).toBe(404);
+    expect(missing.status()).toBe(404);
+    expect(await hidden.json()).toEqual(await missing.json());
+    expect(hidden.headers()["cache-control"]).toBe("no-store");
+    expect(
+      (
+        await request.get(url, {
+          headers: { ...headers, "Sec-Fetch-Site": "cross-site" },
+        })
+      ).status(),
+    ).toBe(403);
+    expect(
+      (await request.get(url + "&subject=" + outsider, { headers })).status(),
+    ).toBe(400);
+    expect(
+      (
+        await request.get("/api/permissions/inspect?resourceId=invalid", {
+          headers,
+        })
+      ).status(),
+    ).toBe(400);
+    const mine = randomUUID();
+    await owner.query(
+      "INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ($1,'M01','diary',$2)",
+      [mine, actor],
+    );
+    const visible = await request.get(
+      `/api/permissions/inspect?resourceId=${mine}`,
+      { headers },
+    );
+    expect(visible.status()).toBe(200);
+    expect(visible.headers()["cache-control"]).toBe("no-store");
+    expect(await visible.json()).toEqual({
+      inspection: {
+        resource_id: mine,
+        resource_version: "1",
+        role: "owner",
+        base_read_allowed: true,
+        read_reason: "base_acl_allowed",
+      },
+    });
+    await owner.query(
+      "UPDATE app_internal.pairing_request_budgets SET requests=60 WHERE account_id=$1 AND action='permission_inspect'",
+      [actor],
+    );
+    const limited = await request.get(url, { headers });
+    expect(limited.status()).toBe(429);
+    expect(Number(limited.headers()["retry-after"])).toBeGreaterThan(0);
+    await owner.query(
+      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      [session],
+    );
+    expect((await request.get(url, { headers })).status()).toBe(401);
+  } finally {
+    await owner.query(
+      "DELETE FROM m10.resources WHERE owner_id=ANY($1::uuid[])",
+      [[actor, outsider]],
+    );
+    await owner.query(
+      "DELETE FROM app_internal.pairing_request_budgets WHERE account_id=$1",
+      [actor],
+    );
+    await owner.query("DELETE FROM m10.sessions WHERE id=$1", [session]);
+    await owner.query("DELETE FROM m10.accounts WHERE id=ANY($1::uuid[])", [
+      [actor, outsider],
+    ]);
+    await owner.end();
   }
 });

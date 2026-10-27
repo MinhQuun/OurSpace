@@ -18,6 +18,277 @@ from seed_local import seed
 
 
 class MigrationIntegrationTests(unittest.TestCase):
+    def test_object_registry_private_default_and_immutable_identity(self):
+        migrate(database=self.database)
+        seed(self.database)
+        a='10000000-0000-4000-8000-000000000001'
+        b='10000000-0000-4000-8000-000000000002'
+        resource=str(uuid.uuid4())
+        sql(f"INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ('{resource}','M01','diary','{a}');",self.database)
+        self.assertEqual(sql('SELECT count(*) FROM m10.resource_grants;',self.database),'0')
+        self.assertEqual(sql('SELECT access_mode FROM m10.resources;',self.database),'standard')
+        for statement in [f"UPDATE m10.resources SET owner_id='{b}';", "UPDATE m10.resources SET module='M02';", "UPDATE m10.resources SET kind='media';", f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{resource}','{b}','{a}','{uuid.uuid4()}','viewer');"]:
+            with self.assertRaises(subprocess.CalledProcessError): sql(statement,self.database)
+        sql("UPDATE m10.resources SET access_mode='conditional';",self.database)
+        self.assertEqual(sql('SELECT version FROM m10.resources;',self.database),'2')
+        invitation,space,grant=str(uuid.uuid4()),str(uuid.uuid4()),str(uuid.uuid4())
+        sql(f"""BEGIN;
+INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{resource}','{a}','{b}','{space}','viewer');
+COMMIT;""",self.database)
+        for statement in ["UPDATE m10.resource_grants SET role='editor';","DELETE FROM m10.resource_grants;",f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{resource}','{a}','{b}','{space}','editor');"]:
+            with self.assertRaises(subprocess.CalledProcessError): sql(statement,self.database)
+        sql('UPDATE m10.resource_grants SET revoked_at=clock_timestamp();',self.database)
+        with self.assertRaises(subprocess.CalledProcessError): sql('UPDATE m10.resource_grants SET revoked_at=NULL;',self.database)
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{resource}','{a}','{b}','{space}','editor');",self.database)
+        self.assertEqual(sql('SELECT count(*) FROM m10.resource_grants;',self.database),'2')
+        child=str(uuid.uuid4())
+        sql(f"UPDATE m10.accounts SET state='active'; INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ('{child}','M02','media','{a}');",self.database)
+        for actor,token in [(a,'a'),(b,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        def read(token,key=resource):
+            return sql(f"SELECT app_internal.can_read_resource(repeat('{token}',64),'{key}');",self.database)
+        inspector_role='inspector_probe_'+uuid.uuid4().hex
+        sql(f'CREATE ROLE {inspector_role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {inspector_role}; GRANT EXECUTE ON FUNCTION app_internal.inspect_resource_access(text,uuid) TO {inspector_role};',self.database)
+        def inspect(token,key=resource):
+            return json.loads(sql(f"BEGIN; SET LOCAL ROLE {inspector_role}; SELECT coalesce(json_agg(row_to_json(x)),'[]'::json) FROM app_internal.inspect_resource_access(repeat('{token}',64),'{key}') x; COMMIT;",self.database))
+        self.addCleanup(lambda: sql(f'DROP ROLE {inspector_role};'))
+        sql(f'GRANT EXECUTE ON FUNCTION app_internal.resource_sharing_options(text,uuid) TO {inspector_role};',self.database)
+        def options(token,key=resource):
+            return json.loads(sql(f"BEGIN; SET LOCAL ROLE {inspector_role}; SELECT coalesce(json_agg(row_to_json(x)),'[]'::json) FROM app_internal.resource_sharing_options(repeat('{token}',64),'{key}') x; COMMIT;",self.database))
+        self.assertEqual(options('a'),[])
+        sql(f'GRANT EXECUTE ON FUNCTION app_internal.list_owned_resource_grants(text,uuid) TO {inspector_role};',self.database)
+        def grants(token,key=resource):
+            return json.loads(sql(f"BEGIN; SET LOCAL ROLE {inspector_role}; SELECT coalesce(json_agg(row_to_json(x)),'[]'::json) FROM app_internal.list_owned_resource_grants(repeat('{token}',64),'{key}') x; COMMIT;",self.database))
+        owned_grants=grants('a')
+        self.assertEqual(len(owned_grants),1)  # excludes the previously revoked viewer
+        self.assertEqual(owned_grants[0]['role'],'editor')
+        self.assertEqual(owned_grants[0]['grantee_id'],b)
+        self.assertEqual(owned_grants[0]['space_id'],space)
+        self.assertEqual(set(owned_grants[0]),{'grant_id','resource_version','grantee_id','space_id','role','granted_at'})
+        self.assertEqual(grants('b'),[])
+        self.assertEqual(grants('c'),[])
+        self.assertEqual(grants('a',str(uuid.uuid4())),[])
+        self.assertEqual(grants('a',child),[])
+        self.assertEqual(inspect('a')[0]['read_reason'],'domain_conditions_required')
+        self.assertEqual(inspect('a')[0]['base_read_allowed'],False)
+        self.assertEqual(inspect('a')[0]['role'],'owner')
+        self.assertEqual(inspect('b'),[])
+        self.assertEqual(inspect('c'),[])
+        self.assertEqual(inspect('b',str(uuid.uuid4())),[])
+        self.assertEqual(read('a'),'f')  # conditional blocks even owner until domain rules exist
+        self.assertEqual(read('b'),'f')
+        sql("UPDATE m10.resources SET access_mode='standard';",self.database)
+        self.assertEqual(read('a'),'t')
+        self.assertEqual(read('b'),'t')
+        self.assertEqual(inspect('b')[0]['role'],'editor')
+        self.assertEqual(inspect('b')[0]['base_read_allowed'],True)
+        self.assertEqual(set(inspect('b')[0]),{'resource_id','resource_version','role','base_read_allowed','read_reason'})
+        self.assertEqual(inspect('b',child),[])
+        self.assertEqual(read('b',child),'f')  # another resource never inherits the grant
+        # Disposable domain payload POC: real rows and an execute-only reader.
+        # This is not a production domain model or a completed export feature.
+        payload_role='payload_probe_'+uuid.uuid4().hex
+        sql(f"""CREATE SCHEMA payload_poc;
+CREATE TABLE payload_poc.documents(resource_id uuid PRIMARY KEY REFERENCES m10.resources(id), body text NOT NULL);
+INSERT INTO payload_poc.documents VALUES ('{resource}','shared synthetic journal'),('{child}','private synthetic attachment');
+REVOKE ALL ON SCHEMA payload_poc FROM PUBLIC;
+REVOKE ALL ON payload_poc.documents FROM PUBLIC;
+CREATE FUNCTION payload_poc.read_documents(token text, requested uuid DEFAULT NULL, query text DEFAULT '')
+RETURNS TABLE(resource_id uuid, body text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
+ SELECT d.resource_id,d.body FROM payload_poc.documents d
+ WHERE app_internal.can_read_resource(token,d.resource_id)
+ AND (requested IS NULL OR d.resource_id=requested)
+ AND position(query in d.body)>0 ORDER BY d.resource_id
+$fn$;
+REVOKE ALL ON FUNCTION payload_poc.read_documents(text,uuid,text) FROM PUBLIC;
+CREATE ROLE {payload_role} NOLOGIN;
+GRANT USAGE ON SCHEMA payload_poc TO {payload_role};
+GRANT EXECUTE ON FUNCTION payload_poc.read_documents(text,uuid,text) TO {payload_role};""",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {payload_role};'))
+        def payload(token,key=None,query=''):
+            requested=f"'{key}'::uuid" if key else 'NULL::uuid'
+            # All arguments here are fixed synthetic test values, never user input.
+            return json.loads(sql(f"BEGIN; SET LOCAL ROLE {payload_role}; SELECT json_build_object('count',count(*),'rows',coalesce(json_agg(row_to_json(d)),'[]'::json)) FROM payload_poc.read_documents(repeat('{token}',64),{requested},'{query}') d; COMMIT;",self.database))
+        self.assertEqual(payload('a')['count'],2)
+        self.assertEqual(payload('b'),{'count':1,'rows':[{'resource_id':resource,'body':'shared synthetic journal'}]})
+        empty={'count':0,'rows':[]}
+        self.assertEqual(payload('b',child),empty)
+        self.assertEqual(payload('b',str(uuid.uuid4())),empty)
+        self.assertEqual(payload('b',query='private'),empty)
+        self.assertEqual(payload('c'),empty)
+        self.assertEqual(payload('b',query='journal')['count'],1)
+        edit_role='edit_probe_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {edit_role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {edit_role}; GRANT EXECUTE ON FUNCTION app_internal.lock_shared_resource_edit(text,uuid,uuid) TO {edit_role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {edit_role};'))
+        sql(f"""CREATE FUNCTION payload_poc.edit_document(token text, space_id uuid, target uuid, content text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
+BEGIN
+ PERFORM app_internal.lock_shared_resource_edit(token,space_id,target);
+ UPDATE payload_poc.documents SET body=content WHERE resource_id=target;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION payload_poc.edit_document(text,uuid,uuid,text) FROM PUBLIC;
+GRANT USAGE ON SCHEMA payload_poc TO {edit_role};
+GRANT EXECUTE ON FUNCTION payload_poc.edit_document(text,uuid,uuid,text) TO {edit_role};""",self.database)
+        def write_statement(content):
+            return f"SELECT payload_poc.edit_document(repeat('b',64),'{space}','{resource}','{content}');"
+        def edit(token,key=resource,space_id=space):
+            return sql(f"BEGIN; SET LOCAL ROLE {edit_role}; SELECT app_internal.lock_shared_resource_edit(repeat('{token}',64),'{space_id}','{key}'); COMMIT;",self.database)
+        self.assertEqual(edit('a'),a)
+        self.assertEqual(edit('b'),b)
+        for args in [('b',child,space),('c',resource,space),('b',str(uuid.uuid4()),space),('b',resource,str(uuid.uuid4()))]:
+            with self.assertRaises(subprocess.CalledProcessError): edit(*args)
+        sql(f"UPDATE m10.resources SET access_mode='conditional' WHERE id='{resource}';",self.database)
+        for token in ['a','b']:
+            with self.assertRaises(subprocess.CalledProcessError): edit(token)
+        sql(f"UPDATE m10.resources SET access_mode='standard' WHERE id='{resource}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f'BEGIN; SET LOCAL ROLE {payload_role}; SELECT * FROM payload_poc.documents; COMMIT;',self.database)
+        sql(f"INSERT INTO m10.resource_links(source_id,target_id,relation) VALUES ('{resource}','{child}','attachment');",self.database)
+        link_role='link_probe_'+uuid.uuid4().hex
+        sql(f'CREATE ROLE {link_role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {link_role}; GRANT EXECUTE ON FUNCTION app_internal.visible_resource_links(text,uuid) TO {link_role};',self.database)
+        try:
+            def links(token,source=resource):
+                return json.loads(sql(f"BEGIN; SET LOCAL ROLE {link_role}; SELECT coalesce(json_agg(row_to_json(x)),'[]'::json) FROM app_internal.visible_resource_links(repeat('{token}',64),'{source}') x; COMMIT;",self.database))
+            self.assertEqual(links('b'),[])
+            self.assertEqual(links('b',str(uuid.uuid4())),[])
+            self.assertEqual(links('c'),[])
+            self.assertEqual(links('a'),[dict(target_id=child,module='M02',kind='media',relation='attachment')])
+            sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{child}','{a}','{b}','{space}','viewer');",self.database)
+            self.assertEqual(len(links('b')),1)
+            sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{child}';",self.database)
+            self.assertEqual(len(links('b')),0)
+            with self.assertRaises(subprocess.CalledProcessError):
+                sql(f'BEGIN; SET LOCAL ROLE {link_role}; SELECT * FROM m10.resource_links; COMMIT;',self.database)
+            # Removing reference never cascades into either source object.
+            sql(f"DELETE FROM m10.resource_links WHERE source_id='{resource}';",self.database)
+            self.assertEqual(sql(f"SELECT count(*) FROM m10.resources WHERE id IN ('{resource}','{child}');",self.database),'2')
+        finally: sql(f'DROP OWNED BY {link_role}; DROP ROLE {link_role};',self.database)
+
+        self.assertEqual(read('a',child),'t')
+        self.assertEqual(payload('b',child),empty)
+        self.assertEqual(read('b',str(uuid.uuid4())),'f')
+        self.assertEqual(read('c'),'f')
+        revoke_role='revoke_probe_'+uuid.uuid4().hex
+        live_grant=sql(f"SELECT id FROM m10.resource_grants WHERE resource_id='{resource}' AND revoked_at IS NULL;",self.database)
+        revision=int(sql(f"SELECT version FROM m10.resources WHERE id='{resource}';",self.database))
+        command=str(uuid.uuid4())
+        sql(f'CREATE ROLE {revoke_role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {revoke_role}; GRANT EXECUTE ON FUNCTION app_internal.revoke_resource_grant(text,uuid,uuid,uuid,bigint,boolean) TO {revoke_role};',self.database)
+        try:
+            def revoke(token='a',version=revision,confirmed='true',ending='COMMIT'):
+                return sql(f"BEGIN; SET LOCAL ROLE {revoke_role}; SELECT app_internal.revoke_resource_grant(repeat('{token}',64),'{command}','{resource}','{live_grant}',{version},{confirmed}); {ending};",self.database)
+            for token,version,confirmed in [('b',revision,'true'),('c',revision,'true'),('a',revision+1,'true'),('a',revision,'false')]:
+                with self.assertRaises(subprocess.CalledProcessError): revoke(token,version,confirmed)
+            revoke(ending='ROLLBACK')
+            self.assertEqual(read('b'),'t')
+            # Hold a real authorized payload write open; observe revoke waiting
+            # on this exact PostgreSQL backend before releasing the transaction.
+            writer_name='acl_writer_'+uuid.uuid4().hex
+            revoker_name='acl_revoker_'+uuid.uuid4().hex
+            writer=subprocess.Popen(['docker','compose','-f',str(ROOT/'compose.yaml'),'exec','-T','db','psql','-X','-q','-A','-t','-v','ON_ERROR_STOP=1','-U','ourspace_owner','-d',self.database],cwd=ROOT,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,encoding='utf-8')
+            def observed(query):
+                deadline=time.monotonic()+15
+                while time.monotonic()<deadline:
+                    if sql(query,self.database)=='t': return
+                    time.sleep(0.05)
+                self.fail('Expected PostgreSQL concurrency state was not observed')
+            try:
+                writer.stdin.write(f"SET application_name='{writer_name}'; BEGIN; SET LOCAL ROLE {edit_role}; {write_statement('committed synthetic edit')}\n")
+                writer.stdin.flush()
+                observed(f"SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name='{writer_name}' AND state='idle in transaction');")
+                # Other connections still see the previously committed payload.
+                self.assertEqual(payload('a',resource)['rows'][0]['body'],'shared synthetic journal')
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    pending=pool.submit(sql,f"SET application_name='{revoker_name}'; BEGIN; SET LOCAL ROLE {revoke_role}; SELECT app_internal.revoke_resource_grant(repeat('a',64),'{command}','{resource}','{live_grant}',{revision},true); COMMIT;",self.database)
+                    try:
+                        observed(f"SELECT EXISTS(SELECT 1 FROM pg_stat_activity r JOIN pg_stat_activity w ON w.pid=ANY(pg_blocking_pids(r.pid)) WHERE r.application_name='{revoker_name}' AND w.application_name='{writer_name}');")
+                        self.assertFalse(pending.done())
+                        output,error=writer.communicate('COMMIT;\n',timeout=15)
+                        self.assertEqual(writer.returncode,0,error)
+                    finally:
+                        if writer.poll() is None: writer.communicate('ROLLBACK;\n',timeout=15)
+                    self.assertEqual(pending.result(timeout=15),live_grant)
+                self.assertEqual(payload('a',resource)['rows'][0]['body'],'committed synthetic edit')
+                with self.assertRaises(subprocess.CalledProcessError):
+                    sql(f"BEGIN; SET LOCAL ROLE {edit_role}; {write_statement('denied late edit')} COMMIT;",self.database)
+                self.assertEqual(payload('a',resource)['rows'][0]['body'],'committed synthetic edit')
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    self.assertEqual(list(pool.map(lambda _: revoke(),range(2))),[live_grant,live_grant])
+            finally:
+                if writer.poll() is None: writer.communicate('ROLLBACK;\n',timeout=15)
+            self.assertEqual(read('b'),'f')
+            self.assertEqual(inspect('b'),[])
+            self.assertEqual(grants('a'),[])
+            self.assertEqual(payload('b'),empty)
+            self.assertEqual(payload('b',resource),empty)
+            self.assertEqual(payload('b',query='journal'),empty)
+            with self.assertRaises(subprocess.CalledProcessError): edit('b')
+            for table in ['command_receipts','audit_events','outbox']:
+                self.assertEqual(sql(f"SELECT count(*) FROM app_internal.{table} WHERE command_id='{command}';",self.database),'1')
+            with self.assertRaises(subprocess.CalledProcessError): revoke(version=revision+1)
+        finally: sql(f'DROP OWNED BY {revoke_role}; DROP ROLE {revoke_role};',self.database)
+        sql("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL;",self.database)
+        self.assertEqual(read('b'),'f')
+        issue_role='issue_probe_'+uuid.uuid4().hex
+        issue_command=str(uuid.uuid4())
+        issue_revision=int(sql(f"SELECT version FROM m10.resources WHERE id='{resource}';",self.database))
+        sql(f'CREATE ROLE {issue_role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {issue_role}; GRANT EXECUTE ON FUNCTION app_internal.issue_resource_grant(text,uuid,uuid,uuid,uuid,text,bigint,boolean) TO {issue_role};',self.database)
+        try:
+            def issue(token='a',recipient=b,role='viewer',version=issue_revision,confirmed='true',ending='COMMIT'):
+                return sql(f"BEGIN; SET LOCAL ROLE {issue_role}; SELECT app_internal.issue_resource_grant(repeat('{token}',64),'{issue_command}','{resource}','{space}','{recipient}','{role}',{version},{confirmed}); {ending};",self.database)
+            with self.assertRaises(subprocess.CalledProcessError): issue()
+            self.assertEqual(options('a'),[])  # no domain policy
+            sql("INSERT INTO app_internal.resource_role_policies VALUES ('M01','diary','viewer');",self.database)
+            choices=options('a')
+            self.assertEqual(len(choices),1)
+            self.assertEqual(choices[0]['recipient_id'],b)
+            self.assertEqual(choices[0]['space_id'],space)
+            self.assertEqual(choices[0]['role'],'viewer')
+            self.assertEqual(choices[0]['resource_version'],issue_revision)
+            self.assertEqual(set(choices[0]),{'resource_version','space_id','recipient_id','recipient_name','role'})
+            for token,key in [('b',resource),('c',resource),('a',str(uuid.uuid4())),('a',child)]:
+                self.assertEqual(options(token,key),[])
+            self.assertEqual(sql(f"BEGIN; UPDATE m10.resources SET access_mode='conditional' WHERE id='{resource}'; SET LOCAL ROLE {inspector_role}; SELECT count(*) FROM app_internal.resource_sharing_options(repeat('a',64),'{resource}'); ROLLBACK;",self.database),'0')
+            self.assertEqual(sql(f"BEGIN; UPDATE m10.accounts SET state='deactivated' WHERE id='{b}'; SET LOCAL ROLE {inspector_role}; SELECT count(*) FROM app_internal.resource_sharing_options(repeat('a',64),'{resource}'); ROLLBACK;",self.database),'0')
+            for args in [dict(token='b'),dict(recipient=a),dict(recipient=str(uuid.uuid4())),dict(role='editor'),dict(version=issue_revision+1),dict(confirmed='false')]:
+                with self.assertRaises(subprocess.CalledProcessError): issue(**args)
+            issue(ending='ROLLBACK')
+            self.assertEqual(read('b'),'f')
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                results=list(pool.map(lambda _:issue(),range(2)))
+            self.assertEqual(results[0],results[1])
+            self.assertEqual(options('a'),[])  # existing live grant must be managed explicitly
+            self.assertEqual(read('b'),'t')
+            for table in ['command_receipts','audit_events','outbox']:
+                self.assertEqual(sql(f"SELECT count(*) FROM app_internal.{table} WHERE command_id='{issue_command}';",self.database),'1')
+        finally: sql(f'DROP OWNED BY {issue_role}; DROP ROLE {issue_role};',self.database)
+        with self.assertRaises(subprocess.CalledProcessError): edit('b')  # viewer cannot edit
+        sql(f"BEGIN; INSERT INTO m10.space_disconnects(space_id,initiated_by) VALUES ('{space}','{a}'); UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE m10.couple_spaces SET state='frozen' WHERE id='{space}'; COMMIT;",self.database)
+        self.assertEqual(read('b'),'t')  # existing read rights during processing, no write capability
+        self.assertEqual(len(grants('a')),1)  # owner can still identify a grant to revoke
+        self.assertEqual(grants('b'),[])
+        self.assertEqual(options('a'),[])
+        for token in ['a','b']:
+            with self.assertRaises(subprocess.CalledProcessError): edit(token)
+        sql(f"UPDATE m10.couple_spaces SET state='archived' WHERE id='{space}';",self.database)
+        self.assertEqual(read('b'),'f')
+        self.assertEqual(read('a'),'t')
+        sql(f"UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{resource}';",self.database)
+        self.assertEqual(read('a'),'f')
+        sql("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE token_hash=repeat('a',64);",self.database)
+        self.assertEqual(read('a',child),'f')
+        role='resource_probe_'+uuid.uuid4().hex
+        try:
+            sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA m10 TO {role}; GRANT SELECT ON m10.resources,m10.resource_grants TO {role};',self.database)
+            self.assertEqual(sql(f'BEGIN; SET LOCAL ROLE {role}; SELECT count(*) FROM m10.resources; COMMIT;',self.database),'0')
+        finally: sql(f'DROP OWNED BY {role}; DROP ROLE {role};',self.database)
+
     def test_disconnect_step_up_uses_signed_fresh_password_not_refresh_iat(self):
         migrate(database=self.database)
         seed(self.database)

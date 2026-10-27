@@ -905,3 +905,198 @@ Acceptance: users inspect counterpart/Space identity and lifecycle, explicitly c
 - Real two-browser desktop/mobile tests PASS 2/2 (8.7 seconds): existing pairing flow followed by missing-consent no-op, actual password-authenticated disconnect, removed credential form, partner Frozen visibility, reload/deadline, no horizontal overflow and no browser storage. Local desktop/mobile screenshots inspected. MFA browser variants remain for next task; not claimed covered here.
 - Lint/typecheck/production build/diff review PASS. Existing styling reused. No content inventory/export/disposition UI claimed; later domain integration and object ACL POC still pending. Stage 02 incomplete.
 - History/worktree heuristic audit PASS: 441 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit bca56741163f8f8319ec61d1e504fc5f35bed0b9 PUSHED; remote master matches HEAD. Next: MFA/negative-path disconnect browser coverage, then object ACL security POC.
+
+## Task 02.9k - MFA disconnect browser matrix
+
+Acceptance: desktop/mobile disconnect enforces actual account MFA, rejects missing/invalid proof without changing Active state, clears credentials after failure and supports TOTP/recovery completion.
+
+- Parameterized real two-browser pairing/disconnect E2E for password, TOTP and recovery on both viewports. MFA is enabled through real HTTP enrollment, verification, recovery issuance and acknowledgment; no route mocks or fake provider responses.
+- PASS 6/6 (33.6 seconds). Each MFA variant first submits without factor (specific MFA-required message), then invalid factor (generic denial), verifies Active remains and password/code fields clear, then submits valid TOTP or recovery code and observes Frozen/deadline in both browsers. Required consent, reload, storage and overflow assertions remain. Password-only path still passes.
+- Lint/typecheck/diff check PASS. Production code unchanged; reused preceding production build. Stage 02 still needs object ACL/linked-private-data security POC; full domain D35/disposition work remains future integration. Next: begin object permission foundation against approved contracts.
+- History/worktree heuristic audit PASS: 446 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit e6f9541191d30aec6c7f6a2f57a527de72d7fdad PUSHED; remote master matches HEAD. Editor formatting preserved. Next: approved object permission contracts and Stage 02 ACL security POC.
+
+## Task 02.10a - Private-default object ACL registry
+
+Acceptance: M10 D13-D18 / BR-M10-34-48 foundation represents object ownership separately from explicit grants, binds grants to actual Space participants, preserves revocation history and does not infer access from links or membership.
+
+- Migration 0041 adds forced-RLS resources and resource_grants with no public/runtime grants. Resource identity/module/kind/owner immutable; new resources have no grants. Conditional mode is explicit metadata for later fail-closed domain checks, not an unlock override. Each role grant binds resource owner, recipient and exact Space through restrictive foreign keys. No content payload/parent inheritance/Space superadmin field.
+- Grant roles are editor/contributor/commenter/viewer; owner comes from resource ownership. Role/binding immutable; revoke one-way, history deletion denied, a later explicit grant requires a new record. Active duplicate grant prevented. Domain-specific consent/actions are not modeled as role privileges.
+- Real PostgreSQL test PASS (6.110 seconds): default zero grants, immutable owner/module/kind, invalid issuer/Space denial, metadata version increment, actual paired-member grant, role/delete/duplicate denial, no revoked-grant resurrection, explicit replacement retains both records, RLS-hidden resource under probe role.
+- This is schema foundation only. No grant-creation command or effective-permission resolver yet; no claim of complete ACL enforcement across domains. Next: scoped read authorization and linked-private-resource POC, then permission mutations/inspector. Stage 02 incomplete.
+- Lint/typecheck/diff review PASS. History/worktree heuristic audit PASS: 448 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit 49bcadf1d0ad495b22671e26d1338b3162b75c10 PUSHED; remote master matches HEAD. Next: effective read authorization, independent linked-resource checks and ACL security POC.
+
+## Task 02.10b - Current-session object read gate
+
+Acceptance: base read authorization resolves current actor and exact resource grant, denies unknown/private/conditional/deleted resources uniformly, does not inherit another resource's grant, and rechecks revoked sessions/grants.
+
+- Migration 0042 adds internal can_read_resource boolean gate with no public/runtime grant. Standard nondeleted resource owner can read; explicit viewer/commenter/editor grants apply only in their bound Active Space or existing processing-window read scope. Archived/Closed/expired processing is denied by this base gate pending domain disposition rules. Contributor whole-object access is denied until scoped domain resolver exists. No domain action/approval/reveal permission inferred.
+- Real PostgreSQL integration PASS (11.501 seconds): conditional owner/recipient denial, standard owner/grantee access, second Private resource stays denied, unknown resource/invalid session same false result, grant revocation immediate, valid Frozen processing read retained, Archived grantee denial while owner retained, deletion and session revocation deny.
+- Test uses actual registry/grants/sessions/Space rows, but not a complete linked-resource API yet. Next: authorized payload/list/linked-preview POC with execute-only runtime and count/search leakage checks; grant commands and Permission Inspector remain pending. Conditional/Contributor domain support not claimed complete. Stage 02 incomplete.
+- Lint/typecheck/diff review PASS.
+- History/worktree heuristic audit PASS: 451 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit 88eab7ac126cdab0b2e21660ee1f12dbaeaacfde PUSHED; remote master matches HEAD. Next: execute-only authorized payload/linked-preview/count POC, then permission commands and inspector.
+
+## Task 02.10c - Independently authorized resource references
+
+Acceptance: M10 D15 / BR-M10-37/38/41/42 cross-resource reads require both source and target access, without target IDs/type metadata leaking from a shared parent, and unlink does not cascade-delete domain objects.
+
+- Migration 0043 adds private forced-RLS resource_links with restrictive source/target foreign keys and no permission inheritance. visible_resource_links checks the current-session read gate for both endpoints and returns only authorized target ID/module/kind/relation. No hidden-count/placeholder/private metadata is returned. No public/runtime grant yet; future source-specific APIs must also apply domain restrictions.
+- Real PostgreSQL integration PASS (14.953 seconds), using temporary execute-only role: Shared source plus Private target yields empty array like nonexistent source/invalid session; owner sees explicit allowlisted metadata; deliberate target grant exposes one link; revocation restores zero visible links; direct link table read denied. Unlink retains both resource rows. Existing ownership/read/session/lifecycle assertions remain passing.
+- Lint/typecheck/diff check PASS. This covers reference metadata, not domain payload/search/export/storage/realtime integration. Next: authority-preserving permission mutations/inspector and payload/count security POC. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 454 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit 2b4a028479f1c9b5f3802fdc1747e318667b6b79 PUSHED; remote master matches HEAD. Next: permission mutations/inspector and authorized payload/count POC; Stage 02 remains incomplete.
+
+## Task 02.10d - Atomic owner grant revocation
+
+Acceptance: current owner explicitly revokes one grant with version check; recipients cannot act as owner; access change/receipt/audit/outbox commit together and retries do not duplicate effects.
+
+- Migration 0044 adds internal revoke_resource_grant. Locks current active account/session, exact owned resource and grant, validates consent/version, revokes without deleting history and advances resource revision. Same command/fingerprint replays result; conflicting reuse denied. No public/runtime grant yet. Revocation does not require Active Space because it only narrows access.
+- Real PostgreSQL test PASS (18.951 seconds): temporary execute-only role, recipient/invalid session/wrong version/false consent denial, rollback preserves recipient read access, two concurrent identical requests return same grant, read denied after commit, exactly one receipt/audit/outbox and changed-command fingerprint rejection. Prior private/link/lifecycle tests remain passing.
+- Lint/typecheck/diff review PASS. No generic role delegation assumed; delegated editor grant management and domain-specific exceptions remain for scoped policy integration. Next: authenticated grant issuance/inspector and runtime/API security POC. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 457 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit 9e28f4064a170fff14883bc38a3214f33786a3ef PUSHED; remote master matches HEAD. Next: authenticated grant issuance, Permission Inspector and runtime/API ACL POC.
+
+## Task 02.10e - Explicit domain-policy-controlled grant issuance
+
+Acceptance: owner can grant a supported role to the other active Space member only after explicit consent/version validation; mutation participates in disconnect serialization and receipt/audit/outbox are atomic/idempotent.
+
+- Migration 0045 adds private resource_role_policies and internal issue_resource_grant. Empty policy defaults deny issuance until a domain adapter declares supported whole-object roles. Contributor/conditional resources require dedicated scoped/domain paths; this generic command cannot bypass those constraints. It uses existing lifecycle locks, verifies recipient membership/active account and resource ownership, checks source version/deletion/mode, inserts a new grant and increments revision with audit/outbox.
+- Real PostgreSQL integration PASS (25.521 seconds): execute-only probe, missing role policy denied; explicit test M01 diary viewer policy allows owner; recipient acting as owner, self/unrelated recipient, unsupported editor role, stale version and false consent denied; rollback does not grant read; concurrent identical requests return one grant and one receipt/audit/outbox. Earlier revoke/links/read/lifecycle assertions remain passing.
+- Lint/typecheck/diff check PASS. No production domain policies or runtime grants seeded, no API exposed. Next: Permission Inspector and domain payload/read/write security POC; domain-specific Contributor and conditional permissions remain incomplete. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 460 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit c09200cde72dd9c25c11972494778c2b5e940e23 PUSHED; remote master matches HEAD. Next: scoped Permission Inspector and authorized payload/write/aggregate POC.
+
+## Task 02.10f - Non-enumerating base Permission Inspector
+
+Acceptance: actor can inspect its own base resource access, owner can see source-level denial reason, and unauthorized/private/nonexistent resources have identical empty responses without leaking another user's grants.
+
+- Migration 0046 adds internal inspect_resource_access with explicit resource ID/version, own role, base_read_allowed and reason. It reuses current read gate; owner may inspect its conditional/deleted metadata, while nonowners require current read access. Grant role selection respects exact Space lifecycle/processing scope. No arbitrary subject parameter, content, recipient list or grant history exposed; no runtime/public grant yet.
+- Execute-only PostgreSQL probe PASS within ACL integration (29.062 seconds): conditional owner reason with false read, unauthorized/invalid/unknown empty, standard editor role/true read and exact field allowlist, Private target hidden, revoked recipient inspector empty. Base result explicitly does not claim domain-specific action or final content authorization.
+- Initial run passed functional assertions but failed cleanup after temporary database removal; corrected role cleanup to use maintenance connection and removed the exact leftover disposable role. Final lint/typecheck/diff check PASS.
+- Next: payload/list/count and shared-write POC, then runtime/API/Inspector UI. Stage 02 incomplete; Contributor/conditional domain adapters remain required.
+- History/worktree heuristic audit PASS: 463 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit ede03dc7cee0e2d502240d54aafacc6a32daa920 PUSHED; remote master matches HEAD. Next: payload/list/count and write security POC, runtime/API and Inspector UI.
+
+## Task 02.10g - Real payload, search and count authorization POC
+
+Acceptance: an execute-only database reader must return only authorized payload rows; private and unknown detail requests produce the same empty response; search/count cannot expose hidden payloads; new requests after revocation lose content immediately.
+
+- Added disposable PostgreSQL payload schema and restricted reader fixture to the ACL integration test. Two synthetic stored documents exercise the production can_read_resource gate before detail/search/list/aggregate responses. Direct table access is denied. This fixture is a security POC, not a production domain model or completed export feature.
+- Real PostgreSQL integration PASS (31.929 seconds): owner sees two rows, recipient only explicitly shared row; private detail/unknown/invalid session/private search return identical zero-count empty results; revoked child remains hidden; parent revocation immediately removes list, detail and search payloads. Existing grants, Inspector, lifecycle and link assertions also pass.
+- Lint/typecheck/diff check PASS. Runtime/API authorization, Inspector UI, scoped writes, storage and realtime security remain pending. Stage 02 remains incomplete; no domain P0 completion claimed.
+- History/worktree heuristic audit PASS: 466 blobs, no findings; historical binary review limitation remains covered by explicit publication authorization.
+- Commit 44f07b8ecfe12599374f911dd51ccff31dfafc25 PUSHED; remote master matches HEAD. Next: scoped write authorization and revocation concurrency, then runtime/API/Inspector UI. Stage 02 incomplete.
+
+## Task 02.10h - Transaction-scoped shared object edit guard
+
+Acceptance: shared edits require a live session, Active exact Space, nondeleted standard object and current Owner/Editor role; Viewer, revoked grants, private children, invalid sessions and Frozen Space cannot edit.
+
+- Migration 0047 adds internal lock_shared_resource_edit. It takes the lifecycle locks first, then locks the resource through the surrounding transaction, checks owner membership in the exact Space and the current exact-object Editor grant. No public/runtime execution grant. Domain commands must still enforce editable fields/state and domain-specific consent; this gate cannot authorize Seal, approval, reveal or export.
+- PostgreSQL integration PASS (39.249 seconds): execute-only probe allows owner/editor; rejects private child, unknown object/Space, invalid session, conditional resource even for owner, revoked editor, viewer and frozen owner/recipient. Existing payload/read/Inspector/grant/lifecycle assertions pass.
+- Lint/typecheck/diff check PASS. Next task must prove concurrent write/revoke serialization with observed blocking and actual payload mutation; this task verifies permission decisions, not the complete concurrency acceptance criterion. Runtime/API/Inspector UI and storage/realtime POC remain pending. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 468 blobs, no findings; approved historical binary caveat unchanged.
+- Commit f362b09d35982c25d04ac56b9d60bf1b66ce4944 PUSHED; remote master matches HEAD. Next: observed concurrent payload write/revoke test, then runtime/API and Inspector UI.
+
+## Task 02.10i - Observed payload write/revoke concurrency
+
+Acceptance: an authorized write and grant revocation serialize through transaction end; a request after committed revocation cannot mutate payload; duplicate revocation remains idempotent.
+
+- Extended the disposable PostgreSQL payload fixture with an execute-only edit function calling the production shared edit guard before updating stored content. A persistent psql transaction holds an actual recipient edit open while a second connection runs owner revocation.
+- PostgreSQL integration PASS (39.858 seconds): pg_stat_activity confirms the writer is idle inside its transaction; another connection still sees old content; pg_blocking_pids confirms the revoker waits on that exact writer backend. Writer commit persists the edit, revocation then commits, and a subsequent edit fails without changing content. Concurrent replay still returns the original result with one receipt/audit/outbox.
+- Lint/typecheck/diff check PASS. Fixture remains a security POC, not a completed M01 editor or production version-history implementation. Next: runtime ACL service/API and Inspector UI, followed by storage/realtime security POC. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 471 blobs, no findings; approved historical binary caveat unchanged.
+- Commit 26f05115e823e385cd06149b59cad97b3ba3a8d5 PUSHED; remote master matches HEAD. Next: runtime ACL service/API and Inspector UI. Stage 02 incomplete.
+
+## Task 02.10j - Runtime base Permission Inspector service
+
+Acceptance: server service validates identifiers/session token format, queries current self-access with parameterized SQL, hides private/nonexistent targets identically, and runtime receives only the required inspection function privilege.
+
+- Added server-only PermissionService.inspect and auth runtime wiring. Explicit response fields describe base ACL only; domain conditions remain separate. Canonical opaque tokens are hashed before database use, no cached actor/access result, no arbitrary subject argument.
+- Local migrations through 0047 applied with checksum validation; runtime provision now grants inspect_resource_access only, without grants to raw ACL tables or internal read/edit gates.
+- Real runtime database suite PASS: 6 tests, including synthetic owner/private outsider/unknown target/unknown session, malformed input rejection, current conditional state and version, revoked session immediately hidden, direct ACL table and internal gate access denied. Synthetic fixture rows cleaned up in finally.
+- Lint/typecheck/diff check PASS. No HTTP endpoint or UI completed in this task. Next: authenticated Inspector endpoint and desktop/mobile UI with real HTTP tests. Stage 02 incomplete; domain effective permission resolution, storage/realtime POC remain pending.
+- History/worktree heuristic audit PASS: 473 blobs, no findings; approved historical binary caveat unchanged.
+- Commit a4ae2767f3f177bc8e36520eef1212be6b4e41ef PUSHED; remote master matches HEAD. Next: authenticated Inspector HTTP endpoint, then UI. Stage 02 incomplete.
+
+## Task 02.10k - Authenticated Permission Inspector HTTP endpoint
+
+Acceptance: current session required; only self-inspection; inaccessible and nonexistent objects have identical responses; sensitive responses are not cached; request budget applies before lookup.
+
+- Added GET /api/permissions/inspect?resourceId=UUID with live session validation, explicit query shape, cross-site rejection, no-store/Vary Cookie headers, generic errors and base ACL response. No arbitrary subject parameter or payload exposure.
+- Migration 0048 permits a separate permission_inspect request budget. Local provisioning configures 60 requests/60 seconds for evaluation; production threshold review remains pending. Local migration/checksum validation and runtime provisioning PASS.
+- Real HTTP test against production build PASS (1 test, 2.7 seconds): anonymous/revoked 401, owner exact allowlisted metadata, Private/unknown identical 404, malformed/extra subject 400, cross-site 403, no-store and budget 429/Retry-After. Synthetic database fixture removed after test.
+- Lint/typecheck/production build/diff check PASS. History/worktree heuristic audit: 478 blobs, no findings; approved historical binary limitation unchanged.
+- Next: desktop/mobile Permission Inspector UI. Base ACL is not complete domain effective authorization; storage/realtime POC and further Stage 02 gates remain pending. Stage 02 incomplete.
+- Checkpoint: concurrent user commit 29d8c98c99c4eff2615221bebc28a7b7be5aab0d (format code) captured the endpoint, migration and tests plus broader formatting. Preserved without rewriting history. Commit 4ee303a9653d501c2536775c3280866e2369765c contains this task report; PUSHED and remote master verified. Revalidated formatted HEAD: lint/typecheck/build PASS; Inspector HTTP 1/1 PASS (3.0s); heuristic audit 498 blobs, no findings. Next: Inspector UI; Stage 02 incomplete.
+
+## Task 02.10l - Desktop/mobile base Permission Inspector UI
+
+Acceptance: object-scoped UI loads current own role, distinguishes conditional/deleted states, hides inaccessible objects uniformly, clears stale results on refresh and shows login when session is revoked.
+
+- Added /account/permissions/[resourceId] and reusable PermissionPanel using authenticated no-store endpoint. Pending requests are aborted on navigation; results are cleared before each refresh; no browser storage. Existing account styles reused. The object route is ready for links from future domain screens; no technical ID entry form added.
+- Production build, lint/typecheck PASS. Real desktop/mobile browser tests 2/2 PASS (4.1 seconds): owner read metadata, transition to conditional state, refresh removes previous allowed result, private/unknown identical message, revoked session shows login and clears role, no horizontal overflow or local/session storage. Synthetic DB fixture cleaned up.
+- Final desktop/mobile screenshots inspected in ignored .local/permissions-*.png. Base-role display does not claim complete domain effective authorization or completion of M10 D16; source-screen integration and detailed domain actions remain pending.
+- Diff review PASS; heuristic history/worktree audit 498 blobs, no findings; approved historical binary caveat unchanged. Next: grant management runtime/API and security POC storage/realtime. Stage 02 incomplete.
+- Commit f95cba0debb97821685afc20994194dde0621398 PUSHED; remote master matches HEAD. Next: permission grant management runtime/API and remaining security POC gates. Stage 02 incomplete.
+
+## Task 02.10m - Owner-only grant management listing
+
+Acceptance: only current authenticated owner can list unrevoked grants for an exact object; recipient/editor cannot enumerate management metadata; revoked history is omitted; owner can identify grants after disconnect for revocation.
+
+- Migration 0049 adds internal list_owned_resource_grants, fixed search path and no public/runtime execution. Explicit fields: grant ID, current resource version, recipient ID, exact Space ID, role and granted time. These are grant declarations, not a claim of current effective domain access. No private content/profile data or revoked history returned.
+- Real PostgreSQL integration PASS (45.650 seconds): execute-only owner sees exactly the current editor grant and field allowlist; revoked viewer excluded; editor/invalid session/unknown object/private child yield empty lists; committed revocation removes management row; Frozen owner can still list remaining grant while recipient cannot. Prior ACL/payload/concurrency tests remain passing.
+- Lint/typecheck/diff review PASS. Next: wire owner listing and issue/revoke commands to restricted runtime service, then authenticated management API/UI. No delegated editor privilege inferred. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 503 blobs, no findings; approved historical binary caveat unchanged.
+- Commit 7814f49f177a5ec3bec0084430af9d5a1d8cded9 PUSHED; remote master matches HEAD. Next: grant management runtime service/API. Stage 02 incomplete.
+
+## Task 02.10n - Restricted runtime grant management service
+
+Acceptance: server validates explicit consent/version/IDs/role and invokes atomic owner-only database commands; runtime has execution privileges only; no fallback policy or direct ACL table access.
+
+- Extended PermissionService with grants/grant/revoke, canonical token hashing and shared ID/mutation validation. Parameterized functions enforce exact ownership, domain role policy, current session/Space and version. Runtime provisioning grants only owner listing and atomic issue/revoke commands; no ACL table/internal write-gate grants.
+- Local migrations through 0049/checksums and runtime provisioning PASS. Real Auth/runtime integration PASS within disconnect test (final 5.82s run): missing domain policy denied; temporary synthetic policy permits viewer; recipient cannot grant/revoke; false consent rejected; grant retry returns same ID; recipient reads; owner list exact grant/version while recipient list empty; stale revoke conflicts; revoke retry idempotent; recipient read and owner list empty after revoke. Temporary policy removed in finally; immutable synthetic audit/grant history retained locally as existing Auth fixtures.
+- Runtime database suite 6/6 PASS after shared validation refactor. Lint/typecheck/diff review PASS. Next: authenticated management HTTP routes with independent rate budgets/CSRF checks, then consent UI. Stage 02 incomplete; domain policies not seeded as production decisions.
+- History/worktree heuristic audit PASS: 506 blobs, no findings; approved historical binary caveat unchanged.
+- Commit 39c745acce83683405984120d30c01465ec4c74c PUSHED; remote master matches HEAD. Next: grant management HTTP and consent UI. Stage 02 incomplete.
+
+## Task 02.10o - Authenticated grant management HTTP
+
+Acceptance: current sessions and same-origin mutation requests required; consent, IDs, role and version validated; owner-only commands; bounded JSON; independent budgets; no-cache safe responses.
+
+- Added /api/permissions/grants GET and grant/revoke POST using restricted runtime service. GET exposes only owner-scoped list; POST enforces Origin/Sec-Fetch-Site, JSON body <=4096 bytes, role allowlist, explicit confirmed boolean and version. Database error categories mapped to safe HTTP responses; no raw SQL/credentials returned.
+- Migration 0050 adds permission_list/grant/revoke action budgets; local evaluation defaults 60/20/20 per minute, independent from Inspector and each other. Local migration checksum validation/provisioning PASS; production thresholds still require review.
+- Extended real paired-account HTTP integration PASS (final 1 test, 5.9 seconds): missing origin 403, false consent/oversized JSON 400, recipient management 403, owner grant/replay, owner-only listing, recipient read, stale revoke 409, revoke removes read/list, rate limit 429 with Retry-After, grant exhaustion does not block revoke replay. Existing pairing/disconnect lifecycle checks still pass. Temporary test domain policy removed; synthetic immutable fixture history retained locally.
+- Lint/typecheck/production build/diff review PASS. Next: owner consent UI with server-derived sharing choices; domain source integration and storage/realtime security POC remain pending. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 510 blobs, no findings; approved historical binary caveat unchanged.
+- Commit 6c654257207bf3f7220cfade3a8a3e06952e3e49 PUSHED; remote master matches HEAD. Next: owner grant/revoke consent UI and server-derived available sharing options. Stage 02 incomplete.
+
+## Task 02.10p - Server-derived sharing choices
+
+Acceptance: owner receives only an active partner and domain-supported roles for standard undeleted objects without an existing live grant; unrelated actors and absent policy yield no choices. Choices are advisory and issuance must revalidate.
+
+- Migration 0051 adds internal resource_sharing_options with explicit version/Space/recipient ID/display name/role projection. Exact owner session, Active Space, active recipient, standard nondeleted source, declared role policy and no existing live grant required. No public/runtime grant yet. No email or unrelated profile data returned.
+- Real PostgreSQL integration PASS (46.013 seconds): execute-only owner receives exact viewer choice/version after policy exists; missing policy, recipient actor, invalid session, unknown object and unrelated child return empty; conditional source and deactivated recipient denied in rolled-back transactions; choices disappear after grant issuance and remain empty after disconnect. Earlier ACL/concurrency tests pass.
+- Lint/typecheck/diff review PASS. Next: wire choices to runtime/API and implement owner grant/revoke consent UI. No production domain policy seeded. Stage 02 remains incomplete.
+- History/worktree heuristic audit PASS: 515 blobs, no findings; approved historical binary caveat unchanged. Prior commit/push attempt was not executed because automatic approval review hit a usage limit; resuming the same tested task without bypassing review.
+- Commit 4eaa521e3a83388daca41c011009d01d3c7303fe PUSHED; remote master matches HEAD. Approval-review interruption resolved on retry. Next: sharing options runtime/API and owner consent UI. Stage 02 incomplete.
+
+## Task 02.10q - Sharing choices runtime and HTTP
+
+Acceptance: authenticated owner can retrieve server-derived sharing choices via restricted runtime; nonowner/unknown targets yield empty choices; endpoint does not cache results and uses bounded account request budget.
+
+- Added typed PermissionService.options and GET /api/permissions/options?resourceId=UUID. Uses existing permission_list budget (shared with grant-list reads), current session, cross-site rejection, strict query shape and no-store response. Runtime receives only resource_sharing_options execution, no table grant.
+- Local migrations through 0051/checksums and runtime provisioning PASS. Real paired-account HTTP integration PASS (5.4 seconds): exact partner display name/ID, Space, role and version; recipient/unrelated user/unknown object empty; arbitrary subject rejected; existing grant hides choices; revoke restores choice with revision 3. Previous pairing/grant/revoke/disconnect assertions continue passing.
+- Lint/typecheck/production build/diff review PASS. Next: owner grant/revoke consent UI on desktop/mobile. No production domain policies seeded; Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 518 blobs, no findings; approved historical binary caveat unchanged. Initial commit attempt was not executed due to approval-review usage limit; retry through the same review succeeded. Commit 6bdecb7e29af076a78f8a7b6f59de178e6c36db2 PUSHED; remote master matches HEAD. Next: owner consent UI. Stage 02 incomplete.
+
+## Task 02.10r - Owner grant/revoke consent UI
+
+Acceptance: owner manages exact-object grants using server choices, explicit confirmation required for each mutation, stale versions do not silently grant, recipient cannot see management controls, and revoke removes recipient access on new requests.
+
+- Added SharingPanel to owner Inspector with server options/current grants and scoped partner display names, required grant/revoke checkboxes, independent attachment/privacy explanation and external-download revocation limitation. Mutation IDs retained in memory per action/target/version for retry; no browser storage or automatic resubmission. Success reloads current Inspector; conflict/denial/rate/network states are explicit; forms reset after attempts.
+- Real desktop/mobile two-browser tests 4/4 PASS (6.9 seconds final): missing grant/revoke consent leaves DB unchanged; real source revision change returns conflict, refresh/new consent succeeds; owner sees granted recipient, recipient sees Viewer but no management controls, revoke removes recipient inspection; no horizontal overflow/storage. Existing Inspector session/conditional/privacy tests still pass.
+- Initial new conflict assertion failed because generic alert locator matched Next route announcer too; scoped to management region and final suite passed. Final screenshots inspected; scoped checkbox layout corrected and verified. Synthetic immutable fixture history retained locally, sessions revoked and temporary role policy removed.
+- Lint/typecheck/build/diff review PASS. History/worktree heuristic audit 523 blobs, no findings; approved historical binary caveat unchanged. No production domain policy seeded or full domain permission completion claimed. Next: remaining Stage 02 security POC for storage/download/realtime and exit-gate review. Stage 02 incomplete.
