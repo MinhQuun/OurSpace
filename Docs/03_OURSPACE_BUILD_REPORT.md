@@ -1,6 +1,6 @@
 # Our Space — Build Report
 
-Updated: 2026-10-23 (Asia/Saigon). This report records implementation evidence, not product acceptance.
+Updated: 2026-10-28 (Asia/Saigon). This report records implementation evidence, not product acceptance.
 
 ## Workspace and authority
 
@@ -16,7 +16,7 @@ Updated: 2026-10-23 (Asia/Saigon). This report records implementation evidence, 
 |---|---|---|
 | 00 | DONE | Audit and registry pushed and verified; source mappings retain explicit unresolved statuses |
 | 01 | DONE | Local app/DB/Auth, seed, migrations, policy/ownership foundations and hosted CI verified |
-| 02 | IN_PROGRESS | Real Auth provider transport; application sessions/UI/MFA/pairing/ACL POC pending |
+| 02 | DONE (POC gate) | Real Auth/MFA/pairing/ACL/storage/realtime security evidence and full regression; see STAGE02_SECURITY_REVIEW.md. Full M10/domain P0 remains later stages |
 | 03 | NOT_STARTED | Shared platform |
 | 04 | NOT_STARTED | M02 |
 | 05 | NOT_STARTED | M01 |
@@ -1100,3 +1100,80 @@ Acceptance: owner manages exact-object grants using server choices, explicit con
 - Real desktop/mobile two-browser tests 4/4 PASS (6.9 seconds final): missing grant/revoke consent leaves DB unchanged; real source revision change returns conflict, refresh/new consent succeeds; owner sees granted recipient, recipient sees Viewer but no management controls, revoke removes recipient inspection; no horizontal overflow/storage. Existing Inspector session/conditional/privacy tests still pass.
 - Initial new conflict assertion failed because generic alert locator matched Next route announcer too; scoped to management region and final suite passed. Final screenshots inspected; scoped checkbox layout corrected and verified. Synthetic immutable fixture history retained locally, sessions revoked and temporary role policy removed.
 - Lint/typecheck/build/diff review PASS. History/worktree heuristic audit 523 blobs, no findings; approved historical binary caveat unchanged. No production domain policy seeded or full domain permission completion claimed. Next: remaining Stage 02 security POC for storage/download/realtime and exit-gate review. Stage 02 incomplete.
+- Commit dadb1da2d0a5f14e8ed4f8f90295f55332127da8 PUSHED; remote master matches HEAD. Next: storage/download/realtime security POC and Stage 02 exit-gate review. Stage 02 incomplete.
+
+## Task 02.11a - Private binary/source authorization bindings
+
+Acceptance: binary identity binds immutably to its own source object; original/preview keys differ; parent access cannot resolve a Private child file; new resolution after revoke/session invalidation is denied.
+
+- Migration 0052 adds deny-by-default binary_objects metadata (resource FK RESTRICT, purpose, private-backend bucket/key identifier, size/hash) and immutable-update guard. Internal resolve_readable_binary checks current source base ACL, returns no row for unauthorized/unknown binary, and has no public/runtime grant. Domain upload validation/finalization and domain permission checks remain mandatory adapters.
+- Real PostgreSQL integration PASS (51.272 seconds): execute-only resolution, distinct original/preview keys, owner access, parent Editor denial, child grant allows both and revocation hides both, invalid/unknown denied, identity rebind denied, raw table denied, owner session revoke hides resolution. Existing ACL/security tests pass.
+- Storage design verification: Supabase docs https://supabase.com/docs/guides/storage/serving/downloads describe signed URL revocation via support; direct signed URL delivery cannot serve as our immediate ACL-revocation gate. Retain private Supabase Storage behind an authenticated download proxy that rechecks access per request; never expose backend credentials or signed backend URLs to browsers.
+- Lint/typecheck/diff review PASS. This task validates metadata authorization only: no actual byte upload/download or Supabase Storage deployment tested yet. Next: local private Storage adapter and real byte download/revocation POC, then realtime active-channel POC. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 528 blobs, no findings; approved historical binary caveat unchanged.
+- Commit 17ac66d4ee8b114698f1a5162dc2420f54060583 PUSHED; remote master matches HEAD. Next: real private Storage bytes and authenticated download proxy POC. Stage 02 incomplete.
+
+## Task 02.11b - Local private Supabase Storage and real bytes
+
+Acceptance: isolated local vendor Storage database, generated ignored credentials, pinned image, persistent bytes, successful server upload/download, denial of public and unprivileged direct access.
+
+- Added compose.storage.yaml with Supabase Storage v1.81.0 pinned to verified digest, separate PostgreSQL/container/network and metadata/byte volumes, loopback-only API 55435. No app DB credentials or exposed database port. Local lifecycle script generates ignored secrets; no cloud services or real data used.
+- Real Storage integration PASS (0.231 seconds final): random private bucket; exact binary bytes round trip with short-lived service token; anonymous, anon-role and authenticated-role requests denied direct/public read, signing and upload; listing denied or empty. Test cleans only its own bucket and synthetic bytes.
+- First healthcheck resolved localhost to IPv6 while server listened IPv4; fixed to 127.0.0.1. Original waiting compose process ended when replaced; final pinned-image start returned healthy for both services and final integration passed.
+- Lint/typecheck/Python compile/diff review PASS. Git history heuristic audit 531 blobs, no findings; new-file heuristic scan no findings; generated secret paths verified ignored. Historical binary approval/caveat unchanged.
+- Added local operation instructions. This does not complete domain uploads or ACL-revocable downloads. Next: authenticated download proxy and real-byte revoke POC, then realtime active-channel POC. Stage 02 remains incomplete.
+- Commit 031258f8ce3f299ef7e9be9d543cab90befaa808 PUSHED; remote master matches HEAD. Next: authenticated download proxy with real-byte revocation tests. Stage 02 incomplete.
+
+## Task 02.11c - Server-only private Storage transport
+
+Acceptance: actual private Storage bytes read through a trusted server configuration; bounded byte size and SHA-256 verified; unsafe locations/configuration, unauthorized access and cancellation fail closed without exposing provider details.
+
+- Added PrivateStorage transport with server-only import, HTTPS (HTTP loopback only), fixed supported base paths, validated bucket/UUID keys, renewable server credential supplier, no-store fetch, redirect rejection and 30-second timeout. Reads enforce configured size ceiling, exact metadata length and SHA-256 before releasing the buffered result; safe generic errors and response cancellation.
+- Real Supabase Storage tests 2/2 PASS (229ms test time): 8,193 random bytes round trip; wrong hash/shorter or longer expected size/over-limit/missing key/path traversal rejected; authenticated non-service credential denied; canceled request rejected; unsafe configuration errors sanitized. Temporary private bucket cleaned through Storage API.
+- Lint/typecheck/diff review PASS; changed-file secret heuristic scan no findings. No user credentials, backend URLs or provider headers returned to browser. Local operation doc updated.
+- Transport is deliberately not an authorization gate or HTTP endpoint. Next task must apply live source/domain checks around reads; larger-media streaming/range support remains unimplemented. Stage 02 incomplete. Transient next-env.d.ts dev-generation changes were not included.
+- History heuristic audit PASS: 536 blobs, no findings; approved historical binary caveat unchanged.
+- Commit bc42a67ce91bcd45b78f67db4b7a3c170c321e23 PUSHED; remote master matches HEAD. Next: authorized binary resolution/download proxy and real-byte revoke tests. Stage 02 incomplete.
+
+## Task 02.11d - Live ACL around private binary reads
+
+Acceptance: resolve binary only through current session/source ACL, require separate domain download authorization, recheck after backend read, and withhold bytes after committed grant/session revocation during the read.
+
+- Added BinaryDownloadService with strict session/UUID validation, parameterized execute-only resolver, mandatory domain authorizer (no default allow), and repeat binding/ACL/domain checks after verified Storage bytes. Unauthorized/missing/domain-denied results are uniformly null; no backend identity leaves the service result.
+- Runtime provisioning adds only resolve_readable_binary EXECUTE, not raw table privileges. Applied migration 0052 and provisioned local runtime successfully.
+- Real PostgreSQL + Supabase Storage integration suite 3/3 PASS (482ms test time): owner bytes, private outsider/unknown denial without fetching, explicit domain denial, recipient grant bytes, actual revoke command committed between initial ACL check and Storage fetch prevents delivery, later recipient request denied, owner still allowed, session revoked during backend read prevents delivery, raw metadata table denied. Synthetic immutable fixture history retained locally; sessions revoked and test bucket/bytes removed.
+- M02 BRD section 10 explicitly separates Download from View; mandatory domain authorizer preserves that distinction. Test's explicit POC adapter is not a production M02 canDownload implementation. HTTP endpoint, real domain policies, streaming/range and realtime active-channel proof remain pending; Stage 02 incomplete.
+- Lint/typecheck/diff review PASS; changed-file heuristic secret scan no findings. Automatic formatting of transport/test files preserved. Historical scan evidence from preceding task remains applicable to existing history; no history rewrite.
+- Commit 219c729d44685c3629b3f4e212662b6613f13516 PUSHED; remote master matches HEAD. Next: domain-aware download endpoint/security POC. Stage 02 incomplete.
+
+## Task 02.11e - Authenticated binary HTTP boundary POC
+
+Acceptance: real HTTP requests use live sessions, dedicated account budget and authorized binary service; no caching/backend URL leakage; unknown/private responses match; revoke and logout affect subsequent HTTP requests.
+
+- Added reusable Web Request/Response binaryDownloadHandler for domain routes. Requires injected domain-authorized service, live SessionService and committed request budget. GET-only, cross-site/foreign Origin denial, single session cookie, strict UUID/no query, unsupported ranges rejected without size disclosure. Successful bounded downloads are octet-stream attachments with no-store, nosniff, same-origin CORP and sandbox CSP; backend response headers/errors never forwarded.
+- Migration 0053 adds binary_download budget action; local provisioning sets evaluation default 30/minute without overriding existing policy. Local migrations/checksums and provisioning PASS.
+- Real HTTP server + PostgreSQL + Supabase Storage suite 3/3 PASS (511ms): no-cookie401, cross-site/foreignOrigin403, forgedquery400, range416, private/unknown identical404, exact bytes200 even with conditional-cache header, no ETag/location/token/CORS exposure, granted recipient200 then revoked404, budget429 with Retry-After, revoked session401. Existing service mid-read revocation and transport integrity tests remain passing.
+- Initial typecheck caught inferred UUID template type in test helper; explicit string annotation fixed it. Final lint/typecheck/diff review PASS; changed-file heuristic secret scan no findings.
+- This is a real HTTP security POC and reusable handler, not a public catch-all Next route or complete M02 download workflow. Domain canDownload, large-file/range behavior and user-facing domain links remain for their stages. Next: active-channel realtime revocation POC and full Stage 02 exit-gate review. Stage 02 incomplete.
+- Commit ab9a40397b7330d4509f2586d708fba27908c1f8 PUSHED; remote master matches HEAD. Next: realtime active-channel security POC and Stage 02 exit review. Stage 02 incomplete.
+
+## Task 02.12a - Active WebSocket authorization POC
+
+Acceptance: two independent account sessions on real sockets; Private join denied; granted recipient receives server frame; committed revoke blocks next delivery and reconnect; session invalidation closes active channel; parent grant does not authorize Private child.
+
+- Added server-only AuthorizedChannel using pinned ws 8.22.0/types 8.18.2. Exact Origin/session cookie/path gate, required live domain authorization on join and every outbound frame, bounded payload/queue/backpressure, per-client send serialization, safe closure on denial/errors, lifecycle revalidation and 15-second idle authorization recheck. Client writes are explicitly rejected; no arbitrary echo, content polling or cached join capability.
+- Real WebSocket + PostgreSQL integration PASS (186ms final): private/unknown/foreignOrigin denied, parent Viewer cannot join Private child, two accounts receive scoped frame, actual permission revoke prevents recipient receiving next frame (4403) while owner receives it, reconnect denied, client write closes1008, revoked owner session closes4403 and no subsequent delivery. Synthetic immutable fixtures remain local with revoked sessions.
+- Added explicit guard after asynchronous join authorization for shutdown/capacity changes. Lint/typecheck/diff review PASS; changed-file secret heuristic no findings. npm install audit reported zero vulnerabilities; Windows optional dependency cleanup warnings did not prevent install or checks.
+- Transport API verified against official https://github.com/websockets/ws documentation. This is Stage02 read-channel security evidence, not Yjs/Hocuspocus acceptance, CRDT persistence, collaboration writes, awareness or desktop/mobile M01 completion. Those remain Stage05 work. Production domain policy and deployment wiring remain pending.
+- Unrelated automatic formatting changes in existing configs/tests are preserved outside this task commit. Next: Stage02 requirement-by-requirement exit review and remaining security gaps. Stage02 not yet marked complete.
+- Commit a3687d4c3de391c29c5063c1bfe16574d0d85232 PUSHED; remote master matches HEAD. Next: Stage02 exit review and remaining gaps. Stage02 incomplete.
+
+
+## Task 02.13 - Aggregate/export evidence and Stage 02 exit
+
+- Extended execute-only fresh-DB payload POC with sum of visible byte lengths and actual COPY CSV output. Shared parent never includes Private child in sum/export; stale saved selection of IDs yields no rows after revoke; owner still exports own rows. This is security boundary evidence, not completed domain export jobs.
+- These 19 test lines were captured by concurrent user/editor commit ed9e28016a102f533936aedf7cd15fd8d63eb728 (format code), already on origin/master. Preserved it without rewriting history or recreating the change.
+- Final regression: object ACL/aggregate/export test PASS 54.906s; all DB migration/security tests 24/24 PASS 176.016s; Auth integration 17/17 PASS 126.72s; runtime DB 6/6 PASS; HTTP/desktop/mobile E2E 30/30 PASS 2.1m; unit 21/21 PASS; source/registry/audit regression 11/11 PASS. Build/lint/typecheck/Python compile PASS. Storage and active-channel proofs retain passing evidence from immediately preceding tasks.
+- History heuristic audit: 569 blobs, no findings; approved historical binaries unchanged. No cloud/prod credentials or production deployment used.
+- Added STAGE02_SECURITY_REVIEW.md with gate-by-gate authoritative tests and explicit limits. Stage 02 security POC exit PASS; architecture A remains viable for this scope. This does not accept complete M10, domain permission policies, export workflows, M01 realtime editing, M07 finance or M08 capsule.
+- Next ordered stage: STAGE 03 shared platform/M10 journeys. First task: D07/ST-02 own profile fields, source validation and optimistic concurrency, followed by service/API/UI and desktop/mobile negative tests. Avatar/media integration must retain source permissions; no domain AC silently dropped.

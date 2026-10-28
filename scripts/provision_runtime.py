@@ -53,6 +53,7 @@ app_internal.list_my_spaces(text),
 app_internal.inspect_resource_access(text,uuid),
 app_internal.list_owned_resource_grants(text,uuid),
 app_internal.resource_sharing_options(text,uuid),
+app_internal.resolve_readable_binary(text,uuid),
 app_internal.issue_resource_grant(text,uuid,uuid,uuid,uuid,text,bigint,boolean),
 app_internal.revoke_resource_grant(text,uuid,uuid,uuid,bigint,boolean),
 app_internal.current_mfa_enrollment(text) TO ourspace_runtime;''')
@@ -62,7 +63,7 @@ app_internal.current_mfa_enrollment(text) TO ourspace_runtime;''')
 VALUES ('create',10,60),('inspect',30,60),('list',60,60),
 ('accept',10,60),('reject',10,60),('revoke',20,60),('confirm',10,60),
 ('spaces_list',60,60),('disconnect',10,60),('permission_inspect',60,60),
-('permission_list',60,60),('permission_grant',20,60),('permission_revoke',20,60)
+('permission_list',60,60),('permission_grant',20,60),('permission_revoke',20,60),('binary_download',30,60)
 ON CONFLICT(action) DO NOTHING;""")
     print('Local runtime login provisioned; explicit auth functions only, no table grants.')
 

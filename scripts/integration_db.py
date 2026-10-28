@@ -7,6 +7,8 @@ import base64
 import hashlib
 import hmac
 import json
+import csv
+import io
 import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -90,6 +92,23 @@ COMMIT;""",self.database)
         self.assertEqual(set(inspect('b')[0]),{'resource_id','resource_version','role','base_read_allowed','read_reason'})
         self.assertEqual(inspect('b',child),[])
         self.assertEqual(read('b',child),'f')  # another resource never inherits the grant
+        binary,preview=str(uuid.uuid4()),str(uuid.uuid4())
+        sql(f"INSERT INTO app_internal.binary_objects(id,resource_id,purpose,bucket,byte_size,sha256) VALUES ('{binary}','{child}','original','ourspace-private',3,repeat('a',64)),('{preview}','{child}','preview','ourspace-private',2,repeat('b',64));",self.database)
+        sql(f'GRANT EXECUTE ON FUNCTION app_internal.resolve_readable_binary(text,uuid) TO {inspector_role};',self.database)
+        def resolve(token,key=binary):
+            return json.loads(sql(f"BEGIN; SET LOCAL ROLE {inspector_role}; SELECT coalesce(json_agg(row_to_json(x)),'[]'::json) FROM app_internal.resolve_readable_binary(repeat('{token}',64),'{key}') x; COMMIT;",self.database))
+        self.assertEqual(resolve('a')[0]['resource_id'],child)
+        self.assertEqual(resolve('a')[0]['purpose'],'original')
+        self.assertEqual(resolve('a',preview)[0]['purpose'],'preview')
+        self.assertNotEqual(resolve('a')[0]['object_key'],resolve('a',preview)[0]['object_key'])
+        self.assertEqual(resolve('b'),[])  # parent Editor never opens private child bytes
+        self.assertEqual(resolve('b',preview),[])
+        self.assertEqual(resolve('c'),[])
+        self.assertEqual(resolve('a',str(uuid.uuid4())),[])
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"UPDATE app_internal.binary_objects SET resource_id='{resource}' WHERE id='{binary}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f'BEGIN; SET LOCAL ROLE {inspector_role}; SELECT * FROM app_internal.binary_objects; COMMIT;',self.database)
         # Disposable domain payload POC: real rows and an execute-only reader.
         # This is not a production domain model or a completed export feature.
         payload_role='payload_probe_'+uuid.uuid4().hex
@@ -123,6 +142,20 @@ GRANT EXECUTE ON FUNCTION payload_poc.read_documents(text,uuid,text) TO {payload
         self.assertEqual(payload('b',query='private'),empty)
         self.assertEqual(payload('c'),empty)
         self.assertEqual(payload('b',query='journal')['count'],1)
+        def aggregate(token):
+            return int(sql(f"BEGIN; SET LOCAL ROLE {payload_role}; SELECT coalesce(sum(octet_length(body)),0) FROM payload_poc.read_documents(repeat('{token}',64)); COMMIT;",self.database))
+        def export_payload(token, selected):
+            # A saved selection is only a list of IDs, never a saved authorization.
+            identifiers=','.join(f"'{uuid.UUID(key)}'::uuid" for key in selected)
+            output=sql(f"BEGIN; SET LOCAL ROLE {payload_role}; COPY (SELECT resource_id,body FROM payload_poc.read_documents(repeat('{token}',64)) WHERE resource_id=ANY(ARRAY[{identifiers}])) TO STDOUT WITH CSV HEADER; COMMIT;",self.database)
+            return list(csv.DictReader(io.StringIO(output)))
+        selected=[resource,child]
+        self.assertEqual(aggregate('b'),len('shared synthetic journal'))
+        self.assertEqual(aggregate('a'),len('shared synthetic journal')+len('private synthetic attachment'))
+        self.assertEqual(aggregate('c'),0)
+        self.assertEqual(export_payload('b',selected),[{'resource_id':resource,'body':'shared synthetic journal'}])
+        self.assertEqual(export_payload('b',[child]),[])
+        self.assertEqual(export_payload('c',selected),[])
         edit_role='edit_probe_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {edit_role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {edit_role}; GRANT EXECUTE ON FUNCTION app_internal.lock_shared_resource_edit(text,uuid,uuid) TO {edit_role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {edit_role};'))
@@ -162,8 +195,12 @@ GRANT EXECUTE ON FUNCTION payload_poc.edit_document(text,uuid,uuid,text) TO {edi
             self.assertEqual(links('a'),[dict(target_id=child,module='M02',kind='media',relation='attachment')])
             sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{child}','{a}','{b}','{space}','viewer');",self.database)
             self.assertEqual(len(links('b')),1)
+            self.assertEqual(resolve('b')[0]['binary_id'],binary)
+            self.assertEqual(resolve('b',preview)[0]['binary_id'],preview)
             sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{child}';",self.database)
             self.assertEqual(len(links('b')),0)
+            self.assertEqual(resolve('b'),[])
+            self.assertEqual(resolve('b',preview),[])
             with self.assertRaises(subprocess.CalledProcessError):
                 sql(f'BEGIN; SET LOCAL ROLE {link_role}; SELECT * FROM m10.resource_links; COMMIT;',self.database)
             # Removing reference never cascades into either source object.
@@ -228,6 +265,9 @@ GRANT EXECUTE ON FUNCTION payload_poc.edit_document(text,uuid,uuid,text) TO {edi
             self.assertEqual(payload('b'),empty)
             self.assertEqual(payload('b',resource),empty)
             self.assertEqual(payload('b',query='journal'),empty)
+            self.assertEqual(aggregate('b'),0)
+            self.assertEqual(export_payload('b',selected),[])
+            self.assertEqual(len(export_payload('a',selected)),2)
             with self.assertRaises(subprocess.CalledProcessError): edit('b')
             for table in ['command_receipts','audit_events','outbox']:
                 self.assertEqual(sql(f"SELECT count(*) FROM app_internal.{table} WHERE command_id='{command}';",self.database),'1')
@@ -283,6 +323,7 @@ GRANT EXECUTE ON FUNCTION payload_poc.edit_document(text,uuid,uuid,text) TO {edi
         self.assertEqual(read('a'),'f')
         sql("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE token_hash=repeat('a',64);",self.database)
         self.assertEqual(read('a',child),'f')
+        self.assertEqual(resolve('a'),[])
         role='resource_probe_'+uuid.uuid4().hex
         try:
             sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA m10 TO {role}; GRANT SELECT ON m10.resources,m10.resource_grants TO {role};',self.database)
