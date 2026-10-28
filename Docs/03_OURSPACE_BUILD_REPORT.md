@@ -1207,4 +1207,85 @@ Acceptance: service uses parameterized own-profile commands with no target user,
 - Route: server validates session cookie, origin/sec-fetch-site, body size/content-type, rejects query parameters, enforces per-action budget before DB calls, maps errors to safe statuses (400/401/403/409/429/503) and returns `{ profile }` or `{ userId }` with no-store/Vary headers.
 - Real HTTP/browser coverage present in e2e/auth-http.spec.ts: own read/update, cross-account isolation, invalid/leap dates, oversized bio, replay idempotency, changed replay conflict, stale version conflict, budget 429 with Retry-After, session revocation denial and foreign origin rejection.
 - Lint/typecheck/build and existing Auth/HTTP regression targets unchanged in behavior; no production deployment. No full D07 completion claimed (UI/avatar/field sharing pending).
-- Working tree contains the route (committed in acc8699) and untracked migration 0055/budget wiring; apply migrations before use. Next: own-profile UI and avatar/source permissions, then remaining Stage 03 shared-platform items.
+- Working tree contains the route (committed in acc8699) and migration 0055 committed (c9c3025); apply migrations before use. Next: own-profile UI and avatar/source permissions, then remaining Stage 03 shared-platform items.
+
+
+## Task 03.1d - Own-profile UI panel
+- Acceptance: authenticated account page shows private profile form (display name, nickname, birthday, bio) with client-side validation, loads via GET /api/profile, updates via POST with commandId/version/origin, handles 401/409/429/errors and refreshes on conflict; no target-user fields or browser token storage. Related M10 D07.
+- Added profile-panel.tsx integrated into account-form for signed-in state; uses same-origin fetch, CSRF/header checks rely on server, clears state on expiry.
+- Lint/typecheck PASS. No full D07 completion claimed (avatar/source permissions and broader sharing pending). Next: avatar linkage with source permissions and remaining Stage 03 shared-platform items.
+
+
+## Stage03 recovery checkpoint - runtime profile grants
+- Re-read objective and inspected authoritative HEAD 8bf4dbc. Prior build handle 75475 no longer exists; no build success inferred. API/UI commits already present; preserved them and uncommitted avatar work.
+- Local migration runner applied pending 0056 and verified checksums. Provisioning then failed because 0056 removes the seven-argument profile function. Fixed provisioning to resolve only the two explicit profile signatures and grant those present; no schema-wide or table privileges.
+- Provisioning PASS against current local DB; Python compile, lint, typecheck and diff check PASS. Runtime database regression 6/7 PASS, profile update FAIL (DatabaseUnavailableError). Inspection identifies 0056 references nonexistent command_audit and incompatible outbox columns, changes conflict SQLSTATE and does not yet enforce avatar source authorization. These remain repair work; avatar is NOT accepted. Applied migration must be repaired with a forward migration, not silently edited.
+- Existing next-env.d.ts, profile service avatar edits and untracked 0056 are preserved outside this narrow provisioning repair. API HTTP and desktop/mobile profile acceptance need actual test runs after repair; prior UI/API report prose alone is not passing evidence. Stage03 remains IN_PROGRESS and overall M01-M10 P0 incomplete.
+- Commit 7c43ff04c44400ac298332daab8b4da7ba861fc3 PUSHED; remote master SHA verified equal. Next: forward repair of applied avatar migration and profile regression, then HTTP/desktop/mobile acceptance.
+
+
+## Task 03.1e - Forward repair of avatar/profile command foundation
+- Preserved already-applied 0056 unchanged and added 0057 correcting audit/outbox schema and conflict SQLSTATE. Restored seven-argument text command with original receipt fingerprints; omitted avatar input preserves current avatar. Explicit avatar input uses a separate command action and atomic receipt/audit/outbox.
+- Avatar reference requires an existing M02 resource with current base read authorization; unknown/foreign-module/Private-other/conditional/deleted sources denied. Profile reads mask inaccessible avatar references. No public media URL or bytes exposed. This is base reference protection, not complete M02 media reuse/image-type policy, upload, picker or field sharing acceptance; these remain required integration work.
+- Added ordered role bootstrap before unchanged 0056 so fresh clusters do not require a pre-existing runtime role for its explicit grant. No password/table access/membership is introduced.
+- Real runtime DB 7/7 PASS (360ms) including new source-denial matrix, one receipt/audit/outbox on duplicate, text update preserves avatar, source Trash masks reference, explicit clear; fresh DB profile concurrency/rollback/legacy replay PASS (12.053s). Lint/typecheck PASS. Prior 6/7 failure repaired. HTTP/mobile/desktop profile verification remains next.
+- Commit f2ea255c82b60f5432cd00f0d6339b6f74c35e58 PUSHED; remote master SHA equals HEAD. Final fresh migration/profile concurrency rerun PASS 11.576s. Next: build and real HTTP plus desktop/mobile profile tests.
+
+
+## Task 03.1f - Profile HTTP and desktop/mobile conflict recovery
+- Acceptance: private own fields persist via real API; birthday stays date-only; concurrent edit rejects stale save and displays authoritative values before another save; revoked session removes private form; desktop/mobile do not overflow.
+- Added profile-ui.spec.ts to both browser projects using synthetic PostgreSQL accounts/sessions, no mocked API. Initial test locator collided with Next route announcer; corrected scope. Then reproduced actual stale-input defect: after 409 fetch, input value remained Stale draft although new defaultValue/version had arrived. Keyed form by authoritative version and clarified conflict message; subsequent reviewed edits save correctly.
+- Final production build, lint/typecheck PASS. Real profile HTTP + desktop Chrome + Pixel7 tests 3/3 PASS (5.4s): HTTP source/session isolation, validation, replay/conflicts/budgets; browser save/reload of private fields/leap birthday, conflict refresh, reviewed resave, session expiry, no horizontal overflow. Synthetic fixtures remain local with revoked sessions.
+- This verifies current text-profile journeys only. Avatar picker/media-use policy, profile field sharing and other Stage03 work remain. Overall P0 goal incomplete.
+- Commit 46ca7b8d3d8e77f8606a2a2eaf47b66e718b3f5f PUSHED; remote master SHA verified equal. Next: remaining Stage03 profile privacy and shared-platform acceptance; M02 avatar reuse remains an integration dependency.
+
+
+## Task 03.2a - Profile field grant persistence
+- Acceptance derived from ENT-M10-02, ST-02/ST-03 and BR-M10-14: private by default; explicit field/recipient/Space binding; no account secrets in field allowlist; irreversible revocation without resurrecting old permission records.
+- Migration0058 adds forced-RLS profile_field_grants with exact profile-field-recipient-Space identity, restrictive membership/profile foreign keys, unique live grant and immutable historical binding. No runtime table access or permissive policy. This schema does not itself expose Partner data or grant sharing authority.
+- Fresh PostgreSQL test PASS 7.950s: zero default grants, secret/wildcard/self/unknown-recipient/wrong-Space denied, duplicate active grant denied, changing field/owner and deleting history denied, RLS hides rows even with SELECT privilege, revoked records cannot be reopened or changed, new explicit grant has a new identity. Local migration/checksums PASS; Python compile/lint/typecheck PASS.
+- Next: transactional owner-authorized share/revoke commands with current Space/session checks, exact Partner projection with per-field and avatar-source authorization, then API and desktop/mobile controls. No full field-sharing journey or Stage03 completion claimed.
+- Commit 2a6f56ba4974a6bfa0f3a0394c0077d2e4a2d8f7 PUSHED; remote master SHA verified equal. Next: owner-only field share/revoke commands and exact Partner projection.
+
+
+## Task 03.2b - Owner-confirmed profile field issuance
+- Added0059 issue_profile_field_grant: explicit confirmation and exact field/profile/Space/recipient/version; locks active Space/session and own profile; validates active Partner membership; atomically records grant, revision, receipt, audit and outbox. PUBLIC execute revoked; runtime exposure deferred until service/API task.
+- Fresh PostgreSQL execute-only test PASS10.264s: malformed/unconfirmed/foreign-owner/self/unknown-member/wrong-Space/stale version denied; rollback leaves no grant; concurrent duplicate yields one grant/event set; changed replay denied; old replay after revocation returns receipt without resurrecting permission; fresh explicit regrant has new identity; revoked session and frozen Space denied. Initial fixture incorrectly jumped active-to-frozen; corrected to real disconnecting-to-frozen state sequence, no production guard weakened.
+- Local migration/checksums, lint/typecheck/diff review PASS. No personal values in audit/outbox. Next: owner-authorized revoke (including after disconnect), Partner per-field projection, then typed service/API/UI. Stage03 and full P0 incomplete.
+- Commit 6fbcb39edaa5fe1331c236fef41f5871231f3205 PUSHED; remote master SHA equals HEAD. Next: profile field revocation and permission-filtered Partner projection.
+
+
+## Task 03.2c - Owner-only profile field revocation
+- Migration0060 adds confirmed, versioned revoke_profile_field_grant with current active account/session locks, own-profile authorization and exact grant/profile binding. Remains usable after Space disconnect/freeze because revocation only removes access. Atomic revision/receipt/audit/outbox; no profile values in events. Runtime/API exposure remains for subsequent service task.
+- Fresh execute-only PostgreSQL test PASS9.502s: Partner/invalid session/foreign profile/unknown grant/unconfirmed/stale requests denied; rollback leaves both grants live; concurrent identical revoke yields one receipt/audit/outbox; changed replay rejected; second command cannot revoke same history again; only selected field revoked; remaining field revocable after frozen; old retry does not increment revision; revoked session cannot replay.
+- Local migration/checksums, lint/typecheck and diff review PASS. Next: exact Partner field projection including source-media checks, then typed service/API/UI with two-account desktop/mobile verification. No end-to-end field-sharing completion claimed; Stage03 remains IN_PROGRESS.
+- Commit 8a5ef95d773f21aa8d61e723ab47559b01ecf346 PUSHED; remote master SHA verified equal. Next: permission-filtered Partner profile projection and own grant listing.
+
+
+## Task 03.2d - Permission-filtered Partner profile reads
+- Migration0061 adds read_partner_profile(session,Space), constructing JSON only from exact live field grants for current actor. Hidden fields are absent, permitted empty fields remain null, birthday is date-only; no profile version, account secrets or implicit whole-profile serialization. Active owner and active/valid disconnect processing window required. Avatar reference additionally requires current source read permission; sharing profile never grants source access.
+- Added own-only grant listing (no personal field values), preserving visibility of revocation history for the owner after freeze. Functions are PUBLIC-revoked, not yet exposed to runtime/HTTP.
+- Fresh execute-only PostgreSQL test passes: empty default, exact nickname/birthday projection, foreign session/Space denial, own-only history, Private avatar omitted, independently authorized avatar shown then omitted on source revoke, field revoke immediate, empty nickname null, session revoke immediate, frozen-without-window denied. Extended test covers valid 30-day processing window and expired window; final result recorded below.
+- Lint/typecheck PASS; local migration/checksum and final test checked before commit. Next: typed runtime service, HTTP budgets, and two-account desktop/mobile sharing controls. Full M02 media-use policy and avatar bytes remain separate domain integration; Stage03 incomplete.
+- Final expanded fresh-DB projection test PASS 11.581s; local migration/checksums PASS; diff and changed-file heuristic secret scan clean.
+- Commit bafe38a2bb640370803f0a33ff02cf9b5550c7c6 PUSHED; remote master SHA verified equal. Next: runtime profile-sharing service and integration tests.
+
+
+## Task 03.2e - Typed profile sharing runtime service
+- Extended existing ProfileService with partner, grants, shareField and revokeField. Parameterized SQL, canonical session hashing, UUID/positive-safe-version/explicit-confirmation validation and exact key allowlists. Mutation profile identity derives from session_actor in SQL; client cannot nominate another profile. Typed Partner projection preserves absent versus permitted-null values; grant history exposes identifiers/timestamps only.
+- Runtime provisioning grants EXECUTE on exactly four new functions; no table privileges. Real runtime DB suite7/7 PASS (398ms test time): two synthetic paired accounts, empty default projection, birthday-only sharing, duplicate command replay, malformed/forged input denied, own-only history, Partner cannot revoke owner grant, stale version conflicts, owner revocation/replay clears projection, raw grant table denied. Existing profile/private-avatar tests remain passing.
+- Lint/typecheck and provisioning PASS. No HTTP route or UI sharing controls yet. Next: same-origin authenticated profile-sharing HTTP endpoints with independent budgets and negative two-user HTTP tests, then desktop/mobile controls. Stage03/full P0 incomplete.
+- Commit 8d76fe153952524b3c2ab0b73de745e24604c4eb PUSHED; remote master SHA verified equal. Next: profile sharing HTTP boundary and independent action budgets.
+
+
+## Task 03.2f - Profile sharing HTTP boundary
+- Added GET /api/profile/partner?spaceId= and /api/profile/grants, POST /api/profile/share and /api/profile/revoke. Live session, exact Origin/cross-site guards, strict query shape/no duplicate Space parameter, bounded4KB UTF-8 JSON object parsing, safe errors and no-store responses. Four independent committed budgets via0062; read/share abuse cannot consume revoke quota. Unknown actions/method mismatches rejected.
+- Real production Next/PostgreSQL HTTP tests2/2 PASS: own-profile regression and two-account sharing flow, empty/default field projection, exact display-name disclosure, no other profile values, grant history isolation, replay/stale-version, missing Origin/cross-site/query duplication/forged user/secret field/unconfirmed/oversize input denial, Partner cannot revoke, share429 with Retry-After while owner revoke200, immediate empty projection and session revocation401.
+- Lint/typecheck, migration/provisioning PASS. Initial sandbox build failed Windows junction creation (access denied); authorized escalated build PASS. No production deployment. Next: desktop/mobile profile-sharing controls and Partner profile view; Stage03 and overall P0 remain incomplete.
+- Commit 61559b293aef3a181d898a4f3a9bed1a0c3dcf0a PUSHED; remote master SHA equals HEAD. HTTP final2/2 PASS3.0s. Next: desktop/mobile sharing and Partner profile UI.
+
+
+## Task 03.2g - Desktop/mobile field-sharing controls
+- Added /account/profile-sharing and account navigation. Loads current own version, exact active Partner options and grant history; explicit per-field confirmation and per-grant revoke confirmation, no automatic sharing. Retains command ID for unchanged retry payload, maps expiry/conflict/rate errors, allows owner revoke for prior Spaces, clears data on refresh/expiry. Four text fields selectable; avatar picker/media reuse remains M02-dependent, not claimed complete.
+- Real desktop Chrome and Pixel7 tests2/2 PASS4.2s: unconfirmed click creates zero grants, chosen birthday only creates a real DB grant, explicit revoke removes it, no horizontal overflow, session revocation removes controls and offers login. Initial selector getByLabel included option text; switched to browser-observed accessible combobox name; no product behavior bypassed.
+- Lint/typecheck/build PASS. Initial lint found synchronous effect state update; deferred initial async refresh consistently with existing panels. Next: Partner profile viewer, additional conflict/frozen-state UI tests and remaining Stage03 journeys. Stage03/full P0 remain incomplete.

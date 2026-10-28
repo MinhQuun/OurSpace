@@ -20,6 +20,189 @@ from seed_local import seed
 
 
 class MigrationIntegrationTests(unittest.TestCase):
+    def test_partner_profile_projects_exact_fields_and_live_source_rights(self):
+        migrate(database=self.database)
+        seed(self.database)
+        a='10000000-0000-4000-8000-000000000001'
+        b='10000000-0000-4000-8000-000000000002'
+        invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
+        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants;',self.database),'0')
+        sql(f"""BEGIN;
+INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+COMMIT;""",self.database)
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(a,'a'),(b,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        sql(f"UPDATE m10.profiles SET nickname='Synthetic nickname',birthday='2000-02-29',bio='Synthetic private bio' WHERE user_id='{a}';",self.database)
+        role='profile_read_probe_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.read_partner_profile(text,uuid),app_internal.list_my_profile_field_grants(text) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        def read(token='b',target=space):
+            return json.loads(sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.read_partner_profile(repeat('{token}',64),'{target}'); COMMIT;",self.database))
+        def listing(token):
+            return json.loads(sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT coalesce(json_agg(g),'[]') FROM app_internal.list_my_profile_field_grants(repeat('{token}',64)) g; COMMIT;",self.database))
+        self.assertEqual(read(),{})
+        for field in ['nickname','birthday','avatar_ref']:
+            sql(f"INSERT INTO m10.profile_field_grants(id,profile_id,field,grantee_id,space_id) VALUES ('{uuid.uuid4()}','{a}','{field}','{b}','{space}');",self.database)
+        expected={'nickname':'Synthetic nickname','birthday':'2000-02-29'}
+        self.assertEqual(read(),expected)
+        self.assertEqual(read('a'),{})
+        self.assertEqual(read('c'),{})
+        self.assertEqual(read(target=str(uuid.uuid4())),{})
+        self.assertEqual(len(listing('a')),3)
+        self.assertEqual(listing('b'),[])
+        self.assertEqual(listing('c'),[])
+        media,source_grant=str(uuid.uuid4()),str(uuid.uuid4())
+        sql(f"INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ('{media}','M02','media','{a}'); UPDATE m10.profiles SET avatar_ref='{media}' WHERE user_id='{a}';",self.database)
+        self.assertEqual(read(),expected)
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{source_grant}','{media}','{a}','{b}','{space}','viewer');",self.database)
+        self.assertEqual(read(),dict(expected,avatar_ref=media))
+        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{source_grant}';",self.database)
+        self.assertEqual(read(),expected)
+        sql("UPDATE m10.profile_field_grants SET revoked_at=clock_timestamp() WHERE field='birthday';",self.database)
+        self.assertEqual(read(),{'nickname':'Synthetic nickname'})
+        sql(f"UPDATE m10.profiles SET nickname=NULL WHERE user_id='{a}';",self.database)
+        self.assertEqual(read(),{'nickname':None})
+        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{b}';",self.database)
+        self.assertEqual(read(),{})
+        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{b}',repeat('d',64),now()+interval '1 hour');",self.database)
+        self.assertEqual(read('d'),{'nickname':None})
+        sql(f"UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE m10.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
+        self.assertEqual(read('d'),{})  # No processing window authorizes this fixture.
+        visible=json.loads(sql(f"BEGIN; INSERT INTO m10.space_disconnects(space_id,initiated_by) VALUES ('{space}','{a}'); SET LOCAL ROLE {role}; SELECT app_internal.read_partner_profile(repeat('d',64),'{space}'); ROLLBACK;",self.database))
+        self.assertEqual(visible,{'nickname':None})
+        sql(f"INSERT INTO m10.space_disconnects(space_id,initiated_by,initiated_at) VALUES ('{space}','{a}',clock_timestamp()-interval '31 days');",self.database)
+        self.assertEqual(read('d'),{})
+        self.assertEqual(len(listing('a')),3)  # Owner can still inspect/revoke history.
+
+    def test_profile_field_revoke_owner_atomicity_and_frozen_space(self):
+        migrate(database=self.database)
+        seed(self.database)
+        a='10000000-0000-4000-8000-000000000001'
+        b='10000000-0000-4000-8000-000000000002'
+        invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
+        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants;',self.database),'0')
+        sql(f"""BEGIN;
+INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+COMMIT;""",self.database)
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(a,'a'),(b,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        grants=[str(uuid.uuid4()),str(uuid.uuid4())]
+        for i,field in enumerate(['birthday','bio']):
+            sql(f"INSERT INTO m10.profile_field_grants(id,profile_id,field,grantee_id,space_id) VALUES ('{grants[i]}','{a}','{field}','{b}','{space}');",self.database)
+        role='profile_revoke_probe_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.revoke_profile_field_grant(text,uuid,uuid,uuid,bigint,boolean) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        command=str(uuid.uuid4())
+        def revoke(token='a',cmd=command,profile=a,target=grants[0],version=1,confirmed='true',ending='COMMIT'):
+            return sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.revoke_profile_field_grant(repeat('{token}',64),'{cmd}','{profile}','{target}',{version},{confirmed}); {ending};",self.database)
+        for args in [dict(token='b'),dict(token='c'),dict(profile=b),dict(target=str(uuid.uuid4())),dict(version=2),dict(confirmed='false'),dict(confirmed='NULL')]:
+            with self.assertRaises(subprocess.CalledProcessError): revoke(**args)
+        revoke(ending='ROLLBACK')
+        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants WHERE revoked_at IS NULL;',self.database),'2')
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(list(pool.map(lambda _:revoke(),range(2))),[grants[0],grants[0]])
+        for table in ['command_receipts','audit_events','outbox']:
+            self.assertEqual(sql(f"SELECT count(*) FROM app_internal.{table} WHERE command_id='{command}';",self.database),'1')
+        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants WHERE revoked_at IS NULL;',self.database),'1')
+        with self.assertRaises(subprocess.CalledProcessError): revoke(target=grants[1])
+        with self.assertRaises(subprocess.CalledProcessError): revoke(cmd=str(uuid.uuid4()),version=2)
+        sql(f"UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE m10.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
+        second=str(uuid.uuid4())
+        self.assertEqual(revoke(cmd=second,target=grants[1],version=2),grants[1])
+        self.assertEqual(revoke(),grants[0])
+        self.assertEqual(sql(f"SELECT version FROM m10.profiles WHERE user_id='{a}';",self.database),'3')
+        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants WHERE revoked_at IS NULL;',self.database),'0')
+        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): revoke()
+
+    def test_profile_field_issue_confirmation_concurrency_and_lifecycle(self):
+        migrate(database=self.database)
+        seed(self.database)
+        a='10000000-0000-4000-8000-000000000001'
+        b='10000000-0000-4000-8000-000000000002'
+        invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
+        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants;',self.database),'0')
+        sql(f"""BEGIN;
+INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+COMMIT;""",self.database)
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(a,'a'),(b,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        role='profile_issue_probe_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.issue_profile_field_grant(text,uuid,uuid,uuid,uuid,text,bigint,boolean) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        command=str(uuid.uuid4())
+        def issue(token='a',cmd=command,profile=a,recipient=b,field='birthday',version=1,confirmed='true',target_space=space,ending='COMMIT'):
+            return sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.issue_profile_field_grant(repeat('{token}',64),'{cmd}','{profile}','{target_space}','{recipient}','{field}',{version},{confirmed}); {ending};",self.database)
+        for args in [dict(confirmed='false'),dict(confirmed='NULL'),dict(token='c'),dict(token='b'),dict(profile=b),dict(recipient=a),dict(recipient=str(uuid.uuid4())),dict(field='email'),dict(target_space=str(uuid.uuid4())),dict(version=2)]:
+            with self.assertRaises(subprocess.CalledProcessError): issue(**args)
+        issue(ending='ROLLBACK')
+        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants;',self.database),'0')
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results=list(pool.map(lambda _:issue(),range(2)))
+        self.assertEqual(results[0],results[1])
+        for table in ['command_receipts','audit_events','outbox']:
+            self.assertEqual(sql(f"SELECT count(*) FROM app_internal.{table} WHERE command_id='{command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT version FROM m10.profiles WHERE user_id='{a}';",self.database),'2')
+        with self.assertRaises(subprocess.CalledProcessError): issue(field='bio')
+        with self.assertRaises(subprocess.CalledProcessError): issue(cmd=str(uuid.uuid4()))
+        sql('UPDATE m10.profile_field_grants SET revoked_at=clock_timestamp();',self.database)
+        self.assertEqual(issue(),results[0])
+        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants WHERE revoked_at IS NULL;',self.database),'0')
+        new_grant=issue(cmd=str(uuid.uuid4()),version=2)
+        self.assertNotEqual(new_grant,results[0])
+        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): issue()
+        sql(f"UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE m10.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): issue(token='b',profile=b,recipient=a,cmd=str(uuid.uuid4()))
+
+    def test_profile_field_grant_binding_and_irreversible_revocation(self):
+        migrate(database=self.database)
+        seed(self.database)
+        a='10000000-0000-4000-8000-000000000001'
+        b='10000000-0000-4000-8000-000000000002'
+        invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
+        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants;',self.database),'0')
+        sql(f"""BEGIN;
+INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+COMMIT;""",self.database)
+        def insert(field='birthday',recipient=b,space_id=space,grant_id=None):
+            return sql(f"INSERT INTO m10.profile_field_grants(id,profile_id,field,grantee_id,space_id) VALUES ('{grant_id or uuid.uuid4()}','{a}','{field}','{recipient}','{space_id}');",self.database)
+        for args in [dict(field='email'),dict(field='*'),dict(recipient=a),dict(recipient=str(uuid.uuid4())),dict(space_id=str(uuid.uuid4()))]:
+            with self.assertRaises(subprocess.CalledProcessError): insert(**args)
+        insert(grant_id=grant)
+        with self.assertRaises(subprocess.CalledProcessError): insert()
+        for statement in ["UPDATE m10.profile_field_grants SET field='bio'",f"UPDATE m10.profile_field_grants SET profile_id='{b}'",'DELETE FROM m10.profile_field_grants']:
+            with self.assertRaises(subprocess.CalledProcessError): sql(statement,self.database)
+        role='profile_grant_probe_'+uuid.uuid4().hex
+        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA m10 TO {role}; GRANT SELECT ON m10.profile_field_grants TO {role};',self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        self.assertEqual(sql(f'BEGIN; SET LOCAL ROLE {role}; SELECT count(*) FROM m10.profile_field_grants; COMMIT;',self.database),'0')
+        sql('UPDATE m10.profile_field_grants SET revoked_at=clock_timestamp();',self.database)
+        for statement in ['UPDATE m10.profile_field_grants SET revoked_at=NULL','UPDATE m10.profile_field_grants SET revoked_at=clock_timestamp()']:
+            with self.assertRaises(subprocess.CalledProcessError): sql(statement,self.database)
+        insert()  # New explicit grant is a new identity, never resurrection.
+        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants;',self.database),'2')
+        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants WHERE revoked_at IS NULL;',self.database),'1')
+
     def test_own_profile_private_update_conflict_replay_and_atomicity(self):
         migrate(database=self.database)
         seed(self.database)
@@ -47,7 +230,7 @@ class MigrationIntegrationTests(unittest.TestCase):
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{command}';",self.database),'0')
         with ThreadPoolExecutor(max_workers=2) as pool:
             self.assertEqual(list(pool.map(lambda _:update(),range(2))),[a,a])
-        self.assertEqual(read('a')[0],{'user_id':a,'display_name':'Synthetic name','nickname':'Synthetic nickname','birthday':'2000-02-29','bio':'Synthetic private bio','version':2})
+        self.assertEqual(read('a')[0],{'user_id':a,'display_name':'Synthetic name','nickname':'Synthetic nickname','birthday':'2000-02-29','bio':'Synthetic private bio','avatar_ref':None,'version':2})
         self.assertIsNone(read('b')[0]['bio'])
         for table in ['command_receipts','audit_events','outbox']:
             self.assertEqual(sql(f"SELECT count(*) FROM app_internal.{table} WHERE command_id='{command}';",self.database),'1')
