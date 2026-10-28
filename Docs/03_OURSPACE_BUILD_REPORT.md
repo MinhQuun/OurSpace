@@ -17,7 +17,7 @@ Updated: 2026-10-28 (Asia/Saigon). This report records implementation evidence, 
 | 00 | DONE | Audit and registry pushed and verified; source mappings retain explicit unresolved statuses |
 | 01 | DONE | Local app/DB/Auth, seed, migrations, policy/ownership foundations and hosted CI verified |
 | 02 | DONE (POC gate) | Real Auth/MFA/pairing/ACL/storage/realtime security evidence and full regression; see STAGE02_SECURITY_REVIEW.md. Full M10/domain P0 remains later stages |
-| 03 | NOT_STARTED | Shared platform |
+| 03 | IN_PROGRESS | Own-profile database commands; service/API/UI and remaining shared-platform journeys pending |
 | 04 | NOT_STARTED | M02 |
 | 05 | NOT_STARTED | M01 |
 | 06 | NOT_STARTED | M05 |
@@ -1177,3 +1177,34 @@ Acceptance: two independent account sessions on real sockets; Private join denie
 - History heuristic audit: 569 blobs, no findings; approved historical binaries unchanged. No cloud/prod credentials or production deployment used.
 - Added STAGE02_SECURITY_REVIEW.md with gate-by-gate authoritative tests and explicit limits. Stage 02 security POC exit PASS; architecture A remains viable for this scope. This does not accept complete M10, domain permission policies, export workflows, M01 realtime editing, M07 finance or M08 capsule.
 - Next ordered stage: STAGE 03 shared platform/M10 journeys. First task: D07/ST-02 own profile fields, source validation and optimistic concurrency, followed by service/API/UI and desktop/mobile negative tests. Avatar/media integration must retain source permissions; no domain AC silently dropped.
+- Commit 0b5a979c556e5615c2971c95e454ad0ea1d348de PUSHED; remote master matches HEAD. Stage02 POC gate complete; next task is Stage03 own-profile foundation. Overall M01–M10 P0 goal remains incomplete.
+
+
+## Task 03.1a - Private own-profile data and atomic updates
+
+Acceptance: M10 D07/ST-02/BR11,14,15: current account reads/updates only its own profile; required Display Name and optional Nickname/Birthday/Bio; stable identity, version conflicts, idempotency and atomic receipt/audit/outbox; no automatic Partner sharing.
+
+- Migration0054 adds nullable nickname/birthday/bio to forced-RLS profiles, immutable user_id/version trigger, read_my_profile with no target-account argument, and update_my_profile bound to current active account/session under locks. Same command/payload replays without rewriting later edits; changed command payload denied; stale version conflicts. Audit/outbox contain identifiers only, not personal fields.
+- Technical input ceilings: existing Display Name120, Nickname120, Bio4000 characters; empty optional text clears to null, valid finite date required. No inferred age restriction or sharing policy added. Date fingerprint uses integer days from a fixed date, independent of date formatting.
+- Fresh DB tests 2/2 PASS 14.445s final: owner isolation/invalid session, missing/whitespace name, invalid/leap/infinite dates, oversize text, rollback no receipt, concurrent duplicate one result/event, competing versions one winner, old retry does not overwrite, identity immutability/raw-table denial, revoked session rejects replay, repeatable seed preserves data. Local migration0054/checksums PASS.
+- Lint/typecheck/Python compile/diff review PASS; changed-file secret heuristic no findings. No runtime grants, API or UI yet; no full D07 completion claimed. Avatar source authorization and field-level sharing remain required tasks. Next: typed profile service/runtime grants with real DB integration, then authenticated API and desktop/mobile forms.
+- Commit 094c54dbeef339a66f2fefb6ac56a2d67b7c58ca PUSHED; remote master matches HEAD. Next: profile service/runtime integration. Stage03 and overall P0 goal remain incomplete.
+
+## Task 03.1b - Typed own-profile service and runtime access
+
+Acceptance: service uses parameterized own-profile commands with no target user, date-only birthday serialization, strict mutation validation, safe conflict/retry behavior and execute-only runtime privileges.
+
+- Added server-only ProfileService, wired authRuntime.profile, and granted runtime EXECUTE only on read_my_profile/update_my_profile. Canonical opaque session hashing, exact input key allowlist, UUID/version checks, Unicode code-point limits, real calendar/leap-date validation, trimmed name/nickname and nullable optional fields. Birthday reads are SQL-formatted date strings, not timezone-converted JS Date objects. Receipts return actor identity; current profile is fetched separately.
+- Real runtime DB suite 7/7 PASS (260ms test time): independent own profiles, private optional fields, exact leap date, replay idempotency, malformed dates/oversize/blank input and forged userId rejected, stale-version and changed-replay conflicts, Unicode120 characters accepted, clear-to-null, old replay preserves newer version, raw-table access denied and revoked session denied without affecting second account. Synthetic command history retained locally with sessions revoked.
+- Initial typecheck found duplicated ProfileService import/property/initializer in runtime; removed duplicate declarations, final lint/typecheck PASS. Runtime provisioning/diff review and changed-file heuristic secret scan PASS.
+- API/UI, avatar linkage and field-sharing remain pending; no full D07/P0 completion claimed. Next: authenticated own-profile GET/update HTTP boundary with independent read/write budgets and negative HTTP tests.
+- Commit 63bf085df78cdc843b5bb4cdacb045fc5c7042b4 PUSHED; remote master matches HEAD. Next: own-profile API. Stage03 and full P0 goal incomplete.
+
+
+## Task 03.1c - Own-profile HTTP boundary and budgets
+- Acceptance: authenticated GET/POST /api/profile, same-origin/CSRF guards, no target-user parameters, independent profile_read/profile_update budgets, replay/conflict/invalid input/idempotent updates, session revocation enforcement and no-store headers. Related M10 D07/ST-02.
+- Migration 0055 adds profile_read/profile_update to request-policy budget actions. Runtime provisioning includes profile budgets; pairing budget consumption is reused by the route.
+- Route: server validates session cookie, origin/sec-fetch-site, body size/content-type, rejects query parameters, enforces per-action budget before DB calls, maps errors to safe statuses (400/401/403/409/429/503) and returns `{ profile }` or `{ userId }` with no-store/Vary headers.
+- Real HTTP/browser coverage present in e2e/auth-http.spec.ts: own read/update, cross-account isolation, invalid/leap dates, oversized bio, replay idempotency, changed replay conflict, stale version conflict, budget 429 with Retry-After, session revocation denial and foreign origin rejection.
+- Lint/typecheck/build and existing Auth/HTTP regression targets unchanged in behavior; no production deployment. No full D07 completion claimed (UI/avatar/field sharing pending).
+- Working tree contains the route (committed in acc8699) and untracked migration 0055/budget wiring; apply migrations before use. Next: own-profile UI and avatar/source permissions, then remaining Stage 03 shared-platform items.
