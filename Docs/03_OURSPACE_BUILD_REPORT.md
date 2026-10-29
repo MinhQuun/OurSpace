@@ -1,4 +1,4 @@
-# Our Space — Build Report
+﻿# Our Space — Build Report
 
 Updated: 2026-10-28 (Asia/Saigon). This report records implementation evidence, not product acceptance.
 
@@ -1370,3 +1370,59 @@ Acceptance: service uses parameterized own-profile commands with no target user,
 - Extended server-only ProfileService with typed preferences/updatePreferences, canonical session hash, exact mutation key allowlist, safe nonnegative version, supported appearance/locale enums, timezone syntax and bounded exact two-decimal numeric font scale. PostgreSQL remains authoritative for named timezone validity and live owner authorization. Granted only two explicit EXECUTE functions to local runtime; no table grants.
 - Real runtime database suite7/7 PASS579ms: defaults, account isolation, save/read, idempotent retry, stale conflict, changed replay, forged owner/invalid enum/version/scale/timezone denial, direct table denial and revoked session denial. Lint/typecheck and Knowns diagnostics PASS. Initial insertion was rejected for ambiguous matches then CRLF mismatch; exact insertion repaired missing test fixture before final passing checks.
 - HTTP/settings UI and rendering still pending. Existing setup files and generated next-env.d.ts preserved/excluded. Next: authenticated preference HTTP endpoints and budgets, then desktop/mobile appearance/regional/accessibility rendering. Stage03/full P0 incomplete.
+- Commit edda8d911cc09e1e2a7bfcb3436bfd42e2fc2329 PUSHED; remote master SHA verified equal. Knowns OS-BCNRN2 done; next preference HTTP/API task.
+
+## Task 03.4d - Personal preference HTTP boundary (Knowns OS-184SV5)
+- Added authenticated GET preferences and POST preferences_update through the existing strict Origin, live-session, 4KB JSON and no-store boundary. Rejects query parameters and wrong methods; owner remains derived from session. Migration0069/provisioning add independent read60/write20 local per-minute budgets.
+- Production Next/PostgreSQL HTTP tests2/2 PASS3.1s (preferences plus Couple Profile regression): unpaired accounts isolated, defaults/read/save/retry, stale409, changed retry400, forged owner/invalid timezone/scale/version/oversize rejection, CSRF/session denial,429 Retry-After with reads unaffected, revoked-session read/write401. Lint/typecheck/build/migration/checksums/provisioning PASS. Initial new migration failed due to UTF-8 BOM; removed BOM before successful application.
+- Next: preference settings UI and actual theme/locale/accessibility rendering. Stage03 and full M01-M10 P0 remain incomplete. Unrelated user setup files and generated next-env.d.ts preserved/excluded.
+- Commit 22bc228eb925ea535d094333a2d3395172096da3 PUSHED; remote master SHA verified equal by OpenCode handoff. Knowns OS-184SV5 closed; next preference settings UI/rendering task.
+
+## Task 03.4e - Preference settings and rendered appearance (Knowns OS-9DSGCE)
+- Added authenticated /account/settings form for theme, timezone, date format, hour cycle, reduced motion and font scale with expected-version saves, same-payload retry command IDs, explicit reload after conflicts and no success message before the backend accepts.
+- Added a client preference runtime at the root layout applying Light/Dark/System (including device changes), font scaling through the root font size, a reduced-motion attribute plus CSS guard, and vi-VN date/time formatting now used by Couple Profile history, sessions, invitations and Space processing dates. Canonical instants, profile values and Space data are not rewritten.
+- Real desktop Chrome and Pixel7/PostgreSQL tests2/2 PASS: defaults, dd/MM/yyyy preview in Asia/Ho_Chi_Minh, Dark + UTC + yyyy-MM-dd + 12-hour + reduced motion + keyboard font scale150%, persisted DB row, same-account second session retains values, independent account stays on defaults with no preference row, stale version409 keeps DB at1.25 and disables saving, reload applies authoritative values, reviewed save succeeds, no horizontal overflow, revoked session offers login. Account switch after login/logout refetches so the previous account's appearance is not carried over.
+- Lint/typecheck/build PASS. Full authenticated desktop+mobile regression34/34 PASS1.9m (auth, profile, Couple Profile, sharing, Partner view, pairing, MFA, recovery, permissions). Conflict now restores the last loaded appearance instead of leaving an unsaved preview.
+- This closes the settings/appearance/accessibility slice only. Couple Theme, personalized home, Privacy Inspector, notification center/preferences/Quiet Hours, Trash Center, export jobs, remaining lifecycle journeys and Stage04-15 are still pending; Stage03 and full P0 remain INCOMPLETE.
+- UI slice commit 7827751ed711ce0f1bec923a735b688d9a05a1c7 PUSHED before browser verification; its message lacked the conventional `feat(m10):`/`test(m10):` prefix and must not be amended. Verification/config commit follows with the conventional format.
+- Commit 8cb17c63ded4e4ecbc87ce97dc360a01f806c8f7 `test(m10): verify preference settings across accounts and sessions` PUSHED; remote master SHA verified equal. Knowns OS-9DSGCE marked done with all four acceptance criteria. Stage03 remains IN_PROGRESS: next M10 journeys are Couple Theme, personalized home, Privacy Inspector, notification center/preferences/Quiet Hours, Trash Center and export jobs, then Stage04 (M02 Media Library).
+
+## Task 03.4f - Couple Theme accent shared by the Space (Knowns OS-XW4AB9)
+- Implements M10 D20 / AC-M10-48 for the Couple Theme slice that can be completed before M02 media: the shared Space profile now carries a nullable accent colour alongside the shared title. Migration 0070_couple_theme_accent.sql adds `m10.couple_profiles.accent` with a `#rrggbb` CHECK, copies the accent into `m10.couple_profile_revisions`, and replaces the read/history/update functions so both members see the same Space-owned value. Cover image stays deferred until the M02 media library exists.
+- Validation and lifecycle reuse the existing Couple Profile guarantees: lower(btrim()) normalisation, rejection of non-hex or wrong-length colours, the same expected-version 409 conflict, command-receipt replay for the identical payload, rejection of a changed retry, and no success claim before the backend accepts. Revisions record the accent so history shows what the Space looked like at each version.
+- Independence is enforced, not just documented: the update function writes only `m10.couple_profiles` and its revision/audit/outbox rows. `m10.personal_preferences` is never touched, so each member's Light/Dark/System, locale and font scale stay their own. The browser test explicitly asserts that no personal preference row exists for either account after a Couple Theme change.
+- UI: `/account/couple` adds a checkbox "Dùng màu nhấn chung", a colour picker labelled "Màu nhấn chung", a preview band above the form and a colour swatch per history entry. The save button is now "Lưu hồ sơ chung" because it saves title and accent together. Mobile keeps the same controls without horizontal overflow.
+- Verification: `python scripts/integration_db.py` 34/34 PASS (218s) including accent normalisation, revision history, privacy and lifecycle; real desktop Chrome + Pixel7 `couple-profile-ui.spec.ts` 2/2 PASS (save, reload persistence, no personal preference rows, independent Partner edit); full authenticated desktop+mobile regression 34/34 PASS (1.9m); HTTP project 10/10 PASS including the updated Couple Profile contract; focused Vitest database profile test PASS; lint/typecheck/build PASS. Local DB migrated and runtime re-provisioned for the new six-argument update function.
+- Stage03 and the full M01-M10 P0 remain INCOMPLETE. Remaining Stage03 M10 journeys: personalized home, Privacy Inspector, notification center plus preferences/Quiet Hours, Trash Center and export jobs. Stage04 (M02 Media Library) follows, which will also unblock the Couple Theme cover image.
+
+## Task 03.4g — Notification Center and preferences with Quiet Hours
+- Acceptance: in-app Notification Center (view/filter/mark read/hidden), preferences per account with independent settings, Quiet Hours per account adjusting delivery only (no business-state deferral), essential security notifications policy separate, source-permission preview only, revoked access blocks old notification content, retry no duplicates, mark-read does not affect Letter/Capsule state, hide does not delete source objects.
+- Migration 0071: m10.notifications, m10.notification_preferences, m10.notification_audit with RLS FORCE and no PUBLIC grants; dedup key, expiry, read/hidden timestamps; read/list/unread/mark/read-all/hide and preferences read/update functions. Idempotent command receipts for preference updates.
+- Migration 0072: notification request budgets added.
+- Runtime: NotificationService + auth-runtime wiring + provision_runtime grants and budgets.
+- HTTP: /api/notifications/[action] for list/count/read/read_all/hide/preferences/preferences_update with session/origin/budget validation.
+- UI: /account/notifications with Center and Preferences/Quiet Hours (in-app P0), account navigation link added.
+- Lint/typecheck PASS. Migrations applied and runtime re-provisioned. Commit 37a0031 pushed to origin/master (verified).
+- Remaining Stage03 M10: personalized home, Privacy Inspector, Trash Center, export jobs, backup/recovery center as applicable. Stage03 remains IN_PROGRESS.
+
+Updated: 2026-10-29 (Asia/Saigon)
+
+
+## Task 03.4h — Personalized home (P0-M10-05)
+- Acceptance: home adapts to authentication state; signed-in users see a personalized greeting with their account id and quick links (account, notifications, spaces, couple); signed-out keeps static marketing. Only data the account is permitted to view is shown; no partner data inferred. BR-M10-57.
+- UI: /app/page.tsx converted to client component fetching /api/auth/session; renders signed-in variant when authenticated.
+- Lint/typecheck PASS. Build PASS. E2E scaffold (desktop+mobile) PASS.
+- Remaining Stage03 M10: Privacy Inspector, Trash Center, export jobs, backup/recovery center. Stage03 remains IN_PROGRESS.
+
+Updated: 2026-10-29 (Asia/Saigon)
+
+
+## Task 03.4i — Privacy Inspector (ST-12)
+- Acceptance: permission inspector shows viewer's own role/base read decision AND who else has effective access on the resource (recipient + role), so the account can see real access on shared content; no source content leaked via inspector. Owner can manage grants via existing SharingPanel.
+- UI: /app/account/permissions/permission-panel.tsx now also calls /api/permissions/grants and renders an 'Ai đang có quyền' list; role labels localized.
+- Backend: no change — reuses /api/permissions/inspect and /api/permissions/grants + PermissionService already implemented.
+- Lint/typecheck PASS. Build PASS. E2E scaffold PASS.
+- Remaining Stage03 M10: Trash Center, export jobs, backup/recovery center. Stage03 remains IN_PROGRESS.
+
+Updated: 2026-10-29 (Asia/Saigon)
+

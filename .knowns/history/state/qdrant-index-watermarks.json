@@ -1,0 +1,47 @@
+{
+  "task:OS-184SV5": {
+    "entityType": "task",
+    "entityId": "OS-184SV5",
+    "canonicalHash": "04a573194b45e96fb96e5c9a349b6a34296d55938f6b41fb54068b595a28c8bb",
+    "revision": 3,
+    "path": "tasks/OS-184SV5.md",
+    "indexedAt": "0001-01-01T00:00:00Z",
+    "stale": true
+  },
+  "task:OS-9DSGCE": {
+    "entityType": "task",
+    "entityId": "OS-9DSGCE",
+    "canonicalHash": "e4429043afcf4de175f88ca4d049cfdfb08106fa2b394ad4b7af8ea2f8702230",
+    "revision": 4,
+    "path": "tasks/OS-9DSGCE.md",
+    "indexedAt": "0001-01-01T00:00:00Z",
+    "stale": true
+  },
+  "task:OS-BCNRN2": {
+    "entityType": "task",
+    "entityId": "OS-BCNRN2",
+    "canonicalHash": "f385e2e8401f27503c030aae15697d938d046d499bea024f36d47afbfc6a9a82",
+    "revision": 4,
+    "path": "tasks/OS-BCNRN2.md",
+    "indexedAt": "0001-01-01T00:00:00Z",
+    "stale": true
+  },
+  "task:OS-RCXJTX": {
+    "entityType": "task",
+    "entityId": "OS-RCXJTX",
+    "canonicalHash": "b1f9170a66a2d20ebd1a3144b3f0c84cd2fc907ac9127198e86d25a6302385b9",
+    "revision": 4,
+    "path": "tasks/OS-RCXJTX.md",
+    "indexedAt": "0001-01-01T00:00:00Z",
+    "stale": true
+  },
+  "task:OS-XW4AB9": {
+    "entityType": "task",
+    "entityId": "OS-XW4AB9",
+    "canonicalHash": "d1cd26303e9c116af198306e4f66b9b96fe2fe92f8168c4733eb4d0e341d7a6d",
+    "revision": 2,
+    "path": "tasks/OS-XW4AB9.md",
+    "indexedAt": "0001-01-01T00:00:00Z",
+    "stale": true
+  }
+}
