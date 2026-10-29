@@ -20,6 +20,150 @@ from seed_local import seed
 
 
 class MigrationIntegrationTests(unittest.TestCase):
+    def test_expired_export_cleanup_boundaries(self):
+        migrate(database=self.database)
+        seed(self.database)
+        actor='10000000-0000-4000-8000-000000000001'
+        before=sql('SELECT json_agg(p) FROM m10.profiles p;',self.database)
+        sql(f"INSERT INTO m10.account_export_artifacts(account_id,section,payload,created_at,expires_at) SELECT '{actor}','m10.account_profile_preferences',convert_to('expired','UTF8'),now()-interval '2 hours',now()-interval '1 hour' FROM generate_series(1,7); INSERT INTO m10.account_export_artifacts(account_id,section,payload) VALUES ('{actor}','m10.account_profile_preferences',convert_to('live','UTF8'));",self.database)
+        sql(f"INSERT INTO app_internal.command_receipts(actor_id,command_id,module,action,request_hash,result_ref) SELECT '{actor}',gen_random_uuid(),'M10','account.export.create',repeat('a',64),id FROM m10.account_export_artifacts WHERE expires_at<now();",self.database)
+        history=sql('SELECT json_agg(r ORDER BY result_ref) FROM app_internal.command_receipts r;',self.database)
+        role='cleanup_probe_'+uuid.uuid4().hex
+        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role};',self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f'SET ROLE {role}; SELECT app_internal.purge_expired_account_export_artifacts(100);',self.database)
+        for invalid in ['NULL','0','1001','-1']:
+            with self.assertRaises(subprocess.CalledProcessError):
+                sql(f'SELECT app_internal.purge_expired_account_export_artifacts({invalid});',self.database)
+        self.assertEqual(sql('BEGIN; SELECT app_internal.purge_expired_account_export_artifacts(2); ROLLBACK;',self.database),'2')
+        self.assertEqual(sql('SELECT count(*) FROM m10.account_export_artifacts;',self.database),'8')
+        sql(f'GRANT EXECUTE ON FUNCTION app_internal.purge_expired_account_export_artifacts(integer) TO {role};',self.database)
+        def purge():
+            return int(sql(f'SET ROLE {role}; SELECT app_internal.purge_expired_account_export_artifacts(2);',self.database))
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            counts=list(pool.map(lambda _: purge(),range(4)))
+        self.assertEqual(sum(counts),7)
+        self.assertTrue(all(0<=count<=2 for count in counts))
+        self.assertEqual(purge(),0)
+        self.assertEqual(sql('SELECT json_agg(r ORDER BY result_ref) FROM app_internal.command_receipts r;',self.database),history)
+        self.assertEqual(sql("SELECT convert_from(payload,'UTF8') FROM m10.account_export_artifacts;",self.database),'live')
+        self.assertEqual(sql('SELECT json_agg(p) FROM m10.profiles p;',self.database),before)
+
+    def test_account_export_artifact_retry_bytes_and_access(self):
+        migrate(database=self.database)
+        seed(self.database)
+        a='10000000-0000-4000-8000-000000000001'
+        b='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';", self.database)
+        for actor,token in [(a,'a'),(b,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');", self.database)
+        role='artifact_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.create_account_export_artifact(text,uuid),app_internal.read_account_export_artifact(text,uuid) TO {role};", self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        command=str(uuid.uuid4())
+        def create(rollback=False):
+            return sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.create_account_export_artifact(repeat('a',64),'{command}'); {'ROLLBACK' if rollback else 'COMMIT'};",self.database)
+        create(rollback=True)
+        self.assertEqual(sql("SELECT count(*) FROM m10.account_export_artifacts;",self.database),'0')
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            identifiers=list(pool.map(lambda _: create(),range(2)))
+        self.assertEqual(identifiers[0],identifiers[1])
+        artifact=identifiers[0]
+        def read(token='a',identifier=artifact):
+            return json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(json_build_object('bytes',encode(payload,'hex'),'sha256',sha256)),'[]') FROM app_internal.read_account_export_artifact(repeat('{token}',64),'{identifier}');",self.database))
+        result=read()[0]
+        payload=bytes.fromhex(result['bytes'])
+        self.assertEqual(hashlib.sha256(payload).hexdigest(),result['sha256'])
+        self.assertEqual(json.loads(payload)['account_id'],a)
+        self.assertEqual(json.loads(payload)['section'],'m10.account_profile_preferences')
+        self.assertEqual(read('b'),[])
+        self.assertEqual(read('c'),[])
+        self.assertEqual(read(identifier=str(uuid.uuid4())),[])
+        for statement in [f"UPDATE m10.account_export_artifacts SET payload=convert_to('changed','UTF8') WHERE id='{artifact}'", f"UPDATE m10.account_export_artifacts SET account_id='{b}' WHERE id='{artifact}'"]:
+            with self.assertRaises(subprocess.CalledProcessError): sql(statement,self.database)
+        sql(f"UPDATE m10.profiles SET bio='new profile version' WHERE user_id='{a}';",self.database)
+        self.assertEqual(create(),artifact)
+        self.assertEqual(read()[0],result)
+        expired=str(uuid.uuid4())
+        sql(f"INSERT INTO m10.account_export_artifacts(id,account_id,section,payload,created_at,expires_at) VALUES ('{expired}','{a}','m10.account_profile_preferences',convert_to('expired','UTF8'),now()-interval '2 hours',now()-interval '1 hour');",self.database)
+        self.assertEqual(read(identifier=expired),[])
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT * FROM m10.account_export_artifacts;",self.database)
+        for table in ['command_receipts','audit_events','outbox']:
+            self.assertEqual(sql(f"SELECT count(*) FROM app_internal.{table};",self.database),'1')
+        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
+        self.assertEqual(read(),[])
+        with self.assertRaises(subprocess.CalledProcessError): create()
+        self.assertEqual(sql("SELECT count(*) FROM m10.export_jobs;",self.database),'0')
+
+    def test_account_export_section_live_owner_allowlist(self):
+        migrate(database=self.database)
+        seed(self.database)
+        a='10000000-0000-4000-8000-000000000001'
+        b='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';", self.database)
+        for actor,token in [(a,'a'),(b,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');", self.database)
+        sql(f"UPDATE m10.profiles SET display_name='Synthetic A',nickname='A only',birthday='2000-02-29',bio='Private A' WHERE user_id='{a}'; UPDATE m10.profiles SET bio='Private B sentinel' WHERE user_id='{b}'; INSERT INTO m10.personal_preferences(user_id,theme,font_scale) VALUES ('{a}','dark',1.25);", self.database)
+        role='export_section_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role};", self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        def read(token='a'):
+            return json.loads(sql(f"SET ROLE {role}; SELECT app_internal.export_my_account_section(repeat('{token}',64));",self.database))
+        with self.assertRaises(subprocess.CalledProcessError): read()
+        sql(f"GRANT EXECUTE ON FUNCTION app_internal.export_my_account_section(text) TO {role};",self.database)
+        section=read()
+        self.assertEqual(set(section),{'schema_version','section','account_id','profile','personal_preferences'})
+        self.assertEqual(section['account_id'],a)
+        self.assertEqual(section['section'],'m10.account_profile_preferences')
+        self.assertEqual(section['schema_version'],1)
+        self.assertEqual(section['profile'],{'display_name':'Synthetic A','nickname':'A only','birthday':'2000-02-29','bio':'Private A','version':'2'})
+        self.assertEqual(set(section['personal_preferences']),{'theme','language','timezone','date_format','hour_cycle','reduced_motion','font_scale','version'})
+        self.assertEqual(section['personal_preferences']['font_scale'],'1.25')
+        self.assertNotIn('Private B sentinel',json.dumps(section))
+        self.assertEqual(read('b')['profile']['bio'],'Private B sentinel')
+        self.assertIsNone(read('b')['personal_preferences'])
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT * FROM m10.profiles;",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): read('c')
+        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): read()
+        sql(f"UPDATE m10.sessions SET expires_at=now()-interval '1 second' WHERE account_id='{b}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): read('b')
+        self.assertEqual(sql("SELECT count(*) FROM m10.export_jobs;",self.database),'0')
+        self.assertEqual(sql("SELECT count(*) FROM app_internal.command_receipts;",self.database),'0')
+
+    def test_unimplemented_jobs_cannot_report_completion(self):
+        # Apply the historical migrations first to reproduce the false-success rows.
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            for source in sorted((ROOT / 'db' / 'migrations').glob('*.sql')):
+                if source.name < '0079':
+                    (target / source.name).write_bytes(source.read_bytes())
+            migrate(directory=target, database=self.database)
+        seed(self.database)
+        actor = '10000000-0000-4000-8000-000000000001'
+        sql("UPDATE m10.accounts SET state='active';", self.database)
+        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('a',64),now()+interval '1 hour');", self.database)
+        export = sql(f"SELECT app_internal.create_export_job(repeat('a',64),'{uuid.uuid4()}','personal');", self.database)
+        backup = sql(f"SELECT app_internal.create_backup_job(repeat('a',64),'{uuid.uuid4()}','personal');", self.database)
+        restore = sql(f"SELECT app_internal.create_restore_job(repeat('a',64),'{uuid.uuid4()}','full_system','{backup}');", self.database)
+        migrate(database=self.database)
+        for table, identifier in [('export_jobs',export),('backup_jobs',backup),('restore_jobs',restore)]:
+            self.assertEqual(sql(f"SELECT status||':'||(result_ref IS NULL)::text||':'||(completed_at IS NULL)::text FROM m10.{table} WHERE id='{identifier}';", self.database), 'failed:true:true')
+        before = sql("SELECT count(*) FROM app_internal.command_receipts;", self.database)
+        role = 'jobs_probe_' + uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.create_export_job(text,uuid,text),app_internal.create_backup_job(text,uuid,text),app_internal.create_restore_job(text,uuid,text,uuid) TO {role};", self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        for function in ['create_export_job','create_backup_job','create_restore_job']:
+            extra = f",'{backup}'" if function == 'create_restore_job' else ''
+            with self.assertRaises(subprocess.CalledProcessError) as failure:
+                sql(f"SET ROLE {role}; SELECT app_internal.{function}(repeat('a',64),'{uuid.uuid4()}','personal'{extra});", self.database)
+            self.assertIn('not implemented', failure.exception.stderr)
+        self.assertEqual(sql("SELECT count(*) FROM app_internal.command_receipts;", self.database), before)
+
+
     def test_personal_preference_commands_session_isolation_and_retry(self):
         migrate(database=self.database)
         seed(self.database)
@@ -1211,6 +1355,66 @@ SET LOCAL ROLE {role}; SELECT count(*) FROM m10.mfa_enrollments; ROLLBACK;''', s
                 except subprocess.CalledProcessError:
                     outcomes.append(False)
         self.assertEqual(sorted(outcomes), [False, True])
+
+    def test_notification_list_and_count_hide_unreadable_sources(self):
+        migrate(database=self.database)
+        seed(self.database)
+        a='10000000-0000-4000-8000-000000000001'
+        b='10000000-0000-4000-8000-000000000002'
+        invitation,space,resource,private,grant=[str(uuid.uuid4()) for _ in range(5)]
+        sql(f"""BEGIN;
+        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+        INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ('{resource}','M01','diary','{a}');
+        INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ('{private}','M02','media','{a}');
+        INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{resource}','{a}','{b}','{space}','viewer');
+        COMMIT;""",self.database)
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(a,'a'),(b,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        shared_note,private_note,account_note,unknown_note=[str(uuid.uuid4()) for _ in range(4)]
+        sql(f"""BEGIN;
+        INSERT INTO m10.notifications(id,recipient_id,space_id,notification_type,source_module,source_id,title_key,body_key,priority)
+        VALUES ('{shared_note}','{b}','{space}','shared','M01','{resource}','shared.title','shared.body','normal');
+        INSERT INTO m10.notifications(id,recipient_id,space_id,notification_type,source_module,source_id,title_key,body_key,priority)
+        VALUES ('{private_note}','{b}','{space}','private','M02','{private}','private.title','private.body','normal');
+        INSERT INTO m10.notifications(id,recipient_id,space_id,notification_type,source_module,source_id,title_key,body_key,priority)
+        VALUES ('{account_note}','{b}',NULL,'account',NULL,NULL,'account.title','account.body','normal');
+        INSERT INTO m10.notifications(id,recipient_id,notification_type,source_module,source_id,title_key,body_key,priority)
+        VALUES ('{unknown_note}','{b}','unknown','M99','{uuid.uuid4()}','unknown.title','unknown.body','normal');
+        COMMIT;""",self.database)
+        role='notification_probe_'+uuid.uuid4().hex
+        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.read_notifications(text,integer,boolean),app_internal.unread_notification_count(text) TO {role};',self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        def list_notifications(token='b',limit=50,include_read='true'):
+            return json.loads(sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT coalesce(json_agg(row_to_json(n)),'[]'::json) FROM app_internal.read_notifications(repeat('{token}',64),{limit},{include_read}) n; COMMIT;",self.database))
+        def count_unread(token='b'):
+            return int(sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.unread_notification_count(repeat('{token}',64)); COMMIT;",self.database))
+        visible=list_notifications()
+        self.assertEqual(len(visible),2)
+        self.assertEqual({n['id'] for n in visible},{shared_note,account_note})
+        self.assertEqual(count_unread(),2)
+        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+        self.assertEqual(len(list_notifications()),1)
+        self.assertEqual(count_unread(),1)
+        self.assertEqual(list_notifications()[0]['id'],account_note)
+        self.assertEqual(len(list_notifications()),1)
+        self.assertEqual(count_unread(),1)
+        own_note=str(uuid.uuid4())
+        sql(f"""INSERT INTO m10.notifications(id,recipient_id,space_id,notification_type,source_module,source_id,title_key,body_key,priority)
+        VALUES ('{own_note}','{a}','{space}','own','M02','{private}','own.title','own.body','normal');""",self.database)
+        self.assertEqual(len(list_notifications(token='a')),1)
+        self.assertEqual(count_unread(token='a'),1)
+        sql(f"UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE m10.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
+        self.assertEqual(len(list_notifications(token='b')),1)
+        self.assertEqual(count_unread(token='b'),1)
+        sql(f"INSERT INTO m10.space_disconnects(space_id,initiated_by,initiated_at) VALUES ('{space}','{a}',clock_timestamp()-interval '31 days');",self.database)
+        self.assertEqual(len(list_notifications(token='b')),1)
+        self.assertEqual(count_unread(token='b'),1)
+        self.assertEqual(list_notifications(token='b')[0]['id'],account_note)
 
     def setUp(self):
         self.database = 'ourspace_test_' + uuid.uuid4().hex
