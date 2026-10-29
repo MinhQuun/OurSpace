@@ -55,6 +55,9 @@ app_internal.list_owned_resource_grants(text,uuid),
 app_internal.resource_sharing_options(text,uuid),
 app_internal.resolve_readable_binary(text,uuid),
 app_internal.read_my_profile(text),
+app_internal.read_couple_profile(text,uuid),
+app_internal.read_couple_profile_history(text,uuid,bigint),
+app_internal.update_couple_profile(text,uuid,uuid,bigint,text),
 app_internal.read_partner_profile(text,uuid),
 app_internal.list_my_profile_field_grants(text),
 app_internal.issue_profile_field_grant(text,uuid,uuid,uuid,uuid,text,bigint,boolean),
@@ -83,6 +86,7 @@ VALUES ('create',10,60),('inspect',30,60),('list',60,60),
 ('spaces_list',60,60),('disconnect',10,60),('permission_inspect',60,60),
 ('permission_list',60,60),('permission_grant',20,60),('permission_revoke',20,60),('binary_download',30,60),
 ('profile_read',60,60),('profile_update',20,60),
+('profile_couple',60,60),('profile_couple_history',60,60),('profile_couple_update',20,60),
 ('profile_partner',60,60),('profile_grants',60,60),('profile_share',20,60),('profile_revoke',20,60)
 ON CONFLICT(action) DO NOTHING;""")
     print('Local runtime login provisioned; explicit auth functions only, no table grants.')

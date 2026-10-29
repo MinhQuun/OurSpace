@@ -1289,3 +1289,53 @@ Acceptance: service uses parameterized own-profile commands with no target user,
 - Added /account/profile-sharing and account navigation. Loads current own version, exact active Partner options and grant history; explicit per-field confirmation and per-grant revoke confirmation, no automatic sharing. Retains command ID for unchanged retry payload, maps expiry/conflict/rate errors, allows owner revoke for prior Spaces, clears data on refresh/expiry. Four text fields selectable; avatar picker/media reuse remains M02-dependent, not claimed complete.
 - Real desktop Chrome and Pixel7 tests2/2 PASS4.2s: unconfirmed click creates zero grants, chosen birthday only creates a real DB grant, explicit revoke removes it, no horizontal overflow, session revocation removes controls and offers login. Initial selector getByLabel included option text; switched to browser-observed accessible combobox name; no product behavior bypassed.
 - Lint/typecheck/build PASS. Initial lint found synchronous effect state update; deferred initial async refresh consistently with existing panels. Next: Partner profile viewer, additional conflict/frozen-state UI tests and remaining Stage03 journeys. Stage03/full P0 remain incomplete.
+- Commit d76442c10574cf90c81e82d768d1e5ca7fa21831 PUSHED; remote master SHA verified equal. Next: Partner profile UI and conflict/frozen-state coverage.
+
+
+## Task 03.2h - Profile-sharing stale state and disconnect UI acceptance
+- Extended real browser/DB coverage to concurrent profile edits and Space freeze while the page remains open. Stale-version submit creates zero grants and displays actionable conflict; refresh resets confirmation and requires a reviewed new selection. Server rejects stale active-Space sharing after freeze; refresh removes new-share controls while preserving owner revoke.
+- Desktop Chrome/Pixel7 tests2/2 PASS5.0s, including explicit revoke after freeze, exact single-field persistence, expiry and mobile overflow. Lint/typecheck PASS. No product change needed: existing command/version/Space enforcement satisfies these cases. No mocks or real user data used.
+- Next: Partner profile viewer, remaining Stage03 platform journeys. Avatar media integration still pending; full M10 and overall P0 not complete.
+- Commit b2645fc2510fb53877ea5d72416ed319cc48f694 PUSHED; remote master SHA verified equal. Next: Partner profile viewer with live permission refresh.
+
+
+## Task 03.2i - Partner text profile viewer
+- Added /account/partner with account navigation, current/previous Space selector, permission-filtered text fields, permitted-null labels, empty/error/login states and no edit controls. No hidden-field placeholders, no use of Space partner_name to bypass field visibility, no browser persistence. Aborts superseded reads; clears values on refresh/background and revalidates on focus/pageshow/visibility return.
+- Desktop Chrome/Pixel7 real API/PostgreSQL tests2/2 PASS4.2s: default empty, only granted nickname visible while private bio/birthday absent, revoke then focus revalidation clears nickname, revoked session presents login, no horizontal overflow. Lint/typecheck/production build PASS.
+- Avatar image rendering remains M02 binary/media integration and is not claimed delivered. Active foreground revocation is enforced on each server read; this viewer has lifecycle/manual refresh, not a realtime invalidation subscription. Next: broader profile lifecycle regression and remaining Stage03 journeys (Couple Profile, preferences, Trash/export/notifications). Overall P0 incomplete.
+- Commit 150ef02b50cd6d53dfa728afaa942788e6208def PUSHED; remote master SHA verified equal. Next: remaining Stage03 journeys and cross-profile regression.
+
+## Task 03.3a - Couple Profile identity and revision history
+- Migration0063 adds a Couple-owned nullable title with stable Space identity, member attribution, server-generated monotonic versions and atomic immutable revision snapshots. Forced RLS and no PUBLIC access on both tables; no personal-profile fields or field permissions copied.
+- Fresh PostgreSQL integration test PASS (1 test, 8.819s): both member attributions, forced initial version and increment, transactional history rollback, invalid title/nonmember/identity mutation denied, history deletion/tampering denied, forced RLS hides both tables, no implicit personal sharing. Local migrations applied and checksums verified. Python compile, lint/typecheck and diff review PASS.
+- Earlier database execution was NOT_RUN because automatic approval encountered a usage limit. Retry through the same approval mechanism succeeded; that blocker is resolved.
+- This task is schema/history only. Authorized read/update commands, two-member concurrency, API/UI, cover/theme and M05 anniversary provenance remain pending. Stage03 and full P0 remain incomplete. Next: authorized Couple Profile commands with version conflicts and idempotent receipts.
+- Commit d28576e629540c3b5313069d4cc0dbf262ba5741 PUSHED; remote master SHA verified equal. Next: authorized Couple Profile commands and concurrent update acceptance.
+
+## Task 03.3b - Authorized Couple Profile update command
+- Migration0064 adds update_couple_profile with current member/session and active Space lifecycle checks, normalized bounded nullable title, version zero for initial creation and explicit expected version for updates. Per-Space transaction advisory lock serializes creation/retries before revalidating authorization. Both members can edit; stale edits fail instead of silently overwriting.
+- Profile snapshot, immutable revision, idempotent command receipt, audit and outbox commit atomically. Events contain identifiers/revision only. PUBLIC execution revoked; runtime service exposure remains next task.
+- Fresh execute-only PostgreSQL integration PASS9.533s: invalid session/Space/input, rollback, concurrent identical initial requests yield one revision, altered replay denied, two competing member edits yield exactly one winner, Partner subsequent update succeeds, receipt/audit/outbox counts exactly match three revisions, old retry does not rewrite, revoked session and frozen Space denied. Lint/typecheck, Python compile, migration/checksums and diff review PASS.
+- Next: permission-filtered Couple Profile reads/history, typed service and API/UI desktop/mobile. Cover/theme and M05 provenance remain pending. Stage03/full P0 incomplete.
+- Commit 0f50497bd23b66caa860f2e8f7a472b7354a505d PUSHED; remote master SHA verified equal. Next: authorized Couple Profile reads/history and runtime service.
+
+## Task 03.3c - Authorized Couple Profile reads and revision pages
+- Migration0065 adds member/session/lifecycle-gated current profile and history reads. Authorized absent profile returns version0/null fields for initial editing; unauthorized requests return no rows. Shared profile projection contains only Space title/version/attribution/time, never personal fields or account credentials.
+- History uses immutable descending version cursor and fixed50-row pages. Active Space or unexpired disconnect processing window required; no permission granted to outsiders. PUBLIC execution revoked; typed runtime/API exposure is subsequent work.
+- Fresh PostgreSQL execute-only test PASS10.092s: absent profile, both members' equal current view,52 revisions across two ordered pages, preserved actor/title, valid outsider and invalid/revoked session denial, foreign Space denial, frozen without window denial, valid processing-window history read and expired-window denial. Lint/typecheck, Python compile, diff review and local migration/checksums PASS.
+- Next: typed Couple Profile runtime service, HTTP boundary, desktop/mobile editor/history and conflict review. Cover/theme/M05 integration and remaining Stage03/full P0 still incomplete.
+- Commit fd1a5329c5b2593940b8a3b494c9a74053a8b3dd PUSHED; remote master SHA verified equal. Next: typed Couple Profile runtime service and HTTP/UI integration.
+
+## Task 03.3d - Typed Couple Profile runtime service
+- Added ProfileService couple/coupleHistory/updateCouple with canonical session hashing, parameterized SQL, UUID/exact mutation key validation, safe nonnegative expected versions, bounded Unicode title and positive-safe history cursors. Nullable title preserved; current profile and revisions have explicit typed fields.
+- Runtime receives exactly three additional EXECUTE permissions; no table privileges or generic policy-helper grant. Real runtime database suite7/7 PASS (458ms test time): absent profile, normalized title, idempotent retry, stale Partner edit conflict, changed replay denial, Partner update, exact history/attribution and cursor, malformed/forged input rejection, foreign Space empty, raw table denial and revoked session rejection.
+- Initial run failed before tests because service declarations were duplicated; removed exact duplicates, then lint/typecheck and database suite passed. Provisioning, diff review and changed-file secret scan passed.
+- Next: authenticated Couple Profile HTTP endpoints with independent budgets and production-server tests, then desktop/mobile editor/history. Stage03 and full M01-M10 P0 remain incomplete.
+- Commit 0f3602bebc7e36a051cd66bbae50f39bd6b80d8d PUSHED; remote master SHA verified equal. Next: Couple Profile HTTP boundary and independent budgets.
+
+## Task 03.3e - Couple Profile HTTP boundary
+- Extended authenticated profile action route with GET couple?spaceId, GET couple_history?spaceId&before and POST couple_update. Live cookie/session, exact Origin/cross-site checks, strict unique query parameters and positive-safe cursor, bounded4KB strict UTF-8 JSON input, no-store responses and safe errors reuse existing boundary.
+- Migration0066 and local provisioning add independent profile_couple/read-history/update budgets (60/60/20 per minute local defaults). Update exhaustion does not exhaust history reads.
+- Production Next/local PostgreSQL HTTP test PASS1/1 (3.3s): no-session/cross-site/missing Origin denial, duplicate/unknown/malformed/unsafe cursor denial, forged user/invalid title/version/oversize body denial, idempotent save, stale Partner409, Partner read and subsequent update, history cursor,429/Retry-After and independent history200, revoked session401. Lint/typecheck/build/migration/checksum/provisioning PASS. Related profile-sharing regression run before commit.
+- Next: desktop/mobile Couple Profile editor, history and reviewed conflict recovery. Cover/theme/M05 integration and overall Stage03/M01-M10 P0 remain incomplete.
+- Related profile-sharing HTTP regression PASS1/1 (2.5s); changed-file secret scan and diff check clean.
