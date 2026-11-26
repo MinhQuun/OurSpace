@@ -20,7 +20,33 @@ from seed_local import seed
 
 
 class MigrationIntegrationTests(unittest.TestCase):
-    def test_upload_cancel_serializes_with_finalize(self):
+    def test_duplicate_completion_requires_resolution(self):
+        migrate(database=self.database); seed(self.database)
+        users=['10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002']
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in zip(users,['a','b']):
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        def begin(token='a'):
+            return sql(f"SELECT app_internal.begin_media_upload(repeat('{token}',64),'{uuid.uuid4()}','Synthetic','image/png',3,repeat('a',64));",self.database)
+        def finish(item,token='a'):
+            return sql(f"SELECT app_internal.finalize_media_upload(repeat('{token}',64),'{item}','image/png',3,repeat('a',64));",self.database)
+        items=[begin(),begin()]
+        def attempt(item):
+            try: return finish(item)
+            except subprocess.CalledProcessError: return None
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes=list(pool.map(attempt,items))
+        self.assertEqual(sum(value is not None for value in outcomes),1)
+        winner=next(i for i,value in enumerate(outcomes) if value)
+        self.assertEqual(finish(items[winner]),outcomes[winner])
+        loser=items[1-winner]
+        with self.assertRaises(subprocess.CalledProcessError): finish(loser)
+        sql(f"SELECT app_internal.keep_upload_separate(repeat('a',64),'{loser}',true);",self.database)
+        separate=finish(loser); self.assertNotEqual(separate,outcomes[winner])
+        self.assertEqual(finish(loser),separate)
+        self.assertNotIn(finish(begin('b'),'b'),[separate,outcomes[winner]])
+
+    def test_upload_keep_separate_decision(self):
         migrate(database=self.database)
         seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
@@ -30,6 +56,89 @@ class MigrationIntegrationTests(unittest.TestCase):
             sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         def begin():
             return sql(f"SELECT app_internal.begin_media_upload(repeat('a',64),'{uuid.uuid4()}','Synthetic','image/png',3,repeat('a',64));",self.database)
+        def finish(item):
+            return sql(f"SELECT app_internal.finalize_media_upload(repeat('a',64),'{item}','image/png',3,repeat('a',64));",self.database)
+        def separate(item,token='a',confirmed='true'):
+            return sql(f"SELECT app_internal.keep_upload_separate(repeat('{token}',64),'{item}',{confirmed});",self.database)
+        original=finish(begin()); item=begin()
+        for args in [(item,'b','true'),(item,'a','false')]:
+            with self.assertRaises(subprocess.CalledProcessError): separate(*args)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda _:separate(item),range(2)))
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE resource_id='{item}' AND action='upload.keep_separate';",self.database),'1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SELECT app_internal.reuse_media_upload(repeat('a',64),'{item}','{original}',true);",self.database)
+        created=finish(item)
+        self.assertNotEqual(created,original)
+        self.assertEqual(finish(item),created)
+        separate(item)
+        self.assertEqual(sql("SELECT count(*) FROM m02.media;",self.database),'2')
+        self.assertEqual(sql(f"SELECT count(*) FROM m10.resource_grants WHERE resource_id='{created}';",self.database),'0')
+        for query in [f"DELETE FROM m02.upload_separate_decisions WHERE upload_id='{item}';",f"UPDATE m02.upload_separate_decisions SET confirmed_at=clock_timestamp() WHERE upload_id='{item}';"]:
+            with self.assertRaises(subprocess.CalledProcessError): sql(query,self.database)
+        cancelled=begin(); separate(cancelled)
+        sql(f"SELECT app_internal.cancel_media_upload(repeat('a',64),'{cancelled}');",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): separate(cancelled)
+        reused=begin()
+        sql(f"SELECT app_internal.reuse_media_upload(repeat('a',64),'{reused}','{original}',true);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): separate(reused)
+        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): separate(item)
+
+    def test_upload_reuse_resolution(self):
+        migrate(database=self.database)
+        seed(self.database)
+        a='10000000-0000-4000-8000-000000000001'
+        b='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(a,'a'),(b,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        def begin(token='a',digest='a'):
+            return sql(f"SELECT app_internal.begin_media_upload(repeat('{token}',64),'{uuid.uuid4()}','Synthetic','image/png',3,repeat('{digest}',64));",self.database)
+        original=begin()
+        media=sql(f"SELECT app_internal.finalize_media_upload(repeat('a',64),'{original}','image/png',3,repeat('a',64));",self.database)
+        def reuse(item,token='a',confirmed='true'):
+            return sql(f"SELECT app_internal.reuse_media_upload(repeat('{token}',64),'{item}','{media}',{confirmed});",self.database)
+        item=begin()
+        for args in [(item,'a','false'),(item,'b','true'),(begin('b'),'b','true'),(begin(digest='b'),'a','true')]:
+            with self.assertRaises(subprocess.CalledProcessError): reuse(*args)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(list(pool.map(lambda _:reuse(item),range(2))),[media,media])
+        self.assertEqual(reuse(begin()),media)
+        self.assertEqual(sql("SELECT count(*) FROM m02.media;",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id=(SELECT finalize_command FROM m02.upload_items WHERE id='{item}');",self.database),'1')
+        self.assertEqual(sql(f"SELECT reused FROM m02.upload_items WHERE id='{item}';",self.database),'t')
+        for query in [f"UPDATE m02.upload_items SET reused=false WHERE id='{item}';",f"SELECT app_internal.cancel_media_upload(repeat('a',64),'{item}');",f"SELECT app_internal.finalize_media_upload(repeat('a',64),'{item}','image/png',3,repeat('a',64));"]:
+            with self.assertRaises(subprocess.CalledProcessError): sql(query,self.database)
+        def attempt(query):
+            try: sql(query,self.database); return True
+            except subprocess.CalledProcessError: return False
+        for competing in ['cancel','finalize']:
+            racing=begin()
+            other=(f"SELECT app_internal.cancel_media_upload(repeat('a',64),'{racing}');" if competing=='cancel' else f"SELECT app_internal.finalize_media_upload(repeat('a',64),'{racing}','image/png',3,repeat('a',64));")
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                outcomes=list(pool.map(attempt,[f"SELECT app_internal.reuse_media_upload(repeat('a',64),'{racing}','{media}',true);",other]))
+            self.assertEqual(sum(outcomes),1)
+        cancelled=begin()
+        sql(f"SELECT app_internal.cancel_media_upload(repeat('a',64),'{cancelled}');",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): reuse(cancelled)
+        sql(f"UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): reuse(item)
+        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): reuse(item)
+
+    def test_upload_cancel_serializes_with_finalize(self):
+        migrate(database=self.database)
+        seed(self.database)
+        a='10000000-0000-4000-8000-000000000001'
+        b='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(a,'a'),(b,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        def begin():
+            item=sql(f"SELECT app_internal.begin_media_upload(repeat('a',64),'{uuid.uuid4()}','Synthetic','image/png',3,repeat('a',64));",self.database)
+            sql(f"SELECT app_internal.keep_upload_separate(repeat('a',64),'{item}',true);",self.database)
+            return item
         def cancel(item,token='a'):
             return sql(f"SELECT app_internal.cancel_media_upload(repeat('{token}',64),'{item}');",self.database)
         def finish(item):
@@ -135,6 +244,42 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
             return sql(f"SET ROLE {role}; SELECT app_internal.share_media(repeat('{token}',64),'{command or uuid.uuid4()}','{media}','{b}','{space}','{mode}',{version},{confirmed});",self.database)
         def listing(token='b'):
             return json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(m),'[]') FROM app_internal.list_media(repeat('{token}',64),50) m;",self.database))
+        sql(f"GRANT EXECUTE ON FUNCTION app_internal.find_media_duplicates(text,text,bigint,uuid) TO {role};",self.database)
+        sql(f"GRANT EXECUTE ON FUNCTION app_internal.list_media_page(text,timestamptz,uuid) TO {role};",self.database)
+        sql(f"GRANT EXECUTE ON FUNCTION app_internal.read_media_preview_source(text,uuid) TO {role};",self.database)
+        def preview(media_id,token='b'):
+            return json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(m),'[]') FROM app_internal.read_media_preview_source(repeat('{token}',64),'{media_id}') m;",self.database))
+        self.assertEqual(preview(media),[])
+        sql(f"GRANT EXECUTE ON FUNCTION app_internal.read_media_detail(text,uuid) TO {role};",self.database)
+        def detail(media_id,token='b'):
+            return json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(m),'[]') FROM app_internal.read_media_detail(repeat('{token}',64),'{media_id}') m;",self.database))
+        self.assertEqual(detail(media),[])
+        self.assertEqual(detail(str(uuid.uuid4())),[])
+        sql(f"UPDATE m02.media SET description='Synthetic description' WHERE id='{media}';",self.database)
+        original_detail=detail(media,'a')[0]
+        self.assertEqual(set(original_detail),{'id','title','description','mime_type','created_at','updated_at','version','byte_size'})
+        self.assertEqual(original_detail['description'],'Synthetic description')
+        self.assertEqual(original_detail['byte_size'],3)
+        self.assertEqual(original_detail['version'],2)
+        original_binding=preview(media,'a')[0]
+        self.assertEqual(original_binding['media_id'],media)
+        unsupported=sql("SELECT app_internal.register_media(repeat('a',64),gen_random_uuid(),'Synthetic unsupported','video/mp4','media',gen_random_uuid(),3,repeat('c',64));",self.database)
+        self.assertEqual(preview(unsupported,'a'),[])
+        sql(f"UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{unsupported}';",self.database)
+        def gallery(token='b',after=None):
+            cursor=f"'{after['created_at']}','{after['id']}'" if after else 'NULL,NULL'
+            return json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(m),'[]') FROM app_internal.list_media_page(repeat('{token}',64),{cursor}) m;",self.database))
+        self.assertEqual(gallery(),[])
+        self.assertEqual([m['id'] for m in gallery('a')],[media])
+        self.assertEqual(set(gallery('a')[0]),{'id','title','mime_type','created_at','byte_size'})
+        def duplicates(token='b',digest='a',size=3,after=None):
+            cursor=f"'{after}'" if after else 'NULL'
+            return json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(m),'[]') FROM app_internal.find_media_duplicates(repeat('{token}',64),repeat('{digest}',64),{size},{cursor}) m;",self.database))
+        self.assertEqual(duplicates(),[])
+        self.assertEqual(duplicates('a'),[{'id':media,'title':'Synthetic','mime_type':'image/png'}])
+        self.assertEqual(duplicates('a',digest='b'),[])
+        self.assertEqual(duplicates('a',size=4),[])
+        self.assertEqual(duplicates('a',after=media),[])
         self.assertEqual(share('private'),media)
         self.assertEqual(listing(),[])
         for args in [dict(confirmed='false'),dict(version=0),dict(token='b'),dict(version=2)]:
@@ -145,22 +290,60 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         copy=copies[0]
         self.assertEqual(copies,[copy,copy])
         self.assertNotEqual(copy,media)
+        copied_detail=detail(copy)[0]
+        self.assertEqual(copied_detail['description'],'Synthetic description')
+        self.assertEqual(copied_detail['version'],1)
+        sql(f"UPDATE m02.media SET description='Changed source only' WHERE id='{media}';",self.database)
+        self.assertEqual(detail(copy)[0],copied_detail)
+        self.assertEqual(detail(media,'a')[0]['description'],'Changed source only')
         self.assertEqual([m['id'] for m in listing()],[copy])
+        self.assertEqual([m['id'] for m in duplicates()],[copy])
+        self.assertEqual([m['id'] for m in gallery()],[copy])
+        self.assertEqual(preview(copy)[0],{**original_binding,'media_id':copy})
+        self.assertEqual(detail(copy)[0],copied_detail)
+        self.assertEqual(detail(media),[])
+        self.assertEqual(preview(media),[])
         self.assertEqual(sql(f"SELECT source_media_id FROM m02.media_copy_sources WHERE copy_id='{copy}';",self.database),media)
         self.assertEqual(sql(f"SELECT owner_id FROM m10.resources WHERE id='{copy}';",self.database),a)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.resolve_readable_binary(repeat('b',64),'{copy}');",self.database),'1')
         share('share_existing')
         self.assertEqual({m['id'] for m in listing()},{media,copy})
+        self.assertEqual({m['id'] for m in duplicates()},{media,copy})
         sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND revoked_at IS NULL; UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
         self.assertEqual([m['id'] for m in listing()],[copy])
+        self.assertEqual([m['id'] for m in duplicates()],[copy])
+        self.assertEqual([m['id'] for m in gallery()],[copy])
+        self.assertEqual(preview(copy)[0],{**original_binding,'media_id':copy})
+        self.assertEqual(detail(copy)[0],copied_detail)
+        self.assertEqual(detail(media),[])
+        self.assertEqual(preview(media),[])
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.resolve_readable_binary(repeat('b',64),'{copy}');",self.database),'1')
         sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{copy}' AND revoked_at IS NULL;",self.database)
         self.assertEqual(listing(),[])
+        self.assertEqual(duplicates(),[])
+        self.assertEqual(gallery(),[])
+        self.assertEqual(preview(copy),[])
+        self.assertEqual(detail(copy),[])
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.resolve_readable_binary(repeat('b',64),'{copy}');",self.database),'0')
+        sql("SELECT app_internal.register_media(repeat('a',64),gen_random_uuid(),'Synthetic','image/png','media',gen_random_uuid(),3,repeat('a',64)) FROM generate_series(1,52);",self.database)
+        page1=duplicates('a'); page2=duplicates('a',after=page1[-1]['id'])
+        self.assertEqual(len(page1),51)
+        self.assertEqual(len(page2),2)
+        self.assertEqual(len({m['id'] for m in page1+page2}),53)
+        sql("UPDATE m02.media SET created_at=statement_timestamp();",self.database)
+        gallery1=gallery('a');gallery2=gallery('a',gallery1[-1])
+        self.assertEqual(len(gallery1),51);self.assertEqual(len(gallery2),2)
+        self.assertEqual({m['id'] for m in gallery1+gallery2},{m['id'] for m in page1+page2})
+        self.assertEqual(len({m['id'] for m in gallery1+gallery2}),53)
+        self.assertEqual(gallery('a',gallery2[-1]),[])
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"UPDATE m02.media_copy_sources SET source_media_id='{copy}' WHERE copy_id='{copy}';",self.database)
         sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError): share(command=command)
+        self.assertEqual(duplicates('a'),[])
+        self.assertEqual(gallery('a'),[])
+        self.assertEqual(preview(copy,'a'),[])
+        self.assertEqual(detail(copy,'a'),[])
 
 
     def test_expired_export_cleanup_boundaries(self):
@@ -272,8 +455,10 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         with self.assertRaises(subprocess.CalledProcessError): read('c')
         sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError): read()
-        sql(f"UPDATE m10.sessions SET expires_at=now()-interval '1 second' WHERE account_id='{b}';",self.database)
-        with self.assertRaises(subprocess.CalledProcessError): read('b')
+        # A historical session must still satisfy expires_at > created_at.
+        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,created_at,expires_at) VALUES ('{uuid.uuid4()}','{b}',repeat('d',64),now()-interval '2 hours',now()-interval '1 hour');",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): read('d')
+        self.assertEqual(read('b')['account_id'],b)
         self.assertEqual(sql("SELECT count(*) FROM m10.export_jobs;",self.database),'0')
         self.assertEqual(sql("SELECT count(*) FROM app_internal.command_receipts;",self.database),'0')
 

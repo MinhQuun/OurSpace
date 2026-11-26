@@ -1638,3 +1638,151 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Migration0095 adds owner-scoped state reader including cancelled_at and independent cancellation budget. Runtime explicitly grants state-read/cancel. DELETE /api/media/upload?uploadId requires live session/Origin and empty body, invokes atomic cancellation. Status reports cancelled; PUT checks it before body decoding/storage and service repeats the gate. Completed upload cancellation returns409 without deleting media.
 - Production Next HTTP1/1 PASS4.9s includes cancellation/retry, foreign denial, missing Origin, nonempty body400, cancelled status/PUT403, completed409 and existing real byte/recovery/pagination checks. Initial run identified Next's empty DELETE stream is non-null; fixed by reading empty stream rather than checking null. Lint/typecheck/build/migration checksums PASS.
 - Next: cancellation controls and cancelled-state presentation in queue/recovery UI; orphan cleanup remains separate. No physical deletion implemented by cancellation. Stage04/full P0 incomplete.
+- Commit3d19eaf26ef203e7f13b2443a6977c6b00abad8c PUSHED; remote master verified equal. Knowns OS-BJHK02 done; next cancellation UI.
+
+## Task04.16 - Idle upload cancellation UI (Knowns OS-743JDD)
+- Queue exposes cancellation for queued/failed items; reserved items call the owner-authenticated DELETE endpoint and render terminal cancelled status. Recovery list can cancel pending reservations. Completed409 reconciles to saved state without deleting media; retry/reselection detects externally cancelled sessions. Cancelled items no longer cause an unfinished-work unload warning. Active transfer abort/pause remains separate.
+- Lint/typecheck/production build PASS. Real Next + PostgreSQL + Storage desktop Chrome/Pixel7 browser tests2/2 PASS8.3s: failed reservation cancellation persists server-side, recovery cancellation removes its entry, completed images and exact bytes remain intact, matching-file recovery and revoked-session clearing still work. Initial browser failure exposed mutation of the rendered copy instead of canonical queue item; corrected by resolving item ID against queue before cancellation.
+- Stage04 and full P0 remain incomplete. Next: active transfer pause/cancel lifecycle, duplicates, gallery and required HEIC/video. Unrelated pre-existing workspace changes preserved.
+- Commit12d5085588eb5332724784aad30665e9dd38102c PUSHED; remote master verified equal. Knowns OS-743JDD done; next active upload lifecycle.
+
+## Task04.17 - Pause queue after current file (Knowns OS-HE3XQ3)
+- Added explicit pause-after-current-file control during validation/upload/processing. Current request settles normally, subsequent queued files remain unstarted; starting again clears pause and skips completed/cancelled items. UI clearly describes the boundary rather than promising byte-range pause/resume. BRD upload actions allow Pause where supported; file-level recovery remains the supported scope.
+- Lint/typecheck/build PASS; real production Next desktop/Pixel7 browser tests2/2 PASS. Test temporarily holds first outgoing PUT then forwards it to actual backend (no mocked response), requests pause, proves only one reservation exists and two files remain queued, resumes and verifies completed bytes plus cancellation/recovery/session checks. No schema or storage mutation policy changes.
+- Stage04/full P0 incomplete. Remaining: duplicate-resolution workflow, gallery and required HEIC/video, other M02 requirements; immediate active-transfer cancellation and abandoned blob cleanup are not implemented by this pause control.
+- Commit2f2625520f9acea28fa283dca34a41e3430e1ded PUSHED; remote master verified equal. Knowns OS-HE3XQ3 done; next duplicate-resolution workflow.
+
+## Task04.18 - ACL-scoped exact-content duplicate candidates (Knowns OS-FE0XVG)
+- Migration0096 adds content hash/size candidate lookup, UUID keyset pagination capped at51 rows and original-content index. Returns only media ID/title/MIME, never storage keys or private original identity. Independent copies resolve their own ACL while using immutable original bytes. PUBLIC execution revoked; runtime/API exposure follows separately.
+- Real PostgreSQL sharing lifecycle test PASS: private cross-account empty, matching owner visible, different hash/size empty, shared original/copy visible, trashed/revoked original omitted while independent copy remains, revoked copy/session omitted. Pagination53 matches returns51+2 unique entries. Lint/typecheck PASS. Uses synthetic database metadata to test lookup, not a claim of new byte-validation or browser duplicate resolution.
+- Next: authenticated duplicate discovery API and explicit Use Existing/Keep Separate/Cancel resolution, then desktop/mobile UI. Duplicate P0 and Stage04 remain incomplete until full workflow is tested.
+- Commit4da3643e3c99792b9133b305e900ad7b679fbf75 PUSHED; remote master verified equal. Knowns OS-FE0XVG done; next duplicate discovery API and resolution.
+
+## Task04.19 - Authenticated duplicate discovery API (Knowns OS-YPHN3G)
+- GET /api/media/upload?uploadId=...&duplicates=true accepts optional UUID after cursor. Existing session, origin, no-store and read budget apply. Service first loads owner-scoped intent, then searches hash/size using source ACL; returns50 safe candidates and nextCursor. Hashes/storage coordinates are not URL inputs or candidate outputs. Runtime receives only explicit execute grant for candidate lookup.
+- Local migration checksum/provisioning, lint/typecheck/build PASS. Production Next HTTP test1/1 PASS5.6s with actual PNG/JPEG/WebP uploads and Storage readback: exact own candidate shape, other-owner intent denied, foreign private content invisible, bad/duplicate query400, cursor boundary and revoked401. Initial test failure was a new synthetic pending intent left between format iterations; cancelled it after each isolation assertion, then reran successfully.
+- Explicit Use Existing/Keep Separate decisions and duplicate UI remain next; this endpoint alone does not complete duplicate P0 or Stage04.
+- Commitfe4577194fab8077f94b89e0938cd6915f5d4245 PUSHED; remote master verified equal. Knowns OS-YPHN3G done; next explicit duplicate resolution commands and UI.
+
+## Task04.20 - Atomic Use Existing resolution (Knowns OS-26NPZQ)
+- Migration0097 adds immutable reused terminal marker, retains uniqueness for created media while allowing multiple intents to explicitly reuse one existing media. reuse_media_upload requires confirmation, locks owner/session/intent and source resource, checks live source ACL plus hash/size/MIME, then records completion and receipt-backed audit without new media/blob. Repeat same choice is idempotent; conflicting completed/cancelled choices denied. Raw finalize refuses reused intents; pending recovery excludes completed reuse through existing predicate.
+- PostgreSQL reuse and cancellation regression2/2 PASS14.458s; expanded reuse race test PASS7.977s. Covers private/foreign/mismatch/unconfirmed denial, simultaneous retry one audit, multiple reuse intents one media, immutable marker, cancelled denial, deleted source and revoked session, and reuse racing cancel/finalize exactly one winner. Lint/typecheck PASS. Synthetic metadata tests prove DB command semantics, not browser workflow or content decoder behavior.
+- No runtime grant/API exposure yet: next task must expose reused status and safe service/HTTP resolution before UI. Keep Separate provenance/confirmation and full duplicate UX remain pending. Stage04/full P0 incomplete.
+- Commit3f4e82236216b046876893329f8d84c695622be6 PUSHED; remote master verified equal. Knowns OS-26NPZQ done; next reused status/service/API and UI.
+
+## Task04.21 - Reuse HTTP command and terminal status (Knowns OS-AY5W46)
+- Migration0098 adds versioned owner state reader with reused marker and dedicated30/min reuse budget. PATCH /api/media/upload?uploadId accepts bounded JSON mediaId+confirmed:true only, with same origin/session controls and atomic DB reuse. Status reports reused; PUT rejects reused before storage and service repeats that guard. Runtime has explicit function grants. Existing queue retry/recovery recognizes reused as terminal and queue labels it distinctly from a new private upload.
+- Local migrations/provisioning, lint/typecheck/build PASS. Actual Next HTTP and desktop/mobile regression3/3 PASS: PNG/JPEG/WebP each reused twice with one media, reserved blob absent, false confirmation400, foreign owner/missing Origin403, reused status, PUT409, pending recovery excludes reused. Initial typecheck rejected conflict as an Auth error variant; used existing database/domain conflict representation and reran. Browser duplicate-choice controls are not implemented/tested yet.
+- Next: explicit Keep Separate provenance/decision and duplicate selection UI with real desktop/mobile acceptance. Stage04/full P0 incomplete.
+- Commitf86c48e3c5be350b7939294b1cfa70135ccdf0e1 PUSHED; remote master verified equal. Knowns OS-AY5W46 done; next Keep Separate and duplicate-choice UI.
+
+## Task04.22 - Durable Keep Separate decision (Knowns OS-KJT2Y4)
+- Migration0099 records explicit Keep Separate confirmation in an immutable forced-RLS table bound to upload intent, with independent receipt/audit. Owner/session/item locks serialize repeated decisions and terminal commands. Reuse conflicts after Separate; cancelled/reused intents cannot accept Separate. Retry of a confirmed separate completion remains idempotent; cancellation remains available before completion. No new runtime grant yet.
+- Real PostgreSQL Separate + reuse regression2/2 PASS15.633s; lint/typecheck PASS. Tests prove foreign/unconfirmed denial, concurrent decision one audit, distinct new media and private grants, finalize retry same media, immutable decision, cancellation, conflicting reuse and revoked-session denial. Tests use synthetic metadata for DB semantics; HTTP/UI and actual bytes for Separate remain next.
+- Next: expose Separate decision/status to API and require duplicate-choice UI before upload. Existing generic upload is not yet gated on duplicate resolution, so full duplicate P0 remains incomplete. Stage04/full P0 incomplete.
+- Commit8d65cf1838271baa54496e39e66dcf3132feae29 PUSHED; remote master verified equal. Knowns OS-KJT2Y4 done; next Separate API/status and duplicate-choice UI.
+
+## Task04.23 - Keep Separate HTTP and recovery state (Knowns OS-2E0BJS)
+- Migration0100 adds owner-scoped decision reader including separate marker. PATCH accepts strict mode:separate,confirmed:true; live session/Origin and shared30/min decision budget apply. Status preserves separate:true through pending/completed and reload. Existing reuse payload remains supported; unknown fields/modes fail validation. Runtime receives explicit Separate/reader grants.
+- Local migration/provisioning/lint/typecheck/build PASS. Production Next HTTP1/1 PASS5.7s with real PNG/JPEG/WebP: foreign/unconfirmed denial, repeated Separate decision, reuse conflict409, new distinct media, original unchanged, exact stored bytes, no grants on new media, completed decision retry and pending recovery exclusion. No browser duplicate choices yet.
+- Next: duplicate-choice UI and server enforcement when unresolved matches exist; full duplicate P0, Stage04 and overall goal remain incomplete.
+- Commit088815f9ab38a66fd4b42fccf53271f16c98d41d PUSHED; remote master verified equal. Knowns OS-2E0BJS done; next duplicate-choice UI and unresolved-match enforcement.
+
+## Task04.24 - Server duplicate resolution enforcement (Knowns OS-PDQWSH)
+- Service validates actual bytes, then denies unresolved readable hash/size duplicates before storage. Migration0101 repeats duplicate lookup during finalize under account/session/intent locks, preserving completed-operation retries and honoring recorded Separate decisions. Private cross-account content does not trigger duplicate rejection. A race after storage can still leave an unregistered private blob; cleanup remains separate.
+- DB concurrency/Separate/reuse/cancellation4/4 PASS26.376s; lint/typecheck/build/migration PASS. Production Next HTTP1/1 PASS6.5s: unresolved direct PUT409 leaves reserved object absent, confirmed Separate succeeds with exact bytes, all earlier auth/reuse/recovery checks pass. Cancellation race fixtures now explicitly choose Separate when testing repeated same-content new media.
+- Next immediate task: browser duplicate-choice controls. Existing duplicate recovery browser scenario requires selecting Separate/reuse and cannot yet complete through UI; do not claim desktop/mobile duplicate acceptance. Stage04/full P0 incomplete.
+- Commit88c7f7704e0e95372f331d515a43234f9540fa86 PUSHED; remote master verified equal. Knowns OS-PDQWSH done; next duplicate-choice UI.
+
+## Task04.25 - Desktop/mobile duplicate choices (Knowns OS-GWGMBP)
+- Upload queue now enters explicit duplicate state after owner-scoped candidate discovery, offers Use Existing for each candidate, paginated additional candidates, confirmed Separate and Cancel. Other queued files continue independently. Separate returns item to queue and next run reloads durable server decision; reuse is terminal without sending bytes. Failed/stale resolution requires retry/status/ACL refresh. Candidates stay only in page memory and session401 clears queue.
+- Lint/typecheck/build PASS; real production Next desktop Chrome/Pixel7 tests2/2 PASS9.2s: matching recovered file stops for choice, Separate completes original reservation as third media, next duplicate reuses first media without increasing count, Cancel preserves three existing media; pause/error isolation/recovery/revocation regression retained. This restores the duplicate recovery browser path after enforcement. Pagination UI implemented but large-list browser pagination not yet exercised; DB pagination already tested.
+- Stage04 remains incomplete: gallery/viewer, HEIC/video, metadata/album targets, batch report/open-completed links, and remaining M02 P0. No claim that complete duplicate-to-album workflow or whole M02 is accepted.
+- Commitbe67af0ade29ca1588225be89b9a7a87784b01d6 PUSHED; remote master verified equal. Knowns OS-GWGMBP done; next remaining media upload/gallery acceptance.
+
+## Task04.26 - ACL-scoped gallery keyset query (Knowns OS-VSE8HK)
+- Migration0102 adds newest-first gallery query with timestamp+UUID cursor,51-row boundary and supporting index. Cursor timestamp remains PostgreSQL text to retain microseconds. Outputs only ID/title/MIME/created time/size; independent shared copies use their own source ACL. Missing half-cursors return no rows; public execute revoked. Runtime/API exposure follows next.
+- Real PostgreSQL lifecycle/pagination test PASS, including53 readable media across51+2 rows with identical timestamps, no duplicates/omissions and empty end page. Private assets excluded, copy survives original trash/revocation, revoked copy/session excluded. Lint/typecheck PASS. Separate real Storage integration regression5/5 PASS before this task after prior duplicate changes.
+- Existing /api/media/list still needs runtime budget, secure cursor validation and page integration; gallery UI/thumbnail/viewer remain pending. Stage04/full P0 incomplete.
+- Commit96aadb865e86cfeb1fe6c11e666fa3b7179b9fbb PUSHED; remote master verified equal. Knowns OS-VSE8HK done; next gallery API and UI.
+
+## Task04.27 - Gallery HTTP pagination (Knowns OS-1X2CWB)
+- /api/media/list now exposes fixed50-item keyset pages with nextCursor. Service validates bounded canonical base64url JSON timestamp/UUID cursor while preserving source timestamp precision; response contains only ID/title/MIME/time/size. Route rejects duplicate cookies/after parameters and unknown query keys, applies live session/source ACL, no-store and dedicated120/min media_list budget. Migration0103 enables budget; runtime granted only gallery page function. Legacy limit query is rejected; no existing app caller used it.
+- Local migrations/provisioning/lint/typecheck/build PASS. Real production Next HTTP1/1 PASS7.0s:6 actual uploaded images plus52 synthetic metadata records paginate50+8 without omissions/duplicates, exact safe response keys, foreign account empty, malformed/duplicate cursor400, duplicate cookies401 and revoked session401. Existing image storage/duplicate/Separate checks retained.
+- Next: gallery UI and authorized previews/viewer. Stage04/full P0 incomplete; metadata-only synthetic pagination records are test fixtures, not a claim of58 stored image objects.
+- Commiteb7750be6da6211c21824d06ddef021271dfc7c1 PUSHED; remote master verified equal. Knowns OS-1X2CWB done; next gallery UI and authorized previews/viewer.
+
+## Task04.28 - Authorized preview source binding (Knowns OS-T7MYXT)
+- Migration0104 adds server-only source resolver keyed by logical media ID, applies live source ACL and JPEG/PNG/WebP allowlist, handles independent copy binding without applying original ACL to the copy. Returns internal immutable blob coordinates/integrity metadata for trusted preview processing; PUBLIC revoked and no runtime/API exposure yet.
+- Real PostgreSQL lifecycle test PASS15.201s: foreign private original empty, owner binding, unsupported video denied, shared copy resolves same bytes with its own ID, original trash/revocation leaves permitted copy available, copy grant/session revoke removes binding. Existing gallery/duplicate pagination regression retained. Lint/typecheck PASS.
+- Next: bounded decode/resize with metadata stripping, post-I/O authorization recheck, authenticated no-store preview endpoint and real storage/browser verification. No preview bytes delivered yet; Stage04/full P0 incomplete.
+- Commitaa192b706bab8e3a21192bfe78b5b0bb707f1068 PUSHED; remote master verified equal. Knowns OS-T7MYXT done; next preview processing and HTTP.
+
+## Task04.29 - Bounded metadata-free preview service (Knowns OS-WK4724)
+- Added MediaPreviewService: resolves logical ACL binding, bounds original byte size, uses private integrity-checked storage read and existing full-image validator, creates auto-oriented first-frame WebP inside configured max edge without enlargement/metadata retention, then re-resolves ACL/binding after processing before returning bytes. Invalid configuration fails closed; abort returns no preview. No persistent preview cache or HTTP endpoint yet. Explicit runtime resolver grant added.
+- Local migration/provisioning/lint/typecheck PASS. Real DB/Storage suite5/5 PASS1.44s: source PNG has EXIF, preview4x4 WebP has no EXIF/ICC/XMP, foreign private request returns null, session revoked during real Storage credential/read path yields null after processing. Existing upload revoke-during-I/O fixture now confirms Separate first so it reaches I/O rather than passing through an early duplicate rejection.
+- Next: authenticated no-store preview HTTP and gallery UI. Current preview covers JPEG/PNG/WebP still thumbnails; video/HEIC/full viewer remain outstanding. Stage04/full P0 incomplete.
+- Commit54649eb69ef2f140984d967c6e34884340dfc01e PUSHED; remote master verified equal. Knowns OS-WK4724 done; next preview HTTP/gallery UI.
+
+## Task04.30 - Private preview HTTP endpoint (Knowns OS-VM9ZBW)
+- GET /api/media/preview/{mediaId} binds authenticated session/origin checks to preview service; private no-store, same-origin CORP, nosniff/CSP and inline WebP response. Invalid query/ID rejected, Range unsupported, inaccessible/missing source404. Migration0105 adds dedicated120/min preview budget. Runtime requires explicit MEDIA_PREVIEW_MAX_EDGE plus existing decode/storage limits; example contains no secrets and local operation docs updated.
+- Local migration/provisioning/lint/typecheck/build PASS. Actual Next HTTP1/1 PASS9.2s: PNG/JPEG/WebP uploads produce decodable WebP within8px test bound with no EXIF; foreign owner404, no session401, foreign Origin403, Range416, unknown query400, revoked session401. Existing upload/duplicate/gallery checks retained. No signed URL or storage coordinates returned.
+- Next: gallery UI with authenticated previews, empty/error/pagination states and desktop/mobile verification. This is still-image thumbnail delivery, not full media viewer/video playback/HEIC support. Stage04/full P0 incomplete.
+
+## Task04.30 - Authenticated inline thumbnail endpoint
+
+- Added GET /api/media/preview?mediaId= for private, metadata-free WebP thumbnails with a maximum edge of 512 pixels. It uses the existing live session and logical source authorization before and after image processing, with same-origin/no-store responses and an independent local 120/min request budget. Missing and unreadable sources return the same 404; no storage coordinates or credentials are returned.
+- Fixed two regressions found while verifying the checkpoint: a test-only expired session fixture now obeys the existing DB constraint; concurrent retries on the same upload can recognize their own finalized media without weakening duplicate enforcement for different intents.
+- Local lint/typecheck/build and 31 unit tests PASS. Production Next HTTP suite PASS against real PostgreSQL 17 and a local Storage HTTP test double: authorized WebP bytes, private-vs-missing response parity, wrong-origin/unauthenticated/revoked denials, and concurrent upload retries. This run was not against the production Supabase Storage service.
+- Next: desktop/mobile gallery using the secured image endpoint, then full viewer/search and the remaining M02 P0 flows. Stage04/full P0 remain in progress. Remote verification is reported separately.
+
+
+## Authorized merge reconciliation
+- User authorized normal merge on2026-11-26. Preserve both histories and remote concurrent-retry/expired-session fixes. Both preview URL forms share one strict handler; configured edge limit retained. Migration0105 SQL is identical on both sides except final blank line; retain already-applied local bytes/checksum. No migration history rewritten. Remote environments that applied its alternate checksum require explicit reconciliation before migrating.
+- Prior handoff blocker is resolved by this authorization; validation/push pending. Original uncommitted handoff checkpoint retained in git stash as backup; unrelated WIP untouched.
+
+## Post-merge validation and handoff
+- User confirmed the other writer stopped and Codex takes over on 2026-11-26. Merge 59d6eb882e6064b1da5fd3c8917a343954258c3c verified on origin/master. Previous pending merge/handoff status is superseded.
+- Correct thumbnail assertion to 8x7 for configured MEDIA_PREVIEW_MAX_EDGE=8; runtime retains explicit configuration (the earlier 512px statement describes the remote pre-merge implementation). Lint/typecheck PASS; actual Next HTTP 1/1 PASS 11.3s on local PostgreSQL and Supabase Storage. Earlier merged validation: 31 unit tests, 5 storage tests, desktop/mobile tests and build PASS.
+- Only test assertion and this checkpoint included; unrelated WIP and stash preserved. Next: authenticated gallery UI. Stage04 and full P0 remain incomplete.
+
+## Task04.31 - Responsive authenticated gallery (Knowns OS-D8VE8Y)
+- Previous test correction 46170d684badc0bbaf3723dfbde243a1963e06a6 PUSHED; origin/master SHA verified equal.
+- Added /media with newest-uploaded cards, native authenticated previews, upload navigation, explicit load-more, loading/empty/error/retry and unavailable-preview states. No private data embedded in static HTML or passed through image optimization. Session denial clears cards; hidden-document transitions abort requests and clear data, visible/pageshow reloads current ACL list.
+- Covers the incremental gallery foundation of M02 D01/D02, ML-01/ML-02, AC-M02-11/31/48/49; does not claim those full ACs complete. Lint/typecheck/build PASS. Desktop and Pixel7 browser flows 2/2 PASS21.9s against real local PostgreSQL/Supabase Storage: empty state, actual uploaded image previews, no horizontal overflow, network failure/retry, 50+4 pagination, unavailable-preview fallback, revoked-session data clearing. Pagination fixtures are synthetic metadata only, not evidence of video ingestion/playback. Diff/secret scan clean.
+- Remaining: viewer, filtering/search, date grouping, multi-select/actions, albums/favorites, metadata, video/HEIC and remaining Stage04 P0. Live permission invalidation while continuously visible is not yet implemented. Next task: media viewer backed by current source authorization.
+
+- Gallery commit dfd8a889d491dde7be73f1e832f6de72b1bb5dc4 PUSHED; origin/master exact SHA verified. Knowns OS-D8VE8Y done.
+
+## Task04.32 - Large authorized viewer rendition (Knowns OS-4BMRE8)
+- Added /api/media/view/{mediaId} with independent explicit MEDIA_VIEWER_MAX_EDGE. Reuses live source ACL before/after decoding, metadata stripping, no-store/same-origin response and shared media_preview budget. No original download or Storage URL. Existing thumbnail configuration and behavior preserved.
+- Lint/typecheck/build and 31 unit tests PASS. Actual PostgreSQL/Supabase Storage Next HTTP1/1 PASS14.8s: same source yields thumbnail8x7 vs viewer12x10 under viewer64px bound, WebP/no EXIF/ICC, foreign404, unauthenticated401 and revoked401. Secret scan/diff check clean.
+- Increment of ML-07/D01/D02; viewer UI, navigation/zoom/touch/info and video remain incomplete. Next: connect gallery to viewer UI.
+
+- Viewer rendition commit0844938345957e87fe443755bc8b4204cda11287 PUSHED; origin/master exact SHA verified. Knowns OS-4BMRE8 done.
+
+## Task04.33 - Gallery image viewer (Knowns OS-769EVJ)
+- Gallery cards open a native modal dialog with current loaded-list previous/next context, keyboard arrows/Escape/focus return, zoom controls, fullscreen action with unsupported-browser status, and image information panel. Fetches no-store authorized large rendition; title/info shown only after successful read. Object URLs are revoked on navigation/unmount. Denied/missing access clears modal and gallery; hidden-document transitions clear selection.
+- Lint/typecheck/build PASS. Actual local PostgreSQL/Supabase Storage browser suites desktop+Pixel7 2/2 PASS31.8s: original uploaded image decoded in viewer, zoom100/150, previous/next, Escape focus restoration, session revoked before open clears private content. Existing gallery/upload regression coverage retained. Secret/diff scan clean.
+- Increment of ML-07 AC-M02-29/35/60/61, not full acceptance. Pinch/swipe handlers and fullscreen action implemented but real-device multipoint gestures/fullscreen not yet verified. Native browser Back integration, context pagination beyond loaded items, rich metadata, actions, video and remaining M02 P0 still pending.
+
+- Viewer UI commit17234a6e8951475df8ba51e44ef0ade567d80f91 PUSHED; origin/master SHA verified equal. Knowns OS-769EVJ done.
+
+## Task04.34 - Viewer browser Back lifecycle (Knowns OS-0R2F1T)
+- Viewer pushes an opaque modal history marker preserving Next router state, with no media ID/title in history. Browser Back closes modal and retains loaded gallery. Close/Escape consume the current modal entry; denial/unmount cleans its own entry without backing out of unrelated navigation. Deferred push is cancelled on effect cleanup.
+- Lint/typecheck/build PASS. Real PostgreSQL/Supabase Storage desktop+Pixel7 browser suites 2/2 PASS34.1s: Back keeps /media and 3 loaded cards, repeated open/close, Escape focus return, no current modal marker after explicit close, revoked-session denial retained. Diff/secret scan clean.
+- Browser Forward does not restore a closed viewer; no private media context is persisted in history. Full ML-07 still incomplete: rich metadata/actions, video, context beyond loaded page, device gesture/fullscreen validation. Next: media metadata/detail permissions and update flow.
+
+- Browser Back commitc57f646896ae44b24828875c696b6c120efa9f74 PUSHED; origin/master exact SHA verified. Knowns OS-0R2F1T done.
+
+## Task04.35 - Logical media metadata reader (Knowns OS-1TSXNB)
+- Migration0106 adds read_media_detail(session hash, media ID), returning only ID/title/description/MIME/upload/update dates/media version/original byte size. Fixed search_path, PUBLIC execute revoked and explicit runtime grant; current logical-object ACL required. Storage coordinates, copy source identity, EXIF/GPS/account fields are excluded.
+- Lint/typecheck/migration checksums/runtime provisioning PASS. Actual PostgreSQL sharing lifecycle test1/1 PASS24.483s: private/missing empty parity, safe field allowlist, shared copy description/version independent from original changes, copy still readable after source trash, revoked grant/session return no detail. Diff/secret scan clean.
+- Foundation for M02 D09/ML-07 metadata; not complete metadata support. API/UI, authorized metadata updates, captured/memory dates, tags/GPS-specific policy remain pending. Next: detail HTTP endpoint and viewer info binding.
+
+- Metadata reader commit6b2e643469b7be3fbb463801d0502cab53fb0e9e PUSHED; origin/master exact SHA verified. Knowns OS-1TSXNB done.
+
+## Task04.36 - Media detail HTTP (Knowns OS-SQR69G)
+- Added GET /api/media/detail/{mediaId} and MediaService.detail. Safe field allowlist, ISO dates and exact bigint version string; no storage/source/profile fields. Strict live session, single cookie, origin/site, path/query checks; no-store and same-origin headers. Shares media_list120/min budget. Missing/private return identical404.
+- Lint/typecheck/build PASS. Actual local PostgreSQL/Supabase Storage Next HTTP1/1 PASS18.2s: valid uploaded media details/field allowlist/version/date/size, private-vs-missing parity, no session, duplicate cookie, foreign origin, invalid ID/query and revoked session. Diff/secret scan clean.
+- Next: viewer info panel uses current detail response; metadata updates/dates/tags remain pending. Stage04/full P0 incomplete.
