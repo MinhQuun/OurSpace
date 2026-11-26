@@ -18,7 +18,7 @@ Updated: 2026-10-28 (Asia/Saigon). This report records implementation evidence, 
 | 01 | DONE | Local app/DB/Auth, seed, migrations, policy/ownership foundations and hosted CI verified |
 | 02 | DONE (POC gate) | Real Auth/MFA/pairing/ACL/storage/realtime security evidence and full regression; see STAGE02_SECURITY_REVIEW.md. Full M10/domain P0 remains later stages |
 | 03 | DONE | Shared-platform/M10 journeys complete: own profile, field sharing, Couple Profile, preferences, notification center/preferences/Quiet Hours, personalized home, Privacy Inspector, Trash Center, export section artifacts, backup/restore center schemas, notification source ACL. Remaining: domain integration in Stage 13; full export/backup/restore artifact workflows depend on domain modules |
-| 04 | NOT_STARTED | M02 |
+| 04 | IN_PROGRESS | M02 Media Library: media schema foundation pushed and verified; private upload service/API, album, gallery and sharing next |
 | 05 | NOT_STARTED | M01 |
 | 06 | NOT_STARTED | M05 |
 | 07 | NOT_STARTED | M03 |
@@ -1521,4 +1521,120 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Lint/typecheck PASS; full integration_db suite 39/39 PASS (249.584s); scripts regression 11/11 PASS. Migration checksums verified on fresh test databases.
 - Commit pushed to origin/master; remote SHA verified equal. Knowns OS-424Z4W done. Stage03 remains IN_PROGRESS: remaining M10 journeys include real export artifact assembly, genuine backup/restore, broader domain integration and PO acceptance. Full M01-M10 P0 incomplete.
 
+## Task 04.1 - M02 Media Library schema foundation
+- Migration0085 creates m02 schema and m02.media table as an M10 resource extension (module='M02', kind='media') with title, description, mime_type, uploaded_by and versioned updates. RLS deny-by-default, no PUBLIC grants, no cascade delete across modules. Media items are trashed through M10 trashed_items by source_module/source_id.
+- Real DB test test_m02_media_schema_private_by_default_and_versioned in scripts/integration_db.py covers private-by-default, grant-based read access, version increment on update, revocation hides media, and direct table access denial.
+- Lint/typecheck PASS; full integration_db suite 40/40 PASS (256.123s); scripts regression 11/11 PASS. Migration checksums verified on fresh test databases.
+- Commit b38ca5a pushed to origin/master; remote SHA verified equal. Knowns task created for next M02 media service/API. Stage04 IN_PROGRESS. Full M01-M10 P0 incomplete.
+
+## Task 04.2 - M02 Media Library register/list API routes
+- Migration0086 adds app_internal.register_media (command-idempotent, inserts resource/media/binary_objects atomically) and app_internal.list_media (source ACL via can_read_resource). MediaService class wraps both with input validation.
+- POST /api/media/register and GET /api/media/list routes with origin/CSRF checks, session auth, pairing request budget ("media_register"/"media_list"), and error mapping to HTTP status codes.
+- MediaService added to authRuntime. Typecheck/lint PASS.
+- Commit c7dd287 pushed to origin/master; remote SHA verified equal. Next: M02 album schema/service. Stage04 IN_PROGRESS. Full M01-M10 P0 incomplete.
+
+## Task 04.3 - M02 Media Library album schema/service/routes
+- Migration0087 creates m02.album and m02.media_album tables as M10 resource extensions (module='M02', kind='album') with RLS deny-by-default. Migration0088 adds register_album, list_albums, add_media_to_album, remove_media_from_album functions with command idempotency, source ACL, and album-creator-only media linkage.
+- AlbumService wraps all four functions. POST/GET /api/media/album and POST/DELETE /api/media/album/media routes added with auth and budget checks.
+- Real DB test test_m02_album_create_list_link_with_acl covers creation, private-by-default, grant-based listing, creator-only media linkage, non-creator denial, revocation hiding, and owner access.
+- Lint/typecheck PASS; full integration_db suite 42/42 PASS (266.014s); scripts regression 11/11 PASS.
+- Commit c6e6f6e pushed to origin/master; remote SHA verified equal. Next: M02 sharing (3 ways) and gallery. Stage04 IN_PROGRESS. Full M01-M10 P0 incomplete.
+
 Updated: 2026-10-29 (Asia/Saigon)
+
+
+## Task 04.4 - Confirmed media sharing and independent copies (Knowns OS-7S3AJ4)
+- Resumed inherited WIP after explicit Codex takeover. Migration0089 implements owner-only, confirmed, versioned sharing in an active Space, atomic receipts/audit/outbox, and immutable copy provenance. Copies have separate resource/media identity and grants while retaining the unique physical storage binding; original remains private. Keep Private does not implicitly revoke existing grants.
+- Added bounded POST /api/media/share with live authentication, Origin checks, strict input, independent request budget and explicit runtime function grant (migration0090). No direct table grant.
+- Fresh validation 2026-11-25: lint/typecheck PASS; real PostgreSQL test1/1 PASS8.994s (concurrent retry, private original, independent copy/revoke, source deletion, immutable provenance, revoked session); production HTTP1/1 PASS3.8s (confirmation, auth, forged fields, stale version, idempotency and copy isolation). Migration/checksum/provisioning/diff/changed-file secret scan PASS. Initial DB/HTTP attempt failed while Docker was stopped; rerun passed after starting local DB.
+- Build PASS on retry. Next16.4.2 emitted a security advisory warning and stopped its first build; dependency audit is pending and must be addressed separately. No production deployment.
+- Stage04 remains IN_PROGRESS. This validates sharing commands, not gallery/upload or complete M02. Prior registration/album runtime grants, budgets and registration SQL arity need audit; full upload ownership/finalization, media UI and remaining P0 pending. Earlier Stage03 completion labels do not establish full export/backup/restore acceptance: those gaps remain open.
+- Unrelated .agents deletions, Knowns generated state, album formatting and existing HTTP-test formatting preserved outside this task commit. Knowns MCP unavailable; CLI task recovery succeeded. Commit/push verification follows below.
+
+- Commit 387f11427f78d95d8411848331fd6ebe3f182bb2 PUSHED; remote master verified equal. HTTP regression test is committed separately because the initial partial-index patch failed; unrelated test formatting remains outside the commit. npm audit confirms eight moderate dependency findings including Next; security patch task is next.
+
+- HTTP regression commit 4386f6f49f99ad6c00af345f316c9c89e82d20ea PUSHED and remote SHA verified. Knowns OS-7S3AJ4 done.
+
+## Security maintenance during Stage04 - dependency patches (Knowns OS-15DNPA)
+- Next and eslint-config-next pinned16.4.2 ->16.4.6; compatible transitive lint dependencies patched with npm audit fix (no force/major upgrade). Official release reference: https://nextjs.org/blog/november-2026-security-release . Initial audit reported8 moderate findings; post-install audit reports0 vulnerabilities across432 installed packages. This is dependency advisory coverage, not a complete application security audit.
+- Validation2026-11-25: lint/typecheck/build PASS, unit21/21 PASS, production HTTP4/4 PASS3.7s (private permission inspection/session recheck, actual export bytes, account preferences isolation, media sharing). Changed-file secret scan and diff check PASS. No schema/business-policy changes or production deployment.
+- Next task: audit M02 register/list and album runtime boundaries, then complete secure actual upload and gallery. Full Stage04 and overall P0 remain incomplete. Preserve unrelated .agents deletions, test/album formatting and Knowns generated files. Knowns CLI updates succeed although Qdrant indexing warns about its external projects.json lock; no memory state edited manually.
+- Commit c9118a8f7df9fa4d863b0100a4c295300d4c8892 PUSHED; remote master verified equal. Knowns OS-15DNPA done. This post-push checkpoint will travel in the next task commit.
+
+
+## Task04.5 - Immutable private upload transport (Knowns OS-GJEYXG)
+- Extended existing PrivateStorage with bounded write: validates location/size/hash, snapshots caller bytes/location, POSTs without upsert, and verifies stored bytes via authenticated readback. Retry of identical bytes succeeds; conflicting bytes cannot overwrite an existing key. Backend URLs/credentials/error bodies remain server-only. Domain authorization and media-format validation remain caller responsibilities.
+- Real local Supabase Storage integration4/4 PASS (including existing source ACL/revocation download regression): concurrent same-key writes, retry, replacement denied with original preserved, invalid location/size/digest, unprivileged upload, aborted request, validation before credentials, mutable caller buffer and public read denial. Lint/typecheck PASS. Only synthetic buckets created by tests were removed.
+- This is upload transport, not complete P0 upload: owned reservation/finalization, actual JPEG/PNG/WebP/HEIC/MP4/MOV validation, duplicates/recovery, batch UI and gallery remain pending. Inherited raw register endpoint has no runtime grant and must not be enabled before owned upload verification replaces client-controlled objectKey/hash.
+- Commit fcfab011fa5c06872f3b02e0c78ec5e717965abc PUSHED; remote master verified equal. Knowns OS-GJEYXG done; next owned upload reservations/finalization.
+
+
+## Task04.6 - Owned upload reservations and atomic finalization (Knowns OS-SNNZ29)
+- Migration0091 adds forced-RLS upload_items with immutable owner/title/expected MIME/size/hash and server-generated unique storage key. Begin is command-idempotent under account/session locks; owner-only lookup supports recovery without exposing another account's duplicates. Pending intent creates no Ready media.
+- Finalize rechecks live session, owner and exact server-verified metadata under locks; registration, binary binding, audit/outbox and upload completion commit atomically. Identical concurrent/replayed finalization returns one media. Completed intent cannot be rebound/reset. No public/runtime grant added: future HTTP orchestration must validate actual media bytes and verify private Storage before invoking finalization. SQL cannot independently attest external storage; these parameters are a trusted server boundary.
+- Real PostgreSQL test1/1 PASS8.315s: concurrent begin/finalize, separate same-content owner, foreign and revoked denial, changed intent/integrity mismatch, rollback leaves no media, one private asset/audit, immutable binding, raw-table and raw-register denial. Lint/typecheck PASS. Test uses synthetic metadata to validate DB contracts, not a claim of full upload acceptance.
+- Next: real file validation for required formats, server orchestration and runtime endpoints, then duplicate resolution/recovery/queue/gallery. Pending upload retention, configured limits and abandoned-byte cleanup remain technical implementation work. Stage04/full P0 incomplete.
+- Commit f8a889b4df75004a1c487933f5f72cb23862166e PUSHED; remote master SHA verified equal. Knowns OS-SNNZ29 done.
+
+
+## Task04.7 - Real raster image validation (Knowns OS-1HS2NG)
+- Pinned Sharp0.35.5 directly (already the transitive Next version). validateImage snapshots bytes, allowlists JPEG/PNG/WebP signatures before invoking the decoder, matches declared MIME, validates mandatory byte/pixel/time configuration, reads dimensions and forces decoding via stats. Returns original bytes/hash/size and dimensions without exposing raw EXIF/GPS. No implicit quota defaults introduced.
+- Lint/typecheck PASS; unit25/25 PASS including4 real decoder tests: generated JPEG/PNG/WebP, exact hash/size/dimensions, forged MIME, truncated streams, pixel/byte limits, invalid config and unsupported/spoofed payloads. npm install audit0. This is a component test, not full upload acceptance; HTTP/storage finalization integration remains pending.
+- HEIC and MP4/MOV remain required P0 work. Installed Sharp reports HEIF input support for AVIF only; HEIC must use a verified additional decoder rather than being declared supported from its file signature. Animated-format coverage and worker isolation/concurrency limits also remain to verify before production readiness.
+- Commit fa721f0e933b47bd599dc65b30e8762e5977989c PUSHED; remote master verified equal. Knowns OS-1HS2NG done; next upload orchestration and additional format decoders.
+
+
+## Task04.8 - Real upload orchestration (Knowns OS-BVKFDX)
+- Added server-only MediaUploadService: strict begin input and immutable validated limits, owner-only status without storage coordinates, real image decoding/hash verification before immutable Storage write, then live-session-checked DB finalization. Exact retries reuse upload key and completed result; client cannot supply storage location. Runtime gets only begin/read/finalize functions, no raw registration/table grant.
+- Real PostgreSQL + Supabase Storage suite5/5 PASS; lint/typecheck PASS. Synthetic PNG workflow covers begin retry, pending/completed status, foreign read/upload denial, invalid bytes never completing, concurrent retry produces one media, actual stored bytes match, session revoked during Storage I/O prevents finalization, raw-table denial. Cleanup removes only this test's generated object keys, retains private bucket and existing objects.
+- Supported validated image path currently JPEG/PNG/WebP only; HEIC/video integration, HTTP endpoints and queue/gallery remain required. Failed finalization may leave a private unregistered blob at its reservation key for safe retry; abandoned upload cleanup remains pending. This is real service integration, not full M02 upload acceptance. Stage04 IN_PROGRESS.
+- Recovery 2026-11-26: lint/typecheck PASS; Storage integration5/5 PASS1.49s outside sandbox. Initial sandbox loopback attempt timed out; Docker services verified healthy. Prior commit attempt was not executed because approval review usage was exhausted.
+- Commit ebd45c8c9fda307a02b6a8404bb614e79a9fcf3f PUSHED; remote master SHA verified equal. Knowns OS-BVKFDX done.
+
+
+## Task04.9 - Bounded authenticated upload HTTP (Knowns OS-M0QMBY)
+- Added Next nodejs /api/media/upload POST begin, GET owner status, PUT bytes. Shared handler checks live session, unique cookie, write Origin/cross-site, strict query/content type and streamed body limits before service validation. Owner status is checked before buffering PUT; errors are sanitized, no-store responses omit storage coordinates. Migration0092 adds separate begin/status/bytes budgets; explicit runtime config uses server-only Storage token and mandatory limits.
+- Lint/typecheck/build PASS (Next route generated). Real DB/Storage suite5/5 PASS including direct HTTP Request/Response handler exercise: forged fields, malformed JSON, no session, foreign Origin/account, duplicate query, oversize413, actual upload bytes, retry/status and independent budget429. These are real dependency handler tests, not yet browser or networked Next endpoint E2E; that verification and queue/gallery UI remain pending.
+- No real account secrets used or deployed. See STORAGE_LOCAL for configuration contract. Current JPEG/PNG/WebP path only; HEIC/video, cleanup and full upload UX remain required. Stage04 and overall P0 incomplete.
+- Commit1c99e2bbcb958337df0019c2478867719c9fc5b6 PUSHED; remote master verified equal. Knowns OS-M0QMBY done; next networked upload E2E and queue UI.
+
+
+## Task04.10 - Networked Next upload verification (Knowns OS-H7E0ZX)
+- Added dedicated Playwright media config launching production Next on3103 with explicit test limits and locally signed short-lived Storage service token kept in memory. Synthetic accounts/sessions and generated PNG/JPEG/WebP exercise actual network endpoints and real DB/Storage; no mocked services or committed secrets.
+- HTTP E2E1/1 PASS4.1s: all three formats round-trip exact bytes, pending/completed status, retry/concurrent PUT gives one result, missing Origin/session, foreign owner, duplicate query, oversize413, corrupt bytes400, revoked session401, no-store status. Only test-created object keys are cleaned. Lint/typecheck PASS.
+- This closes the networked route wiring gap for the three implemented image formats. Desktop/mobile queue, gallery, HEIC/video, duplicates/recovery UX and remaining Stage04 requirements remain incomplete. Run npx playwright test --config playwright.media.config.ts with local DB/Storage healthy and a current production build.
+- Commit351add91af7db3fbd04112bc6f5856579836d1cc PUSHED; remote master verified equal. Knowns OS-H7E0ZX done; next desktop/mobile upload queue.
+
+
+## Task04.11 - Desktop/mobile private upload queue (Knowns OS-HN36GM)
+- /media/upload provides multi-file selection, sequential independent uploads, per-file progress/processing state, remove-before-start, individual retry retaining command/upload IDs and status-before-retry. beforeunload warns when unfinished work exists; leaving the component aborts active XHR. Session401 clears queue and offers login. Explicit scope text states current formats and lack of reload persistence.
+- Production browser desktop Chrome + Pixel7 tests2/2 PASS6.6s with real DB/Storage: PNG and JPEG around a corrupt file complete independently, failed retry does not duplicate saved media, stored bytes match, no horizontal overflow, revoked session clears filenames. Initial test failed on ambiguous alert locator (Next route announcer); scoped to main and rerun passed. HTTP regression also PASS; lint/typecheck/build PASS.
+- This completes initial queue UI only. Reload recovery, content duplicate resolution, pause/cancel semantics, album target, gallery and HEIC/video remain P0 work. No claim that M02 or Stage04 is complete.
+- Commit85c39a12490ed5b860f73f2757c66cfd30e7f02a PUSHED; remote master verified equal. Knowns OS-HN36GM done; next owner-scoped reload recovery and duplicate resolution.
+
+
+## Task04.12 - Owner-scoped pending upload recovery API (Knowns OS-9ZCN8C)
+- Migration0093 lists only live-session owner's pending intents using UUID keyset pagination and a partial owner index. Service returns50 records plus nextCursor, safe title/MIME/size/hash and uploadId; no bucket/object key. GET /api/media/upload without uploadId lists pending items, optional single validated after cursor; existing owner status and write contracts retained. Runtime granted only the listing function.
+- Lint/typecheck/build/migration checksum PASS; actual production Next HTTP1/1 PASS4.2s including real image upload regression, pending owner visibility, other owner empty, malformed cursor400, completion removes pending item, 52 intents paginate50+2 without duplicates/omissions, revoked listing401. No browser persistence of private queue metadata introduced.
+- Next: connect reload recovery UI with file reselection and digest match; never reupload already completed items. Queue-only files not yet reserved still need recovery handling. Stage04/full P0 incomplete.
+- Commitd061364d989adf9689814b327a504504844bd174 PUSHED; remote master verified equal. Knowns OS-9ZCN8C done; next reload recovery UI.
+
+
+## Task04.13 - Reload recovery with matching file reselection (Knowns OS-5ANFKV)
+- Upload page now fetches paginated owner-only pending intents on request. User reselects local bytes; size/SHA256 must match before enqueueing the existing upload ID. Rechecks live status before selection and existing queue rechecks before write; completed items do not need retransmission. No file names/hashes stored in localStorage/IndexedDB. Session401 clears parent queue. UI distinguishes server-reserved items from files only selected locally.
+- Production desktop Chrome/Pixel7 tests2/2 PASS8.7s with real DB/Storage: reload after pending reservation, completed originals absent, wrong same-size content rejected, matching selection completes old upload with one new media, existing failed-item/retry/private-byte/session-revocation checks retained. Lint/typecheck/build PASS.
+- Remaining: queue items not yet reserved require reselection from scratch; full duplicate resolution, pause/cancel lifecycle, gallery, HEIC/video and rest of M02 remain P0 work. Current recovery is file-level retry, not byte-range resume. Stage04 incomplete.
+- Commit2838620a85b177b4c55d5ddea34c6dfa2a5bdd0b PUSHED; remote master verified equal at push. Knowns checkpoint recovered after approval usage interruption.
+
+
+## Task04.14 - Atomic pending upload cancellation (Knowns OS-SP5AGD)
+- Migration0094 adds mutually exclusive cancelled/completed states, immutable terminal transition guard, owner/live-session cancellation under same account/session/item lock order as finalize, idempotent repeat cancellation and receipt-backed audit. Cancelled intent cannot finalize and is excluded from pending recovery. Completed media cannot be cancelled/deleted by this command. No runtime grant or HTTP/UI cancellation yet; expose terminal status before enabling that next integration.
+- Real PostgreSQL test1/1 PASS8.971s: foreign owner denied, repeated cancellation one audit, terminal reset denied, cancelled finalize denied, completed media preserved, three concurrent cancel/finalize races produce exactly one terminal winner, revoked repeat denied. Initial run exposed missing audit receipt FK; corrected before passing. Lint/typecheck PASS. No actual blob deletion; abandoned-byte cleanup remains separate.
+- Next: terminal status contract and HTTP/UI cancellation, content duplicate resolution, gallery and required HEIC/video. Full Stage04/P0 incomplete.
+- Commit4ad6874a2e992431b14752dfc7b02f66d5785386 PUSHED; remote master verified equal. Knowns OS-SP5AGD done; next cancellation HTTP/UI and terminal status.
+
+
+## Task04.15 - Cancellation HTTP and terminal state (Knowns OS-BJHK02)
+- Migration0095 adds owner-scoped state reader including cancelled_at and independent cancellation budget. Runtime explicitly grants state-read/cancel. DELETE /api/media/upload?uploadId requires live session/Origin and empty body, invokes atomic cancellation. Status reports cancelled; PUT checks it before body decoding/storage and service repeats the gate. Completed upload cancellation returns409 without deleting media.
+- Production Next HTTP1/1 PASS4.9s includes cancellation/retry, foreign denial, missing Origin, nonempty body400, cancelled status/PUT403, completed409 and existing real byte/recovery/pagination checks. Initial run identified Next's empty DELETE stream is non-null; fixed by reading empty stream rather than checking null. Lint/typecheck/build/migration checksums PASS.
+- Next: cancellation controls and cancelled-state presentation in queue/recovery UI; orphan cleanup remains separate. No physical deletion implemented by cancellation. Stage04/full P0 incomplete.
