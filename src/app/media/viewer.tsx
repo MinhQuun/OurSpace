@@ -1,14 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import styles from "./viewer.module.css";
+import FavoriteControl from "./favorite-control";
+import MetadataEditor, { type MediaDetail } from "./metadata-editor";
 
 export type ViewerItem = { id: string; title: string; mimeType: string; byteSize: number; createdAt: string };
 
-function ImageView({ item, move, denied }: {
-  item: ViewerItem; move: (step: number) => void; denied: () => void;
+function ImageView({ item, move, denied, updated, dirtyChanged }: {
+  item: ViewerItem; move: (step: number) => void; denied: () => void; updated: (item: ViewerItem) => void; dirtyChanged: (dirty: boolean) => void;
 }) {
+  const drafts = useRef({ metadata: false, favorite: false });
+  const metadataDirty = useCallback((dirty: boolean) => { drafts.current.metadata = dirty; dirtyChanged(dirty || drafts.current.favorite); }, [dirtyChanged]);
+  const favoriteDirty = useCallback((dirty: boolean) => { drafts.current.favorite = dirty; dirtyChanged(dirty || drafts.current.metadata); }, [dirtyChanged]);
   const [source, setSource] = useState("");
+  const [detail, setDetail] = useState<MediaDetail | null>(null);
   const [error, setError] = useState("");
   const [zoom, setZoom] = useState(1);
   const gesture = useRef<{ x: number; distance: number; zoom: number } | null>(null);
@@ -17,6 +23,13 @@ function ImageView({ item, move, denied }: {
     let objectUrl = "";
     void (async () => {
       try {
+        const metadata = await fetch(`/api/media/detail/${item.id}`, {
+          cache: "no-store", credentials: "same-origin", signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        if ([401, 403, 404].includes(metadata.status)) { denied(); return; }
+        if (!metadata.ok) throw new Error();
+        const current = await metadata.json();
         const response = await fetch(`/api/media/view/${item.id}`, {
           cache: "no-store", credentials: "same-origin", signal: controller.signal,
         });
@@ -25,7 +38,7 @@ function ImageView({ item, move, denied }: {
         if (!response.ok) throw new Error();
         const blob = await response.blob();
         if (controller.signal.aborted) return;
-        objectUrl = URL.createObjectURL(blob); setSource(objectUrl);
+        objectUrl = URL.createObjectURL(blob); setDetail(current.media); setSource(objectUrl);
       } catch {
         if (!controller.signal.aborted) setError("Không tải được bản xem trước. Đóng và mở lại để thử lại.");
       }
@@ -36,8 +49,9 @@ function ImageView({ item, move, denied }: {
   return <>
     {error && <p role="alert">{error}</p>}
     {!source && !error && <p role="status">Đang tải ảnh…</p>}
-    {source && <>
-      <h2>{item.title}</h2>
+    {source && detail && <>
+      <h2>{detail.title}</h2>
+      <FavoriteControl mediaId={detail.id} initial={detail.favorite} denied={denied} dirtyChanged={favoriteDirty} />
       <div className={styles.controls}>
         <button type="button" disabled={zoom <= 1} onClick={() => setZoom(value => Math.max(1, value - .5))}>Thu nhỏ</button>
         <output aria-label="Mức thu phóng">{Math.round(zoom * 100)}%</output>
@@ -62,23 +76,65 @@ function ImageView({ item, move, denied }: {
       }}>
         {/* Private decoded bytes stay in a short-lived object URL, never in an image optimizer. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={source} alt={item.title} className={styles.image} style={{ width: `${zoom * 100}%` }}
+        <img src={source} alt={detail.title} className={styles.image} style={{ width: `${zoom * 100}%` }}
           onError={() => { setSource(""); setError("Không thể hiển thị bản xem trước."); }} />
       </div>
       <details><summary>Thông tin ảnh</summary>
-        <p>Đang xem bản preview WebP. File gốc: {item.mimeType} · {item.byteSize.toLocaleString("vi-VN")} byte.</p>
-        <p>Ngày tải lên: <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString("vi-VN")}</time></p>
+        <p>{detail.description || "Chưa có mô tả."}</p>
+        <p>Ngày kỷ niệm: {detail.memoryDate ? <time dateTime={detail.memoryDate}>{detail.memoryDate.split("-").reverse().join("/")}</time> : "Chưa đặt"}</p>
+        <p>Đang xem bản preview WebP. File gốc: {detail.mimeType} · {detail.byteSize.toLocaleString("vi-VN")} byte.</p>
+        <p>Ngày tải lên: <time dateTime={detail.createdAt}>{new Date(detail.createdAt).toLocaleString("vi-VN")}</time></p>
+        <p>Cập nhật: <time dateTime={detail.updatedAt}>{new Date(detail.updatedAt).toLocaleString("vi-VN")}</time></p>
+        <MetadataEditor key={detail.version} detail={detail} denied={denied} dirtyChanged={metadataDirty} saved={current => { setDetail(current); updated(current); }} />
       </details>
     </>}
   </>;
 }
 
-export default function Viewer({ items, selected, select, close, denied }: {
-  items: ViewerItem[]; selected: string; select: (id: string) => void; close: () => void; denied: () => void;
+export default function Viewer({ items, selected, select, close, denied, updated }: {
+  items: ViewerItem[]; selected: string; select: (id: string) => void; close: () => void; denied: () => void; updated: (item: ViewerItem) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const historyMarker = useRef<string | null>(null);
+  const dirty = useRef(false);
+  const dirtyChanged = useCallback((value: boolean) => { dirty.current = value; }, []);
+  const mayLeave = useCallback(() => {
+    if (dirty.current && !window.confirm("Bỏ bản nháp chưa lưu hoặc chưa xác minh? Yêu cầu đã gửi có thể đã được lưu trên server; đóng ảnh không hoàn tác thao tác đó.")) return false;
+    dirty.current = false;
+    return true;
+  }, []);
   const [fullscreenError, setFullscreenError] = useState("");
+  const [suspended, setSuspended] = useState(false);
+  const [checkError, setCheckError] = useState("");
+  const checkRequest = useRef<AbortController | null>(null);
+  const recheck = useCallback(async () => {
+    checkRequest.current?.abort();
+    const request = new AbortController(); checkRequest.current = request;
+    setSuspended(true); setCheckError("");
+    try {
+      const response = await fetch(`/api/media/detail/${selected}`, { cache: "no-store", signal: request.signal });
+      if (request.signal.aborted) return;
+      if ([401, 403, 404].includes(response.status)) { denied(); return; }
+      if (!response.ok) throw new Error();
+      if (document.visibilityState === "visible") setSuspended(false);
+    } catch {
+      if (!request.signal.aborted) setCheckError("Chưa kiểm tra lại được quyền truy cập. Bản nháp vẫn được giữ trong phiên này.");
+    }
+  }, [selected, denied]);
+  useEffect(() => {
+    const visibility = () => {
+      if (document.visibilityState === "hidden") {
+        checkRequest.current?.abort(); setSuspended(true);
+      } else void recheck();
+    };
+    document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("pageshow", visibility);
+    return () => {
+      checkRequest.current?.abort();
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("pageshow", visibility);
+    };
+  }, [recheck]);
   const index = items.findIndex(item => item.id === selected);
   const item = items[index];
   useEffect(() => {
@@ -91,29 +147,45 @@ export default function Viewer({ items, selected, select, close, denied }: {
     const push = window.setTimeout(() => {
       window.history.pushState({ ...window.history.state, ourspaceViewer: marker }, "", window.location.href);
     }, 0);
-    const back = () => close();
+    const back = () => {
+      if (mayLeave()) close();
+      else window.history.pushState({ ...window.history.state, ourspaceViewer: marker }, "", window.location.href);
+    };
+    const unload = (event: BeforeUnloadEvent) => {
+      if (dirty.current) { event.preventDefault(); event.returnValue = ""; }
+    };
+    window.addEventListener("beforeunload", unload);
     window.addEventListener("popstate", back);
     node?.showModal();
     return () => {
       window.clearTimeout(push);
       window.removeEventListener("popstate", back);
+      window.removeEventListener("beforeunload", unload);
       if (window.history.state?.ourspaceViewer === marker) window.history.back();
       historyMarker.current = null;
       node?.close(); previous?.focus();
     };
-  }, [close]);
+  }, [close, mayLeave]);
   const dismiss = () => {
+    if (!mayLeave()) return;
     if (historyMarker.current && window.history.state?.ourspaceViewer === historyMarker.current) window.history.back();
     else close();
   };
-  const move = (step: number) => { const next = items[index + step]; if (next) select(next.id); };
+  const move = (step: number) => { const next = items[index + step]; if (next && mayLeave()) select(next.id); };
   return <dialog ref={dialog} className={styles.dialog} aria-label="Xem ảnh" onCancel={event => { event.preventDefault(); dismiss(); }}
     onKeyDown={event => {
+      if (suspended) return;
+      const target = event.target as HTMLElement;
+      if (target.closest("input, textarea, select") || target.isContentEditable) return;
       if (event.key === "ArrowLeft") { event.preventDefault(); move(-1); }
       if (event.key === "ArrowRight") { event.preventDefault(); move(1); }
     }}>
+    <button type="button" onClick={dismiss}>Đóng ảnh</button>
+    {suspended && <div><p role="status">{checkError || "Đang kiểm tra lại quyền truy cập…"}</p>
+      {checkError && <button type="button" onClick={() => void recheck()}>Kiểm tra lại quyền</button>}
+    </div>}
+    <div hidden={suspended}>
     <div className={styles.controls}>
-      <button type="button" onClick={dismiss}>Đóng ảnh</button>
       <button type="button" disabled={index <= 0} onClick={() => move(-1)}>Ảnh trước</button>
       <button type="button" disabled={index >= items.length - 1} onClick={() => move(1)}>Ảnh tiếp</button>
       <button type="button" onClick={async () => {
@@ -125,6 +197,7 @@ export default function Viewer({ items, selected, select, close, denied }: {
       }}>Toàn màn hình</button>
     </div>
     {fullscreenError && <p role="status">{fullscreenError}</p>}
-    {item && <ImageView key={item.id} item={item} move={move} denied={denied} />}
+    {item && <ImageView key={item.id} item={item} move={move} denied={denied} updated={updated} dirtyChanged={dirtyChanged} />}
+    </div>
   </dialog>;
 }

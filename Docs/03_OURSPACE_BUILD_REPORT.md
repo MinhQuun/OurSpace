@@ -1786,3 +1786,121 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Added GET /api/media/detail/{mediaId} and MediaService.detail. Safe field allowlist, ISO dates and exact bigint version string; no storage/source/profile fields. Strict live session, single cookie, origin/site, path/query checks; no-store and same-origin headers. Shares media_list120/min budget. Missing/private return identical404.
 - Lint/typecheck/build PASS. Actual local PostgreSQL/Supabase Storage Next HTTP1/1 PASS18.2s: valid uploaded media details/field allowlist/version/date/size, private-vs-missing parity, no session, duplicate cookie, foreign origin, invalid ID/query and revoked session. Diff/secret scan clean.
 - Next: viewer info panel uses current detail response; metadata updates/dates/tags remain pending. Stage04/full P0 incomplete.
+
+- Detail HTTP commit8e4fa2dfd06ceff06409322d39b947eb97b2b7ab PUSHED; origin/master SHA verified equal. Knowns OS-SQR69G done.
+
+## Task04.37 - Current viewer metadata panel (Knowns OS-PQEV2D)
+- Viewer fetches current detail before rendition; shows title/description/upload/update dates and original format/size only after both requests succeed. Does not fall back to stale gallery metadata on network failure. Description rendered as plain text, preview/original distinction retained.
+- Lint/typecheck/build PASS. Actual PostgreSQL/Supabase Storage desktop+Pixel7 browser suites2/2 PASS36.0s: metadata changed after gallery load is displayed, HTML-looking description stays text, both dates present, detail network failure shows error without image/title; revoked access and earlier viewer/gallery/upload regressions retained. Diff/secret scan clean.
+- Metadata editing/captured/memory dates/tags and broader ML-07 remain pending. Next: versioned authorized metadata update command.
+
+- Viewer metadata commit30a0e5787c97625c0c23893ba7130dca4b170a59 PUSHED; origin/master exact SHA verified. Knowns OS-PQEV2D done.
+
+## Task04.38 - Versioned metadata update command (Knowns OS-TTA9Y3)
+- Migration0107 update_media_metadata permits title/description changes only. Private owner path locks active account/session/resource; shared owner/editor uses active Space edit guard and matching live grant context. Private path cannot bypass shared/frozen restrictions. Current authorization precedes retry receipt lookup; expected m02.media.version prevents lost updates. Original/storage bindings untouched. Atomic receipt/audit/outbox with incremented resource revision. Explicit runtime grant, PUBLIC revoked.
+- Lint/typecheck/migration checksum/provision PASS. Actual PostgreSQL test1/1 PASS11.188s covers private foreign denial, title validation, duplicate retry exactly-one audit/outbox, command mismatch, stale version, two-writer race one winner, viewer denial/editor+shared owner success, revoked editor retry denial, frozen owner/editor and private bypass denial, trash/session denial and binary record unchanged. Secret/diff scan clean.
+- Increment of M02 D09/edit permissions; HTTP/UI editing and captured/memory dates/tags remain pending. Next: expose bounded metadata PATCH with exact version and active shared context.
+
+- Metadata update commitddf8343d6d40032def270d2c3474a5e76ac84aae PUSHED; origin/master SHA verified equal. Knowns OS-TTA9Y3 done.
+
+## Task04.39 - Metadata PATCH HTTP (Knowns OS-NA47SN)
+- PATCH /api/media/detail/{mediaId} validates exact command fields, canonical bigint version string, nullable Space context, title/description types. Requires matching Origin/live unique session cookie; bounded16KiB streaming UTF8 JSON. Shares media_share20/min write budget; DB remains authority for edit/version/lifecycle. Returns mediaId; clients reread current metadata.
+- Lint/typecheck/build PASS. Real PostgreSQL/Supabase Storage Next HTTP1/1 PASS22.0s: successful update+same-command retry keeps version2; stale409, changed-command400, numeric version/extra field400, oversized413, foreign403, no Origin403/no session401. Existing original-image decode/integrity checks retained. Diff/secret scan clean.
+- Next: permission-aware metadata editing UI, including obtaining proper active Space context; captured/memory dates/tags remain pending. Stage04/full P0 incomplete.
+
+- Metadata PATCH commitf4b2fd0fb97f0d7734cc4f433185157a80b192af PUSHED; origin/master exact SHA verified. Knowns OS-NA47SN done.
+
+## Task04.40 - Advisory metadata edit context (Knowns OS-Z3FCDZ)
+- Migration0108 exposes media_metadata_edit_context: private owner gets null-space choice; active shared owner/editor gets matching Space; viewer/frozen/foreign/revoked get no choice. Detail response adds edit object or null in the same SQL snapshot as safe metadata. No account/profile/grant listing disclosed. UI hint only; PATCH command always rechecks locks/ACL/version.
+- Lint/typecheck/migration checksum/provision/build PASS. PostgreSQL lifecycle1/1 PASS13.010s verifies private/foreign/viewer/editor/owner/revocation/frozen contexts; Next real backend HTTP1/1 PASS22.3s verifies private edit context and existing metadata mutation/denials. Fixed test fixture single-column JSON aggregation; production function unchanged. Diff/secret scan clean.
+- Next: metadata edit form consuming detail.edit, preserving pending command on uncertain network outcome and reporting conflicts. Stage04/full P0 incomplete.
+
+- Edit context commit85ed690335f4bf35c1c5c8d15002e507051f1d4d PUSHED; origin/master exact SHA verified. Knowns OS-Z3FCDZ done.
+
+## Task04.41 - Viewer metadata editor (Knowns OS-XQ93CD)
+- Title/description form appears only with server edit context, sends exact version/Space and a retained command payload. Uncertain network outcome locks fields for identical retry; 409 preserves draft and offers explicitly destructive reload of current metadata. Successful reread updates viewer and gallery. Form content is not persisted locally; unmount aborts requests. Arrow keys inside form fields no longer navigate viewer.
+- Lint/typecheck/build PASS. Actual local PostgreSQL/Supabase Storage desktop+Pixel7 suites2/2 PASS42.0s: title/description saves, response aborted after actual PATCH commit then identical retry with one audit event, stale version conflict and explicit reload, cursor arrow behavior, previous gallery/viewer/upload regressions. Initial test locator ambiguity with textarea fixed. Secret/diff scan clean.
+- Previous execution interruption was automatic approval review credit exhaustion; resumed successfully on2026-11-27. No blocked action was bypassed.
+- Remaining: unsaved-draft exit handling and shared-editor UI lifecycle tests, captured/memory dates/tags, broader ML-07 and full Stage04 P0. No claim of completed M02.
+
+- Metadata editor commite301722c398c006194713755d49a8098aa2776f9 PUSHED; origin/master exact SHA verified. Knowns OS-XQ93CD done.
+
+## Task04.42 - Shared editor browser lifecycle (Knowns OS-0Y6HP5)
+- Added two-account real-backend browser scenario and included it in desktop/mobile media suite. Actual PNG upload, live sessions and ACL grants; no mock image/storage/permission responses. Private partner list empty; Viewer sees preview but no form; Editor saves title/description in active Space; revoke/freeze after form opens denies write and preserves description/version2.
+- Lint/typecheck PASS. Desktop+Pixel7 scenario2/2 PASS19.4s. Uses current production build e301722 (application code unchanged). Secret/diff scan clean. This expands M02 permission UI evidence; does not replace remaining P0 work.
+- Next: protect unsaved metadata draft on viewer navigation/close; then continue metadata dates/tags and remaining media workflows.
+
+- Shared UI test commit314462c52ad4a782b8058dca179ef207d54f00c7 PUSHED; origin/master exact SHA verified. Knowns OS-0Y6HP5 done.
+
+## Task04.43 - Metadata draft exit guard (Knowns OS-X30AWK)
+- Metadata form reports dirty/pending state. Viewer confirms before close/Escape/prev-next and browser Back, warning that an already-sent write may have committed and closing is not rollback. Cancel keeps form; canceled Back restores modal history marker. Accepted discard returns to gallery, clean forms exit normally. beforeunload guard registered; ACL-denied cleanup bypasses draft prompt. No browser storage persistence.
+- Lint/typecheck/build PASS. Actual PostgreSQL/Supabase Storage desktop+Pixel7 suites4/4 PASS54.9s including close/change/Back cancel preserving draft, explicit discard/reopen with server text, and owner/shared-editor/revoke/frozen regression flows. Secret/diff scan clean.
+- Scope limit: document-hidden privacy cleanup still clears viewer/draft; browser-specific unload prompt and device gestures are not independently verified here. Next: reconcile hidden-tab draft behavior with fresh authorization, then metadata dates/tags and remaining Stage04 P0.
+
+- Draft guard commit69d4c539acb7e073a3d90631de6edf9ab76e37b6 PUSHED; origin/master exact SHA verified. Knowns OS-X30AWK done.
+
+## Task04.44 - Hidden viewer draft and authorization recheck (Knowns OS-JJPG7E)
+- Open viewer retains editor/image in memory when document hides, masking content until no-store detail authorization succeeds on visible/pageshow. Network failure stays masked with retry; denied session/access clears viewer/gallery. Existing draft version retained to detect concurrent changes. Gallery handles visibility itself only without an open viewer. No local/session storage persistence.
+- Lint/typecheck/build PASS. Actual backend owner desktop+Pixel7 suites2/2 PASS46.3s verify controlled visibility events, hidden image, preserved draft, network failure mask/retry and session revoked while hidden clears content on return. Shared editor desktop/mobile2/2 passed on same app build in previous combined run. Fixture SQL placeholder lost during regex edit was fixed; production code unchanged for rerun. Diff/secret scan clean.
+- Visibility transitions are simulated browser events; real OS tab/app switching not claimed verified. Supersedes prior hidden-document draft discard limitation. Commit attempt was not executed due to automatic review usage limit; resumed after tools became available. Next: captured/memory dates and remaining metadata/media P0.
+
+- Hidden draft commitef8ef10e8e65638a4f0fafb490bd751d92ae88d8 PUSHED; origin/master exact SHA verified. Knowns OS-JJPG7E done.
+
+## Task04.45 - Memory date storage and copy preservation (Knowns OS-86SFG5)
+- Migration0109 adds nullable calendar memory_date with assignment account/time provenance, finite values and years0001-9999. Unknown dates stay null; no inference from upload time. ACL read returns a fixed YYYY-MM-DD string independent of session timezone. Runtime receives function execution only.
+- New logical copies snapshot date/provenance; later source edits/trash do not propagate. Copy initialization increments metadata version when assigned date provenance exists, preserving the existing update trigger contract.
+- Lint/typecheck/migration checksum/provision PASS. PostgreSQL sharing lifecycle integration PASS22.995s: unknown date, missing provenance/infinity rejection, opposite timezones, copy independence and revoked grant/session denial. Diff/secret scan clean.
+- Scope: database foundation only; authenticated versioned date command, HTTP/UI, captured-time provenance and remaining Stage04 P0 still pending. No full M02 completion claim.
+
+- Memory date commit c141c1de4af5052918d4fa01e7aca4017e8ec9a5 PUSHED; origin/master exact SHA verified. Knowns OS-86SFG5 done.
+
+## Task04.46 - Versioned memory date command (Knowns OS-DTP2X1)
+- Migration0110 exposes update_media_memory_date with live private-owner/shared-editor authorization, active Space locking, media version conflict checks and exact command replay after authorization. Assign/clear stores actor and server timestamp. Date validation rejects nonfinite/out-of-range values; PostgreSQL rejects impossible calendar dates.
+- Resource revision, receipt, audit and outbox commit atomically; retries do not emit duplicate events. Binary storage remains unchanged. Runtime receives explicit function execution only.
+- Lint/typecheck/migrate/provision PASS; actual PostgreSQL integration PASS13.182s covering assign/clear provenance, leap-day validation, stale/mismatched replay, concurrent writers (one winner), owner/editor/viewer, revoked permission/session, frozen Space and trash. Diff/secret scan clean.
+- Next: strict date HTTP contract and desktop/mobile editing. Stage04 and full P0 goal remain incomplete.
+
+- Memory date command commit05a5285b66ed0b2c0cc1be8db18d205fd5fb776c PUSHED; origin/master exact SHA verified. Knowns OS-DTP2X1 done.
+
+## Task04.47 - Memory date HTTP contract (Knowns OS-ZW1X2P)
+- Detail now reads nullable memoryDate in the same database snapshot as authorized metadata. PATCH accepts a separate exact commandId/spaceId/version/memoryDate shape, dispatching to the versioned date command. Date strings must be real Gregorian YYYY-MM-DD calendar values with year0001-9999; null clears. No timezone conversion or guessed date.
+- Existing same-origin, authenticated session, streamed16KiB body bound, shared write rate budget and no-store protections apply. Combined/unknown command keys are rejected by service validation.
+- Lint/typecheck/production build PASS. Real Next HTTP + PostgreSQL + Supabase Storage integration PASS23.3s, including initial null, invalid leap date/year/timestamp rejection, foreign write denial, assignment/exact replay, stale version conflict, clearing and existing media regression flows. Diff/secret scan clean.
+- Next: date editing and display in viewer with desktop/mobile tests. Full Stage04 P0 remains incomplete.
+
+- Memory date API commit7f1ff7393f72a61311c8f0bb0e393557b18d3e3b PUSHED; origin/master exact SHA verified. Knowns OS-ZW1X2P done.
+
+## Task04.48 - Viewer memory date editor (Knowns OS-2ZKE4R)
+- Viewer displays assigned calendar day without timezone conversion, or explicitly unknown. Existing editor offers metadata/date mode; date input supports assign and clear. One draft/command remains active, with mode switching disabled while dirty/pending to avoid losing another draft. Uses the existing exact replay, stale-version conflict, denied cleanup, exit guard and hidden-tab protection.
+- Lint/typecheck/production build PASS. Owner desktop+Pixel7 real-backend tests2/2 PASS44.4s verify unknown date, date entry, dirty mode lock, saved display/database value and clearing; existing metadata retry/conflict/visibility/exit flows still pass. Shared viewer/editor/revoke/frozen tests2/2 passed on same build. Initial JSX syntax and SQL alias errors were corrected; no failed run reported as passing.
+- Date-specific response-loss/conflict scenarios use shared implementation but were not separately exercised in browser; backend date replay/conflict/ACL tests passed in prior tasks. Stage04 remains incomplete: captured-time provenance, tags/favorites, album/gallery workflows, video and remaining P0.
+
+- Viewer memory date commit4dbc7c07a2199061bbca15f1962a4ae61604dd4f PUSHED; origin/master exact SHA verified. Knowns OS-2ZKE4R done.
+
+## Task04.49 - Account-scoped favorites storage (Knowns OS-A73EPK)
+- BRD M02 D11, BR-M02-012, AC39/40: favorite belongs to User x Media, never grants access or inherits across accounts/copies. Migration0111 adds RLS-protected state with personal version and timestamps; false rows can retain version across unfavorite/refavorite. Runtime only receives read function execution, no table grants.
+- read_media_favorite accepts session/media only, returns the caller's own state (default false/version0) only while media remains readable. No other-account argument or favorite counts exposed.
+- Lint/typecheck/migration/provision PASS; actual PostgreSQL sharing lifecycle PASS28.116s verifies private denial, own favorite, no direct table access, no copy/account inheritance, independent B preference, revoked grant/session hiding. Diff/secret scan clean.
+- Scope is storage/read projection only. Next: versioned favorite mutation then HTTP/UI/filter. Full favorites AC and Stage04 remain incomplete until those paths are tested.
+
+- Favorites storage commit58c9d2f4e962b9b1085945190f1b210efb194171 PUSHED; origin/master exact SHA verified. Knowns OS-A73EPK done.
+
+## Task04.50 - Versioned personal favorite command (Knowns OS-GD3CWD)
+- Migration0112 set_media_favorite derives actor from live session, checks readable M02 media under locks, and compares personal favorite version (zero when absent). Exact command replay is checked after current authorization and returns without overwriting newer choice. False rows preserve version; concurrent same-version writers cannot silently overwrite.
+- Receipt and audit are atomic. Personal favorite changes do not mutate media metadata/version, grants, or emit shared activity. Viewer-level read access is sufficient for managing one's own preference; no target-account parameter exists. Runtime gets explicit function execution only.
+- Lint/typecheck/migrate/provision PASS; actual PostgreSQL integration PASS29.460s verifies owner/foreign, viewer favorite, account isolation, retry one audit, changed command/stale conflicts, concurrent writer single winner, unfavorite, old retry preserving newer state, metadata unchanged and revoked grant/session denial. Diff/secret scan clean.
+- Next: favorite HTTP projection/command, viewer/gallery control and favorites filtering. Stage04/full P0 remain incomplete.
+
+- Personal favorite command commit9949555d48a0d4ef7d0adf28168cd97dabc97280 PUSHED; origin/master exact SHA verified. Knowns OS-GD3CWD done.
+
+## Task04.51 - Favorite HTTP contract (Knowns OS-HVSH5J)
+- Authorized detail projects only session actor favorite boolean and personal version string in the same database snapshot. PATCH accepts exact commandId/favoriteVersion/favorited shape; requires boolean and canonical nonnegative bigint string. Other-account keys and mixed payloads rejected. Existing origin/session/body/rate/no-store guards apply.
+- Lint/typecheck/production build PASS; actual HTTP2/2 PASS25.8s, including initial state, malformed inputs, foreign/origin denial, set/unset, exact retry, stale/mismatched command, old retry preserving new choice, metadata version unchanged, one audit, no grants created and revoked session rejection; existing real upload/storage suite passed. Shared-viewer mutation remains covered by previous PostgreSQL lifecycle test, not separately by this HTTP test. Diff/secret scan clean.
+- Recovered Knowns OS-GD3CWD done after previous usage-limit prevented that update; its commit was already pushed. Next: viewer/gallery favorite controls and favorite filtering. Stage04/full P0 remain incomplete.
+
+- Favorite API commit471d682202d895f2427270934dfb23764537b111 PUSHED; origin/master exact SHA verified. Knowns OS-HVSH5J done.
+
+## Task04.52 - Viewer personal favorite control (Knowns OS-27AVS5)
+- Readable viewer offers labeled favorite/unfavorite with aria-pressed and personal-scope explanation, independent of edit permission. Separate state avoids replacing/remounting metadata drafts when favorite refreshes. Pending command retains exact payload for replay; conflict reloads current favorite and asks for a new choice; denied access clears viewer. Combined metadata/favorite dirty tracking protects pending work on exit; abort on unmount.
+- Lint/typecheck/production build PASS. Actual backend desktop+Pixel7 suites4/4 PASS1.2m: favorite/unfavorite, response lost after commit then exact retry with one audit, metadata draft preserved, plus existing sharing/revoke/frozen and owner workflows. Shared-viewer favorite click and favorite-specific conflict are not separately exercised in browser; backend coverage documented in preceding tasks. Diff/secret scan clean.
+- Next: favorite gallery filtering and remaining M02 library workflows. Stage04/full P0 goal remain incomplete.
