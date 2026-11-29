@@ -2185,3 +2185,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - SQL0130 exposes current resource version only to readable media owner. Detail API/type adds nullable sharingVersion, separate from metadata version; runtime grant explicit. Partner receives null even with media access.
 - Migration/provision/lint/typecheck/build PASS before interruption. Resume checked worktree/HEAD; real HTTP PASS16.9s verifies owner uses returned version for copy, partner null, Share Existing increments sharingVersion1->2 without metadata version change. Tool usage-limit had prevented initial test execution; resumed test now complete.
 - Diff/secret scan clean. Three-choice UI remains next; Stage04/full P0 incomplete.
+
+- Owner sharing context commita7c00b27a1692b1a416fcd90e4dff48785dc07b9 PUSHED; origin/master exact SHA verified. Knowns OS-2SRGGW done.
+
+## Task04.92 - Three-choice shared album UI (Knowns OS-3Y2NWV)
+- Owner selecting shared destination gets Keep Private, Share Existing, Create Shared Copy with distinct privacy explanations and explicit confirmation. POST uses atomic decision DTO and current owner sharingVersion; DELETE preserves existing semantics. Pending retries freeze mode/version/payload.409 refreshes context and requires a new selection/confirmation.
+- Lint/typecheck/build PASS after correcting generated test prefix UTF-8 decoding error. Actual desktop/mobile decision+membership4/4 PASS46.5s; expanded conflict scenario2/2 PASS26.6s verifies original private with copy visible, lost-response retry exactly one copy, same-source share, stale-version no silent write and reconfirmation. Source ownership gate uses owner-only context previously HTTP-tested.
+- Diff/secret scan clean. Pending command remains mounted-memory only; bulk album operations, complete album detail/rename/cover and other M02 P0 remain incomplete. Stage04/full P0 incomplete.

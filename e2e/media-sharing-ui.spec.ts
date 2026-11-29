@@ -5,6 +5,87 @@ import { Pool } from "pg";
 import sharp from "sharp";
 import { localStorageToken } from "./support/local-storage";
 
+test("owner chooses private existing or copied album media", async ({ page, context, request }) => {
+  test.setTimeout(60000);
+  const db = new Pool({ host: "127.0.0.1", port: 55432, database: "ourspace", user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1 });
+  const users = [randomUUID(), randomUUID()], sessions = [randomUUID(), randomUUID()];
+  const tokens = [randomBytes(32).toString("base64url"), randomBytes(32).toString("base64url")];
+  const invitation = randomUUID(), space = randomUUID();
+  const storageHeaders = { Authorization: `Bearer ${localStorageToken()}`, "Content-Type": "application/json" };
+  try {
+    await request.post("http://127.0.0.1:55435/bucket", { headers: storageHeaders, data: { id: "media", name: "media", public: false } });
+    for (let i = 0; i < 2; i++) {
+      await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [users[i]]);
+      await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[i], users[i], createHash("sha256").update(tokens[i]).digest("hex")]);
+    }
+    await db.query(`BEGIN;
+      INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('${invitation}','${users[0]}','${createHash("sha256").update(randomBytes(32)).digest("hex")}');
+      UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='${users[1]}',accepted_at=clock_timestamp() WHERE id='${invitation}';
+      UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='${invitation}';
+      INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('${space}','${invitation}');
+      INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('${space}','${users[0]}',1),('${space}','${users[1]}',2);
+      COMMIT;`);
+    const bytes = await sharp({ create: { width: 16, height: 12, channels: 3, background: "purple" } }).png().toBuffer();
+    const headers = { Origin: "http://127.0.0.1:3103", Cookie: `ourspace_session=${sessions[0]}:${tokens[0]}` };
+    const begin = await request.post("/api/media/upload", { headers, data: { commandId: randomUUID(), title: "Shared fixture", mimeType: "image/png", byteSize: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") } });
+    expect(begin.status()).toBe(200);
+    const upload = await request.put("/api/media/upload?uploadId=" + (await begin.json()).uploadId, { headers: { ...headers, "Content-Type": "application/octet-stream" }, data: bytes });
+    expect(upload.status()).toBe(200);
+    const media = (await upload.json()).mediaId;
+
+    const album=(await db.query("SELECT app_internal.register_album($1,$2,'Decision album',NULL) AS id",[createHash("sha256").update(tokens[0]).digest("hex"),randomUUID()])).rows[0].id;
+    await db.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",[randomUUID(),album,users[0],users[1],space]);
+    await context.addCookies([{name:"ourspace_session",value:sessions[0]+":"+tokens[0],url:"http://127.0.0.1:3103",httpOnly:true,sameSite:"Lax"}]);
+    await page.goto("/media");
+    await page.getByRole("button",{name:"Xem Shared fixture",exact:true}).click();
+    const viewer=page.getByRole("dialog");
+    await viewer.getByText("Sắp xếp vào album",{exact:true}).click();
+    await viewer.getByLabel("Album đích",{exact:true}).selectOption(album);
+    const modes=viewer.getByLabel("Cách thêm vào album chia sẻ",{exact:true});
+    await expect(modes.locator("option")).toHaveCount(3);
+    await expect(modes).toHaveValue("private");
+    await viewer.getByRole("checkbox").check();
+    await viewer.getByRole("button",{name:"Thêm ảnh vào album",exact:true}).click();
+    await expect(viewer.getByText("Đã thêm ảnh vào album; quyền của ảnh được giữ nguyên.",{exact:true})).toBeVisible();
+    const partnerHeaders={Origin:"http://127.0.0.1:3103",Cookie:"ourspace_session="+sessions[1]+":"+tokens[1]};
+    expect((await request.get("/api/media/detail/"+media,{headers:partnerHeaders})).status()).toBe(404);
+    await modes.selectOption("shared_copy");
+    await viewer.getByRole("checkbox").check();
+    const sent:string[]=[];let lost=true;
+    await page.route("**/api/media/album/media",async route=>{
+      sent.push(route.request().postData()!);const result=await route.fetch();
+      if(lost){lost=false;expect(result.status()).toBe(200);await route.abort();}else await route.fulfill({response:result});
+    });
+    await viewer.getByRole("button",{name:"Thêm ảnh vào album",exact:true}).click();
+    await expect(viewer.getByRole("alert")).toContainText("Thử lại sẽ gửi đúng thao tác cũ");
+    await expect(modes).toBeDisabled();
+    await viewer.getByRole("button",{name:"Thử lại thao tác album",exact:true}).click();
+    await expect(viewer.getByText("Đã tạo bản sao chia sẻ trong album; quyền ảnh gốc được giữ nguyên.",{exact:true})).toBeVisible();
+    expect(sent).toHaveLength(2);expect(sent[0]).toBe(sent[1]);
+    const copies=(await db.query("SELECT copy_id FROM m02.media_copy_sources WHERE source_media_id=$1",[media])).rows;
+    expect(copies).toHaveLength(1);
+    expect((await request.get("/api/media/detail/"+copies[0].copy_id,{headers:partnerHeaders})).status()).toBe(200);
+    expect((await request.get("/api/media/detail/"+media,{headers:partnerHeaders})).status()).toBe(404);
+    await page.unroute("**/api/media/album/media");
+    await db.query("UPDATE m10.resources SET version=version+1 WHERE id=$1",[media]);
+    await modes.selectOption("share_existing");
+    await viewer.getByRole("checkbox").check();
+    await viewer.getByRole("button",{name:"Thêm ảnh vào album",exact:true}).click();
+    await expect(viewer.getByRole("alert")).toContainText("Hãy chọn lại và xác nhận");
+    await expect(viewer.getByRole("checkbox")).not.toBeChecked();
+    expect((await request.get("/api/media/detail/"+media,{headers:partnerHeaders})).status()).toBe(404);
+    await modes.selectOption("share_existing");
+    await viewer.getByRole("checkbox").check();
+    await viewer.getByRole("button",{name:"Thêm ảnh vào album",exact:true}).click();
+    await expect(viewer.getByText("Đã chia sẻ ảnh hiện có và thêm vào album.",{exact:true})).toBeVisible();
+    expect((await request.get("/api/media/detail/"+media,{headers:partnerHeaders})).status()).toBe(200);
+    expect((await db.query("SELECT count(*)::int n FROM m02.media_album WHERE album_id=$1",[album])).rows[0].n).toBe(2);
+  } finally {
+    await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",[users]);
+    await db.end();
+  }
+});
+
 test("shared metadata respects viewer editor revoke and frozen Space", async ({ page, context, request }) => {
   test.setTimeout(60000);
   const db = new Pool({ host: "127.0.0.1", port: 55432, database: "ourspace", user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1 });

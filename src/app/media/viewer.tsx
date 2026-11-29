@@ -81,7 +81,7 @@ function ImageView({ item, move, denied, updated, dirtyChanged }: {
         <img src={source} alt={detail.title} className={styles.image} style={{ width: `${zoom * 100}%` }}
           onError={() => { setSource(""); setError("Không thể hiển thị bản xem trước."); }} />
       </div>
-      <AlbumMembership mediaId={detail.id} dirtyChanged={albumDirty} denied={denied} />
+      <AlbumMembership mediaId={detail.id} initialSharingVersion={detail.sharingVersion} dirtyChanged={albumDirty} denied={denied} />
       <details><summary>Thông tin ảnh</summary>
         <p>{detail.description || "Chưa có mô tả."}</p>
         {detail.tags.length ? <ul aria-label="Nhãn của ảnh">{detail.tags.map(tag => <li key={tag.id}>{tag.value}</li>)}</ul> : <p>Chưa có nhãn.</p>}
