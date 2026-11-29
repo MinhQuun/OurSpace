@@ -2071,3 +2071,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Added explicit-apply uploaded date bounds and timezone selector using existing M10 timezone choices/default. UI explains independence from memory dates; rejects reversed upload range, supports individual clearing and Clear All. Sends timezone only while upload bounds active; filters and keyset reset stay combined.
 - Lint/typecheck/production build PASS; actual desktop/mobile owner/shared4/4 PASS2.9m. Browser proves same synthetic near-midnight uploaded timestamp matches New York date but not UTC date, open-ended filter and Clear All restore gallery. Existing privacy/editor regression passes. Diff/secret scan clean.
 - UI uses configured timezone option list and app default (not auto-loading account preference). Broader preference integration and captured-date ingestion/filter/sort remain pending along with other M02 P0. Stage04/full project incomplete.
+
+- Gallery upload dates commit30cee5fdb4865f4cdb4d56ec20c773e485773488 PUSHED; origin/master exact SHA verified. Knowns OS-5YCCNQ done.
+
+## Task04.76 - Gallery timezone follows account preference (Knowns OS-MYWGB6)
+- Gallery now consumes existing PreferenceRuntime. Until explicitly overridden, timezone follows loaded account preference; override remains separate from asynchronous preference updates. Clear All returns to account timezone. Saved timezone is included even outside preset options. Uploaded timestamps use existing account date/time formatter.
+- Lint/typecheck/production build PASS; actual desktop/mobile owner/shared4/4 PASS3.0m. Real fixture stores UTC personal preference and verifies gallery default and Clear All, with existing explicit zone switching and privacy regression. Diff/secret scan clean.
+- Stage04/full P0 incomplete; captured date pipeline, remaining search fields/sorts and other module work remain.

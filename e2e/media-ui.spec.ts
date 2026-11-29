@@ -12,10 +12,12 @@ test("upload queue isolates bad files and retry preserves completed images",asyn
  try {
   await request.post("http://127.0.0.1:55435/bucket",{headers,data:{id:"media",name:"media",public:false}});
   await owner.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[user]);
+  await owner.query("INSERT INTO m10.personal_preferences(user_id,timezone) VALUES ($1,'UTC')",[user]);
   await owner.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[session,user,createHash("sha256").update(token).digest("hex")]);
   await context.addCookies([{name:"ourspace_session",value:session+":"+token,url:"http://127.0.0.1:3103",httpOnly:true,sameSite:"Lax"}]);
   await page.goto("/media");
   await expect(page.getByText("Chưa có media. Tải ảnh đầu tiên để lưu kỷ niệm.")).toBeVisible();
+  await expect(page.getByLabel("Múi giờ ngày tải lên",{exact:true})).toHaveValue("UTC");
   await page.getByRole("link",{name:"Tải ảnh lên",exact:true}).click();
   const png=await sharp({create:{width:10,height:8,channels:3,background:"red"}}).png().toBuffer();
   const jpg=await sharp({create:{width:9,height:7,channels:3,background:"blue"}}).jpeg().toBuffer();
@@ -134,6 +136,7 @@ test("upload queue isolates bad files and retry preserves completed images",asyn
   await page.getByRole("button",{name:"Áp dụng tìm kiếm",exact:true}).click();
   await expect(page.locator('section[aria-label="Thư viện media"] li')).toHaveCount(1);
   await page.getByRole("button",{name:"Xóa tất cả bộ lọc",exact:true}).click();
+  await expect(page.getByLabel("Múi giờ ngày tải lên",{exact:true})).toHaveValue("UTC");
   await expect(page.getByLabel("Người tải lên",{exact:true})).toHaveValue("");
   await expect(page.locator('section[aria-label="Thư viện media"] li')).toHaveCount(3);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
@@ -165,6 +168,7 @@ test("upload queue isolates bad files and retry preserves completed images",asyn
   await page.getByRole("button",{name:"Xóa ngày tải lên kết thúc",exact:true}).click();
   await expect(page.locator('section[aria-label="Thư viện media"] li')).toHaveCount(3);
   await page.getByRole("button",{name:"Xóa tất cả bộ lọc",exact:true}).click();
+  await expect(page.getByLabel("Múi giờ ngày tải lên",{exact:true})).toHaveValue("UTC");
   await expect(page.getByLabel("Ngày tải lên từ",{exact:true})).toHaveValue("");
   await expect(page.getByLabel("Ngày tải lên đến",{exact:true})).toHaveValue("");
   await expect(page.locator('section[aria-label="Thư viện media"] li')).toHaveCount(3);
@@ -216,6 +220,7 @@ test("upload queue isolates bad files and retry preserves completed images",asyn
   await viewer.getByRole("button",{name:"Đóng ảnh",exact:true}).click();
   await expect(page.getByText("Không có media phù hợp với bộ lọc.",{exact:true})).toBeVisible();
   await page.getByRole("button",{name:"Xóa tất cả bộ lọc",exact:true}).click();
+  await expect(page.getByLabel("Múi giờ ngày tải lên",{exact:true})).toHaveValue("UTC");
   await expect(page.getByLabel("Người tải lên",{exact:true})).toHaveValue("");
   await expect(page.locator('section[aria-label="Thư viện media"] li')).toHaveCount(3);
   await openFirst.click();
