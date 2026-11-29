@@ -2122,3 +2122,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Selector appends/deduplicates pages, clears cursor/labels on refresh, hidden tab or failure, preserves selected UUID while its page is unverified.
 - Migration/provision/lint/typecheck/build PASS; actual HTTP52 albums50+2, minimal projection, foreign-page privacy and invalid cursors, plus desktop/mobile load-more and refresh PASS3/3 in20.8s. Diff/secret scan clean. Inherited album service formatting remains unstaged.
 - Shared album selector revocation case, album management and remaining M02 P0 still pending; Stage04/full P0 incomplete.
+
+- Album choices paging commit65e046ffa6c2d6801128e463a4611fdb3e3de305 PUSHED; origin/master exact SHA verified. Knowns OS-ARNB50 done.
+
+## Task04.83 - Shared album browser revocation (Knowns OS-C8FAEJ)
+- Extended actual two-account upload/browser test: shared album choice does not expose private member; separate media grant reveals it; revoking album grant and pageshow revalidation removes title/results while retaining selected UUID. Clear All reveals still-authorized media independently. Existing viewer/editor/revoke/frozen-Space assertions retained.
+- Lint/typecheck PASS; desktop/mobile2/2 PASS1.2m. No production code change; tested existing production build from Task04.82. Diff/secret scan clean. This proves revalidation behavior, not instantaneous realtime revocation of already rendered content.
+- Full album management and remaining M02 P0 pending; Stage04/full P0 incomplete.
