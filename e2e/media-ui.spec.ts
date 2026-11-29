@@ -4,6 +4,32 @@ import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 import sharp from "sharp";
 import { localStorageToken } from "./support/local-storage";
+test("album choices page without exposing private albums",async({page,context})=>{
+ const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
+ const user=randomUUID(),token=randomBytes(32).toString("base64url"),hash=createHash("sha256").update(token).digest("hex");
+ try {
+  await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[user]);
+  await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[randomUUID(),user,hash]);
+  await db.query("SELECT app_internal.register_album($1,gen_random_uuid(),'Synthetic page album',NULL) FROM generate_series(1,52)",[hash]);
+  const ids=(await db.query("SELECT id FROM m02.album WHERE created_by=$1 ORDER BY id",[user])).rows.map(row=>row.id);
+  await context.addCookies([{name:"ourspace_session",value:randomUUID()+":"+token,url:"http://127.0.0.1:3103",httpOnly:true,sameSite:"Lax"}]);
+  await page.goto("/media");
+  const options=page.getByLabel("Album",{exact:true}).locator("option");
+  await expect(options).toHaveCount(51);
+  await page.getByRole("button",{name:"Thêm album",exact:true}).click();
+  await expect(options).toHaveCount(53);
+  await expect(page.getByRole("button",{name:"Thêm album",exact:true})).toHaveCount(0);
+  await page.getByLabel("Album",{exact:true}).selectOption(ids[51]);
+  await expect(page.getByText("Không có media phù hợp với bộ lọc.",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Làm mới album",exact:true}).click();
+  await expect(options).toHaveCount(52); // First page plus unverified selected album and All.
+  await expect(page.getByLabel("Album",{exact:true})).toHaveValue(ids[51]);
+  await expect(page.getByRole("option",{name:"Album đã chọn (chưa xác minh lại)",exact:true})).toHaveCount(1);
+  await page.getByRole("button",{name:"Thêm album",exact:true}).click();
+  await expect(options).toHaveCount(53);
+  await expect(page.getByRole("option",{name:"Album đã chọn (chưa xác minh lại)",exact:true})).toHaveCount(0);
+ }finally{await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1",[user]);await db.end();}
+});
 test("upload queue isolates bad files and retry preserves completed images",async({page,context,request})=>{
  test.setTimeout(120000);
  const owner=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});

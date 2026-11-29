@@ -23,10 +23,20 @@ test("album HTTP creation persists one private album on retry",async({request})=
   expect(repeated.status()).toBe(200);expect(await repeated.json()).toEqual(result);
   const albums=await (await request.get("/api/media/album",{headers:headers()})).json();
   expect(albums.albums).toHaveLength(1);expect(albums.albums[0].title).toBe(input.title);
-  expect(await (await request.get("/api/media/album",{headers:headers(1)})).json()).toEqual({albums:[]});
+  expect(await (await request.get("/api/media/album",{headers:headers(1)})).json()).toEqual({albums:[],nextCursor:null});
   expect((await request.post("/api/media/album",{headers:{...headers(),Origin:"https://example.invalid"},data:{...input,commandId:randomUUID()}})).status()).toBe(403);
   expect((await request.post("/api/media/album",{headers:headers(),data:{...input,title:"Changed retry"}})).status()).toBe(400);
   expect((await db.query("SELECT count(*)::int n FROM m02.album WHERE created_by=$1",[users[0]])).rows[0].n).toBe(1);
+  await db.query("SELECT app_internal.register_album($1,gen_random_uuid(),'Synthetic paged album',NULL) FROM generate_series(1,51)",[createHash("sha256").update(tokens[0]).digest("hex")]);
+  const albumPage=await (await request.get("/api/media/album",{headers:headers()})).json();
+  expect(albumPage.albums).toHaveLength(50);
+  expect(Object.keys(albumPage.albums[0]).sort()).toEqual(["id","title"]);
+  const albumTail=await (await request.get("/api/media/album?after="+albumPage.nextCursor,{headers:headers()})).json();
+  expect(albumTail.albums).toHaveLength(2);expect(albumTail.nextCursor).toBeNull();
+  expect(new Set([...albumPage.albums,...albumTail.albums].map((item:{id:string})=>item.id)).size).toBe(52);
+  expect(await (await request.get("/api/media/album?after="+albumPage.nextCursor,{headers:headers(1)})).json()).toEqual({albums:[],nextCursor:null});
+  for(const query of ["after=","after=bad","after="+result.id+"&after="+result.id,"unknown=x"])
+    expect((await request.get("/api/media/album?"+query,{headers:headers()})).status()).toBe(400);
   const query="/api/media/list?album="+result.id;
   expect(await (await request.get(query,{headers:headers()})).json()).toEqual({media:[],nextCursor:null});
   await db.query("SELECT app_internal.register_media($1,gen_random_uuid(),'Synthetic album photo','image/png','media',gen_random_uuid(),3,repeat('a',64)) FROM generate_series(1,52)",[createHash("sha256").update(tokens[0]).digest("hex")]);

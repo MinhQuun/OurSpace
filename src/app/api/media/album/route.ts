@@ -69,8 +69,10 @@ export const GET = async (request: NextRequest) => {
       response.headers.set("Retry-After", String(budget.retry_after));
       return response;
     }
-    const albums = await auth.album.list(match[1]);
-    return json({ albums });
+    const params=request.nextUrl.searchParams;
+    if([...params.keys()].some(key=>key!=="after")||params.getAll("after").length>1)
+      return json({error:"invalid_input"},400);
+    return json(await auth.album.choices(match[1],params.get("after")??undefined));
   } catch (error) {
     const reason =
       error instanceof AuthProviderError

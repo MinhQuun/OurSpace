@@ -2114,3 +2114,11 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Added private album choices, combined gallery filtering, Clear All reset, viewer-close refresh and filtered empty state. Abort/visibility revalidation clears stale album titles while preserving selection; failed choices never broaden the media query. Titles render as React text.
 - Lint/typecheck/build PASS. Desktop owner/shared and mobile shared passed initial run; mobile owner initially timed out at pre-existing upload pause completion (5s, still verifying). Aligned that completion wait to existing15s upload assertions, preserving persisted-count/pending-count checks. Mobile owner rerun PASS1.7m. All four scenarios now passed; real album membership and real upload bytes exercised.
 - Tool usage-limit review interruption prevented initial retry; resumed without losing work. Diff/secret scan clean. Existing album list endpoint remains unbounded and needs paging; shared-album selector revocation browser case and full album management still pending. Stage04/full P0 incomplete.
+
+- Album selector commit1f60b6e777a7984497d7aae743bdb2584862232a PUSHED; origin/master exact SHA verified. Knowns OS-1KTR1N done.
+
+## Task04.82 - Paged album choices (Knowns OS-ARNB50)
+- Migration0125 returns only id/title with current ACL before51-row keyset limit. HTTP GET album uses strict optional UUID after, rejects duplicate/unknown params, returns50+nextCursor. Existing SQL list retained for internal compatibility. Runtime grant explicit.
+- Selector appends/deduplicates pages, clears cursor/labels on refresh, hidden tab or failure, preserves selected UUID while its page is unverified.
+- Migration/provision/lint/typecheck/build PASS; actual HTTP52 albums50+2, minimal projection, foreign-page privacy and invalid cursors, plus desktop/mobile load-more and refresh PASS3/3 in20.8s. Diff/secret scan clean. Inherited album service formatting remains unstaged.
+- Shared album selector revocation case, album management and remaining M02 P0 still pending; Stage04/full P0 incomplete.

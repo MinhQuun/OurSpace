@@ -67,6 +67,14 @@ export class AlbumService {
     );
     return result.rows;
   }
+  async choices(session: string, after?: string) {
+    const hash = digest(session);
+    if(after !== undefined && !uuid(after)) throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<{id:string;title:string}>(
+      "SELECT id,title FROM app_internal.list_album_choices($1,$2)",[hash,after ?? null]);
+    const albums=result.rows.slice(0,50);
+    return {albums,nextCursor:result.rows.length>50 ? albums[albums.length-1].id : null};
+  }
   async addMedia(session: string, input: AlbumMediaInput): Promise<void> {
     const hash = digest(session);
     if (
