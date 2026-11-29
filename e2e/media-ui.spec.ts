@@ -4,6 +4,54 @@ import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 import sharp from "sharp";
 import { localStorageToken } from "./support/local-storage";
+test("viewer manages album membership and retries uncertain changes",async({page,context,request})=>{
+ test.setTimeout(60000);
+ const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
+ const user=randomUUID(),session=randomUUID(),token=randomBytes(32).toString("base64url"),hash=createHash("sha256").update(token).digest("hex");
+ try{
+  await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[user]);
+  await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[session,user,hash]);
+  const albums=(await db.query("SELECT app_internal.register_album($1,gen_random_uuid(),'Synthetic destination',NULL) AS id FROM generate_series(1,2)",[hash])).rows;
+  const headers={Origin:"http://127.0.0.1:3103",Cookie:"ourspace_session="+session+":"+token};
+  const bytes=await sharp({create:{width:12,height:9,channels:3,background:"green"}}).png().toBuffer();
+  const begin=await request.post("/api/media/upload",{headers,data:{commandId:randomUUID(),title:"Album member fixture",mimeType:"image/png",byteSize:bytes.length,sha256:createHash("sha256").update(bytes).digest("hex")}});
+  expect(begin.status()).toBe(200);
+  const uploaded=await request.put("/api/media/upload?uploadId="+(await begin.json()).uploadId,{headers:{...headers,"Content-Type":"application/octet-stream"},data:bytes});
+  expect(uploaded.status()).toBe(200);const media=(await uploaded.json()).mediaId;
+  await db.query("SELECT app_internal.add_media_to_album($1,$2,$3,$4)",[hash,randomUUID(),albums[1].id,media]);
+  await context.addCookies([{name:"ourspace_session",value:session+":"+token,url:"http://127.0.0.1:3103",httpOnly:true,sameSite:"Lax"}]);
+  await page.goto("/media");
+  await page.getByRole("button",{name:"Xem Album member fixture",exact:true}).click();
+  const viewer=page.getByRole("dialog");
+  await viewer.getByText("Sắp xếp vào album",{exact:true}).click();
+  await viewer.getByLabel("Album đích",{exact:true}).selectOption(albums[0].id);
+  const add=viewer.getByRole("button",{name:"Thêm ảnh vào album",exact:true});
+  await expect(add).toBeDisabled();
+  await viewer.getByRole("checkbox").check();
+  const bodies:string[]=[];let lose=true;
+  await page.route("**/api/media/album/media",async route=>{
+   bodies.push(route.request().postData()!);const response=await route.fetch();
+   if(lose){lose=false;expect(response.status()).toBe(200);await route.abort();}else await route.fulfill({response});
+  });
+  await add.click();
+  await expect(viewer.getByRole("alert")).toContainText("Thử lại sẽ gửi đúng thao tác cũ");
+  page.once("dialog",dialog=>dialog.dismiss());
+  await viewer.getByRole("button",{name:"Đóng ảnh",exact:true}).click();
+  await expect(viewer).toBeVisible();
+  await viewer.getByRole("button",{name:"Thử lại thao tác album",exact:true}).click();
+  await expect(viewer.getByText("Đã thêm ảnh vào album; quyền của ảnh được giữ nguyên.",{exact:true})).toBeVisible();
+  expect(bodies).toHaveLength(2);expect(bodies[0]).toBe(bodies[1]);
+  expect((await db.query("SELECT count(*)::int n FROM m02.media_album WHERE media_id=$1",[media])).rows[0].n).toBe(2);
+  await viewer.getByRole("checkbox").check();
+  await viewer.getByRole("button",{name:"Gỡ ảnh khỏi album",exact:true}).click();
+  await expect(viewer.getByText("Đã gỡ ảnh khỏi album; ảnh gốc và các album khác được giữ nguyên.",{exact:true})).toBeVisible();
+  expect((await db.query("SELECT album_id FROM m02.media_album WHERE media_id=$1",[media])).rows).toEqual([{album_id:albums[1].id}]);
+  expect((await db.query("SELECT deleted_at FROM m10.resources WHERE id=$1",[media])).rows[0].deleted_at).toBeNull();
+  await viewer.getByRole("button",{name:"Đóng ảnh",exact:true}).click();
+  await page.getByLabel("Album",{exact:true}).selectOption(albums[0].id);
+  await expect(page.getByText("Không có media phù hợp với bộ lọc.",{exact:true})).toBeVisible();
+ }finally{await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1",[user]);await db.end();}
+});
 test("create private album retries a lost response without duplication",async({page,context})=>{
  const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
  const user=randomUUID(),session=randomUUID(),token=randomBytes(32).toString("base64url");

@@ -2157,3 +2157,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - SQL0128 adds advisory paged id/title/is_shared destinations mirroring current locked album edit policy; API accepts strict editable=true. Viewer/frozen shared albums excluded, private owner album remains available. Mutation commands retain authoritative locks.
 - Lint/typecheck/build/migration/provision PASS. PostgreSQL lifecycle PASS19.029s includes private owner, viewer exclusion, shared editor and frozen Space; actual HTTP52 albums50+2, minimal projection, foreign privacy and invalid flags PASS16.9s after tool usage-limit interruption.
 - Diff/secret scan clean; inherited service formatting excluded. Destination selection UI/confirmation remains next; Stage04/full P0 incomplete.
+
+- Editable album destinations commit018714236b50a06737ff5ab18fcab9d092f3eb6b PUSHED; origin/master exact SHA verified. Knowns OS-F7120R done.
+
+## Task04.88 - Viewer album membership controls (Knowns OS-QJMVSY)
+- Added paged editable destination selector in viewer, explicit keep-current-rights confirmation, add/remove commands and exact pending retry. Failed/revalidated choices clear stale titles; viewer dirty guard includes pending album mutation alongside metadata/favorite drafts. Removal never deletes original.
+- Lint/typecheck/build PASS; desktop/mobile actual upload + membership retry/noncascade/leave-guard and existing shared ACL regression4/4 PASS1.7m. Lost first response occurs after real server write; retry body identical, two album memberships persist once, remove leaves other album/original intact and gallery filter empty. Diff/secret scan clean.
+- Current UI covers keep-current-rights path; Share Existing/Shared Copy alternatives, bulk add/remove and complete album detail/cover/rename remain P0 work. Pending retry is mounted-memory only. Stage04/full P0 incomplete.

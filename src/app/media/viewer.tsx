@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import styles from "./viewer.module.css";
 import FavoriteControl from "./favorite-control";
+import AlbumMembership from "./album-membership";
 import MetadataEditor, { type MediaDetail } from "./metadata-editor";
 
 export type ViewerItem = { id: string; title: string; mimeType: string; byteSize: number; createdAt: string };
@@ -10,9 +11,10 @@ export type ViewerItem = { id: string; title: string; mimeType: string; byteSize
 function ImageView({ item, move, denied, updated, dirtyChanged }: {
   item: ViewerItem; move: (step: number) => void; denied: () => void; updated: (item: ViewerItem) => void; dirtyChanged: (dirty: boolean) => void;
 }) {
-  const drafts = useRef({ metadata: false, favorite: false });
-  const metadataDirty = useCallback((dirty: boolean) => { drafts.current.metadata = dirty; dirtyChanged(dirty || drafts.current.favorite); }, [dirtyChanged]);
-  const favoriteDirty = useCallback((dirty: boolean) => { drafts.current.favorite = dirty; dirtyChanged(dirty || drafts.current.metadata); }, [dirtyChanged]);
+  const drafts = useRef({ metadata: false, favorite: false, album: false });
+  const metadataDirty = useCallback((dirty: boolean) => { drafts.current.metadata = dirty; dirtyChanged(dirty || drafts.current.favorite || drafts.current.album); }, [dirtyChanged]);
+  const favoriteDirty = useCallback((dirty: boolean) => { drafts.current.favorite = dirty; dirtyChanged(dirty || drafts.current.metadata || drafts.current.album); }, [dirtyChanged]);
+  const albumDirty = useCallback((dirty: boolean) => { drafts.current.album = dirty; dirtyChanged(dirty || drafts.current.metadata || drafts.current.favorite); }, [dirtyChanged]);
   const [source, setSource] = useState("");
   const [detail, setDetail] = useState<MediaDetail | null>(null);
   const [error, setError] = useState("");
@@ -79,6 +81,7 @@ function ImageView({ item, move, denied, updated, dirtyChanged }: {
         <img src={source} alt={detail.title} className={styles.image} style={{ width: `${zoom * 100}%` }}
           onError={() => { setSource(""); setError("Không thể hiển thị bản xem trước."); }} />
       </div>
+      <AlbumMembership mediaId={detail.id} dirtyChanged={albumDirty} denied={denied} />
       <details><summary>Thông tin ảnh</summary>
         <p>{detail.description || "Chưa có mô tả."}</p>
         {detail.tags.length ? <ul aria-label="Nhãn của ảnh">{detail.tags.map(tag => <li key={tag.id}>{tag.value}</li>)}</ul> : <p>Chưa có nhãn.</p>}
