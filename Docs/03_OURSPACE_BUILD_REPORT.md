@@ -2150,3 +2150,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Migration0127 replaces creator-only membership gate with locked private-owner/shared-owner-or-editor authorization, following existing active-Space lock order. Rechecks live grants/resource state before receipts; shared owner cannot bypass frozen Space through private path. Membership requires a readable actual media row, including removal to prevent blind edits of private partner items.
 - Lint/typecheck PASS; PostgreSQL lifecycle/concurrency PASS17.961s verifies owner/editor additions both retained, viewer denial, editor removal/retry, revoked/frozen retry denial and independent private-album writes. Local migration checksums PASS; HTTP private membership regression PASS. No browser code changed.
 - Diff/secret scan clean. Shared-private media confirmation choices and membership UI remain pending; not full album P0. Stage04/full P0 incomplete.
+
+- Shared album editor commitcd9f558f626184942f4c8fc67da3ecf1bd674a27 PUSHED; origin/master exact SHA verified. Knowns OS-KY3TAF done.
+
+## Task04.87 - Editable album destinations (Knowns OS-F7120R)
+- SQL0128 adds advisory paged id/title/is_shared destinations mirroring current locked album edit policy; API accepts strict editable=true. Viewer/frozen shared albums excluded, private owner album remains available. Mutation commands retain authoritative locks.
+- Lint/typecheck/build/migration/provision PASS. PostgreSQL lifecycle PASS19.029s includes private owner, viewer exclusion, shared editor and frozen Space; actual HTTP52 albums50+2, minimal projection, foreign privacy and invalid flags PASS16.9s after tool usage-limit interruption.
+- Diff/secret scan clean; inherited service formatting excluded. Destination selection UI/confirmation remains next; Stage04/full P0 incomplete.

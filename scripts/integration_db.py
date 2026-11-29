@@ -2492,7 +2492,12 @@ ROLLBACK;''', self.database)
             return sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.register_album(repeat('{token}',64),'{cmd}','{title}','{desc}'); COMMIT;",self.database)
         def list_albums(token='b'):
             return json.loads(sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT coalesce(json_agg(row_to_json(a)),'[]'::json) FROM app_internal.list_albums(repeat('{token}',64)) a; COMMIT;",self.database))
+        sql(f"GRANT EXECUTE ON FUNCTION app_internal.list_editable_album_choices(text,uuid) TO {role};",self.database)
+        def editable_albums(token='b'):
+            return json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(a),'[]') FROM app_internal.list_editable_album_choices(repeat('{token}',64)) a;",self.database))
         album_id=register_album()
+        self.assertEqual(editable_albums(),[])
+        self.assertEqual(editable_albums('a'),[{'id':album_id,'title':'Synthetic album','is_shared':False}])
         sql(f"INSERT INTO app_internal.binary_objects(id,resource_id,purpose,bucket,byte_size,sha256) VALUES (gen_random_uuid(),'{media}','original','ourspace-private',3,repeat('a',64)); GRANT EXECUTE ON FUNCTION app_internal.search_media_album_page(text,text,text,boolean,text,uuid,date,date,date,date,text,uuid,timestamptz,uuid) TO {role};",self.database)
         def album_search(token='b'):
             return json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(m),'[]') FROM app_internal.search_media_album_page(repeat('{token}',64),NULL,NULL,false,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{album_id}') m;",self.database))
@@ -2535,6 +2540,7 @@ ROLLBACK;''', self.database)
             self.assertEqual(list(pool.map(concurrent_retry,range(2))),['t','t'])
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT version FROM m02.album WHERE id='{second_album}';",self.database),'3')
+        self.assertEqual(editable_albums(),[])
         cmd_add_b=str(uuid.uuid4())
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.add_media_to_album(repeat('b',64),'{cmd_add_b}','{album_id}','{media}'); COMMIT;",self.database)
@@ -2547,6 +2553,7 @@ ROLLBACK;''', self.database)
         editor_grant=str(uuid.uuid4())
         sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{editor_grant}','{album_id}','{a}','{b}','{space}','editor');",self.database)
         editor_command=str(uuid.uuid4())
+        self.assertEqual(editable_albums(),[{'id':album_id,'title':'Synthetic album','is_shared':True}])
         editor_remove=f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.remove_media_from_album(repeat('b',64),'{editor_command}','{album_id}','{media}'); COMMIT;"
         sql(editor_remove,self.database)
         sql(editor_remove,self.database)
@@ -2572,6 +2579,8 @@ ROLLBACK;''', self.database)
                 sql(f"SET ROLE {role}; SELECT app_internal.add_media_to_album(repeat('{token}',64),gen_random_uuid(),'{album_id}','{media}');",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(editor_remove,self.database)
+        self.assertEqual(editable_albums(),[])
+        self.assertEqual([item['id'] for item in editable_albums('a')],[second_album])
         # Private album owner remains writable independently of a frozen shared Space.
         sql(f"SET ROLE {role}; SELECT app_internal.remove_media_from_album(repeat('a',64),gen_random_uuid(),'{second_album}','{media}');",self.database)
 

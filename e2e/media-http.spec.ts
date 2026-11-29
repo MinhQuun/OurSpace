@@ -31,6 +31,15 @@ test("album HTTP creation persists one private album on retry",async({request})=
   const albumPage=await (await request.get("/api/media/album",{headers:headers()})).json();
   expect(albumPage.albums).toHaveLength(50);
   expect(Object.keys(albumPage.albums[0]).sort()).toEqual(["id","title"]);
+  const editablePage=await (await request.get("/api/media/album?editable=true",{headers:headers()})).json();
+  expect(editablePage.albums).toHaveLength(50);
+  expect(editablePage.albums.every((item:{is_shared:boolean})=>item.is_shared===false)).toBe(true);
+  expect(Object.keys(editablePage.albums[0]).sort()).toEqual(["id","is_shared","title"]);
+  const editableTail=await (await request.get("/api/media/album?editable=true&after="+editablePage.nextCursor,{headers:headers()})).json();
+  expect(editableTail.albums).toHaveLength(2);expect(editableTail.nextCursor).toBeNull();
+  expect(await (await request.get("/api/media/album?editable=true",{headers:headers(1)})).json()).toEqual({albums:[],nextCursor:null});
+  for(const query of ["editable=","editable=false","editable=true&editable=true"])
+   expect((await request.get("/api/media/album?"+query,{headers:headers()})).status()).toBe(400);
   const albumTail=await (await request.get("/api/media/album?after="+albumPage.nextCursor,{headers:headers()})).json();
   expect(albumTail.albums).toHaveLength(2);expect(albumTail.nextCursor).toBeNull();
   expect(new Set([...albumPage.albums,...albumTail.albums].map((item:{id:string})=>item.id)).size).toBe(52);

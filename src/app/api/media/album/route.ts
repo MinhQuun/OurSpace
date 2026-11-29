@@ -70,9 +70,9 @@ export const GET = async (request: NextRequest) => {
       return response;
     }
     const params=request.nextUrl.searchParams;
-    if([...params.keys()].some(key=>key!=="after")||params.getAll("after").length>1)
+    if([...params.keys()].some(key=>!["after","editable"].includes(key))||params.getAll("after").length>1||params.getAll("editable").length>1||(params.has("editable")&&params.get("editable")!=="true"))
       return json({error:"invalid_input"},400);
-    return json(await auth.album.choices(match[1],params.get("after")??undefined));
+    return json(await auth.album.choices(match[1],params.get("after")??undefined,params.has("editable")));
   } catch (error) {
     const reason =
       error instanceof AuthProviderError

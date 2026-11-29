@@ -67,11 +67,11 @@ export class AlbumService {
     );
     return result.rows;
   }
-  async choices(session: string, after?: string) {
+  async choices(session: string, after?: string, editable = false) {
     const hash = digest(session);
     if(after !== undefined && !uuid(after)) throw new AuthProviderError("invalid_input");
-    const result = await this.db.query<{id:string;title:string}>(
-      "SELECT id,title FROM app_internal.list_album_choices($1,$2)",[hash,after ?? null]);
+    const result = await this.db.query<{id:string;title:string;is_shared?:boolean}>(
+      editable ? "SELECT id,title,is_shared FROM app_internal.list_editable_album_choices($1,$2)" : "SELECT id,title FROM app_internal.list_album_choices($1,$2)",[hash,after ?? null]);
     const albums=result.rows.slice(0,50);
     return {albums,nextCursor:result.rows.length>50 ? albums[albums.length-1].id : null};
   }
