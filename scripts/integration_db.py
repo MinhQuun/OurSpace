@@ -2544,6 +2544,36 @@ ROLLBACK;''', self.database)
         self.assertEqual([m['id'] for m in album_search('a')],[media])
         visible_a=list_albums(token='a')
         self.assertEqual({item['id'] for item in visible_a},{album_id,second_album})
+        editor_grant=str(uuid.uuid4())
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{editor_grant}','{album_id}','{a}','{b}','{space}','editor');",self.database)
+        editor_command=str(uuid.uuid4())
+        editor_remove=f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.remove_media_from_album(repeat('b',64),'{editor_command}','{album_id}','{media}'); COMMIT;"
+        sql(editor_remove,self.database)
+        sql(editor_remove,self.database)
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_album WHERE album_id='{album_id}' AND media_id='{media}';",self.database),'0')
+        sql(f"SET ROLE {role}; SELECT app_internal.add_media_to_album(repeat('b',64),gen_random_uuid(),'{album_id}','{media}');",self.database)
+        added=[]
+        for token in ['a','b']:
+            added.append(sql(f"SELECT app_internal.register_media(repeat('{token}',64),gen_random_uuid(),'Synthetic concurrent member','image/png','media',gen_random_uuid(),3,repeat('a',64));",self.database))
+        def add_concurrent(pair):
+            token,item=pair
+            return sql(f"SET ROLE {role}; SELECT app_internal.add_media_to_album(repeat('{token}',64),gen_random_uuid(),'{album_id}','{item}');",self.database)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(list(pool.map(add_concurrent,zip(['a','b'],added))),['t','t'])
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_album WHERE album_id='{album_id}';",self.database),'3')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.remove_media_from_album(repeat('b',64),gen_random_uuid(),'{album_id}','{added[0]}');",self.database)
+        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{editor_grant}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(editor_remove,self.database)
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{album_id}','{a}','{b}','{space}','editor'); UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}';",self.database)
+        for token in ['a','b']:
+            with self.assertRaises(subprocess.CalledProcessError):
+                sql(f"SET ROLE {role}; SELECT app_internal.add_media_to_album(repeat('{token}',64),gen_random_uuid(),'{album_id}','{media}');",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(editor_remove,self.database)
+        # Private album owner remains writable independently of a frozen shared Space.
+        sql(f"SET ROLE {role}; SELECT app_internal.remove_media_from_album(repeat('a',64),gen_random_uuid(),'{second_album}','{media}');",self.database)
 
     def setUp(self):
         self.database = 'ourspace_test_' + uuid.uuid4().hex

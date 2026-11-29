@@ -2143,3 +2143,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Migration0126 permits add/remove request policies; local provisioning adds bounded defaults and explicit EXECUTE grants for two membership functions. Existing HTTP commands now usable by runtime.
 - Migration/provision/lint/typecheck PASS; actual HTTP album scenario PASS12.8s on existing production build (runtime configuration change). Verifies foreign actor403, cross-origin403, invalid input400, exact add/remove retries, re-add, same media in two albums, removal preserving other membership and untrashed original.
 - Diff/secret scan clean. Existing creator-only membership policy needs alignment with approved shared-editor semantics before full album P0; shared-private confirmation UI and full management pending. Stage04/full P0 incomplete.
+
+- Album membership runtime commitc57287a5449458eb94efe4eb93dd1d7efe4a9d83 PUSHED; origin/master exact SHA verified. Knowns OS-TSJ4PK done.
+
+## Task04.86 - Shared album editor membership (Knowns OS-KY3TAF)
+- Migration0127 replaces creator-only membership gate with locked private-owner/shared-owner-or-editor authorization, following existing active-Space lock order. Rechecks live grants/resource state before receipts; shared owner cannot bypass frozen Space through private path. Membership requires a readable actual media row, including removal to prevent blind edits of private partner items.
+- Lint/typecheck PASS; PostgreSQL lifecycle/concurrency PASS17.961s verifies owner/editor additions both retained, viewer denial, editor removal/retry, revoked/frozen retry denial and independent private-album writes. Local migration checksums PASS; HTTP private membership regression PASS. No browser code changed.
+- Diff/secret scan clean. Shared-private media confirmation choices and membership UI remain pending; not full album P0. Stage04/full P0 incomplete.
