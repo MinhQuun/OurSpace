@@ -2164,3 +2164,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Added paged editable destination selector in viewer, explicit keep-current-rights confirmation, add/remove commands and exact pending retry. Failed/revalidated choices clear stale titles; viewer dirty guard includes pending album mutation alongside metadata/favorite drafts. Removal never deletes original.
 - Lint/typecheck/build PASS; desktop/mobile actual upload + membership retry/noncascade/leave-guard and existing shared ACL regression4/4 PASS1.7m. Lost first response occurs after real server write; retry body identical, two album memberships persist once, remove leaves other album/original intact and gallery filter empty. Diff/secret scan clean.
 - Current UI covers keep-current-rights path; Share Existing/Shared Copy alternatives, bulk add/remove and complete album detail/cover/rename remain P0 work. Pending retry is mounted-memory only. Stage04/full P0 incomplete.
+
+- Viewer album membership commit076fa232b69caa381d5fbe3f6afd0109eaa76b00 PUSHED; origin/master exact SHA verified. Knowns OS-QJMVSY done.
+
+## Task04.89 - Atomic album sharing decision (Knowns OS-NRCFK9)
+- Migration0129 combines explicit Keep Private/Share Existing/Shared Copy with membership in one transaction. Recipient and Space derive from editable shared album; sharing requires source ownership and supplied resource version. Outer command receipt returns same resulting media on retry; child sharing/membership commands retain established audits/outbox and identity semantics.
+- Lint/typecheck PASS; actual PostgreSQL decision scenario PASS12.260s verifies original/copy privacy, exact retry, invalid confirmation/version/body reuse, nonowner denial, frozen retry denial, and injected membership failure rolling back new copy. Local migration/checksums and prior membership lifecycle regression PASS. Diff/secret scan clean.
+- Database foundation only: runtime grant/API/context/UI wiring not yet implemented; no claim complete shared-album decision flow. Stage04/full P0 incomplete.

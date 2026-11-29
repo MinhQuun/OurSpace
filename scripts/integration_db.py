@@ -2467,6 +2467,75 @@ ROLLBACK;''', self.database)
         self.assertEqual(len(visible_a),1)
         self.assertEqual(visible_a[0]['id'],media_id)
 
+    def test_album_atomic_sharing_decision(self):
+        migrate(database=self.database)
+        seed(self.database)
+        a='10000000-0000-4000-8000-000000000001'
+        b='10000000-0000-4000-8000-000000000002'
+        space,invitation,media,grant=[str(uuid.uuid4()) for _ in range(4)]
+        sql(f"""BEGIN;
+        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+        INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ('{media}','M02','media','{a}');
+        INSERT INTO m02.media(id,title,mime_type,uploaded_by) VALUES ('{media}','Synthetic photo','image/png','{a}');
+        COMMIT;""",self.database)
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(a,'a'),(b,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        role='album_probe_'+uuid.uuid4().hex
+        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_album(text,uuid,text,text),app_internal.list_albums(text),app_internal.add_media_to_album(text,uuid,uuid,uuid),app_internal.remove_media_from_album(text,uuid,uuid,uuid) TO {role};',self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        def register_album(token='a',cmd=str(uuid.uuid4()),title='Synthetic album',desc='An album'):
+            return sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.register_album(repeat('{token}',64),'{cmd}','{title}','{desc}'); COMMIT;",self.database)
+        def list_albums(token='b'):
+            return json.loads(sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT coalesce(json_agg(row_to_json(a)),'[]'::json) FROM app_internal.list_albums(repeat('{token}',64)) a; COMMIT;",self.database))
+        sql(f"GRANT EXECUTE ON FUNCTION app_internal.list_editable_album_choices(text,uuid) TO {role};",self.database)
+        def editable_albums(token='b'):
+            return json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(a),'[]') FROM app_internal.list_editable_album_choices(repeat('{token}',64)) a;",self.database))
+        album_id=register_album()
+        self.assertEqual(editable_albums(),[])
+        self.assertEqual(editable_albums('a'),[{'id':album_id,'title':'Synthetic album','is_shared':False}])
+        sql(f"INSERT INTO app_internal.binary_objects(id,resource_id,purpose,bucket,byte_size,sha256) VALUES (gen_random_uuid(),'{media}','original','ourspace-private',3,repeat('a',64)); GRANT EXECUTE ON FUNCTION app_internal.search_media_album_page(text,text,text,boolean,text,uuid,date,date,date,date,text,uuid,timestamptz,uuid) TO {role};",self.database)
+
+        sql(f"GRANT EXECUTE ON FUNCTION app_internal.add_media_to_album_decision(text,uuid,uuid,uuid,text,bigint,boolean) TO {role}; INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{album_id}','{a}','{b}','{space}','editor');",self.database)
+        def decide(mode,command=None,confirmed='true',version=1,token='a'):
+            command=command or str(uuid.uuid4())
+            return sql(f"SET ROLE {role}; SELECT app_internal.add_media_to_album_decision(repeat('{token}',64),'{command}','{album_id}','{media}','{mode}',{version},{confirmed});",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            decide('shared_copy',confirmed='false')
+        self.assertEqual(decide('private'),media)
+        self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{media}');",self.database),'f')
+        copy_command=str(uuid.uuid4())
+        copied=decide('shared_copy',copy_command)
+        self.assertNotEqual(copied,media)
+        self.assertEqual(decide('shared_copy',copy_command),copied)
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_copy_sources WHERE source_media_id='{media}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{copied}');",self.database),'t')
+        self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{media}');",self.database),'f')
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_album WHERE album_id='{album_id}';",self.database),'2')
+        with self.assertRaises(subprocess.CalledProcessError):
+            decide('share_existing',copy_command)
+        with self.assertRaises(subprocess.CalledProcessError):
+            decide('share_existing',version=99)
+        before=sql("SELECT count(*) FROM m10.resources;",self.database)
+        sql("""CREATE FUNCTION m02.fail_album_insert_probe() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected membership failure'; END $$;
+        CREATE TRIGGER fail_album_insert_probe BEFORE INSERT ON m02.media_album FOR EACH ROW EXECUTE FUNCTION m02.fail_album_insert_probe();""",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            decide('shared_copy')
+        self.assertEqual(sql("SELECT count(*) FROM m10.resources;",self.database),before)
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_copy_sources WHERE source_media_id='{media}';",self.database),'1')
+        sql("DROP TRIGGER fail_album_insert_probe ON m02.media_album; DROP FUNCTION m02.fail_album_insert_probe();",self.database)
+        self.assertEqual(decide('share_existing'),media)
+        self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{media}');",self.database),'t')
+        with self.assertRaises(subprocess.CalledProcessError):
+            decide('shared_copy',token='b')
+        sql(f"UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            decide('shared_copy',copy_command)
+
     def test_m02_album_create_list_link_with_acl(self):
         migrate(database=self.database)
         seed(self.database)
