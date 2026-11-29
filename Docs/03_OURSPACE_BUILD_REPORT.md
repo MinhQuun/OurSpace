@@ -2093,3 +2093,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Fixed register_album binding from five placeholders to four arguments. Real HTTP exposed missing album request policies and runtime EXECUTE grants; migration0123 and explicit provision allowlist repair both without changing applied migrations.
 - Lint/typecheck PASS; production build PASS before runtime-only provision changes. Actual HTTP create/retry/private listing/cross-origin/payload mismatch PASS (1 test,2.1s); PostgreSQL album ACL regression PASS7.443s. Initial HTTP503 reproduced before missing policies/grants were fixed.
 - Unrelated inherited service formatting remains unstaged. Album repeated membership command outbox defect and gallery album API/UI remain next; Stage04/full P0 incomplete.
+
+- Album runtime fix commit9a84dd7559f8ff64ada8f2d4a39541cc279daa87 PUSHED; origin/master exact SHA verified. Knowns OS-2JC7MQ done. Migration trailing blank line warning is cosmetic; applied checksum preserved.
+
+## Task04.79 - Repair repeated album membership commands (Knowns OS-7RFWHY)
+- Migration0124 serializes membership commands on album row before receipt lookup, increments album version and emits membership events using album identity/revision. Fixes repeat add/remove and same media in multiple albums without constant outbox-key collisions. No consumer of the previous membership event source was found.
+- Replaced direct membership fixture restoration with real commands. Lint/typecheck PASS; PostgreSQL lifecycle, sequential retries, two concurrent identical commands, single audit/outbox, multiple albums and ACL regression PASS13.602s; migration/checksums PASS. Diff and secret scan clean.
+- Album membership HTTP runtime and gallery album API/UI remain pending; Stage04/full P0 incomplete.

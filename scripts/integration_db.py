@@ -2513,7 +2513,28 @@ ROLLBACK;''', self.database)
         self.assertEqual([m['id'] for m in album_search()],[media])
         sql(f"SELECT app_internal.remove_media_from_album(repeat('a',64),gen_random_uuid(),'{album_id}','{media}');",self.database)
         self.assertEqual(album_search(),[])
-        sql(f"INSERT INTO m02.media_album(media_id,album_id) VALUES ('{media}','{album_id}');",self.database) # Restore filter fixture; inherited command re-add/outbox defect tracked separately.
+        # Re-add/remove repeatedly through real commands, including exact retries.
+        for action in ['add','remove','add']:
+            command=str(uuid.uuid4())
+            function='add_media_to_album' if action=='add' else 'remove_media_from_album'
+            statement=f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.{function}(repeat('a',64),'{command}','{album_id}','{media}'); COMMIT;"
+            sql(statement,self.database)
+            version=sql(f"SELECT version FROM m02.album WHERE id='{album_id}';",self.database)
+            sql(statement,self.database)
+            self.assertEqual(sql(f"SELECT version FROM m02.album WHERE id='{album_id}';",self.database),version)
+            self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}';",self.database),'1')
+            self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(DISTINCT source_revision) FROM app_internal.outbox WHERE source_id='{album_id}' AND event_type IN ('media.added_to_album','media.removed_from_album');",self.database),'5')
+        second_album=register_album(cmd=str(uuid.uuid4()),title='Second synthetic album')
+        sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.add_media_to_album(repeat('a',64),gen_random_uuid(),'{second_album}','{media}'); COMMIT;",self.database)
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_album WHERE media_id='{media}';",self.database),'2')
+        command=str(uuid.uuid4())
+        def concurrent_retry(_):
+            return sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.add_media_to_album(repeat('a',64),'{command}','{second_album}','{media}'); COMMIT;",self.database)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(list(pool.map(concurrent_retry,range(2))),['t','t'])
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT version FROM m02.album WHERE id='{second_album}';",self.database),'3')
         cmd_add_b=str(uuid.uuid4())
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.add_media_to_album(repeat('b',64),'{cmd_add_b}','{album_id}','{media}'); COMMIT;",self.database)
@@ -2522,8 +2543,7 @@ ROLLBACK;''', self.database)
         self.assertEqual(album_search(),[])
         self.assertEqual([m['id'] for m in album_search('a')],[media])
         visible_a=list_albums(token='a')
-        self.assertEqual(len(visible_a),1)
-        self.assertEqual(visible_a[0]['id'],album_id)
+        self.assertEqual({item['id'] for item in visible_a},{album_id,second_album})
 
     def setUp(self):
         self.database = 'ourspace_test_' + uuid.uuid4().hex
