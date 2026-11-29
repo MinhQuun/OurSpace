@@ -2107,3 +2107,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Gallery API accepts one strict album UUID, includes it and all combined filters in cursor scope, and dispatches ACL-aware SQL0122. Invalid/duplicate values fail400; inaccessible/nonexistent album returns empty.
 - Lint/typecheck/production build PASS. Actual HTTP album test PASS13.6s: empty album,52 synthetic metadata members paged50+2 without duplicates, combined query/type/uploader, video mismatch, foreign/private isolation, absent album and changed cursor scope. This fixture verifies filtering, not real video ingestion.
 - Diff/secret scan clean. Album selection UI and remaining M02 P0 pending; Stage04/full P0 incomplete.
+
+- Album gallery API commit58506b1f6f7bd531961ebaafca88aa717462cedd PUSHED; origin/master exact SHA verified. Knowns OS-MHHQRH done.
+
+## Task04.81 - Album selector in gallery (Knowns OS-1KTR1N)
+- Added private album choices, combined gallery filtering, Clear All reset, viewer-close refresh and filtered empty state. Abort/visibility revalidation clears stale album titles while preserving selection; failed choices never broaden the media query. Titles render as React text.
+- Lint/typecheck/build PASS. Desktop owner/shared and mobile shared passed initial run; mobile owner initially timed out at pre-existing upload pause completion (5s, still verifying). Aligned that completion wait to existing15s upload assertions, preserving persisted-count/pending-count checks. Mobile owner rerun PASS1.7m. All four scenarios now passed; real album membership and real upload bytes exercised.
+- Tool usage-limit review interruption prevented initial retry; resumed without losing work. Diff/secret scan clean. Existing album list endpoint remains unbounded and needs paging; shared-album selector revocation browser case and full album management still pending. Stage04/full P0 incomplete.

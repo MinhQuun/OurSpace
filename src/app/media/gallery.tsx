@@ -6,6 +6,7 @@ import Viewer from "./viewer";
 import { usePreferences } from "../preference-runtime";
 import { timezones, defaultPreferences } from "../../modules/m10/profile/preferences";
 import UploaderFilter from "./uploader-filter";
+import AlbumFilter from "./album-filter";
 
 type Media = { id: string; title: string; mimeType: string; byteSize: number; createdAt: string };
 
@@ -27,6 +28,7 @@ export default function Gallery() {
   const [favorites, setFavorites] = useState(false);
   const [type, setType] = useState("");
   const [uploader, setUploader] = useState("");
+  const [album, setAlbum] = useState("");
   const [textDraft, setTextDraft] = useState("");
   const [tagDraft, setTagDraft] = useState("");
   const [fromDraft, setFromDraft] = useState("");
@@ -67,6 +69,7 @@ export default function Gallery() {
       if (filters.uploadFrom || filters.uploadTo) query.set("timezone", filters.zone);
       if (type) query.set("type", type);
       if (uploader) query.set("uploader", uploader);
+      if (album) query.set("album", album);
       const response = await fetch(`/api/media/list${query.size ? `?${query}` : ""}`, {
         cache: "no-store", credentials: "same-origin", signal: controller.signal,
       });
@@ -85,8 +88,8 @@ export default function Gallery() {
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }
-  }, [favorites, filters, type, uploader]);
-  const closeViewer = useCallback(() => { setSelected(null); if (favorites || filters.text || filters.tag || filters.from || filters.to || filters.uploadFrom || filters.uploadTo || type || uploader) void load(); }, [favorites, filters, type, uploader, load]);
+  }, [favorites, filters, type, uploader, album]);
+  const closeViewer = useCallback(() => { setSelected(null); if (favorites || filters.text || filters.tag || filters.from || filters.to || filters.uploadFrom || filters.uploadTo || type || uploader || album) void load(); }, [favorites, filters, type, uploader, album, load]);
 
   useEffect(() => {
     const initialLoad = window.setTimeout(() => void load(), 0);
@@ -129,16 +132,17 @@ export default function Gallery() {
         {filters.to&&<button type="button" onClick={()=>{setToDraft("");setFilterError("");setFilters(previous=>({...previous,to:""}));}}>Xóa ngày kết thúc</button>}
         {filters.text && <button type="button" onClick={() => { setTextDraft(""); setFilters(previous => ({...previous, text: ""})); }}>Xóa từ khóa</button>}
         {filters.tag && <button type="button" onClick={() => { setTagDraft(""); setFilters(previous => ({...previous, tag: ""})); }}>Xóa lọc nhãn</button>}
-        <button type="button" onClick={() => { setTextDraft(""); setTagDraft(""); setFromDraft(""); setToDraft(""); setFilterError(""); setUploadFromDraft(""); setUploadToDraft(""); setZoneOverride(null); setFilters({text: "", tag: "", from: "", to: "", uploadFrom: "", uploadTo: "", zone: preferences.timezone}); setFavorites(false); setType(""); setUploader(""); }}>Xóa tất cả bộ lọc</button>
+        <button type="button" onClick={() => { setTextDraft(""); setTagDraft(""); setFromDraft(""); setToDraft(""); setFilterError(""); setUploadFromDraft(""); setUploadToDraft(""); setZoneOverride(null); setFilters({text: "", tag: "", from: "", to: "", uploadFrom: "", uploadTo: "", zone: preferences.timezone}); setFavorites(false); setType(""); setUploader(""); setAlbum(""); }}>Xóa tất cả bộ lọc</button>
       </fieldset>
     </form>
+    <AlbumFilter value={album} change={setAlbum} disabled={!!selected} />
     <UploaderFilter value={uploader} change={setUploader} disabled={!!selected} />
     <label>Loại media<select aria-label="Loại media" value={type} disabled={!!selected} onChange={event => setType(event.target.value)}><option value="">Tất cả loại</option><option value="photo">Ảnh</option><option value="video">Video</option></select></label>
     <label>Hiển thị<select aria-label="Hiển thị media" value={favorites ? "favorites" : "all"} disabled={!!selected} onChange={event => setFavorites(event.target.value === "favorites")}><option value="all">Tất cả media</option><option value="favorites">Yêu thích của tôi</option></select></label>
     <p><button type="button" disabled={busy} onClick={() => void load()}>Làm mới thư viện</button></p>
     {error && <p role="alert">{error}</p>}
     {error && !ended && <button type="button" disabled={busy} onClick={() => void load(cursor)}>Thử lại</button>}
-    {!busy && !error && items.length === 0 && <p>{filters.text || filters.tag || filters.from || filters.to || filters.uploadFrom || filters.uploadTo || type || uploader ? "Không có media phù hợp với bộ lọc." : favorites ? "Chưa có media yêu thích còn khả dụng." : "Chưa có media. Tải ảnh đầu tiên để lưu kỷ niệm."}</p>}
+    {!busy && !error && items.length === 0 && <p>{filters.text || filters.tag || filters.from || filters.to || filters.uploadFrom || filters.uploadTo || type || uploader || album ? "Không có media phù hợp với bộ lọc." : favorites ? "Chưa có media yêu thích còn khả dụng." : "Chưa có media. Tải ảnh đầu tiên để lưu kỷ niệm."}</p>}
     <ul className={styles.grid}>
       {items.map(item => <li key={item.id} className={styles.card}>
         <button type="button" onClick={() => setSelected(item.id)} aria-label={`Xem ${item.title}`} style={{width:"100%"}}><Preview item={item} /></button>
