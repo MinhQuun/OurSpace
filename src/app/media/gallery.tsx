@@ -7,6 +7,7 @@ import { usePreferences } from "../preference-runtime";
 import { timezones, defaultPreferences } from "../../modules/m10/profile/preferences";
 import UploaderFilter from "./uploader-filter";
 import AlbumFilter from "./album-filter";
+import AlbumCreate from "./album-create";
 
 type Media = { id: string; title: string; mimeType: string; byteSize: number; createdAt: string };
 
@@ -29,6 +30,7 @@ export default function Gallery() {
   const [type, setType] = useState("");
   const [uploader, setUploader] = useState("");
   const [album, setAlbum] = useState("");
+  const [albumRefresh,setAlbumRefresh]=useState(0);
   const [textDraft, setTextDraft] = useState("");
   const [tagDraft, setTagDraft] = useState("");
   const [fromDraft, setFromDraft] = useState("");
@@ -135,7 +137,8 @@ export default function Gallery() {
         <button type="button" onClick={() => { setTextDraft(""); setTagDraft(""); setFromDraft(""); setToDraft(""); setFilterError(""); setUploadFromDraft(""); setUploadToDraft(""); setZoneOverride(null); setFilters({text: "", tag: "", from: "", to: "", uploadFrom: "", uploadTo: "", zone: preferences.timezone}); setFavorites(false); setType(""); setUploader(""); setAlbum(""); }}>Xóa tất cả bộ lọc</button>
       </fieldset>
     </form>
-    <AlbumFilter value={album} change={setAlbum} disabled={!!selected} />
+    <AlbumCreate disabled={!!selected} created={id=>{setAlbum(id);setAlbumRefresh(value=>value+1);}} />
+    <AlbumFilter key={albumRefresh} value={album} change={setAlbum} disabled={!!selected} />
     <UploaderFilter value={uploader} change={setUploader} disabled={!!selected} />
     <label>Loại media<select aria-label="Loại media" value={type} disabled={!!selected} onChange={event => setType(event.target.value)}><option value="">Tất cả loại</option><option value="photo">Ảnh</option><option value="video">Video</option></select></label>
     <label>Hiển thị<select aria-label="Hiển thị media" value={favorites ? "favorites" : "all"} disabled={!!selected} onChange={event => setFavorites(event.target.value === "favorites")}><option value="all">Tất cả media</option><option value="favorites">Yêu thích của tôi</option></select></label>

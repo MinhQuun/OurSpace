@@ -2129,3 +2129,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Extended actual two-account upload/browser test: shared album choice does not expose private member; separate media grant reveals it; revoking album grant and pageshow revalidation removes title/results while retaining selected UUID. Clear All reveals still-authorized media independently. Existing viewer/editor/revoke/frozen-Space assertions retained.
 - Lint/typecheck PASS; desktop/mobile2/2 PASS1.2m. No production code change; tested existing production build from Task04.82. Diff/secret scan clean. This proves revalidation behavior, not instantaneous realtime revocation of already rendered content.
 - Full album management and remaining M02 P0 pending; Stage04/full P0 incomplete.
+
+- Shared album revocation test commit5f0f346d8fd507dab1ef23026c941057b919223f PUSHED; origin/master exact SHA verified. Knowns OS-C8FAEJ done.
+
+## Task04.84 - Create private albums from gallery (Knowns OS-1WG6KE)
+- Added real create form with required title, optional description and Private default explanation. Successful creation selects new empty album and refreshes choices. Pending command/payload remains immutable after uncertain response; retry reuses exact command rather than creating duplicate. Byte limit checked before submission.
+- Lint/typecheck/build PASS. Actual desktop/mobile creation+choice paging4/4 PASS20.9s: first POST really persists then response deliberately lost; retry identical body, exactly one database album, no resource grants, description preserved, safe literal title, selected empty album and no mobile overflow. Fault injection tests uncertainty only; success uses real API/database.
+- Diff/secret scan clean. Pending command persists in mounted form only; reload recovery not implemented. Cover/shared creation controls and full album management remain pending; AC-M02-17 partially covered, Stage04/full P0 incomplete.

@@ -4,6 +4,41 @@ import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 import sharp from "sharp";
 import { localStorageToken } from "./support/local-storage";
+test("create private album retries a lost response without duplication",async({page,context})=>{
+ const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
+ const user=randomUUID(),session=randomUUID(),token=randomBytes(32).toString("base64url");
+ try{
+  await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[user]);
+  await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[session,user,createHash("sha256").update(token).digest("hex")]);
+  await context.addCookies([{name:"ourspace_session",value:session+":"+token,url:"http://127.0.0.1:3103",httpOnly:true,sameSite:"Lax"}]);
+  await page.goto("/media");
+  const form=page.getByRole("form",{name:"Tạo album",exact:true});
+  await form.getByLabel("Tên album",{exact:true}).fill("Private <b>album</b>");
+  await form.getByLabel("Mô tả album",{exact:true}).fill("Synthetic description");
+  const payloads:string[]=[];
+  let lose=true;
+  await page.route("**/api/media/album",async route=>{
+   if(route.request().method()!=="POST"){await route.continue();return;}
+   payloads.push(route.request().postData()!);
+   const response=await route.fetch();
+   if(lose){lose=false;expect(response.status()).toBe(200);await route.abort();}else await route.fulfill({response});
+  });
+  await form.getByRole("button",{name:"Tạo album",exact:true}).click();
+  await expect(form.getByRole("alert")).toContainText("Thử lại cùng yêu cầu");
+  await expect(form.getByLabel("Tên album",{exact:true})).toBeDisabled();
+  expect((await db.query("SELECT count(*)::int n FROM m02.album WHERE created_by=$1",[user])).rows[0].n).toBe(1);
+  await form.getByRole("button",{name:"Thử lại tạo album",exact:true}).click();
+  await expect(form.getByText("Đã tạo album riêng tư.",{exact:true})).toBeVisible();
+  expect(payloads).toHaveLength(2);expect(payloads[0]).toBe(payloads[1]);
+  const rows=(await db.query("SELECT id,title,description FROM m02.album WHERE created_by=$1",[user])).rows;
+  expect(rows).toHaveLength(1);expect(rows[0].description).toBe("Synthetic description");
+  expect((await db.query("SELECT count(*)::int n FROM m10.resource_grants WHERE resource_id=$1",[rows[0].id])).rows[0].n).toBe(0);
+  await expect(page.getByLabel("Album",{exact:true})).toHaveValue(rows[0].id);
+  await expect(page.getByRole("option",{name:"Private <b>album</b>",exact:true})).toHaveCount(1);
+  await expect(page.getByText("Không có media phù hợp với bộ lọc.",{exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
+ }finally{await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1",[user]);await db.end();}
+});
 test("album choices page without exposing private albums",async({page,context})=>{
  const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
  const user=randomUUID(),token=randomBytes(32).toString("base64url"),hash=createHash("sha256").update(token).digest("hex");
