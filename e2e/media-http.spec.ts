@@ -6,6 +6,7 @@ import sharp from "sharp";
 import { localStorageToken } from "./support/local-storage";
 
 test("album HTTP creation persists one private album on retry",async({request})=>{
+ test.setTimeout(60000);
  const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
  const users=[randomUUID(),randomUUID()],sessions=users.map(()=>randomUUID()),tokens=users.map(()=>randomBytes(32).toString("base64url"));
  const headers=(i=0)=>({Origin:"http://127.0.0.1:3103",Cookie:`ourspace_session=${sessions[i]}:${tokens[i]}`});
@@ -26,6 +27,22 @@ test("album HTTP creation persists one private album on retry",async({request})=
   expect((await request.post("/api/media/album",{headers:{...headers(),Origin:"https://example.invalid"},data:{...input,commandId:randomUUID()}})).status()).toBe(403);
   expect((await request.post("/api/media/album",{headers:headers(),data:{...input,title:"Changed retry"}})).status()).toBe(400);
   expect((await db.query("SELECT count(*)::int n FROM m02.album WHERE created_by=$1",[users[0]])).rows[0].n).toBe(1);
+  const query="/api/media/list?album="+result.id;
+  expect(await (await request.get(query,{headers:headers()})).json()).toEqual({media:[],nextCursor:null});
+  await db.query("SELECT app_internal.register_media($1,gen_random_uuid(),'Synthetic album photo','image/png','media',gen_random_uuid(),3,repeat('a',64)) FROM generate_series(1,52)",[createHash("sha256").update(tokens[0]).digest("hex")]);
+  await db.query("INSERT INTO m02.media_album(media_id,album_id) SELECT id,$1 FROM m02.media WHERE uploaded_by=$2",[result.id,users[0]]);
+  const filtered=query+"&type=photo&q=ALBUM&uploader="+users[0];
+  const first=await (await request.get(filtered,{headers:headers()})).json();
+  expect(first.media).toHaveLength(50);
+  const tail=await (await request.get(filtered+"&after="+encodeURIComponent(first.nextCursor),{headers:headers()})).json();
+  expect(tail.media).toHaveLength(2);expect(tail.nextCursor).toBeNull();
+  expect(new Set([...first.media,...tail.media].map((item:{id:string})=>item.id)).size).toBe(52);
+  expect(await (await request.get(query+"&type=video",{headers:headers()})).json()).toEqual({media:[],nextCursor:null});
+  expect(await (await request.get(query,{headers:headers(1)})).json()).toEqual({media:[],nextCursor:null});
+  expect(await (await request.get("/api/media/list?album="+randomUUID(),{headers:headers()})).json()).toEqual({media:[],nextCursor:null});
+  expect((await request.get(filtered.replace(result.id,randomUUID())+"&after="+encodeURIComponent(first.nextCursor),{headers:headers()})).status()).toBe(400);
+  for(const value of ["","invalid",result.id+"&album="+result.id])
+    expect((await request.get("/api/media/list?album="+value,{headers:headers()})).status()).toBe(400);
  } finally {
   await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",[users]);
   await db.end();

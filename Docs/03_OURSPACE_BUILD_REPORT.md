@@ -2100,3 +2100,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Migration0124 serializes membership commands on album row before receipt lookup, increments album version and emits membership events using album identity/revision. Fixes repeat add/remove and same media in multiple albums without constant outbox-key collisions. No consumer of the previous membership event source was found.
 - Replaced direct membership fixture restoration with real commands. Lint/typecheck PASS; PostgreSQL lifecycle, sequential retries, two concurrent identical commands, single audit/outbox, multiple albums and ACL regression PASS13.602s; migration/checksums PASS. Diff and secret scan clean.
 - Album membership HTTP runtime and gallery album API/UI remain pending; Stage04/full P0 incomplete.
+
+- Album membership fix commit1a545a541ff76afc9276a1eeb0f39cadadf5f1a5 PUSHED; origin/master exact SHA verified. Knowns OS-7RFWHY done.
+
+## Task04.80 - Album filter HTTP gallery (Knowns OS-MHHQRH)
+- Gallery API accepts one strict album UUID, includes it and all combined filters in cursor scope, and dispatches ACL-aware SQL0122. Invalid/duplicate values fail400; inaccessible/nonexistent album returns empty.
+- Lint/typecheck/production build PASS. Actual HTTP album test PASS13.6s: empty album,52 synthetic metadata members paged50+2 without duplicates, combined query/type/uploader, video mismatch, foreign/private isolation, absent album and changed cursor scope. This fixture verifies filtering, not real video ingestion.
+- Diff/secret scan clean. Album selection UI and remaining M02 P0 pending; Stage04/full P0 incomplete.
