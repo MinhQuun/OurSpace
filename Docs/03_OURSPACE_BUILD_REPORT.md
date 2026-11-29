@@ -2078,3 +2078,11 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Gallery now consumes existing PreferenceRuntime. Until explicitly overridden, timezone follows loaded account preference; override remains separate from asynchronous preference updates. Clear All returns to account timezone. Saved timezone is included even outside preset options. Uploaded timestamps use existing account date/time formatter.
 - Lint/typecheck/production build PASS; actual desktop/mobile owner/shared4/4 PASS3.0m. Real fixture stores UTC personal preference and verifies gallery default and Clear All, with existing explicit zone switching and privacy regression. Diff/secret scan clean.
 - Stage04/full P0 incomplete; captured date pipeline, remaining search fields/sorts and other module work remain.
+
+- Gallery account timezone commit39a0a3f32f22d2dfed700e4323f79d30fbbecd5a PUSHED; origin/master exact SHA verified. Knowns OS-MYWGB6 done.
+
+## Task04.77 - Album-aware gallery search foundation (Knowns OS-BNTH0P)
+- Migration0122 adds optional manual album membership predicate requiring current album readability AND individual media ACL before keyset limit, combined with prior filters. No album metadata/counts projected; absent upload bounds use UTC only as inert timezone default.
+- Migration/provision/lint/typecheck PASS. Actual PostgreSQL album lifecycle PASS7.387s proves empty album, own member match, shared album with private media hidden, both grants visible, removed membership hidden and revoked album hidden despite media grant. Diff/secret scan clean.
+- Found inherited defects requiring next fixes: AlbumService.create calls5 SQL placeholders with4 arguments; album add/remove commands emit constant source_revision1, so re-add fails unique outbox(source_module,source_id,source_revision,event_type). Initial new test exposed re-add failure. Filter fixture restoration currently uses direct membership INSERT explicitly; this is NOT proof re-add command works.
+- Album HTTP/UI filter pending; Stage04/full P0 incomplete.
