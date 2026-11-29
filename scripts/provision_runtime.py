@@ -109,6 +109,7 @@ app_internal.search_media_uploaded_page(text,text,text,boolean,text,uuid,date,da
 app_internal.search_media_memory_page(text,text,text,boolean,text,uuid,date,date,timestamptz,uuid),
 app_internal.read_media_preview_source(text,uuid),
 app_internal.read_media_detail(text,uuid),
+app_internal.media_sharing_version(text,uuid),
 app_internal.read_media_memory_date(text,uuid),
 app_internal.read_media_tags(text,uuid),
 app_internal.update_media_tags(text,uuid,uuid,uuid,bigint,text[]),

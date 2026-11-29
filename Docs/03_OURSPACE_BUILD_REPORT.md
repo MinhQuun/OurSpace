@@ -2178,3 +2178,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Existing membership POST dispatches explicit mode payload to validated decision service. Exact fields required; canonical bounded bigint sourceVersion, confirmation true and mode allowlist enforced. No client recipient override. Runtime grant explicit; legacy membership requests retained.
 - Provision/lint/typecheck/build PASS; actual HTTP decision scenario PASS14.5s verifies private original hidden404, Shared Copy visible to partner with original still hidden, identical retry one copy, Share Existing same ID, stale version409, malformed input400, frozen retry403. Initial fixture issues corrected: Space/members created in one transaction, detail privacy contract404 rather than403.
 - Diff/secret scan clean. UI source-version/context and three-choice controls still pending; Stage04/full P0 incomplete.
+
+- Atomic album decision HTTP commitb7e64f4e6bb9c048764d5467575b691343c06eb6 PUSHED; origin/master exact SHA verified. Knowns OS-HM9HS6 done.
+
+## Task04.91 - Owner sharing version context (Knowns OS-2SRGGW)
+- SQL0130 exposes current resource version only to readable media owner. Detail API/type adds nullable sharingVersion, separate from metadata version; runtime grant explicit. Partner receives null even with media access.
+- Migration/provision/lint/typecheck/build PASS before interruption. Resume checked worktree/HEAD; real HTTP PASS16.9s verifies owner uses returned version for copy, partner null, Share Existing increments sharingVersion1->2 without metadata version change. Tool usage-limit had prevented initial test execution; resumed test now complete.
+- Diff/secret scan clean. Three-choice UI remains next; Stage04/full P0 incomplete.
