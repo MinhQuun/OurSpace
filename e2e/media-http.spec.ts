@@ -77,6 +77,33 @@ test("album HTTP creation persists one private album on retry",async({request})=
   expect(await (await request.get(query,{headers:headers(1)})).json()).toEqual({media:[],nextCursor:null});
   expect(await (await request.get("/api/media/list?album="+randomUUID(),{headers:headers()})).json()).toEqual({media:[],nextCursor:null});
   expect((await request.get(filtered.replace(result.id,randomUUID())+"&after="+encodeURIComponent(first.nextCursor),{headers:headers()})).status()).toBe(400);
+  const invitation=randomUUID(),space=randomUUID();
+  await db.query("BEGIN");
+  await db.query("INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",[invitation,users[0],createHash("sha256").update(randomBytes(32)).digest("hex")]);
+  await db.query("UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",[invitation,users[1]]);
+  await db.query("UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",[invitation]);
+  await db.query("INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)",[space,invitation]);
+  await db.query("INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",[space,users[0],users[1]]);
+  await db.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",[randomUUID(),result.id,users[0],users[1],space]);
+  await db.query("COMMIT");
+  const decision={commandId:randomUUID(),albumId:result.id,mediaId:member,mode:"private",sourceVersion:null as string|null,confirmed:true};
+  for(const invalid of [{...decision,confirmed:false},{...decision,mode:"unknown"},{...decision,sourceVersion:1},{...decision,sourceVersion:"01"},{...decision,sourceVersion:"9223372036854775808"},{...decision,mode:"shared_copy"},{...decision,granteeId:users[1]}])
+   expect((await request.post(endpoint,{headers:headers(),data:invalid})).status()).toBe(400);
+  expect(await (await request.post(endpoint,{headers:headers(),data:decision})).json()).toEqual({id:member});
+  expect((await request.get("/api/media/detail/"+member,{headers:headers(1)})).status()).toBe(404);
+  const copyDecision={...decision,commandId:randomUUID(),mode:"shared_copy",sourceVersion:"1"};
+  const copiedResponse=await request.post(endpoint,{headers:headers(),data:copyDecision});
+  expect(copiedResponse.status()).toBe(200);const copied=await copiedResponse.json();
+  expect(copied.id).not.toBe(member);
+  expect(await (await request.post(endpoint,{headers:headers(),data:copyDecision})).json()).toEqual(copied);
+  expect((await request.get("/api/media/detail/"+copied.id,{headers:headers(1)})).status()).toBe(200);
+  expect((await request.get("/api/media/detail/"+member,{headers:headers(1)})).status()).toBe(404);
+  expect((await request.post(endpoint,{headers:headers(),data:{...copyDecision,commandId:randomUUID(),sourceVersion:"99"}})).status()).toBe(409);
+  expect(await (await request.post(endpoint,{headers:headers(),data:{...copyDecision,commandId:randomUUID(),mode:"share_existing"}})).json()).toEqual({id:member});
+  expect((await request.get("/api/media/detail/"+member,{headers:headers(1)})).status()).toBe(200);
+  expect((await db.query("SELECT count(*)::int n FROM m02.media_copy_sources WHERE source_media_id=$1",[member])).rows[0].n).toBe(1);
+  await db.query("UPDATE m10.couple_spaces SET state='disconnecting' WHERE id=$1",[space]);
+  expect((await request.post(endpoint,{headers:headers(),data:copyDecision})).status()).toBe(403);
   for(const value of ["","invalid",result.id+"&album="+result.id])
     expect((await request.get("/api/media/list?album="+value,{headers:headers()})).status()).toBe(400);
  } finally {

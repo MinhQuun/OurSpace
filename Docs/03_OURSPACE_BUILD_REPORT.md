@@ -2171,3 +2171,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Migration0129 combines explicit Keep Private/Share Existing/Shared Copy with membership in one transaction. Recipient and Space derive from editable shared album; sharing requires source ownership and supplied resource version. Outer command receipt returns same resulting media on retry; child sharing/membership commands retain established audits/outbox and identity semantics.
 - Lint/typecheck PASS; actual PostgreSQL decision scenario PASS12.260s verifies original/copy privacy, exact retry, invalid confirmation/version/body reuse, nonowner denial, frozen retry denial, and injected membership failure rolling back new copy. Local migration/checksums and prior membership lifecycle regression PASS. Diff/secret scan clean.
 - Database foundation only: runtime grant/API/context/UI wiring not yet implemented; no claim complete shared-album decision flow. Stage04/full P0 incomplete.
+
+- Atomic album decision commit8dc493cd22e91fef8a84b6788b1fc731c8c0f5cb PUSHED; origin/master exact SHA verified. Knowns OS-NRCFK9 done.
+
+## Task04.90 - Atomic album decision HTTP (Knowns OS-HM9HS6)
+- Existing membership POST dispatches explicit mode payload to validated decision service. Exact fields required; canonical bounded bigint sourceVersion, confirmation true and mode allowlist enforced. No client recipient override. Runtime grant explicit; legacy membership requests retained.
+- Provision/lint/typecheck/build PASS; actual HTTP decision scenario PASS14.5s verifies private original hidden404, Shared Copy visible to partner with original still hidden, identical retry one copy, Share Existing same ID, stale version409, malformed input400, frozen retry403. Initial fixture issues corrected: Space/members created in one transaction, detail privacy contract404 rather than403.
+- Diff/secret scan clean. UI source-version/context and three-choice controls still pending; Stage04/full P0 incomplete.

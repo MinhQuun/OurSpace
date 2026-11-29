@@ -75,6 +75,21 @@ export class AlbumService {
     const albums=result.rows.slice(0,50);
     return {albums,nextCursor:result.rows.length>50 ? albums[albums.length-1].id : null};
   }
+  async decide(session: string, input: unknown) {
+    const hash=digest(session);
+    if(!input||typeof input!=="object"||Array.isArray(input))throw new AuthProviderError("invalid_input");
+    const value=input as Record<string,unknown>;
+    if(Object.keys(value).sort().join(",")!=="albumId,commandId,confirmed,mediaId,mode,sourceVersion"||
+      !uuid(value.commandId)||!uuid(value.albumId)||!uuid(value.mediaId)||value.confirmed!==true||
+      !["private","share_existing","shared_copy"].includes(value.mode as string)||
+      (value.sourceVersion!==null&&(typeof value.sourceVersion!=="string"||! /^[1-9][0-9]{0,18}$/.test(value.sourceVersion)||BigInt(value.sourceVersion)>9223372036854775807n))||
+      (value.mode!=="private"&&value.sourceVersion===null))throw new AuthProviderError("invalid_input");
+    const result=await this.db.query<{id:string}>(
+      "SELECT app_internal.add_media_to_album_decision($1,$2,$3,$4,$5,$6,$7) AS id",
+      [hash,value.commandId,value.albumId,value.mediaId,value.mode,value.sourceVersion,value.confirmed]);
+    if(!result.rows[0]?.id)throw new AuthProviderError("denied");
+    return {id:result.rows[0].id};
+  }
   async addMedia(session: string, input: AlbumMediaInput): Promise<void> {
     const hash = digest(session);
     if (

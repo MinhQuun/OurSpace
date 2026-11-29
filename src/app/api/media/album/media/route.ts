@@ -71,6 +71,7 @@ export const POST = async (request: NextRequest) => {
     }
     const input = await body(request);
     const record = input as Record<string, unknown>;
+    if("mode" in record) return json(await auth.album.decide(match[1],record));
     await auth.album.addMedia(match[1], record as never);
     return json({ ok: true });
   } catch (error) {
