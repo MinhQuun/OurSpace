@@ -5,6 +5,33 @@ import { Pool } from "pg";
 import sharp from "sharp";
 import { localStorageToken } from "./support/local-storage";
 
+test("album HTTP creation persists one private album on retry",async({request})=>{
+ const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
+ const users=[randomUUID(),randomUUID()],sessions=users.map(()=>randomUUID()),tokens=users.map(()=>randomBytes(32).toString("base64url"));
+ const headers=(i=0)=>({Origin:"http://127.0.0.1:3103",Cookie:`ourspace_session=${sessions[i]}:${tokens[i]}`});
+ try {
+  for(let i=0;i<2;i++){
+   await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[users[i]]);
+   await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[sessions[i],users[i],createHash("sha256").update(tokens[i]).digest("hex")]);
+  }
+  const input={commandId:randomUUID(),title:"Synthetic album HTTP",description:"Private fixture"};
+  const created=await request.post("/api/media/album",{headers:headers(),data:input});
+  expect(created.status()).toBe(200);
+  const result=await created.json();
+  const repeated=await request.post("/api/media/album",{headers:headers(),data:input});
+  expect(repeated.status()).toBe(200);expect(await repeated.json()).toEqual(result);
+  const albums=await (await request.get("/api/media/album",{headers:headers()})).json();
+  expect(albums.albums).toHaveLength(1);expect(albums.albums[0].title).toBe(input.title);
+  expect(await (await request.get("/api/media/album",{headers:headers(1)})).json()).toEqual({albums:[]});
+  expect((await request.post("/api/media/album",{headers:{...headers(),Origin:"https://example.invalid"},data:{...input,commandId:randomUUID()}})).status()).toBe(403);
+  expect((await request.post("/api/media/album",{headers:headers(),data:{...input,title:"Changed retry"}})).status()).toBe(400);
+  expect((await db.query("SELECT count(*)::int n FROM m02.album WHERE created_by=$1",[users[0]])).rows[0].n).toBe(1);
+ } finally {
+  await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",[users]);
+  await db.end();
+ }
+});
+
 test("favorite HTTP state is personal and retries preserve newer choices",async({request})=>{
  const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
  const users=[randomUUID(),randomUUID()], sessions=users.map(()=>randomUUID()),tokens=users.map(()=>randomBytes(32).toString("base64url"));

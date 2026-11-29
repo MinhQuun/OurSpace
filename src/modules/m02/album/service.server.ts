@@ -53,7 +53,7 @@ export class AlbumService {
     )
       throw new AuthProviderError("invalid_input");
     const result = await this.db.query<{ id: string }>(
-      "SELECT app_internal.register_album($1,$2,$3,$4,$5) AS id",
+      "SELECT app_internal.register_album($1,$2,$3,$4) AS id",
       [hash, input.commandId, input.title.trim(), input.description ?? null],
     );
     if (!result.rows[0]?.id) throw new AuthProviderError("denied");

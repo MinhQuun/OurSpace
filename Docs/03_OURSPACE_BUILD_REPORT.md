@@ -2086,3 +2086,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Migration/provision/lint/typecheck PASS. Actual PostgreSQL album lifecycle PASS7.387s proves empty album, own member match, shared album with private media hidden, both grants visible, removed membership hidden and revoked album hidden despite media grant. Diff/secret scan clean.
 - Found inherited defects requiring next fixes: AlbumService.create calls5 SQL placeholders with4 arguments; album add/remove commands emit constant source_revision1, so re-add fails unique outbox(source_module,source_id,source_revision,event_type). Initial new test exposed re-add failure. Filter fixture restoration currently uses direct membership INSERT explicitly; this is NOT proof re-add command works.
 - Album HTTP/UI filter pending; Stage04/full P0 incomplete.
+
+- Album filter query commit230c27de9f2540313bff854927c16abc4d981c60 PUSHED; origin/master exact SHA verified. Knowns OS-BNTH0P done.
+
+## Task04.78 - Repair album creation HTTP runtime (Knowns OS-2JC7MQ)
+- Fixed register_album binding from five placeholders to four arguments. Real HTTP exposed missing album request policies and runtime EXECUTE grants; migration0123 and explicit provision allowlist repair both without changing applied migrations.
+- Lint/typecheck PASS; production build PASS before runtime-only provision changes. Actual HTTP create/retry/private listing/cross-origin/payload mismatch PASS (1 test,2.1s); PostgreSQL album ACL regression PASS7.443s. Initial HTTP503 reproduced before missing policies/grants were fixed.
+- Unrelated inherited service formatting remains unstaged. Album repeated membership command outbox defect and gallery album API/UI remain next; Stage04/full P0 incomplete.
