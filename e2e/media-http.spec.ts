@@ -25,14 +25,112 @@ test("favorite HTTP state is personal and retries preserve newer choices",async(
    expect((await request.patch(path,{headers:headers(),data:invalid})).status()).toBe(400);
   for(let i=0;i<2;i++) expect((await request.patch(path,{headers:headers(),data:command})).status()).toBe(200);
   expect((await read()).favorite).toEqual({favorited:true,version:"1"});
+  expect((await (await request.get("/api/media/list?favorites=true",{headers:headers()})).json()).media.map((item:{id:string})=>item.id)).toEqual([media]);
+  expect(await (await request.get("/api/media/list?favorites=true",{headers:headers(1)})).json()).toEqual({media:[],nextCursor:null});
+  for(const query of ["favorites=false","favorites=true&favorites=true","favorites="])
+   expect((await request.get("/api/media/list?"+query,{headers:headers()})).status()).toBe(400);
   expect((await read()).version).toBe("1");
   expect((await request.patch(path,{headers:headers(),data:{...command,commandId:randomUUID()}})).status()).toBe(409);
   expect((await request.patch(path,{headers:headers(),data:{...command,favorited:false}})).status()).toBe(400);
   expect((await request.patch(path,{headers:headers(),data:{commandId:randomUUID(),favoriteVersion:"1",favorited:false}})).status()).toBe(200);
   expect((await request.patch(path,{headers:headers(),data:command})).status()).toBe(200);
   expect((await read()).favorite).toEqual({favorited:false,version:"2"});
+  expect(await (await request.get("/api/media/list?favorites=true",{headers:headers()})).json()).toEqual({media:[],nextCursor:null});
+  await db.query("SELECT app_internal.register_media($1,gen_random_uuid(),'Synthetic favorite page','image/png','media',gen_random_uuid(),3,repeat('b',64)) FROM generate_series(1,52)",[createHash("sha256").update(tokens[0]).digest("hex")]);
+  await db.query("INSERT INTO m02.media_favorites(account_id,media_id,favorited) SELECT $1,id,true FROM m02.media WHERE uploaded_by=$1 AND id<>$2",[users[0],media]);
+  const first=await (await request.get("/api/media/list?favorites=true",{headers:headers()})).json();
+  expect(first.media).toHaveLength(50);
+  const second=await (await request.get("/api/media/list?favorites=true&after="+encodeURIComponent(first.nextCursor),{headers:headers()})).json();
+  expect(second.media).toHaveLength(2); expect(second.nextCursor).toBeNull();
+  const choicesResponse=await request.get("/api/media/uploaders",{headers:headers()});
+  expect(choicesResponse.headers()["cache-control"]).toBe("no-store");
+  expect(await choicesResponse.json()).toEqual({uploaders:[{id:users[0],isSelf:true,displayName:null}],nextCursor:null});
+  expect(await (await request.get("/api/media/uploaders",{headers:headers(1)})).json()).toEqual({uploaders:[],nextCursor:null});
+  expect(await (await request.get("/api/media/uploaders?after="+users[0],{headers:headers()})).json()).toEqual({uploaders:[],nextCursor:null});
+  for(const query of ["after=","after=bad","after="+users[0]+"&after="+users[0],"q=x"])
+    expect((await request.get("/api/media/uploaders?"+query,{headers:headers()})).status()).toBe(400);
+  expect((await request.get("/api/media/uploaders")).status()).toBe(401);
+  expect((await request.get("/api/media/uploaders",{headers:{...headers(),Origin:"https://example.invalid"}})).status()).toBe(403);
+  expect(await (await request.get("/api/media/list?memoryFrom=0001-01-01",{headers:headers()})).json()).toEqual({media:[],nextCursor:null});
+  await db.query("UPDATE m02.media SET memory_date='2024-02-29',memory_date_set_by=$1,memory_date_set_at=clock_timestamp() WHERE uploaded_by=$1 AND id<>$2",[users[0],media]);
+  await db.query("UPDATE m02.media SET created_at='2024-03-10 04:59:59+00' WHERE uploaded_by=$1 AND id<>$2",[users[0],media]);
+  const uploadQuery="uploadedFrom=2024-03-09&uploadedTo=2024-03-09&timezone=America%2FNew_York&favorites=true";
+  const uploadPage=await (await request.get("/api/media/list?"+uploadQuery,{headers:headers()})).json();
+  expect(uploadPage.media).toHaveLength(50);
+  const uploadTail=await (await request.get("/api/media/list?"+uploadQuery+"&after="+encodeURIComponent(uploadPage.nextCursor),{headers:headers()})).json();
+  expect(uploadTail.media).toHaveLength(2);expect(uploadTail.nextCursor).toBeNull();
+  expect(await (await request.get("/api/media/list?"+uploadQuery.replace("America%2FNew_York","UTC"),{headers:headers()})).json()).toEqual({media:[],nextCursor:null});
+  expect((await request.get("/api/media/list?"+uploadQuery.replace("America%2FNew_York","UTC")+"&after="+encodeURIComponent(uploadPage.nextCursor),{headers:headers()})).status()).toBe(400);
+  for(const query of ["timezone=UTC","uploadedFrom=2024-03-10","uploadedFrom=2024-03-10&timezone=Invalid%2FZone","uploadedFrom=2024-03-10&timezone=UTC&timezone=UTC","uploadedFrom=2024-02-30&timezone=UTC","uploadedFrom=2024-03-11&uploadedTo=2024-03-10&timezone=UTC"])
+    expect((await request.get("/api/media/list?"+query,{headers:headers()})).status()).toBe(400);
+  expect(await (await request.get("/api/media/list?"+uploadQuery,{headers:headers(1)})).json()).toEqual({media:[],nextCursor:null});
+  const dateQuery="memoryFrom=2024-02-29&memoryTo=2024-02-29&type=photo&favorites=true";
+  const dated=await (await request.get("/api/media/list?"+dateQuery,{headers:headers()})).json();
+  expect(dated.media).toHaveLength(50);
+  const datedTail=await (await request.get("/api/media/list?"+dateQuery+"&after="+encodeURIComponent(dated.nextCursor),{headers:headers()})).json();
+  expect(datedTail.media).toHaveLength(2);expect(datedTail.nextCursor).toBeNull();
+  expect((await request.get("/api/media/list?"+dateQuery.replace("memoryTo=2024-02-29","memoryTo=2024-03-01")+"&after="+encodeURIComponent(dated.nextCursor),{headers:headers()})).status()).toBe(400);
+  for(const query of ["memoryFrom=","memoryFrom=2023-02-29","memoryTo=0000-01-01","memoryFrom=2024-03-01&memoryTo=2024-02-29","memoryTo=2024-02-29&memoryTo=2024-02-29"])
+    expect((await request.get("/api/media/list?"+query,{headers:headers()})).status()).toBe(400);
+  expect(await (await request.get("/api/media/list?memoryFrom=2024-03-01",{headers:headers()})).json()).toEqual({media:[],nextCursor:null});
+  expect(await (await request.get("/api/media/list?"+dateQuery,{headers:headers(1)})).json()).toEqual({media:[],nextCursor:null});
+  const uploaderQuery="uploader="+users[0]+"&type=photo&q=PAGE&favorites=true";
+  const uploaded=await (await request.get("/api/media/list?"+uploaderQuery,{headers:headers()})).json();
+  expect(uploaded.media).toHaveLength(50);
+  const uploadedTail=await (await request.get("/api/media/list?"+uploaderQuery+"&after="+encodeURIComponent(uploaded.nextCursor),{headers:headers()})).json();
+  expect(uploadedTail.media).toHaveLength(2); expect(uploadedTail.nextCursor).toBeNull();
+  expect(new Set([...uploaded.media,...uploadedTail.media].map((item:{id:string})=>item.id)).size).toBe(52);
+  for(const value of ["","invalid",users[0]+"&uploader="+users[0]])
+    expect((await request.get("/api/media/list?uploader="+value,{headers:headers()})).status()).toBe(400);
+  expect((await request.get("/api/media/list?"+uploaderQuery.replace(users[0],users[1])+"&after="+encodeURIComponent(uploaded.nextCursor),{headers:headers()})).status()).toBe(400);
+  for(const uploader of [users[1],randomUUID()])
+    expect(await (await request.get("/api/media/list?uploader="+uploader,{headers:headers()})).json()).toEqual({media:[],nextCursor:null});
+  expect(await (await request.get("/api/media/list?uploader="+users[0],{headers:headers(1)})).json()).toEqual({media:[],nextCursor:null});
+  const typed=await (await request.get("/api/media/list?type=photo&q=PAGE&favorites=true",{headers:headers()})).json();
+  expect(typed.media).toHaveLength(50);
+  const typedTail=await (await request.get("/api/media/list?type=photo&q=PAGE&favorites=true&after="+encodeURIComponent(typed.nextCursor),{headers:headers()})).json();
+  expect(typedTail.media).toHaveLength(2); expect(typedTail.nextCursor).toBeNull();
+  for(const type of ["","audio","photo&type=video"])
+    expect((await request.get("/api/media/list?type="+type,{headers:headers()})).status()).toBe(400);
+  expect((await request.get("/api/media/list?type=video&q=PAGE&favorites=true&after="+encodeURIComponent(typed.nextCursor),{headers:headers()})).status()).toBe(400);
+  expect(await (await request.get("/api/media/list?type=photo",{headers:headers(1)})).json()).toEqual({media:[],nextCursor:null});
+  expect(await (await request.get("/api/media/list?type=video",{headers:headers()})).json()).toEqual({media:[],nextCursor:null});
+  const searched=await (await request.get("/api/media/list?q=PAGE&favorites=true",{headers:headers()})).json();
+  expect(searched.media).toHaveLength(50);
+  const tail=await (await request.get("/api/media/list?q=PAGE&favorites=true&after="+encodeURIComponent(searched.nextCursor),{headers:headers()})).json();
+  expect(tail.media).toHaveLength(2); expect(tail.nextCursor).toBeNull();
+  for(const filter of ["q=other&favorites=true","q=PAGE","favorites=true"])
+   expect((await request.get("/api/media/list?"+filter+"&after="+encodeURIComponent(searched.nextCursor),{headers:headers()})).status()).toBe(400);
+  for(const filter of ["q=","q=a&q=b","tag=","tag=a&tag=b","q=%00"])
+   expect((await request.get("/api/media/list?"+filter,{headers:headers()})).status()).toBe(400);
+  expect(await (await request.get("/api/media/list?q=PAGE",{headers:headers(1)})).json()).toEqual({media:[],nextCursor:null});
+  expect(await (await request.get("/api/media/list?q=%25",{headers:headers()})).json()).toEqual({media:[],nextCursor:null});
+  expect(new Set([...first.media,...second.media].map((item:{id:string})=>item.id)).size).toBe(52);
+  // Metadata-only fixture proves filtering, not video ingestion/playback.
+  const videoId=first.media[0].id;
+  await db.query("UPDATE m02.media SET mime_type='video/mp4' WHERE id=$1",[videoId]);
+  const videos=await (await request.get("/api/media/list?type=video&q=PAGE&favorites=true",{headers:headers()})).json();
+  expect(videos.media.map((item:{id:string})=>item.id)).toEqual([videoId]);
+  expect(await (await request.get("/api/media/list?type=video",{headers:headers(1)})).json()).toEqual({media:[],nextCursor:null});
+  await db.query("UPDATE m02.media SET mime_type='image/png' WHERE id=$1",[videoId]);
+  expect((await request.get("/api/media/list?after="+encodeURIComponent(first.nextCursor),{headers:headers()})).status()).toBe(400);
   expect((await db.query("SELECT count(*)::int n FROM app_internal.audit_events WHERE command_id=$1",[command.commandId])).rows[0].n).toBe(1);
   expect((await db.query("SELECT count(*)::int n FROM m10.resource_grants WHERE resource_id=$1",[media])).rows[0].n).toBe(0);
+  expect((await read()).tags).toEqual([]);
+  const tagCommand={commandId:randomUUID(),spaceId:null,version:"1",tags:["Synthetic tag","<b>plain tag</b>"]};
+  for(const tags of [[""],["duplicate","duplicate"],[null]])
+   expect((await request.patch(path,{headers:headers(),data:{...tagCommand,tags}})).status()).toBe(400);
+  expect((await request.patch(path,{headers:headers(1),data:tagCommand})).status()).toBe(403);
+  for(let i=0;i<2;i++) expect((await request.patch(path,{headers:headers(),data:tagCommand})).status()).toBe(200);
+  const tagged=await read();
+  expect(tagged.version).toBe("2");
+  expect(tagged.tags.map((tag:{value:string})=>tag.value)).toEqual(["<b>plain tag</b>","Synthetic tag"]);
+  expect(Object.keys(tagged.tags[0]).sort()).toEqual(["id","value"]);
+  expect((await (await request.get("/api/media/list?q=plain&tag="+encodeURIComponent("<b>plain tag</b>"),{headers:headers()})).json()).media.map((item:{id:string})=>item.id)).toEqual([media]);
+  expect(await (await request.get("/api/media/list?q=plain&favorites=true",{headers:headers()})).json()).toEqual({media:[],nextCursor:null});
+  expect((await request.patch(path,{headers:headers(),data:{...tagCommand,commandId:randomUUID()}})).status()).toBe(409);
+  expect((await request.patch(path,{headers:headers(),data:{...tagCommand,commandId:randomUUID(),version:"2",tags:[]}})).status()).toBe(200);
+  expect((await read()).tags).toEqual([]);
   await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1",[sessions[0]]);
   expect((await request.patch(path,{headers:headers(),data:command})).status()).toBe(401);
  } finally {
@@ -42,6 +140,7 @@ test("favorite HTTP state is personal and retries preserve newer choices",async(
 });
 
 test("Next upload HTTP stores real images and preserves private ownership",async({request})=>{
+ test.setTimeout(120000);
  const owner=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
  const users=[randomUUID(),randomUUID()], sessions=users.map(()=>randomUUID()),tokens=users.map(()=>randomBytes(32).toString("base64url"));
  const headers=(i=0)=>({Origin:"http://127.0.0.1:3103",Cookie:`ourspace_session=${sessions[i]}:${tokens[i]}`});
@@ -157,7 +256,7 @@ test("Next upload HTTP stores real images and preserves private ownership",async
   expect(detail.status()).toBe(200);
   expect(detail.headers()["cache-control"]).toBe("no-store");
   const detailMedia=(await detail.json()).media;
-  expect(Object.keys(detailMedia).sort()).toEqual(["id","title","description","mimeType","createdAt","updatedAt","version","byteSize","edit","memoryDate","favorite"].sort());
+  expect(Object.keys(detailMedia).sort()).toEqual(["id","title","description","mimeType","createdAt","updatedAt","version","byteSize","edit","memoryDate","favorite","tags"].sort());
   expect(detailMedia).toMatchObject({id:galleryData.media[0].id,title:galleryData.media[0].title,description:null,version:"1",byteSize:galleryData.media[0].byteSize,edit:{spaceId:null}});
   expect(new Date(detailMedia.createdAt).toISOString()).toBe(detailMedia.createdAt);
   const foreignDetail=await request.get(detailPath,{headers:headers(1)});

@@ -1904,3 +1904,177 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Readable viewer offers labeled favorite/unfavorite with aria-pressed and personal-scope explanation, independent of edit permission. Separate state avoids replacing/remounting metadata drafts when favorite refreshes. Pending command retains exact payload for replay; conflict reloads current favorite and asks for a new choice; denied access clears viewer. Combined metadata/favorite dirty tracking protects pending work on exit; abort on unmount.
 - Lint/typecheck/production build PASS. Actual backend desktop+Pixel7 suites4/4 PASS1.2m: favorite/unfavorite, response lost after commit then exact retry with one audit, metadata draft preserved, plus existing sharing/revoke/frozen and owner workflows. Shared-viewer favorite click and favorite-specific conflict are not separately exercised in browser; backend coverage documented in preceding tasks. Diff/secret scan clean.
 - Next: favorite gallery filtering and remaining M02 library workflows. Stage04/full P0 goal remain incomplete.
+
+- Viewer favorite commit68dc0a2d08b1cebd1a2e8098c86c3929711972fa PUSHED; origin/master exact SHA verified. Knowns OS-27AVS5 done.
+
+## Task04.53 - Favorite gallery filtering (Knowns OS-7TTTBE)
+- Migration0113 filters caller favorites and current resource ACL before keyset limit51, using existing safe media projection. HTTP accepts only favorites=true; cursor scope distinguishes favorite and all-media pagination. Runtime gets explicit function grant.
+- Gallery adds All/My Favorites selector, separate empty state, abort/reset when changing filter, and refreshes favorite results when viewer closes so unfavorited items can disappear. Filter control is disabled while viewer is open to protect drafts.
+- Lint/typecheck/migrate/provision/production build PASS. Actual HTTP+desktop+Pixel7 suites6/6 PASS1.6m: own/foreign favorite lists, invalid filters, set/unset projection, 52 favorites over50+2 pages without duplicate IDs, cursor scope rejection, UI empty-filter switching/reset, and existing owner/shared regressions. Diff/secret scan clean.
+- Populated favorite gallery return-after-unfavorite behavior implemented but not separately exercised in browser yet; shared revoke filtering uses the same live ACL predicate with prior database tests. Next strengthen these end-to-end scenarios and continue remaining metadata/tags/search/album/media P0. Stage04 incomplete.
+
+- Favorite gallery commiteee4a85db5a0085558208f0a6b125cd2718f2f4d PUSHED; origin/master exact SHA verified. Knowns OS-7TTTBE done.
+
+## Task04.54 - Shared viewer favorites end-to-end (Knowns OS-7CVRDB)
+- Extended real two-account browser scenario: viewer without metadata edit rights can favorite, only B's row changes, external preference update produces conflict/current-state refresh, populated Favorites opens viewer, unfavorite then close yields empty gallery, and revoked media disappears despite retained favorite state.
+- Lint/typecheck PASS; desktop+Pixel7 actual backend tests2/2 PASS32.2s on unchanged production build. Existing shared editor/revoke/frozen flow still passes. Diff/secret scan clean.
+- Closes browser evidence gaps noted in Task04.52/04.53 for shared-viewer favorite, conflict and return-after-unfavorite. No production code change needed. Remaining Stage04 P0 includes metadata tags/captured-time provenance, broader search, albums, video, editing, exports and related integration.
+
+- Shared favorite lifecycle commit1f38234b51def6dcfffa184f2dc1eb21e2e45767 PUSHED; origin/master exact SHA verified. Knowns OS-7CVRDB done.
+
+## Task04.55 - Media tag storage and private projection (Knowns OS-ENM7AK)
+- M02 ENT06/07 D09/D10 foundation: owner-scoped reusable tags and many-to-many media membership with RLS; runtime has no table grants. Trimmed nonempty exact values unique per owner. ACL projection exposes tags only on readable media, no global suggestions/counts. Shared copy snapshots independent membership.
+- Lint/typecheck/migrate/provision PASS; real PostgreSQL sharing lifecycle PASS32.108s in preceding turn verifies private hiding, own read, duplicate/empty rejection, table denial, copy independence and revoked grant/session hiding. Code unchanged on recovery. Diff/secret scan clean.
+- Previous commit command was not executed because automatic approval review hit usage limit; resumed from unchanged worktree. Storage/read only; versioned edit command, HTTP/UI/search and remaining Stage04 P0 pending.
+
+- Media tags storage commit38495846e6dc59def7af5802017e50ba788251f7 PUSHED; origin/master exact SHA verified. Knowns OS-ENM7AK done.
+
+## Task04.56 - Versioned media tag editing (Knowns OS-5WY20Q)
+- Migration0115 adds authorized tag replacement using established owner/editor active-Space locking and media version checks. Validates distinct nonempty trimmed one-dimensional text values; empty array clears. Reuses tag IDs in media owner's scope, atomically replaces membership, advances media/resource revisions and records receipt/audit/outbox. Original title/file unchanged; exact replay follows current authorization.
+- Lint/typecheck PASS. Docker Engine was stopped after session gap; restarted local Docker Desktop and database, verified pg_isready, then migration/provision PASS. Real PostgreSQL tag command integration PASS13.644s: invalid arrays, replace/clear/reuse, retry one audit/outbox, mismatched/stale requests, concurrent writers, owner/editor/viewer/revoked/frozen/trash/session enforcement and immutable binary.
+- Diff/secret scan clean. Next tag API/UI and search; Stage04/full P0 remain incomplete.
+
+- Tag edit command commitc55474d18585225ad56473a6a7142c5168b01f61 PUSHED; origin/master exact SHA verified. Knowns OS-5WY20Q done.
+
+## Task04.57 - Media tags HTTP contract (Knowns OS-339TKJ)
+- Authorized detail now returns sorted tag ID/value list in the same database snapshot. Strict commandId/spaceId/version/tags PATCH shape calls versioned tag command; validates array, distinct nonempty trimmed strings and canonical bigint version. Empty list clears. Existing origin/session/streamed body/rate guards retained; no tag owner/profile data exposed.
+- Lint/typecheck/production build PASS. Restored local Storage after prior Docker restart. Real HTTP2/2 PASS29.5s covers initial tags, malformed/duplicate/null rejection, foreign denial, replace/exact replay, sorted safe fields, stale409 and clear; existing upload/storage regression passed. Diff/secret scan clean.
+- Next tag editing/display UI and tag search; full Stage04 P0 remains incomplete.
+
+- Tags API commitd569448bb9664d2152573e4122c41967713cfded PUSHED; origin/master exact SHA verified. Knowns OS-339TKJ done.
+
+## Task04.58 - Media tag viewer editor (Knowns OS-5MGSZ4)
+- Viewer renders authorized tags as plain text. Existing versioned editor adds tag mode with individual text rows, add/remove, trim and blank/duplicate validation; removing every row clears tags. Preserves existing pending payload, draft exit/visibility guard, conflict and denied cleanup. No delimiter parsing that would split a tag containing commas.
+- Lint/typecheck/production build PASS; actual desktop+Pixel7 backend suites4/4 PASS1.4m: initial empty state, blank/duplicate rejection, save HTML-looking plain tag without markup execution, clear tags, existing metadata/favorite/draft and shared permission regressions. Diff/secret scan clean.
+- Shared-editor tag-specific click/retry remains covered at database/API contract level rather than separately in browser. Next tag search and remaining metadata/gallery/album/media P0. Stage04 incomplete.
+
+- Tag viewer commit839748d8b07a202d62215f014fb06889b0ec4510 PUSHED; origin/master exact SHA verified. Knowns OS-5MGSZ4 done.
+
+## Task04.59 - ACL-filtered text and tag search foundation (Knowns OS-4XM8PY)
+- Migration0116 searches literal case-insensitive substrings across title/description/tag values; optional exact tag and personal favorite predicates combine AND. Current media ACL applies before bounded keyset result. Percent/underscore are literal characters, not wildcard operators. Safe gallery projection only, no suggestions or private counts.
+- Lint/typecheck/migration/provision PASS. Actual PostgreSQL sharing lifecycle PASS35.676s verifies title/description/tag matches, private hiding, literal wildcard characters, AND filters, copy tag independence, caller-scoped favorites and revoked grant/session hiding. Diff/secret scan clean. Resumed partial test edits after prior automatic-review usage limit; no unrun tests claimed passed.
+- Scope: database search foundation; HTTP/UI still pending. Filename, dates, album/uploader/type/related-resource filters and sorting remain separate required P0 work. Stage04/full project incomplete.
+
+- Search foundation commitfb062c85563ddca092a3ca2708921ede02e723f8 PUSHED; origin/master exact SHA verified. Knowns OS-4XM8PY done.
+
+## Task04.60 - Media search HTTP and scoped cursors (Knowns OS-KDZV37)
+- List API accepts q (literal text across title/description/tags) and tag (exact value), AND with favorites. Rejects repeated/blank/NUL filters; serialized filter data uses16KiB transport bound, not business tag quota. Cursor hashes query/tag/favorite scope and rejects changed filters; normal/all and favorite-only existing cursor formats retained.
+- Lint/typecheck/production build PASS; actual HTTP2/2 PASS40.3s verifies50+2 search pages, query/favorite scope mismatch rejection, malformed filters, private no-results, literal percent, tag/text combination and favorites intersection; upload/storage regression passed. Diff/secret scan clean.
+- Next search/filter UI, then remaining dates/album/uploader/type/related-resource filters and sort modes. Stage04/full P0 incomplete.
+
+- Search API commit6f6777f84fb84967467b8b88fe286758790fc144 PUSHED; origin/master exact SHA verified. Knowns OS-KDZV37 done.
+
+## Task04.61 - Gallery text and exact tag search controls (Knowns OS-TDBME5)
+- Added explicit apply controls for literal title/description/tag text and exact tag, combined with favorites. Individual and all-filter clearing resets keyset results; existing abort handling prevents stale request writes. Filter controls lock while viewer is open; closing viewer refreshes filtered results after metadata/tag/favorite changes.
+- Lint/typecheck/production build PASS. Actual owner upload/gallery desktop and mobile 2/2 PASS (1.4m), shared permission desktop/mobile 2/2 PASS in preceding run. Tests verify title case-insensitive search, description match, missing exact tag AND predicate, favorite intersection, individual/all clearing and no horizontal overflow.
+- Initial owner tests failed before search: trace proved final upload HTTP200 took the chained operation beyond the old5s assertion timeout. Upload completion assertions now wait15s; full expanded scenario allows120s. No business assertion weakened. Diff/secret scan clean.
+- Exact positive tag and filtered-after-edit browser scenarios remain to extend (SQL/HTTP matching already covered). Wider date/album/uploader/type/related filters and sorting remain pending; Stage04/full P0 incomplete.
+
+- Gallery search commit3362f08c114b6106c0fe5036d8d22e52ef26679a PUSHED; origin/master exact SHA verified. Knowns OS-TDBME5 done.
+
+## Task04.62 - Exact tag search and viewer refresh regression (Knowns OS-KHQ8WC)
+- Real upload browser flow now searches the saved literal HTML-looking tag, opens the single match, removes its tag, verifies filtered empty state on close and restores all3 media with Clear All. No mock search responses.
+- Lint/typecheck PASS; unchanged production build from04.61; desktop/mobile2/2 PASS1.6m. Diff/secret scan clean. An initial partially edited run was explicitly stopped before final rerun; not counted as passing.
+- D10 search remains partial: wider filters/sorts, original filename and date provenance still pending. Stage04/full P0 incomplete.
+
+- Tag search regression commit256c26756bd24bdf785bd52a7c3b82d45365137f PUSHED; origin/master exact SHA verified. Knowns OS-KHQ8WC done.
+
+## Task04.63 - Gallery photo/video type filter (Knowns OS-MDWKTT)
+- D10: migration0117 adds type-aware search with current ACL, text/tag/favorite intersection before keyset limit. Photo matches image MIME, video matches video MIME. Runtime receives explicit function grant only. Existing migrations/checksums preserved.
+- API accepts only photo/video, rejects empty/unknown/repeated type and cursor type changes. Gallery selector locks while viewer open, resets pagination and participates in Clear All/filtered empty state.
+- Migration/provision/lint/typecheck/production build PASS. Final actual HTTP/desktop/mobile6/6 PASS3.5m:50+2 filtered pages, scope rejection, private no-results, photo/video intersections, gallery selection and permission regression. Video-positive fixture changes synthetic metadata only; video upload/playback is NOT claimed complete.
+- Fixed selector accessible name after initial browser timeout. Existing full HTTP upload scenario exceeded old30s budget; final measured36.4s with120s scenario timeout, assertions unchanged. Interrupted/failed preliminary runs not counted as passing. Diff/secret scan clean.
+- Remaining D10 includes filename, dates, albums, uploader, related resource/place and sorting; Stage04 and full project P0 incomplete.
+
+- Media type filter commit39956f28e73696068427692b5f01092dc5e0345c PUSHED; origin/master exact SHA verified. Knowns OS-MDWKTT done.
+
+## Task04.64 - Permission-first uploader search foundation (Knowns OS-C2EXVB)
+- D10: migration0118 filters by uploader UUID, optionally combined with type, text, exact tag and caller favorites. All predicates and current object ACL apply before keyset limit; safe gallery projection only. No account lookup/summary exposed, wrong or nonexistent uploader yields empty.
+- Migration/provision/lint/typecheck PASS. Actual PostgreSQL sharing lifecycle PASS42.735s proves private hiding, owner match, wrong/nonexistent uploader empty, type intersection, shared-copy caller favorite match, revoked grant and revoked session hiding. Diff/secret scan clean.
+- Database foundation only; uploader HTTP/UI and bounded permission-safe selection still pending. Stage04/full P0 incomplete.
+
+- Uploader query commit1a9c5b17284244478dc75f0961999f6199a7bd46 PUSHED; origin/master exact SHA verified. Knowns OS-C2EXVB done.
+
+## Task04.65 - Uploader HTTP filter and cursor scope (Knowns OS-V43R7Z)
+- D10 list API accepts one uploader UUID; rejects empty/malformed/repeated input. Uploader combines AND with query/tag/type/favorite through0118. Cursor hash binds uploader and rejects swapping identities between pages. No account profile lookup or new response fields.
+- Lint/typecheck/production build PASS; actual HTTP2/2 PASS59.6s. Tests verify50+2 unique pages with uploader/type/text/favorite combination, changed-uploader cursor rejection, wrong/nonexistent uploader empty and private results hidden from foreign caller. Real image upload regression PASS38.4s. Diff/secret scan clean.
+- Uploader selection UI still pending. Stage04/full P0 incomplete.
+
+- Uploader API commite19666df21dd1cda42c3041bfb34c0fadd697050 PUSHED; origin/master exact SHA verified. Knowns OS-V43R7Z done.
+
+## Task04.66 - Permission-filtered uploader choices foundation (Knowns OS-0ZPZ52)
+- Migration0119 derives distinct uploader choices only from currently readable media, stable UUID keyset with51-row bound. Returns UUID/self flag and optional display name. Own name allowed; foreign name reuses read_partner_profile and explicit display_name grants, never whole profile or media counts.
+- Migration/provision/lint/typecheck PASS. Actual PostgreSQL sharing lifecycle PASS46.994s verifies private choices hidden, own choice, cursor boundary, shared unnamed choice, explicit name grant reveals synthetic name, name revocation hides name, media grant revocation removes choice and session revocation returns empty. Diff/secret scan clean.
+- Database foundation only; HTTP paging and gallery selection UI remain next. Stage04/full P0 incomplete.
+
+- Uploader choices commitb7ec05953b20b47846250ed0eb350a75bf9d3c20 PUSHED; origin/master exact SHA verified. Knowns OS-0ZPZ52 done.
+
+## Task04.67 - Uploader choices HTTP endpoint (Knowns OS-7VTE25)
+- GET /api/media/uploaders uses canonical single session cookie, current actor, same-origin checks, shared media_list budget and no-store/Vary Cookie. Only optional UUID after accepted; invalid/repeated/unknown params rejected. Service projects id/isSelf/displayName and up to50 choices with nextCursor from0119.
+- Lint/typecheck/production build PASS; actual HTTP2/2 PASS1.1m. New checks: own safe projection, foreign private-empty, cursor boundary, malformed/repeated params, no session401, foreign Origin403 and no-store. Existing real image upload regression PASS41.4s. Diff/secret scan clean.
+- More-than50 distinct-uploader HTTP fixture not yet exercised; existing database bound and single-uploader cursor boundary verified. Gallery uploader selection still pending. Stage04/full P0 incomplete.
+
+- Uploader choices API commit1a0187f7028c699cf40f95fdef4f8c4344cfffa1 PUSHED; origin/master exact SHA verified. Knowns OS-7VTE25 done.
+
+## Task04.68 - Gallery uploader selection (Knowns OS-6P5SYZ)
+- Added uploader selector using real permission-filtered API: self label, authorized names or anonymous ordinal labels; explicit refresh, loading/error and load-more. Abort stale reads; clear choice names on hidden tab and re-fetch on visibility/pageshow. Preserve selected UUID if choices unavailable, so failed reads never broaden active filter. Viewer locks controls.
+- Gallery uploader combines with other predicates, resets paging and participates in Clear All and filtered refresh. No client profile lookup or persistent storage.
+- Lint/typecheck/production build PASS. Actual owner desktop/mobile2/2 PASS1.5m; shared permission desktop/mobile2/2 PASS in preceding run on same build. Tests exercise self selection, type/text intersections, Clear All and revoked session flow. Updated old single-alert test assumptions to select intended error after new component also reports failed authorization.
+- Resumed after automatic-review usage limit: untracked component existed, Knowns plan/gallery edits had not executed. No failed run counted as passing. Diff/secret scan clean.
+- Bulk distinct-uploader paging, explicit choice retry and profile-name revoke browser cases remain coverage to extend (DB/HTTP boundaries already tested). Stage04/full P0 incomplete.
+
+- Uploader selector commit21786580b806df6bf55be0151b6859c65e790fad PUSHED; origin/master exact SHA verified. Knowns OS-6P5SYZ done.
+
+## Task04.69 - Uploader choice network retry regression (Knowns OS-35FV8J)
+- Real desktop/mobile flow injects transport failure only for choices, verifies stale self label removed, selected UUID preserved and unavailable label shown; restores real endpoint and verifies choice/error recovery without losing filter.
+- Lint/typecheck PASS; unchanged production build from04.68; browser2/2 PASS1.6m. Diff/secret scan clean. No mocked successful business response.
+- Stage04/full P0 incomplete; date/album/related filters and sorting remain, as do bulk uploader paging and shared-name browser coverage.
+
+- Uploader recovery regression commit12d53ca34b3aa9eed3011c28d043bedf25a2faae PUSHED; origin/master exact SHA verified. Knowns OS-35FV8J done.
+
+## Task04.70 - Memory-date interval search foundation (Knowns OS-5CM127)
+- D10 migration0120 adds inclusive optional memory-date lower/upper bounds with existing query/tag/type/uploader/favorite/ACL predicates before keyset limit. Null memory dates do not match an active bound; no fallback to uploaded/captured date. Reversed/out-of-supported-year/nonfinite bounds produce no rows at SQL layer; strict transport validation remains next task.
+- Migration/provision/lint/typecheck PASS. Actual PostgreSQL sharing lifecycle PASS42.337s verifies exact leap-day and open bounds, outside/reversed/nonfinite ranges, private hiding, shared-copy date independence, revoked grant hiding and unknown dates excluded from broad0001-9999 range. Diff/secret scan clean.
+- Database foundation only; HTTP/UI date controls and uploaded/captured date filtering still pending. Stage04/full P0 incomplete.
+
+- Memory interval query commitcc0c927e39b699aa63f200393a5d0153d6541985 PUSHED; origin/master exact SHA verified. Knowns OS-5CM127 done.
+
+## Task04.71 - Memory-date interval HTTP filter (Knowns OS-83ZEKJ)
+- List API accepts memoryFrom/memoryTo strict real YYYY-MM-DD days, supports either bound, rejects blank/noncalendar/year0000/repeated/reversed bounds. Calendar validation performs no timezone conversion. Dates combine existing filters through0120; cursor scope includes both bounds and rejects changes.
+- Lint/typecheck/production build PASS; actual HTTP2/2 PASS1.0m verifies unknown dates empty, exact leap-day50+2 pages, changed-bound cursor rejection, malformed dates, outside-range empty and private caller hiding. Real upload regression PASS37.5s. Diff/secret scan clean.
+- Date controls UI remains next; uploaded/captured date filtering and other D10 fields/sorts still pending. Stage04/full P0 incomplete.
+
+- Memory-date API commit7087b42e20e7df89a78308c0619444c5e3fd6d10 PUSHED; origin/master exact SHA verified. Knowns OS-83ZEKJ done.
+
+## Task04.72 - Gallery memory-date interval controls (Knowns OS-TBJGK5)
+- Added explicit-apply from/to date controls with supported year bounds, reversed-range correction, individual bound clearing and Clear All reset. UI explains inclusive bounds and unknown-date exclusion. Dates combine existing filters, reset keyset results and refresh filtered view on close.
+- Lint/typecheck/production build PASS; actual desktop/mobile owner/shared4/4 PASS2.4m. Browser verifies reversed range, unknown dates empty, exact leap-day match, open bound after clearing start and full gallery after clearing end; existing editing/privacy flows pass. Diff/secret scan clean.
+- Remaining date work includes captured/uploaded ranges and sorting; other M02 P0 and Stage04/full project remain incomplete.
+
+- Gallery memory dates commitae12e767e33468bebc7f99513d07d447e4c902b7 PUSHED; origin/master exact SHA verified. Knowns OS-TBJGK5 done.
+
+## Task04.73 - Upload calendar interval with explicit timezone (Knowns OS-50XVCN)
+- Migration0121 adds uploaded date bounds with explicit pg_timezone_names zone, calendar-inclusive days, independent memory-date predicates and existing ACL/filter intersection before keyset limit. Invalid zone yields no rows at SQL layer; transport validation follows separately. No production timestamp mutations.
+- Resumed after automatic-review usage failure; verified migration history count0 before correcting duplicate draft predicate. Migration/provision/lint/typecheck PASS. Actual PostgreSQL lifecycle PASS46.584s checks New York midnight microsecond boundary, UTC day difference, DST spring transition and23-hour day end, invalid zone and private hiding. Test timestamp changes are synthetic fixture-only and restored. Diff/secret scan clean.
+- Database foundation only; API/UI explicit timezone/date controls pending. Captured-date ingestion/filter/sort still incomplete; Stage04/full P0 incomplete.
+
+- Upload timezone query commit75a8f33814b25d508bd08e9dc232b9861998725c PUSHED; origin/master exact SHA verified. Knowns OS-50XVCN done.
+
+## Task04.74 - Upload date timezone HTTP filters (Knowns OS-2S4XZS)
+- List API accepts uploadedFrom/uploadedTo plus required explicit timezone when either bound is present. Reuses strict calendar validation, rejects reversed bounds, missing/standalone/invalid/repeated timezone and repeated date params. Zone validates against PostgreSQL catalog used by0121. Cursor scope includes upload dates and timezone alongside all other filters.
+- Lint/typecheck/production build PASS; actual HTTP2/2 PASS1.2m verifies50+2 pages, UTC vs New York day difference, changed-zone cursor rejection, invalid inputs and private hiding. Real upload regression PASS39.5s. Diff/secret scan clean.
+- UI upload-date/timezone controls remain next; captured dates and remaining M02 P0 incomplete. Stage04/full project incomplete.
+
+- Upload-date API commit0df8e72d6bd6ac32167ade8b79024895448b0887 PUSHED; origin/master exact SHA verified. Knowns OS-2S4XZS done.
+
+## Task04.75 - Gallery upload-date and timezone controls (Knowns OS-5YCCNQ)
+- Added explicit-apply uploaded date bounds and timezone selector using existing M10 timezone choices/default. UI explains independence from memory dates; rejects reversed upload range, supports individual clearing and Clear All. Sends timezone only while upload bounds active; filters and keyset reset stay combined.
+- Lint/typecheck/production build PASS; actual desktop/mobile owner/shared4/4 PASS2.9m. Browser proves same synthetic near-midnight uploaded timestamp matches New York date but not UTC date, open-ended filter and Clear All restore gallery. Existing privacy/editor regression passes. Diff/secret scan clean.
+- UI uses configured timezone option list and app default (not auto-loading account preference). Broader preference integration and captured-date ingestion/filter/sort remain pending along with other M02 P0. Stage04/full project incomplete.
+
+- Gallery upload dates commit30cee5fdb4865f4cdb4d56ec20c773e485773488 PUSHED; origin/master exact SHA verified. Knowns OS-5YCCNQ done.
+
+## Task04.76 - Gallery timezone follows account preference (Knowns OS-MYWGB6)
+- Gallery now consumes existing PreferenceRuntime. Until explicitly overridden, timezone follows loaded account preference; override remains separate from asynchronous preference updates. Clear All returns to account timezone. Saved timezone is included even outside preset options. Uploaded timestamps use existing account date/time formatter.
+- Lint/typecheck/production build PASS; actual desktop/mobile owner/shared4/4 PASS3.0m. Real fixture stores UTC personal preference and verifies gallery default and Clear All, with existing explicit zone switching and privacy regression. Diff/secret scan clean.
+- Stage04/full P0 incomplete; captured date pipeline, remaining search fields/sorts and other module work remain.
