@@ -2136,3 +2136,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Added real create form with required title, optional description and Private default explanation. Successful creation selects new empty album and refreshes choices. Pending command/payload remains immutable after uncertain response; retry reuses exact command rather than creating duplicate. Byte limit checked before submission.
 - Lint/typecheck/build PASS. Actual desktop/mobile creation+choice paging4/4 PASS20.9s: first POST really persists then response deliberately lost; retry identical body, exactly one database album, no resource grants, description preserved, safe literal title, selected empty album and no mobile overflow. Fault injection tests uncertainty only; success uses real API/database.
 - Diff/secret scan clean. Pending command persists in mounted form only; reload recovery not implemented. Cover/shared creation controls and full album management remain pending; AC-M02-17 partially covered, Stage04/full P0 incomplete.
+
+- Private album creation commitb736d101c0d0b82b3a72120991323bdb353ca26d PUSHED; origin/master exact SHA verified. Knowns OS-1WG6KE done.
+
+## Task04.85 - Album membership HTTP runtime (Knowns OS-TSJ4PK)
+- Migration0126 permits add/remove request policies; local provisioning adds bounded defaults and explicit EXECUTE grants for two membership functions. Existing HTTP commands now usable by runtime.
+- Migration/provision/lint/typecheck PASS; actual HTTP album scenario PASS12.8s on existing production build (runtime configuration change). Verifies foreign actor403, cross-origin403, invalid input400, exact add/remove retries, re-add, same media in two albums, removal preserving other membership and untrashed original.
+- Diff/secret scan clean. Existing creator-only membership policy needs alignment with approved shared-editor semantics before full album P0; shared-private confirmation UI and full management pending. Stage04/full P0 incomplete.

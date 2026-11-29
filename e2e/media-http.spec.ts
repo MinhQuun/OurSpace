@@ -37,10 +37,27 @@ test("album HTTP creation persists one private album on retry",async({request})=
   expect(await (await request.get("/api/media/album?after="+albumPage.nextCursor,{headers:headers(1)})).json()).toEqual({albums:[],nextCursor:null});
   for(const query of ["after=","after=bad","after="+result.id+"&after="+result.id,"unknown=x"])
     expect((await request.get("/api/media/album?"+query,{headers:headers()})).status()).toBe(400);
+  const hash=createHash("sha256").update(tokens[0]).digest("hex");
+  const member=(await db.query("SELECT app_internal.register_media($1,gen_random_uuid(),'Synthetic membership photo','image/png','media',gen_random_uuid(),3,repeat('a',64)) AS id",[hash])).rows[0].id;
+  const otherAlbum=albumPage.albums.find((item:{id:string})=>item.id!==result.id).id;
+  const membership={commandId:randomUUID(),albumId:result.id,mediaId:member};
+  const endpoint="/api/media/album/media";
+  expect((await request.post(endpoint,{headers:headers(1),data:membership})).status()).toBe(403);
+  expect((await request.post(endpoint,{headers:{...headers(),Origin:"https://example.invalid"},data:membership})).status()).toBe(403);
+  expect((await request.post(endpoint,{headers:headers(),data:{...membership,mediaId:"invalid"}})).status()).toBe(400);
+  for(let i=0;i<2;i++)expect((await request.post(endpoint,{headers:headers(),data:membership})).status()).toBe(200);
+  expect((await request.post(endpoint,{headers:headers(),data:{...membership,commandId:randomUUID(),albumId:otherAlbum}})).status()).toBe(200);
+  const removal={...membership,commandId:randomUUID()};
+  expect((await request.delete(endpoint,{headers:headers(1),data:removal})).status()).toBe(403);
+  for(let i=0;i<2;i++)expect((await request.delete(endpoint,{headers:headers(),data:removal})).status()).toBe(200);
+  expect((await db.query("SELECT album_id FROM m02.media_album WHERE media_id=$1",[member])).rows).toEqual([{album_id:otherAlbum}]);
+  expect((await db.query("SELECT deleted_at FROM m10.resources WHERE id=$1",[member])).rows[0].deleted_at).toBeNull();
+  expect((await request.post(endpoint,{headers:headers(),data:{...membership,commandId:randomUUID()}})).status()).toBe(200);
+  expect((await request.delete(endpoint,{headers:headers(),data:{...membership,commandId:randomUUID()}})).status()).toBe(200);
   const query="/api/media/list?album="+result.id;
   expect(await (await request.get(query,{headers:headers()})).json()).toEqual({media:[],nextCursor:null});
   await db.query("SELECT app_internal.register_media($1,gen_random_uuid(),'Synthetic album photo','image/png','media',gen_random_uuid(),3,repeat('a',64)) FROM generate_series(1,52)",[createHash("sha256").update(tokens[0]).digest("hex")]);
-  await db.query("INSERT INTO m02.media_album(media_id,album_id) SELECT id,$1 FROM m02.media WHERE uploaded_by=$2",[result.id,users[0]]);
+  await db.query("INSERT INTO m02.media_album(media_id,album_id) SELECT id,$1 FROM m02.media WHERE uploaded_by=$2 AND id<>$3",[result.id,users[0],member]);
   const filtered=query+"&type=photo&q=ALBUM&uploader="+users[0];
   const first=await (await request.get(filtered,{headers:headers()})).json();
   expect(first.media).toHaveLength(50);
