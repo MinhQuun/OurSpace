@@ -2241,3 +2241,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - PUT /api/media/album accepts exact command/album/version/media-nullable DTO using existing update budget and bounded authenticated origin-checked handler. Detail adds cover_media_id via ACL-filtered scalar; explicit runtime function grants.
 - Provision/lint/typecheck/build PASS; real HTTP PASS13.7s verifies set/retry/clear/stale409, invalid400, foreign/origin403, private cover null for shared-album editor, then readable reference only after separate media sharing. Existing metadata/paging/membership/sharing checks pass. Diff/secret scan clean; inherited formatting excluded.
 - Cover selection/preview UI next; Stage04/full P0 incomplete.
+
+- Album cover HTTP commit05b960b82eccd4005320220b41e500ad5b00bd1a PUSHED; origin/master exact SHA verified. Knowns OS-XDRJTE done.
+
+## Task04.100 - Album cover selection and preview UI (Knowns OS-NSPK9V)
+- Album panel selects cover from loaded gallery results or default; more results use existing gallery paging. Exclusive metadata/cover drafts retain selection version, freeze uncertain PUT retries and share navigation safeguards. Authorized preview displays safe fallback on failure; no automatic media sharing.
+- Lint/typecheck/build PASS. Metadata desktop/mobile regression2/2 PASS. Real PNG cover E2E desktop16.4s/mobile16.6s PASS: lost response exact retry, rendered image naturalWidth positive, fresh-page preview failure fallback, clear to null. Runner handle expired after both PASS outputs; test-results/.last-run.json confirms passed with no failed tests.
+- Fixed accessible name for cover select discovered by E2E. Failure test now loads a fresh page rather than expecting an already decoded image to refetch on pageshow. Diff/secret scan clean. Mounted-memory draft/retry only; complete album library/sorting/trash/share and remaining M02 P0 still incomplete.

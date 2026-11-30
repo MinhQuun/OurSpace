@@ -2,12 +2,20 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-type Detail = {id:string;title:string;description:string|null;version:string;can_edit:boolean;is_shared:boolean};
-type Command = {commandId:string;albumId:string;version:string;title:string;description:string|null};
-export default function AlbumEditor({id,disabled,locked,updated}:{id:string;disabled:boolean;locked:(value:boolean)=>void;updated:()=>void}) {
+type Detail = {id:string;title:string;description:string|null;version:string;can_edit:boolean;is_shared:boolean;cover_media_id:string|null};
+type Command = {commandId:string;albumId:string;version:string} & ({title:string;description:string|null}|{mediaId:string|null});
+function CoverPreview({id}:{id:string}) {
+  const [failed,setFailed]=useState(false);
+  if(failed)return <p>Chưa có bản xem trước bìa khả dụng.</p>;
+  // Native authorized same-origin image; never an optimizer or public storage URL.
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={`/api/media/preview/${id}`} alt="Ảnh bìa album" referrerPolicy="no-referrer" style={{maxWidth:"100%",width:240,maxHeight:180,objectFit:"contain"}} onError={()=>setFailed(true)} />;
+}
+export default function AlbumEditor({id,disabled,locked,updated,choices}:{id:string;disabled:boolean;locked:(value:boolean)=>void;updated:()=>void;choices:{id:string;title:string}[]}) {
   const [detail,setDetail]=useState<Detail|null>(null);
   const [draft,setDraft]=useState<{title:string;description:string;version:string}|null>(null);
   const [pending,setPending]=useState<Command|null>(null);
+  const [coverDraft,setCoverDraft]=useState<{id:string|null;version:string}|null>(null);
   const [busy,setBusy]=useState(false);
   const [conflict,setConflict]=useState(false);
   const [error,setError]=useState("");
@@ -35,9 +43,9 @@ export default function AlbumEditor({id,disabled,locked,updated}:{id:string;disa
     return()=>{window.clearTimeout(timer);reading.current?.abort();writing.current?.abort();window.removeEventListener("pageshow",visibility);document.removeEventListener("visibilitychange",visibility);};
   },[load]);
   useEffect(()=>{
-    dirty.current=!!draft||!!pending;locked(dirty.current);
+    dirty.current=!!draft||!!coverDraft||!!pending;locked(dirty.current);
     return()=>locked(false);
-  },[draft,pending,locked]);
+  },[draft,coverDraft,pending,locked]);
   useEffect(()=>{
     const unload=(event:BeforeUnloadEvent)=>{if(dirty.current){event.preventDefault();event.returnValue="";}};
     const click=(event:MouseEvent)=>{
@@ -47,12 +55,12 @@ export default function AlbumEditor({id,disabled,locked,updated}:{id:string;disa
     return()=>{window.removeEventListener("beforeunload",unload);document.removeEventListener("click",click,true);};
   },[]);
   async function save(){
-    if(writing.current||!detail?.can_edit||!draft||conflict)return;
-    const command=pending??{commandId:crypto.randomUUID(),albumId:id,version:draft.version,title:draft.title.trim(),description:draft.description||null};
-    if(!command.title||new TextEncoder().encode(JSON.stringify(command)).byteLength>4000){setError("Nhập tên album và rút ngắn nội dung nếu quá dài.");return;}
+    if(writing.current||!detail?.can_edit||(!draft&&!coverDraft)||conflict)return;
+    const command:Command=pending??(coverDraft?{commandId:crypto.randomUUID(),albumId:id,version:coverDraft.version,mediaId:coverDraft.id}:{commandId:crypto.randomUUID(),albumId:id,version:draft!.version,title:draft!.title.trim(),description:draft!.description||null});
+    if(("title" in command&&!command.title)||new TextEncoder().encode(JSON.stringify(command)).byteLength>4000){setError("Nhập tên album và rút ngắn nội dung nếu quá dài.");return;}
     const controller=new AbortController();writing.current=controller;setBusy(true);setPending(command);setError("");setMessage("");
     try{
-      const response=await fetch("/api/media/album",{method:"PATCH",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(command),signal:controller.signal});
+      const response=await fetch("/api/media/album",{method:"mediaId" in command?"PUT":"PATCH",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(command),signal:controller.signal});
       if(controller.signal.aborted)return;
       if(response.status===409){setPending(null);setConflict(true);setError("Album đã thay đổi. Tải lại bản mới trước khi chỉnh sửa tiếp.");return;}
       if([401,403,404].includes(response.status)){setPending(null);setDetail(null);setError("Không còn quyền chỉnh sửa album. Hãy tải lại thông tin.");return;}
@@ -60,25 +68,36 @@ export default function AlbumEditor({id,disabled,locked,updated}:{id:string;disa
       if(!response.ok)throw new Error("uncertain");
       const result=await response.json() as {id:string};
       if(result.id!==id)throw new Error("uncertain");
-      setPending(null);setDraft(null);setMessage("Đã lưu thông tin album.");updated();await load();
+      setPending(null);setDraft(null);setCoverDraft(null);setMessage("mediaId" in command?"Đã lưu bìa album.":"Đã lưu thông tin album.");updated();await load();
     }catch{if(!controller.signal.aborted)setError("Chưa xác nhận được kết quả. Thử lại sẽ gửi đúng yêu cầu cũ.");}
     finally{if(!controller.signal.aborted){writing.current=null;setBusy(false);}}
   }
   function reload(){
     if(dirty.current&&!window.confirm("Bỏ bản nháp album chưa lưu hoặc chưa xác minh? Yêu cầu đã gửi có thể đã được lưu."))return;
-    setDraft(null);setPending(null);setConflict(false);setError("");setMessage("");void load();
+    setDraft(null);setCoverDraft(null);setPending(null);setConflict(false);setError("");setMessage("");void load();
   }
   return <section aria-label="Thông tin album">
     <h2>Thông tin album</h2>
     {detail&&<><p>{detail.is_shared?"Album đã chia sẻ":"Album riêng tư"}</p>
       <form aria-label="Sửa album" onSubmit={event=>{event.preventDefault();void save();}}>
-        <fieldset disabled={disabled||busy||!detail.can_edit||conflict}>
+        <fieldset disabled={disabled||busy||!detail.can_edit||conflict||!!coverDraft}>
           <label>Tên album đang chọn<input maxLength={200} required disabled={!!pending} value={draft?.title??detail.title} onChange={event=>setDraft({title:event.target.value,description:draft?.description??detail.description??"",version:draft?.version??detail.version})}/></label>
           <label>Mô tả album đang chọn<textarea disabled={!!pending} value={draft?.description??detail.description??""} onChange={event=>setDraft({title:draft?.title??detail.title,description:event.target.value,version:draft?.version??detail.version})}/></label>
           {detail.can_edit&&<button type="submit" disabled={!draft}>{busy?"Đang lưu album…":pending?"Thử lại lưu album":"Lưu thông tin album"}</button>}
         </fieldset>
         {!detail.can_edit&&<p>Bạn chỉ có thể xem thông tin album lúc này.</p>}
-      </form></>}
+      </form>
+      {detail.cover_media_id?<CoverPreview key={detail.cover_media_id} id={detail.cover_media_id}/>:<p>Bìa mặc định</p>}
+      <fieldset disabled={disabled||busy||!detail.can_edit||conflict||!!draft}>
+        <legend>Bìa album</legend>
+        <p>Chọn media trong kết quả đang hiển thị. Tải thêm media trong album để có thêm lựa chọn. Chọn bìa không tự chia sẻ media.</p>
+        <label>Media làm bìa<select aria-label="Media làm bìa" disabled={!!pending} value={coverDraft?coverDraft.id??"":detail.cover_media_id??""} onChange={event=>setCoverDraft({id:event.target.value||null,version:coverDraft?.version??detail.version})}>
+          <option value="">Bìa mặc định</option>
+          {detail.cover_media_id&&!choices.some(item=>item.id===detail.cover_media_id)&&<option value={detail.cover_media_id}>Bìa hiện tại</option>}
+          {choices.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}
+        </select></label>
+        {detail.can_edit&&<button type="button" disabled={!coverDraft} onClick={()=>void save()}>{busy?"Đang lưu album…":pending?"Thử lại lưu bìa":"Lưu bìa album"}</button>}
+      </fieldset></>}
     {!detail&&<p>Thông tin album đang được ẩn cho đến khi xác minh quyền.</p>}
     <button type="button" disabled={busy||disabled} onClick={reload}>Tải lại thông tin album</button>
     {error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}

@@ -141,7 +141,7 @@ export default function Gallery() {
     </form>
     <AlbumCreate disabled={!!selected||albumLocked} created={id=>{setAlbum(id);setAlbumRefresh(value=>value+1);}} />
     <AlbumFilter key={albumRefresh} value={album} change={setAlbum} disabled={!!selected||albumLocked} />
-    {album&&<AlbumEditor key={album} id={album} disabled={!!selected} locked={setAlbumLocked} updated={()=>setAlbumRefresh(value=>value+1)} />}
+    {album&&<AlbumEditor key={album} id={album} choices={items} disabled={!!selected} locked={setAlbumLocked} updated={()=>setAlbumRefresh(value=>value+1)} />}
     <UploaderFilter value={uploader} change={setUploader} disabled={!!selected} />
     <label>Loại media<select aria-label="Loại media" value={type} disabled={!!selected} onChange={event => setType(event.target.value)}><option value="">Tất cả loại</option><option value="photo">Ảnh</option><option value="video">Video</option></select></label>
     <label>Hiển thị<select aria-label="Hiển thị media" value={favorites ? "favorites" : "all"} disabled={!!selected} onChange={event => setFavorites(event.target.value === "favorites")}><option value="all">Tất cả media</option><option value="favorites">Yêu thích của tôi</option></select></label>

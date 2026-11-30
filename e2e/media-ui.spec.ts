@@ -102,6 +102,34 @@ test("viewer manages album membership and retries uncertain changes",async({page
   await viewer.getByRole("button",{name:"Đóng ảnh",exact:true}).click();
   await page.getByLabel("Album",{exact:true}).selectOption(albums[0].id);
   await expect(page.getByText("Không có media phù hợp với bộ lọc.",{exact:true})).toBeVisible();
+  await page.getByLabel("Album",{exact:true}).selectOption(albums[1].id);
+  const panel=page.getByRole("region",{name:"Thông tin album",exact:true});
+  const coverChoice=panel.getByLabel("Media làm bìa",{exact:true});
+  await expect(coverChoice.locator("option",{hasText:"Album member fixture"})).toHaveCount(1);
+  await coverChoice.selectOption(media);
+  const coverBodies:string[]=[];let loseCover=true;
+  await page.route("**/api/media/album",async route=>{
+   if(route.request().method()!=="PUT"){await route.continue();return;}
+   coverBodies.push(route.request().postData()!);const response=await route.fetch();
+   if(loseCover){loseCover=false;expect(response.status()).toBe(200);await route.abort();}else await route.fulfill({response});
+  });
+  await panel.getByRole("button",{name:"Lưu bìa album",exact:true}).click();
+  await expect(panel.getByRole("alert")).toContainText("Thử lại sẽ gửi đúng yêu cầu cũ");
+  await expect(coverChoice).toBeDisabled();
+  await panel.getByRole("button",{name:"Thử lại lưu bìa",exact:true}).click();
+  await expect(panel.getByRole("status")).toHaveText("Đã lưu bìa album.");
+  expect(coverBodies).toHaveLength(2);expect(coverBodies[0]).toBe(coverBodies[1]);
+  const coverImage=panel.getByRole("img",{name:"Ảnh bìa album",exact:true});
+  await expect(coverImage).toBeVisible();
+  await expect.poll(()=>coverImage.evaluate(image=>(image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await page.route("**/api/media/preview/"+media,route=>route.abort());
+  await page.reload();
+  await page.getByLabel("Album",{exact:true}).selectOption(albums[1].id);
+  await expect(panel.getByText("Chưa có bản xem trước bìa khả dụng.",{exact:true})).toBeVisible();
+  await coverChoice.selectOption("");
+  await panel.getByRole("button",{name:"Lưu bìa album",exact:true}).click();
+  await expect(panel.locator("p").filter({hasText:/^Bìa mặc định$/})).toBeVisible();
+  expect((await db.query("SELECT cover_media_id FROM m02.album WHERE id=$1",[albums[1].id])).rows[0].cover_media_id).toBeNull();
  }finally{await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1",[user]);await db.end();}
 });
 test("create private album retries a lost response without duplication",async({page,context})=>{
