@@ -2199,3 +2199,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Reproduced duplicate live-grant failure with a fresh command/current source version. Migration0131 preserves existing grant rows under the resource lock and creates a viewer grant only when no live grant exists. Command receipts, revision/audit/outbox remain intact.
 - Lint/typecheck PASS; actual PostgreSQL atomic decision regression PASS10.902s (repeat, editor row unchanged, revoke/reissue), sharing lifecycle PASS47.867s. Migration/checksums PASS; actual album HTTP PASS12.8s.
 - Diff/secret scan clean. Stage04 and full M01-M10 P0 remain incomplete; album management and remaining gallery scope continue next.
+
+- Repeated Share Existing commit4ce4fd37666c5fc973193113249e359f73e62182 PUSHED; origin/master exact SHA verified. Knowns OS-RXZK1J done.
+
+## Task04.94 - Versioned album metadata command (Knowns OS-0Q4FR6)
+- SQL0132 implements ML-06 name/description editing with current lock_album_edit authorization, optimistic album version, immutable command receipt and single audit/outbox. No media/membership update. Public execution revoked; HTTP/runtime grant/UI follow in separate tasks.
+- Lint/typecheck PASS; real PostgreSQL test PASS8.121s: owner/editors, viewer denial, owner/editor concurrent stale-write rejection, identical retry, changed payload rejection, revoked retry and disconnecting writes denied, original media and membership rows unchanged. Migration/checksums PASS.
+- Diff/secret scan clean. This is the database slice only; Stage04 and full P0 remain incomplete.
