@@ -59,6 +59,24 @@ export class AlbumService {
     if (!result.rows[0]?.id) throw new AuthProviderError("denied");
     return { id: result.rows[0].id };
   }
+  async update(session: string, input: unknown) {
+    const hash = digest(session);
+    if (!input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (Object.keys(value).sort().join(",") !== "albumId,commandId,description,title,version" ||
+      !uuid(value.commandId) || !uuid(value.albumId) ||
+      typeof value.title !== "string" || !value.title.trim() || value.title.trim().length > 200 ||
+      (value.description !== null && typeof value.description !== "string") ||
+      typeof value.version !== "string" || !/^[1-9][0-9]{0,18}$/.test(value.version) ||
+      BigInt(value.version) > 9223372036854775807n)
+      throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<{ id: string }>(
+      "SELECT app_internal.update_album_metadata($1,$2,$3,$4,$5,$6) AS id",
+      [hash,value.commandId,value.albumId,value.version,value.title.trim(),value.description]);
+    if (!result.rows[0]?.id) throw new AuthProviderError("denied");
+    return { id: result.rows[0].id };
+  }
   async list(session: string): Promise<AlbumItem[]> {
     const hash = digest(session);
     const result = await this.db.query<AlbumItem>(

@@ -46,6 +46,22 @@ test("album HTTP creation persists one private album on retry",async({request})=
   expect(await (await request.get("/api/media/album?after="+albumPage.nextCursor,{headers:headers(1)})).json()).toEqual({albums:[],nextCursor:null});
   for(const query of ["after=","after=bad","after="+result.id+"&after="+result.id,"unknown=x"])
     expect((await request.get("/api/media/album?"+query,{headers:headers()})).status()).toBe(400);
+  const metadata={commandId:randomUUID(),albumId:result.id,version:"1",title:"Renamed album",description:null};
+  const patch=(data:unknown=metadata,i=0)=>request.patch("/api/media/album",{headers:headers(i),data});
+  expect((await patch(metadata,1)).status()).toBe(403);
+  expect((await request.patch("/api/media/album",{headers:{...headers(),Origin:"https://example.invalid"},data:metadata})).status()).toBe(403);
+  expect((await request.patch("/api/media/album",{headers:{Origin:headers().Origin},data:metadata})).status()).toBe(401);
+  for(const value of ["", "01", "0", "-1", "1.2", "9223372036854775808",1,null])
+    expect((await patch({...metadata,version:value})).status()).toBe(400);
+  expect((await patch({...metadata,title:" "})).status()).toBe(400);
+  expect((await patch({...metadata,ownerId:users[0]})).status()).toBe(400);
+  for(let i=0;i<2;i++){
+    const response=await patch();
+    expect(response.status()).toBe(200);expect(await response.json()).toEqual(result);
+  }
+  expect((await patch({...metadata,title:"Changed retry"})).status()).toBe(400);
+  expect((await patch({...metadata,commandId:randomUUID()})).status()).toBe(409);
+  expect((await db.query("SELECT title,description,version::text FROM m02.album WHERE id=$1",[result.id])).rows[0]).toEqual({title:"Renamed album",description:null,version:"2"});
   const hash=createHash("sha256").update(tokens[0]).digest("hex");
   const member=(await db.query("SELECT app_internal.register_media($1,gen_random_uuid(),'Synthetic membership photo','image/png','media',gen_random_uuid(),3,repeat('a',64)) AS id",[hash])).rows[0].id;
   const otherAlbum=albumPage.albums.find((item:{id:string})=>item.id!==result.id).id;

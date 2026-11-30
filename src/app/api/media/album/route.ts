@@ -86,7 +86,7 @@ export const GET = async (request: NextRequest) => {
     );
   }
 };
-export const POST = async (request: NextRequest) => {
+const mutate = async (request: NextRequest, update: boolean) => {
   try {
     const auth = authRuntime();
     const origin = request.headers.get("origin");
@@ -100,7 +100,7 @@ export const POST = async (request: NextRequest) => {
     );
     if (!match || !(await auth.sessions.actor(match[1])))
       return json({ error: "unauthenticated" }, 401);
-    const budget = await auth.pairing.consumeRequest(match[1], "media_album_create");
+    const budget = await auth.pairing.consumeRequest(match[1], update ? "media_album_update" : "media_album_create");
     if (!budget.allowed) {
       const response = json(
         { error: "rate_limited", retryAfter: budget.retry_after },
@@ -111,7 +111,7 @@ export const POST = async (request: NextRequest) => {
     }
     const input = await body(request);
     const record = input as Record<string, unknown>;
-    const { id } = await auth.album.create(match[1], record as never);
+    const { id } = update ? await auth.album.update(match[1], record) : await auth.album.create(match[1], record as never);
     return json({ id });
   } catch (error) {
     const reason =
@@ -126,3 +126,6 @@ export const POST = async (request: NextRequest) => {
     );
   }
 };
+
+export const POST = (request: NextRequest) => mutate(request, false);
+export const PATCH = (request: NextRequest) => mutate(request, true);

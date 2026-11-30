@@ -2206,3 +2206,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - SQL0132 implements ML-06 name/description editing with current lock_album_edit authorization, optimistic album version, immutable command receipt and single audit/outbox. No media/membership update. Public execution revoked; HTTP/runtime grant/UI follow in separate tasks.
 - Lint/typecheck PASS; real PostgreSQL test PASS8.121s: owner/editors, viewer denial, owner/editor concurrent stale-write rejection, identical retry, changed payload rejection, revoked retry and disconnecting writes denied, original media and membership rows unchanged. Migration/checksums PASS.
 - Diff/secret scan clean. This is the database slice only; Stage04 and full P0 remain incomplete.
+
+- Album metadata DB commit778167fde9346911e4306be2a15088df08526030 PUSHED; origin/master exact SHA verified. Knowns OS-0Q4FR6 done.
+
+## Task04.95 - Album metadata HTTP update (Knowns OS-5XC3CP)
+- PATCH /api/media/album shares bounded4000-byte JSON/origin/session/error handling with POST; strict metadata DTO and canonical positive bigint string version. Dedicated30/min budget and explicit runtime function grant.
+- Migration/provision/lint/typecheck/build PASS; real HTTP album scenario PASS12.0s includes rename/null description, retry, stale409, malformed version/fields400, missing session401 and foreign/origin403. Existing album creation/paging/membership/sharing scenario still passes.
+- Diff/secret scan clean; inherited service formatting excluded from commit. Album detail read context and edit UI remain next; Stage04/full P0 incomplete.
