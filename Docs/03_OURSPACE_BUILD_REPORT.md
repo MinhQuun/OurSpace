@@ -2192,3 +2192,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Owner selecting shared destination gets Keep Private, Share Existing, Create Shared Copy with distinct privacy explanations and explicit confirmation. POST uses atomic decision DTO and current owner sharingVersion; DELETE preserves existing semantics. Pending retries freeze mode/version/payload.409 refreshes context and requires a new selection/confirmation.
 - Lint/typecheck/build PASS after correcting generated test prefix UTF-8 decoding error. Actual desktop/mobile decision+membership4/4 PASS46.5s; expanded conflict scenario2/2 PASS26.6s verifies original private with copy visible, lost-response retry exactly one copy, same-source share, stale-version no silent write and reconfirmation. Source ownership gate uses owner-only context previously HTTP-tested.
 - Diff/secret scan clean. Pending command remains mounted-memory only; bulk album operations, complete album detail/rename/cover and other M02 P0 remain incomplete. Stage04/full P0 incomplete.
+
+- Three-choice album UI commit9e84301e49d168cefe6f5f4b7818fddb87acf446 PUSHED; origin/master exact SHA verified. Knowns OS-3Y2NWV done.
+
+## Task04.93 - Repeated Share Existing (Knowns OS-RXZK1J)
+- Reproduced duplicate live-grant failure with a fresh command/current source version. Migration0131 preserves existing grant rows under the resource lock and creates a viewer grant only when no live grant exists. Command receipts, revision/audit/outbox remain intact.
+- Lint/typecheck PASS; actual PostgreSQL atomic decision regression PASS10.902s (repeat, editor row unchanged, revoke/reissue), sharing lifecycle PASS47.867s. Migration/checksums PASS; actual album HTTP PASS12.8s.
+- Diff/secret scan clean. Stage04 and full M01-M10 P0 remain incomplete; album management and remaining gallery scope continue next.
