@@ -2248,3 +2248,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Album panel selects cover from loaded gallery results or default; more results use existing gallery paging. Exclusive metadata/cover drafts retain selection version, freeze uncertain PUT retries and share navigation safeguards. Authorized preview displays safe fallback on failure; no automatic media sharing.
 - Lint/typecheck/build PASS. Metadata desktop/mobile regression2/2 PASS. Real PNG cover E2E desktop16.4s/mobile16.6s PASS: lost response exact retry, rendered image naturalWidth positive, fresh-page preview failure fallback, clear to null. Runner handle expired after both PASS outputs; test-results/.last-run.json confirms passed with no failed tests.
 - Fixed accessible name for cover select discovered by E2E. Failure test now loads a fresh page rather than expecting an already decoded image to refetch on pageshow. Diff/secret scan clean. Mounted-memory draft/retry only; complete album library/sorting/trash/share and remaining M02 P0 still incomplete.
+
+- Album cover UI commitc9c7f0d6a0945b71048ae381155f1c951fd4b2b1 PUSHED; origin/master exact SHA verified. Knowns OS-NSPK9V done.
+
+## Task04.101 - Album Trash lifecycle integration (Knowns OS-JHVQ96)
+- SQL0136 owner-confirmed/versioned trash hides source album and creates30-day Trash Center item. Serialized receipt retries preserve identity. M02-album transition trigger applies Restore to source and Purge to album metadata/memberships only; originals untouched. Restore preserves current grants, never revives revoked ones. Purging an already restored album is rejected.
+- Lint/typecheck PASS; actual PostgreSQL lifecycle PASS10.415s: confirmation/stale/editor denial, one item on retry,30-day deadline, source hidden/restored, revoked partner grant stays denied, retry after restore does not retrash, expired restore denied, expired purge leaves original resource/media unchanged. Migration/checksums and secret/diff checks PASS.
+- SQL discovery reports no SQL LSP; Knowns literal edits still succeed. Database slice only; album Trash HTTP/UI and full M02 lifecycle coverage remain. Stage04/full P0 incomplete.
