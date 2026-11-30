@@ -2078,3 +2078,187 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Gallery now consumes existing PreferenceRuntime. Until explicitly overridden, timezone follows loaded account preference; override remains separate from asynchronous preference updates. Clear All returns to account timezone. Saved timezone is included even outside preset options. Uploaded timestamps use existing account date/time formatter.
 - Lint/typecheck/production build PASS; actual desktop/mobile owner/shared4/4 PASS3.0m. Real fixture stores UTC personal preference and verifies gallery default and Clear All, with existing explicit zone switching and privacy regression. Diff/secret scan clean.
 - Stage04/full P0 incomplete; captured date pipeline, remaining search fields/sorts and other module work remain.
+
+- Gallery account timezone commit39a0a3f32f22d2dfed700e4323f79d30fbbecd5a PUSHED; origin/master exact SHA verified. Knowns OS-MYWGB6 done.
+
+## Task04.77 - Album-aware gallery search foundation (Knowns OS-BNTH0P)
+- Migration0122 adds optional manual album membership predicate requiring current album readability AND individual media ACL before keyset limit, combined with prior filters. No album metadata/counts projected; absent upload bounds use UTC only as inert timezone default.
+- Migration/provision/lint/typecheck PASS. Actual PostgreSQL album lifecycle PASS7.387s proves empty album, own member match, shared album with private media hidden, both grants visible, removed membership hidden and revoked album hidden despite media grant. Diff/secret scan clean.
+- Found inherited defects requiring next fixes: AlbumService.create calls5 SQL placeholders with4 arguments; album add/remove commands emit constant source_revision1, so re-add fails unique outbox(source_module,source_id,source_revision,event_type). Initial new test exposed re-add failure. Filter fixture restoration currently uses direct membership INSERT explicitly; this is NOT proof re-add command works.
+- Album HTTP/UI filter pending; Stage04/full P0 incomplete.
+
+- Album filter query commit230c27de9f2540313bff854927c16abc4d981c60 PUSHED; origin/master exact SHA verified. Knowns OS-BNTH0P done.
+
+## Task04.78 - Repair album creation HTTP runtime (Knowns OS-2JC7MQ)
+- Fixed register_album binding from five placeholders to four arguments. Real HTTP exposed missing album request policies and runtime EXECUTE grants; migration0123 and explicit provision allowlist repair both without changing applied migrations.
+- Lint/typecheck PASS; production build PASS before runtime-only provision changes. Actual HTTP create/retry/private listing/cross-origin/payload mismatch PASS (1 test,2.1s); PostgreSQL album ACL regression PASS7.443s. Initial HTTP503 reproduced before missing policies/grants were fixed.
+- Unrelated inherited service formatting remains unstaged. Album repeated membership command outbox defect and gallery album API/UI remain next; Stage04/full P0 incomplete.
+
+- Album runtime fix commit9a84dd7559f8ff64ada8f2d4a39541cc279daa87 PUSHED; origin/master exact SHA verified. Knowns OS-2JC7MQ done. Migration trailing blank line warning is cosmetic; applied checksum preserved.
+
+## Task04.79 - Repair repeated album membership commands (Knowns OS-7RFWHY)
+- Migration0124 serializes membership commands on album row before receipt lookup, increments album version and emits membership events using album identity/revision. Fixes repeat add/remove and same media in multiple albums without constant outbox-key collisions. No consumer of the previous membership event source was found.
+- Replaced direct membership fixture restoration with real commands. Lint/typecheck PASS; PostgreSQL lifecycle, sequential retries, two concurrent identical commands, single audit/outbox, multiple albums and ACL regression PASS13.602s; migration/checksums PASS. Diff and secret scan clean.
+- Album membership HTTP runtime and gallery album API/UI remain pending; Stage04/full P0 incomplete.
+
+- Album membership fix commit1a545a541ff76afc9276a1eeb0f39cadadf5f1a5 PUSHED; origin/master exact SHA verified. Knowns OS-7RFWHY done.
+
+## Task04.80 - Album filter HTTP gallery (Knowns OS-MHHQRH)
+- Gallery API accepts one strict album UUID, includes it and all combined filters in cursor scope, and dispatches ACL-aware SQL0122. Invalid/duplicate values fail400; inaccessible/nonexistent album returns empty.
+- Lint/typecheck/production build PASS. Actual HTTP album test PASS13.6s: empty album,52 synthetic metadata members paged50+2 without duplicates, combined query/type/uploader, video mismatch, foreign/private isolation, absent album and changed cursor scope. This fixture verifies filtering, not real video ingestion.
+- Diff/secret scan clean. Album selection UI and remaining M02 P0 pending; Stage04/full P0 incomplete.
+
+- Album gallery API commit58506b1f6f7bd531961ebaafca88aa717462cedd PUSHED; origin/master exact SHA verified. Knowns OS-MHHQRH done.
+
+## Task04.81 - Album selector in gallery (Knowns OS-1KTR1N)
+- Added private album choices, combined gallery filtering, Clear All reset, viewer-close refresh and filtered empty state. Abort/visibility revalidation clears stale album titles while preserving selection; failed choices never broaden the media query. Titles render as React text.
+- Lint/typecheck/build PASS. Desktop owner/shared and mobile shared passed initial run; mobile owner initially timed out at pre-existing upload pause completion (5s, still verifying). Aligned that completion wait to existing15s upload assertions, preserving persisted-count/pending-count checks. Mobile owner rerun PASS1.7m. All four scenarios now passed; real album membership and real upload bytes exercised.
+- Tool usage-limit review interruption prevented initial retry; resumed without losing work. Diff/secret scan clean. Existing album list endpoint remains unbounded and needs paging; shared-album selector revocation browser case and full album management still pending. Stage04/full P0 incomplete.
+
+- Album selector commit1f60b6e777a7984497d7aae743bdb2584862232a PUSHED; origin/master exact SHA verified. Knowns OS-1KTR1N done.
+
+## Task04.82 - Paged album choices (Knowns OS-ARNB50)
+- Migration0125 returns only id/title with current ACL before51-row keyset limit. HTTP GET album uses strict optional UUID after, rejects duplicate/unknown params, returns50+nextCursor. Existing SQL list retained for internal compatibility. Runtime grant explicit.
+- Selector appends/deduplicates pages, clears cursor/labels on refresh, hidden tab or failure, preserves selected UUID while its page is unverified.
+- Migration/provision/lint/typecheck/build PASS; actual HTTP52 albums50+2, minimal projection, foreign-page privacy and invalid cursors, plus desktop/mobile load-more and refresh PASS3/3 in20.8s. Diff/secret scan clean. Inherited album service formatting remains unstaged.
+- Shared album selector revocation case, album management and remaining M02 P0 still pending; Stage04/full P0 incomplete.
+
+- Album choices paging commit65e046ffa6c2d6801128e463a4611fdb3e3de305 PUSHED; origin/master exact SHA verified. Knowns OS-ARNB50 done.
+
+## Task04.83 - Shared album browser revocation (Knowns OS-C8FAEJ)
+- Extended actual two-account upload/browser test: shared album choice does not expose private member; separate media grant reveals it; revoking album grant and pageshow revalidation removes title/results while retaining selected UUID. Clear All reveals still-authorized media independently. Existing viewer/editor/revoke/frozen-Space assertions retained.
+- Lint/typecheck PASS; desktop/mobile2/2 PASS1.2m. No production code change; tested existing production build from Task04.82. Diff/secret scan clean. This proves revalidation behavior, not instantaneous realtime revocation of already rendered content.
+- Full album management and remaining M02 P0 pending; Stage04/full P0 incomplete.
+
+- Shared album revocation test commit5f0f346d8fd507dab1ef23026c941057b919223f PUSHED; origin/master exact SHA verified. Knowns OS-C8FAEJ done.
+
+## Task04.84 - Create private albums from gallery (Knowns OS-1WG6KE)
+- Added real create form with required title, optional description and Private default explanation. Successful creation selects new empty album and refreshes choices. Pending command/payload remains immutable after uncertain response; retry reuses exact command rather than creating duplicate. Byte limit checked before submission.
+- Lint/typecheck/build PASS. Actual desktop/mobile creation+choice paging4/4 PASS20.9s: first POST really persists then response deliberately lost; retry identical body, exactly one database album, no resource grants, description preserved, safe literal title, selected empty album and no mobile overflow. Fault injection tests uncertainty only; success uses real API/database.
+- Diff/secret scan clean. Pending command persists in mounted form only; reload recovery not implemented. Cover/shared creation controls and full album management remain pending; AC-M02-17 partially covered, Stage04/full P0 incomplete.
+
+- Private album creation commitb736d101c0d0b82b3a72120991323bdb353ca26d PUSHED; origin/master exact SHA verified. Knowns OS-1WG6KE done.
+
+## Task04.85 - Album membership HTTP runtime (Knowns OS-TSJ4PK)
+- Migration0126 permits add/remove request policies; local provisioning adds bounded defaults and explicit EXECUTE grants for two membership functions. Existing HTTP commands now usable by runtime.
+- Migration/provision/lint/typecheck PASS; actual HTTP album scenario PASS12.8s on existing production build (runtime configuration change). Verifies foreign actor403, cross-origin403, invalid input400, exact add/remove retries, re-add, same media in two albums, removal preserving other membership and untrashed original.
+- Diff/secret scan clean. Existing creator-only membership policy needs alignment with approved shared-editor semantics before full album P0; shared-private confirmation UI and full management pending. Stage04/full P0 incomplete.
+
+- Album membership runtime commitc57287a5449458eb94efe4eb93dd1d7efe4a9d83 PUSHED; origin/master exact SHA verified. Knowns OS-TSJ4PK done.
+
+## Task04.86 - Shared album editor membership (Knowns OS-KY3TAF)
+- Migration0127 replaces creator-only membership gate with locked private-owner/shared-owner-or-editor authorization, following existing active-Space lock order. Rechecks live grants/resource state before receipts; shared owner cannot bypass frozen Space through private path. Membership requires a readable actual media row, including removal to prevent blind edits of private partner items.
+- Lint/typecheck PASS; PostgreSQL lifecycle/concurrency PASS17.961s verifies owner/editor additions both retained, viewer denial, editor removal/retry, revoked/frozen retry denial and independent private-album writes. Local migration checksums PASS; HTTP private membership regression PASS. No browser code changed.
+- Diff/secret scan clean. Shared-private media confirmation choices and membership UI remain pending; not full album P0. Stage04/full P0 incomplete.
+
+- Shared album editor commitcd9f558f626184942f4c8fc67da3ecf1bd674a27 PUSHED; origin/master exact SHA verified. Knowns OS-KY3TAF done.
+
+## Task04.87 - Editable album destinations (Knowns OS-F7120R)
+- SQL0128 adds advisory paged id/title/is_shared destinations mirroring current locked album edit policy; API accepts strict editable=true. Viewer/frozen shared albums excluded, private owner album remains available. Mutation commands retain authoritative locks.
+- Lint/typecheck/build/migration/provision PASS. PostgreSQL lifecycle PASS19.029s includes private owner, viewer exclusion, shared editor and frozen Space; actual HTTP52 albums50+2, minimal projection, foreign privacy and invalid flags PASS16.9s after tool usage-limit interruption.
+- Diff/secret scan clean; inherited service formatting excluded. Destination selection UI/confirmation remains next; Stage04/full P0 incomplete.
+
+- Editable album destinations commit018714236b50a06737ff5ab18fcab9d092f3eb6b PUSHED; origin/master exact SHA verified. Knowns OS-F7120R done.
+
+## Task04.88 - Viewer album membership controls (Knowns OS-QJMVSY)
+- Added paged editable destination selector in viewer, explicit keep-current-rights confirmation, add/remove commands and exact pending retry. Failed/revalidated choices clear stale titles; viewer dirty guard includes pending album mutation alongside metadata/favorite drafts. Removal never deletes original.
+- Lint/typecheck/build PASS; desktop/mobile actual upload + membership retry/noncascade/leave-guard and existing shared ACL regression4/4 PASS1.7m. Lost first response occurs after real server write; retry body identical, two album memberships persist once, remove leaves other album/original intact and gallery filter empty. Diff/secret scan clean.
+- Current UI covers keep-current-rights path; Share Existing/Shared Copy alternatives, bulk add/remove and complete album detail/cover/rename remain P0 work. Pending retry is mounted-memory only. Stage04/full P0 incomplete.
+
+- Viewer album membership commit076fa232b69caa381d5fbe3f6afd0109eaa76b00 PUSHED; origin/master exact SHA verified. Knowns OS-QJMVSY done.
+
+## Task04.89 - Atomic album sharing decision (Knowns OS-NRCFK9)
+- Migration0129 combines explicit Keep Private/Share Existing/Shared Copy with membership in one transaction. Recipient and Space derive from editable shared album; sharing requires source ownership and supplied resource version. Outer command receipt returns same resulting media on retry; child sharing/membership commands retain established audits/outbox and identity semantics.
+- Lint/typecheck PASS; actual PostgreSQL decision scenario PASS12.260s verifies original/copy privacy, exact retry, invalid confirmation/version/body reuse, nonowner denial, frozen retry denial, and injected membership failure rolling back new copy. Local migration/checksums and prior membership lifecycle regression PASS. Diff/secret scan clean.
+- Database foundation only: runtime grant/API/context/UI wiring not yet implemented; no claim complete shared-album decision flow. Stage04/full P0 incomplete.
+
+- Atomic album decision commit8dc493cd22e91fef8a84b6788b1fc731c8c0f5cb PUSHED; origin/master exact SHA verified. Knowns OS-NRCFK9 done.
+
+## Task04.90 - Atomic album decision HTTP (Knowns OS-HM9HS6)
+- Existing membership POST dispatches explicit mode payload to validated decision service. Exact fields required; canonical bounded bigint sourceVersion, confirmation true and mode allowlist enforced. No client recipient override. Runtime grant explicit; legacy membership requests retained.
+- Provision/lint/typecheck/build PASS; actual HTTP decision scenario PASS14.5s verifies private original hidden404, Shared Copy visible to partner with original still hidden, identical retry one copy, Share Existing same ID, stale version409, malformed input400, frozen retry403. Initial fixture issues corrected: Space/members created in one transaction, detail privacy contract404 rather than403.
+- Diff/secret scan clean. UI source-version/context and three-choice controls still pending; Stage04/full P0 incomplete.
+
+- Atomic album decision HTTP commitb7e64f4e6bb9c048764d5467575b691343c06eb6 PUSHED; origin/master exact SHA verified. Knowns OS-HM9HS6 done.
+
+## Task04.91 - Owner sharing version context (Knowns OS-2SRGGW)
+- SQL0130 exposes current resource version only to readable media owner. Detail API/type adds nullable sharingVersion, separate from metadata version; runtime grant explicit. Partner receives null even with media access.
+- Migration/provision/lint/typecheck/build PASS before interruption. Resume checked worktree/HEAD; real HTTP PASS16.9s verifies owner uses returned version for copy, partner null, Share Existing increments sharingVersion1->2 without metadata version change. Tool usage-limit had prevented initial test execution; resumed test now complete.
+- Diff/secret scan clean. Three-choice UI remains next; Stage04/full P0 incomplete.
+
+- Owner sharing context commita7c00b27a1692b1a416fcd90e4dff48785dc07b9 PUSHED; origin/master exact SHA verified. Knowns OS-2SRGGW done.
+
+## Task04.92 - Three-choice shared album UI (Knowns OS-3Y2NWV)
+- Owner selecting shared destination gets Keep Private, Share Existing, Create Shared Copy with distinct privacy explanations and explicit confirmation. POST uses atomic decision DTO and current owner sharingVersion; DELETE preserves existing semantics. Pending retries freeze mode/version/payload.409 refreshes context and requires a new selection/confirmation.
+- Lint/typecheck/build PASS after correcting generated test prefix UTF-8 decoding error. Actual desktop/mobile decision+membership4/4 PASS46.5s; expanded conflict scenario2/2 PASS26.6s verifies original private with copy visible, lost-response retry exactly one copy, same-source share, stale-version no silent write and reconfirmation. Source ownership gate uses owner-only context previously HTTP-tested.
+- Diff/secret scan clean. Pending command remains mounted-memory only; bulk album operations, complete album detail/rename/cover and other M02 P0 remain incomplete. Stage04/full P0 incomplete.
+
+- Three-choice album UI commit9e84301e49d168cefe6f5f4b7818fddb87acf446 PUSHED; origin/master exact SHA verified. Knowns OS-3Y2NWV done.
+
+## Task04.93 - Repeated Share Existing (Knowns OS-RXZK1J)
+- Reproduced duplicate live-grant failure with a fresh command/current source version. Migration0131 preserves existing grant rows under the resource lock and creates a viewer grant only when no live grant exists. Command receipts, revision/audit/outbox remain intact.
+- Lint/typecheck PASS; actual PostgreSQL atomic decision regression PASS10.902s (repeat, editor row unchanged, revoke/reissue), sharing lifecycle PASS47.867s. Migration/checksums PASS; actual album HTTP PASS12.8s.
+- Diff/secret scan clean. Stage04 and full M01-M10 P0 remain incomplete; album management and remaining gallery scope continue next.
+
+- Repeated Share Existing commit4ce4fd37666c5fc973193113249e359f73e62182 PUSHED; origin/master exact SHA verified. Knowns OS-RXZK1J done.
+
+## Task04.94 - Versioned album metadata command (Knowns OS-0Q4FR6)
+- SQL0132 implements ML-06 name/description editing with current lock_album_edit authorization, optimistic album version, immutable command receipt and single audit/outbox. No media/membership update. Public execution revoked; HTTP/runtime grant/UI follow in separate tasks.
+- Lint/typecheck PASS; real PostgreSQL test PASS8.121s: owner/editors, viewer denial, owner/editor concurrent stale-write rejection, identical retry, changed payload rejection, revoked retry and disconnecting writes denied, original media and membership rows unchanged. Migration/checksums PASS.
+- Diff/secret scan clean. This is the database slice only; Stage04 and full P0 remain incomplete.
+
+- Album metadata DB commit778167fde9346911e4306be2a15088df08526030 PUSHED; origin/master exact SHA verified. Knowns OS-0Q4FR6 done.
+
+## Task04.95 - Album metadata HTTP update (Knowns OS-5XC3CP)
+- PATCH /api/media/album shares bounded4000-byte JSON/origin/session/error handling with POST; strict metadata DTO and canonical positive bigint string version. Dedicated30/min budget and explicit runtime function grant.
+- Migration/provision/lint/typecheck/build PASS; real HTTP album scenario PASS12.0s includes rename/null description, retry, stale409, malformed version/fields400, missing session401 and foreign/origin403. Existing album creation/paging/membership/sharing scenario still passes.
+- Diff/secret scan clean; inherited service formatting excluded from commit. Album detail read context and edit UI remain next; Stage04/full P0 incomplete.
+
+- Album metadata HTTP commit3d213a3d1e22b513157dc2abd47dc40d2af9150b PUSHED; origin/master exact SHA verified. Knowns OS-5XC3CP done.
+
+## Task04.96 - Album detail read context (Knowns OS-9ZQVK8)
+- SQL0134 and strict GET album?id return ACL-filtered title/description/string version/advisory can_edit/is_shared, with404 for inaccessible/missing albums. No membership counts exposed. Explicit runtime grant; existing list budget retained.
+- Migration/provision/lint/typecheck/build PASS. Actual HTTP PASS13.4s verifies exact owner DTO, foreign/missing404, malformed query400, editor/viewer differences, revocation404, disconnecting owner read-only. Initial test incorrectly expected partner read during disconnect without processing window; corrected to404 per existing SQL0042 ACL.
+- Prior tool usage-limit interrupted test edits; resumed same live call and verified completion. Diff/secret scan clean; inherited formatting excluded. Album edit UI next; Stage04/full P0 incomplete.
+
+- Album detail context commit12df3008036e261eeb0252e0d89af0a93e778c7d PUSHED; origin/master exact SHA verified. Knowns OS-9ZQVK8 done.
+
+## Task04.97 - Album metadata editing UI (Knowns OS-APZP0W)
+- Selected album panel displays current readable metadata and editing only with advisory can_edit; server rechecks. Draft retains original version through visibility revalidation. Pending PATCH freezes payload, uncertain result retries same command,409 requires explicit discard/reload. Album switching/create/clear disabled while draft/pending; unload/link navigation warns. Hidden/unavailable detail is masked.
+- Lint/typecheck/build PASS; actual desktop/mobile edit tests2/2 PASS9.3s (real write then lost response, same retry payload, stale version409 after concurrent update/revalidation, cancel/confirm reload, inaccessible content removed). Creation/membership regressions4/4 PASS35.7s. Secret/diff checks clean.
+- Pending commands/drafts remain mounted-memory only; reload persistence, full album cover/sort/trash/share workflows and other M02 P0 remain. Stage04/full P0 incomplete.
+
+- Album metadata UI commitdbf5f1be741f9b156b6b4923292b3c4f5eb6b272 PUSHED; origin/master exact SHA verified. Knowns OS-APZP0W done.
+
+## Task04.98 - Album cover reference and authorization (Knowns OS-TWHM0K)
+- SQL0135 nullable media reference and versioned set/clear cover command reuse current album editor lock, require readable media, preserve receipt/audit/outbox. ACL-filtered scalar reader returns no reference for inaccessible album/media or trashed media. No implicit media sharing, copying or membership changes.
+- Lint/typecheck/migration checksums PASS; real PostgreSQL cover test PASS10.549s (retry/conflict, private cover hidden to shared-album editor, media grant/revoke, trashed fallback, clear); metadata concurrency regression PASS9.301s. Diff/secret scan clean.
+- Database slice only; cover HTTP/UI/preview fallback follow next. Stage04/full P0 incomplete.
+
+- Album cover DB commitbc656e3875b2df9a06e7497daafb9e52d9ce35c8 PUSHED; origin/master exact SHA verified. Knowns OS-TWHM0K done.
+
+## Task04.99 - Album cover HTTP commands (Knowns OS-XDRJTE)
+- PUT /api/media/album accepts exact command/album/version/media-nullable DTO using existing update budget and bounded authenticated origin-checked handler. Detail adds cover_media_id via ACL-filtered scalar; explicit runtime function grants.
+- Provision/lint/typecheck/build PASS; real HTTP PASS13.7s verifies set/retry/clear/stale409, invalid400, foreign/origin403, private cover null for shared-album editor, then readable reference only after separate media sharing. Existing metadata/paging/membership/sharing checks pass. Diff/secret scan clean; inherited formatting excluded.
+- Cover selection/preview UI next; Stage04/full P0 incomplete.
+
+- Album cover HTTP commit05b960b82eccd4005320220b41e500ad5b00bd1a PUSHED; origin/master exact SHA verified. Knowns OS-XDRJTE done.
+
+## Task04.100 - Album cover selection and preview UI (Knowns OS-NSPK9V)
+- Album panel selects cover from loaded gallery results or default; more results use existing gallery paging. Exclusive metadata/cover drafts retain selection version, freeze uncertain PUT retries and share navigation safeguards. Authorized preview displays safe fallback on failure; no automatic media sharing.
+- Lint/typecheck/build PASS. Metadata desktop/mobile regression2/2 PASS. Real PNG cover E2E desktop16.4s/mobile16.6s PASS: lost response exact retry, rendered image naturalWidth positive, fresh-page preview failure fallback, clear to null. Runner handle expired after both PASS outputs; test-results/.last-run.json confirms passed with no failed tests.
+- Fixed accessible name for cover select discovered by E2E. Failure test now loads a fresh page rather than expecting an already decoded image to refetch on pageshow. Diff/secret scan clean. Mounted-memory draft/retry only; complete album library/sorting/trash/share and remaining M02 P0 still incomplete.
+
+- Album cover UI commitc9c7f0d6a0945b71048ae381155f1c951fd4b2b1 PUSHED; origin/master exact SHA verified. Knowns OS-NSPK9V done.
+
+## Task04.101 - Album Trash lifecycle integration (Knowns OS-JHVQ96)
+- SQL0136 owner-confirmed/versioned trash hides source album and creates30-day Trash Center item. Serialized receipt retries preserve identity. M02-album transition trigger applies Restore to source and Purge to album metadata/memberships only; originals untouched. Restore preserves current grants, never revives revoked ones. Purging an already restored album is rejected.
+- Lint/typecheck PASS; actual PostgreSQL lifecycle PASS10.415s: confirmation/stale/editor denial, one item on retry,30-day deadline, source hidden/restored, revoked partner grant stays denied, retry after restore does not retrash, expired restore denied, expired purge leaves original resource/media unchanged. Migration/checksums and secret/diff checks PASS.
+- SQL discovery reports no SQL LSP; Knowns literal edits still succeed. Database slice only; album Trash HTTP/UI and full M02 lifecycle coverage remain. Stage04/full P0 incomplete.
+
+- Album Trash DB commitf7e1ff3574b688607b3c1c6daf34e6ed6a741db1 PUSHED; origin/master exact SHA verified. Knowns OS-JHVQ96 done.
+
+## Task04.102 - Album Trash HTTP command (Knowns OS-YV65ZN)
+- DELETE /api/media/album validates exact confirmed command/album/version DTO and invokes owner-only SQL0136. Reuses bounded JSON, origin/session checks and update budget; explicit runtime grant.
+- Provision/lint/typecheck/build PASS; actual HTTP2/2 PASS16.9s: new trash/restore447ms checks denial/malformed/stale, identical trash retry, hidden album with readable original, owner-only Trash listing, identical restore retry and original membership/resource intact; existing album scenario13.9s passes. Diff/secret checks clean; inherited formatting excluded.
+- HTTP test uses synthetic media metadata to prove lifecycle; actual browser upload/preview coverage belongs to existing media E2E. Trash UI next; Stage04/full P0 incomplete.

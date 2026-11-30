@@ -69,8 +69,16 @@ export const GET = async (request: NextRequest) => {
       response.headers.set("Retry-After", String(budget.retry_after));
       return response;
     }
-    const albums = await auth.album.list(match[1]);
-    return json({ albums });
+    const params=request.nextUrl.searchParams;
+    if (params.has("id")) {
+      if (params.getAll("id").length !== 1 || [...params.keys()].some(key => key !== "id"))
+        return json({error:"invalid_input"},400);
+      const detail = await auth.album.detail(match[1],params.get("id")!);
+      return detail ? json(detail) : json({error:"not_found"},404);
+    }
+    if([...params.keys()].some(key=>!["after","editable"].includes(key))||params.getAll("after").length>1||params.getAll("editable").length>1||(params.has("editable")&&params.get("editable")!=="true"))
+      return json({error:"invalid_input"},400);
+    return json(await auth.album.choices(match[1],params.get("after")??undefined,params.has("editable")));
   } catch (error) {
     const reason =
       error instanceof AuthProviderError
@@ -84,7 +92,7 @@ export const GET = async (request: NextRequest) => {
     );
   }
 };
-export const POST = async (request: NextRequest) => {
+const mutate = async (request: NextRequest, mode: "create" | "metadata" | "cover" | "trash") => {
   try {
     const auth = authRuntime();
     const origin = request.headers.get("origin");
@@ -98,7 +106,7 @@ export const POST = async (request: NextRequest) => {
     );
     if (!match || !(await auth.sessions.actor(match[1])))
       return json({ error: "unauthenticated" }, 401);
-    const budget = await auth.pairing.consumeRequest(match[1], "media_album_create");
+    const budget = await auth.pairing.consumeRequest(match[1], mode === "create" ? "media_album_create" : "media_album_update");
     if (!budget.allowed) {
       const response = json(
         { error: "rate_limited", retryAfter: budget.retry_after },
@@ -109,7 +117,7 @@ export const POST = async (request: NextRequest) => {
     }
     const input = await body(request);
     const record = input as Record<string, unknown>;
-    const { id } = await auth.album.create(match[1], record as never);
+    const { id } = mode === "trash" ? await auth.album.trash(match[1], record) : mode === "cover" ? await auth.album.cover(match[1], record) : mode === "metadata" ? await auth.album.update(match[1], record) : await auth.album.create(match[1], record as never);
     return json({ id });
   } catch (error) {
     const reason =
@@ -124,3 +132,8 @@ export const POST = async (request: NextRequest) => {
     );
   }
 };
+
+export const POST = (request: NextRequest) => mutate(request, "create");
+export const PATCH = (request: NextRequest) => mutate(request, "metadata");
+export const PUT = (request: NextRequest) => mutate(request, "cover");
+export const DELETE = (request: NextRequest) => mutate(request, "trash");
