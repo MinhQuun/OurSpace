@@ -77,6 +77,22 @@ export class AlbumService {
     if (!result.rows[0]?.id) throw new AuthProviderError("denied");
     return { id: result.rows[0].id };
   }
+  async trash(session: string, input: unknown) {
+    const hash = digest(session);
+    if (!input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (Object.keys(value).sort().join(",") !== "albumId,commandId,confirmed,version" ||
+      !uuid(value.commandId) || !uuid(value.albumId) || value.confirmed !== true ||
+      typeof value.version !== "string" || !/^[1-9][0-9]{0,18}$/.test(value.version) ||
+      BigInt(value.version) > 9223372036854775807n)
+      throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<{id:string}>(
+      "SELECT app_internal.trash_album($1,$2,$3,$4,$5) AS id",
+      [hash,value.commandId,value.albumId,value.version,value.confirmed]);
+    if (!result.rows[0]?.id) throw new AuthProviderError("denied");
+    return {id:result.rows[0].id};
+  }
   async cover(session: string, input: unknown) {
     const hash = digest(session);
     if (!input || typeof input !== "object" || Array.isArray(input))

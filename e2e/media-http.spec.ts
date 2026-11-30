@@ -5,6 +5,43 @@ import { Pool } from "pg";
 import sharp from "sharp";
 import { localStorageToken } from "./support/local-storage";
 
+test("album HTTP trash restores source and preserves media",async({request})=>{
+ const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
+ const users=[randomUUID(),randomUUID()],sessions=users.map(()=>randomUUID()),tokens=users.map(()=>randomBytes(32).toString("base64url"));
+ const headers=(i=0)=>({Origin:"http://127.0.0.1:3103",Cookie:`ourspace_session=${sessions[i]}:${tokens[i]}`});
+ try{
+  for(let i=0;i<2;i++){
+   await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[users[i]]);
+   await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[sessions[i],users[i],createHash("sha256").update(tokens[i]).digest("hex")]);
+  }
+  const hash=createHash("sha256").update(tokens[0]).digest("hex");
+  const album=(await db.query("SELECT app_internal.register_album($1,gen_random_uuid(),'Trash HTTP album',NULL) AS id",[hash])).rows[0].id;
+  const media=(await db.query("SELECT app_internal.register_media($1,gen_random_uuid(),'Preserved media','image/png','media',gen_random_uuid(),3,repeat('a',64)) AS id",[hash])).rows[0].id;
+  await db.query("INSERT INTO m02.media_album(media_id,album_id) VALUES ($1,$2)",[media,album]);
+  const input={commandId:randomUUID(),albumId:album,version:"1",confirmed:true};
+  const remove=(data:unknown=input,i=0)=>request.delete("/api/media/album",{headers:headers(i),data});
+  expect((await remove(input,1)).status()).toBe(403);
+  expect((await request.delete("/api/media/album",{headers:{...headers(),Origin:"https://example.invalid"},data:input})).status()).toBe(403);
+  for(const invalid of [{...input,confirmed:false},{...input,version:1},{...input,extra:true}])
+   expect((await remove(invalid)).status()).toBe(400);
+  expect((await remove({...input,version:"99"})).status()).toBe(409);
+  const deleted=await remove();expect(deleted.status()).toBe(200);const result=await deleted.json();
+  expect(await (await remove()).json()).toEqual(result);
+  expect((await request.get("/api/media/album?id="+album,{headers:headers()})).status()).toBe(404);
+  expect((await request.get("/api/media/detail/"+media,{headers:headers()})).status()).toBe(200);
+  const trashed=await (await request.get("/api/trash/list",{headers:headers()})).json();
+  expect(trashed.items).toHaveLength(1);expect(trashed.items[0]).toMatchObject({id:result.id,source_id:album,source_module:"M02",source_type:"album"});
+  expect((await (await request.get("/api/trash/list",{headers:headers(1)})).json()).items).toEqual([]);
+  const restore={commandId:randomUUID(),itemId:result.id};
+  for(let i=0;i<2;i++){
+   const response=await request.post("/api/trash/restore",{headers:headers(),data:restore});
+   expect(response.status()).toBe(200);expect(await response.json()).toEqual({restored:result.id});
+  }
+  expect((await request.get("/api/media/album?id="+album,{headers:headers()})).status()).toBe(200);
+  expect((await db.query("SELECT media_id FROM m02.media_album WHERE album_id=$1",[album])).rows).toEqual([{media_id:media}]);
+  expect((await db.query("SELECT deleted_at FROM m10.resources WHERE id=$1",[media])).rows[0].deleted_at).toBeNull();
+ }finally{await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",[users]);await db.end();}
+});
 test("album HTTP creation persists one private album on retry",async({request})=>{
  test.setTimeout(60000);
  const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});

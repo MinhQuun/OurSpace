@@ -2255,3 +2255,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - SQL0136 owner-confirmed/versioned trash hides source album and creates30-day Trash Center item. Serialized receipt retries preserve identity. M02-album transition trigger applies Restore to source and Purge to album metadata/memberships only; originals untouched. Restore preserves current grants, never revives revoked ones. Purging an already restored album is rejected.
 - Lint/typecheck PASS; actual PostgreSQL lifecycle PASS10.415s: confirmation/stale/editor denial, one item on retry,30-day deadline, source hidden/restored, revoked partner grant stays denied, retry after restore does not retrash, expired restore denied, expired purge leaves original resource/media unchanged. Migration/checksums and secret/diff checks PASS.
 - SQL discovery reports no SQL LSP; Knowns literal edits still succeed. Database slice only; album Trash HTTP/UI and full M02 lifecycle coverage remain. Stage04/full P0 incomplete.
+
+- Album Trash DB commitf7e1ff3574b688607b3c1c6daf34e6ed6a741db1 PUSHED; origin/master exact SHA verified. Knowns OS-JHVQ96 done.
+
+## Task04.102 - Album Trash HTTP command (Knowns OS-YV65ZN)
+- DELETE /api/media/album validates exact confirmed command/album/version DTO and invokes owner-only SQL0136. Reuses bounded JSON, origin/session checks and update budget; explicit runtime grant.
+- Provision/lint/typecheck/build PASS; actual HTTP2/2 PASS16.9s: new trash/restore447ms checks denial/malformed/stale, identical trash retry, hidden album with readable original, owner-only Trash listing, identical restore retry and original membership/resource intact; existing album scenario13.9s passes. Diff/secret checks clean; inherited formatting excluded.
+- HTTP test uses synthetic media metadata to prove lifecycle; actual browser upload/preview coverage belongs to existing media E2E. Trash UI next; Stage04/full P0 incomplete.

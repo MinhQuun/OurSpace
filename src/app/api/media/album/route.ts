@@ -92,7 +92,7 @@ export const GET = async (request: NextRequest) => {
     );
   }
 };
-const mutate = async (request: NextRequest, mode: "create" | "metadata" | "cover") => {
+const mutate = async (request: NextRequest, mode: "create" | "metadata" | "cover" | "trash") => {
   try {
     const auth = authRuntime();
     const origin = request.headers.get("origin");
@@ -117,7 +117,7 @@ const mutate = async (request: NextRequest, mode: "create" | "metadata" | "cover
     }
     const input = await body(request);
     const record = input as Record<string, unknown>;
-    const { id } = mode === "cover" ? await auth.album.cover(match[1], record) : mode === "metadata" ? await auth.album.update(match[1], record) : await auth.album.create(match[1], record as never);
+    const { id } = mode === "trash" ? await auth.album.trash(match[1], record) : mode === "cover" ? await auth.album.cover(match[1], record) : mode === "metadata" ? await auth.album.update(match[1], record) : await auth.album.create(match[1], record as never);
     return json({ id });
   } catch (error) {
     const reason =
@@ -136,3 +136,4 @@ const mutate = async (request: NextRequest, mode: "create" | "metadata" | "cover
 export const POST = (request: NextRequest) => mutate(request, "create");
 export const PATCH = (request: NextRequest) => mutate(request, "metadata");
 export const PUT = (request: NextRequest) => mutate(request, "cover");
+export const DELETE = (request: NextRequest) => mutate(request, "trash");
