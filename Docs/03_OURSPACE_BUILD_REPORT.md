@@ -2227,3 +2227,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Selected album panel displays current readable metadata and editing only with advisory can_edit; server rechecks. Draft retains original version through visibility revalidation. Pending PATCH freezes payload, uncertain result retries same command,409 requires explicit discard/reload. Album switching/create/clear disabled while draft/pending; unload/link navigation warns. Hidden/unavailable detail is masked.
 - Lint/typecheck/build PASS; actual desktop/mobile edit tests2/2 PASS9.3s (real write then lost response, same retry payload, stale version409 after concurrent update/revalidation, cancel/confirm reload, inaccessible content removed). Creation/membership regressions4/4 PASS35.7s. Secret/diff checks clean.
 - Pending commands/drafts remain mounted-memory only; reload persistence, full album cover/sort/trash/share workflows and other M02 P0 remain. Stage04/full P0 incomplete.
+
+- Album metadata UI commitdbf5f1be741f9b156b6b4923292b3c4f5eb6b272 PUSHED; origin/master exact SHA verified. Knowns OS-APZP0W done.
+
+## Task04.98 - Album cover reference and authorization (Knowns OS-TWHM0K)
+- SQL0135 nullable media reference and versioned set/clear cover command reuse current album editor lock, require readable media, preserve receipt/audit/outbox. ACL-filtered scalar reader returns no reference for inaccessible album/media or trashed media. No implicit media sharing, copying or membership changes.
+- Lint/typecheck/migration checksums PASS; real PostgreSQL cover test PASS10.549s (retry/conflict, private cover hidden to shared-album editor, media grant/revoke, trashed fallback, clear); metadata concurrency regression PASS9.301s. Diff/secret scan clean.
+- Database slice only; cover HTTP/UI/preview fallback follow next. Stage04/full P0 incomplete.

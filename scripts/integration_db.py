@@ -2467,6 +2467,61 @@ ROLLBACK;''', self.database)
         self.assertEqual(len(visible_a),1)
         self.assertEqual(visible_a[0]['id'],media_id)
 
+    def test_album_cover_authorized_reference(self):
+        migrate(database=self.database); seed(self.database)
+        a='10000000-0000-4000-8000-000000000001'
+        b='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(a,'a'),(b,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        album=sql(f"SELECT app_internal.register_album(repeat('a',64),'{uuid.uuid4()}','Cover album',NULL);",self.database)
+        media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Private cover','image/png','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
+        original=sql(f"SELECT row_to_json(m) FROM m02.media m WHERE id='{media}';",self.database)
+        role='album_cover_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.set_album_cover(text,uuid,uuid,bigint,uuid),app_internal.read_album_cover(text,uuid) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        def cover(version=1,target=media,token='a',command=None):
+            reference="'"+target+"'" if target else "NULL"
+            return sql(f"SET ROLE {role}; SELECT app_internal.set_album_cover(repeat('{token}',64),'{command or uuid.uuid4()}','{album}',{version},{reference});",self.database)
+        def read(token='a'):
+            return sql(f"SET ROLE {role}; SELECT app_internal.read_album_cover(repeat('{token}',64),'{album}');",self.database)
+        self.assertEqual(read(),'')
+        with self.assertRaises(subprocess.CalledProcessError): cover(token='b')
+        with self.assertRaises(subprocess.CalledProcessError): cover(target=str(uuid.uuid4()))
+        command=str(uuid.uuid4())
+        self.assertEqual(cover(command=command),album)
+        self.assertEqual(cover(command=command),album)
+        self.assertEqual(read(),media)
+        self.assertEqual(read('b'),'')
+        self.assertEqual(sql(f"SELECT version FROM m02.album WHERE id='{album}';",self.database),'2')
+        for table in ['audit_events','outbox']:
+            self.assertEqual(sql(f"SELECT count(*) FROM app_internal.{table} WHERE command_id='{command}';",self.database),'1')
+        with self.assertRaises(subprocess.CalledProcessError): cover(command=command,target=None)
+        with self.assertRaises(subprocess.CalledProcessError): cover()
+        invitation,space=[str(uuid.uuid4()) for _ in range(2)]
+        sql(f"""BEGIN;
+        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('d',64));
+        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+        INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{album}','{a}','{b}','{space}','editor');
+        COMMIT;""",self.database)
+        self.assertEqual(read('b'),'')
+        with self.assertRaises(subprocess.CalledProcessError): cover(version=2,token='b')
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','viewer');",self.database)
+        self.assertEqual(read('b'),media)
+        self.assertEqual(cover(version=2,token='b'),album)
+        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND revoked_at IS NULL;",self.database)
+        self.assertEqual(read('b'),'')
+        sql(f"UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
+        self.assertEqual(read(),'')
+        with self.assertRaises(subprocess.CalledProcessError): cover(version=3)
+        self.assertEqual(cover(version=3,target=None),album)
+        self.assertEqual(sql(f"SELECT cover_media_id IS NULL FROM m02.album WHERE id='{album}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT row_to_json(m) FROM m02.media m WHERE id='{media}';",self.database),original)
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_album WHERE album_id='{album}';",self.database),'0')
+
     def test_album_metadata_versioned_command(self):
         migrate(database=self.database); seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
