@@ -2269,3 +2269,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - SQL0137/detail can_trash exposes owner-only advisory permission; server command remains authoritative. AlbumTrash requires explicit preservation confirmation, captures version at confirmation, freezes DELETE retry, refreshes on rejection, and retains retry when deleted album detail is unavailable. Other album edits/switching are locked; unavailable pre-send confirmation can be cancelled. Success returns to gallery with Trash Center link.
 - Migration/provision/lint/typecheck/build PASS; HTTP2/2 PASS17.5s owner true/editor false context; initial metadata+life-cycle desktop/mobile4/4 PASS. Expanded real PNG lifecycle2/2 PASS59.8s (desktop28.4s/mobile28.1s): stale confirmation409 despite revalidation, cancel unavailable confirmation, lost DELETE response exact retry, original still visible, UI Restore and restored membership. Secret/diff checks clean; inherited service formatting excluded.
 - Mounted-memory pending commands only. Existing Trash Center restore UI currently generates a fresh command on each click; lost-response retry needs follow-up. Stage04/full P0 incomplete.
+
+- Album Trash UI commitef02301b70a4d62b03e26de668d4a518c7af1d47 PUSHED; origin/master exact SHA verified. Knowns OS-3K1M21 done.
+
+## Task04.104 - Trash Center immutable retry (Knowns OS-650AR1)
+- Restore/purge retains pending kind/item/command across uncertain responses, prevents switching actions/reloading, warns on navigation, and verifies response item before clearing pending state. Corrected source-lifecycle copy and effect cleanup.
+- Lint/typecheck/build PASS. Actual album lifecycle E2E desktop28.0s/mobile27.3s: 2/2 PASS58.7s. Restore response is lost after server success; retry sends identical payload and audit count remains one; competing purge/reload disabled; restored album membership remains visible. Diff/secret checks clean.
+- Pending state remains mounted-memory only. Expired cleanup/list behavior and purge confirmation require follow-up. Stage04 and full P0 remain incomplete.

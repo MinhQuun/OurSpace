@@ -53,7 +53,8 @@ export default function TrashPanel() {
   const [expired, setExpired] = useState(false);
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
-  const retry = useRef({ payload: "", commandId: "" });
+  const [pending,setPending]=useState<{kind:"restore"|"purge";itemId:string;commandId:string}|null>(null);
+  const running=useRef(false);
 
   const load = useCallback(() => {
     let active = true;
@@ -80,16 +81,22 @@ export default function TrashPanel() {
       active = false;
     };
   }, []);
-  useEffect(() => {
-    load();
-  }, [load]);
+  useEffect(() => load(), [load]);
+  useEffect(()=>{
+    const unload=(event:BeforeUnloadEvent)=>{if(pending){event.preventDefault();event.returnValue="";}};
+    const click=(event:MouseEvent)=>{
+      if(pending&&event.target instanceof Element&&event.target.closest("a[href]")&&!window.confirm("Rời trang khi thao tác chưa được xác minh? Yêu cầu có thể đã được xử lý.")){event.preventDefault();event.stopPropagation();}
+    };
+    window.addEventListener("beforeunload",unload);document.addEventListener("click",click,true);
+    return()=>{window.removeEventListener("beforeunload",unload);document.removeEventListener("click",click,true);};
+  },[pending]);
 
   async function mutate(kind: "restore" | "purge", itemId: string) {
-    if (busy) return;
-    const commandId = crypto.randomUUID();
-    const payload = JSON.stringify({ kind, itemId, commandId });
-    if (retry.current.payload === payload) return;
-    retry.current = { payload, commandId };
+    if (running.current || busy || (pending&&(pending.kind!==kind||pending.itemId!==itemId))) return;
+    const command=pending??{kind,itemId,commandId:crypto.randomUUID()};
+    const {commandId}=command;
+    running.current=true;
+    setPending(command);
     setBusy(true);
     setMessage("");
     setFailed(false);
@@ -106,7 +113,8 @@ export default function TrashPanel() {
         setExpired(true);
         return;
       }
-      if (response.status === 409) {
+      if (response.status === 409 || response.status === 403) {
+        setPending(null);
         setFailed(true);
         setMessage("Thao tác đã được xử lý ở phiên khác. Tải lại.");
         return;
@@ -117,27 +125,32 @@ export default function TrashPanel() {
         return;
       }
       if (response.status === 400) {
+        setPending(null);
         setFailed(true);
         setMessage("Mã yêu cầu không hợp lệ.");
         return;
       }
       if (!response.ok) throw new Error();
+      const result=await response.json() as Record<string,unknown>;
+      if(result[kind==="restore"?"restored":"purged"]!==itemId)throw new Error("uncertain result");
+      setPending(null);
       setItems((list) => list.filter((item) => item.id !== itemId));
       setMessage(
         kind === "restore"
           ? "Đã khôi phục nội dung."
-          : "Đã xóa vĩnh viễn tham chiếu trong thùng rác.",
+          : "Đã xử lý xóa vĩnh viễn theo quy tắc của phân hệ nguồn.",
       );
     } catch {
       setFailed(true);
-      setMessage("Không thể kết nối. Vui lòng thử lại.");
+      setMessage("Chưa xác nhận được kết quả. Thử lại sẽ gửi đúng thao tác cũ.");
     } finally {
+      running.current=false;
       setBusy(false);
     }
   }
 
   async function purgeExpired() {
-    if (busy) return;
+    if (busy || pending || running.current) return;
     setBusy(true);
     setMessage("");
     setFailed(false);
@@ -175,8 +188,8 @@ export default function TrashPanel() {
       <h1>Thùng rác</h1>
       <p className="intro">
         Nội dung bạn xóa được giữ trong 30 ngày trước khi được dọn vĩnh viễn.
-        Khôi phục hoặc xóa vĩnh viễn chỉ tác động đến tham chiếu trong thùng
-        rác, không xóa đối tượng nguồn thuộc quyền của một phân hệ khác.
+        Khôi phục và xóa vĩnh viễn được áp dụng theo quy tắc của phân hệ nguồn.
+        Với album, ảnh/video gốc và các album khác được giữ nguyên.
       </p>
       {message && (
         <p
@@ -186,6 +199,7 @@ export default function TrashPanel() {
           {message}
         </p>
       )}
+      {pending&&!expired&&<button type="button" disabled={busy} onClick={()=>void mutate(pending.kind,pending.itemId)}>Thử lại thao tác chưa xác nhận</button>}
       {expired ? (
         <Link href="/account">Đăng nhập lại</Link>
       ) : (
@@ -201,7 +215,7 @@ export default function TrashPanel() {
             <button
               type="button"
               className="button"
-              disabled={busy || expiredCount === 0}
+              disabled={busy || !!pending || expiredCount === 0}
               onClick={purgeExpired}
             >
               Dọn mục hết hạn ({expiredCount})
@@ -209,7 +223,7 @@ export default function TrashPanel() {
             <button
               type="button"
               className="button"
-              disabled={busy}
+              disabled={busy||!!pending}
               onClick={() => load()}
             >
               Tải lại
@@ -264,7 +278,7 @@ export default function TrashPanel() {
                     <button
                       type="button"
                       className="button"
-                      disabled={busy}
+                      disabled={busy||!!pending}
                       onClick={() => mutate("restore", item.id)}
                     >
                       Khôi phục
@@ -272,7 +286,7 @@ export default function TrashPanel() {
                     <button
                       type="button"
                       className="button"
-                      disabled={busy}
+                      disabled={busy||!!pending}
                       onClick={() => mutate("purge", item.id)}
                     >
                       Xóa vĩnh viễn

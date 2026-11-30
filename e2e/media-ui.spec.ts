@@ -162,8 +162,19 @@ test("viewer manages album membership and retries uncertain changes",async({page
   await expect(page.getByLabel("Album",{exact:true})).toHaveValue("");
   await expect(page.getByRole("button",{name:"Xem Album member fixture",exact:true})).toBeVisible();
   await page.getByRole("link",{name:"Mở thùng rác để khôi phục",exact:true}).click();
+  const restoreBodies:string[]=[];let loseRestore=true;
+  await page.route("**/api/trash/restore",async route=>{
+   restoreBodies.push(route.request().postData()!);const response=await route.fetch();
+   if(loseRestore){loseRestore=false;expect(response.status()).toBe(200);await route.abort();}else await route.fulfill({response});
+  });
   await page.getByRole("button",{name:"Khôi phục",exact:true}).click();
+  await expect(page.getByRole("alert").filter({hasText:"Chưa xác nhận được kết quả"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Xóa vĩnh viễn",exact:true})).toBeDisabled();
+  await expect(page.getByRole("button",{name:"Tải lại",exact:true})).toBeDisabled();
+  await page.getByRole("button",{name:"Thử lại thao tác chưa xác nhận",exact:true}).click();
   await expect(page.getByText("Đã khôi phục nội dung.",{exact:true})).toBeVisible();
+  expect(restoreBodies).toHaveLength(2);expect(restoreBodies[0]).toBe(restoreBodies[1]);
+  expect((await db.query("SELECT count(*)::int n FROM app_internal.audit_events WHERE command_id=$1",[JSON.parse(restoreBodies[0]).commandId])).rows[0].n).toBe(1);
   await page.goto("/media");
   await page.getByLabel("Album",{exact:true}).selectOption(albums[1].id);
   await expect(page.getByRole("button",{name:"Xem Album member fixture",exact:true})).toBeVisible();
