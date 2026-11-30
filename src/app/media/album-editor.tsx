@@ -1,0 +1,86 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+type Detail = {id:string;title:string;description:string|null;version:string;can_edit:boolean;is_shared:boolean};
+type Command = {commandId:string;albumId:string;version:string;title:string;description:string|null};
+export default function AlbumEditor({id,disabled,locked,updated}:{id:string;disabled:boolean;locked:(value:boolean)=>void;updated:()=>void}) {
+  const [detail,setDetail]=useState<Detail|null>(null);
+  const [draft,setDraft]=useState<{title:string;description:string;version:string}|null>(null);
+  const [pending,setPending]=useState<Command|null>(null);
+  const [busy,setBusy]=useState(false);
+  const [conflict,setConflict]=useState(false);
+  const [error,setError]=useState("");
+  const [message,setMessage]=useState("");
+  const reading=useRef<AbortController|null>(null);
+  const writing=useRef<AbortController|null>(null);
+  const dirty=useRef(false);
+  const load=useCallback(async()=>{
+    reading.current?.abort();
+    const controller=new AbortController();reading.current=controller;setDetail(null);
+    try {
+      const response=await fetch(`/api/media/album?id=${encodeURIComponent(id)}`,{cache:"no-store",credentials:"same-origin",signal:controller.signal});
+      if(!response.ok)throw new Error("unavailable");
+      const data=await response.json() as Detail;
+      if(!controller.signal.aborted)setDetail(data);
+    }catch{if(!controller.signal.aborted)setError("Album không còn khả dụng hoặc chưa thể xác minh quyền. Hãy tải lại thông tin.");}
+  },[id]);
+  useEffect(()=>{
+    const timer=window.setTimeout(()=>void load(),0);
+    const visibility=()=>{
+      if(document.visibilityState==="hidden"){reading.current?.abort();setDetail(null);}
+      else void load();
+    };
+    window.addEventListener("pageshow",visibility);document.addEventListener("visibilitychange",visibility);
+    return()=>{window.clearTimeout(timer);reading.current?.abort();writing.current?.abort();window.removeEventListener("pageshow",visibility);document.removeEventListener("visibilitychange",visibility);};
+  },[load]);
+  useEffect(()=>{
+    dirty.current=!!draft||!!pending;locked(dirty.current);
+    return()=>locked(false);
+  },[draft,pending,locked]);
+  useEffect(()=>{
+    const unload=(event:BeforeUnloadEvent)=>{if(dirty.current){event.preventDefault();event.returnValue="";}};
+    const click=(event:MouseEvent)=>{
+      if(dirty.current && event.target instanceof Element && event.target.closest("a[href]") && !window.confirm("Bỏ bản nháp album chưa lưu hoặc chưa xác minh? Yêu cầu đã gửi có thể đã được lưu.")) {event.preventDefault();event.stopPropagation();}
+    };
+    window.addEventListener("beforeunload",unload);document.addEventListener("click",click,true);
+    return()=>{window.removeEventListener("beforeunload",unload);document.removeEventListener("click",click,true);};
+  },[]);
+  async function save(){
+    if(writing.current||!detail?.can_edit||!draft||conflict)return;
+    const command=pending??{commandId:crypto.randomUUID(),albumId:id,version:draft.version,title:draft.title.trim(),description:draft.description||null};
+    if(!command.title||new TextEncoder().encode(JSON.stringify(command)).byteLength>4000){setError("Nhập tên album và rút ngắn nội dung nếu quá dài.");return;}
+    const controller=new AbortController();writing.current=controller;setBusy(true);setPending(command);setError("");setMessage("");
+    try{
+      const response=await fetch("/api/media/album",{method:"PATCH",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(command),signal:controller.signal});
+      if(controller.signal.aborted)return;
+      if(response.status===409){setPending(null);setConflict(true);setError("Album đã thay đổi. Tải lại bản mới trước khi chỉnh sửa tiếp.");return;}
+      if([401,403,404].includes(response.status)){setPending(null);setDetail(null);setError("Không còn quyền chỉnh sửa album. Hãy tải lại thông tin.");return;}
+      if(response.status===400){setPending(null);setError("Nội dung album không hợp lệ. Hãy kiểm tra lại.");return;}
+      if(!response.ok)throw new Error("uncertain");
+      const result=await response.json() as {id:string};
+      if(result.id!==id)throw new Error("uncertain");
+      setPending(null);setDraft(null);setMessage("Đã lưu thông tin album.");updated();await load();
+    }catch{if(!controller.signal.aborted)setError("Chưa xác nhận được kết quả. Thử lại sẽ gửi đúng yêu cầu cũ.");}
+    finally{if(!controller.signal.aborted){writing.current=null;setBusy(false);}}
+  }
+  function reload(){
+    if(dirty.current&&!window.confirm("Bỏ bản nháp album chưa lưu hoặc chưa xác minh? Yêu cầu đã gửi có thể đã được lưu."))return;
+    setDraft(null);setPending(null);setConflict(false);setError("");setMessage("");void load();
+  }
+  return <section aria-label="Thông tin album">
+    <h2>Thông tin album</h2>
+    {detail&&<><p>{detail.is_shared?"Album đã chia sẻ":"Album riêng tư"}</p>
+      <form aria-label="Sửa album" onSubmit={event=>{event.preventDefault();void save();}}>
+        <fieldset disabled={disabled||busy||!detail.can_edit||conflict}>
+          <label>Tên album đang chọn<input maxLength={200} required disabled={!!pending} value={draft?.title??detail.title} onChange={event=>setDraft({title:event.target.value,description:draft?.description??detail.description??"",version:draft?.version??detail.version})}/></label>
+          <label>Mô tả album đang chọn<textarea disabled={!!pending} value={draft?.description??detail.description??""} onChange={event=>setDraft({title:draft?.title??detail.title,description:event.target.value,version:draft?.version??detail.version})}/></label>
+          {detail.can_edit&&<button type="submit" disabled={!draft}>{busy?"Đang lưu album…":pending?"Thử lại lưu album":"Lưu thông tin album"}</button>}
+        </fieldset>
+        {!detail.can_edit&&<p>Bạn chỉ có thể xem thông tin album lúc này.</p>}
+      </form></>}
+    {!detail&&<p>Thông tin album đang được ẩn cho đến khi xác minh quyền.</p>}
+    <button type="button" disabled={busy||disabled} onClick={reload}>Tải lại thông tin album</button>
+    {error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
+  </section>;
+}

@@ -2220,3 +2220,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - SQL0134 and strict GET album?id return ACL-filtered title/description/string version/advisory can_edit/is_shared, with404 for inaccessible/missing albums. No membership counts exposed. Explicit runtime grant; existing list budget retained.
 - Migration/provision/lint/typecheck/build PASS. Actual HTTP PASS13.4s verifies exact owner DTO, foreign/missing404, malformed query400, editor/viewer differences, revocation404, disconnecting owner read-only. Initial test incorrectly expected partner read during disconnect without processing window; corrected to404 per existing SQL0042 ACL.
 - Prior tool usage-limit interrupted test edits; resumed same live call and verified completion. Diff/secret scan clean; inherited formatting excluded. Album edit UI next; Stage04/full P0 incomplete.
+
+- Album detail context commit12df3008036e261eeb0252e0d89af0a93e778c7d PUSHED; origin/master exact SHA verified. Knowns OS-9ZQVK8 done.
+
+## Task04.97 - Album metadata editing UI (Knowns OS-APZP0W)
+- Selected album panel displays current readable metadata and editing only with advisory can_edit; server rechecks. Draft retains original version through visibility revalidation. Pending PATCH freezes payload, uncertain result retries same command,409 requires explicit discard/reload. Album switching/create/clear disabled while draft/pending; unload/link navigation warns. Hidden/unavailable detail is masked.
+- Lint/typecheck/build PASS; actual desktop/mobile edit tests2/2 PASS9.3s (real write then lost response, same retry payload, stale version409 after concurrent update/revalidation, cancel/confirm reload, inaccessible content removed). Creation/membership regressions4/4 PASS35.7s. Secret/diff checks clean.
+- Pending commands/drafts remain mounted-memory only; reload persistence, full album cover/sort/trash/share workflows and other M02 P0 remain. Stage04/full P0 incomplete.

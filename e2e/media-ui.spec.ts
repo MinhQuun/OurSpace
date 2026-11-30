@@ -4,6 +4,58 @@ import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 import sharp from "sharp";
 import { localStorageToken } from "./support/local-storage";
+test("album metadata editor retries and detects concurrent changes",async({page,context})=>{
+ test.setTimeout(60000);
+ const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
+ const user=randomUUID(),session=randomUUID(),token=randomBytes(32).toString("base64url"),hash=createHash("sha256").update(token).digest("hex");
+ try{
+  await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[user]);
+  await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[session,user,hash]);
+  const album=(await db.query("SELECT app_internal.register_album($1,gen_random_uuid(),'Synthetic edit album',NULL) AS id",[hash])).rows[0].id;
+  await context.addCookies([{name:"ourspace_session",value:session+":"+token,url:"http://127.0.0.1:3103",httpOnly:true,sameSite:"Lax"}]);
+  await page.goto("/media");
+  await page.getByLabel("Album",{exact:true}).selectOption(album);
+  const panel=page.getByRole("region",{name:"Thông tin album",exact:true});
+  const title=panel.getByLabel("Tên album đang chọn",{exact:true});
+  await expect(title).toHaveValue("Synthetic edit album");
+  await title.fill("Renamed <b>album</b>");
+  await panel.getByLabel("Mô tả album đang chọn",{exact:true}).fill("Updated description");
+  await expect(page.getByLabel("Album",{exact:true})).toBeDisabled();
+  await expect(page.getByRole("button",{name:"Xóa tất cả bộ lọc",exact:true})).toBeDisabled();
+  const bodies:string[]=[];let lose=true;
+  await page.route("**/api/media/album",async route=>{
+   if(route.request().method()!=="PATCH"){await route.continue();return;}
+   bodies.push(route.request().postData()!);
+   const response=await route.fetch();
+   if(lose){lose=false;expect(response.status()).toBe(200);await route.abort();}else await route.fulfill({response});
+  });
+  await panel.getByRole("button",{name:"Lưu thông tin album",exact:true}).click();
+  await expect(panel.getByRole("alert")).toContainText("Thử lại sẽ gửi đúng yêu cầu cũ");
+  await expect(title).toBeDisabled();
+  await panel.getByRole("button",{name:"Thử lại lưu album",exact:true}).click();
+  await expect(panel.getByRole("status")).toHaveText("Đã lưu thông tin album.");
+  expect(bodies).toHaveLength(2);expect(bodies[0]).toBe(bodies[1]);
+  await expect(page.getByLabel("Album",{exact:true})).toBeEnabled();
+  expect((await db.query("SELECT title,description,version::text FROM m02.album WHERE id=$1",[album])).rows[0]).toEqual({title:"Renamed <b>album</b>",description:"Updated description",version:"2"});
+  await title.fill("Stale draft");
+  await db.query("UPDATE m02.album SET title='Concurrent title' WHERE id=$1",[album]);
+  await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
+  await expect(title).toHaveValue("Stale draft");
+  await panel.getByRole("button",{name:"Lưu thông tin album",exact:true}).click();
+  await expect(panel.getByRole("alert")).toContainText("Album đã thay đổi");
+  expect((await db.query("SELECT title FROM m02.album WHERE id=$1",[album])).rows[0].title).toBe("Concurrent title");
+  page.once("dialog",dialog=>dialog.dismiss());
+  await panel.getByRole("button",{name:"Tải lại thông tin album",exact:true}).click();
+  await expect(title).toHaveValue("Stale draft");
+  page.once("dialog",dialog=>dialog.accept());
+  await panel.getByRole("button",{name:"Tải lại thông tin album",exact:true}).click();
+  await expect(title).toHaveValue("Concurrent title");
+  await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1",[album]);
+  await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
+  await expect(title).toHaveCount(0);
+  await expect(panel.getByRole("alert")).toContainText("Album không còn khả dụng");
+ }finally{await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1",[user]);await db.end();}
+});
 test("viewer manages album membership and retries uncertain changes",async({page,context,request})=>{
  test.setTimeout(60000);
  const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});

@@ -8,6 +8,7 @@ import { timezones, defaultPreferences } from "../../modules/m10/profile/prefere
 import UploaderFilter from "./uploader-filter";
 import AlbumFilter from "./album-filter";
 import AlbumCreate from "./album-create";
+import AlbumEditor from "./album-editor";
 
 type Media = { id: string; title: string; mimeType: string; byteSize: number; createdAt: string };
 
@@ -31,6 +32,7 @@ export default function Gallery() {
   const [uploader, setUploader] = useState("");
   const [album, setAlbum] = useState("");
   const [albumRefresh,setAlbumRefresh]=useState(0);
+  const [albumLocked,setAlbumLocked]=useState(false);
   const [textDraft, setTextDraft] = useState("");
   const [tagDraft, setTagDraft] = useState("");
   const [fromDraft, setFromDraft] = useState("");
@@ -134,11 +136,12 @@ export default function Gallery() {
         {filters.to&&<button type="button" onClick={()=>{setToDraft("");setFilterError("");setFilters(previous=>({...previous,to:""}));}}>Xóa ngày kết thúc</button>}
         {filters.text && <button type="button" onClick={() => { setTextDraft(""); setFilters(previous => ({...previous, text: ""})); }}>Xóa từ khóa</button>}
         {filters.tag && <button type="button" onClick={() => { setTagDraft(""); setFilters(previous => ({...previous, tag: ""})); }}>Xóa lọc nhãn</button>}
-        <button type="button" onClick={() => { setTextDraft(""); setTagDraft(""); setFromDraft(""); setToDraft(""); setFilterError(""); setUploadFromDraft(""); setUploadToDraft(""); setZoneOverride(null); setFilters({text: "", tag: "", from: "", to: "", uploadFrom: "", uploadTo: "", zone: preferences.timezone}); setFavorites(false); setType(""); setUploader(""); setAlbum(""); }}>Xóa tất cả bộ lọc</button>
+        <button type="button" disabled={albumLocked} onClick={() => { setTextDraft(""); setTagDraft(""); setFromDraft(""); setToDraft(""); setFilterError(""); setUploadFromDraft(""); setUploadToDraft(""); setZoneOverride(null); setFilters({text: "", tag: "", from: "", to: "", uploadFrom: "", uploadTo: "", zone: preferences.timezone}); setFavorites(false); setType(""); setUploader(""); setAlbum(""); }}>Xóa tất cả bộ lọc</button>
       </fieldset>
     </form>
-    <AlbumCreate disabled={!!selected} created={id=>{setAlbum(id);setAlbumRefresh(value=>value+1);}} />
-    <AlbumFilter key={albumRefresh} value={album} change={setAlbum} disabled={!!selected} />
+    <AlbumCreate disabled={!!selected||albumLocked} created={id=>{setAlbum(id);setAlbumRefresh(value=>value+1);}} />
+    <AlbumFilter key={albumRefresh} value={album} change={setAlbum} disabled={!!selected||albumLocked} />
+    {album&&<AlbumEditor key={album} id={album} disabled={!!selected} locked={setAlbumLocked} updated={()=>setAlbumRefresh(value=>value+1)} />}
     <UploaderFilter value={uploader} change={setUploader} disabled={!!selected} />
     <label>Loại media<select aria-label="Loại media" value={type} disabled={!!selected} onChange={event => setType(event.target.value)}><option value="">Tất cả loại</option><option value="photo">Ảnh</option><option value="video">Video</option></select></label>
     <label>Hiển thị<select aria-label="Hiển thị media" value={favorites ? "favorites" : "all"} disabled={!!selected} onChange={event => setFavorites(event.target.value === "favorites")}><option value="all">Tất cả media</option><option value="favorites">Yêu thích của tôi</option></select></label>
