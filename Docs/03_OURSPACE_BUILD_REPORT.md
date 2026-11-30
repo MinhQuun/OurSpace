@@ -2276,3 +2276,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Restore/purge retains pending kind/item/command across uncertain responses, prevents switching actions/reloading, warns on navigation, and verifies response item before clearing pending state. Corrected source-lifecycle copy and effect cleanup.
 - Lint/typecheck/build PASS. Actual album lifecycle E2E desktop28.0s/mobile27.3s: 2/2 PASS58.7s. Restore response is lost after server success; retry sends identical payload and audit count remains one; competing purge/reload disabled; restored album membership remains visible. Diff/secret checks clean.
 - Pending state remains mounted-memory only. Expired cleanup/list behavior and purge confirmation require follow-up. Stage04 and full P0 remain incomplete.
+
+- Trash retry commit6fb37e08daffdcdcd641599ac34a14c1df551ca7 PUSHED; origin/master exact SHA verified. Knowns OS-650AR1 done.
+
+## Task04.105 - Confirm permanent deletion (Knowns OS-TRSKA2)
+- Fresh Trash Center purge requires an explicit irreversible-action confirmation before command allocation; cancel sends no request. Already pending uncertain purge retries retain their previously authorized command. Album warning states original media remain intact.
+- Lint/typecheck/build PASS. Actual album lifecycle desktop33.7s/mobile30.6s, 2/2 PASS1.1m: dismiss purge confirmation, no purge request, Restore remains enabled, then real lost-response restore succeeds exactly once. Diff/secret scan clean.
+- This is the confirmation/cancellation slice; accepted purge retry UI needs separate real coverage. Expired cleanup/list and remaining M02 P0 are incomplete.

@@ -162,6 +162,12 @@ test("viewer manages album membership and retries uncertain changes",async({page
   await expect(page.getByLabel("Album",{exact:true})).toHaveValue("");
   await expect(page.getByRole("button",{name:"Xem Album member fixture",exact:true})).toBeVisible();
   await page.getByRole("link",{name:"Mở thùng rác để khôi phục",exact:true}).click();
+  const purgeRequests:string[]=[];
+  page.on("request",request=>{if(new URL(request.url()).pathname==="/api/trash/purge")purgeRequests.push(request.postData()??"");});
+  page.once("dialog",async dialog=>{expect(dialog.message()).toContain("không thể khôi phục");await dialog.dismiss();});
+  await page.getByRole("button",{name:"Xóa vĩnh viễn",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Khôi phục",exact:true})).toBeEnabled();
+  expect(purgeRequests).toHaveLength(0);
   const restoreBodies:string[]=[];let loseRestore=true;
   await page.route("**/api/trash/restore",async route=>{
    restoreBodies.push(route.request().postData()!);const response=await route.fetch();

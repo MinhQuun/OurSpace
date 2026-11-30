@@ -93,6 +93,7 @@ export default function TrashPanel() {
 
   async function mutate(kind: "restore" | "purge", itemId: string) {
     if (running.current || busy || (pending&&(pending.kind!==kind||pending.itemId!==itemId))) return;
+    if (kind === "purge" && !pending && !window.confirm("Xóa vĩnh viễn mục này? Sau khi xử lý, bạn không thể khôi phục từ thùng rác. Với album, ảnh/video gốc vẫn được giữ nguyên.")) return;
     const command=pending??{kind,itemId,commandId:crypto.randomUUID()};
     const {commandId}=command;
     running.current=true;
