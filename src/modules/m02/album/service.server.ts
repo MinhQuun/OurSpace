@@ -77,6 +77,15 @@ export class AlbumService {
     if (!result.rows[0]?.id) throw new AuthProviderError("denied");
     return { id: result.rows[0].id };
   }
+  async detail(session: string, id: string) {
+    const hash = digest(session);
+    if (!uuid(id)) throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<{
+      id: string; title: string; description: string | null;
+      version: string; can_edit: boolean; is_shared: boolean;
+    }>("SELECT * FROM app_internal.read_album_detail($1,$2)", [hash,id]);
+    return result.rows[0] ?? null;
+  }
   async list(session: string): Promise<AlbumItem[]> {
     const hash = digest(session);
     const result = await this.db.query<AlbumItem>(

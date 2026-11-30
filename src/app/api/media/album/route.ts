@@ -70,6 +70,12 @@ export const GET = async (request: NextRequest) => {
       return response;
     }
     const params=request.nextUrl.searchParams;
+    if (params.has("id")) {
+      if (params.getAll("id").length !== 1 || [...params.keys()].some(key => key !== "id"))
+        return json({error:"invalid_input"},400);
+      const detail = await auth.album.detail(match[1],params.get("id")!);
+      return detail ? json(detail) : json({error:"not_found"},404);
+    }
     if([...params.keys()].some(key=>!["after","editable"].includes(key))||params.getAll("after").length>1||params.getAll("editable").length>1||(params.has("editable")&&params.get("editable")!=="true"))
       return json({error:"invalid_input"},400);
     return json(await auth.album.choices(match[1],params.get("after")??undefined,params.has("editable")));

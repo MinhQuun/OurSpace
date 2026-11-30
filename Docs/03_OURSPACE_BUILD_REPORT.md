@@ -2213,3 +2213,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - PATCH /api/media/album shares bounded4000-byte JSON/origin/session/error handling with POST; strict metadata DTO and canonical positive bigint string version. Dedicated30/min budget and explicit runtime function grant.
 - Migration/provision/lint/typecheck/build PASS; real HTTP album scenario PASS12.0s includes rename/null description, retry, stale409, malformed version/fields400, missing session401 and foreign/origin403. Existing album creation/paging/membership/sharing scenario still passes.
 - Diff/secret scan clean; inherited service formatting excluded from commit. Album detail read context and edit UI remain next; Stage04/full P0 incomplete.
+
+- Album metadata HTTP commit3d213a3d1e22b513157dc2abd47dc40d2af9150b PUSHED; origin/master exact SHA verified. Knowns OS-5XC3CP done.
+
+## Task04.96 - Album detail read context (Knowns OS-9ZQVK8)
+- SQL0134 and strict GET album?id return ACL-filtered title/description/string version/advisory can_edit/is_shared, with404 for inaccessible/missing albums. No membership counts exposed. Explicit runtime grant; existing list budget retained.
+- Migration/provision/lint/typecheck/build PASS. Actual HTTP PASS13.4s verifies exact owner DTO, foreign/missing404, malformed query400, editor/viewer differences, revocation404, disconnecting owner read-only. Initial test incorrectly expected partner read during disconnect without processing window; corrected to404 per existing SQL0042 ACL.
+- Prior tool usage-limit interrupted test edits; resumed same live call and verified completion. Diff/secret scan clean; inherited formatting excluded. Album edit UI next; Stage04/full P0 incomplete.
