@@ -2262,3 +2262,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - DELETE /api/media/album validates exact confirmed command/album/version DTO and invokes owner-only SQL0136. Reuses bounded JSON, origin/session checks and update budget; explicit runtime grant.
 - Provision/lint/typecheck/build PASS; actual HTTP2/2 PASS16.9s: new trash/restore447ms checks denial/malformed/stale, identical trash retry, hidden album with readable original, owner-only Trash listing, identical restore retry and original membership/resource intact; existing album scenario13.9s passes. Diff/secret checks clean; inherited formatting excluded.
 - HTTP test uses synthetic media metadata to prove lifecycle; actual browser upload/preview coverage belongs to existing media E2E. Trash UI next; Stage04/full P0 incomplete.
+
+- Album Trash HTTP commit69ed9da8c8c7a4e8593db886fbf9eb9e47ed3c33 PUSHED; origin/master exact SHA verified. Knowns OS-YV65ZN done.
+
+## Task04.103 - Album Trash UI and owner context (Knowns OS-3K1M21)
+- SQL0137/detail can_trash exposes owner-only advisory permission; server command remains authoritative. AlbumTrash requires explicit preservation confirmation, captures version at confirmation, freezes DELETE retry, refreshes on rejection, and retains retry when deleted album detail is unavailable. Other album edits/switching are locked; unavailable pre-send confirmation can be cancelled. Success returns to gallery with Trash Center link.
+- Migration/provision/lint/typecheck/build PASS; HTTP2/2 PASS17.5s owner true/editor false context; initial metadata+life-cycle desktop/mobile4/4 PASS. Expanded real PNG lifecycle2/2 PASS59.8s (desktop28.4s/mobile28.1s): stale confirmation409 despite revalidation, cancel unavailable confirmation, lost DELETE response exact retry, original still visible, UI Restore and restored membership. Secret/diff checks clean; inherited service formatting excluded.
+- Mounted-memory pending commands only. Existing Trash Center restore UI currently generates a fresh command on each click; lost-response retry needs follow-up. Stage04/full P0 incomplete.

@@ -33,6 +33,7 @@ export default function Gallery() {
   const [album, setAlbum] = useState("");
   const [albumRefresh,setAlbumRefresh]=useState(0);
   const [albumLocked,setAlbumLocked]=useState(false);
+  const [albumTrashed,setAlbumTrashed]=useState(false);
   const [textDraft, setTextDraft] = useState("");
   const [tagDraft, setTagDraft] = useState("");
   const [fromDraft, setFromDraft] = useState("");
@@ -141,7 +142,8 @@ export default function Gallery() {
     </form>
     <AlbumCreate disabled={!!selected||albumLocked} created={id=>{setAlbum(id);setAlbumRefresh(value=>value+1);}} />
     <AlbumFilter key={albumRefresh} value={album} change={setAlbum} disabled={!!selected||albumLocked} />
-    {album&&<AlbumEditor key={album} id={album} choices={items} disabled={!!selected} locked={setAlbumLocked} updated={()=>setAlbumRefresh(value=>value+1)} />}
+    {album&&<AlbumEditor key={album} id={album} choices={items} trashed={()=>{setAlbum("");setAlbumRefresh(value=>value+1);setAlbumTrashed(true);}} disabled={!!selected} locked={setAlbumLocked} updated={()=>setAlbumRefresh(value=>value+1)} />}
+    {albumTrashed&&<p role="status">Đã đưa album vào thùng rác; ảnh/video gốc được giữ nguyên. <a href="/account/trash">Mở thùng rác để khôi phục</a></p>}
     <UploaderFilter value={uploader} change={setUploader} disabled={!!selected} />
     <label>Loại media<select aria-label="Loại media" value={type} disabled={!!selected} onChange={event => setType(event.target.value)}><option value="">Tất cả loại</option><option value="photo">Ảnh</option><option value="video">Video</option></select></label>
     <label>Hiển thị<select aria-label="Hiển thị media" value={favorites ? "favorites" : "all"} disabled={!!selected} onChange={event => setFavorites(event.target.value === "favorites")}><option value="all">Tất cả media</option><option value="favorites">Yêu thích của tôi</option></select></label>

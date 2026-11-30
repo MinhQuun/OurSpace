@@ -130,6 +130,44 @@ test("viewer manages album membership and retries uncertain changes",async({page
   await panel.getByRole("button",{name:"Lưu bìa album",exact:true}).click();
   await expect(panel.locator("p").filter({hasText:/^Bìa mặc định$/})).toBeVisible();
   expect((await db.query("SELECT cover_media_id FROM m02.album WHERE id=$1",[albums[1].id])).rows[0].cover_media_id).toBeNull();
+  const trashButton=panel.getByRole("button",{name:"Xóa album",exact:true});
+  await expect(trashButton).toBeDisabled();
+  await panel.getByRole("checkbox").check();
+  await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1",[albums[1].id]);
+  await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
+  await panel.getByRole("button",{name:"Hủy xác nhận xóa album",exact:true}).click();
+  await expect(page.getByLabel("Album",{exact:true})).toBeEnabled();
+  await db.query("UPDATE m10.resources SET deleted_at=NULL WHERE id=$1",[albums[1].id]);
+  await panel.getByRole("button",{name:"Tải lại thông tin album",exact:true}).click();
+  await panel.getByRole("checkbox").check();
+  await db.query("UPDATE m02.album SET updated_at=clock_timestamp() WHERE id=$1",[albums[1].id]);
+  await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
+  await trashButton.click();
+  await expect(panel.getByRole("alert")).toContainText("Album hoặc quyền đã thay đổi");
+  await expect(panel.getByRole("checkbox")).not.toBeChecked();
+  expect((await db.query("SELECT deleted_at FROM m10.resources WHERE id=$1",[albums[1].id])).rows[0].deleted_at).toBeNull();
+  await panel.getByRole("checkbox").check();
+  const trashBodies:string[]=[];let loseTrash=true;
+  await page.route("**/api/media/album",async route=>{
+   if(route.request().method()!=="DELETE"){await route.fallback();return;}
+   trashBodies.push(route.request().postData()!);const response=await route.fetch();
+   if(loseTrash){loseTrash=false;expect(response.status()).toBe(200);await route.abort();}else await route.fulfill({response});
+  });
+  await trashButton.click();
+  await expect(panel.getByRole("alert")).toContainText("Chưa xác nhận được kết quả xóa album");
+  await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
+  await panel.getByRole("button",{name:"Thử lại xóa album",exact:true}).click();
+  await expect(page.getByText("Đã đưa album vào thùng rác; ảnh/video gốc được giữ nguyên.",{exact:false})).toBeVisible();
+  expect(trashBodies).toHaveLength(2);expect(trashBodies[0]).toBe(trashBodies[1]);
+  await expect(page.getByLabel("Album",{exact:true})).toHaveValue("");
+  await expect(page.getByRole("button",{name:"Xem Album member fixture",exact:true})).toBeVisible();
+  await page.getByRole("link",{name:"Mở thùng rác để khôi phục",exact:true}).click();
+  await page.getByRole("button",{name:"Khôi phục",exact:true}).click();
+  await expect(page.getByText("Đã khôi phục nội dung.",{exact:true})).toBeVisible();
+  await page.goto("/media");
+  await page.getByLabel("Album",{exact:true}).selectOption(albums[1].id);
+  await expect(page.getByRole("button",{name:"Xem Album member fixture",exact:true})).toBeVisible();
+  expect((await db.query("SELECT deleted_at FROM m10.resources WHERE id=ANY($1::uuid[])",[[media,albums[1].id]])).rows.every(row=>row.deleted_at===null)).toBe(true);
  }finally{await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1",[user]);await db.end();}
 });
 test("create private album retries a lost response without duplication",async({page,context})=>{

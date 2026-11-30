@@ -115,8 +115,8 @@ export class AlbumService {
     if (!uuid(id)) throw new AuthProviderError("invalid_input");
     const result = await this.db.query<{
       id: string; title: string; description: string | null;
-      version: string; can_edit: boolean; is_shared: boolean; cover_media_id: string | null;
-    }>("SELECT d.*,app_internal.read_album_cover($1,$2) AS cover_media_id FROM app_internal.read_album_detail($1,$2) d", [hash,id]);
+      version: string; can_edit: boolean; is_shared: boolean; cover_media_id: string | null; can_trash: boolean;
+    }>("SELECT d.*,app_internal.read_album_cover($1,$2) AS cover_media_id,app_internal.album_can_trash($1,$2) AS can_trash FROM app_internal.read_album_detail($1,$2) d", [hash,id]);
     return result.rows[0] ?? null;
   }
   async list(session: string): Promise<AlbumItem[]> {

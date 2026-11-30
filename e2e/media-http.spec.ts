@@ -84,7 +84,7 @@ test("album HTTP creation persists one private album on retry",async({request})=
   for(const query of ["after=","after=bad","after="+result.id+"&after="+result.id,"unknown=x"])
     expect((await request.get("/api/media/album?"+query,{headers:headers()})).status()).toBe(400);
   const detail=()=>request.get("/api/media/album?id="+result.id,{headers:headers()});
-  expect(await (await detail()).json()).toEqual({id:result.id,title:input.title,description:input.description,version:"1",can_edit:true,is_shared:false,cover_media_id:null});
+  expect(await (await detail()).json()).toEqual({id:result.id,title:input.title,description:input.description,version:"1",can_edit:true,is_shared:false,cover_media_id:null,can_trash:true});
   expect((await request.get("/api/media/album?id="+result.id,{headers:headers(1)})).status()).toBe(404);
   expect((await request.get("/api/media/album?id="+randomUUID(),{headers:headers()})).status()).toBe(404);
   for(const query of ["id=","id=bad","id="+result.id+"&after="+result.id,"id="+result.id+"&id="+result.id])
@@ -158,7 +158,7 @@ test("album HTTP creation persists one private album on retry",async({request})=
   await db.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",[randomUUID(),result.id,users[0],users[1],space]);
   await db.query("COMMIT");
   const partnerAlbum=()=>request.get("/api/media/album?id="+result.id,{headers:headers(1)});
-  expect(await (await partnerAlbum()).json()).toMatchObject({can_edit:true,cover_media_id:null});
+  expect(await (await partnerAlbum()).json()).toMatchObject({can_edit:true,cover_media_id:null,can_trash:false});
   await db.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND revoked_at IS NULL",[result.id]);
   expect((await partnerAlbum()).status()).toBe(404);
   await db.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",[randomUUID(),result.id,users[0],users[1],space]);
