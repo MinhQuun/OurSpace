@@ -2234,3 +2234,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - SQL0135 nullable media reference and versioned set/clear cover command reuse current album editor lock, require readable media, preserve receipt/audit/outbox. ACL-filtered scalar reader returns no reference for inaccessible album/media or trashed media. No implicit media sharing, copying or membership changes.
 - Lint/typecheck/migration checksums PASS; real PostgreSQL cover test PASS10.549s (retry/conflict, private cover hidden to shared-album editor, media grant/revoke, trashed fallback, clear); metadata concurrency regression PASS9.301s. Diff/secret scan clean.
 - Database slice only; cover HTTP/UI/preview fallback follow next. Stage04/full P0 incomplete.
+
+- Album cover DB commitbc656e3875b2df9a06e7497daafb9e52d9ce35c8 PUSHED; origin/master exact SHA verified. Knowns OS-TWHM0K done.
+
+## Task04.99 - Album cover HTTP commands (Knowns OS-XDRJTE)
+- PUT /api/media/album accepts exact command/album/version/media-nullable DTO using existing update budget and bounded authenticated origin-checked handler. Detail adds cover_media_id via ACL-filtered scalar; explicit runtime function grants.
+- Provision/lint/typecheck/build PASS; real HTTP PASS13.7s verifies set/retry/clear/stale409, invalid400, foreign/origin403, private cover null for shared-album editor, then readable reference only after separate media sharing. Existing metadata/paging/membership/sharing checks pass. Diff/secret scan clean; inherited formatting excluded.
+- Cover selection/preview UI next; Stage04/full P0 incomplete.

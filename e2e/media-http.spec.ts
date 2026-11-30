@@ -47,7 +47,7 @@ test("album HTTP creation persists one private album on retry",async({request})=
   for(const query of ["after=","after=bad","after="+result.id+"&after="+result.id,"unknown=x"])
     expect((await request.get("/api/media/album?"+query,{headers:headers()})).status()).toBe(400);
   const detail=()=>request.get("/api/media/album?id="+result.id,{headers:headers()});
-  expect(await (await detail()).json()).toEqual({id:result.id,title:input.title,description:input.description,version:"1",can_edit:true,is_shared:false});
+  expect(await (await detail()).json()).toEqual({id:result.id,title:input.title,description:input.description,version:"1",can_edit:true,is_shared:false,cover_media_id:null});
   expect((await request.get("/api/media/album?id="+result.id,{headers:headers(1)})).status()).toBe(404);
   expect((await request.get("/api/media/album?id="+randomUUID(),{headers:headers()})).status()).toBe(404);
   for(const query of ["id=","id=bad","id="+result.id+"&after="+result.id,"id="+result.id+"&id="+result.id])
@@ -70,6 +70,18 @@ test("album HTTP creation persists one private album on retry",async({request})=
   expect((await db.query("SELECT title,description,version::text FROM m02.album WHERE id=$1",[result.id])).rows[0]).toEqual({title:"Renamed album",description:null,version:"2"});
   const hash=createHash("sha256").update(tokens[0]).digest("hex");
   const member=(await db.query("SELECT app_internal.register_media($1,gen_random_uuid(),'Synthetic membership photo','image/png','media',gen_random_uuid(),3,repeat('a',64)) AS id",[hash])).rows[0].id;
+  const cover={commandId:randomUUID(),albumId:result.id,version:"2",mediaId:member};
+  const put=(data:unknown=cover,i=0)=>request.put("/api/media/album",{headers:headers(i),data});
+  expect((await put(cover,1)).status()).toBe(403);
+  expect((await request.put("/api/media/album",{headers:{...headers(),Origin:"https://example.invalid"},data:cover})).status()).toBe(403);
+  for(const invalid of [{...cover,mediaId:"bad"},{...cover,version:2},{...cover,extra:true}])
+    expect((await put(invalid)).status()).toBe(400);
+  for(let i=0;i<2;i++)expect(await (await put()).json()).toEqual(result);
+  expect((await (await detail()).json()).cover_media_id).toBe(member);
+  expect((await put({...cover,commandId:randomUUID()})).status()).toBe(409);
+  expect((await put({...cover,commandId:randomUUID(),version:"3",mediaId:null})).status()).toBe(200);
+  expect((await (await detail()).json()).cover_media_id).toBeNull();
+  expect((await put({...cover,commandId:randomUUID(),version:"4"})).status()).toBe(200);
   const otherAlbum=albumPage.albums.find((item:{id:string})=>item.id!==result.id).id;
   const membership={commandId:randomUUID(),albumId:result.id,mediaId:member};
   const endpoint="/api/media/album/media";
@@ -109,7 +121,7 @@ test("album HTTP creation persists one private album on retry",async({request})=
   await db.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",[randomUUID(),result.id,users[0],users[1],space]);
   await db.query("COMMIT");
   const partnerAlbum=()=>request.get("/api/media/album?id="+result.id,{headers:headers(1)});
-  expect((await (await partnerAlbum()).json()).can_edit).toBe(true);
+  expect(await (await partnerAlbum()).json()).toMatchObject({can_edit:true,cover_media_id:null});
   await db.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND revoked_at IS NULL",[result.id]);
   expect((await partnerAlbum()).status()).toBe(404);
   await db.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",[randomUUID(),result.id,users[0],users[1],space]);
@@ -137,6 +149,7 @@ test("album HTTP creation persists one private album on retry",async({request})=
   expect((await (await request.get("/api/media/detail/"+member,{headers:headers(1)})).json()).media.sharingVersion).toBeNull();
   const sharedSource=(await (await request.get("/api/media/detail/"+member,{headers:headers()})).json()).media;
   expect(sharedSource.sharingVersion).toBe("2");
+  expect((await (await partnerAlbum()).json()).cover_media_id).toBe(member);
   expect(sharedSource.version).toBe(sourceDetail.version);
   expect((await db.query("SELECT count(*)::int n FROM m02.media_copy_sources WHERE source_media_id=$1",[member])).rows[0].n).toBe(1);
   await db.query("UPDATE m10.couple_spaces SET state='disconnecting' WHERE id=$1",[space]);

@@ -77,13 +77,30 @@ export class AlbumService {
     if (!result.rows[0]?.id) throw new AuthProviderError("denied");
     return { id: result.rows[0].id };
   }
+  async cover(session: string, input: unknown) {
+    const hash = digest(session);
+    if (!input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (Object.keys(value).sort().join(",") !== "albumId,commandId,mediaId,version" ||
+      !uuid(value.commandId) || !uuid(value.albumId) ||
+      (value.mediaId !== null && !uuid(value.mediaId)) ||
+      typeof value.version !== "string" || !/^[1-9][0-9]{0,18}$/.test(value.version) ||
+      BigInt(value.version) > 9223372036854775807n)
+      throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<{id:string}>(
+      "SELECT app_internal.set_album_cover($1,$2,$3,$4,$5) AS id",
+      [hash,value.commandId,value.albumId,value.version,value.mediaId]);
+    if (!result.rows[0]?.id) throw new AuthProviderError("denied");
+    return {id:result.rows[0].id};
+  }
   async detail(session: string, id: string) {
     const hash = digest(session);
     if (!uuid(id)) throw new AuthProviderError("invalid_input");
     const result = await this.db.query<{
       id: string; title: string; description: string | null;
-      version: string; can_edit: boolean; is_shared: boolean;
-    }>("SELECT * FROM app_internal.read_album_detail($1,$2)", [hash,id]);
+      version: string; can_edit: boolean; is_shared: boolean; cover_media_id: string | null;
+    }>("SELECT d.*,app_internal.read_album_cover($1,$2) AS cover_media_id FROM app_internal.read_album_detail($1,$2) d", [hash,id]);
     return result.rows[0] ?? null;
   }
   async list(session: string): Promise<AlbumItem[]> {
