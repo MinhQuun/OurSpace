@@ -2878,6 +2878,51 @@ ROLLBACK;''', self.database)
         # Private album owner remains writable independently of a frozen shared Space.
         sql(f"SET ROLE {role}; SELECT app_internal.remove_media_from_album(repeat('a',64),gen_random_uuid(),'{second_album}','{media}');",self.database)
 
+    def test_m02_album_manual_position_and_ordered_page(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for account,token in [(owner,'a'),('10000000-0000-4000-8000-000000000002','b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        album=sql(f"SELECT app_internal.register_album(repeat('a',64),'{uuid.uuid4()}','Ordered album',NULL);",self.database)
+        media=[str(uuid.uuid4()) for _ in range(5)]
+        timestamps=['2024-01-03 00:00:00+00','2024-01-01 00:00:00+00','2024-01-02 00:00:00+00','2024-01-04 00:00:00+00','2024-01-05 00:00:00+00']
+        for item,created in zip(media,timestamps):
+            sql(f"""INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ('{item}','M02','media','{owner}');
+            INSERT INTO m02.media(id,title,mime_type,uploaded_by,created_at) VALUES ('{item}','Synthetic {item[:8]}','image/png','{owner}','{created}');
+            INSERT INTO app_internal.binary_objects(id,resource_id,purpose,bucket,byte_size,sha256) VALUES ('{uuid.uuid4()}','{item}','original','ourspace-private',3,repeat('a',64));""",self.database)
+        for item in [media[2],media[0],media[1]]:
+            sql(f"SELECT app_internal.add_media_to_album(repeat('a',64),'{uuid.uuid4()}','{album}','{item}');",self.database)
+        role='album_order_'+uuid.uuid4().hex
+        function='app_internal.search_media_album_page(text,text,text,boolean,text,uuid,date,date,date,date,text,uuid,timestamptz,uuid)'
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION {function} TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        def page(token='a',album_id=album,before_time='NULL',before_id='NULL'):
+            query=f"""SET ROLE {role};
+            SELECT coalesce(json_agg(p.id ORDER BY p.ordinality),'[]'::json)
+            FROM app_internal.search_media_album_page(repeat('{token}',64),NULL,NULL,false,NULL,NULL,NULL,NULL,NULL,NULL,'UTC',{f"'{album_id}'" if album_id else 'NULL'},{before_time},{before_id}) WITH ORDINALITY AS p
+            WHERE p.ordinality<=51;"""
+            return json.loads(sql(query,self.database))
+        self.assertEqual(page(),[media[2],media[0],media[1]])
+        cursor_time="'2024-01-03 00:00:00+00'"
+        self.assertEqual(page(before_time=cursor_time,before_id=f"'{media[0]}'"),[media[1]],f"manual media IDs were {media}")
+        self.assertEqual(page(token='b'),[])
+        self.assertEqual(sql(f"SELECT string_agg(position::text,',' ORDER BY position) FROM m02.media_album WHERE album_id='{album}';",self.database),'1,2,3')
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_album WHERE album_id='{album}';",self.database),'3')
+        sql(f"UPDATE m02.media_album SET position=position+100,added_at='2024-02-01 00:00:00+00' WHERE album_id='{album}';",self.database)
+        sql(f"WITH ranked AS (SELECT media_id,album_id,row_number() OVER (PARTITION BY album_id ORDER BY added_at,media_id)::integer position FROM m02.media_album) UPDATE m02.media_album ma SET position=ranked.position FROM ranked WHERE ma.media_id=ranked.media_id AND ma.album_id=ranked.album_id;",self.database)
+        backfill_order=sorted(media[:3])
+        self.assertEqual(page(),backfill_order)
+        commands=[str(uuid.uuid4()) for _ in range(2)]
+        def concurrent_add(index):
+            return sql(f"SELECT app_internal.add_media_to_album(repeat('a',64),'{commands[index]}','{album}','{media[index+3]}');",self.database)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(list(pool.map(concurrent_add,range(2))),['t','t'])
+        self.assertEqual(sql(f"SELECT string_agg(position::text,',' ORDER BY position) FROM m02.media_album WHERE album_id='{album}';",self.database),'1,2,3,4,5')
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id=ANY(ARRAY{media}::uuid[]);",self.database),'5')
+        manual_order=json.loads(sql(f"SELECT json_agg(media_id ORDER BY position) FROM m02.media_album WHERE album_id='{album}';",self.database))
+        self.assertEqual(page(),manual_order)
+        self.assertEqual(page(album_id=None),[media[4],media[3],media[0],media[2],media[1]])
     def setUp(self):
         self.database = 'ourspace_test_' + uuid.uuid4().hex
         sql(f'CREATE DATABASE {self.database};')
