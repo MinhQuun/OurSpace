@@ -57,3 +57,11 @@ uploads/
 # 08. Knowns — Local Project Memory
 # -----------------------------------------------------------------------------
 .knowns/memories/
+
+# Knowns machine-local coordination and derived state (preserved on disk)
+.knowns/agent-work.json
+.knowns/time.json
+.knowns/history/locks/
+.knowns/history/state/*.lock
+.knowns/history/state/qdrant-index-watermarks.json
+.knowns/history/state/lifecycle-intents.json
