@@ -2311,3 +2311,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - GET /api/media/album?library=true accepts strict unique scope/q/sort/after keys, existing authenticated origin-checked read budget, no-store response. Service returns50 card DTOs and canonical base64url cursor bound to normalized scope/search/sort; SQL rechecks ACL every page. Runtime receives explicit function grant.
 - Provision/lint/typecheck/build PASS. Actual HTTP3/3 PASS28.2s:53-album paging under name/created/updated, private isolation, search/scopes, no internal page_key, unauthenticated/origin denial, malformed/duplicate/extra queries and changed-filter cursor rejection. Existing album lifecycle and command regression pass. Diff/secret clean; inherited service signature formatting excluded from staging.
 - API slice complete; Albums Library UI next. Cursor is validated pagination input, not an authorization capability. Stage04/full P0 incomplete.
+
+- Album library API commit994f8bef67674cd781ce4a68251cb67a373d9bc4 PUSHED; origin/master exact SHA verified. Knowns OS-D2SZCW done.
+
+## Task04.110 - Albums Library cards and navigation (Knowns OS-2BA51M)
+- Gallery library panel provides All/My/Shared scopes, title search, three sort modes,50-card paging, privacy badge, authenticated cover/fallback, dates and open-to-existing-detail action. Existing create form is reused. Pending album edits disable open actions. Requests abort on replacement/unmount; hidden/page-show revalidation clears stale cards.
+- Lint/typecheck/build PASS. First E2E exposed duplicate sibling React keys causing stale duplicate cards on reopen; fixed with library/filter key prefixes. Final library+metadata regression run: desktop library PASS5.6s observed; process handle expired before final poll, test-results/.last-run.json timestamp2026-12-01 07:19:27 local confirms passed with no failed tests for the4-test desktop/mobile invocation. Covers53-card paging, search, shared-empty state, open/detail, unsaved-edit lock and source deletion revalidation. No claim of shared-cover browser coverage yet.
+- Diff/secret scan clean. Smart Collections, broader share/archive/reorder and full M02 P0 remain incomplete.

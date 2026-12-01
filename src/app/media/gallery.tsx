@@ -9,6 +9,7 @@ import UploaderFilter from "./uploader-filter";
 import AlbumFilter from "./album-filter";
 import AlbumCreate from "./album-create";
 import AlbumEditor from "./album-editor";
+import AlbumLibrary from "./album-library";
 
 type Media = { id: string; title: string; mimeType: string; byteSize: number; createdAt: string };
 
@@ -31,6 +32,7 @@ export default function Gallery() {
   const [type, setType] = useState("");
   const [uploader, setUploader] = useState("");
   const [album, setAlbum] = useState("");
+  const [libraryOpen,setLibraryOpen]=useState(false);
   const [albumRefresh,setAlbumRefresh]=useState(0);
   const [albumLocked,setAlbumLocked]=useState(false);
   const [albumTrashed,setAlbumTrashed]=useState(false);
@@ -141,7 +143,9 @@ export default function Gallery() {
       </fieldset>
     </form>
     <AlbumCreate disabled={!!selected||albumLocked} created={id=>{setAlbum(id);setAlbumRefresh(value=>value+1);}} />
-    <AlbumFilter key={albumRefresh} value={album} change={setAlbum} disabled={!!selected||albumLocked} />
+    <button type="button" aria-expanded={libraryOpen} onClick={()=>setLibraryOpen(value=>!value)}>{libraryOpen?"Đóng thư viện album":"Mở thư viện album"}</button>
+    {libraryOpen&&<AlbumLibrary key={`library-${albumRefresh}`} disabled={!!selected||albumLocked} open={id=>{setAlbum(id);setLibraryOpen(false);}} />}
+    <AlbumFilter key={`filter-${albumRefresh}`} value={album} change={setAlbum} disabled={!!selected||albumLocked} />
     {album&&<AlbumEditor key={album} id={album} choices={items} trashed={()=>{setAlbum("");setAlbumRefresh(value=>value+1);setAlbumTrashed(true);}} disabled={!!selected} locked={setAlbumLocked} updated={()=>setAlbumRefresh(value=>value+1)} />}
     {albumTrashed&&<p role="status">Đã đưa album vào thùng rác; ảnh/video gốc được giữ nguyên. <a href="/account/trash">Mở thùng rác để khôi phục</a></p>}
     <UploaderFilter value={uploader} change={setUploader} disabled={!!selected} />

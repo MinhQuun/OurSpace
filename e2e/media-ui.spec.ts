@@ -4,6 +4,38 @@ import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 import sharp from "sharp";
 import { localStorageToken } from "./support/local-storage";
+test("album library cards search page and open",async({page,context})=>{
+ const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
+ const user=randomUUID(),session=randomUUID(),token=randomBytes(32).toString("base64url"),hash=createHash("sha256").update(token).digest("hex");
+ try{
+  await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[user]);
+  await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[session,user,hash]);
+  await db.query("SELECT app_internal.register_album($1,gen_random_uuid(),'Card '||lpad(n::text,3,'0'),NULL) FROM generate_series(1,53) n",[hash]);
+  await context.addCookies([{name:"ourspace_session",value:session+":"+token,url:"http://127.0.0.1:3103",httpOnly:true,sameSite:"Lax"}]);
+  await page.goto("/media");
+  await page.getByRole("button",{name:"Mở thư viện album",exact:true}).click();
+  const library=page.getByRole("region",{name:"Thư viện album",exact:true});
+  await library.getByLabel("Sắp xếp album",{exact:true}).selectOption("name");
+  await expect(library.getByRole("listitem")).toHaveCount(50);
+  await library.getByRole("button",{name:"Tải thêm thẻ album",exact:true}).click();
+  await expect(library.getByRole("listitem")).toHaveCount(53);
+  await library.getByLabel("Phạm vi album",{exact:true}).selectOption("shared");
+  await expect(library.getByText(/Chưa có album được chia sẻ/)).toBeVisible();
+  await library.getByLabel("Phạm vi album",{exact:true}).selectOption("mine");
+  await library.getByLabel("Tìm tên album",{exact:true}).fill("card 053");
+  await library.getByRole("button",{name:"Tìm album",exact:true}).click();
+  await expect(library.getByRole("listitem")).toHaveCount(1);
+  await library.getByRole("button",{name:"Mở album Card 053",exact:true}).click();
+  await expect(page.getByLabel("Tên album đang chọn",{exact:true})).toHaveValue("Card 053");
+  await page.getByLabel("Tên album đang chọn",{exact:true}).fill("Unsaved");
+  await page.getByRole("button",{name:"Mở thư viện album",exact:true}).click();
+  await expect(library.getByRole("button",{name:"Mở album Card 053",exact:true})).toBeDisabled();
+  await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE owner_id=$1 AND kind='album'",[user]);
+  await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
+  await expect(library.getByRole("listitem")).toHaveCount(0);
+ }finally{await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1",[user]);await db.end();}
+});
+
 test("expired album cleanup retains restorable albums",async({page,context})=>{
  const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
  const user=randomUUID(),session=randomUUID(),token=randomBytes(32).toString("base64url"),hash=createHash("sha256").update(token).digest("hex");
