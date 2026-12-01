@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable @next/next/no-img-element */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import AlbumTrash from "./album-trash";
@@ -22,7 +23,6 @@ function CoverPreview({ id }: { id: string }) {
   const [failed, setFailed] = useState(false);
   if (failed) return <p>Chưa có bản xem trước bìa khả dụng.</p>;
   // Native authorized same-origin image; never an optimizer or public storage URL.
-  // eslint-disable-next-line @next/next/no-img-element
   return (
     <img
       src={`/api/media/preview/${id}`}

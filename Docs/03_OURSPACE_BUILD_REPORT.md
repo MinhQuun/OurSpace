@@ -2337,3 +2337,8 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Detail links to canonical object permissions page and explains album/media permissions are independent. Existing draft navigation guard protects unsaved edits; permission server remains authoritative.
 - Lint/typecheck/build PASS. Final desktop7.3s/mobile7.9s E2E2/2 PASS19.0s verifies actual owner permission page, return/reselect, cancelled dirty navigation and existing library behavior. Fixture loads all album choices to avoid random UUID paging dependence.
 - Navigation slice only; complete two-account sharing interaction from this entry point remains follow-up. Stage04/full P0 incomplete. Prior workspace reconciliation commit3def40b989588ca9382ea29fc0bfa6a5490caae7 pushed and verified clean.
+
+## Task04.113 - Album sharing UI and role policy (Knowns OS-TQF8Y3)
+- Added SQL0140 whole-album viewer/editor policies according to M02 BRD section10.1; media ACL remains independent. Permission UI now offers actual owner grants.
+- Applied migration/checksums PASS; lint/typecheck/build PASS. Real two-account UI lifecycle desktop5.7s/mobile5.4s PASS2/2: owner grants viewer, partner sees and opens read-only album, owner revokes, partner shared library empties. Initial test uncovered missing production policy; fixed in migration rather than altering fixture.
+- Secret/diff checks clean. Full P0 and remaining M02 functionality are incomplete.

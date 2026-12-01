@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable @next/next/no-img-element */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import styles from "./gallery.module.css";
@@ -31,7 +32,6 @@ function Preview({ item }: { item: Media }) {
     return <div className={styles.fallback}>Chưa có bản xem trước</div>;
   }
   // Native same-origin requests carry the session cookie; never send private images through an optimizer.
-  // eslint-disable-next-line @next/next/no-img-element
   return (
     <img
       className={styles.preview}

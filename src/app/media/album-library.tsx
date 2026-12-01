@@ -1,4 +1,5 @@
 "use client";
+/* eslint-disable @next/next/no-img-element */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -15,7 +16,6 @@ function Cover({ id }: { id: string }) {
   const [failed, setFailed] = useState(false);
   if (failed) return <p>Chưa có bản xem trước bìa khả dụng.</p>;
   // Same-origin authenticated preview; never route private media through an optimizer.
-  // eslint-disable-next-line @next/next/no-img-element
   return (
     <img
       src={`/api/media/preview/${id}`}
