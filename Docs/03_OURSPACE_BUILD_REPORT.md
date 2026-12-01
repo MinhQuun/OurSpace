@@ -2453,6 +2453,16 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Code commit `f849dad7caba8ae1597cf7d04b801401d3a2c261` (`feat(m02): add gallery bulk trash workflow`) PUSHED to `origin/master`; exact remote SHA verified. Knowns OS-C08F3R complete. Stage04 and full M01-M10 P0 remain incomplete. M02 variants/editor, dependency-aware media purge, export, Storage Dashboard, and real backup/restore remain open.
 - Report checkpoint updated: 2026-12-01 (Asia/Saigon).
 
+## Task04.135 - M02 Gallery image editor and Save Version UI (Knowns OS-GS7JGX)
+
+- Added the P0 image editor to the authenticated media Viewer for owner/editor roles. It provides free/1:1/4:3/16:9 crop, quarter-turn rotation, horizontal/vertical flip, brightness, contrast, saturation, canvas preview and Reset. Crop coordinates use dimensions decoded from the private original through a same-origin edit-authorized endpoint; that endpoint returns dimensions only and rechecks edit permission/source binding after Storage I/O.
+- Save Version uses the existing authenticated immutable-variant API. An uncertain response retains and retries the exact command while locking recipe controls, avoiding accidental duplicate variants. The Viewer can list and stream ready variants, select a saved variant, or return to the original; saving never updates the original binary binding. Viewer-role users can inspect/select authorized variants but do not receive the edit controls.
+- Added migration 0155 for a dedicated source-dimensions request budget and local runtime policy. No original bytes, storage paths, or credentials are exposed to the editor API.
+- Validation: lint, typecheck, production build, Vitest 13 files / 54 tests, requirements tests 11/11, focused PostgreSQL variant authorization 2/2, migration/checksum apply and runtime provisioning PASS. Real local PostgreSQL + private Storage Playwright editor E2E desktop/mobile 2/2 PASS, covering dimensions, crop/rotate/adjust preview, Reset, uncertain Save Version response with exact retry, persisted variant list/read/selection, original-binding integrity, and viewer-only control visibility. `git diff --check` PASS.
+- Implementation commit `a46e5504a66cac56b6b22b2825a7b773da4acd40` (`feat(m02): add gallery image editor`) PUSHED to `origin/master`; exact remote SHA verified.
+- AC-M02-31 and AC-M02-32 UI flows are implemented. AC-M02-33 published-book reference stability and M01 Asset Picker/usage integration remain separate open work; this UI does not yet change which original/variant a Diary or Photobook references. Stage04 and full M01-M10 P0 remain incomplete.
+- Report checkpoint updated: 2026-12-01 (Asia/Saigon).
+
 ## Task04.131 - M02 bounded server image transform kernel (Knowns OS-TMVJX1)
 
 - Added a strict versioned edit-recipe parser and bounded Sharp renderer for JPEG, PNG, and WebP still images. The recipe supports pixel crop in EXIF-oriented coordinates, quarter-turn rotation, horizontal/vertical flip, brightness, contrast, and saturation. Actual image content and output size/pixels are validated; malformed, out-of-bounds, corrupt, oversized, animated, and unsupported inputs fail closed. Derived bytes are freshly encoded without carrying source EXIF; the source buffer remains unchanged.
