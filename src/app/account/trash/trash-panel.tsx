@@ -152,6 +152,7 @@ export default function TrashPanel() {
 
   async function purgeExpired() {
     if (busy || pending || running.current) return;
+    running.current=true;
     setBusy(true);
     setMessage("");
     setFailed(false);
@@ -170,12 +171,14 @@ export default function TrashPanel() {
       }
       if (!response.ok) throw new Error();
       const data = await response.json();
-      setItems([]);
-      setMessage(`Đã dọn ${data.purged ?? 0} mục đã hết hạn.`);
+      if (!Number.isSafeInteger(data.purged) || data.purged < 0) throw new Error("invalid cleanup result");
+      load();
+      setMessage(`Đã dọn ${data.purged} mục đã hết hạn.`);
     } catch {
       setFailed(true);
       setMessage("Không thể kết nối. Vui lòng thử lại.");
     } finally {
+      running.current=false;
       setBusy(false);
     }
   }
@@ -279,7 +282,7 @@ export default function TrashPanel() {
                     <button
                       type="button"
                       className="button"
-                      disabled={busy||!!pending}
+                      disabled={busy||!!pending||new Date(item.expires_at)<=new Date()}
                       onClick={() => mutate("restore", item.id)}
                     >
                       Khôi phục

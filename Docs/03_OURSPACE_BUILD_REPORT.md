@@ -2290,3 +2290,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Extended real uploaded-PNG lifecycle: restored album is trashed again through UI, permanent deletion is confirmed, actual successful server response is aborted, and retry submits the identical command. Restore is disabled while result is uncertain.
 - Lint/typecheck PASS. Desktop39.3s/mobile38.6s, 2/2 PASS1.4m against existing production build (application code unchanged). Database verifies exactly one audit for purge command, album/memberships removed, original resource untrashed; original media remains visible in gallery.
 - Stage04/full P0 incomplete; expired cleanup/list behavior and broader gallery/album library remain follow-up.
+
+- Purge E2E commit7a8c9b5a16085ca8aa27993b2a268bab166fb450 PUSHED; origin/master exact SHA verified. Knowns OS-3THT3R done.
+
+## Task04.107 - Expired Trash visibility and cleanup (Knowns OS-Y9PGHE)
+- SQL0138 lists all owner trashed entries including expired ones, preserving session/owner filtering. Expiry disables Restore in UI; server deadline remains authoritative. Cleanup validates count, uses synchronous running guard, and reloads source list instead of deleting all visible rows.
+- Migration/checksums, lint/typecheck/build PASS. Real desktop/mobile mixed-deadline album E2E2/2 PASS5.2s: expired album visible with Restore disabled, cleanup removes its source, unexpired album stays visible and restores. Foreign expired fixture neither appears nor gets purged. Diff/secret scan clean.
+- Stage04/full P0 incomplete. List paging/filtering and broader gallery/album functionality remain.

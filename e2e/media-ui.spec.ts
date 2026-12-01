@@ -4,6 +4,42 @@ import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 import sharp from "sharp";
 import { localStorageToken } from "./support/local-storage";
+test("expired album cleanup retains restorable albums",async({page,context})=>{
+ const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
+ const user=randomUUID(),session=randomUUID(),token=randomBytes(32).toString("base64url"),hash=createHash("sha256").update(token).digest("hex");
+ try{
+  await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[user]);
+  await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[session,user,hash]);
+  const albums:string[]=[];
+  for(const title of ["Expired fixture album","Restorable fixture album"]){
+   const album=(await db.query("SELECT app_internal.register_album($1,gen_random_uuid(),$2,NULL) id",[hash,title])).rows[0].id;albums.push(album);
+   await db.query("SELECT app_internal.trash_album($1,gen_random_uuid(),$2,1,true)",[hash,album]);
+  }
+  await db.query("UPDATE m10.trashed_items SET expires_at=now()-interval '1 day' WHERE source_id=$1",[albums[0]]);
+  const other=randomUUID();
+  await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[other]);
+  await db.query("INSERT INTO m10.trashed_items(owner_id,source_module,source_type,source_id,title_key,expires_at) VALUES ($1,'M02','media',gen_random_uuid(),'Foreign expired fixture',now()-interval '1 day')",[other]);
+  await context.addCookies([{name:"ourspace_session",value:session+":"+token,url:"http://127.0.0.1:3103",httpOnly:true,sameSite:"Lax"}]);
+  await page.goto("/account/trash");
+  const old=page.getByRole("listitem").filter({hasText:"Expired fixture album"});
+  const recent=page.getByRole("listitem").filter({hasText:"Restorable fixture album"});
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByText("Foreign expired fixture",{exact:true})).toHaveCount(0);
+  await expect(old.getByRole("button",{name:"Khôi phục",exact:true})).toBeDisabled();
+  await expect(recent.getByRole("button",{name:"Khôi phục",exact:true})).toBeEnabled();
+  await page.getByRole("button",{name:"Dọn mục hết hạn (1)",exact:true}).click();
+  await expect(page.getByText("Đã dọn 1 mục đã hết hạn.",{exact:true})).toBeVisible();
+  await expect(old).toHaveCount(0);
+  await expect(recent.getByRole("button",{name:"Khôi phục",exact:true})).toBeEnabled();
+  expect((await db.query("SELECT state FROM m10.trashed_items WHERE owner_id=$1",[other])).rows[0].state).toBe("trashed");
+  expect((await db.query("SELECT id FROM m02.album WHERE id=$1",[albums[0]])).rowCount).toBe(0);
+  expect((await db.query("SELECT id FROM m02.album WHERE id=$1",[albums[1]])).rowCount).toBe(1);
+  await recent.getByRole("button",{name:"Khôi phục",exact:true}).click();
+  await expect(page.getByText("Đã khôi phục nội dung.",{exact:true})).toBeVisible();
+  expect((await db.query("SELECT deleted_at FROM m10.resources WHERE id=$1",[albums[1]])).rows[0].deleted_at).toBeNull();
+ }finally{await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1",[user]);await db.end();}
+});
+
 test("album metadata editor retries and detects concurrent changes",async({page,context})=>{
  test.setTimeout(60000);
  const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
