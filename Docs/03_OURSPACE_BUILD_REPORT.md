@@ -2318,3 +2318,13 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Gallery library panel provides All/My/Shared scopes, title search, three sort modes,50-card paging, privacy badge, authenticated cover/fallback, dates and open-to-existing-detail action. Existing create form is reused. Pending album edits disable open actions. Requests abort on replacement/unmount; hidden/page-show revalidation clears stale cards.
 - Lint/typecheck/build PASS. First E2E exposed duplicate sibling React keys causing stale duplicate cards on reopen; fixed with library/filter key prefixes. Final library+metadata regression run: desktop library PASS5.6s observed; process handle expired before final poll, test-results/.last-run.json timestamp2026-12-01 07:19:27 local confirms passed with no failed tests for the4-test desktop/mobile invocation. Covers53-card paging, search, shared-empty state, open/detail, unsaved-edit lock and source deletion revalidation. No claim of shared-cover browser coverage yet.
 - Diff/secret scan clean. Smart Collections, broader share/archive/reorder and full M02 P0 remain incomplete.
+
+- Album library UI commit3a4e56b5b4c9a56219b04a5fbb107434856fe82b PUSHED; origin/master exact SHA verified. Knowns OS-2BA51M done.
+
+## Task04.111 - Shared library cover isolation (Knowns OS-V3HK1V)
+- Real two-account HTTP verifies shared album card hides private cover until media receives its own grant; album revoke/disconnect removes partner card.
+- Lint/typecheck PASS; HTTP lifecycle PASS21.1s, runner25.1s. Application build unchanged. Diff/secret checks clean.
+
+## Workspace reconciliation requested by Product Owner
+- Resolve outstanding changes before resuming feature work: preserve inherited formatting, record existing removal of17 legacy Knowns skill files, publish109 accumulated task records and their history.
+- Keep machine-local locks, active timer/agent claims and search-index watermarks on disk but outside Git tracking. No history rewrite or source reset. Build Report remains authoritative progress evidence; Stage04/full P0 incomplete.

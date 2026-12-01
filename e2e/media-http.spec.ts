@@ -192,9 +192,12 @@ test("album HTTP creation persists one private album on retry",async({request})=
   await db.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",[randomUUID(),result.id,users[0],users[1],space]);
   await db.query("COMMIT");
   const partnerAlbum=()=>request.get("/api/media/album?id="+result.id,{headers:headers(1)});
+  const partnerLibrary=async()=>{const response=await request.get("/api/media/album?library=true&scope=shared",{headers:headers(1)});expect(response.status()).toBe(200);return (await response.json()).albums;};
+  expect(await partnerLibrary()).toEqual([expect.objectContaining({id:result.id,is_shared:true,cover_media_id:null})]);
   expect(await (await partnerAlbum()).json()).toMatchObject({can_edit:true,cover_media_id:null,can_trash:false});
   await db.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND revoked_at IS NULL",[result.id]);
   expect((await partnerAlbum()).status()).toBe(404);
+  expect(await partnerLibrary()).toEqual([]);
   await db.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",[randomUUID(),result.id,users[0],users[1],space]);
   expect(await (await partnerAlbum()).json()).toMatchObject({id:result.id,can_edit:false,is_shared:true});
   await db.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND revoked_at IS NULL",[result.id]);
@@ -221,12 +224,14 @@ test("album HTTP creation persists one private album on retry",async({request})=
   const sharedSource=(await (await request.get("/api/media/detail/"+member,{headers:headers()})).json()).media;
   expect(sharedSource.sharingVersion).toBe("2");
   expect((await (await partnerAlbum()).json()).cover_media_id).toBe(member);
+  expect(await partnerLibrary()).toEqual([expect.objectContaining({id:result.id,cover_media_id:member})]);
   expect(sharedSource.version).toBe(sourceDetail.version);
   expect((await db.query("SELECT count(*)::int n FROM m02.media_copy_sources WHERE source_media_id=$1",[member])).rows[0].n).toBe(1);
   await db.query("UPDATE m10.couple_spaces SET state='disconnecting' WHERE id=$1",[space]);
   expect((await request.post(endpoint,{headers:headers(),data:copyDecision})).status()).toBe(403);
   expect((await (await detail()).json()).can_edit).toBe(false);
   expect((await partnerAlbum()).status()).toBe(404);
+  expect(await partnerLibrary()).toEqual([]);
   for(const value of ["","invalid",result.id+"&album="+result.id])
     expect((await request.get("/api/media/list?album="+value,{headers:headers()})).status()).toBe(400);
  } finally {
