@@ -92,6 +92,17 @@ test("Gallery multi-select favorites report partial failures and retry only fail
       ).rows[0].id as string;
       mediaIds.push(mediaId);
     }
+    const existingTag = `existing-${marker}`;
+    const existingTagId = (
+      await db.query(
+        "INSERT INTO m02.tags(owner_id,value) VALUES ($1,$2) RETURNING id",
+        [user, existingTag],
+      )
+    ).rows[0].id as string;
+    await db.query(
+      "INSERT INTO m02.media_tags(media_id,tag_id) VALUES ($1,$2)",
+      [mediaIds[0], existingTagId],
+    );
     await context.addCookies([
       {
         name: "ourspace_session",
@@ -147,6 +158,87 @@ test("Gallery multi-select favorites report partial failures and retry only fail
       [user, mediaIds],
     );
     expect(completed.rows[0].total).toBe(2);
+
+    await page.getByRole("button", { name: "Chọn nhiều", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Chọn tất cả media đã tải", exact: true })
+      .click();
+    const tagInput = page.getByLabel("Nhãn áp dụng", { exact: true });
+    await tagInput.fill("holiday");
+    let failTagOnce = true;
+    const tagCommandsSeen: Array<{
+      commandId: string;
+      tags: string[];
+      mediaId: string;
+    }> = [];
+    await page.route("**/api/media/detail/*", async (route) => {
+      if (route.request().method() === "PATCH") {
+        const command = JSON.parse(route.request().postData() ?? "{}") as {
+          commandId: string;
+          tags?: string[];
+        };
+        if (command.tags) {
+          tagCommandsSeen.push({
+            commandId: command.commandId,
+            tags: command.tags,
+            mediaId: route.request().url().split("/").at(-1) ?? "",
+          });
+          if (failTagOnce) {
+            failTagOnce = false;
+            await route.fulfill({
+              status: 503,
+              contentType: "application/json",
+              body: JSON.stringify({ error: "unavailable" }),
+            });
+            return;
+          }
+        }
+      }
+      await route.continue();
+    });
+    await page
+      .getByRole("button", { name: "Gắn nhãn đã chọn", exact: true })
+      .click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Đã gắn nhãn “holiday” cho 1 media; 1 media chưa cập nhật" }),
+    ).toBeVisible();
+    const partialTags = await db.query(
+      "SELECT m.id,t.value FROM m02.media m LEFT JOIN m02.media_tags mt ON mt.media_id=m.id LEFT JOIN m02.tags t ON t.id=mt.tag_id WHERE m.id=ANY($1::uuid[]) ORDER BY m.id,t.value",
+      [mediaIds],
+    );
+    expect(partialTags.rows.filter((row) => row.value === "holiday")).toHaveLength(1);
+    expect(partialTags.rows.filter((row) => row.value === existingTag)).toHaveLength(1);
+    await page
+      .getByRole("button", { name: "Thử lại gắn nhãn đã chọn", exact: true })
+      .click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Đã gắn nhãn “holiday” cho 1 media." }),
+    ).toBeVisible();
+    expect(tagCommandsSeen).toHaveLength(3);
+    expect(tagCommandsSeen[0].mediaId).toBe(tagCommandsSeen[2].mediaId);
+    expect(tagCommandsSeen[0].commandId).toBe(tagCommandsSeen[2].commandId);
+    const allAddedTags = await db.query(
+      "SELECT count(*)::integer AS total FROM m02.media_tags mt JOIN m02.tags t ON t.id=mt.tag_id WHERE mt.media_id=ANY($1::uuid[]) AND t.value='holiday'",
+      [mediaIds],
+    );
+    expect(allAddedTags.rows[0].total).toBe(2);
+
+    await page.getByRole("button", { name: "Chọn nhiều", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Chọn tất cả media đã tải", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "Bỏ nhãn đã chọn", exact: true })
+      .click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Đã bỏ nhãn “holiday” cho 2 media." }),
+    ).toBeVisible();
+    const finalTags = await db.query(
+      "SELECT m.id,t.value FROM m02.media m LEFT JOIN m02.media_tags mt ON mt.media_id=m.id LEFT JOIN m02.tags t ON t.id=mt.tag_id WHERE m.id=ANY($1::uuid[]) ORDER BY m.id,t.value",
+      [mediaIds],
+    );
+    expect(finalTags.rows.filter((row) => row.value === "holiday")).toHaveLength(0);
+    expect(finalTags.rows.filter((row) => row.value === existingTag)).toHaveLength(1);
 
     await page.getByRole("button", { name: "Chọn nhiều", exact: true }).click();
     const albumTarget = page.getByLabel("Album nhận media", { exact: true });

@@ -102,6 +102,17 @@ type AlbumAddCommand = {
   mode: AlbumDecision;
   sourceVersion: string | null;
 };
+type TagBatchCommand = {
+  commandId: string;
+  spaceId: string | null;
+  version: string;
+  tags: string[];
+};
+type PendingTagBatch = {
+  operation: "add" | "remove";
+  tag: string;
+  command: TagBatchCommand;
+};
 
 function Preview({ item }: { item: Media }) {
   const [failed, setFailed] = useState(false);
@@ -146,6 +157,10 @@ export default function Gallery() {
   const [batchShareConfirmed, setBatchShareConfirmed] = useState(false);
   const [albumCommands, setAlbumCommands] = useState<
     Record<string, AlbumAddCommand>
+  >({});
+  const [batchTag, setBatchTag] = useState("");
+  const [tagCommands, setTagCommands] = useState<
+    Record<string, PendingTagBatch>
   >({});
   const [grouping, setGrouping] = useState<TimelineGrouping>("day");
   const [sortBy, setSortBy] = useState<TimelineSortBasis>("uploaded");
@@ -678,6 +693,95 @@ export default function Gallery() {
     items,
     selectedIds,
   ]);
+
+  const runTagBatch = useCallback(
+    async (operation: "add" | "remove") => {
+      const tag = batchTag.trim();
+      if (batchBusy || !tag || selectedIds.length === 0) return;
+      setBatchBusy(true);
+      setBatchReport("");
+      const failures: string[] = [];
+      const successes: string[] = [];
+      const nextCommands = { ...tagCommands };
+      for (const id of selectedIds) {
+        const item = items.find((candidate) => candidate.id === id);
+        if (!item) continue;
+        try {
+          let pending = nextCommands[id];
+          if (
+            !pending ||
+            pending.operation !== operation ||
+            pending.tag !== tag
+          ) {
+            const detail = await fetch(`/api/media/detail/${id}`, {
+              cache: "no-store",
+              credentials: "same-origin",
+            });
+            if (!detail.ok) throw new Error("media unavailable");
+            const data = (await detail.json()) as {
+              media: {
+                version: string;
+                edit: { spaceId: string | null } | null;
+                tags: { id: string; value: string }[];
+              };
+            };
+            if (!data.media.edit) throw new Error("media is not editable");
+            const currentTags = data.media.tags.map((value) => value.value);
+            const tagSet = new Set(currentTags);
+            if (operation === "add") tagSet.add(tag);
+            else tagSet.delete(tag);
+            const nextTags = [...tagSet];
+            if (nextTags.length === currentTags.length &&
+                nextTags.every((value) => currentTags.includes(value))) {
+              delete nextCommands[id];
+              successes.push(id);
+              continue;
+            }
+            pending = {
+              operation,
+              tag,
+              command: {
+                commandId: crypto.randomUUID(),
+                spaceId: data.media.edit.spaceId,
+                version: data.media.version,
+                tags: nextTags,
+              },
+            };
+            nextCommands[id] = pending;
+            setTagCommands({ ...nextCommands });
+          }
+          const response = await fetch(`/api/media/detail/${id}`, {
+            method: "PATCH",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(pending.command),
+          });
+          if (response.status === 409) {
+            delete nextCommands[id];
+            throw new Error("media changed");
+          }
+          if (!response.ok) throw new Error("tag update failed");
+          delete nextCommands[id];
+          successes.push(id);
+        } catch {
+          failures.push(id);
+        }
+      }
+      setTagCommands(nextCommands);
+      setSelectedIds(failures);
+      setSelectionMode(failures.length > 0);
+      const failedNames = failures
+        .map((id) => items.find((item) => item.id === id)?.title ?? id)
+        .join(", ");
+      setBatchReport(
+        failures.length
+          ? `Đã ${operation === "add" ? "gắn" : "bỏ"} nhãn “${tag}” cho ${successes.length} media; ${failures.length} media chưa cập nhật: ${failedNames}. Thử lại để xử lý các mục còn lỗi.`
+          : `Đã ${operation === "add" ? "gắn" : "bỏ"} nhãn “${tag}” cho ${successes.length} media.`,
+      );
+      setBatchBusy(false);
+    },
+    [batchBusy, batchTag, items, selectedIds, tagCommands],
+  );
 
   useEffect(() => {
     if (!orderPending) return;
@@ -1336,6 +1440,45 @@ export default function Gallery() {
                 onClick={() => void runFavoriteBatch(false)}
               >
                 Bỏ yêu thích đã chọn
+              </button>
+              <label>
+                Nhãn áp dụng
+                <input
+                  aria-label="Nhãn áp dụng"
+                  value={batchTag}
+                  disabled={
+                    batchBusy || selectedIds.some((id) => !!tagCommands[id])
+                  }
+                  onChange={(event) => setBatchTag(event.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                disabled={
+                  batchBusy ||
+                  !batchTag.trim() ||
+                  selectedIds.length === 0 ||
+                  selectedIds.some((id) => tagCommands[id]?.operation === "remove")
+                }
+                onClick={() => void runTagBatch("add")}
+              >
+                {selectedIds.some((id) => tagCommands[id]?.operation === "add")
+                  ? "Thử lại gắn nhãn đã chọn"
+                  : "Gắn nhãn đã chọn"}
+              </button>
+              <button
+                type="button"
+                disabled={
+                  batchBusy ||
+                  !batchTag.trim() ||
+                  selectedIds.length === 0 ||
+                  selectedIds.some((id) => tagCommands[id]?.operation === "add")
+                }
+                onClick={() => void runTagBatch("remove")}
+              >
+                {selectedIds.some((id) => tagCommands[id]?.operation === "remove")
+                  ? "Thử lại bỏ nhãn đã chọn"
+                  : "Bỏ nhãn đã chọn"}
               </button>
               <label>
                 Album nhận media
