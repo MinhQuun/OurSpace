@@ -30,6 +30,7 @@ export type MediaShareInput = {
   mode: "private" | "share_existing" | "shared_copy";
   version: number;
   confirmed: boolean;
+  canDownload?: boolean;
 };
 export type MediaTrashInput = {
   commandId: string;
@@ -631,6 +632,7 @@ export class MediaService {
             "mode",
             "version",
             "confirmed",
+            "canDownload",
           ].includes(key),
       ) ||
       !uuid(input.commandId) ||
@@ -640,11 +642,13 @@ export class MediaService {
       !["private", "share_existing", "shared_copy"].includes(input.mode) ||
       !Number.isSafeInteger(input.version) ||
       input.version < 1 ||
-      input.confirmed !== true
+      input.confirmed !== true ||
+      (input.canDownload !== undefined &&
+        typeof input.canDownload !== "boolean")
     )
       throw new AuthProviderError("invalid_input");
     const result = await this.db.query<{ id: string }>(
-      "SELECT app_internal.share_media($1,$2,$3,$4,$5,$6,$7,$8) AS id",
+      "SELECT app_internal.share_media($1,$2,$3,$4,$5,$6,$7,$8,$9) AS id",
       [
         hash,
         input.commandId,
@@ -654,6 +658,7 @@ export class MediaService {
         input.mode,
         input.version,
         input.confirmed,
+        input.canDownload ?? false,
       ],
     );
     if (!result.rows[0]?.id) throw new AuthProviderError("denied");

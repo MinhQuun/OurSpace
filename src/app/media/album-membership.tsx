@@ -13,6 +13,7 @@ type Command = {
     mode?: Mode;
     sourceVersion?: string | null;
     confirmed?: true;
+    canDownload?: boolean;
   };
 };
 export default function AlbumMembership({
@@ -30,6 +31,7 @@ export default function AlbumMembership({
   const [cursor, setCursor] = useState<string | null>(null);
   const [album, setAlbum] = useState("");
   const [mode, setMode] = useState<Mode>("private");
+  const [canDownload, setCanDownload] = useState(false);
   const [sharingVersion, setSharingVersion] = useState(initialSharingVersion);
   const [confirmed, setConfirmed] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -48,6 +50,7 @@ export default function AlbumMembership({
       setError("");
       setConfirmed(false);
       setMode("private");
+      setCanDownload(false);
       if (!after) {
         setChoices([]);
         setCursor(null);
@@ -147,6 +150,7 @@ export default function AlbumMembership({
           ? {
               mode,
               sourceVersion: mode === "private" ? null : sharingVersion,
+              canDownload: mode === "private" ? false : canDownload,
               confirmed: true as const,
             }
           : {}),
@@ -260,6 +264,7 @@ export default function AlbumMembership({
                 disabled={!!pending || loading}
                 onChange={(event) => {
                   setMode(event.target.value as Mode);
+                  if (event.target.value === "private") setCanDownload(false);
                   setConfirmed(false);
                 }}
               >
@@ -275,6 +280,21 @@ export default function AlbumMembership({
               </select>
             </label>
           )}
+        {mode !== "private" && (
+          <label>
+            <input
+              type="checkbox"
+              aria-label="Cho phép tải file gốc"
+              checked={canDownload}
+              disabled={!!pending || loading}
+              onChange={(event) => {
+                setCanDownload(event.target.checked);
+                setConfirmed(false);
+              }}
+            />
+            Cho phép người kia tải file gốc (có thể chứa EXIF/GPS)
+          </label>
+        )}
         <p>
           {mode === "shared_copy"
             ? "Tạo ảnh logic độc lập được chia sẻ với người còn lại trong album. Ảnh gốc giữ nguyên quyền và vòng đời riêng."
@@ -286,6 +306,7 @@ export default function AlbumMembership({
         <label>
           <input
             type="checkbox"
+            aria-label="Xác nhận lựa chọn chia sẻ"
             checked={confirmed}
             disabled={!!pending || loading}
             onChange={(event) => setConfirmed(event.target.checked)}

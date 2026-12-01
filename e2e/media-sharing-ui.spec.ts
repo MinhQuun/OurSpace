@@ -156,7 +156,7 @@ test("owner chooses private existing or copied album media", async ({
   context,
   request,
 }) => {
-  test.setTimeout(60000);
+  test.setTimeout(150000);
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,
@@ -265,7 +265,7 @@ test("owner chooses private existing or copied album media", async ({
     });
     await expect(modes.locator("option")).toHaveCount(3);
     await expect(modes).toHaveValue("private");
-    await viewer.getByRole("checkbox").check();
+    await viewer.getByLabel("Xác nhận lựa chọn chia sẻ", { exact: true }).check();
     await viewer
       .getByRole("button", { name: "Thêm ảnh vào album", exact: true })
       .click();
@@ -287,7 +287,7 @@ test("owner chooses private existing or copied album media", async ({
       ).status(),
     ).toBe(404);
     await modes.selectOption("shared_copy");
-    await viewer.getByRole("checkbox").check();
+    await viewer.getByLabel("Xác nhận lựa chọn chia sẻ", { exact: true }).check();
     const sent: string[] = [];
     let lost = true;
     await page.route("**/api/media/album/media", async (route) => {
@@ -324,6 +324,9 @@ test("owner chooses private existing or copied album media", async ({
       )
     ).rows;
     expect(copies).toHaveLength(1);
+    await db.query("UPDATE m02.media SET title='Shared copy fixture' WHERE id=$1", [
+      copies[0].copy_id,
+    ]);
     expect(
       (
         await request.get("/api/media/detail/" + copies[0].copy_id, {
@@ -343,14 +346,14 @@ test("owner chooses private existing or copied album media", async ({
       media,
     ]);
     await modes.selectOption("share_existing");
-    await viewer.getByRole("checkbox").check();
+    await viewer.getByLabel("Xác nhận lựa chọn chia sẻ", { exact: true }).check();
     await viewer
       .getByRole("button", { name: "Thêm ảnh vào album", exact: true })
       .click();
     await expect(viewer.getByRole("alert")).toContainText(
       "Hãy chọn lại và xác nhận",
     );
-    await expect(viewer.getByRole("checkbox")).not.toBeChecked();
+    await expect(viewer.getByLabel("Xác nhận lựa chọn chia sẻ", { exact: true })).not.toBeChecked();
     expect(
       (
         await request.get("/api/media/detail/" + media, {
@@ -359,7 +362,8 @@ test("owner chooses private existing or copied album media", async ({
       ).status(),
     ).toBe(404);
     await modes.selectOption("share_existing");
-    await viewer.getByRole("checkbox").check();
+    await viewer.getByLabel("Cho phép tải file gốc", { exact: true }).check();
+    await viewer.getByLabel("Xác nhận lựa chọn chia sẻ", { exact: true }).check();
     await viewer
       .getByRole("button", { name: "Thêm ảnh vào album", exact: true })
       .click();
@@ -375,6 +379,41 @@ test("owner chooses private existing or copied album media", async ({
         })
       ).status(),
     ).toBe(200);
+    const recipientDetail = await (
+      await request.get("/api/media/detail/" + media, {
+        headers: partnerHeaders,
+      })
+    ).json();
+    expect(recipientDetail).toMatchObject({
+      media: { canDownloadOriginal: true },
+    });
+    const originalDownload = await request.get(`/api/media/download/${media}`, {
+      headers: partnerHeaders,
+    });
+    expect(originalDownload.status()).toBe(200);
+    expect(Buffer.from(await originalDownload.body())).toEqual(bytes);
+    expect(originalDownload.headers()["content-disposition"]).toContain("shared-fixture.png");
+    await context.addCookies([{
+      name: "ourspace_session",
+      value: sessions[1] + ":" + tokens[1],
+      url: "http://127.0.0.1:3103",
+      httpOnly: true,
+      sameSite: "Lax",
+    }]);
+    await page.goto("/media");
+    await page.getByRole("button", { name: "Xem Shared fixture", exact: true }).click();
+    const recipientViewer = page.getByRole("dialog");
+    await expect(recipientViewer.getByRole("link", { name: "Tải file gốc", exact: true })).toBeVisible();
+    let warning = "";
+    page.once("dialog", async (dialog) => { warning = dialog.message(); await dialog.accept(); });
+    const downloadedWaiter = page.waitForEvent("download");
+    await recipientViewer.getByRole("link", { name: "Tải file gốc", exact: true }).click();
+    const downloaded = await downloadedWaiter;
+    expect(warning).toContain("EXIF/GPS");
+    expect(downloaded.suggestedFilename()).toBe("shared-fixture.png");
+    expect(readFileSync((await downloaded.path())!, null)).toEqual(bytes);
+    await db.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=$2 AND revoked_at IS NULL", [media, users[1]]);
+    expect((await request.get(`/api/media/download/${media}`, { headers: partnerHeaders })).status()).toBe(404);
     expect(
       (
         await db.query(

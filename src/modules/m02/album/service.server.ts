@@ -275,12 +275,16 @@ export class AlbumService {
       throw new AuthProviderError("invalid_input");
     const value = input as Record<string, unknown>;
     if (
-      Object.keys(value).sort().join(",") !==
-        "albumId,commandId,confirmed,mediaId,mode,sourceVersion" ||
+      (Object.keys(value).sort().join(",") !==
+        "albumId,commandId,confirmed,mediaId,mode,sourceVersion" &&
+        Object.keys(value).sort().join(",") !==
+          "albumId,canDownload,commandId,confirmed,mediaId,mode,sourceVersion") ||
       !uuid(value.commandId) ||
       !uuid(value.albumId) ||
       !uuid(value.mediaId) ||
       value.confirmed !== true ||
+      (value.canDownload !== undefined &&
+        typeof value.canDownload !== "boolean") ||
       !["private", "share_existing", "shared_copy"].includes(
         value.mode as string,
       ) ||
@@ -292,7 +296,7 @@ export class AlbumService {
     )
       throw new AuthProviderError("invalid_input");
     const result = await this.db.query<{ id: string }>(
-      "SELECT app_internal.add_media_to_album_decision($1,$2,$3,$4,$5,$6,$7) AS id",
+      "SELECT app_internal.add_media_to_album_decision($1,$2,$3,$4,$5,$6,$7,$8) AS id",
       [
         hash,
         value.commandId,
@@ -301,6 +305,7 @@ export class AlbumService {
         value.mode,
         value.sourceVersion,
         value.confirmed,
+        value.canDownload ?? false,
       ],
     );
     if (!result.rows[0]?.id) throw new AuthProviderError("denied");
