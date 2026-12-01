@@ -2361,4 +2361,4 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Added `PATCH /api/media/album/media` with same-origin/session checks, request budgeting, bounded JSON body and strict version/order validation through AlbumService. The database command remains authoritative for album editor rights and private media visibility.
 - Real HTTP E2E PASS1/1 (29.9s): rejects partner without album edit access and duplicate IDs; exact retry succeeds; stale version conflicts; reloaded gallery reflects the persisted reordered IDs. Lint, typecheck and production build PASS.
 - HTTP command slice complete; user-facing desktop/mobile reorder controls remain next. Stage04 and full P0 remain incomplete.
-- Implementation changes validated locally; commit/push checkpoint pending.
+- Implementation commit 3e1593bf12424387fef8d9399bf817be387c2f52 PUSHED; exact origin/master SHA verified. Knowns OS-9C0CGD done.
