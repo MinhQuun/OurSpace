@@ -76,6 +76,39 @@ test("album HTTP trash restores source and preserves media",async({request})=>{
   expect((await db.query("SELECT deleted_at FROM m10.resources WHERE id=$1",[media])).rows[0].deleted_at).toBeNull();
  }finally{await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",[users]);await db.end();}
 });
+test("media HTTP trash restores the authorized source on safe retry",async({request})=>{
+ const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
+ const users=[randomUUID(),randomUUID()],sessions=users.map(()=>randomUUID()),tokens=users.map(()=>randomBytes(32).toString("base64url"));
+ const headers=(i=0)=>({Origin:"http://127.0.0.1:3103",Cookie:`ourspace_session=${sessions[i]}:${tokens[i]}`});
+ try{
+  for(let i=0;i<2;i++){
+   await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[users[i]]);
+   await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[sessions[i],users[i],createHash("sha256").update(tokens[i]).digest("hex")]);
+  }
+  const media=(await db.query("SELECT app_internal.register_media($1,gen_random_uuid(),'Trash HTTP media','image/png','media',gen_random_uuid(),3,repeat('a',64)) AS id",[createHash("sha256").update(tokens[0]).digest("hex")])).rows[0].id;
+  const path="/api/media/trash",commandId=randomUUID();
+  const input={commandId,mediaId:media,version:"1",confirmed:true};
+  const trash=(data:unknown=input,i=0)=>request.post(path,{headers:headers(i),data});
+  expect((await trash(input,1)).status()).toBe(403);
+  expect((await request.post(path,{headers:{...headers(),Origin:"https://example.invalid"},data:input})).status()).toBe(403);
+  for(const invalid of [{...input,confirmed:false},{...input,version:1},{...input,extra:true}])
+   expect((await trash(invalid)).status()).toBe(400);
+  expect((await trash({...input,version:"99"})).status()).toBe(409);
+  const deleted=await trash();expect(deleted.status()).toBe(200);const result=await deleted.json();
+  expect(await (await trash()).json()).toEqual(result);
+  const listed=await (await request.get("/api/trash/list",{headers:headers()})).json();
+  expect(listed.items).toHaveLength(1);expect(listed.items[0]).toMatchObject({id:result.id,source_id:media,source_module:"M02",source_type:"media"});
+  expect((await request.get("/api/media/detail/"+media,{headers:headers()})).status()).toBe(404);
+  const restore={commandId:randomUUID(),itemId:result.id};
+  for(let i=0;i<2;i++){
+   const response=await request.post("/api/trash/restore",{headers:headers(),data:restore});
+   expect(response.status()).toBe(200);expect(await response.json()).toEqual({restored:result.id});
+  }
+  expect((await request.get("/api/media/detail/"+media,{headers:headers()})).status()).toBe(200);
+  expect((await db.query("SELECT count(*) FROM m02.media WHERE id=$1",[media])).rows[0].count).toBe("1");
+ }finally{await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",[users]);await db.end();}
+});
+
 test("album HTTP creation persists one private album on retry",async({request})=>{
  test.setTimeout(60000);
  const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});

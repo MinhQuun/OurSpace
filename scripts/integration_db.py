@@ -2608,6 +2608,38 @@ ROLLBACK;''', self.database)
         self.assertEqual(sql(f"SELECT row_to_json(r) FROM m10.resources r WHERE id='{media}';",self.database),original)
         self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
 
+    def test_m02_media_trash_source_lifecycle(self):
+        migrate(database=self.database); seed(self.database)
+        a='10000000-0000-4000-8000-000000000001'
+        b='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(a,'a'),(b,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Restorable media','image/png','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
+        role='media_trash_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.trash_media(text,uuid,uuid,bigint,boolean),app_internal.restore_trashed_item(text,uuid,uuid),app_internal.purge_trashed_item(text,uuid,uuid) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        def trash(version=1,command=None,token='a',confirmed='true'):
+            return sql(f"SET ROLE {role}; SELECT app_internal.trash_media(repeat('{token}',64),'{command or uuid.uuid4()}','{media}',{version},{confirmed});",self.database)
+        def transition(item,action='restore',command=None,token='a'):
+            return sql(f"SET ROLE {role}; SELECT app_internal.{action}_trashed_item(repeat('{token}',64),'{command or uuid.uuid4()}','{item}');",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): trash(confirmed='false')
+        with self.assertRaises(subprocess.CalledProcessError): trash(token='b')
+        with self.assertRaises(subprocess.CalledProcessError): trash(version=99)
+        command=str(uuid.uuid4())
+        item=trash(command=command)
+        self.assertEqual(trash(command=command),item)
+        self.assertEqual(sql(f"SELECT source_type FROM m10.trashed_items WHERE id='{item}';",self.database),'media')
+        self.assertEqual(sql(f"SELECT expires_at-trashed_at=interval '30 days' FROM m10.trashed_items WHERE id='{item}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('a',64),'{media}');",self.database),'f')
+        with self.assertRaises(subprocess.CalledProcessError): transition(item,token='b')
+        restore_command=str(uuid.uuid4())
+        self.assertEqual(transition(item,command=restore_command),item)
+        self.assertEqual(transition(item,command=restore_command),item)
+        self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('a',64),'{media}');",self.database),'t')
+        with self.assertRaises(subprocess.CalledProcessError): transition(item,'purge')
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
+
     def test_album_library_query(self):
         migrate(database=self.database); seed(self.database)
         a='10000000-0000-4000-8000-000000000001'

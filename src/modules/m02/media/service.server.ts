@@ -30,6 +30,12 @@ export type MediaShareInput = {
   version: number;
   confirmed: boolean;
 };
+export type MediaTrashInput = {
+  commandId: string;
+  mediaId: string;
+  version: string;
+  confirmed: true;
+};
 const uuid = (value: unknown): value is string =>
   typeof value === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -528,6 +534,29 @@ export class MediaService {
       [hash, Math.max(1, Math.min(limit, 100))],
     );
     return result.rows;
+  }
+  async trash(session: string, input: unknown): Promise<{ id: string }> {
+    const hash = digest(session);
+    if (!input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).sort().join(",") !==
+        "commandId,confirmed,mediaId,version" ||
+      !uuid(value.commandId) ||
+      !uuid(value.mediaId) ||
+      value.confirmed !== true ||
+      typeof value.version !== "string" ||
+      !/^[1-9][0-9]{0,18}$/.test(value.version) ||
+      BigInt(value.version) > 9223372036854775807n
+    )
+      throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<{ id: string }>(
+      "SELECT app_internal.trash_media($1,$2,$3,$4,$5) AS id",
+      [hash, value.commandId, value.mediaId, value.version, value.confirmed],
+    );
+    if (!result.rows[0]?.id) throw new AuthProviderError("denied");
+    return { id: result.rows[0].id };
   }
   async share(
     session: string,
