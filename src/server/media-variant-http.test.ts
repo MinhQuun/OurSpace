@@ -12,6 +12,8 @@ function fixture(allowed = true) {
   const budgets = { consumeRequest: vi.fn(async () => ({ allowed, retry_after: 17 })) };
   const variants = {
     save: vi.fn(async () => ({ variantId: "30000000-0000-4000-8000-000000000001", mimeType: "image/png" as const, width: 12, height: 10 })),
+    list: vi.fn(async () => [{ id: "30000000-0000-4000-8000-000000000001", sourceVariantId: null, recipe: {}, mimeType: "image/png" as const, byteSize: 42, createdAt: new Date(0) }]),
+    read: vi.fn(async (): Promise<{ bytes: Buffer; mimeType: "image/png" } | null> => ({ bytes: Buffer.from("private image"), mimeType: "image/png" })),
   };
   return { handler: mediaVariantHandler({ origin, maxBodyBytes: 16_384, sessions, budgets, variants }), sessions, budgets, variants };
 }
@@ -45,5 +47,36 @@ describe("M02 variant HTTP boundary", () => {
     const result = await response.json();
     expect(Object.keys(result).sort()).toEqual(["height", "mimeType", "variantId", "width"]);
     expect(d.variants.save).toHaveBeenCalledWith(session, payload, expect.any(AbortSignal));
+  });
+
+  it("lists only safe metadata and streams authorized bytes with private headers", async () => {
+    const d = fixture();
+    const media = "40000000-0000-4000-8000-000000000001";
+    const listed = await d.handler(new Request(`${origin}/api/media/variants?mediaId=${media}`, { headers: { Cookie: cookie } }));
+    expect(listed.status).toBe(200);
+    expect(listed.headers.get("cache-control")).toBe("no-store");
+    const body = await listed.json();
+    expect(body.variants).toHaveLength(1);
+    expect(JSON.stringify(body)).not.toMatch(/bucket|object_key|sha256/i);
+    expect(d.budgets.consumeRequest).toHaveBeenCalledWith(session, "media_variant_list");
+
+    const variant = "30000000-0000-4000-8000-000000000001";
+    const response = await d.handler(new Request(`${origin}/api/media/variants/${variant}`, { headers: { Cookie: cookie } }), variant);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("image/png");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(Buffer.from(await response.arrayBuffer()).toString()).toBe("private image");
+    expect(d.budgets.consumeRequest).toHaveBeenLastCalledWith(session, "media_variant_read");
+  });
+
+  it("does not reveal absent or denied variants and rejects ranges", async () => {
+    const d = fixture();
+    d.variants.read.mockResolvedValueOnce(null);
+    const variant = "30000000-0000-4000-8000-000000000001";
+    const missing = await d.handler(new Request(`${origin}/api/media/variants/${variant}`, { headers: { Cookie: cookie } }), variant);
+    expect(missing.status).toBe(404);
+    const ranged = await d.handler(new Request(`${origin}/api/media/variants/${variant}`, { headers: { Cookie: cookie, Range: "bytes=0-1" } }), variant);
+    expect(ranged.status).toBe(416);
   });
 });

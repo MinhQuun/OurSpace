@@ -89,6 +89,41 @@ test("M02 Save Version writes a private immutable variant with current authoriza
     expect(decoded.exif).toBeUndefined();
     expect((await owner.query("SELECT count(*)::int AS n FROM m02.media_variants WHERE media_id=$1 AND state='ready'", [media])).rows[0].n).toBe(1);
 
+    const listed = await request.get(`/api/media/variants?mediaId=${media}`, { headers: headers() });
+    expect(listed.status()).toBe(200);
+    expect(listed.headers()["cache-control"]).toBe("no-store");
+    const listing = await listed.json();
+    expect(listing.variants).toHaveLength(1);
+    expect(listing.variants[0]).toMatchObject({ id: saved.variantId, mimeType: "image/png", byteSize: Number(rows.rows[0].byte_size) });
+    expect(JSON.stringify(listing)).not.toMatch(/bucket|object_key|sha256/i);
+    const streamUrl = `/api/media/variants/${saved.variantId}`;
+    const streamed = await request.get(streamUrl, { headers: headers() });
+    expect(streamed.status()).toBe(200);
+    expect(streamed.headers()["cache-control"]).toBe("no-store");
+    expect(streamed.headers()["x-content-type-options"]).toBe("nosniff");
+    expect(streamed.headers()["content-type"]).toBe("image/png");
+    expect(await streamed.body()).toEqual(Buffer.from(bytes));
+    expect((await request.get(streamUrl, { headers: headers(1) })).status()).toBe(404);
+    expect((await request.get(`/api/media/variants/${randomUUID()}`, { headers: headers() })).status()).toBe(404);
+
+    const invitation = randomUUID(), space = randomUUID();
+    await owner.query("BEGIN");
+    await owner.query("INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, users[0], createHash("sha256").update(randomBytes(32)).digest("hex")]);
+    await owner.query("UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, users[1]]);
+    await owner.query("UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+    await owner.query("INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
+    await owner.query("INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, users[0], users[1]]);
+    await owner.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')", [randomUUID(), media, users[0], users[1], space]);
+    await owner.query("COMMIT");
+    expect((await (await request.get(`/api/media/variants?mediaId=${media}`, { headers: headers(1) })).json()).variants).toHaveLength(1);
+    expect((await request.get(streamUrl, { headers: headers(1) })).status()).toBe(200);
+    await owner.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND revoked_at IS NULL", [media]);
+    expect((await request.get(streamUrl, { headers: headers(1) })).status()).toBe(404);
+    await owner.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')", [randomUUID(), media, users[0], users[1], space]);
+    expect((await request.get(streamUrl, { headers: headers(1) })).status()).toBe(200);
+    await owner.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND revoked_at IS NULL", [media]);
+    expect((await request.get(streamUrl, { headers: headers(1) })).status()).toBe(404);
+
     const damagedKey = randomUUID();
     const damagedMedia = (await owner.query("SELECT app_internal.register_media($1,gen_random_uuid(),'Synthetic corrupt source','image/png','media',$2,$3,$4) AS id", [createHash("sha256").update(tokens[0]).digest("hex"), damagedKey, source.byteLength, "c".repeat(64)])).rows[0].id;
     expect((await request.post(`http://127.0.0.1:55435/object/media/${damagedKey}`, { headers: storageHeaders, data: source })).ok()).toBe(true);
@@ -97,6 +132,7 @@ test("M02 Save Version writes a private immutable variant with current authoriza
     const pending = (await owner.query("SELECT id,state FROM m02.media_variants WHERE media_id=$1", [damagedMedia])).rows[0];
     expect(pending.state).toBe("processing");
     expect((await owner.query("SELECT count(*)::int AS n FROM app_internal.binary_objects WHERE id=$1", [pending.id])).rows[0].n).toBe(0);
+    expect((await request.get(`/api/media/variants/${pending.id}`, { headers: headers() })).status()).toBe(404);
   } finally {
     await owner.query("UPDATE m10.sessions SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE account_id=ANY($1::uuid[])", [users]);
     await owner.end();

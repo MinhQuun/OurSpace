@@ -4,6 +4,10 @@ import { PermissionService } from "../src/modules/m10/permissions/service.server
 import { ProfileService } from "../src/modules/m10/profile/service.server";
 import { readFileSync } from "node:fs";
 import { afterAll, expect, test } from "vitest";
+import sharp from "sharp";
+import { MediaVariantService } from "../src/modules/m02/media/variant.server";
+import { PrivateStorage } from "../src/server/private-storage.server";
+import { localStorageToken } from "../e2e/support/local-storage";
 import {
   createDatabase,
   DatabaseUnavailableError,
@@ -12,6 +16,11 @@ import {
 const password = readFileSync(".local/runtime-db-password", "utf8").trim();
 const db = createDatabase(
   `postgresql://ourspace_runtime:${password}@127.0.0.1:55432/ourspace`,
+);
+const privateStorage = new PrivateStorage(
+  "http://127.0.0.1:55435",
+  async () => localStorageToken(),
+  100_000,
 );
 afterAll(() => db.close());
 
@@ -95,6 +104,57 @@ test("database errors expose only allowlisted categories without SQL details", a
     message: "Database operation unavailable",
   });
 });
+
+test("M02 variant read discards private Storage bytes after a live viewer grant is revoked", async () => {
+  const ownerPassword = readFileSync(".local/db-password", "utf8").trim();
+  const owner = new Pool({ host: "127.0.0.1", port: 55432, database: "ourspace", user: "ourspace_owner", password: ownerPassword, max: 1 });
+  const users = [randomUUID(), randomUUID()];
+  const sessions = users.map(() => randomUUID());
+  const tokens = users.map(() => randomBytes(32).toString("base64url"));
+  let mediaId: string | undefined;
+  try {
+    for (let i = 0; i < users.length; i++) {
+      await owner.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [users[i]]);
+      await owner.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[i], users[i], createHash("sha256").update(tokens[i]).digest("hex")]);
+    }
+    const original = await sharp({ create: { width: 12, height: 10, channels: 3, background: "#305070" } }).png().toBuffer();
+    const originalKey = randomUUID();
+    mediaId = (await owner.query("SELECT app_internal.register_media($1,gen_random_uuid(),'Variant revoke read','image/png','media',$2,$3,$4) AS id", [createHash("sha256").update(tokens[0]).digest("hex"), originalKey, original.byteLength, createHash("sha256").update(original).digest("hex")])).rows[0].id;
+    await privateStorage.write({ bucket: "media", object_key: originalKey, byte_size: original.byteLength, sha256: createHash("sha256").update(original).digest("hex") }, original);
+    const saved = await new MediaVariantService(db, privateStorage, { maxBytes: 100_000, maxPixels: 10_000, timeoutSeconds: 5 }).save(tokens[0], {
+      commandId: randomUUID(), mediaId, expectedMediaVersion: "1",
+      recipe: { version: 1, rotate: 0, flipHorizontal: false, flipVertical: false, brightness: 1, contrast: 1, saturation: 1 },
+    });
+    const variantKey = (await owner.query("SELECT object_key FROM app_internal.binary_objects WHERE id=$1", [saved.variantId])).rows[0].object_key as string;
+
+    const invitation = randomUUID(), space = randomUUID(), grant = randomUUID();
+    await owner.query("BEGIN");
+    await owner.query("INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, users[0], createHash("sha256").update(randomBytes(32)).digest("hex")]);
+    await owner.query("UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, users[1]]);
+    await owner.query("UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+    await owner.query("INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
+    await owner.query("INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, users[0], users[1]]);
+    await owner.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')", [grant, mediaId, users[0], users[1], space]);
+    await owner.query("COMMIT");
+
+    const storageWithRevocation = {
+      read: async (location: Parameters<PrivateStorage["read"]>[0], signal?: AbortSignal) => {
+        const bytes = await privateStorage.read(location, signal);
+        if (location.object_key === variantKey) {
+          await owner.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1 AND revoked_at IS NULL", [grant]);
+        }
+        return bytes;
+      },
+      write: privateStorage.write.bind(privateStorage),
+    } as PrivateStorage;
+    const reader = new MediaVariantService(db, storageWithRevocation, { maxBytes: 100_000, maxPixels: 10_000, timeoutSeconds: 5 });
+    await expect(reader.read(tokens[1], saved.variantId)).resolves.toBeNull();
+    expect((await db.query("SELECT count(*)::int AS n FROM app_internal.resolve_media_variant($1,$2)", [createHash("sha256").update(tokens[1]).digest("hex"), saved.variantId])).rows[0].n).toBe(0);
+  } finally {
+    await owner.query("UPDATE m10.sessions SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE account_id=ANY($1::uuid[])", [users]);
+    await owner.end();
+  }
+}, 60_000);
 
 test("permission service inspects current owner access without private enumeration", async () => {
   const owner = new Pool({

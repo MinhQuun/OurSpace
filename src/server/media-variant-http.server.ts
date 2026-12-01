@@ -23,24 +23,58 @@ export function mediaVariantHandler(d: {
   maxBodyBytes: number;
   sessions: Pick<SessionService, "actor">;
   budgets: Pick<PairingService, "consumeRequest">;
-  variants: Pick<MediaVariantService, "save">;
+  variants: Pick<MediaVariantService, "save" | "list" | "read">;
 }) {
   if (new URL(d.origin).origin !== d.origin || !Number.isSafeInteger(d.maxBodyBytes) || d.maxBodyBytes < 256 || d.maxBodyBytes > 65536)
     throw new Error("Invalid variant configuration");
-  return async (request: Request): Promise<Response> => {
+  return async (request: Request, pathVariantId?: string): Promise<Response> => {
     const headers = mediaVariantHeaders();
     const json = (value: unknown, status = 200) => Response.json(value, { status, headers });
     try {
-      if (request.method !== "POST") {
-        headers.set("Allow", "POST");
+      if (request.method !== "POST" && request.method !== "GET") {
+        headers.set("Allow", pathVariantId ? "GET" : "GET, POST");
         return json({ error: "method_not_allowed" }, 405);
       }
       const origin = request.headers.get("origin");
-      if (request.headers.get("sec-fetch-site") === "cross-site" || origin !== d.origin)
+      if (
+        request.headers.get("sec-fetch-site") === "cross-site" ||
+        request.headers.get("sec-fetch-site") === "same-site" ||
+        (origin !== null && origin !== d.origin) ||
+        (request.method === "POST" && origin !== d.origin)
+      )
         return json({ error: "forbidden" }, 403);
       const cookies = (request.headers.get("cookie") ?? "").split(";").map((value) => value.trim()).filter((value) => value.startsWith("ourspace_session="));
       const session = cookies.length === 1 ? sessionPattern.exec(cookies[0])?.[1] : undefined;
       if (!session || !(await d.sessions.actor(session))) return json({ error: "unauthenticated" }, 401);
+      if (request.method === "GET") {
+        const params = new URL(request.url).searchParams;
+        if (request.headers.has("range")) return json({ error: "range_not_supported" }, 416);
+        if (pathVariantId !== undefined) {
+          if (!new RegExp(`^${uuid}$`, "i").test(pathVariantId) || params.size !== 0)
+            return json({ error: "invalid_input" }, 400);
+          const budget = await d.budgets.consumeRequest(session, "media_variant_read");
+          if (!budget.allowed) {
+            headers.set("Retry-After", String(budget.retry_after));
+            return json({ error: "rate_limited" }, 429);
+          }
+          const result = await d.variants.read(session, pathVariantId, request.signal);
+          if (!result || request.signal.aborted) return json({ error: "not_found" }, 404);
+          headers.set("Content-Type", result.mimeType);
+          headers.set("Content-Disposition", 'inline; filename="variant"');
+          headers.set("Content-Length", String(result.bytes.byteLength));
+          return new Response(Uint8Array.from(result.bytes), { headers });
+        }
+        const ids = params.getAll("mediaId");
+        if (ids.length !== 1 || [...params.keys()].some((key) => key !== "mediaId"))
+          return json({ error: "invalid_input" }, 400);
+        if (!new RegExp(`^${uuid}$`, "i").test(ids[0])) return json({ error: "invalid_input" }, 400);
+        const budget = await d.budgets.consumeRequest(session, "media_variant_list");
+        if (!budget.allowed) {
+          headers.set("Retry-After", String(budget.retry_after));
+          return json({ error: "rate_limited" }, 429);
+        }
+        return json({ variants: await d.variants.list(session, ids[0]) });
+      }
       const budget = await d.budgets.consumeRequest(session, "media_variant_save");
       if (!budget.allowed) {
         headers.set("Retry-After", String(budget.retry_after));

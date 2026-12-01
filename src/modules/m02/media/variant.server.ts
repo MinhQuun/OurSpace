@@ -44,6 +44,24 @@ type Reservation = {
   source_sha256: string;
   source_mime_type: string;
 };
+type ListedVariant = {
+  id: string;
+  source_variant_id: string | null;
+  recipe: unknown;
+  mime_type: "image/jpeg" | "image/png" | "image/webp";
+  byte_size: string;
+  created_at: Date;
+};
+type ResolvedVariant = {
+  id: string;
+  media_id: string;
+  bucket: string;
+  object_key: string;
+  byte_size: string;
+  sha256: string;
+  mime_type: "image/jpeg" | "image/png" | "image/webp";
+  recipe: unknown;
+};
 
 export class MediaVariantService {
   private readonly limits: Readonly<ImageLimits>;
@@ -108,5 +126,48 @@ export class MediaVariantService {
       width: rendered.width,
       height: rendered.height,
     };
+  }
+
+  async list(session: string, mediaId: string) {
+    const actor = tokenHash(session);
+    if (!uuid(mediaId)) return null;
+    const result = await this.db.query<ListedVariant>(
+      "SELECT * FROM app_internal.list_media_variants($1,$2)",
+      [actor, mediaId],
+    );
+    return result.rows.map((row) => ({
+      id: row.id,
+      sourceVariantId: row.source_variant_id,
+      recipe: row.recipe,
+      mimeType: row.mime_type,
+      byteSize: Number(row.byte_size),
+      createdAt: row.created_at,
+    }));
+  }
+
+  async read(session: string, variantId: string, signal?: AbortSignal) {
+    const actor = tokenHash(session);
+    if (!uuid(variantId) || signal?.aborted) return null;
+    const resolve = async () =>
+      (
+        await this.db.query<ResolvedVariant>(
+          "SELECT * FROM app_internal.resolve_media_variant($1,$2)",
+          [actor, variantId],
+        )
+      ).rows[0];
+    const first = await resolve();
+    if (!first) return null;
+    const byteSize = Number(first.byte_size);
+    if (!Number.isSafeInteger(byteSize) || byteSize < 1 || byteSize > this.limits.maxBytes)
+      throw new InvalidMediaError();
+    const bytes = await this.storage.read(
+      { bucket: first.bucket, object_key: first.object_key, byte_size: byteSize, sha256: first.sha256 },
+      signal,
+    );
+    // Authorization and immutable binding are checked again after private Storage I/O.
+    const current = await resolve();
+    if (!current || JSON.stringify(current) !== JSON.stringify(first) || signal?.aborted)
+      return null;
+    return { bytes, mimeType: first.mime_type };
   }
 }
