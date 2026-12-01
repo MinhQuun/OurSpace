@@ -19,6 +19,7 @@
     "db:seed": "python scripts/seed_local.py",
     "db:runtime": "python scripts/provision_runtime.py",
     "test:database": "vitest run --config vitest.database.config.mjs",
+    "test:storage": "vitest run --config vitest.storage.config.mjs",
     "auth:start": "python scripts/local_auth.py start",
     "auth:stop": "python scripts/local_auth.py stop",
     "test:auth-env": "python scripts/integration_auth_environment.py",

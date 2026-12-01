@@ -9,5 +9,9 @@ export default defineConfig({
       ),
     },
   },
-  test: { include: ["integration/storage.test.ts"], fileParallelism: false },
+  test: {
+    include: ["integration/storage.test.ts"],
+    fileParallelism: false,
+    testTimeout: 30_000,
+  },
 });

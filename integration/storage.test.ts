@@ -14,6 +14,7 @@ import { AuthProvider } from "../src/modules/m10/auth/provider.server";
 import { PairingService } from "../src/modules/m10/pairing/service.server";
 import { createDatabase } from "../src/server/database.server";
 import { BinaryDownloadService } from "../src/server/binary-download.server";
+import { MediaOriginalDownloadService } from "../src/modules/m02/media/original-download.server";
 import { PermissionService } from "../src/modules/m10/permissions/service.server";
 import {
   PrivateStorage,
@@ -140,12 +141,14 @@ test("download service rechecks live source ACL around real Storage bytes", asyn
   );
   const a = randomUUID(),
     b = randomUUID(),
+    c = randomUUID(),
     resource = randomUUID(),
     binary = randomUUID();
   const invitation = randomUUID(),
     space = randomUUID(),
     grant = randomUUID();
   const tokens = [
+    randomBytes(32).toString("base64url"),
     randomBytes(32).toString("base64url"),
     randomBytes(32).toString("base64url"),
   ];
@@ -158,17 +161,20 @@ test("download service rechecks live source ACL around real Storage bytes", asyn
   };
   let bucketCreated = false;
   let http: Server | undefined;
+  let mediaId: string | undefined;
+  let mediaKey: string | undefined;
+  const mediaBytes = randomBytes(733);
   try {
     await owner.query(
-      "INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')",
-      [a, b],
+      "INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active'),($3,'active')",
+      [a, b, c],
     );
-    for (let i = 0; i < 2; i++)
+    for (let i = 0; i < 3; i++)
       await owner.query(
         "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [
           randomUUID(),
-          [a, b][i],
+          [a, b, c][i],
           createHash("sha256").update(tokens[i]).digest("hex"),
         ],
       );
@@ -209,6 +215,24 @@ test("download service rechecks live source ACL around real Storage bytes", asyn
         createHash("sha256").update(bytes).digest("hex"),
       ],
     );
+    mediaKey = randomUUID();
+    mediaId = (
+      await owner.query<{ id: string }>(
+        "SELECT app_internal.register_media($1,$2,'Download fixture.png','image/png',$3,$4,$5,$6) AS id",
+        [
+          createHash("sha256").update(tokens[0]).digest("hex"),
+          randomUUID(),
+          bucket,
+          mediaKey,
+          mediaBytes.length,
+          createHash("sha256").update(mediaBytes).digest("hex"),
+        ],
+      )
+    ).rows[0].id;
+    await owner.query(
+      "UPDATE m02.media SET original_name='Download fixture.png' WHERE id=$1",
+      [mediaId],
+    );
     expect(
       (
         await fetch(base + "/bucket", {
@@ -219,6 +243,15 @@ test("download service rechecks live source ACL around real Storage bytes", asyn
       ).status,
     ).toBe(200);
     bucketCreated = true;
+    expect(
+      (
+        await fetch(`${base}/object/${bucket}/${mediaKey}`, {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/octet-stream" },
+          body: mediaBytes,
+        })
+      ).status,
+    ).toBe(200);
     expect(
       (
         await fetch(`${base}/object/${bucket}/${key}`, {
@@ -241,14 +274,29 @@ test("download service rechecks live source ACL around real Storage bytes", asyn
     const domain = async (_session: string, id: string, purpose: string) =>
       id === resource && purpose === "original";
     const service = new BinaryDownloadService(db, storage, domain);
+    const mediaDownloads = new MediaOriginalDownloadService(db, storage);
+    expect(await mediaDownloads.read(tokens[0], mediaId!)).toEqual({
+      bytes: mediaBytes,
+      filename: "Download fixture.png",
+    });
+    expect(await mediaDownloads.read(tokens[1], mediaId!)).toBeNull();
+    expect(await mediaDownloads.read(tokens[2], mediaId!)).toBeNull();
+    expect(
+      (
+        await db.query<{ allowed: boolean }>(
+          "SELECT app_internal.media_can_download_original($1,$2) AS allowed",
+          [createHash("sha256").update(tokens[1]).digest("hex"), mediaId],
+        )
+      ).rows[0].allowed,
+    ).toBe(false);
     expect(await service.read(tokens[0], binary)).toEqual(bytes);
     expect(await service.read(tokens[1], binary)).toBeNull();
     expect(await service.read(tokens[1], randomUUID())).toBeNull();
     expect(await service.read("invalid", binary)).toBeNull();
-    expect(reads).toBe(1);
+    expect(reads).toBe(2);
     const denied = new BinaryDownloadService(db, storage, async () => false);
     expect(await denied.read(tokens[0], binary)).toBeNull();
-    expect(reads).toBe(1);
+    expect(reads).toBe(2);
     const handler = binaryDownloadHandler({
       origin: "http://127.0.0.1",
       sessions: new SessionService(
@@ -334,6 +382,11 @@ test("download service rechecks live source ACL around real Storage bytes", asyn
       "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
       [grant, resource, a, b, space],
     );
+    await owner.query(
+      "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
+      [randomUUID(), mediaId, a, b, space],
+    );
+    expect(await mediaDownloads.read(tokens[1], mediaId!)).toBeNull();
     expect(await service.read(tokens[1], binary)).toEqual(bytes);
     expect((await get(binary, {}, 1)).status).toBe(200);
     // Revocation commits after the first ACL resolution, before the real fetch.
@@ -367,6 +420,23 @@ test("download service rechecks live source ACL around real Storage bytes", asyn
     const limited = await get();
     expect(limited.status).toBe(429);
     expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+    const revokeDuringStorage = new PrivateStorage(
+      base,
+      async () => {
+        await owner.query(
+          "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1 AND revoked_at IS NULL",
+          [a],
+        );
+        return credential();
+      },
+      4096,
+    );
+    expect(
+      await new MediaOriginalDownloadService(db, revokeDuringStorage).read(
+        tokens[0],
+        mediaId!,
+      ),
+    ).toBeNull();
     const endingSession = new PrivateStorage(
       base,
       async () => {
@@ -399,7 +469,7 @@ test("download service rechecks live source ACL around real Storage bytes", asyn
     await owner.query("ROLLBACK");
     await owner.query(
       "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
-      [[a, b]],
+      [[a, b, c]],
     );
     if (bucketCreated) {
       expect(
