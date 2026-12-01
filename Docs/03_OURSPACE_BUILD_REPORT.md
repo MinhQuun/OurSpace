@@ -2304,3 +2304,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - SQL0139 adds authorized All/My/Shared album card query, literal case-insensitive title search, name ascending/created or updated descending ordering, deterministic key/id cursor and51-row limit. Card cover uses existing ACL-filtered read_album_cover; no automatic sharing. Strict scope/sort/search/cursor-pair validation; PUBLIC execution revoked.
 - Real PostgreSQL test PASS9.747s: private isolation, own/shared scopes, grant revocation, literal percent and mixed-case search, created/updated ordering, invalid parameters,63-album pagination without duplicates/missing rows. Lint/typecheck and local migration/checksums PASS; diff/secret clean.
 - Database slice only; runtime grant, HTTP validation/cursor binding and full Albums Library UI follow. Concurrent renames/updates can move rows between pages; no snapshot pagination claim. Stage04/full P0 incomplete.
+
+- Album library DB commit27841df1a48a4d20f2d73a16517a8bc0718c1a48 PUSHED; origin/master exact SHA verified. Knowns OS-MS4HKY done.
+
+## Task04.109 - Album library HTTP API (Knowns OS-D2SZCW)
+- GET /api/media/album?library=true accepts strict unique scope/q/sort/after keys, existing authenticated origin-checked read budget, no-store response. Service returns50 card DTOs and canonical base64url cursor bound to normalized scope/search/sort; SQL rechecks ACL every page. Runtime receives explicit function grant.
+- Provision/lint/typecheck/build PASS. Actual HTTP3/3 PASS28.2s:53-album paging under name/created/updated, private isolation, search/scopes, no internal page_key, unauthenticated/origin denial, malformed/duplicate/extra queries and changed-filter cursor rejection. Existing album lifecycle and command regression pass. Diff/secret clean; inherited service signature formatting excluded from staging.
+- API slice complete; Albums Library UI next. Cursor is validated pagination input, not an authorization capability. Stage04/full P0 incomplete.

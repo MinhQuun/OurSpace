@@ -127,6 +127,32 @@ export class AlbumService {
     );
     return result.rows;
   }
+  async library(session:string,params:URLSearchParams) {
+    const hash=digest(session);
+    const scope=params.get("scope")??"all",search=(params.get("q")??"").trim(),sort=params.get("sort")??"updated";
+    if(!["all","mine","shared"].includes(scope)||!["name","created","updated"].includes(sort)||search.length>200)
+      throw new AuthProviderError("invalid_input");
+    let key:string|null=null,id:string|null=null;
+    const after=params.get("after");
+    if(after!==null){
+      try{
+        if(after.length>3000||! /^[A-Za-z0-9_-]+$/.test(after))throw new Error();
+        const decoded=Buffer.from(after,"base64url");
+        if(decoded.toString("base64url")!==after)throw new Error();
+        const value=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(decoded));
+        if(!value||Array.isArray(value)||Object.keys(value).sort().join(",")!=="id,key,q,scope,sort"||
+          value.scope!==scope||value.q!==search||value.sort!==sort||!uuid(value.id)||
+          typeof value.key!=="string"||value.key.length>200||
+          (sort!=="name"&&!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/.test(value.key)))throw new Error();
+        key=value.key;id=value.id;
+      }catch{throw new AuthProviderError("invalid_input");}
+    }
+    const result=await this.db.query<{id:string;title:string;description:string|null;owner_id:string;created_at:Date;updated_at:Date;is_shared:boolean;cover_media_id:string|null;page_key:string}>(
+      "SELECT * FROM app_internal.list_album_library($1,$2,$3,$4,$5,$6)",[hash,scope,search,sort,key,id]);
+    const rows=result.rows.slice(0,50),last=rows.at(-1);
+    return {albums:rows.map(({page_key,...card})=>{void page_key;return card;}),nextCursor:result.rows.length>50&&last?
+      Buffer.from(JSON.stringify({scope,q:search,sort,key:last.page_key,id:last.id})).toString("base64url"):null};
+  }
   async choices(session: string, after?: string, editable = false) {
     const hash = digest(session);
     if(after !== undefined && !uuid(after)) throw new AuthProviderError("invalid_input");

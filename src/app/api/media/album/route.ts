@@ -70,6 +70,11 @@ export const GET = async (request: NextRequest) => {
       return response;
     }
     const params=request.nextUrl.searchParams;
+    if(params.has("library")){
+      if(params.get("library")!=="true"||[...params.keys()].some(key=>!["library","scope","q","sort","after"].includes(key)||params.getAll(key).length!==1))
+        return json({error:"invalid_input"},400);
+      return json(await auth.album.library(match[1],params));
+    }
     if (params.has("id")) {
       if (params.getAll("id").length !== 1 || [...params.keys()].some(key => key !== "id"))
         return json({error:"invalid_input"},400);

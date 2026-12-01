@@ -5,6 +5,40 @@ import { Pool } from "pg";
 import sharp from "sharp";
 import { localStorageToken } from "./support/local-storage";
 
+test("album HTTP library filters and pages private results",async({request})=>{
+ const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
+ const users=[randomUUID(),randomUUID()],sessions=users.map(()=>randomUUID()),tokens=users.map(()=>randomBytes(32).toString("base64url"));
+ const headers=(i=0)=>({Origin:"http://127.0.0.1:3103",Cookie:`ourspace_session=${sessions[i]}:${tokens[i]}`});
+ const path="/api/media/album?library=true";
+ try{
+  for(let i=0;i<2;i++){
+   await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[users[i]]);
+   await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[sessions[i],users[i],createHash("sha256").update(tokens[i]).digest("hex")]);
+  }
+  await db.query("SELECT app_internal.register_album($1,gen_random_uuid(),'Library '||lpad(n::text,3,'0'),NULL) FROM generate_series(1,53) n",[createHash("sha256").update(tokens[0]).digest("hex")]);
+  const firstResponse=await request.get(path+"&sort=name",{headers:headers()});
+  expect(firstResponse.status()).toBe(200);expect(firstResponse.headers()["cache-control"]).toBe("no-store");
+  const first=await firstResponse.json();expect(first.albums).toHaveLength(50);expect(first.albums[0].title).toBe("Library 001");
+  const second=await (await request.get(path+"&sort=name&after="+first.nextCursor,{headers:headers()})).json();
+  expect(second.albums).toHaveLength(3);expect(second.nextCursor).toBeNull();
+  expect(new Set([...first.albums,...second.albums].map(x=>x.id)).size).toBe(53);
+  expect(first.albums[0]).toMatchObject({owner_id:users[0],is_shared:false,cover_media_id:null});
+  expect(first.albums[0]).not.toHaveProperty("page_key");
+  for(const sort of ["created","updated"]){
+   const a=await (await request.get(path+"&sort="+sort,{headers:headers()})).json();
+   const b=await request.get(path+"&sort="+sort+"&after="+a.nextCursor,{headers:headers()});
+   expect(b.status()).toBe(200);expect((await b.json()).albums).toHaveLength(3);
+  }
+  expect((await (await request.get(path+"&q=library%20053&scope=mine",{headers:headers()})).json()).albums).toHaveLength(1);
+  expect((await (await request.get(path+"&scope=shared",{headers:headers()})).json()).albums).toEqual([]);
+  expect((await (await request.get(path,{headers:headers(1)})).json()).albums).toEqual([]);
+  expect((await request.get(path)).status()).toBe(401);
+  expect((await request.get(path,{headers:{...headers(),Origin:"https://example.invalid"}})).status()).toBe(403);
+  for(const extra of ["&scope=bad","&sort=bad","&q="+ "x".repeat(201),"&library=true","&id="+randomUUID(),"&after=bad","&sort=updated&after="+first.nextCursor,"&sort=name&q=other&after="+first.nextCursor])
+   expect((await request.get(path+extra,{headers:headers()})).status()).toBe(400);
+ }finally{await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",[users]);await db.end();}
+});
+
 test("album HTTP trash restores source and preserves media",async({request})=>{
  const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
  const users=[randomUUID(),randomUUID()],sessions=users.map(()=>randomUUID()),tokens=users.map(()=>randomBytes(32).toString("base64url"));
