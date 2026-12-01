@@ -326,6 +326,32 @@ export class AlbumService {
     );
     if (!result.rows[0]?.ok) throw new AuthProviderError("denied");
   }
+  async reorder(session: string, input: unknown): Promise<{ id: string }> {
+    const hash = digest(session);
+    if (!input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).sort().join(",") !== "albumId,commandId,mediaIds,version" ||
+      !uuid(value.commandId) ||
+      !uuid(value.albumId) ||
+      typeof value.version !== "string" ||
+      !/^[1-9][0-9]{0,18}$/.test(value.version) ||
+      BigInt(value.version) > 9223372036854775807n ||
+      !Array.isArray(value.mediaIds) ||
+      value.mediaIds.some((id) => !uuid(id))
+    )
+      throw new AuthProviderError("invalid_input");
+    const mediaIds = (value.mediaIds as string[]).map((id) => id.toLowerCase());
+    if (new Set(mediaIds).size !== mediaIds.length)
+      throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<{ id: string }>(
+      "SELECT app_internal.reorder_album_media($1,$2,$3,$4,$5::uuid[]) AS id",
+      [hash, value.commandId, value.albumId, value.version, mediaIds],
+    );
+    if (!result.rows[0]?.id) throw new AuthProviderError("denied");
+    return { id: result.rows[0].id };
+  }
   async removeMedia(session: string, input: AlbumMediaInput): Promise<void> {
     const hash = digest(session);
     if (

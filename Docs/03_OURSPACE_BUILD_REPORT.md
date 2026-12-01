@@ -2356,3 +2356,9 @@ Updated: 2026-10-29 (Asia/Saigon)
 - PostgreSQL integration PASS: owner/editor authorization, private-member isolation and stable slots, exact retry once, changed command reuse, stale/omitted/duplicate/hidden member rejection, no membership loss, and serialized concurrent add/reorder. Migration/checksums, Python compile, lint, typecheck and production build PASS; runtime privilege verified.
 - Database command only; HTTP endpoint and desktop/mobile reorder controls remain the next M02 slices. Stage04 and full M01-M10 P0 remain incomplete.
 - Implementation commit bb2fdec8de171a5ad8e7dac1d3a9bd364f4b237c PUSHED; exact origin/master SHA verified. Knowns OS-XCVFE0 done.
+
+## Task04.116 - Album media reorder HTTP endpoint (Knowns OS-9C0CGD)
+- Added `PATCH /api/media/album/media` with same-origin/session checks, request budgeting, bounded JSON body and strict version/order validation through AlbumService. The database command remains authoritative for album editor rights and private media visibility.
+- Real HTTP E2E PASS1/1 (29.9s): rejects partner without album edit access and duplicate IDs; exact retry succeeds; stale version conflicts; reloaded gallery reflects the persisted reordered IDs. Lint, typecheck and production build PASS.
+- HTTP command slice complete; user-facing desktop/mobile reorder controls remain next. Stage04 and full P0 remain incomplete.
+- Implementation changes validated locally; commit/push checkpoint pending.

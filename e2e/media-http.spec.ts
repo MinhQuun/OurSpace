@@ -178,6 +178,16 @@ test("album HTTP creation persists one private album on retry",async({request})=
   const tail=await (await request.get(filtered+"&after="+encodeURIComponent(first.nextCursor),{headers:headers()})).json();
   expect(tail.media).toHaveLength(2);expect(tail.nextCursor).toBeNull();
   expect(new Set([...first.media,...tail.media].map((item:{id:string})=>item.id)).size).toBe(52);
+  const orderIds=[...first.media,...tail.media].map((item:{id:string})=>item.id).reverse();
+  const orderVersion=(await (await detail()).json()).version;
+  const orderCommand={commandId:randomUUID(),albumId:result.id,version:orderVersion,mediaIds:orderIds};
+  const reorder=(data:unknown=orderCommand,i=0)=>request.patch(endpoint,{headers:headers(i),data});
+  expect((await reorder(orderCommand,1)).status()).toBe(403);
+  expect((await reorder({...orderCommand,mediaIds:[orderIds[0],orderIds[0]]})).status()).toBe(400);
+  for(let i=0;i<2;i++)expect(await (await reorder()).json()).toEqual(result);
+  expect((await reorder({...orderCommand,commandId:randomUUID()})).status()).toBe(409);
+  const reordered=await (await request.get(query,{headers:headers()})).json();
+  expect(reordered.media.map((item:{id:string})=>item.id)).toEqual(orderIds.slice(0,50));
   expect(await (await request.get(query+"&type=video",{headers:headers()})).json()).toEqual({media:[],nextCursor:null});
   expect(await (await request.get(query,{headers:headers(1)})).json()).toEqual({media:[],nextCursor:null});
   expect(await (await request.get("/api/media/list?album="+randomUUID(),{headers:headers()})).json()).toEqual({media:[],nextCursor:null});
