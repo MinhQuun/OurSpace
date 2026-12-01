@@ -269,12 +269,13 @@ export class MediaService {
       version: string;
       byte_size: string;
       edit: { spaceId: string | null } | null;
+      can_download_original: boolean;
       memory_date: string | null;
       sharing_version: string | null;
       favorite: { favorited: boolean; version: string };
       tags: { id: string; value: string }[];
     }>(
-      "SELECT d.*, app_internal.read_media_original_name($1,$2) AS original_name, app_internal.media_sharing_version($1,$2) AS sharing_version, (SELECT coalesce(json_agg(t ORDER BY t.value COLLATE \"C\",t.id),'[]'::json) FROM app_internal.read_media_tags($1,$2) t) AS tags, (SELECT json_build_object('favorited',f.favorited,'version',f.version::text) FROM app_internal.read_media_favorite($1,$2) f) AS favorite, (SELECT memory_date FROM app_internal.read_media_memory_date($1,$2)) AS memory_date, (SELECT json_build_object('spaceId',e.space_id) FROM app_internal.media_metadata_edit_context($1,$2) e) AS edit FROM app_internal.read_media_detail($1,$2) d",
+      "SELECT d.*, app_internal.read_media_original_name($1,$2) AS original_name, app_internal.media_can_download_original($1,$2) AS can_download_original, app_internal.media_sharing_version($1,$2) AS sharing_version, (SELECT coalesce(json_agg(t ORDER BY t.value COLLATE \"C\",t.id),'[]'::json) FROM app_internal.read_media_tags($1,$2) t) AS tags, (SELECT json_build_object('favorited',f.favorited,'version',f.version::text) FROM app_internal.read_media_favorite($1,$2) f) AS favorite, (SELECT memory_date FROM app_internal.read_media_memory_date($1,$2)) AS memory_date, (SELECT json_build_object('spaceId',e.space_id) FROM app_internal.media_metadata_edit_context($1,$2) e) AS edit FROM app_internal.read_media_detail($1,$2) d",
       [hash, mediaId],
     );
     const row = result.rows[0];
@@ -291,6 +292,7 @@ export class MediaService {
       sharingVersion: row.sharing_version,
       byteSize: Number(row.byte_size),
       edit: row.edit,
+      canDownloadOriginal: row.can_download_original,
       memoryDate: row.memory_date,
       favorite: row.favorite,
       tags: row.tags,

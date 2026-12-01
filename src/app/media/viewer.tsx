@@ -116,6 +116,21 @@ function ImageView({
             denied={denied}
             dirtyChanged={favoriteDirty}
           />
+          {detail.canDownloadOriginal && (
+            <a
+              href={`/api/media/download/${detail.id}`}
+              onClick={(event) => {
+                if (
+                  !window.confirm(
+                    "File gốc có thể chứa metadata riêng tư như EXIF/GPS. Bạn có muốn tiếp tục tải xuống không?",
+                  )
+                )
+                  event.preventDefault();
+              }}
+            >
+              Tải file gốc
+            </a>
+          )}
           <div className={styles.controls}>
             <button
               type="button"

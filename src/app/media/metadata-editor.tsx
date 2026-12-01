@@ -13,6 +13,7 @@ export type MediaDetail = ViewerItem & {
   updatedAt: string;
   version: string;
   edit: { spaceId: string | null } | null;
+  canDownloadOriginal: boolean;
 };
 type Command = {
   commandId: string;
