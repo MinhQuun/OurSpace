@@ -2516,3 +2516,12 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Implementation + E2E commit `8955efa901f4c01178cb2b581a16325fad88ff45` (`feat(m02): grant original download per asset`) PUSHED to `origin/master`; `git ls-remote origin refs/heads/master` verified the exact SHA.
 - This closes the per-asset original-download permission slice only. M02 Gallery P0 and Stage04 remain in progress; other M01-M10 P0 requirements remain open.
 - Report checkpoint updated: 2026-12-01 (Asia/Saigon).
+
+## Task04.138 - M02 owner-scoped Storage Dashboard (Knowns OS-TC9EDQ)
+
+- Added authenticated `GET /api/media/storage` and a responsive Gallery Storage Dashboard. The displayed scope is explicitly `của tôi`: only media owned by the signed-in account is counted. Shared assets owned by the other account and that account's byte totals are excluded.
+- Migration 0158 adds an owner-session-bound SQL projection and a dedicated rate-budget action. The dashboard reports active photo/video/logical asset counts, Trash asset count, exact original bytes, preview/ready-variant bytes, Trash bytes as a subset, total stored bytes, and up to five recent active uploads. Byte aggregates stay decimal strings from PostgreSQL through the API; no quota is invented. No storage paths, hashes, or signed links are returned.
+- Validation: migration/checksum apply and explicit runtime provisioning PASS; lint, typecheck, production build, Vitest 14 files / 56 tests, requirements 11/11 and `git diff --check` PASS. PostgreSQL + Next.js Playwright E2E desktop/mobile 2/2 PASS: owner counts 350 B originals, 20 B previews/variants, 55 B Trash bytes and 370 B total; the 900 B asset owned by the partner is excluded from the viewer's dashboard and appears only on its owner's dashboard. Unauthenticated requests receive 401 and unsupported scope parameters receive 400. Staged-content heuristic secret scan found no findings or binary-review items; the 11 staged files were limited to the dashboard feature, migration, provisioning, and tests.
+- Implementation + E2E commit `826154c5e8406c5244ce76d63f37614e8f02c7a7` (`feat(m02): add owner-scoped storage dashboard`) PUSHED to `origin/master`; `git ls-remote origin refs/heads/master` verified the exact SHA.
+- This closes AC-M02-64 dashboard scope only; it does not complete M02 Export/Backup or Stage04. Next M02 work: authorized Asset Picker/usage contracts and cross-module integration, followed by policy-safe deletion/export/backup slices.
+- Report checkpoint updated: 2026-12-01 (Asia/Saigon).
