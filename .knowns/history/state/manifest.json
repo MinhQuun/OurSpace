@@ -861,9 +861,9 @@
       "entityType": "task",
       "entityId": "OS-V2XX3R",
       "path": "tasks/OS-V2XX3R.md",
-      "hash": "e14fc13f335dc2dc692ec469cdf37e78acffd8a781222c2c5d92c3ca64d3707f",
-      "revision": 2,
-      "headHash": "e14fc13f335dc2dc692ec469cdf37e78acffd8a781222c2c5d92c3ca64d3707f"
+      "hash": "fcb70ff55cd50698238a60dfa43d246862e3216435652a866500bce88c717c9b",
+      "revision": 3,
+      "headHash": "fcb70ff55cd50698238a60dfa43d246862e3216435652a866500bce88c717c9b"
     },
     "task:OS-V3HK1V": {
       "entityType": "task",

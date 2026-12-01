@@ -2349,4 +2349,4 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Migrations 0141-0144 add stable 1-based membership positions, deterministic `added_at,media_id` backfill, serialized append sequence, an immediate unique constraint compatible with existing membership commands, album-order keyset pagination, and removal of the redundant secondary index. Album filtered pages follow persisted position; other gallery pages retain created-date ordering and their existing cursor.
 - PostgreSQL integration 3/3 PASS: manual order despite conflicting media timestamps, cursor continuation, deterministic tied-timestamp backfill ordering, concurrent append positions without membership loss, private album ACL, unfiltered gallery order, and album-library/create-link regression. Migration/checksums PASS. Lint/typecheck/production build PASS.
 - The database slice persists order and reads it; no manual reorder control/API is claimed complete yet. Stage04 and full M01-M10 P0 remain incomplete.
-- Implementation changes validated locally; commit/push checkpoint pending.
+- Implementation commit a4a3c4cc5882508026c48ee73bbe8ea32c95c36d PUSHED; exact origin/master SHA verified. Knowns OS-V2XX3R done.
