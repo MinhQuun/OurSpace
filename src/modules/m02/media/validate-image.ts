@@ -65,6 +65,7 @@ export async function validateImage(
       width: metadata.width,
       height: metadata.pageHeight ?? metadata.height,
       frames: metadata.pages ?? 1,
+      exif: metadata.exif,
     };
   } catch {
     throw new InvalidMediaError();

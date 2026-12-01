@@ -4,6 +4,7 @@ import { DatabaseUnavailableError } from "../../../server/database.server";
 import type { createDatabase } from "../../../server/database.server";
 import type { PrivateStorage } from "../../../server/private-storage.server";
 import { AuthProviderError } from "../../m10/auth/provider.server";
+import { readExifCaptureMetadata } from "./capture-metadata";
 import { validateImage, type ImageLimits } from "./validate-image";
 
 type Intent = {
@@ -253,6 +254,13 @@ export class MediaUploadService {
       "SELECT app_internal.finalize_media_upload($1,$2,$3,$4,$5) AS id",
       [token, uploadId, verified.mimeType, verified.byteSize, verified.sha256],
     );
+    const capture = readExifCaptureMetadata(verified.exif);
+    if (capture) {
+      await this.db.query(
+        "SELECT app_internal.record_media_capture_metadata($1,$2,$3::timestamp,$4::smallint)",
+        [token, uploadId, capture.localDateTime, capture.offsetMinutes],
+      );
+    }
     return { mediaId: result.rows[0].id };
   }
 }

@@ -20,6 +20,29 @@ from seed_local import seed
 
 
 class MigrationIntegrationTests(unittest.TestCase):
+    def test_capture_metadata_is_owner_scoped_and_idempotent(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        other='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(other,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Capture','image/jpeg','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
+        upload=str(uuid.uuid4())
+        sql(f"INSERT INTO m02.upload_items(id,owner_id,title,mime_type,byte_size,sha256,media_id,completed_at) VALUES ('{upload}','{owner}','Capture','image/jpeg',3,repeat('a',64),'{media}',clock_timestamp());",self.database)
+        role='capture_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.record_media_capture_metadata(text,uuid,timestamp without time zone,smallint) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        def record(token='a',date='2020-02-29 23:58:57',offset='420'):
+            return sql(f"SET ROLE {role}; SELECT app_internal.record_media_capture_metadata(repeat('{token}',64),'{upload}','{date}'::timestamp,{offset}::smallint);",self.database)
+        self.assertEqual(record(),media)
+        self.assertEqual(record(),media)
+        self.assertEqual(sql(f"SELECT captured_local_at::text||':'||captured_offset_minutes||':'||captured_provenance FROM m02.media WHERE id='{media}';",self.database),'2020-02-29 23:58:57:420:exif:DateTimeOriginal')
+        with self.assertRaises(subprocess.CalledProcessError): record(token='b')
+        with self.assertRaises(subprocess.CalledProcessError): record(date='2020-03-01 00:00:00')
+        unknown=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Unknown date','image/jpeg','media','{uuid.uuid4()}',3,repeat('b',64));",self.database)
+        self.assertEqual(sql(f"SELECT (captured_local_at IS NULL AND captured_offset_minutes IS NULL AND captured_provenance IS NULL)::text FROM m02.media WHERE id='{unknown}';",self.database),'true')
+
     def test_media_metadata_versioned_command(self):
         migrate(database=self.database); seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
