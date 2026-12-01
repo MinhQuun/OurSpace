@@ -6,6 +6,8 @@ import hmac
 import json
 import subprocess
 import time
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 from local_auth import local_secret
 from local_db import ROOT
@@ -33,6 +35,37 @@ def token(role, subject=None):
     return (data + b'.' + encode(signature)).decode()
 
 
+def provision_media_bucket():
+    headers = {
+        'Authorization': 'Bearer ' + token('service_role'),
+        'Content-Type': 'application/json',
+    }
+    request = Request('http://127.0.0.1:55435/bucket/media', headers=headers)
+    try:
+        with urlopen(request, timeout=15) as response:
+            bucket = json.loads(response.read())
+    except HTTPError as error:
+        if error.code != 404:
+            raise
+        request = Request(
+            'http://127.0.0.1:55435/bucket',
+            data=json.dumps({'id': 'media', 'name': 'media', 'public': False}).encode(),
+            headers=headers,
+            method='POST',
+        )
+        try:
+            with urlopen(request, timeout=15) as response:
+                bucket = json.loads(response.read())
+        except HTTPError as create_error:
+            if create_error.code != 409:
+                raise
+            request = Request('http://127.0.0.1:55435/bucket/media', headers=headers)
+            with urlopen(request, timeout=15) as response:
+                bucket = json.loads(response.read())
+    if bucket.get('id') != 'media' or bucket.get('public') is not False:
+        raise RuntimeError('Private media Storage bucket is unavailable')
+
+
 def provision():
     password = local_secret('storage-db-password')
     signing_key = local_secret('storage-jwt-secret')
@@ -41,6 +74,7 @@ def provision():
         'DATABASE_URL=postgres://postgres:' + password + '@storage-db:5432/storage\n'
         + 'AUTH_JWT_SECRET=' + signing_key + '\n', encoding='utf-8')
     compose_storage('up', '-d', '--wait')
+    provision_media_bucket()
 
 
 if __name__ == '__main__':
