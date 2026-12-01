@@ -29,6 +29,14 @@ type MediaStorageDashboardRow = {
     createdAt: string;
   }>;
 };
+type MediaPickerVariantRow = {
+  media_id: string;
+  variant_id: string;
+  source_variant_id: string | null;
+  mime_type: string;
+  byte_size: string;
+  created_at: Date;
+};
 export type MediaRegisterInput = {
   commandId: string;
   title: string;
@@ -90,6 +98,62 @@ export class MediaService {
         totalBytes: row.total_bytes,
       },
       recentUploads: row.recent_uploads,
+    };
+  }
+
+  async picker(
+    session: string,
+    input: {
+      after?: string;
+      query?: string;
+      tag?: string;
+      type?: string;
+      album?: string;
+    },
+  ) {
+    const page = await this.page(
+      session,
+      input.after,
+      false,
+      input.query,
+      input.tag,
+      input.type,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      input.album,
+      undefined,
+      undefined,
+      "uploaded",
+    );
+    const mediaIds = page.media.map((item) => item.id);
+    const variants = mediaIds.length
+      ? await this.db.query<MediaPickerVariantRow>(
+          "SELECT * FROM app_internal.list_media_picker_variants($1,$2::uuid[])",
+          [digest(session), mediaIds],
+        )
+      : { rows: [] as MediaPickerVariantRow[] };
+    const byMedia = new Map<string, MediaPickerVariantRow[]>();
+    for (const variant of variants.rows) {
+      const current = byMedia.get(variant.media_id) ?? [];
+      current.push(variant);
+      byMedia.set(variant.media_id, current);
+    }
+    return {
+      media: page.media.map((item) => ({
+        ...item,
+        variants: (byMedia.get(item.id) ?? []).map((variant) => ({
+          id: variant.variant_id,
+          sourceVariantId: variant.source_variant_id,
+          mimeType: variant.mime_type,
+          byteSize: variant.byte_size,
+          createdAt: variant.created_at,
+        })),
+      })),
+      nextCursor: page.nextCursor,
     };
   }
 
