@@ -2460,3 +2460,11 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Code commit `9c2f92cf1606edf6d2faa3d328a474c0c2c66c26` (`feat(m02): add bounded image variant transforms`) PUSHED to `origin/master`; exact remote SHA verified.
 - This task is the transform kernel only and does not close AC-M02-31..33 or Media Editor P0. Persisted variant provenance/binary binding, authenticated Save Version API, version conflict/idempotency, variant access in Viewer/Picker and desktop/mobile editor UI remain open. Gallery task OS-C08F3R remains complete; M02, Stage04 and full M01-M10 P0 remain incomplete.
 - Report checkpoint updated: 2026-12-01 22:08 (Asia/Saigon).
+
+## Task04.132 - Persist authorized image variants (Knowns OS-TPXV56)
+
+- Migration 0152 adds immutable-source variant provenance, private binary binding, strict edit-recipe validation, ACL-checked reservation/finalization/list/resolve commands, and returns the same reservation/storage key on exact retry. Pending variants have no binary binding and are not returned by either binary resolver. Finalization rechecks the current owner/editor permission and media version; a revoke or version change while editing cannot publish bytes. Runtime receives only explicit function EXECUTE grants.
+- Validation: focused PostgreSQL integration 2/2 PASS for owner/private source, exact reserve/finalize retries, mismatched recipe/fingerprint, stale version, unchanged original, ready-only resolution, editor/viewer behavior, and revoked editor denied during pending save. Migration/checksum apply and explicit runtime provisioning PASS. `npm run lint`, `npm run typecheck`, `npm run build`, `npm run test:requirements` (11/11), Python compilation, and `git diff --check` PASS.
+- Implementation commit `1fe3102997a6d3bd6008064df9eeaa99aaa20077` (`feat(m02): persist authorized image variants`) PUSHED; `git ls-remote origin refs/heads/master` verified the exact same SHA.
+- This closes the persisted database lifecycle slice only. AC-M02-31..33 and Media Editor P0 remain open: authenticated Save Version API/storage orchestration, post-I/O authorization recheck, Viewer/Picker integration, editor UI, and desktop/mobile E2E remain next. Stage04 and full M01-M10 P0 remain incomplete.
+- Report checkpoint updated: 2026-12-01 22:22 (Asia/Saigon).
