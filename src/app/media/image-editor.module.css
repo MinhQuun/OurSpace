@@ -1,0 +1,27 @@
+.editor {
+  display: grid;
+  gap: 10px;
+  margin-block: 12px;
+  padding: 12px;
+  border: 1px solid #9ca3af;
+  border-radius: 10px;
+}
+.editor h3,
+.editor h4 { margin: 0; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.row button,
+.row select,
+.editor > button,
+.tools button { min-height: 44px; }
+.row label { display: grid; gap: 4px; }
+.tools { display: grid; gap: 12px; padding-block: 10px; }
+.tools fieldset { display: grid; gap: 8px; min-width: 0; }
+.slider { display: grid; grid-template-columns: minmax(130px, 200px) minmax(120px, 1fr); align-items: center; gap: 8px; }
+.slider input { width: 100%; min-height: 36px; }
+.preview { display: grid; place-items: center; max-height: 45dvh; overflow: auto; background: #111827; border-radius: 8px; }
+.preview canvas { display: block; max-width: 100%; max-height: 45dvh; object-fit: contain; }
+@media (max-width: 640px) {
+  .slider { grid-template-columns: 1fr; }
+  .row { align-items: stretch; }
+  .row button { flex: 1 1 135px; }
+}

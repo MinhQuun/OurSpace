@@ -14,6 +14,7 @@ function fixture(allowed = true) {
     save: vi.fn(async () => ({ variantId: "30000000-0000-4000-8000-000000000001", mimeType: "image/png" as const, width: 12, height: 10 })),
     list: vi.fn(async () => [{ id: "30000000-0000-4000-8000-000000000001", sourceVariantId: null, recipe: {}, mimeType: "image/png" as const, byteSize: 42, createdAt: new Date(0) }]),
     read: vi.fn(async (): Promise<{ bytes: Buffer; mimeType: "image/png" } | null> => ({ bytes: Buffer.from("private image"), mimeType: "image/png" })),
+    sourceDimensions: vi.fn(async () => ({ width: 12, height: 10 })),
   };
   return { handler: mediaVariantHandler({ origin, maxBodyBytes: 16_384, sessions, budgets, variants }), sessions, budgets, variants };
 }
@@ -78,5 +79,15 @@ describe("M02 variant HTTP boundary", () => {
     expect(missing.status).toBe(404);
     const ranged = await d.handler(new Request(`${origin}/api/media/variants/${variant}`, { headers: { Cookie: cookie, Range: "bytes=0-1" } }), variant);
     expect(ranged.status).toBe(416);
+  });
+
+  it("returns original dimensions only through the authenticated edit-scoped action", async () => {
+    const d = fixture();
+    const media = "40000000-0000-4000-8000-000000000001";
+    const response = await d.handler(new Request(`${origin}/api/media/variants/source?mediaId=${media}`, { headers: { Cookie: cookie } }), "source");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ width: 12, height: 10 });
+    expect(d.budgets.consumeRequest).toHaveBeenLastCalledWith(session, "media_variant_source_dimensions");
+    expect(d.variants.sourceDimensions).toHaveBeenCalledWith(session, media, expect.any(AbortSignal));
   });
 });

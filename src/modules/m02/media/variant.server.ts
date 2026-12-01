@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import sharp from "sharp";
 import { AuthProviderError } from "../../m10/auth/provider.server";
 import { DatabaseUnavailableError } from "../../../server/database.server";
 import type { createDatabase } from "../../../server/database.server";
@@ -61,6 +62,15 @@ type ResolvedVariant = {
   sha256: string;
   mime_type: "image/jpeg" | "image/png" | "image/webp";
   recipe: unknown;
+};
+type EditableSource = {
+  media_id: string;
+  mime_type: "image/jpeg" | "image/png" | "image/webp";
+  bucket: string;
+  object_key: string;
+  byte_size: string;
+  sha256: string;
+  can_edit: boolean;
 };
 
 export class MediaVariantService {
@@ -143,6 +153,41 @@ export class MediaVariantService {
       byteSize: Number(row.byte_size),
       createdAt: row.created_at,
     }));
+  }
+
+  async sourceDimensions(session: string, mediaId: string, signal?: AbortSignal) {
+    const actor = tokenHash(session);
+    if (!uuid(mediaId) || signal?.aborted) return null;
+    const resolve = async () =>
+      (
+        await this.db.query<EditableSource>(
+          `SELECT source.*, EXISTS(SELECT 1 FROM app_internal.media_metadata_edit_context($1,$2)) AS can_edit
+           FROM app_internal.read_media_preview_source($1,$2) source`,
+          [actor, mediaId],
+        )
+      ).rows[0];
+    const first = await resolve();
+    if (!first?.can_edit) return null;
+    const size = Number(first.byte_size);
+    if (!Number.isSafeInteger(size) || size < 1 || size > this.limits.maxBytes)
+      throw new InvalidMediaError();
+    const bytes = await this.storage.read(
+      { bucket: first.bucket, object_key: first.object_key, byte_size: size, sha256: first.sha256 },
+      signal,
+    );
+    const valid = await validateImage(bytes, first.mime_type, this.limits);
+    const oriented = await sharp(valid.bytes, {
+      failOn: "warning",
+      limitInputPixels: this.limits.maxPixels,
+      animated: false,
+    })
+      .timeout({ seconds: this.limits.timeoutSeconds })
+      .rotate()
+      .toBuffer({ resolveWithObject: true });
+    const current = await resolve();
+    if (!current?.can_edit || JSON.stringify(current) !== JSON.stringify(first) || signal?.aborted)
+      return null;
+    return { width: oriented.info.width, height: oriented.info.height };
   }
 
   async read(session: string, variantId: string, signal?: AbortSignal) {

@@ -5,6 +5,7 @@ import styles from "./viewer.module.css";
 import FavoriteControl from "./favorite-control";
 import AlbumMembership from "./album-membership";
 import MetadataEditor, { type MediaDetail } from "./metadata-editor";
+import ImageEditor from "./image-editor";
 
 export type ViewerItem = {
   id: string;
@@ -27,29 +28,30 @@ function ImageView({
   updated: (item: ViewerItem) => void;
   dirtyChanged: (dirty: boolean) => void;
 }) {
-  const drafts = useRef({ metadata: false, favorite: false, album: false });
+  const drafts = useRef({ metadata: false, favorite: false, album: false, editor: false });
   const metadataDirty = useCallback(
     (dirty: boolean) => {
       drafts.current.metadata = dirty;
-      dirtyChanged(dirty || drafts.current.favorite || drafts.current.album);
+      dirtyChanged(dirty || drafts.current.favorite || drafts.current.album || drafts.current.editor);
     },
     [dirtyChanged],
   );
   const favoriteDirty = useCallback(
     (dirty: boolean) => {
       drafts.current.favorite = dirty;
-      dirtyChanged(dirty || drafts.current.metadata || drafts.current.album);
+      dirtyChanged(dirty || drafts.current.metadata || drafts.current.album || drafts.current.editor);
     },
     [dirtyChanged],
   );
   const albumDirty = useCallback(
     (dirty: boolean) => {
       drafts.current.album = dirty;
-      dirtyChanged(dirty || drafts.current.metadata || drafts.current.favorite);
+      dirtyChanged(dirty || drafts.current.metadata || drafts.current.favorite || drafts.current.editor);
     },
     [dirtyChanged],
   );
   const [source, setSource] = useState("");
+  const [variantSource, setVariantSource] = useState<string | null>(null);
   const [detail, setDetail] = useState<MediaDetail | null>(null);
   const [error, setError] = useState("");
   const [zoom, setZoom] = useState(1);
@@ -89,6 +91,7 @@ function ImageView({
         objectUrl = URL.createObjectURL(blob);
         setDetail(current.media);
         setSource(objectUrl);
+        setVariantSource(null);
       } catch {
         if (!controller.signal.aborted)
           setError("Không tải được bản xem trước. Đóng và mở lại để thử lại.");
@@ -185,7 +188,7 @@ function ImageView({
             {/* Private decoded bytes stay in a short-lived object URL, never in an image optimizer. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={source}
+              src={variantSource ?? source}
               alt={detail.title}
               className={styles.image}
               style={{ width: `${zoom * 100}%` }}
@@ -248,6 +251,16 @@ function ImageView({
               saved={(current) => {
                 setDetail(current);
                 updated(current);
+              }}
+            />
+            <ImageEditor
+              detail={detail}
+              source={source}
+              denied={denied}
+              selectedVariant={setVariantSource}
+              dirtyChanged={(isDirty) => {
+                drafts.current.editor = isDirty;
+                dirtyChanged(isDirty || drafts.current.metadata || drafts.current.favorite || drafts.current.album);
               }}
             />
           </details>

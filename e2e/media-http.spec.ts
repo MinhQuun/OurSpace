@@ -96,6 +96,11 @@ test("M02 Save Version writes a private immutable variant with current authoriza
     expect(listing.variants).toHaveLength(1);
     expect(listing.variants[0]).toMatchObject({ id: saved.variantId, mimeType: "image/png", byteSize: Number(rows.rows[0].byte_size) });
     expect(JSON.stringify(listing)).not.toMatch(/bucket|object_key|sha256/i);
+    const dimensions = await request.get(`/api/media/variants/source?mediaId=${media}`, { headers: headers() });
+    expect(dimensions.status()).toBe(200);
+    expect(dimensions.headers()["cache-control"]).toBe("no-store");
+    expect(await dimensions.json()).toEqual({ width: 12, height: 10 });
+    expect((await request.get(`/api/media/variants/source?mediaId=${media}`, { headers: headers(1) })).status()).toBe(404);
     const streamUrl = `/api/media/variants/${saved.variantId}`;
     const streamed = await request.get(streamUrl, { headers: headers() });
     expect(streamed.status()).toBe(200);
