@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type { createDatabase } from "../../../server/database.server";
 import { AuthProviderError } from "../../m10/auth/provider.server";
+import { DatabaseUnavailableError } from "../../../server/database.server";
 
 export type MediaItem = {
   id: string;
@@ -557,6 +558,57 @@ export class MediaService {
     );
     if (!result.rows[0]?.id) throw new AuthProviderError("denied");
     return { id: result.rows[0].id };
+  }
+  async trashBatch(
+    session: string,
+    input: unknown,
+  ): Promise<{ items: Array<{ mediaId: string; id?: string; error?: string }> }> {
+    if (!Array.isArray(input) || input.length === 0 || input.length > 100)
+      throw new AuthProviderError("invalid_input");
+    const mediaIds = new Set<string>();
+    for (const item of input) {
+      if (!item || typeof item !== "object" || Array.isArray(item))
+        throw new AuthProviderError("invalid_input");
+      const value = item as Record<string, unknown>;
+      if (
+        Object.keys(value).sort().join(",") !==
+          "commandId,confirmed,mediaId,version" ||
+        !uuid(value.commandId) ||
+        !uuid(value.mediaId) ||
+        mediaIds.has(value.mediaId) ||
+        value.confirmed !== true ||
+        typeof value.version !== "string" ||
+        !/^[1-9][0-9]{0,18}$/.test(value.version) ||
+        BigInt(value.version) > 9223372036854775807n
+      )
+        throw new AuthProviderError("invalid_input");
+      mediaIds.add(value.mediaId);
+    }
+
+    const items: Array<{ mediaId: string; id?: string; error?: string }> = [];
+    for (const value of input as Array<MediaTrashInput>) {
+      try {
+        const result = await this.trash(session, value);
+        items.push({ mediaId: value.mediaId, id: result.id });
+      } catch (error) {
+        const code =
+          error && typeof error === "object" && "code" in error
+            ? String(error.code)
+            : "";
+        const reason =
+          error instanceof AuthProviderError
+            ? error.kind
+            : error instanceof DatabaseUnavailableError
+              ? error.reason
+              : code === "42501"
+                ? "denied"
+                : code === "23505" || code === "22023"
+                  ? "conflict"
+                  : "unavailable";
+        items.push({ mediaId: value.mediaId, error: reason });
+      }
+    }
+    return { items };
   }
   async share(
     session: string,

@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
         const part = await reader.read();
         if (part.done) break;
         size += part.value.byteLength;
-        if (size > 4_000) {
+        if (size > 24_000) {
           await reader.cancel();
           throw new AuthProviderError("invalid_input");
         }
@@ -70,6 +70,16 @@ export async function POST(request: NextRequest) {
       );
       if (!input || typeof input !== "object" || Array.isArray(input))
         throw new AuthProviderError("invalid_input");
+      if (
+        Object.keys(input).length === 1 &&
+        Array.isArray((input as Record<string, unknown>).items)
+      )
+        return json(
+          await auth.media.trashBatch(
+            match[1],
+            (input as { items: unknown }).items,
+          ),
+        );
       return json(await auth.media.trash(match[1], input));
     } finally {
       reader.releaseLock();

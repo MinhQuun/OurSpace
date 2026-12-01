@@ -101,6 +101,10 @@ type FavoriteCommand = {
   favoriteVersion: string;
   favorited: boolean;
 };
+type TrashCommand = {
+  commandId: string;
+  version: string;
+};
 type AlbumChoice = { id: string; title: string; is_shared: boolean };
 type AlbumDecision = "private" | "share_existing" | "shared_copy";
 type AlbumAddCommand = {
@@ -156,6 +160,10 @@ export default function Gallery() {
   const [favoriteCommands, setFavoriteCommands] = useState<
     Record<string, FavoriteCommand>
   >({});
+  const [trashCommands, setTrashCommands] = useState<
+    Record<string, TrashCommand>
+  >({});
+  const [trashConfirmed, setTrashConfirmed] = useState(false);
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchReport, setBatchReport] = useState("");
   const [albumChoices, setAlbumChoices] = useState<AlbumChoice[]>([]);
@@ -664,6 +672,95 @@ export default function Gallery() {
     },
     [batchBusy, favoriteCommands, favorites, items, selectedIds],
   );
+  const runTrashBatch = useCallback(async () => {
+    if (batchBusy || selectedIds.length === 0 || !trashConfirmed) return;
+    setBatchBusy(true);
+    setBatchReport("");
+    const nextCommands = { ...trashCommands };
+    const successes = new Set<string>();
+    const failures = new Set<string>();
+
+    for (let offset = 0; offset < selectedIds.length; offset += 50) {
+      const pending: Array<{ mediaId: string; command: TrashCommand }> = [];
+      const chunk = selectedIds.slice(offset, offset + 50);
+      for (const mediaId of chunk) {
+        try {
+          let command = nextCommands[mediaId];
+          if (!command) {
+            const response = await fetch(`/api/media/detail/${mediaId}`, {
+              cache: "no-store",
+              credentials: "same-origin",
+            });
+            if (!response.ok) throw new Error("media unavailable");
+            const data = (await response.json()) as {
+              media: { version: string };
+            };
+            command = { commandId: crypto.randomUUID(), version: data.media.version };
+            nextCommands[mediaId] = command;
+            setTrashCommands({ ...nextCommands });
+          }
+          pending.push({ mediaId, command });
+        } catch {
+          failures.add(mediaId);
+        }
+      }
+      if (pending.length === 0) continue;
+
+      try {
+        const response = await fetch("/api/media/trash", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            items: pending.map(({ mediaId, command }) => ({
+              commandId: command.commandId,
+              mediaId,
+              version: command.version,
+              confirmed: true,
+            })),
+          }),
+        });
+        if (!response.ok) throw new Error("trash batch failed");
+        const result = (await response.json()) as {
+          items: Array<{ mediaId: string; id?: string; error?: string }>;
+        };
+        const received = new Set<string>();
+        for (const item of result.items) {
+          received.add(item.mediaId);
+          if (item.id) {
+            successes.add(item.mediaId);
+            delete nextCommands[item.mediaId];
+          } else {
+            failures.add(item.mediaId);
+            if (item.error === "conflict") delete nextCommands[item.mediaId];
+          }
+        }
+        for (const item of pending) {
+          if (!received.has(item.mediaId)) failures.add(item.mediaId);
+        }
+      } catch {
+        for (const item of pending) failures.add(item.mediaId);
+      }
+    }
+
+    const failedIds = [...failures].filter((id) => !successes.has(id));
+    setTrashCommands(nextCommands);
+    setItems((current) =>
+      current.filter((item) => !successes.has(item.id)),
+    );
+    setSelectedIds(failedIds);
+    setSelectionMode(failedIds.length > 0);
+    setTrashConfirmed(false);
+    const failedNames = failedIds
+      .map((id) => items.find((item) => item.id === id)?.title ?? id)
+      .join(", ");
+    setBatchReport(
+      failedIds.length
+        ? `Đã chuyển ${successes.size} media vào Thùng rác; ${failedIds.length} media chưa chuyển: ${failedNames}. Xác nhận lại để thử các mục còn lỗi.`
+        : `Đã chuyển ${successes.size} media vào Thùng rác. Bạn có thể khôi phục trong 30 ngày.`,
+    );
+    setBatchBusy(false);
+  }, [batchBusy, items, selectedIds, trashCommands, trashConfirmed]);
   const loadAlbumChoices = useCallback(async (after: string | null = null) => {
     setAlbumChoicesBusy(true);
     setAlbumChoicesError("");
@@ -1575,6 +1672,16 @@ export default function Gallery() {
             <p role="status" aria-live="polite">
               Đã chọn {selectedIds.length} ảnh/video
             </p>
+            <label>
+              <input
+                type="checkbox"
+                aria-label="Xác nhận chuyển media vào Thùng rác"
+                checked={trashConfirmed}
+                disabled={batchBusy || selectedIds.length === 0}
+                onChange={(event) => setTrashConfirmed(event.target.checked)}
+              />
+              Tôi xác nhận chuyển các media đã chọn vào Thùng rác. Có thể khôi phục trong 30 ngày.
+            </label>
             <div className={styles.selectionActions}>
               <button
                 type="button"
@@ -1800,11 +1907,21 @@ export default function Gallery() {
               </button>
               <button
                 type="button"
+                disabled={batchBusy || selectedIds.length === 0 || !trashConfirmed}
+                onClick={() => void runTrashBatch()}
+              >
+                {selectedIds.some((id) => !!trashCommands[id])
+                  ? "Thử lại chuyển media vào Thùng rác"
+                  : "Chuyển media đã chọn vào Thùng rác"}
+              </button>
+              <button
+                type="button"
                 disabled={batchBusy}
                 onClick={() => {
                   setSelectionMode(false);
                   setSelectedIds([]);
                   setBatchReport("");
+                  setTrashConfirmed(false);
                 }}
               >
                 Thoát chọn nhiều
