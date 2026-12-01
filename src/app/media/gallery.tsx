@@ -1,7 +1,14 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import styles from "./gallery.module.css";
 import Viewer from "./viewer";
 import { usePreferences } from "../preference-runtime";
@@ -21,21 +28,18 @@ type Media = {
   mimeType: string;
   byteSize: number;
   createdAt: string;
+  timelineDate?: string | null;
+  timelineMissing?: boolean;
 };
 type TimelineGrouping = "day" | "month" | "year";
+type TimelineSortBasis = "memory" | "captured" | "uploaded";
 type TimelineGroup = { key: string; label: string; items: Media[] };
 
 function groupByUploadDate(
   items: Media[],
   grouping: TimelineGrouping,
-  timezone: string,
+  sortBy: TimelineSortBasis,
 ): TimelineGroup[] {
-  const keyFormatter = new Intl.DateTimeFormat("en", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
   const labelOptions: Intl.DateTimeFormatOptions =
     grouping === "day"
       ? { weekday: "long", day: "numeric", month: "long", year: "numeric" }
@@ -43,25 +47,38 @@ function groupByUploadDate(
         ? { month: "long", year: "numeric" }
         : { year: "numeric" };
   const labelFormatter = new Intl.DateTimeFormat("vi-VN", {
-    timeZone: timezone,
+    timeZone: "UTC",
     ...labelOptions,
   });
   const groups = new Map<string, TimelineGroup>();
 
   for (const item of items) {
-    const date = new Date(item.createdAt);
-    const parts = Object.fromEntries(
-      keyFormatter
-        .formatToParts(date)
-        .filter((part) => part.type !== "literal")
-        .map((part) => [part.type, part.value]),
-    ) as Record<string, string>;
+    if (item.timelineMissing || !item.timelineDate) {
+      const key = "unknown";
+      const group = groups.get(key);
+      if (group) group.items.push(item);
+      else
+        groups.set(key, {
+          key,
+          label:
+            sortBy === "memory"
+              ? "Chưa gắn ngày kỷ niệm"
+              : sortBy === "captured"
+                ? "Chưa rõ ngày chụp"
+                : "Chưa xác định ngày tải lên",
+          items: [item],
+        });
+      continue;
+    }
+
+    const [year, month, day] = item.timelineDate.split("-");
     const key =
       grouping === "day"
-        ? `${parts.year}-${parts.month}-${parts.day}`
+        ? `${year}-${month}-${day}`
         : grouping === "month"
-          ? `${parts.year}-${parts.month}`
-          : parts.year;
+          ? `${year}-${month}`
+          : year;
+    const date = new Date(`${item.timelineDate}T12:00:00Z`);
     const group = groups.get(key);
     if (group) group.items.push(item);
     else
@@ -78,6 +95,38 @@ type AlbumOrderCommand = {
   albumId: string;
   version: string;
   mediaIds: string[];
+};
+type FavoriteCommand = {
+  commandId: string;
+  favoriteVersion: string;
+  favorited: boolean;
+};
+type TrashCommand = {
+  commandId: string;
+  version: string;
+};
+type AlbumChoice = { id: string; title: string; is_shared: boolean };
+type AlbumDecision = "private" | "share_existing" | "shared_copy";
+type AlbumAddCommand = {
+  commandId: string;
+  albumId: string;
+  mode: AlbumDecision;
+  sourceVersion: string | null;
+};
+type AlbumRemoveCommand = {
+  commandId: string;
+  albumId: string;
+};
+type TagBatchCommand = {
+  commandId: string;
+  spaceId: string | null;
+  version: string;
+  tags: string[];
+};
+type PendingTagBatch = {
+  operation: "add" | "remove";
+  tag: string;
+  command: TagBatchCommand;
 };
 
 function Preview({ item }: { item: Media }) {
@@ -106,7 +155,41 @@ export default function Gallery() {
   const { preferences, formatDateTime } = usePreferences();
   const [items, setItems] = useState<Media[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [favoriteCommands, setFavoriteCommands] = useState<
+    Record<string, FavoriteCommand>
+  >({});
+  const [trashCommands, setTrashCommands] = useState<
+    Record<string, TrashCommand>
+  >({});
+  const [trashConfirmed, setTrashConfirmed] = useState(false);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchReport, setBatchReport] = useState("");
+  const [albumChoices, setAlbumChoices] = useState<AlbumChoice[]>([]);
+  const [albumChoiceCursor, setAlbumChoiceCursor] = useState<string | null>(
+    null,
+  );
+  const [albumChoicesLoaded, setAlbumChoicesLoaded] = useState(false);
+  const [albumChoicesBusy, setAlbumChoicesBusy] = useState(false);
+  const [albumChoicesError, setAlbumChoicesError] = useState("");
+  const [batchAlbumId, setBatchAlbumId] = useState("");
+  const [batchAlbumMode, setBatchAlbumMode] =
+    useState<AlbumDecision>("private");
+  const [batchShareConfirmed, setBatchShareConfirmed] = useState(false);
+  const [albumCommands, setAlbumCommands] = useState<
+    Record<string, AlbumAddCommand>
+  >({});
+  const [batchRemoveAlbumId, setBatchRemoveAlbumId] = useState("");
+  const [albumRemoveCommands, setAlbumRemoveCommands] = useState<
+    Record<string, AlbumRemoveCommand>
+  >({});
+  const [batchTag, setBatchTag] = useState("");
+  const [tagCommands, setTagCommands] = useState<
+    Record<string, PendingTagBatch>
+  >({});
   const [grouping, setGrouping] = useState<TimelineGrouping>("day");
+  const [sortBy, setSortBy] = useState<TimelineSortBasis>("uploaded");
   const [favorites, setFavorites] = useState(false);
   const [type, setType] = useState("");
   const [uploader, setUploader] = useState("");
@@ -160,9 +243,13 @@ export default function Gallery() {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [ended, setEnded] = useState(false);
+  const timelineSortBy: TimelineSortBasis = album ? "uploaded" : sortBy;
   const timelineGroups = useMemo(
-    () => groupByUploadDate(items, grouping, preferences.timezone),
-    [items, grouping, preferences.timezone],
+    () =>
+      album
+        ? [{ key: "album-order", label: "Thứ tự riêng của album", items }]
+        : groupByUploadDate(items, grouping, timelineSortBy),
+    [album, items, grouping, timelineSortBy],
   );
   const request = useRef<AbortController | null>(null);
   const viewerDenied = useCallback(() => {
@@ -184,11 +271,14 @@ export default function Gallery() {
       setEnded(false);
       if (!after) {
         setSelected(null);
+        setSelectionMode(false);
+        setSelectedIds([]);
         setItems([]);
         setCursor(null);
       }
       try {
         const query = new URLSearchParams();
+        query.set("sortBy", album ? "album" : sortBy);
         if (after) query.set("after", after);
         if (favorites) query.set("favorites", "true");
         if (filters.text) query.set("q", filters.text);
@@ -197,8 +287,12 @@ export default function Gallery() {
         if (filters.to) query.set("memoryTo", filters.to);
         if (filters.uploadFrom) query.set("uploadedFrom", filters.uploadFrom);
         if (filters.uploadTo) query.set("uploadedTo", filters.uploadTo);
-        if (filters.uploadFrom || filters.uploadTo)
-          query.set("timezone", filters.zone);
+        query.set(
+          "timezone",
+          filters.uploadFrom || filters.uploadTo
+            ? filters.zone
+            : preferences.timezone,
+        );
         if (filters.capturedFrom)
           query.set("capturedFrom", filters.capturedFrom);
         if (filters.capturedTo) query.set("capturedTo", filters.capturedTo);
@@ -245,7 +339,7 @@ export default function Gallery() {
         if (!controller.signal.aborted) setBusy(false);
       }
     },
-    [favorites, filters, type, uploader, album],
+    [favorites, filters, type, uploader, album, sortBy, preferences.timezone],
   );
   const albumOrderEnabled =
     !!album &&
@@ -286,7 +380,7 @@ export default function Gallery() {
     let after: string | null = null;
     const cursors = new Set<string>();
     for (;;) {
-      const query = new URLSearchParams({ album: albumId });
+      const query = new URLSearchParams({ album: albumId, sortBy: "album" });
       if (after) query.set("after", after);
       const response = await fetch(`/api/media/list?${query}`, {
         cache: "no-store",
@@ -327,8 +421,7 @@ export default function Gallery() {
       setOrderMessage("");
       try {
         if (
-          new TextEncoder().encode(JSON.stringify(command)).byteLength >
-          900_000
+          new TextEncoder().encode(JSON.stringify(command)).byteLength > 900_000
         ) {
           setOrderPending(null);
           setOrderError(
@@ -413,8 +506,544 @@ export default function Gallery() {
         setOrderBusy(false);
       }
     },
-    [album, albumOrderAccess, orderBusy, orderPending, readAlbumOrder, submitAlbumOrder],
+    [
+      album,
+      albumOrderAccess,
+      orderBusy,
+      orderPending,
+      readAlbumOrder,
+      submitAlbumOrder,
+    ],
   );
+
+  const toggleSelected = useCallback((mediaId: string) => {
+    setSelectionMode(true);
+    setSelectedIds((current) =>
+      current.includes(mediaId)
+        ? current.filter((id) => id !== mediaId)
+        : [...current, mediaId],
+    );
+    setBatchReport("");
+  }, []);
+
+  const selectAllResults = useCallback(async () => {
+    if (batchBusy || items.length === 0) return;
+    setBatchBusy(true);
+    setBatchReport("");
+    const ids: string[] = [];
+    const seenIds = new Set<string>();
+    const seenCursors = new Set<string>();
+    let after: string | null = null;
+    try {
+      for (;;) {
+        const query = new URLSearchParams();
+        query.set("sortBy", album ? "album" : sortBy);
+        if (after) query.set("after", after);
+        if (favorites) query.set("favorites", "true");
+        if (filters.text) query.set("q", filters.text);
+        if (filters.tag) query.set("tag", filters.tag);
+        if (filters.from) query.set("memoryFrom", filters.from);
+        if (filters.to) query.set("memoryTo", filters.to);
+        if (filters.uploadFrom) query.set("uploadedFrom", filters.uploadFrom);
+        if (filters.uploadTo) query.set("uploadedTo", filters.uploadTo);
+        query.set(
+          "timezone",
+          filters.uploadFrom || filters.uploadTo
+            ? filters.zone
+            : preferences.timezone,
+        );
+        if (filters.capturedFrom)
+          query.set("capturedFrom", filters.capturedFrom);
+        if (filters.capturedTo) query.set("capturedTo", filters.capturedTo);
+        if (type) query.set("type", type);
+        if (uploader) query.set("uploader", uploader);
+        if (album) query.set("album", album);
+        const response = await fetch("/api/media/list?" + query.toString(), {
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (!response.ok) throw new Error("gallery page unavailable");
+        const data = (await response.json()) as {
+          media: Media[];
+          nextCursor: string | null;
+        };
+        for (const item of data.media) {
+          if (seenIds.has(item.id))
+            throw new Error("gallery changed while loading pages");
+          seenIds.add(item.id);
+          ids.push(item.id);
+        }
+        if (!data.nextCursor) break;
+        if (seenCursors.has(data.nextCursor))
+          throw new Error("gallery pagination cursor repeated");
+        seenCursors.add(data.nextCursor);
+        after = data.nextCursor;
+      }
+      setSelectedIds((current) => [...new Set([...current, ...ids])]);
+      setBatchReport(
+        "Đã chọn " + ids.length + " media trong toàn bộ kết quả hiện tại.",
+      );
+    } catch {
+      setBatchReport(
+        "Không tải được toàn bộ các trang trong kết quả. Lựa chọn hiện tại được giữ nguyên; hãy thử lại.",
+      );
+    } finally {
+      setBatchBusy(false);
+    }
+  }, [
+    album,
+    batchBusy,
+    favorites,
+    filters,
+    items.length,
+    preferences.timezone,
+    sortBy,
+    type,
+    uploader,
+  ]);
+
+  const runFavoriteBatch = useCallback(
+    async (favorited: boolean) => {
+      if (batchBusy || selectedIds.length === 0) return;
+      setBatchBusy(true);
+      setBatchReport("");
+      const failures: string[] = [];
+      const successes: string[] = [];
+      const nextCommands = { ...favoriteCommands };
+      for (const id of selectedIds) {
+        try {
+          let command = nextCommands[id];
+          if (!command || command.favorited !== favorited) {
+            const detail = await fetch(`/api/media/detail/${id}`, {
+              cache: "no-store",
+              credentials: "same-origin",
+            });
+            if (!detail.ok) throw new Error("unavailable");
+            const data = (await detail.json()) as {
+              media: { favorite: { favorited: boolean; version: string } };
+            };
+            command = {
+              commandId: crypto.randomUUID(),
+              favoriteVersion: data.media.favorite.version,
+              favorited,
+            };
+            nextCommands[id] = command;
+            setFavoriteCommands({ ...nextCommands });
+            if (data.media.favorite.favorited === favorited) {
+              delete nextCommands[id];
+              successes.push(id);
+              continue;
+            }
+          }
+          const response = await fetch(`/api/media/detail/${id}`, {
+            method: "PATCH",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(command),
+          });
+          if (response.status === 409) {
+            delete nextCommands[id];
+            throw new Error("conflict");
+          }
+          if (!response.ok) throw new Error("update failed");
+          delete nextCommands[id];
+          successes.push(id);
+        } catch {
+          failures.push(id);
+        }
+      }
+      setFavoriteCommands(nextCommands);
+      if (favorites && !favorited && successes.length) {
+        const removed = new Set(successes);
+        setItems((current) => current.filter((item) => !removed.has(item.id)));
+      }
+      setSelectedIds(failures);
+      setSelectionMode(failures.length > 0);
+      const failedNames = failures
+        .map((id) => items.find((item) => item.id === id)?.title ?? id)
+        .join(", ");
+      setBatchReport(
+        failures.length
+          ? `Đã cập nhật ${successes.length} media; ${failures.length} media chưa cập nhật: ${failedNames}. Chọn thao tác lại để thử các mục còn lỗi.`
+          : `Đã cập nhật yêu thích cho ${successes.length} media.`,
+      );
+      setBatchBusy(false);
+    },
+    [batchBusy, favoriteCommands, favorites, items, selectedIds],
+  );
+  const runTrashBatch = useCallback(async () => {
+    if (batchBusy || selectedIds.length === 0 || !trashConfirmed) return;
+    setBatchBusy(true);
+    setBatchReport("");
+    const nextCommands = { ...trashCommands };
+    const successes = new Set<string>();
+    const failures = new Set<string>();
+
+    for (let offset = 0; offset < selectedIds.length; offset += 50) {
+      const pending: Array<{ mediaId: string; command: TrashCommand }> = [];
+      const chunk = selectedIds.slice(offset, offset + 50);
+      for (const mediaId of chunk) {
+        try {
+          let command = nextCommands[mediaId];
+          if (!command) {
+            const response = await fetch(`/api/media/detail/${mediaId}`, {
+              cache: "no-store",
+              credentials: "same-origin",
+            });
+            if (!response.ok) throw new Error("media unavailable");
+            const data = (await response.json()) as {
+              media: { version: string };
+            };
+            command = { commandId: crypto.randomUUID(), version: data.media.version };
+            nextCommands[mediaId] = command;
+            setTrashCommands({ ...nextCommands });
+          }
+          pending.push({ mediaId, command });
+        } catch {
+          failures.add(mediaId);
+        }
+      }
+      if (pending.length === 0) continue;
+
+      try {
+        const response = await fetch("/api/media/trash", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            items: pending.map(({ mediaId, command }) => ({
+              commandId: command.commandId,
+              mediaId,
+              version: command.version,
+              confirmed: true,
+            })),
+          }),
+        });
+        if (!response.ok) throw new Error("trash batch failed");
+        const result = (await response.json()) as {
+          items: Array<{ mediaId: string; id?: string; error?: string }>;
+        };
+        const received = new Set<string>();
+        for (const item of result.items) {
+          received.add(item.mediaId);
+          if (item.id) {
+            successes.add(item.mediaId);
+            delete nextCommands[item.mediaId];
+          } else {
+            failures.add(item.mediaId);
+            if (item.error === "conflict") delete nextCommands[item.mediaId];
+          }
+        }
+        for (const item of pending) {
+          if (!received.has(item.mediaId)) failures.add(item.mediaId);
+        }
+      } catch {
+        for (const item of pending) failures.add(item.mediaId);
+      }
+    }
+
+    const failedIds = [...failures].filter((id) => !successes.has(id));
+    setTrashCommands(nextCommands);
+    setItems((current) =>
+      current.filter((item) => !successes.has(item.id)),
+    );
+    setSelectedIds(failedIds);
+    setSelectionMode(failedIds.length > 0);
+    setTrashConfirmed(false);
+    const failedNames = failedIds
+      .map((id) => items.find((item) => item.id === id)?.title ?? id)
+      .join(", ");
+    setBatchReport(
+      failedIds.length
+        ? `Đã chuyển ${successes.size} media vào Thùng rác; ${failedIds.length} media chưa chuyển: ${failedNames}. Xác nhận lại để thử các mục còn lỗi.`
+        : `Đã chuyển ${successes.size} media vào Thùng rác. Bạn có thể khôi phục trong 30 ngày.`,
+    );
+    setBatchBusy(false);
+  }, [batchBusy, items, selectedIds, trashCommands, trashConfirmed]);
+  const loadAlbumChoices = useCallback(async (after: string | null = null) => {
+    setAlbumChoicesBusy(true);
+    setAlbumChoicesError("");
+    try {
+      const response = await fetch(
+        `/api/media/album?editable=true${after ? `&after=${encodeURIComponent(after)}` : ""}`,
+        { cache: "no-store", credentials: "same-origin" },
+      );
+      if (!response.ok) throw new Error("album list unavailable");
+      const data = (await response.json()) as {
+        albums: AlbumChoice[];
+        nextCursor: string | null;
+      };
+      setAlbumChoices((previous) =>
+        after
+          ? [
+              ...previous,
+              ...data.albums.filter(
+                (candidate) =>
+                  !previous.some((item) => item.id === candidate.id),
+              ),
+            ]
+          : data.albums,
+      );
+      setAlbumChoiceCursor(data.nextCursor);
+      setAlbumChoicesLoaded(true);
+    } catch {
+      setAlbumChoicesError("Không tải được album có quyền chỉnh sửa.");
+    } finally {
+      setAlbumChoicesBusy(false);
+    }
+  }, []);
+
+  const runAlbumBatch = useCallback(async () => {
+    const target = albumChoices.find((item) => item.id === batchAlbumId);
+    if (
+      batchBusy ||
+      !target ||
+      selectedIds.length === 0 ||
+      (target.is_shared && batchAlbumMode !== "private" && !batchShareConfirmed)
+    )
+      return;
+    setBatchBusy(true);
+    setBatchReport("");
+    const failures: string[] = [];
+    const successes: string[] = [];
+    const nextCommands = { ...albumCommands };
+    for (const id of selectedIds) {
+      try {
+        let command = nextCommands[id];
+        if (
+          !command ||
+          command.albumId !== target.id ||
+          command.mode !== batchAlbumMode
+        ) {
+          let sourceVersion: string | null = null;
+          if (batchAlbumMode !== "private") {
+            const detail = await fetch(`/api/media/detail/${id}`, {
+              cache: "no-store",
+              credentials: "same-origin",
+            });
+            if (!detail.ok) throw new Error("media unavailable");
+            const data = (await detail.json()) as {
+              media: { sharingVersion: string | null };
+            };
+            if (!data.media.sharingVersion)
+              throw new Error("sharing requires an editable source");
+            sourceVersion = data.media.sharingVersion;
+          }
+          command = {
+            commandId: crypto.randomUUID(),
+            albumId: target.id,
+            mode: batchAlbumMode,
+            sourceVersion,
+          };
+          nextCommands[id] = command;
+          setAlbumCommands({ ...nextCommands });
+        }
+        const response = await fetch("/api/media/album/media", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            commandId: command.commandId,
+            albumId: command.albumId,
+            mediaId: id,
+            mode: command.mode,
+            sourceVersion: command.sourceVersion,
+            confirmed: true,
+          }),
+        });
+        if (response.status === 409) {
+          delete nextCommands[id];
+          throw new Error("album or source changed");
+        }
+        if (!response.ok) throw new Error("album membership failed");
+        delete nextCommands[id];
+        successes.push(id);
+      } catch {
+        failures.push(id);
+      }
+    }
+    setAlbumCommands(nextCommands);
+    setSelectedIds(failures);
+    setSelectionMode(failures.length > 0);
+    const failedNames = failures
+      .map((id) => items.find((item) => item.id === id)?.title ?? id)
+      .join(", ");
+    setBatchReport(
+      failures.length
+        ? `Đã thêm ${successes.length} media; ${failures.length} media chưa thêm vào album: ${failedNames}. Thử lại để xử lý các mục còn lỗi.`
+        : `Đã thêm ${successes.length} media vào album “${target.title}”.`,
+    );
+    setBatchBusy(false);
+  }, [
+    albumChoices,
+    albumCommands,
+    batchAlbumId,
+    batchAlbumMode,
+    batchBusy,
+    batchShareConfirmed,
+    items,
+    selectedIds,
+  ]);
+
+  const runAlbumRemoveBatch = useCallback(async () => {
+    const target = albumChoices.find((item) => item.id === batchRemoveAlbumId);
+    if (batchBusy || !target || selectedIds.length === 0) return;
+    setBatchBusy(true);
+    setBatchReport("");
+    const failures: string[] = [];
+    const successes: string[] = [];
+    const nextCommands = { ...albumRemoveCommands };
+    for (const id of selectedIds) {
+      try {
+        let command = nextCommands[id];
+        if (!command || command.albumId !== target.id) {
+          command = { commandId: crypto.randomUUID(), albumId: target.id };
+          nextCommands[id] = command;
+          setAlbumRemoveCommands({ ...nextCommands });
+        }
+        const response = await fetch("/api/media/album/media", {
+          method: "DELETE",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            commandId: command.commandId,
+            albumId: command.albumId,
+            mediaId: id,
+          }),
+        });
+        if (response.status === 409) {
+          delete nextCommands[id];
+          throw new Error("album or media changed");
+        }
+        if (!response.ok) throw new Error("album membership removal failed");
+        delete nextCommands[id];
+        successes.push(id);
+      } catch {
+        failures.push(id);
+      }
+    }
+    setAlbumRemoveCommands(nextCommands);
+    setSelectedIds(failures);
+    setSelectionMode(failures.length > 0);
+    const failedNames = failures
+      .map((id) => items.find((item) => item.id === id)?.title ?? id)
+      .join(", ");
+    setBatchReport(
+      failures.length
+        ? "Đã gỡ " +
+            successes.length +
+            " media; " +
+            failures.length +
+            " media chưa gỡ khỏi album: " +
+            failedNames +
+            ". Thử lại để xử lý các mục còn lỗi."
+        : "Đã gỡ " +
+            successes.length +
+            " media khỏi album “" +
+            target.title +
+            "”. Media gốc và các album khác được giữ nguyên.",
+    );
+    setBatchBusy(false);
+  }, [
+    albumChoices,
+    albumRemoveCommands,
+    batchBusy,
+    batchRemoveAlbumId,
+    items,
+    selectedIds,
+  ]);
+
+  const runTagBatch = useCallback(
+    async (operation: "add" | "remove") => {
+      const tag = batchTag.trim();
+      if (batchBusy || !tag || selectedIds.length === 0) return;
+      setBatchBusy(true);
+      setBatchReport("");
+      const failures: string[] = [];
+      const successes: string[] = [];
+      const nextCommands = { ...tagCommands };
+      for (const id of selectedIds) {
+        try {
+          let pending = nextCommands[id];
+          if (
+            !pending ||
+            pending.operation !== operation ||
+            pending.tag !== tag
+          ) {
+            const detail = await fetch(`/api/media/detail/${id}`, {
+              cache: "no-store",
+              credentials: "same-origin",
+            });
+            if (!detail.ok) throw new Error("media unavailable");
+            const data = (await detail.json()) as {
+              media: {
+                version: string;
+                edit: { spaceId: string | null } | null;
+                tags: { id: string; value: string }[];
+              };
+            };
+            if (!data.media.edit) throw new Error("media is not editable");
+            const currentTags = data.media.tags.map((value) => value.value);
+            const tagSet = new Set(currentTags);
+            if (operation === "add") tagSet.add(tag);
+            else tagSet.delete(tag);
+            const nextTags = [...tagSet];
+            if (
+              nextTags.length === currentTags.length &&
+              nextTags.every((value) => currentTags.includes(value))
+            ) {
+              delete nextCommands[id];
+              successes.push(id);
+              continue;
+            }
+            pending = {
+              operation,
+              tag,
+              command: {
+                commandId: crypto.randomUUID(),
+                spaceId: data.media.edit.spaceId,
+                version: data.media.version,
+                tags: nextTags,
+              },
+            };
+            nextCommands[id] = pending;
+            setTagCommands({ ...nextCommands });
+          }
+          const response = await fetch(`/api/media/detail/${id}`, {
+            method: "PATCH",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(pending.command),
+          });
+          if (response.status === 409) {
+            delete nextCommands[id];
+            throw new Error("media changed");
+          }
+          if (!response.ok) throw new Error("tag update failed");
+          delete nextCommands[id];
+          successes.push(id);
+        } catch {
+          failures.push(id);
+        }
+      }
+      setTagCommands(nextCommands);
+      setSelectedIds(failures);
+      setSelectionMode(failures.length > 0);
+      const failedNames = failures
+        .map((id) => items.find((item) => item.id === id)?.title ?? id)
+        .join(", ");
+      setBatchReport(
+        failures.length
+          ? `Đã ${operation === "add" ? "gắn" : "bỏ"} nhãn “${tag}” cho ${successes.length} media; ${failures.length} media chưa cập nhật: ${failedNames}. Thử lại để xử lý các mục còn lỗi.`
+          : `Đã ${operation === "add" ? "gắn" : "bỏ"} nhãn “${tag}” cho ${successes.length} media.`,
+      );
+      setBatchBusy(false);
+    },
+    [batchBusy, batchTag, items, selectedIds, tagCommands],
+  );
+
   useEffect(() => {
     if (!orderPending) return;
     const unload = (event: BeforeUnloadEvent) => {
@@ -557,7 +1186,7 @@ export default function Gallery() {
           <button
             type="button"
             aria-pressed={favorites && !type && !album && !uploader}
-            disabled={!!selected || orderLocked}
+            disabled={!!selected || orderLocked || batchBusy}
             onClick={() => {
               clearGalleryFiltersForSmartCollection();
               setSmartYear("");
@@ -569,7 +1198,7 @@ export default function Gallery() {
           <button
             type="button"
             aria-pressed={type === "photo" && !favorites && !album && !uploader}
-            disabled={!!selected || orderLocked}
+            disabled={!!selected || orderLocked || batchBusy}
             onClick={() => {
               clearGalleryFiltersForSmartCollection();
               setSmartYear("");
@@ -581,7 +1210,7 @@ export default function Gallery() {
           <button
             type="button"
             aria-pressed={type === "video" && !favorites && !album && !uploader}
-            disabled={!!selected || orderLocked}
+            disabled={!!selected || orderLocked || batchBusy}
             onClick={() => {
               clearGalleryFiltersForSmartCollection();
               setSmartYear("");
@@ -601,14 +1230,17 @@ export default function Gallery() {
               step="1"
               inputMode="numeric"
               value={smartYear}
-              disabled={!!selected || orderLocked}
+              disabled={!!selected || orderLocked || batchBusy}
               onChange={(event) => {
                 setSmartYear(event.target.value);
                 setSmartYearError("");
               }}
             />
           </label>
-          <button type="submit" disabled={!!selected || orderLocked}>
+          <button
+            type="submit"
+            disabled={!!selected || orderLocked || batchBusy}
+          >
             Mở bộ sưu tập năm tải lên
           </button>
         </form>
@@ -657,7 +1289,7 @@ export default function Gallery() {
           });
         }}
       >
-        <fieldset disabled={!!selected}>
+        <fieldset disabled={!!selected || batchBusy}>
           <legend>Tìm kiếm media</legend>
           <p>
             Tìm trong tiêu đề, mô tả và nhãn. Các điều kiện được kết hợp với
@@ -898,7 +1530,7 @@ export default function Gallery() {
         </fieldset>
       </form>
       <AlbumCreate
-        disabled={!!selected || albumActionLocked}
+        disabled={!!selected || albumActionLocked || batchBusy}
         created={(id) => {
           setAlbum(id);
           setAlbumRefresh((value) => value + 1);
@@ -914,7 +1546,7 @@ export default function Gallery() {
       {libraryOpen && (
         <AlbumLibrary
           key={`library-${albumRefresh}`}
-          disabled={!!selected || albumActionLocked}
+          disabled={!!selected || albumActionLocked || batchBusy}
           open={(id) => {
             setAlbum(id);
             setLibraryOpen(false);
@@ -925,7 +1557,7 @@ export default function Gallery() {
         key={`filter-${albumRefresh}`}
         value={album}
         change={setAlbum}
-        disabled={!!selected || albumActionLocked}
+        disabled={!!selected || albumActionLocked || batchBusy}
       />
       {album && (
         <AlbumEditor
@@ -937,7 +1569,7 @@ export default function Gallery() {
             setAlbumRefresh((value) => value + 1);
             setAlbumTrashed(true);
           }}
-          disabled={!!selected || orderLocked}
+          disabled={!!selected || orderLocked || batchBusy}
           locked={setAlbumLocked}
           updated={() => setAlbumRefresh((value) => value + 1)}
           orderAccess={setAlbumOrderAccess}
@@ -952,14 +1584,14 @@ export default function Gallery() {
       <UploaderFilter
         value={uploader}
         change={setUploader}
-        disabled={!!selected}
+        disabled={!!selected || batchBusy}
       />
       <label>
         Loại media
         <select
           aria-label="Loại media"
           value={type}
-          disabled={!!selected}
+          disabled={!!selected || batchBusy}
           onChange={(event) => setType(event.target.value)}
         >
           <option value="">Tất cả loại</option>
@@ -968,11 +1600,27 @@ export default function Gallery() {
         </select>
       </label>
       <label>
+        Sắp xếp theo ngày
+        <select
+          aria-label="Sắp xếp theo ngày"
+          value={album ? "album" : sortBy}
+          disabled={!!selected || !!album || batchBusy}
+          onChange={(event) =>
+            setSortBy(event.target.value as TimelineSortBasis)
+          }
+        >
+          {album && <option value="album">Thứ tự riêng của album</option>}
+          <option value="memory">Ngày kỷ niệm</option>
+          <option value="captured">Ngày chụp</option>
+          <option value="uploaded">Ngày tải lên</option>
+        </select>
+      </label>
+      <label>
         Nhóm theo
         <select
           aria-label="Nhóm media theo ngày"
           value={grouping}
-          disabled={!!selected}
+          disabled={!!selected || !!album || batchBusy}
           onChange={(event) =>
             setGrouping(event.target.value as TimelineGrouping)
           }
@@ -987,7 +1635,7 @@ export default function Gallery() {
         <select
           aria-label="Hiển thị media"
           value={favorites ? "favorites" : "all"}
-          disabled={!!selected}
+          disabled={!!selected || batchBusy}
           onChange={(event) => setFavorites(event.target.value === "favorites")}
         >
           <option value="all">Tất cả media</option>
@@ -999,6 +1647,291 @@ export default function Gallery() {
           Làm mới thư viện
         </button>
       </p>
+      <section
+        aria-label="Chọn nhiều media"
+        className={styles.selectionToolbar}
+      >
+        {!selectionMode ? (
+          <button
+            type="button"
+            disabled={busy || items.length === 0 || !!selected || !!album}
+            onClick={() => {
+              setSelectionMode(true);
+              setSelectedIds([]);
+              setBatchReport("");
+              setAlbumChoices([]);
+              setAlbumChoiceCursor(null);
+              setAlbumChoicesLoaded(false);
+              void loadAlbumChoices();
+            }}
+          >
+            Chọn nhiều
+          </button>
+        ) : (
+          <>
+            <p role="status" aria-live="polite">
+              Đã chọn {selectedIds.length} ảnh/video
+            </p>
+            <label>
+              <input
+                type="checkbox"
+                aria-label="Xác nhận chuyển media vào Thùng rác"
+                checked={trashConfirmed}
+                disabled={batchBusy || selectedIds.length === 0}
+                onChange={(event) => setTrashConfirmed(event.target.checked)}
+              />
+              Tôi xác nhận chuyển các media đã chọn vào Thùng rác. Có thể khôi phục trong 30 ngày.
+            </label>
+            <div className={styles.selectionActions}>
+              <button
+                type="button"
+                disabled={batchBusy || items.length === 0}
+                onClick={() => void selectAllResults()}
+              >
+                {batchBusy
+                  ? "Đang tải toàn bộ kết quả…"
+                  : "Chọn toàn bộ kết quả"}
+              </button>
+              <button
+                type="button"
+                disabled={batchBusy || selectedIds.length === 0}
+                onClick={() => {
+                  setSelectedIds([]);
+                  setBatchReport("");
+                }}
+              >
+                Bỏ chọn tất cả
+              </button>
+              <button
+                type="button"
+                disabled={batchBusy || selectedIds.length === 0}
+                onClick={() => void runFavoriteBatch(true)}
+              >
+                Yêu thích đã chọn
+              </button>
+              <button
+                type="button"
+                disabled={batchBusy || selectedIds.length === 0}
+                onClick={() => void runFavoriteBatch(false)}
+              >
+                Bỏ yêu thích đã chọn
+              </button>
+              <label>
+                Nhãn áp dụng
+                <input
+                  aria-label="Nhãn áp dụng"
+                  value={batchTag}
+                  disabled={
+                    batchBusy || selectedIds.some((id) => !!tagCommands[id])
+                  }
+                  onChange={(event) => setBatchTag(event.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                disabled={
+                  batchBusy ||
+                  !batchTag.trim() ||
+                  selectedIds.length === 0 ||
+                  selectedIds.some(
+                    (id) => tagCommands[id]?.operation === "remove",
+                  )
+                }
+                onClick={() => void runTagBatch("add")}
+              >
+                {selectedIds.some((id) => tagCommands[id]?.operation === "add")
+                  ? "Thử lại gắn nhãn đã chọn"
+                  : "Gắn nhãn đã chọn"}
+              </button>
+              <button
+                type="button"
+                disabled={
+                  batchBusy ||
+                  !batchTag.trim() ||
+                  selectedIds.length === 0 ||
+                  selectedIds.some((id) => tagCommands[id]?.operation === "add")
+                }
+                onClick={() => void runTagBatch("remove")}
+              >
+                {selectedIds.some(
+                  (id) => tagCommands[id]?.operation === "remove",
+                )
+                  ? "Thử lại bỏ nhãn đã chọn"
+                  : "Bỏ nhãn đã chọn"}
+              </button>
+              <label>
+                Album nhận media
+                <select
+                  aria-label="Album nhận media"
+                  value={batchAlbumId}
+                  disabled={
+                    batchBusy || selectedIds.some((id) => !!albumCommands[id])
+                  }
+                  onChange={(event) => {
+                    setBatchAlbumId(event.target.value);
+                    setBatchAlbumMode("private");
+                    setBatchShareConfirmed(false);
+                    setBatchReport("");
+                  }}
+                >
+                  <option value="">Chọn album có quyền chỉnh sửa</option>
+                  {albumChoices.map((choice) => (
+                    <option key={choice.id} value={choice.id}>
+                      {choice.title} —{" "}
+                      {choice.is_shared ? "Chia sẻ" : "Riêng tư"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {albumChoiceCursor && (
+                <button
+                  type="button"
+                  disabled={albumChoicesBusy || batchBusy}
+                  onClick={() => void loadAlbumChoices(albumChoiceCursor)}
+                >
+                  Tải thêm album đích
+                </button>
+              )}
+              {(albumChoicesBusy || !albumChoicesLoaded) && (
+                <p role="status">Đang tải album có quyền chỉnh sửa…</p>
+              )}
+              {albumChoicesError && (
+                <>
+                  <p role="alert">{albumChoicesError}</p>
+                  <button
+                    type="button"
+                    disabled={albumChoicesBusy || batchBusy}
+                    onClick={() => void loadAlbumChoices()}
+                  >
+                    Thử tải lại album
+                  </button>
+                </>
+              )}
+              {albumChoices.find((choice) => choice.id === batchAlbumId)
+                ?.is_shared && (
+                <>
+                  <label>
+                    Cách thêm media vào album chia sẻ
+                    <select
+                      aria-label="Cách thêm media vào album chia sẻ"
+                      value={batchAlbumMode}
+                      disabled={
+                        batchBusy ||
+                        selectedIds.some((id) => !!albumCommands[id])
+                      }
+                      onChange={(event) => {
+                        setBatchAlbumMode(event.target.value as AlbumDecision);
+                        setBatchShareConfirmed(false);
+                      }}
+                    >
+                      <option value="private">Giữ nguyên quyền media</option>
+                      <option value="share_existing">Chia sẻ media gốc</option>
+                      <option value="shared_copy">Tạo bản sao chia sẻ</option>
+                    </select>
+                  </label>
+                  {batchAlbumMode !== "private" && (
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={batchShareConfirmed}
+                        disabled={batchBusy}
+                        onChange={(event) =>
+                          setBatchShareConfirmed(event.target.checked)
+                        }
+                      />
+                      Tôi xác nhận thay đổi quyền truy cập cho từng media đã
+                      chọn.
+                    </label>
+                  )}
+                </>
+              )}
+              <button
+                type="button"
+                disabled={
+                  batchBusy ||
+                  !selectedIds.length ||
+                  !albumChoices.some((choice) => choice.id === batchAlbumId) ||
+                  (albumChoices.find((choice) => choice.id === batchAlbumId)
+                    ?.is_shared &&
+                    batchAlbumMode !== "private" &&
+                    !batchShareConfirmed)
+                }
+                onClick={() => void runAlbumBatch()}
+              >
+                {selectedIds.some((id) => !!albumCommands[id])
+                  ? "Thử lại thêm vào album"
+                  : "Thêm media đã chọn vào album"}
+              </button>
+              <label>
+                Album gỡ media
+                <select
+                  aria-label="Album gỡ media"
+                  value={batchRemoveAlbumId}
+                  disabled={
+                    batchBusy ||
+                    selectedIds.some((id) => !!albumRemoveCommands[id])
+                  }
+                  onChange={(event) => {
+                    setBatchRemoveAlbumId(event.target.value);
+                    setBatchReport("");
+                  }}
+                >
+                  <option value="">Chọn album có quyền chỉnh sửa</option>
+                  {albumChoices.map((choice) => (
+                    <option key={choice.id} value={choice.id}>
+                      {choice.title} —{" "}
+                      {choice.is_shared ? "Chia sẻ" : "Riêng tư"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p>
+                Gỡ chỉ xóa membership của album. Media gốc và quan hệ với album
+                khác vẫn được giữ nguyên.
+              </p>
+              <button
+                type="button"
+                disabled={
+                  batchBusy ||
+                  selectedIds.length === 0 ||
+                  !albumChoices.some(
+                    (choice) => choice.id === batchRemoveAlbumId,
+                  ) ||
+                  selectedIds.some((id) => !!albumCommands[id])
+                }
+                onClick={() => void runAlbumRemoveBatch()}
+              >
+                {selectedIds.some((id) => !!albumRemoveCommands[id])
+                  ? "Thử lại gỡ khỏi album"
+                  : "Gỡ media đã chọn khỏi album"}
+              </button>
+              <button
+                type="button"
+                disabled={batchBusy || selectedIds.length === 0 || !trashConfirmed}
+                onClick={() => void runTrashBatch()}
+              >
+                {selectedIds.some((id) => !!trashCommands[id])
+                  ? "Thử lại chuyển media vào Thùng rác"
+                  : "Chuyển media đã chọn vào Thùng rác"}
+              </button>
+              <button
+                type="button"
+                disabled={batchBusy}
+                onClick={() => {
+                  setSelectionMode(false);
+                  setSelectedIds([]);
+                  setBatchReport("");
+                  setTrashConfirmed(false);
+                }}
+              >
+                Thoát chọn nhiều
+              </button>
+            </div>
+            {batchBusy && <p role="status">Đang xử lý lựa chọn hàng loạt…</p>}
+          </>
+        )}
+        {batchReport && <p role="status">{batchReport}</p>}
+      </section>
       {error && <p role="alert">{error}</p>}
       {orderFilteredMessage && (
         <p role="status">
@@ -1054,53 +1987,77 @@ export default function Gallery() {
             <h2>{group.label}</h2>
             <ul className={styles.grid}>
               {group.items.map((item) => (
-          <li key={item.id} className={styles.card}>
-            <button
-              type="button"
-              onClick={() => setSelected(item.id)}
-              aria-label={`Xem ${item.title}`}
-              style={{ width: "100%" }}
-            >
-              <Preview item={item} />
-            </button>
-            <h2>{item.title}</h2>
-            <p>
-              {item.mimeType} · {item.byteSize.toLocaleString("vi-VN")} byte
-            </p>
-            <p>
-              Ngày tải lên:{" "}
-              <time dateTime={item.createdAt}>
-                {formatDateTime(item.createdAt)}
-              </time>
-            </p>
-            {albumOrderEnabled && !orderFilteredMessage && (
-              <div
-                role="group"
-                aria-label={`Sắp xếp ${item.title} trong album`}
-                className={styles.orderActions}
-              >
-                <button
-                  type="button"
-                  aria-label={`Di chuyển ${item.title} lên trong album`}
-                  disabled={orderLocked || item.id === items[0]?.id}
-                  onClick={() => void moveAlbumMedia(item.id, -1)}
+                <li
+                  key={item.id}
+                  className={`${styles.card} ${selectedIds.includes(item.id) ? styles.selectedCard : ""}`}
                 >
-                  ↑ Lên
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Di chuyển ${item.title} xuống trong album`}
-                  disabled={
-                    orderLocked ||
-                    (!cursor && item.id === items.at(-1)?.id)
-                  }
-                  onClick={() => void moveAlbumMedia(item.id, 1)}
-                >
-                  ↓ Xuống
-                </button>
-              </div>
-            )}
-          </li>
+                  {selectionMode && (
+                    <label className={styles.cardSelection}>
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(item.id)}
+                        disabled={batchBusy}
+                        aria-label={`Chọn ${item.title}`}
+                        onChange={() => toggleSelected(item.id)}
+                      />
+                      Chọn ảnh/video
+                    </label>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      selectionMode
+                        ? toggleSelected(item.id)
+                        : setSelected(item.id)
+                    }
+                    aria-label={`Xem ${item.title}`}
+                    aria-pressed={
+                      selectionMode ? selectedIds.includes(item.id) : undefined
+                    }
+                    disabled={batchBusy}
+                    style={{ width: "100%" }}
+                  >
+                    <Preview item={item} />
+                  </button>
+                  <h2>{item.title}</h2>
+                  <p>
+                    {item.mimeType} · {item.byteSize.toLocaleString("vi-VN")}{" "}
+                    byte
+                  </p>
+                  <p>
+                    Ngày tải lên:{" "}
+                    <time dateTime={item.createdAt}>
+                      {formatDateTime(item.createdAt)}
+                    </time>
+                  </p>
+                  {albumOrderEnabled && !orderFilteredMessage && (
+                    <div
+                      role="group"
+                      aria-label={`Sắp xếp ${item.title} trong album`}
+                      className={styles.orderActions}
+                    >
+                      <button
+                        type="button"
+                        aria-label={`Di chuyển ${item.title} lên trong album`}
+                        disabled={orderLocked || item.id === items[0]?.id}
+                        onClick={() => void moveAlbumMedia(item.id, -1)}
+                      >
+                        ↑ Lên
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Di chuyển ${item.title} xuống trong album`}
+                        disabled={
+                          orderLocked ||
+                          (!cursor && item.id === items.at(-1)?.id)
+                        }
+                        onClick={() => void moveAlbumMedia(item.id, 1)}
+                      >
+                        ↓ Xuống
+                      </button>
+                    </div>
+                  )}
+                </li>
               ))}
             </ul>
           </section>

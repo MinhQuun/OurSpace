@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type { createDatabase } from "../../../server/database.server";
 import { AuthProviderError } from "../../m10/auth/provider.server";
+import { DatabaseUnavailableError } from "../../../server/database.server";
 
 export type MediaItem = {
   id: string;
@@ -29,6 +30,12 @@ export type MediaShareInput = {
   mode: "private" | "share_existing" | "shared_copy";
   version: number;
   confirmed: boolean;
+};
+export type MediaTrashInput = {
+  commandId: string;
+  mediaId: string;
+  version: string;
+  confirmed: true;
 };
 const uuid = (value: unknown): value is string =>
   typeof value === "string" &&
@@ -262,12 +269,13 @@ export class MediaService {
       version: string;
       byte_size: string;
       edit: { spaceId: string | null } | null;
+      can_download_original: boolean;
       memory_date: string | null;
       sharing_version: string | null;
       favorite: { favorited: boolean; version: string };
       tags: { id: string; value: string }[];
     }>(
-      "SELECT d.*, app_internal.read_media_original_name($1,$2) AS original_name, app_internal.media_sharing_version($1,$2) AS sharing_version, (SELECT coalesce(json_agg(t ORDER BY t.value COLLATE \"C\",t.id),'[]'::json) FROM app_internal.read_media_tags($1,$2) t) AS tags, (SELECT json_build_object('favorited',f.favorited,'version',f.version::text) FROM app_internal.read_media_favorite($1,$2) f) AS favorite, (SELECT memory_date FROM app_internal.read_media_memory_date($1,$2)) AS memory_date, (SELECT json_build_object('spaceId',e.space_id) FROM app_internal.media_metadata_edit_context($1,$2) e) AS edit FROM app_internal.read_media_detail($1,$2) d",
+      "SELECT d.*, app_internal.read_media_original_name($1,$2) AS original_name, app_internal.media_can_download_original($1,$2) AS can_download_original, app_internal.media_sharing_version($1,$2) AS sharing_version, (SELECT coalesce(json_agg(t ORDER BY t.value COLLATE \"C\",t.id),'[]'::json) FROM app_internal.read_media_tags($1,$2) t) AS tags, (SELECT json_build_object('favorited',f.favorited,'version',f.version::text) FROM app_internal.read_media_favorite($1,$2) f) AS favorite, (SELECT memory_date FROM app_internal.read_media_memory_date($1,$2)) AS memory_date, (SELECT json_build_object('spaceId',e.space_id) FROM app_internal.media_metadata_edit_context($1,$2) e) AS edit FROM app_internal.read_media_detail($1,$2) d",
       [hash, mediaId],
     );
     const row = result.rows[0];
@@ -284,6 +292,7 @@ export class MediaService {
       sharingVersion: row.sharing_version,
       byteSize: Number(row.byte_size),
       edit: row.edit,
+      canDownloadOriginal: row.can_download_original,
       memoryDate: row.memory_date,
       favorite: row.favorite,
       tags: row.tags,
@@ -327,17 +336,21 @@ export class MediaService {
     album?: string,
     capturedFrom?: string,
     capturedTo?: string,
+    sortBy = album ? "album" : "uploaded",
   ) {
     const hash = digest(session);
-    const dated = memoryFrom !== undefined || memoryTo !== undefined;
     const uploaded = uploadedFrom !== undefined || uploadedTo !== undefined;
-    const captured = capturedFrom !== undefined || capturedTo !== undefined;
     if (
-      uploaded !== (timezone !== undefined) ||
+      !["memory", "captured", "uploaded", "album"].includes(sortBy) ||
+      (sortBy === "album" && album === undefined)
+    )
+      throw new AuthProviderError("invalid_input");
+    if (
+      (uploaded && timezone === undefined) ||
       (timezone !== undefined && (!timezone.length || timezone.length > 100))
     )
       throw new AuthProviderError("invalid_input");
-    if (uploaded) {
+    if (timezone !== undefined) {
       const zone = await this.db.query<{ valid: boolean }>(
         "SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_timezone_names WHERE name=$1) AS valid",
         [timezone],
@@ -375,15 +388,6 @@ export class MediaService {
       throw new AuthProviderError("invalid_input");
     if (album !== undefined && !uuid(album))
       throw new AuthProviderError("invalid_input");
-    const searching =
-      album !== undefined ||
-      uploaded ||
-      captured ||
-      query !== undefined ||
-      tag !== undefined ||
-      type !== undefined ||
-      uploader !== undefined ||
-      dated;
     if (uploader !== undefined && !uuid(uploader))
       throw new AuthProviderError("invalid_input");
     if (type !== undefined && type !== "photo" && type !== "video")
@@ -397,87 +401,35 @@ export class MediaService {
       Buffer.byteLength(JSON.stringify([query, tag]), "utf8") > 16384
     )
       throw new AuthProviderError("invalid_input");
-    const scope = searching
-      ? createHash("sha256")
-          .update(
-            JSON.stringify(
-              captured
-                ? [
-                    "captured-date",
-                    album ?? null,
-                    query ?? null,
-                    tag ?? null,
-                    favorites,
-                    type ?? null,
-                    uploader ?? null,
-                    memoryFrom ?? null,
-                    memoryTo ?? null,
-                    uploadedFrom ?? null,
-                    uploadedTo ?? null,
-                    timezone ?? null,
-                    capturedFrom ?? null,
-                    capturedTo ?? null,
-                  ]
-                : album
-                ? [
-                    album,
-                    query ?? null,
-                    tag ?? null,
-                    favorites,
-                    type ?? null,
-                    uploader ?? null,
-                    memoryFrom ?? null,
-                    memoryTo ?? null,
-                    uploadedFrom ?? null,
-                    uploadedTo ?? null,
-                    timezone ?? null,
-                  ]
-                : uploaded
-                  ? [
-                      query ?? null,
-                      tag ?? null,
-                      favorites,
-                      type ?? null,
-                      uploader ?? null,
-                      memoryFrom ?? null,
-                      memoryTo ?? null,
-                      uploadedFrom ?? null,
-                      uploadedTo ?? null,
-                      timezone,
-                    ]
-                  : dated
-                    ? [
-                        query ?? null,
-                        tag ?? null,
-                        favorites,
-                        type ?? null,
-                        uploader ?? null,
-                        memoryFrom ?? null,
-                        memoryTo ?? null,
-                      ]
-                    : uploader
-                      ? [
-                          query ?? null,
-                          tag ?? null,
-                          favorites,
-                          type ?? null,
-                          uploader,
-                        ]
-                      : type
-                        ? [query ?? null, tag ?? null, favorites, type]
-                        : [query ?? null, tag ?? null, favorites],
-            ),
-          )
-          .digest("hex")
-      : favorites
-        ? "favorites"
-        : null;
-    let beforeTime: string | null = null,
-      beforeId: string | null = null;
+    const scope = createHash("sha256")
+      .update(
+        JSON.stringify([
+          "media-timeline-v1",
+          sortBy,
+          album ?? null,
+          query ?? null,
+          tag ?? null,
+          favorites,
+          type ?? null,
+          uploader ?? null,
+          memoryFrom ?? null,
+          memoryTo ?? null,
+          uploadedFrom ?? null,
+          uploadedTo ?? null,
+          timezone ?? "UTC",
+          capturedFrom ?? null,
+          capturedTo ?? null,
+        ]),
+      )
+      .digest("hex");
+    let beforeMissing: boolean | null = null;
+    let beforeSort: string | null = null;
+    let beforeCreated: string | null = null;
+    let beforeId: string | null = null;
     if (after !== undefined) {
       try {
         if (
-          after.length > 300 ||
+          after.length > 400 ||
           !after.length ||
           !/^[A-Za-z0-9_-]+$/.test(after)
         )
@@ -487,17 +439,31 @@ export class MediaService {
         const cursor = JSON.parse(raw.toString("utf8"));
         if (
           !Array.isArray(cursor) ||
-          cursor.length !== (scope ? 3 : 2) ||
-          (scope && cursor[2] !== scope) ||
-          typeof cursor[0] !== "string" ||
-          !uuid(cursor[1]) ||
+          cursor.length !== 6 ||
+          cursor[0] !== sortBy ||
+          cursor[5] !== scope ||
+          typeof cursor[1] !== "boolean" ||
+          (cursor[2] !== null &&
+            (typeof cursor[2] !== "string" ||
+              !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,6})?$/.test(
+                cursor[2],
+              ) ||
+              !Number.isFinite(Date.parse(`${cursor[2]}Z`)))) ||
+          cursor[1] !== (cursor[2] === null) ||
+          typeof cursor[3] !== "string" ||
           !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d{1,6})?[+-]\d{2}(?::\d{2})?$/.test(
-            cursor[0],
+            cursor[3],
           ) ||
-          !Number.isFinite(Date.parse(cursor[0]))
+          !Number.isFinite(Date.parse(cursor[3])) ||
+          !uuid(cursor[4])
         )
           throw new Error();
-        [beforeTime, beforeId] = cursor;
+        [beforeMissing, beforeSort, beforeCreated, beforeId] = [
+          cursor[1],
+          cursor[2],
+          cursor[3],
+          cursor[4],
+        ];
       } catch {
         throw new AuthProviderError("invalid_input");
       }
@@ -508,120 +474,32 @@ export class MediaService {
       mime_type: string;
       created_at: string;
       byte_size: string;
+      timeline_date: string | null;
+      timeline_missing: boolean;
+      sort_value: string | null;
     }>(
-      captured
-        ? "SELECT * FROM app_internal.search_media_capture_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)"
-        : album
-        ? "SELECT * FROM app_internal.search_media_album_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)"
-        : uploaded
-          ? "SELECT * FROM app_internal.search_media_uploaded_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)"
-          : dated
-            ? "SELECT * FROM app_internal.search_media_memory_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)"
-            : uploader
-              ? "SELECT * FROM app_internal.search_media_uploader_page($1,$2,$3,$4,$5,$6,$7,$8)"
-              : type
-                ? "SELECT * FROM app_internal.search_media_type_page($1,$2,$3,$4,$5,$6,$7)"
-                : searching
-                  ? "SELECT * FROM app_internal.search_media_page($1,$2,$3,$4,$5,$6)"
-                  : favorites
-                    ? "SELECT * FROM app_internal.list_favorite_media_page($1,$2,$3)"
-                    : "SELECT * FROM app_internal.list_media_page($1,$2,$3)",
-      captured
-        ? [
-            hash,
-            query ?? null,
-            tag ?? null,
-            favorites,
-            type ?? null,
-            uploader ?? null,
-            memoryFrom ?? null,
-            memoryTo ?? null,
-            uploadedFrom ?? null,
-            uploadedTo ?? null,
-            timezone ?? null,
-            capturedFrom ?? null,
-            capturedTo ?? null,
-            album ?? null,
-            beforeTime,
-            beforeId,
-          ]
-        : album
-        ? [
-            hash,
-            query ?? null,
-            tag ?? null,
-            favorites,
-            type ?? null,
-            uploader ?? null,
-            memoryFrom ?? null,
-            memoryTo ?? null,
-            uploadedFrom ?? null,
-            uploadedTo ?? null,
-            timezone ?? null,
-            album,
-            beforeTime,
-            beforeId,
-          ]
-        : uploaded
-          ? [
-              hash,
-              query ?? null,
-              tag ?? null,
-              favorites,
-              type ?? null,
-              uploader ?? null,
-              memoryFrom ?? null,
-              memoryTo ?? null,
-              uploadedFrom ?? null,
-              uploadedTo ?? null,
-              timezone,
-              beforeTime,
-              beforeId,
-            ]
-          : dated
-            ? [
-                hash,
-                query ?? null,
-                tag ?? null,
-                favorites,
-                type ?? null,
-                uploader ?? null,
-                memoryFrom ?? null,
-                memoryTo ?? null,
-                beforeTime,
-                beforeId,
-              ]
-            : uploader
-              ? [
-                  hash,
-                  query ?? null,
-                  tag ?? null,
-                  favorites,
-                  type ?? null,
-                  uploader,
-                  beforeTime,
-                  beforeId,
-                ]
-              : type
-                ? [
-                    hash,
-                    query ?? null,
-                    tag ?? null,
-                    favorites,
-                    type,
-                    beforeTime,
-                    beforeId,
-                  ]
-                : searching
-                  ? [
-                      hash,
-                      query ?? null,
-                      tag ?? null,
-                      favorites,
-                      beforeTime,
-                      beforeId,
-                    ]
-                  : [hash, beforeTime, beforeId],
+      "SELECT * FROM app_internal.search_media_timeline_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)",
+      [
+        hash,
+        query ?? null,
+        tag ?? null,
+        favorites,
+        type ?? null,
+        uploader ?? null,
+        memoryFrom ?? null,
+        memoryTo ?? null,
+        uploadedFrom ?? null,
+        uploadedTo ?? null,
+        timezone ?? "UTC",
+        capturedFrom ?? null,
+        capturedTo ?? null,
+        album ?? null,
+        sortBy,
+        beforeMissing,
+        beforeSort,
+        beforeCreated,
+        beforeId,
+      ],
     );
     const rows = result.rows.slice(0, 50),
       last = rows.at(-1);
@@ -632,14 +510,21 @@ export class MediaService {
         mimeType: row.mime_type,
         createdAt: row.created_at,
         byteSize: Number(row.byte_size),
+        timelineDate: row.timeline_date,
+        timelineMissing: row.timeline_missing,
       })),
       nextCursor:
         result.rows.length > 50 && last
           ? Buffer.from(
               JSON.stringify(
-                scope
-                  ? [last.created_at, last.id, scope]
-                  : [last.created_at, last.id],
+                [
+                  sortBy,
+                  last.timeline_missing,
+                  last.sort_value,
+                  last.created_at,
+                  last.id,
+                  scope,
+                ],
               ),
             ).toString("base64url")
           : null,
@@ -652,6 +537,80 @@ export class MediaService {
       [hash, Math.max(1, Math.min(limit, 100))],
     );
     return result.rows;
+  }
+  async trash(session: string, input: unknown): Promise<{ id: string }> {
+    const hash = digest(session);
+    if (!input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).sort().join(",") !==
+        "commandId,confirmed,mediaId,version" ||
+      !uuid(value.commandId) ||
+      !uuid(value.mediaId) ||
+      value.confirmed !== true ||
+      typeof value.version !== "string" ||
+      !/^[1-9][0-9]{0,18}$/.test(value.version) ||
+      BigInt(value.version) > 9223372036854775807n
+    )
+      throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<{ id: string }>(
+      "SELECT app_internal.trash_media($1,$2,$3,$4,$5) AS id",
+      [hash, value.commandId, value.mediaId, value.version, value.confirmed],
+    );
+    if (!result.rows[0]?.id) throw new AuthProviderError("denied");
+    return { id: result.rows[0].id };
+  }
+  async trashBatch(
+    session: string,
+    input: unknown,
+  ): Promise<{ items: Array<{ mediaId: string; id?: string; error?: string }> }> {
+    if (!Array.isArray(input) || input.length === 0 || input.length > 100)
+      throw new AuthProviderError("invalid_input");
+    const mediaIds = new Set<string>();
+    for (const item of input) {
+      if (!item || typeof item !== "object" || Array.isArray(item))
+        throw new AuthProviderError("invalid_input");
+      const value = item as Record<string, unknown>;
+      if (
+        Object.keys(value).sort().join(",") !==
+          "commandId,confirmed,mediaId,version" ||
+        !uuid(value.commandId) ||
+        !uuid(value.mediaId) ||
+        mediaIds.has(value.mediaId) ||
+        value.confirmed !== true ||
+        typeof value.version !== "string" ||
+        !/^[1-9][0-9]{0,18}$/.test(value.version) ||
+        BigInt(value.version) > 9223372036854775807n
+      )
+        throw new AuthProviderError("invalid_input");
+      mediaIds.add(value.mediaId);
+    }
+
+    const items: Array<{ mediaId: string; id?: string; error?: string }> = [];
+    for (const value of input as Array<MediaTrashInput>) {
+      try {
+        const result = await this.trash(session, value);
+        items.push({ mediaId: value.mediaId, id: result.id });
+      } catch (error) {
+        const code =
+          error && typeof error === "object" && "code" in error
+            ? String(error.code)
+            : "";
+        const reason =
+          error instanceof AuthProviderError
+            ? error.kind
+            : error instanceof DatabaseUnavailableError
+              ? error.reason
+              : code === "42501"
+                ? "denied"
+                : code === "23505" || code === "22023"
+                  ? "conflict"
+                  : "unavailable";
+        items.push({ mediaId: value.mediaId, error: reason });
+      }
+    }
+    return { items };
   }
   async share(
     session: string,
