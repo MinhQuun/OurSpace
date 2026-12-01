@@ -2544,3 +2544,11 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Desktop/mobile UI test commit `8ec307a378f27ac56cbef8f3f7286e058b185237` (`test(m02): verify album metadata export UI`) PUSHED to `origin/master`; exact SHA verified.
 - This completes metadata-only album export only. Original/variant/archive export, M02 Export jobs and progress/cancellation, Backup/Restore tests, M01 consumption/usages, and Stage04 exit criteria remain open.
 - Report checkpoint updated: 2026-12-02 (Asia/Saigon).
+
+## CI hotfix - patched ws dependency
+
+- Updated the direct `ws` runtime dependency and lockfile from 8.22.0 to 8.23.1, resolving GHSA-3Zg9-w4hg-h9gr from the failed GitHub Actions audit step.
+- Validation: `npm run lint` PASS; `npm run typecheck` PASS; `npm test` 16 files / 60 tests PASS; `npm run test:requirements` 11/11 PASS; `npm audit --omit=dev --audit-level=high` 0 vulnerabilities; `npm run build` PASS; `git diff --check` PASS.
+- Dependency commit `cbe6c2f` (`fix(ci): update ws to patched release`). Push verification pending.
+- No P0 feature completion is claimed by this CI dependency fix; Stage04 / M02 Gallery and full M01-M10 P0 remain in progress.
+- Report checkpoint updated: 2026-12-02 (Asia/Saigon).
