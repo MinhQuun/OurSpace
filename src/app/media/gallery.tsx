@@ -89,6 +89,11 @@ type AlbumOrderCommand = {
   version: string;
   mediaIds: string[];
 };
+type FavoriteCommand = {
+  commandId: string;
+  favoriteVersion: string;
+  favorited: boolean;
+};
 
 function Preview({ item }: { item: Media }) {
   const [failed, setFailed] = useState(false);
@@ -116,6 +121,13 @@ export default function Gallery() {
   const { preferences, formatDateTime } = usePreferences();
   const [items, setItems] = useState<Media[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [favoriteCommands, setFavoriteCommands] = useState<
+    Record<string, FavoriteCommand>
+  >({});
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchReport, setBatchReport] = useState("");
   const [grouping, setGrouping] = useState<TimelineGrouping>("day");
   const [sortBy, setSortBy] = useState<TimelineSortBasis>("uploaded");
   const [favorites, setFavorites] = useState(false);
@@ -199,6 +211,8 @@ export default function Gallery() {
       setEnded(false);
       if (!after) {
         setSelected(null);
+        setSelectionMode(false);
+        setSelectedIds([]);
         setItems([]);
         setCursor(null);
       }
@@ -435,6 +449,88 @@ export default function Gallery() {
     },
     [album, albumOrderAccess, orderBusy, orderPending, readAlbumOrder, submitAlbumOrder],
   );
+
+  const toggleSelected = useCallback((mediaId: string) => {
+    setSelectionMode(true);
+    setSelectedIds((current) =>
+      current.includes(mediaId)
+        ? current.filter((id) => id !== mediaId)
+        : [...current, mediaId],
+    );
+    setBatchReport("");
+  }, []);
+
+  const runFavoriteBatch = useCallback(
+    async (favorited: boolean) => {
+      if (batchBusy || selectedIds.length === 0) return;
+      setBatchBusy(true);
+      setBatchReport("");
+      const failures: string[] = [];
+      const successes: string[] = [];
+      const nextCommands = { ...favoriteCommands };
+      for (const id of selectedIds) {
+        const item = items.find((candidate) => candidate.id === id);
+        if (!item) continue;
+        try {
+          let command = nextCommands[id];
+          if (!command || command.favorited !== favorited) {
+            const detail = await fetch(`/api/media/detail/${id}`, {
+              cache: "no-store",
+              credentials: "same-origin",
+            });
+            if (!detail.ok) throw new Error("unavailable");
+            const data = (await detail.json()) as {
+              media: { favorite: { favorited: boolean; version: string } };
+            };
+            command = {
+              commandId: crypto.randomUUID(),
+              favoriteVersion: data.media.favorite.version,
+              favorited,
+            };
+            nextCommands[id] = command;
+            setFavoriteCommands({ ...nextCommands });
+            if (data.media.favorite.favorited === favorited) {
+              delete nextCommands[id];
+              successes.push(id);
+              continue;
+            }
+          }
+          const response = await fetch(`/api/media/detail/${id}`, {
+            method: "PATCH",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(command),
+          });
+          if (response.status === 409) {
+            delete nextCommands[id];
+            throw new Error("conflict");
+          }
+          if (!response.ok) throw new Error("update failed");
+          delete nextCommands[id];
+          successes.push(id);
+        } catch {
+          failures.push(id);
+        }
+      }
+      setFavoriteCommands(nextCommands);
+      if (favorites && !favorited && successes.length) {
+        const removed = new Set(successes);
+        setItems((current) => current.filter((item) => !removed.has(item.id)));
+      }
+      setSelectedIds(failures);
+      setSelectionMode(failures.length > 0);
+      const failedNames = failures
+        .map((id) => items.find((item) => item.id === id)?.title ?? id)
+        .join(", ");
+      setBatchReport(
+        failures.length
+          ? `Đã cập nhật ${successes.length} media; ${failures.length} media chưa cập nhật: ${failedNames}. Chọn thao tác lại để thử các mục còn lỗi.`
+          : `Đã cập nhật yêu thích cho ${successes.length} media.`,
+      );
+      setBatchBusy(false);
+    },
+    [batchBusy, favoriteCommands, favorites, items, selectedIds],
+  );
   useEffect(() => {
     if (!orderPending) return;
     const unload = (event: BeforeUnloadEvent) => {
@@ -577,7 +673,7 @@ export default function Gallery() {
           <button
             type="button"
             aria-pressed={favorites && !type && !album && !uploader}
-            disabled={!!selected || orderLocked}
+            disabled={!!selected || orderLocked || batchBusy}
             onClick={() => {
               clearGalleryFiltersForSmartCollection();
               setSmartYear("");
@@ -589,7 +685,7 @@ export default function Gallery() {
           <button
             type="button"
             aria-pressed={type === "photo" && !favorites && !album && !uploader}
-            disabled={!!selected || orderLocked}
+            disabled={!!selected || orderLocked || batchBusy}
             onClick={() => {
               clearGalleryFiltersForSmartCollection();
               setSmartYear("");
@@ -601,7 +697,7 @@ export default function Gallery() {
           <button
             type="button"
             aria-pressed={type === "video" && !favorites && !album && !uploader}
-            disabled={!!selected || orderLocked}
+            disabled={!!selected || orderLocked || batchBusy}
             onClick={() => {
               clearGalleryFiltersForSmartCollection();
               setSmartYear("");
@@ -621,14 +717,14 @@ export default function Gallery() {
               step="1"
               inputMode="numeric"
               value={smartYear}
-              disabled={!!selected || orderLocked}
+              disabled={!!selected || orderLocked || batchBusy}
               onChange={(event) => {
                 setSmartYear(event.target.value);
                 setSmartYearError("");
               }}
             />
           </label>
-          <button type="submit" disabled={!!selected || orderLocked}>
+          <button type="submit" disabled={!!selected || orderLocked || batchBusy}>
             Mở bộ sưu tập năm tải lên
           </button>
         </form>
@@ -677,7 +773,7 @@ export default function Gallery() {
           });
         }}
       >
-        <fieldset disabled={!!selected}>
+        <fieldset disabled={!!selected || batchBusy}>
           <legend>Tìm kiếm media</legend>
           <p>
             Tìm trong tiêu đề, mô tả và nhãn. Các điều kiện được kết hợp với
@@ -918,7 +1014,7 @@ export default function Gallery() {
         </fieldset>
       </form>
       <AlbumCreate
-        disabled={!!selected || albumActionLocked}
+        disabled={!!selected || albumActionLocked || batchBusy}
         created={(id) => {
           setAlbum(id);
           setAlbumRefresh((value) => value + 1);
@@ -934,7 +1030,7 @@ export default function Gallery() {
       {libraryOpen && (
         <AlbumLibrary
           key={`library-${albumRefresh}`}
-          disabled={!!selected || albumActionLocked}
+          disabled={!!selected || albumActionLocked || batchBusy}
           open={(id) => {
             setAlbum(id);
             setLibraryOpen(false);
@@ -945,7 +1041,7 @@ export default function Gallery() {
         key={`filter-${albumRefresh}`}
         value={album}
         change={setAlbum}
-        disabled={!!selected || albumActionLocked}
+        disabled={!!selected || albumActionLocked || batchBusy}
       />
       {album && (
         <AlbumEditor
@@ -957,7 +1053,7 @@ export default function Gallery() {
             setAlbumRefresh((value) => value + 1);
             setAlbumTrashed(true);
           }}
-          disabled={!!selected || orderLocked}
+          disabled={!!selected || orderLocked || batchBusy}
           locked={setAlbumLocked}
           updated={() => setAlbumRefresh((value) => value + 1)}
           orderAccess={setAlbumOrderAccess}
@@ -972,14 +1068,14 @@ export default function Gallery() {
       <UploaderFilter
         value={uploader}
         change={setUploader}
-        disabled={!!selected}
+        disabled={!!selected || batchBusy}
       />
       <label>
         Loại media
         <select
           aria-label="Loại media"
           value={type}
-          disabled={!!selected}
+          disabled={!!selected || batchBusy}
           onChange={(event) => setType(event.target.value)}
         >
           <option value="">Tất cả loại</option>
@@ -992,7 +1088,7 @@ export default function Gallery() {
         <select
           aria-label="Sắp xếp theo ngày"
           value={album ? "album" : sortBy}
-          disabled={!!selected || !!album}
+          disabled={!!selected || !!album || batchBusy}
           onChange={(event) =>
             setSortBy(event.target.value as TimelineSortBasis)
           }
@@ -1008,7 +1104,7 @@ export default function Gallery() {
         <select
           aria-label="Nhóm media theo ngày"
           value={grouping}
-          disabled={!!selected || !!album}
+          disabled={!!selected || !!album || batchBusy}
           onChange={(event) =>
             setGrouping(event.target.value as TimelineGrouping)
           }
@@ -1023,7 +1119,7 @@ export default function Gallery() {
         <select
           aria-label="Hiển thị media"
           value={favorites ? "favorites" : "all"}
-          disabled={!!selected}
+          disabled={!!selected || batchBusy}
           onChange={(event) => setFavorites(event.target.value === "favorites")}
         >
           <option value="all">Tất cả media</option>
@@ -1035,6 +1131,77 @@ export default function Gallery() {
           Làm mới thư viện
         </button>
       </p>
+      <section aria-label="Chọn nhiều media" className={styles.selectionToolbar}>
+        {!selectionMode ? (
+          <button
+            type="button"
+            disabled={busy || items.length === 0 || !!selected || !!album}
+            onClick={() => {
+              setSelectionMode(true);
+              setSelectedIds([]);
+              setBatchReport("");
+            }}
+          >
+            Chọn nhiều
+          </button>
+        ) : (
+          <>
+            <p role="status" aria-live="polite">
+              Đã chọn {selectedIds.length} ảnh/video
+            </p>
+            <div className={styles.selectionActions}>
+              <button
+                type="button"
+                disabled={batchBusy || items.length === 0}
+                onClick={() => {
+                  const visibleIds = items.map((item) => item.id);
+                  const allVisibleSelected = visibleIds.every((id) =>
+                    selectedIds.includes(id),
+                  );
+                  setSelectedIds((current) =>
+                    allVisibleSelected
+                      ? current.filter((id) => !visibleIds.includes(id))
+                      : [...new Set([...current, ...visibleIds])],
+                  );
+                  setBatchReport("");
+                }}
+              >
+                {items.length > 0 &&
+                items.every((item) => selectedIds.includes(item.id))
+                  ? "Bỏ chọn media đã tải"
+                  : "Chọn tất cả media đã tải"}
+              </button>
+              <button
+                type="button"
+                disabled={batchBusy || selectedIds.length === 0}
+                onClick={() => void runFavoriteBatch(true)}
+              >
+                Yêu thích đã chọn
+              </button>
+              <button
+                type="button"
+                disabled={batchBusy || selectedIds.length === 0}
+                onClick={() => void runFavoriteBatch(false)}
+              >
+                Bỏ yêu thích đã chọn
+              </button>
+              <button
+                type="button"
+                disabled={batchBusy}
+                onClick={() => {
+                  setSelectionMode(false);
+                  setSelectedIds([]);
+                  setBatchReport("");
+                }}
+              >
+                Thoát chọn nhiều
+              </button>
+            </div>
+            {batchBusy && <p role="status">Đang cập nhật yêu thích…</p>}
+          </>
+        )}
+        {batchReport && <p role="status">{batchReport}</p>}
+      </section>
       {error && <p role="alert">{error}</p>}
       {orderFilteredMessage && (
         <p role="status">
@@ -1090,11 +1257,30 @@ export default function Gallery() {
             <h2>{group.label}</h2>
             <ul className={styles.grid}>
               {group.items.map((item) => (
-          <li key={item.id} className={styles.card}>
+          <li
+            key={item.id}
+            className={`${styles.card} ${selectedIds.includes(item.id) ? styles.selectedCard : ""}`}
+          >
+            {selectionMode && (
+              <label className={styles.cardSelection}>
+                <input
+                  type="checkbox"
+                  checked={selectedIds.includes(item.id)}
+                  disabled={batchBusy}
+                  aria-label={`Chọn ${item.title}`}
+                  onChange={() => toggleSelected(item.id)}
+                />
+                Chọn ảnh/video
+              </label>
+            )}
             <button
               type="button"
-              onClick={() => setSelected(item.id)}
+              onClick={() =>
+                selectionMode ? toggleSelected(item.id) : setSelected(item.id)
+              }
               aria-label={`Xem ${item.title}`}
+              aria-pressed={selectionMode ? selectedIds.includes(item.id) : undefined}
+              disabled={batchBusy}
               style={{ width: "100%" }}
             >
               <Preview item={item} />
