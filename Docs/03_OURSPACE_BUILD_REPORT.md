@@ -2552,3 +2552,19 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Dependency commit `cbe6c2f` (`fix(ci): update ws to patched release`). Push verified on origin/master; remote SHA: cbe6c2f432c8e9a634322a5ded736dd63e9d37b3.
 - No P0 feature completion is claimed by this CI dependency fix; Stage04 / M02 Gallery and full M01-M10 P0 remain in progress.
 - Report checkpoint updated: 2026-12-02 (Asia/Saigon).
+
+## Continuation checkpoint — 2026-12-02
+
+### Task OS-1QSXJJ — Private Storage bootstrap for database CI
+
+- Local Storage startup now verifies or creates the private `media` bucket idempotently. The quality workflow starts Storage before database integration tests and stops the isolated Storage service in `always()` cleanup.
+- Validation: `python -m py_compile scripts/local_storage.py scripts/provision_runtime.py scripts/integration_db.py` PASS; `npm run test:database` 8/8 PASS. The Docker daemon was available for the local PostgreSQL tests; the Storage container bootstrap itself was not exercised in this session.
+- Commit `e5fec512c57e75c1cf5b0cc65e74e0cf42ce7b24` (`ci: provision private storage for database tests`) pushed to `origin/master`; remote SHA verified.
+
+### Task OS-JAX3NP — Durable authorized M02 export requests
+
+- Added `m02.media_export_jobs`, actor-scoped request creation/list functions, bounded selected-media and album scopes, idempotent command receipts, audit/outbox events, rate budgets and runtime EXECUTE grants. `POST/GET /api/media/export` enforces same-origin authenticated access and strict bounded input. Selection authorization requires current original-download permission; inaccessible/trash assets are denied without identifying foreign objects. The API reports `queued` truthfully and does not provide an artifact link.
+- Validation: media-export HTTP unit tests 5/5; fresh randomized PostgreSQL migration/ACL/idempotency integration 1/1; `npm run lint`, `npm run typecheck`, Vitest 17 files / 65 tests, requirements 11/11, `npm run build`, Python compilation and runtime provisioning PASS.
+- The existing local `ourspace` database has a checksum mismatch recorded for migration 0161 after the migration body was revised after first application; I did not rewrite that database history. A clean randomized test database applied the complete 0161/0162 chain and passed. Follow-up must restore a clean local database workflow without bypassing checksum validation.
+- Commit `857a622e78de8d4ce3f4520c6c79a89e7b1057ac` (`feat(m02): queue authorized media export requests`) pushed to `origin/master`; remote SHA verified.
+- This is the durable request/API slice only. Artifact generation, per-item ACL rechecks during execution and before delivery, cancellation/progress, download UI, export of variants/metadata, Backup/Restore, and Stage04 exit criteria remain open. No M02 P0 or full Goal completion is claimed.
