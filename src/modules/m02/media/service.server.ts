@@ -13,6 +13,22 @@ export type MediaItem = {
   byte_size: number;
   sha256: string;
 };
+type MediaStorageDashboardRow = {
+  photo_count: string;
+  video_count: string;
+  logical_asset_count: string;
+  trash_asset_count: string;
+  original_bytes: string;
+  preview_variant_bytes: string;
+  trash_bytes: string;
+  total_bytes: string;
+  recent_uploads: Array<{
+    id: string;
+    title: string;
+    mimeType: string;
+    createdAt: string;
+  }>;
+};
 export type MediaRegisterInput = {
   commandId: string;
   title: string;
@@ -51,6 +67,32 @@ function digest(session: string) {
 }
 export class MediaService {
   constructor(private readonly db: ReturnType<typeof createDatabase>) {}
+
+  async storageDashboard(session: string) {
+    const result = await this.db.query<MediaStorageDashboardRow>(
+      "SELECT * FROM app_internal.media_storage_dashboard($1)",
+      [digest(session)],
+    );
+    const row = result.rows[0];
+    if (!row) throw new AuthProviderError("denied");
+    return {
+      scope: "owned" as const,
+      counts: {
+        photos: row.photo_count,
+        videos: row.video_count,
+        logicalAssets: row.logical_asset_count,
+        trashAssets: row.trash_asset_count,
+      },
+      storage: {
+        originalBytes: row.original_bytes,
+        previewVariantBytes: row.preview_variant_bytes,
+        trashBytes: row.trash_bytes,
+        totalBytes: row.total_bytes,
+      },
+      recentUploads: row.recent_uploads,
+    };
+  }
+
   async register(
     session: string,
     input: MediaRegisterInput,
