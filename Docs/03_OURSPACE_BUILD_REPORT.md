@@ -2468,3 +2468,12 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Implementation commit `1fe3102997a6d3bd6008064df9eeaa99aaa20077` (`feat(m02): persist authorized image variants`) PUSHED; `git ls-remote origin refs/heads/master` verified the exact same SHA.
 - This closes the persisted database lifecycle slice only. AC-M02-31..33 and Media Editor P0 remain open: authenticated Save Version API/storage orchestration, post-I/O authorization recheck, Viewer/Picker integration, editor UI, and desktop/mobile E2E remain next. Stage04 and full M01-M10 P0 remain incomplete.
 - Report checkpoint updated: 2026-12-01 22:22 (Asia/Saigon).
+
+## Task04.133 - Authenticated M02 Save Version API (Knowns OS-MW1VHE)
+
+- Added bounded `POST /api/media/variants` with same-origin/session checks, a dedicated request budget, strict recipe/version validation, authenticated source resolution, private source read, bounded Sharp rendering, immutable reserved-key write and database finalization after storage I/O. The response exposes only variant ID, MIME type and dimensions. A retry reuses its deterministic begin/finalize command identities and the same storage key. The final database command rechecks current edit ACL and expected media version after the storage write; a failed source read/write cannot create a ready binary binding.
+- Added migration 0153 for the save request budget and explicit runtime policy provisioning. No storage URL, bucket/key, or binary hash is returned to browsers.
+- Validation: focused Vitest 2 files / 7 tests PASS; PostgreSQL lifecycle integration 2/2 PASS; real local PostgreSQL + Supabase Storage HTTP E2E 1/1 PASS for owner/private ACL, foreign account, origin/auth failures, malformed/oversized/stale input, transformed output integrity, exact retry, unchanged original bytes and corrupted-source failure leaving a pending row without binary binding. Migration/checksum and runtime provisioning PASS. Lint, typecheck, production build, requirements suite 11/11, Python compilation and `git diff --check` PASS.
+- Implementation commit `7502cbc6bc0b2888b30ac6ac5fe4bc42c6992ecb` (`feat(m02): save edited image variants`) PUSHED; `git ls-remote origin refs/heads/master` verified the same SHA.
+- This completes the Save Version API/storage slice only. Ready-variant list/read API, Viewer/Picker integration, desktop/mobile image editor and their end-to-end parity remain open; AC-M02-31..33, Stage04, and full M01-M10 P0 are not complete. Continue with safe variant read/list and Viewer/Picker/editor UI.
+- Report checkpoint updated: 2026-12-01 22:33 (Asia/Saigon).
