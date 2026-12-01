@@ -44,6 +44,10 @@ test("Gallery filters by captured local date without fabricating missing dates",
       "UPDATE m02.media SET captured_local_at='2020-06-15 23:58:00'::timestamp,captured_offset_minutes=420,captured_provenance='exif:DateTimeOriginal',created_at='2020-06-15 10:00:00+00',memory_date='2020-06-15',memory_date_set_by=$2,memory_date_set_at=clock_timestamp() WHERE id=ANY($1::uuid[])",
       [ids, user],
     );
+    await db.query(
+      "UPDATE m02.media SET created_at=CASE WHEN id=ANY($2::uuid[]) THEN '2020-12-31 17:01:00+00'::timestamptz ELSE '2020-12-31 16:59:00+00'::timestamptz END WHERE id=ANY($1::uuid[])",
+      [ids, ids.slice(0, 25)],
+    );
     const unknownId = (
       await db.query(
         "SELECT app_internal.register_media($1,gen_random_uuid(),$2||' unknown date','image/jpeg','media',gen_random_uuid(),3,repeat('b',64)) AS id",
@@ -59,6 +63,10 @@ test("Gallery filters by captured local date without fabricating missing dates",
     await db.query(
       "UPDATE m02.media SET captured_local_at='2020-06-16 00:01:00'::timestamp,captured_offset_minutes=NULL,captured_provenance='exif:DateTimeOriginal',created_at='2020-06-15 10:00:00+00',memory_date='2020-06-15',memory_date_set_by=$2,memory_date_set_at=clock_timestamp() WHERE id=$1",
       [outsideId, user],
+    );
+    await db.query(
+      "UPDATE m02.media SET created_at='2020-12-31 17:01:00+00' WHERE id=ANY($1::uuid[])",
+      [[unknownId, outsideId]],
     );
     const hiddenId = (
       await db.query(
@@ -87,7 +95,18 @@ test("Gallery filters by captured local date without fabricating missing dates",
     await page.goto("/media");
     const gallery = page.locator('section[aria-label="Thư viện media"]');
     const cards = gallery.locator("li");
+    const groups = gallery.getByTestId("media-date-group");
     await expect(cards).toHaveCount(50);
+    await expect(groups).toHaveCount(2);
+    await page.getByLabel("Nhóm media theo ngày", { exact: true }).selectOption("month");
+    await expect(groups).toHaveCount(2);
+    await page.getByLabel("Nhóm media theo ngày", { exact: true }).selectOption("year");
+    await expect(groups).toHaveCount(2);
+    await page.getByLabel("Nhóm media theo ngày", { exact: true }).selectOption("day");
+    await db.query(
+      "UPDATE m02.media SET created_at='2020-06-15 10:00:00+00' WHERE id=ANY($1::uuid[])",
+      [[...ids, unknownId, outsideId]],
+    );
     await page.getByLabel("Từ khóa", { exact: true }).fill(prefix);
     await page.getByLabel("Ngày kỷ niệm từ", { exact: true }).fill("2020-06-15");
     await page.getByLabel("Ngày kỷ niệm đến", { exact: true }).fill("2020-06-15");
@@ -120,6 +139,7 @@ test("Gallery filters by captured local date without fabricating missing dates",
     expect(changedScopeStatus).toBe(400);
     await page.getByRole("button", { name: "Xem thêm media" }).click();
     await expect(cards).toHaveCount(51);
+    await expect(groups).toHaveCount(1);
 
     await page.getByLabel("Ngày chụp từ", { exact: true }).fill("2020-06-16");
     await page.getByLabel("Ngày chụp đến", { exact: true }).fill("2020-06-16");

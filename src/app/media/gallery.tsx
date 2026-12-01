@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import styles from "./gallery.module.css";
 import Viewer from "./viewer";
 import { usePreferences } from "../preference-runtime";
@@ -22,6 +22,57 @@ type Media = {
   byteSize: number;
   createdAt: string;
 };
+type TimelineGrouping = "day" | "month" | "year";
+type TimelineGroup = { key: string; label: string; items: Media[] };
+
+function groupByUploadDate(
+  items: Media[],
+  grouping: TimelineGrouping,
+  timezone: string,
+): TimelineGroup[] {
+  const keyFormatter = new Intl.DateTimeFormat("en", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const labelOptions: Intl.DateTimeFormatOptions =
+    grouping === "day"
+      ? { weekday: "long", day: "numeric", month: "long", year: "numeric" }
+      : grouping === "month"
+        ? { month: "long", year: "numeric" }
+        : { year: "numeric" };
+  const labelFormatter = new Intl.DateTimeFormat("vi-VN", {
+    timeZone: timezone,
+    ...labelOptions,
+  });
+  const groups = new Map<string, TimelineGroup>();
+
+  for (const item of items) {
+    const date = new Date(item.createdAt);
+    const parts = Object.fromEntries(
+      keyFormatter
+        .formatToParts(date)
+        .filter((part) => part.type !== "literal")
+        .map((part) => [part.type, part.value]),
+    ) as Record<string, string>;
+    const key =
+      grouping === "day"
+        ? `${parts.year}-${parts.month}-${parts.day}`
+        : grouping === "month"
+          ? `${parts.year}-${parts.month}`
+          : parts.year;
+    const group = groups.get(key);
+    if (group) group.items.push(item);
+    else
+      groups.set(key, {
+        key,
+        label: labelFormatter.format(date),
+        items: [item],
+      });
+  }
+  return [...groups.values()];
+}
 type AlbumOrderCommand = {
   commandId: string;
   albumId: string;
@@ -55,6 +106,7 @@ export default function Gallery() {
   const { preferences, formatDateTime } = usePreferences();
   const [items, setItems] = useState<Media[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
+  const [grouping, setGrouping] = useState<TimelineGrouping>("day");
   const [favorites, setFavorites] = useState(false);
   const [type, setType] = useState("");
   const [uploader, setUploader] = useState("");
@@ -108,6 +160,10 @@ export default function Gallery() {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [ended, setEnded] = useState(false);
+  const timelineGroups = useMemo(
+    () => groupByUploadDate(items, grouping, preferences.timezone),
+    [items, grouping, preferences.timezone],
+  );
   const request = useRef<AbortController | null>(null);
   const viewerDenied = useCallback(() => {
     setSelected(null);
@@ -912,6 +968,21 @@ export default function Gallery() {
         </select>
       </label>
       <label>
+        Nhóm theo
+        <select
+          aria-label="Nhóm media theo ngày"
+          value={grouping}
+          disabled={!!selected}
+          onChange={(event) =>
+            setGrouping(event.target.value as TimelineGrouping)
+          }
+        >
+          <option value="day">Ngày</option>
+          <option value="month">Tháng</option>
+          <option value="year">Năm</option>
+        </select>
+      </label>
+      <label>
         Hiển thị
         <select
           aria-label="Hiển thị media"
@@ -971,8 +1042,18 @@ export default function Gallery() {
               : "Chưa có media. Tải ảnh đầu tiên để lưu kỷ niệm."}
         </p>
       )}
-      <ul className={styles.grid}>
-        {items.map((item) => (
+      <div className={styles.timeline}>
+        {timelineGroups.map((group) => (
+          <section
+            className={styles.timelineGroup}
+            aria-label={`Nhóm media: ${group.label}`}
+            data-testid="media-date-group"
+            data-timeline-key={group.key}
+            key={group.key}
+          >
+            <h2>{group.label}</h2>
+            <ul className={styles.grid}>
+              {group.items.map((item) => (
           <li key={item.id} className={styles.card}>
             <button
               type="button"
@@ -1020,8 +1101,11 @@ export default function Gallery() {
               </div>
             )}
           </li>
+              ))}
+            </ul>
+          </section>
         ))}
-      </ul>
+      </div>
       {selected && items.some((item) => item.id === selected) && (
         <Viewer
           items={items}
