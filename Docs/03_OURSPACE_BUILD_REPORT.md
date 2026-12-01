@@ -2342,3 +2342,5 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Added SQL0140 whole-album viewer/editor policies according to M02 BRD section10.1; media ACL remains independent. Permission UI now offers actual owner grants.
 - Applied migration/checksums PASS; lint/typecheck/build PASS. Real two-account UI lifecycle desktop5.7s/mobile5.4s PASS2/2: owner grants viewer, partner sees and opens read-only album, owner revokes, partner shared library empties. Initial test uncovered missing production policy; fixed in migration rather than altering fixture.
 - Secret/diff checks clean. Full P0 and remaining M02 functionality are incomplete.
+
+- Album sharing role-policy commit a91fc3fdb1a64fe4c51925ee0eac673132e3bc49 PUSHED; origin/master exact SHA verified. Knowns OS-TQF8Y3 done.
