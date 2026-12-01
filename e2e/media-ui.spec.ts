@@ -146,7 +146,7 @@ test("viewer manages album membership and retries uncertain changes",async({page
   const albums=(await db.query("SELECT app_internal.register_album($1,gen_random_uuid(),'Synthetic destination',NULL) AS id FROM generate_series(1,2)",[hash])).rows;
   const headers={Origin:"http://127.0.0.1:3103",Cookie:"ourspace_session="+session+":"+token};
   const bytes=await sharp({create:{width:12,height:9,channels:3,background:"green"}}).png().toBuffer();
-  const begin=await request.post("/api/media/upload",{headers,data:{commandId:randomUUID(),title:"Album member fixture",mimeType:"image/png",byteSize:bytes.length,sha256:createHash("sha256").update(bytes).digest("hex")}});
+  const begin=await request.post("/api/media/upload",{headers,data:{commandId:randomUUID(),title:"Album member fixture",originalName:"original-album-member.png",mimeType:"image/png",byteSize:bytes.length,sha256:createHash("sha256").update(bytes).digest("hex")}});
   expect(begin.status()).toBe(200);
   const uploaded=await request.put("/api/media/upload?uploadId="+(await begin.json()).uploadId,{headers:{...headers,"Content-Type":"application/octet-stream"},data:bytes});
   expect(uploaded.status()).toBe(200);const media=(await uploaded.json()).mediaId;
@@ -393,10 +393,10 @@ test("upload queue isolates bad files and retry preserves completed images",asyn
   expect(rows).toHaveLength(2);
   for(const row of rows){const stored=await request.get("http://127.0.0.1:55435/object/media/"+row.object_key,{headers});expect(await stored.body()).toEqual(row.title==="first.png"?png:jpg);}
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
-  const intent={commandId:randomUUID(),title:"recover.png",mimeType:"image/png",byteSize:png.length,sha256:createHash("sha256").update(png).digest("hex")};
+  const intent={commandId:randomUUID(),title:"recover.png",originalName:"recover.png",mimeType:"image/png",byteSize:png.length,sha256:createHash("sha256").update(png).digest("hex")};
   const reserved=await context.request.post("/api/media/upload",{headers:{Origin:"http://127.0.0.1:3103"},data:intent});
   expect(reserved.status()).toBe(200);const uploadId=(await reserved.json()).uploadId;
-  const discard=await context.request.post("/api/media/upload",{headers:{Origin:"http://127.0.0.1:3103"},data:{...intent,commandId:randomUUID(),title:"discard.png"}});
+  const discard=await context.request.post("/api/media/upload",{headers:{Origin:"http://127.0.0.1:3103"},data:{...intent,commandId:randomUUID(),title:"discard.png",originalName:"discard.png"}});
   const discardId=(await discard.json()).uploadId;
 
   page.on("dialog",dialog=>dialog.accept());

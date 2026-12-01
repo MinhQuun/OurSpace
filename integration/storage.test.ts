@@ -590,6 +590,7 @@ test("upload service persists real private bytes and rechecks ownership after I/
     const intent = {
       commandId: randomUUID(),
       title: "Synthetic upload",
+      originalName: "synthetic-original.png",
       mimeType: "image/png",
       byteSize: bytes.length,
       sha256: createHash("sha256").update(bytes).digest("hex"),

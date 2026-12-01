@@ -10,6 +10,7 @@ import { validateImage, type ImageLimits } from "./validate-image";
 type Intent = {
   commandId: string;
   title: string;
+  originalName: string;
   mimeType: string;
   byteSize: number;
   sha256: string;
@@ -60,12 +61,24 @@ export class MediaUploadService {
       Array.isArray(input) ||
       Object.keys(input).some(
         (k) =>
-          !["commandId", "title", "mimeType", "byteSize", "sha256"].includes(k),
+          ![
+            "commandId",
+            "title",
+            "originalName",
+            "mimeType",
+            "byteSize",
+            "sha256",
+          ].includes(k),
       ) ||
       !uuid(input.commandId) ||
       typeof input.title !== "string" ||
       !input.title.trim() ||
       input.title.trim().length > 200 ||
+      typeof input.originalName !== "string" ||
+      !input.originalName.trim() ||
+      Array.from(input.originalName).length > 255 ||
+      Buffer.byteLength(input.originalName, "utf8") > 1024 ||
+      /[\/\\\u0000-\u001f\u007f]/u.test(input.originalName) ||
       !["image/jpeg", "image/png", "image/webp"].includes(input.mimeType) ||
       !Number.isSafeInteger(input.byteSize) ||
       input.byteSize < 1 ||
@@ -75,11 +88,12 @@ export class MediaUploadService {
     )
       throw new AuthProviderError("invalid_input");
     const result = await this.db.query<{ id: string }>(
-      "SELECT app_internal.begin_media_upload($1,$2,$3,$4,$5,$6) AS id",
+      "SELECT app_internal.begin_media_upload_with_name($1,$2,$3,$4,$5,$6,$7) AS id",
       [
         token,
         input.commandId,
         input.title.trim(),
+        input.originalName,
         input.mimeType,
         input.byteSize,
         input.sha256,

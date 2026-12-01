@@ -217,6 +217,7 @@ test("owner chooses private existing or copied album media", async ({
       data: {
         commandId: randomUUID(),
         title: "Shared fixture",
+        originalName: "shared-fixture.png",
         mimeType: "image/png",
         byteSize: bytes.length,
         sha256: createHash("sha256").update(bytes).digest("hex"),
@@ -457,6 +458,7 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
       data: {
         commandId: randomUUID(),
         title: "Shared fixture",
+        originalName: "shared-fixture.png",
         mimeType: "image/png",
         byteSize: bytes.length,
         sha256: createHash("sha256").update(bytes).digest("hex"),

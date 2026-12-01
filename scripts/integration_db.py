@@ -20,6 +20,28 @@ from seed_local import seed
 
 
 class MigrationIntegrationTests(unittest.TestCase):
+    def test_original_filename_is_persisted_and_owner_scoped(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        other='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(other,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        command=str(uuid.uuid4())
+        upload=sql(f"SELECT app_internal.begin_media_upload_with_name(repeat('a',64),'{command}','Initial title','camera-original.jpg','image/jpeg',3,repeat('a',64));",self.database)
+        self.assertEqual(sql(f"SELECT app_internal.begin_media_upload_with_name(repeat('a',64),'{command}','Initial title','camera-original.jpg','image/jpeg',3,repeat('a',64));",self.database),upload)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SELECT app_internal.begin_media_upload_with_name(repeat('a',64),'{command}','Initial title','different.jpg','image/jpeg',3,repeat('a',64));",self.database)
+        media=sql(f"SELECT app_internal.finalize_media_upload(repeat('a',64),'{upload}','image/jpeg',3,repeat('a',64));",self.database)
+        self.assertEqual(sql(f"SELECT original_name FROM m02.media WHERE id='{media}';",self.database),'camera-original.jpg')
+        self.assertEqual(sql(f"SELECT app_internal.read_media_original_name(repeat('a',64),'{media}');",self.database),'camera-original.jpg')
+        self.assertEqual(sql(f"SELECT app_internal.read_media_original_name(repeat('b',64),'{media}') IS NULL;",self.database),'t')
+        version=sql(f"SELECT version FROM m02.media WHERE id='{media}';",self.database)
+        sql(f"SELECT app_internal.update_media_metadata(repeat('a',64),'{uuid.uuid4()}','{media}',NULL,{version},'Edited title',NULL);",self.database)
+        self.assertEqual(sql(f"SELECT title||':'||original_name FROM m02.media WHERE id='{media}';",self.database),'Edited title:camera-original.jpg')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SELECT app_internal.begin_media_upload_with_name(repeat('a',64),'{uuid.uuid4()}','Bad title','../private.jpg','image/jpeg',3,repeat('b',64));",self.database)
+
     def test_capture_metadata_is_owner_scoped_and_idempotent(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'

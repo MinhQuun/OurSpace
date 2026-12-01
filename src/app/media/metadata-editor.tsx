@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ViewerItem } from "./viewer";
 
 export type MediaDetail = ViewerItem & {
+  originalName: string | null;
   sharingVersion: string | null;
   tags: { id: string; value: string }[];
   favorite: { favorited: boolean; version: string };

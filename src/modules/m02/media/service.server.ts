@@ -254,6 +254,7 @@ export class MediaService {
     const result = await this.db.query<{
       id: string;
       title: string;
+      original_name: string | null;
       description: string | null;
       mime_type: string;
       created_at: Date;
@@ -266,7 +267,7 @@ export class MediaService {
       favorite: { favorited: boolean; version: string };
       tags: { id: string; value: string }[];
     }>(
-      "SELECT d.*, app_internal.media_sharing_version($1,$2) AS sharing_version, (SELECT coalesce(json_agg(t ORDER BY t.value COLLATE \"C\",t.id),'[]'::json) FROM app_internal.read_media_tags($1,$2) t) AS tags, (SELECT json_build_object('favorited',f.favorited,'version',f.version::text) FROM app_internal.read_media_favorite($1,$2) f) AS favorite, (SELECT memory_date FROM app_internal.read_media_memory_date($1,$2)) AS memory_date, (SELECT json_build_object('spaceId',e.space_id) FROM app_internal.media_metadata_edit_context($1,$2) e) AS edit FROM app_internal.read_media_detail($1,$2) d",
+      "SELECT d.*, app_internal.read_media_original_name($1,$2) AS original_name, app_internal.media_sharing_version($1,$2) AS sharing_version, (SELECT coalesce(json_agg(t ORDER BY t.value COLLATE \"C\",t.id),'[]'::json) FROM app_internal.read_media_tags($1,$2) t) AS tags, (SELECT json_build_object('favorited',f.favorited,'version',f.version::text) FROM app_internal.read_media_favorite($1,$2) f) AS favorite, (SELECT memory_date FROM app_internal.read_media_memory_date($1,$2)) AS memory_date, (SELECT json_build_object('spaceId',e.space_id) FROM app_internal.media_metadata_edit_context($1,$2) e) AS edit FROM app_internal.read_media_detail($1,$2) d",
       [hash, mediaId],
     );
     const row = result.rows[0];
@@ -274,6 +275,7 @@ export class MediaService {
     return {
       id: row.id,
       title: row.title,
+      originalName: row.original_name,
       description: row.description,
       mimeType: row.mime_type,
       createdAt: row.created_at.toISOString(),

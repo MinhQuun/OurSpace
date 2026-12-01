@@ -150,6 +150,7 @@ export default function UploadQueue() {
               body: JSON.stringify({
                 commandId: item.id,
                 title: item.file.name,
+                originalName: item.file.name,
                 mimeType: item.file.type,
                 byteSize: item.file.size,
                 sha256,

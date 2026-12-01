@@ -203,6 +203,7 @@ function ImageView({
           />
           <details>
             <summary>Thông tin ảnh</summary>
+            <p>Tên file gốc: {detail.originalName ?? "Chưa có metadata"}</p>
             <p>{detail.description || "Chưa có mô tả."}</p>
             {detail.tags.length ? (
               <ul aria-label="Nhãn của ảnh">
