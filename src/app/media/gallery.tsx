@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import styles from "./gallery.module.css";
 import Viewer from "./viewer";
 import { usePreferences } from "../preference-runtime";
@@ -73,6 +73,8 @@ export default function Gallery() {
   const [orderError, setOrderError] = useState("");
   const [orderMessage, setOrderMessage] = useState("");
   const [albumTrashed, setAlbumTrashed] = useState(false);
+  const [smartYear, setSmartYear] = useState("");
+  const [smartYearError, setSmartYearError] = useState("");
   const [textDraft, setTextDraft] = useState("");
   const [tagDraft, setTagDraft] = useState("");
   const [fromDraft, setFromDraft] = useState("");
@@ -414,8 +416,133 @@ export default function Gallery() {
     };
   }, [load, selected]);
 
+  function clearGalleryFiltersForSmartCollection() {
+    setSelected(null);
+    setTextDraft("");
+    setTagDraft("");
+    setFromDraft("");
+    setToDraft("");
+    setUploadFromDraft("");
+    setUploadToDraft("");
+    setZoneOverride(null);
+    setFilterError("");
+    setSmartYearError("");
+    setFilters({
+      text: "",
+      tag: "",
+      from: "",
+      to: "",
+      uploadFrom: "",
+      uploadTo: "",
+      zone: preferences.timezone,
+    });
+    setFavorites(false);
+    setType("");
+    setUploader("");
+    setAlbum("");
+  }
+
+  function openSmartYear(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!/^[0-9]{1,4}$/.test(smartYear)) {
+      setSmartYearError("Nhập năm từ 1 đến 9999.");
+      return;
+    }
+    const yearNumber = Number(smartYear);
+    if (!Number.isInteger(yearNumber) || yearNumber < 1 || yearNumber > 9999) {
+      setSmartYearError("Nhập năm từ 1 đến 9999.");
+      return;
+    }
+    const year = String(yearNumber).padStart(4, "0");
+    clearGalleryFiltersForSmartCollection();
+    setSmartYearError("");
+    setFilters({
+      text: "",
+      tag: "",
+      from: "",
+      to: "",
+      uploadFrom: `${year}-01-01`,
+      uploadTo: `${year}-12-31`,
+      zone: preferences.timezone,
+    });
+  }
+
   return (
     <section aria-label="Thư viện media" aria-busy={busy}>
+      <section
+        aria-labelledby="smart-collections-heading"
+        className={styles.smartCollections}
+      >
+        <h2 id="smart-collections-heading">Bộ sưu tập thông minh</h2>
+        <p>
+          Kết quả được tính lại theo media bạn có quyền xem. Các bộ sưu tập
+          không tạo bản sao và không thay đổi quyền ảnh gốc.
+        </p>
+        <div className={styles.smartCollectionActions}>
+          <button
+            type="button"
+            aria-pressed={favorites && !type && !album && !uploader}
+            disabled={!!selected || orderLocked}
+            onClick={() => {
+              clearGalleryFiltersForSmartCollection();
+              setSmartYear("");
+              setFavorites(true);
+            }}
+          >
+            Yêu thích
+          </button>
+          <button
+            type="button"
+            aria-pressed={type === "photo" && !favorites && !album && !uploader}
+            disabled={!!selected || orderLocked}
+            onClick={() => {
+              clearGalleryFiltersForSmartCollection();
+              setSmartYear("");
+              setType("photo");
+            }}
+          >
+            Ảnh
+          </button>
+          <button
+            type="button"
+            aria-pressed={type === "video" && !favorites && !album && !uploader}
+            disabled={!!selected || orderLocked}
+            onClick={() => {
+              clearGalleryFiltersForSmartCollection();
+              setSmartYear("");
+              setType("video");
+            }}
+          >
+            Video
+          </button>
+        </div>
+        <form onSubmit={openSmartYear}>
+          <label>
+            Năm tải lên
+            <input
+              type="number"
+              min="1"
+              max="9999"
+              step="1"
+              inputMode="numeric"
+              value={smartYear}
+              disabled={!!selected || orderLocked}
+              onChange={(event) => {
+                setSmartYear(event.target.value);
+                setSmartYearError("");
+              }}
+            />
+          </label>
+          <button type="submit" disabled={!!selected || orderLocked}>
+            Mở bộ sưu tập năm tải lên
+          </button>
+        </form>
+        <p>
+          Năm được tính theo ngày tải lên và múi giờ tài khoản; không suy đoán
+          ngày chụp của ảnh.
+        </p>
+        {smartYearError && <p role="alert">{smartYearError}</p>}
+      </section>
       <form
         onSubmit={(event) => {
           event.preventDefault();
