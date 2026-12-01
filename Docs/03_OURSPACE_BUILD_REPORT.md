@@ -2350,3 +2350,9 @@ Updated: 2026-10-29 (Asia/Saigon)
 - PostgreSQL integration 3/3 PASS: manual order despite conflicting media timestamps, cursor continuation, deterministic tied-timestamp backfill ordering, concurrent append positions without membership loss, private album ACL, unfiltered gallery order, and album-library/create-link regression. Migration/checksums PASS. Lint/typecheck/production build PASS.
 - The database slice persists order and reads it; no manual reorder control/API is claimed complete yet. Stage04 and full M01-M10 P0 remain incomplete.
 - Implementation commit a4a3c4cc5882508026c48ee73bbe8ea32c95c36d PUSHED; exact origin/master SHA verified. Knowns OS-V2XX3R done.
+
+## Task04.115 - Versioned album media reorder command (Knowns OS-XCVFE0)
+- Migration 0145 adds an album-edit-authorized, optimistic-version command with exact ordered readable membership validation, idempotent receipt, one audit/outbox event, and atomic position swap through free temporary slots. Editors only reorder media they can read; unreadable members keep their identities and positions and do not appear in query results. Runtime provisioning grants EXECUTE explicitly without table access.
+- PostgreSQL integration PASS: owner/editor authorization, private-member isolation and stable slots, exact retry once, changed command reuse, stale/omitted/duplicate/hidden member rejection, no membership loss, and serialized concurrent add/reorder. Migration/checksums, Python compile, lint, typecheck and production build PASS; runtime privilege verified.
+- Database command only; HTTP endpoint and desktop/mobile reorder controls remain the next M02 slices. Stage04 and full M01-M10 P0 remain incomplete.
+- Implementation changes validated locally; commit/push checkpoint pending.
