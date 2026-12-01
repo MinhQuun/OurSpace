@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import AlbumTrash from "./album-trash";
+import Link from "next/link";
 
 type Detail = {id:string;title:string;description:string|null;version:string;can_edit:boolean;is_shared:boolean;cover_media_id:string|null;can_trash:boolean};
 type Command = {commandId:string;albumId:string;version:string} & ({title:string;description:string|null}|{mediaId:string|null});
@@ -81,6 +82,8 @@ export default function AlbumEditor({id,disabled,locked,updated,choices,trashed}
   return <section aria-label="Thông tin album">
     <h2>Thông tin album</h2>
     {detail&&<><p>{detail.is_shared?"Album đã chia sẻ":"Album riêng tư"}</p>
+      <Link href={`/account/permissions/${id}`}>Quản lý quyền album</Link>
+      <p>Quyền album và quyền ảnh/video độc lập. Chia sẻ album không tự chia sẻ media riêng tư bên trong.</p>
       <form aria-label="Sửa album" onSubmit={event=>{event.preventDefault();void save();}}>
         <fieldset disabled={disabled||busy||trashLocked||!detail.can_edit||conflict||!!coverDraft}>
           <label>Tên album đang chọn<input maxLength={200} required disabled={!!pending} value={draft?.title??detail.title} onChange={event=>setDraft({title:event.target.value,description:draft?.description??detail.description??"",version:draft?.version??detail.version})}/></label>

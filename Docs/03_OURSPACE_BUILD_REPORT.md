@@ -2332,3 +2332,8 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Shared-library test commit739a232c01e1bd7c4541ad6bdc37e0f8b0aa097a PUSHED; exact remote verified. Inherited formatting commit7ebc3b3aa11953a80ae4ed6c0338cb28582e7997 PUSHED; TypeScript AST equivalence verified for both files.
 - Workspace metadata checkpoint:109 accumulated Knowns tasks/history retained, legacy skill deletions preserved as found; machine-local files untracked without deleting disk contents. All226 candidate files passed repository secret scanner. No business functionality removed or goal completion claimed.
 - Final staged audit:221 added/modified files, no secret findings; JSON/JSONL parse validation PASS. Knowns-generated task EOF blank lines retained intact; diff check passes with only blank-at-EOF warning disabled for this check.
+
+## Task04.112 - Album permission navigation (Knowns OS-J6XCJ8)
+- Detail links to canonical object permissions page and explains album/media permissions are independent. Existing draft navigation guard protects unsaved edits; permission server remains authoritative.
+- Lint/typecheck/build PASS. Final desktop7.3s/mobile7.9s E2E2/2 PASS19.0s verifies actual owner permission page, return/reselect, cancelled dirty navigation and existing library behavior. Fixture loads all album choices to avoid random UUID paging dependence.
+- Navigation slice only; complete two-account sharing interaction from this entry point remains follow-up. Stage04/full P0 incomplete. Prior workspace reconciliation commit3def40b989588ca9382ea29fc0bfa6a5490caae7 pushed and verified clean.
