@@ -58,6 +58,8 @@ export const GET = async (request: NextRequest) => {
             "memoryTo",
             "uploadedFrom",
             "uploadedTo",
+            "capturedFrom",
+            "capturedTo",
             "timezone",
             "album",
           ].includes(key),
@@ -72,6 +74,8 @@ export const GET = async (request: NextRequest) => {
       params.getAll("memoryTo").length > 1 ||
       params.getAll("uploadedFrom").length > 1 ||
       params.getAll("uploadedTo").length > 1 ||
+      params.getAll("capturedFrom").length > 1 ||
+      params.getAll("capturedTo").length > 1 ||
       params.getAll("timezone").length > 1 ||
       params.getAll("album").length > 1 ||
       (params.has("favorites") && params.get("favorites") !== "true")
@@ -92,6 +96,8 @@ export const GET = async (request: NextRequest) => {
         params.get("uploadedTo") ?? undefined,
         params.get("timezone") ?? undefined,
         params.get("album") ?? undefined,
+        params.get("capturedFrom") ?? undefined,
+        params.get("capturedTo") ?? undefined,
       ),
     );
   } catch (error) {

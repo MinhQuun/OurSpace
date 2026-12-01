@@ -323,10 +323,13 @@ export class MediaService {
     uploadedTo?: string,
     timezone?: string,
     album?: string,
+    capturedFrom?: string,
+    capturedTo?: string,
   ) {
     const hash = digest(session);
     const dated = memoryFrom !== undefined || memoryTo !== undefined;
     const uploaded = uploadedFrom !== undefined || uploadedTo !== undefined;
+    const captured = capturedFrom !== undefined || capturedTo !== undefined;
     if (
       uploaded !== (timezone !== undefined) ||
       (timezone !== undefined && (!timezone.length || timezone.length > 100))
@@ -339,7 +342,14 @@ export class MediaService {
       );
       if (!zone.rows[0]?.valid) throw new AuthProviderError("invalid_input");
     }
-    for (const date of [memoryFrom, memoryTo, uploadedFrom, uploadedTo]) {
+    for (const date of [
+      memoryFrom,
+      memoryTo,
+      uploadedFrom,
+      uploadedTo,
+      capturedFrom,
+      capturedTo,
+    ]) {
       if (date === undefined) continue;
       if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date))
         throw new AuthProviderError("invalid_input");
@@ -359,11 +369,14 @@ export class MediaService {
       throw new AuthProviderError("invalid_input");
     if (uploadedFrom && uploadedTo && uploadedFrom > uploadedTo)
       throw new AuthProviderError("invalid_input");
+    if (capturedFrom && capturedTo && capturedFrom > capturedTo)
+      throw new AuthProviderError("invalid_input");
     if (album !== undefined && !uuid(album))
       throw new AuthProviderError("invalid_input");
     const searching =
       album !== undefined ||
       uploaded ||
+      captured ||
       query !== undefined ||
       tag !== undefined ||
       type !== undefined ||
@@ -386,7 +399,24 @@ export class MediaService {
       ? createHash("sha256")
           .update(
             JSON.stringify(
-              album
+              captured
+                ? [
+                    "captured-date",
+                    album ?? null,
+                    query ?? null,
+                    tag ?? null,
+                    favorites,
+                    type ?? null,
+                    uploader ?? null,
+                    memoryFrom ?? null,
+                    memoryTo ?? null,
+                    uploadedFrom ?? null,
+                    uploadedTo ?? null,
+                    timezone ?? null,
+                    capturedFrom ?? null,
+                    capturedTo ?? null,
+                  ]
+                : album
                 ? [
                     album,
                     query ?? null,
@@ -477,7 +507,9 @@ export class MediaService {
       created_at: string;
       byte_size: string;
     }>(
-      album
+      captured
+        ? "SELECT * FROM app_internal.search_media_capture_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)"
+        : album
         ? "SELECT * FROM app_internal.search_media_album_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)"
         : uploaded
           ? "SELECT * FROM app_internal.search_media_uploaded_page($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)"
@@ -492,7 +524,26 @@ export class MediaService {
                   : favorites
                     ? "SELECT * FROM app_internal.list_favorite_media_page($1,$2,$3)"
                     : "SELECT * FROM app_internal.list_media_page($1,$2,$3)",
-      album
+      captured
+        ? [
+            hash,
+            query ?? null,
+            tag ?? null,
+            favorites,
+            type ?? null,
+            uploader ?? null,
+            memoryFrom ?? null,
+            memoryTo ?? null,
+            uploadedFrom ?? null,
+            uploadedTo ?? null,
+            timezone ?? null,
+            capturedFrom ?? null,
+            capturedTo ?? null,
+            album ?? null,
+            beforeTime,
+            beforeId,
+          ]
+        : album
         ? [
             hash,
             query ?? null,

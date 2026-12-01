@@ -81,6 +81,8 @@ export default function Gallery() {
   const [toDraft, setToDraft] = useState("");
   const [uploadFromDraft, setUploadFromDraft] = useState("");
   const [uploadToDraft, setUploadToDraft] = useState("");
+  const [capturedFromDraft, setCapturedFromDraft] = useState("");
+  const [capturedToDraft, setCapturedToDraft] = useState("");
   const [zoneOverride, setZoneOverride] = useState<string | null>(null);
   const zoneDraft = zoneOverride ?? preferences.timezone;
   const [filterError, setFilterError] = useState("");
@@ -91,6 +93,8 @@ export default function Gallery() {
     to: "",
     uploadFrom: "",
     uploadTo: "",
+    capturedFrom: "",
+    capturedTo: "",
     zone: defaultPreferences.timezone,
   });
   const updateItem = useCallback(
@@ -139,6 +143,9 @@ export default function Gallery() {
         if (filters.uploadTo) query.set("uploadedTo", filters.uploadTo);
         if (filters.uploadFrom || filters.uploadTo)
           query.set("timezone", filters.zone);
+        if (filters.capturedFrom)
+          query.set("capturedFrom", filters.capturedFrom);
+        if (filters.capturedTo) query.set("capturedTo", filters.capturedTo);
         if (type) query.set("type", type);
         if (uploader) query.set("uploader", uploader);
         if (album) query.set("album", album);
@@ -196,6 +203,8 @@ export default function Gallery() {
     !filters.to &&
     !filters.uploadFrom &&
     !filters.uploadTo &&
+    !filters.capturedFrom &&
+    !filters.capturedTo &&
     !albumTrashed &&
     !albumLocked;
   const orderLocked = orderBusy || !!orderPending;
@@ -211,7 +220,9 @@ export default function Gallery() {
       !!filters.from ||
       !!filters.to ||
       !!filters.uploadFrom ||
-      !!filters.uploadTo);
+      !!filters.uploadTo ||
+      !!filters.capturedFrom ||
+      !!filters.capturedTo);
 
   const readAlbumOrder = useCallback(async (albumId: string) => {
     const media: Media[] = [];
@@ -383,6 +394,8 @@ export default function Gallery() {
       filters.to ||
       filters.uploadFrom ||
       filters.uploadTo ||
+      filters.capturedFrom ||
+      filters.capturedTo ||
       type ||
       uploader ||
       album
@@ -424,6 +437,8 @@ export default function Gallery() {
     setToDraft("");
     setUploadFromDraft("");
     setUploadToDraft("");
+    setCapturedFromDraft("");
+    setCapturedToDraft("");
     setZoneOverride(null);
     setFilterError("");
     setSmartYearError("");
@@ -434,6 +449,8 @@ export default function Gallery() {
       to: "",
       uploadFrom: "",
       uploadTo: "",
+      capturedFrom: "",
+      capturedTo: "",
       zone: preferences.timezone,
     });
     setFavorites(false);
@@ -463,6 +480,8 @@ export default function Gallery() {
       to: "",
       uploadFrom: `${year}-01-01`,
       uploadTo: `${year}-12-31`,
+      capturedFrom: "",
+      capturedTo: "",
       zone: preferences.timezone,
     });
   }
@@ -560,6 +579,14 @@ export default function Gallery() {
             );
             return;
           }
+          if (
+            capturedFromDraft &&
+            capturedToDraft &&
+            capturedFromDraft > capturedToDraft
+          ) {
+            setFilterError("Ngày chụp bắt đầu không được sau ngày kết thúc.");
+            return;
+          }
           setFilterError("");
           setFilters({
             text: textDraft.trim(),
@@ -568,6 +595,8 @@ export default function Gallery() {
             to: toDraft,
             uploadFrom: uploadFromDraft,
             uploadTo: uploadToDraft,
+            capturedFrom: capturedFromDraft,
+            capturedTo: capturedToDraft,
             zone: zoneDraft,
           });
         }}
@@ -614,6 +643,31 @@ export default function Gallery() {
               max="9999-12-31"
               value={toDraft}
               onChange={(event) => setToDraft(event.target.value)}
+            />
+          </label>
+          <p>
+            Ngày chụp lấy từ DateTimeOriginal trong ảnh. Ảnh thiếu metadata sẽ
+            không khớp; bộ lọc dùng ngày được ghi trong EXIF và không tự đoán
+            múi giờ nếu file không lưu offset.
+          </p>
+          <label>
+            Ngày chụp từ
+            <input
+              type="date"
+              min="0001-01-01"
+              max="9999-12-31"
+              value={capturedFromDraft}
+              onChange={(event) => setCapturedFromDraft(event.target.value)}
+            />
+          </label>
+          <label>
+            Ngày chụp đến
+            <input
+              type="date"
+              min="0001-01-01"
+              max="9999-12-31"
+              value={capturedToDraft}
+              onChange={(event) => setCapturedToDraft(event.target.value)}
             />
           </label>
           <p>
@@ -680,6 +734,30 @@ export default function Gallery() {
               Xóa ngày tải lên kết thúc
             </button>
           )}
+          {filters.capturedFrom && (
+            <button
+              type="button"
+              onClick={() => {
+                setCapturedFromDraft("");
+                setFilterError("");
+                setFilters((previous) => ({ ...previous, capturedFrom: "" }));
+              }}
+            >
+              Xóa ngày chụp bắt đầu
+            </button>
+          )}
+          {filters.capturedTo && (
+            <button
+              type="button"
+              onClick={() => {
+                setCapturedToDraft("");
+                setFilterError("");
+                setFilters((previous) => ({ ...previous, capturedTo: "" }));
+              }}
+            >
+              Xóa ngày chụp kết thúc
+            </button>
+          )}
           {filterError && <p role="alert">{filterError}</p>}
           <button type="submit">Áp dụng tìm kiếm</button>
           {filters.from && (
@@ -739,6 +817,8 @@ export default function Gallery() {
               setFilterError("");
               setUploadFromDraft("");
               setUploadToDraft("");
+              setCapturedFromDraft("");
+              setCapturedToDraft("");
               setZoneOverride(null);
               setFilters({
                 text: "",
@@ -747,6 +827,8 @@ export default function Gallery() {
                 to: "",
                 uploadFrom: "",
                 uploadTo: "",
+                capturedFrom: "",
+                capturedTo: "",
                 zone: preferences.timezone,
               });
               setFavorites(false);
@@ -878,6 +960,8 @@ export default function Gallery() {
           filters.to ||
           filters.uploadFrom ||
           filters.uploadTo ||
+          filters.capturedFrom ||
+          filters.capturedTo ||
           type ||
           uploader ||
           album
