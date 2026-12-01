@@ -2549,6 +2549,6 @@ Updated: 2026-10-29 (Asia/Saigon)
 
 - Updated the direct `ws` runtime dependency and lockfile from 8.22.0 to 8.23.1, resolving GHSA-3Zg9-w4hg-h9gr from the failed GitHub Actions audit step.
 - Validation: `npm run lint` PASS; `npm run typecheck` PASS; `npm test` 16 files / 60 tests PASS; `npm run test:requirements` 11/11 PASS; `npm audit --omit=dev --audit-level=high` 0 vulnerabilities; `npm run build` PASS; `git diff --check` PASS.
-- Dependency commit `cbe6c2f` (`fix(ci): update ws to patched release`). Push verification pending.
+- Dependency commit `cbe6c2f` (`fix(ci): update ws to patched release`). Push verified on origin/master; remote SHA: cbe6c2f432c8e9a634322a5ded736dd63e9d37b3.
 - No P0 feature completion is claimed by this CI dependency fix; Stage04 / M02 Gallery and full M01-M10 P0 remain in progress.
 - Report checkpoint updated: 2026-12-02 (Asia/Saigon).
