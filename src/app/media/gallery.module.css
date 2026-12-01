@@ -93,6 +93,15 @@
   min-height: 44px;
   touch-action: manipulation;
 }
+.selectionToolbar label {
+  display: grid;
+  align-content: center;
+  gap: 0.25rem;
+}
+.selectionToolbar select {
+  min-height: 44px;
+  max-width: 100%;
+}
 .selectionActions {
   display: flex;
   flex-wrap: wrap;

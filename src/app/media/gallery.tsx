@@ -94,6 +94,14 @@ type FavoriteCommand = {
   favoriteVersion: string;
   favorited: boolean;
 };
+type AlbumChoice = { id: string; title: string; is_shared: boolean };
+type AlbumDecision = "private" | "share_existing" | "shared_copy";
+type AlbumAddCommand = {
+  commandId: string;
+  albumId: string;
+  mode: AlbumDecision;
+  sourceVersion: string | null;
+};
 
 function Preview({ item }: { item: Media }) {
   const [failed, setFailed] = useState(false);
@@ -128,6 +136,17 @@ export default function Gallery() {
   >({});
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchReport, setBatchReport] = useState("");
+  const [albumChoices, setAlbumChoices] = useState<AlbumChoice[]>([]);
+  const [albumChoiceCursor, setAlbumChoiceCursor] = useState<string | null>(null);
+  const [albumChoicesLoaded, setAlbumChoicesLoaded] = useState(false);
+  const [albumChoicesBusy, setAlbumChoicesBusy] = useState(false);
+  const [albumChoicesError, setAlbumChoicesError] = useState("");
+  const [batchAlbumId, setBatchAlbumId] = useState("");
+  const [batchAlbumMode, setBatchAlbumMode] = useState<AlbumDecision>("private");
+  const [batchShareConfirmed, setBatchShareConfirmed] = useState(false);
+  const [albumCommands, setAlbumCommands] = useState<
+    Record<string, AlbumAddCommand>
+  >({});
   const [grouping, setGrouping] = useState<TimelineGrouping>("day");
   const [sortBy, setSortBy] = useState<TimelineSortBasis>("uploaded");
   const [favorites, setFavorites] = useState(false);
@@ -531,6 +550,135 @@ export default function Gallery() {
     },
     [batchBusy, favoriteCommands, favorites, items, selectedIds],
   );
+  const loadAlbumChoices = useCallback(
+    async (after: string | null = null) => {
+      setAlbumChoicesBusy(true);
+      setAlbumChoicesError("");
+      try {
+        const response = await fetch(
+          `/api/media/album?editable=true${after ? `&after=${encodeURIComponent(after)}` : ""}`,
+          { cache: "no-store", credentials: "same-origin" },
+        );
+        if (!response.ok) throw new Error("album list unavailable");
+        const data = (await response.json()) as {
+          albums: AlbumChoice[];
+          nextCursor: string | null;
+        };
+        setAlbumChoices((previous) =>
+          after
+            ? [
+                ...previous,
+                ...data.albums.filter(
+                  (candidate) => !previous.some((item) => item.id === candidate.id),
+                ),
+              ]
+            : data.albums,
+        );
+        setAlbumChoiceCursor(data.nextCursor);
+        setAlbumChoicesLoaded(true);
+      } catch {
+        setAlbumChoicesError("Không tải được album có quyền chỉnh sửa.");
+      } finally {
+        setAlbumChoicesBusy(false);
+      }
+    },
+    [],
+  );
+
+  const runAlbumBatch = useCallback(async () => {
+    const target = albumChoices.find((item) => item.id === batchAlbumId);
+    if (
+      batchBusy ||
+      !target ||
+      selectedIds.length === 0 ||
+      (target.is_shared && batchAlbumMode !== "private" && !batchShareConfirmed)
+    )
+      return;
+    setBatchBusy(true);
+    setBatchReport("");
+    const failures: string[] = [];
+    const successes: string[] = [];
+    const nextCommands = { ...albumCommands };
+    for (const id of selectedIds) {
+      const item = items.find((candidate) => candidate.id === id);
+      if (!item) continue;
+      try {
+        let command = nextCommands[id];
+        if (
+          !command ||
+          command.albumId !== target.id ||
+          command.mode !== batchAlbumMode
+        ) {
+          let sourceVersion: string | null = null;
+          if (batchAlbumMode !== "private") {
+            const detail = await fetch(`/api/media/detail/${id}`, {
+              cache: "no-store",
+              credentials: "same-origin",
+            });
+            if (!detail.ok) throw new Error("media unavailable");
+            const data = (await detail.json()) as {
+              media: { sharingVersion: string | null };
+            };
+            if (!data.media.sharingVersion)
+              throw new Error("sharing requires an editable source");
+            sourceVersion = data.media.sharingVersion;
+          }
+          command = {
+            commandId: crypto.randomUUID(),
+            albumId: target.id,
+            mode: batchAlbumMode,
+            sourceVersion,
+          };
+          nextCommands[id] = command;
+          setAlbumCommands({ ...nextCommands });
+        }
+        const response = await fetch("/api/media/album/media", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            commandId: command.commandId,
+            albumId: command.albumId,
+            mediaId: id,
+            mode: command.mode,
+            sourceVersion: command.sourceVersion,
+            confirmed: true,
+          }),
+        });
+        if (response.status === 409) {
+          delete nextCommands[id];
+          throw new Error("album or source changed");
+        }
+        if (!response.ok) throw new Error("album membership failed");
+        delete nextCommands[id];
+        successes.push(id);
+      } catch {
+        failures.push(id);
+      }
+    }
+    setAlbumCommands(nextCommands);
+    setSelectedIds(failures);
+    setSelectionMode(failures.length > 0);
+    const failedNames = failures
+      .map((id) => items.find((item) => item.id === id)?.title ?? id)
+      .join(", ");
+    setBatchReport(
+      failures.length
+        ? `Đã thêm ${successes.length} media; ${failures.length} media chưa thêm vào album: ${failedNames}. Thử lại để xử lý các mục còn lỗi.`
+        : `Đã thêm ${successes.length} media vào album “${target.title}”.`,
+    );
+    setBatchBusy(false);
+  }, [
+    albumChoices,
+    albumCommands,
+    batchAlbumId,
+    batchAlbumMode,
+    batchBusy,
+    batchShareConfirmed,
+    items,
+    selectedIds,
+  ]);
+
   useEffect(() => {
     if (!orderPending) return;
     const unload = (event: BeforeUnloadEvent) => {
@@ -1140,6 +1288,10 @@ export default function Gallery() {
               setSelectionMode(true);
               setSelectedIds([]);
               setBatchReport("");
+              setAlbumChoices([]);
+              setAlbumChoiceCursor(null);
+              setAlbumChoicesLoaded(false);
+              void loadAlbumChoices();
             }}
           >
             Chọn nhiều
@@ -1184,6 +1336,102 @@ export default function Gallery() {
                 onClick={() => void runFavoriteBatch(false)}
               >
                 Bỏ yêu thích đã chọn
+              </button>
+              <label>
+                Album nhận media
+                <select
+                  aria-label="Album nhận media"
+                  value={batchAlbumId}
+                  disabled={batchBusy || selectedIds.some((id) => !!albumCommands[id])}
+                  onChange={(event) => {
+                    setBatchAlbumId(event.target.value);
+                    setBatchAlbumMode("private");
+                    setBatchShareConfirmed(false);
+                    setBatchReport("");
+                  }}
+                >
+                  <option value="">Chọn album có quyền chỉnh sửa</option>
+                  {albumChoices.map((choice) => (
+                    <option key={choice.id} value={choice.id}>
+                      {choice.title} — {choice.is_shared ? "Chia sẻ" : "Riêng tư"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {albumChoiceCursor && (
+                <button
+                  type="button"
+                  disabled={albumChoicesBusy || batchBusy}
+                  onClick={() => void loadAlbumChoices(albumChoiceCursor)}
+                >
+                  Tải thêm album đích
+                </button>
+              )}
+              {(albumChoicesBusy || !albumChoicesLoaded) && (
+                <p role="status">Đang tải album có quyền chỉnh sửa…</p>
+              )}
+              {albumChoicesError && (
+                <>
+                  <p role="alert">{albumChoicesError}</p>
+                  <button
+                    type="button"
+                    disabled={albumChoicesBusy || batchBusy}
+                    onClick={() => void loadAlbumChoices()}
+                  >
+                    Thử tải lại album
+                  </button>
+                </>
+              )}
+              {albumChoices.find((choice) => choice.id === batchAlbumId)
+                ?.is_shared && (
+                <>
+                  <label>
+                    Cách thêm media vào album chia sẻ
+                    <select
+                      aria-label="Cách thêm media vào album chia sẻ"
+                      value={batchAlbumMode}
+                      disabled={batchBusy || selectedIds.some((id) => !!albumCommands[id])}
+                      onChange={(event) => {
+                        setBatchAlbumMode(event.target.value as AlbumDecision);
+                        setBatchShareConfirmed(false);
+                      }}
+                    >
+                      <option value="private">Giữ nguyên quyền media</option>
+                      <option value="share_existing">Chia sẻ media gốc</option>
+                      <option value="shared_copy">Tạo bản sao chia sẻ</option>
+                    </select>
+                  </label>
+                  {batchAlbumMode !== "private" && (
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={batchShareConfirmed}
+                        disabled={batchBusy}
+                        onChange={(event) =>
+                          setBatchShareConfirmed(event.target.checked)
+                        }
+                      />
+                      Tôi xác nhận thay đổi quyền truy cập cho từng media đã chọn.
+                    </label>
+                  )}
+                </>
+              )}
+              <button
+                type="button"
+                disabled={
+                  batchBusy ||
+                  !selectedIds.length ||
+                  !albumChoices.some((choice) => choice.id === batchAlbumId) ||
+                  (albumChoices.find((choice) => choice.id === batchAlbumId)
+                    ?.is_shared &&
+                    batchAlbumMode !== "private" &&
+                    !batchShareConfirmed)
+                }
+                onClick={() => void runAlbumBatch()}
+              >
+                {selectedIds.some((id) => !!albumCommands[id])
+                  ? "Thử lại thêm vào album"
+                  : "Thêm media đã chọn vào album"}
               </button>
               <button
                 type="button"
