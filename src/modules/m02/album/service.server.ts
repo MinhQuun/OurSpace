@@ -34,7 +34,10 @@ function digest(session: string) {
 }
 export class AlbumService {
   constructor(private readonly db: ReturnType<typeof createDatabase>) {}
-  async create(session: string, input: AlbumCreateInput): Promise<{ id: string }> {
+  async create(
+    session: string,
+    input: AlbumCreateInput,
+  ): Promise<{ id: string }> {
     const hash = digest(session);
     if (
       !input ||
