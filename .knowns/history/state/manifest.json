@@ -345,6 +345,14 @@
       "revision": 3,
       "headHash": "01c12ce2f933d5a6dcc183825e7485640dd17fb7b4cef83556377300fe93b678"
     },
+    "task:OS-823S20": {
+      "entityType": "task",
+      "entityId": "OS-823S20",
+      "path": "tasks/OS-823S20.md",
+      "hash": "dd258c1f19adeb7aed5167b107cc0f724a7fb17babedd60d68d56cb9159c3e2c",
+      "revision": 3,
+      "headHash": "dd258c1f19adeb7aed5167b107cc0f724a7fb17babedd60d68d56cb9159c3e2c"
+    },
     "task:OS-83ZEKJ": {
       "entityType": "task",
       "entityId": "OS-83ZEKJ",

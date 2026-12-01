@@ -2368,3 +2368,9 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Lint, typecheck and production build PASS. DB-backed Playwright desktop and mobile cases both reported `ok` (2/2), verifying pagination over 51 readable media, exclusion and position preservation for an interleaved unreadable member, exact retry after the server committed but the response was aborted, and refreshed order. The Playwright parent then stalled during managed Node server shutdown and was interrupted; assertions passed, but the runner did not return a clean exit status. Runner shutdown remains an infrastructure follow-up.
 - Album reorder controls are implemented; Stage04 and full M01-M10 P0 remain incomplete.
 - Implementation commit 656420f (`feat(m02): add album reorder controls`); report checkpoint follows. Knowns OS-B4AR1M done.
+
+## Task04.118 - Basic dynamic Smart Collections (Knowns OS-823S20)
+- Gallery now exposes dynamic Favorites, Photo, Video and By Year quick views. By Year is labeled as upload year and evaluated in the account timezone; selection clears conflicting Gallery filters and reuses the existing ACL-filtered list API. The views create no media copies and do not change asset permissions.
+- Lint, typecheck and production build PASS. DB-backed Playwright desktop and mobile cases both reported `ok` (2/2), checking Favorite, Photo/Video, and upload-year boundary behavior in Asia/Ho_Chi_Minh plus no-copy behavior. As in Task04.117, the Playwright parent stalled while shutting down its managed Node server after assertions passed and was interrupted, so runner exit status was not clean; this cleanup limitation is still open.
+- Basic Smart Collections P0 implemented; Stage04 and full M01-M10 P0 remain incomplete.
+- Implementation commit eef2cf2 (`feat(m02): add basic smart collections`); report checkpoint follows. Knowns OS-823S20 done.
