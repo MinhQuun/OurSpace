@@ -157,6 +157,57 @@ export class MediaService {
     };
   }
 
+  async createExportRequest(
+    session: string,
+    input: {
+      commandId: string;
+      scope: "selection" | "album";
+      albumId: string | null;
+      mediaIds: string[];
+    },
+  ): Promise<string> {
+    const hash = digest(session);
+    if (
+      !uuid(input.commandId) ||
+      !["selection", "album"].includes(input.scope) ||
+      (input.albumId !== null && !uuid(input.albumId)) ||
+      !Array.isArray(input.mediaIds) ||
+      input.mediaIds.some((id) => !uuid(id))
+    )
+      throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<{ create_media_export_request: string }>(
+      "SELECT app_internal.create_media_export_request($1,$2,$3,$4,$5::uuid[]) AS create_media_export_request",
+      [hash, input.commandId, input.scope, input.albumId, input.mediaIds],
+    );
+    const id = result.rows[0]?.create_media_export_request;
+    if (!id) throw new AuthProviderError("unavailable");
+    return id;
+  }
+
+  async listExportRequests(session: string): Promise<
+    Array<{
+      id: string;
+      scope: "selection" | "album";
+      status: "queued" | "processing" | "completed" | "failed" | "cancelled";
+      item_count: number;
+      created_at: string;
+      completed_at: string | null;
+    }>
+  > {
+    const hash = digest(session);
+    const result = await this.db.query<{
+      id: string;
+      scope: "selection" | "album";
+      status: "queued" | "processing" | "completed" | "failed" | "cancelled";
+      item_count: number;
+      created_at: string;
+      completed_at: string | null;
+    }>(
+      "SELECT id,scope,status,item_count,created_at,completed_at FROM app_internal.list_media_export_requests($1)",
+      [hash],
+    );
+    return result.rows;
+  }
   async albumMetadata(session: string, albumId: string) {
     if (!uuid(albumId)) throw new AuthProviderError("invalid_input");
     const items: Array<{
@@ -674,16 +725,14 @@ export class MediaService {
       nextCursor:
         result.rows.length > 50 && last
           ? Buffer.from(
-              JSON.stringify(
-                [
-                  sortBy,
-                  last.timeline_missing,
-                  last.sort_value,
-                  last.created_at,
-                  last.id,
-                  scope,
-                ],
-              ),
+              JSON.stringify([
+                sortBy,
+                last.timeline_missing,
+                last.sort_value,
+                last.created_at,
+                last.id,
+                scope,
+              ]),
             ).toString("base64url")
           : null,
     };
@@ -722,7 +771,9 @@ export class MediaService {
   async trashBatch(
     session: string,
     input: unknown,
-  ): Promise<{ items: Array<{ mediaId: string; id?: string; error?: string }> }> {
+  ): Promise<{
+    items: Array<{ mediaId: string; id?: string; error?: string }>;
+  }> {
     if (!Array.isArray(input) || input.length === 0 || input.length > 100)
       throw new AuthProviderError("invalid_input");
     const mediaIds = new Set<string>();

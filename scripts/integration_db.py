@@ -2640,6 +2640,55 @@ ROLLBACK;''', self.database)
         with self.assertRaises(subprocess.CalledProcessError): transition(item,'purge')
         self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
 
+    def test_m02_media_export_request_acl_and_idempotency(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        partner='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(partner,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Export fixture','image/jpeg','media','{uuid.uuid4()}',128,repeat('a',64));",self.database)
+        role='media_export_probe_'+uuid.uuid4().hex
+        functions='app_internal.create_media_export_request(text,uuid,text,uuid,uuid[]),app_internal.list_media_export_requests(text)'
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION {functions} TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        command=str(uuid.uuid4())
+        def create(token='a',command_id=command,media_id=media,scope='selection',album='NULL',ids=None):
+            selection=f"ARRAY['{media_id}'::uuid]" if ids is None else ids
+            return sql(f"SET ROLE {role}; SELECT app_internal.create_media_export_request(repeat('{token}',64),'{command_id}','{scope}',{album},{selection});",self.database)
+        job=create()
+        self.assertEqual(create(),job)
+        self.assertEqual(sql(f"SELECT status FROM m02.media_export_jobs WHERE id='{job}';",self.database),'queued')
+        self.assertEqual(sql(f"SELECT item_count FROM m02.media_export_jobs WHERE id='{job}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}' AND action='media.export.request';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}' AND event_type='media.export.requested';",self.database),'1')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_media_export_requests(repeat('b',64));",self.database),'0')
+        with self.assertRaises(subprocess.CalledProcessError):
+            create(command_id=str(uuid.uuid4()),token='b')
+        with self.assertRaises(subprocess.CalledProcessError):
+            create(command_id=command,media_id=str(uuid.uuid4()))
+        with self.assertRaises(subprocess.CalledProcessError):
+            create(command_id=str(uuid.uuid4()),ids=f"ARRAY['{media}'::uuid,'{media}'::uuid]")
+
+        invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
+        sql(f"""BEGIN;
+INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
+UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role,can_download)
+VALUES ('{grant}','{media}','{owner}','{partner}','{space}','viewer',false);
+COMMIT;""",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            create(token='b',command_id=str(uuid.uuid4()))
+        sql(f"UPDATE m10.resource_grants SET can_download=true WHERE id='{grant}';",self.database)
+        partner_job=create(token='b',command_id=str(uuid.uuid4()))
+        self.assertEqual(sql(f"SELECT status FROM m02.media_export_jobs WHERE id='{partner_job}';",self.database),'queued')
+        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+        self.assertEqual(sql(f"SELECT status FROM m02.media_export_jobs WHERE id='{partner_job}';",self.database),'queued')
+        self.assertEqual(sql(f"SELECT has_table_privilege('{role}','m02.media_export_jobs','SELECT');",self.database),'f')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_media_export_requests(repeat('a',64));",self.database),'1')
     def test_m02_media_variant_reservation_finalize_and_acl(self):
         migrate(database=self.database); seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
