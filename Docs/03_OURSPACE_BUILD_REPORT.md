@@ -2506,3 +2506,13 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Test commit `594e48c4cf4ec8c07ba9c6aa416d0a93feb225e2` (`test(m02): verify original download ACL rechecks`) PUSHED to `origin/master`; exact remote SHA verified.
 - M02 and Stage04 remain in progress. Continue with the next incomplete M02 P0 acceptance criteria, including the independent shared `canDownload` permission, dependency-aware purge, export, Storage Dashboard and real Backup/Restore; do not claim Stage04 exit criteria met.
 - Report checkpoint updated: 2026-12-01 (Asia/Saigon).
+
+## Task04.137 - M02 per-asset original-download grants (Knowns OS-Q213C8)
+
+- Added `can_download` to direct M10 resource grants, private by default. The owner can explicitly grant or remove original-file download permission independently of View; album membership remains independent. Idempotency fingerprints include the choice, and the old database command signatures remain compatible with a false default.
+- The authenticated media detail reports the current download capability. Original download now allows only the owner or a current direct grant with `can_download=true`, resolves originals for logical shared copies, and preserves the post-Storage authorization/binding recheck before releasing bytes. The share decision UI makes the download choice explicit and warns that originals may contain EXIF/GPS.
+- Added migration 0157 and explicit runtime EXECUTE grants. Runtime migration/checksum application and provisioning PASS. Staged-content heuristic secret scan found no findings or binary-review items; only the six intended source, migration, and E2E files were staged.
+- Validation: lint, typecheck, production build, Vitest 13 files / 54 tests, Storage integration 5/5, requirements tests 11/11, and `git diff --check` PASS. PostgreSQL + private Storage Playwright E2E desktop/mobile 2/2 PASS: private default, shared copy isolation, stale source-version confirmation reset, explicit download grant, exact original bytes/name, browser EXIF/GPS warning, and denial after grant revocation. A first E2E run exposed duplicate fixture titles after creating a shared copy; the fixture now labels the copy distinctly and both viewports pass. The focused E2E timeout is 150 seconds to cover the full PostgreSQL/Storage/browser flow.
+- Implementation + E2E commit `8955efa901f4c01178cb2b581a16325fad88ff45` (`feat(m02): grant original download per asset`) PUSHED to `origin/master`; `git ls-remote origin refs/heads/master` verified the exact SHA.
+- This closes the per-asset original-download permission slice only. M02 Gallery P0 and Stage04 remain in progress; other M01-M10 P0 requirements remain open.
+- Report checkpoint updated: 2026-12-01 (Asia/Saigon).
