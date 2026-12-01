@@ -157,6 +157,57 @@ export class MediaService {
     };
   }
 
+  async albumMetadata(session: string, albumId: string) {
+    if (!uuid(albumId)) throw new AuthProviderError("invalid_input");
+    const items: Array<{
+      id: string;
+      title: string;
+      mimeType: string;
+      createdAt: string;
+      byteSize: number;
+    }> = [];
+    const seenIds = new Set<string>();
+    const seenCursors = new Set<string>();
+    let after: string | undefined;
+    for (;;) {
+      const page = await this.page(
+        session,
+        after,
+        false,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        albumId,
+        undefined,
+        undefined,
+        "uploaded",
+      );
+      for (const item of page.media) {
+        if (seenIds.has(item.id)) throw new AuthProviderError("unavailable");
+        seenIds.add(item.id);
+        items.push({
+          id: item.id,
+          title: item.title,
+          mimeType: item.mimeType,
+          createdAt: item.createdAt,
+          byteSize: item.byteSize,
+        });
+      }
+      if (!page.nextCursor) break;
+      if (seenCursors.has(page.nextCursor))
+        throw new AuthProviderError("unavailable");
+      seenCursors.add(page.nextCursor);
+      after = page.nextCursor;
+    }
+    return items;
+  }
+
   async register(
     session: string,
     input: MediaRegisterInput,

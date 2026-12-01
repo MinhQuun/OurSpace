@@ -264,6 +264,15 @@ export default function AlbumEditor({
           <p>{detail.is_shared ? "Album đã chia sẻ" : "Album riêng tư"}</p>
           <Link href={`/account/permissions/${id}`}>Quản lý quyền album</Link>
           <p>
+            <a
+              href={`/api/media/export/album-metadata?albumId=${encodeURIComponent(id)}`}
+              download
+            >
+              Tải metadata album (JSON)
+            </a>
+          </p>
+          <p>Gói metadata không chứa ảnh gốc, GPS hoặc đường dẫn lưu trữ.</p>
+          <p>
             Quyền album và quyền ảnh/video độc lập. Chia sẻ album không tự chia
             sẻ media riêng tư bên trong.
           </p>
