@@ -1,7 +1,7 @@
 ---
 id: OS-XCVFE0
 title: Stage04 — Versioned album media reorder command
-status: in-progress
+status: done
 priority: medium
 labels:
   - stage04
@@ -9,7 +9,8 @@ labels:
   - database
   - reorder
 createdAt: '2026-12-01T09:30:40.740Z'
-updatedAt: '2026-12-01T09:32:05.541Z'
+updatedAt: '2026-12-01T09:38:41.567Z'
+completedAt: '2026-12-01T09:38:41.567Z'
 timeSpent: 0
 ---
 # Stage04 — Versioned album media reorder command
@@ -34,4 +35,10 @@ Implement the PostgreSQL aggregate command for manual album order without reveal
 <!-- SECTION:PLAN:BEGIN -->
 Add a security-definer reorder function that calls lock_album_edit, verifies p_version and exact set/cardinality of p_media_ids, handles command receipts/fingerprint before stale checks for exact retry, updates positions atomically, bumps album revision, and writes one audit/outbox event. Add database integration for invalid sets, owner/editor, retry conflicts, stale versions, and membership races. Run migration/checksum, relevant PostgreSQL tests, lint/typecheck/build; then commit/push.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Pushed bb2fdec8de171a5ad8e7dac1d3a9bd364f4b237c; exact origin/master SHA verified. Database command integration PASS 10.011s, migration checksums/provision/runtime EXECUTE verified; lint/typecheck/build PASS. HTTP/UI remain separate follow-up.
+<!-- SECTION:NOTES:END -->
 
