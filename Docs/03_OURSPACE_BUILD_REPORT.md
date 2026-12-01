@@ -2297,3 +2297,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - SQL0138 lists all owner trashed entries including expired ones, preserving session/owner filtering. Expiry disables Restore in UI; server deadline remains authoritative. Cleanup validates count, uses synchronous running guard, and reloads source list instead of deleting all visible rows.
 - Migration/checksums, lint/typecheck/build PASS. Real desktop/mobile mixed-deadline album E2E2/2 PASS5.2s: expired album visible with Restore disabled, cleanup removes its source, unexpired album stays visible and restores. Foreign expired fixture neither appears nor gets purged. Diff/secret scan clean.
 - Stage04/full P0 incomplete. List paging/filtering and broader gallery/album functionality remain.
+
+- Expired cleanup commitc9688dd63f33bdd2c4bd56637608c94fd37c5b2c PUSHED; origin/master exact SHA verified. Knowns OS-Y9PGHE done.
+
+## Task04.108 - Album library database query (Knowns OS-MS4HKY)
+- SQL0139 adds authorized All/My/Shared album card query, literal case-insensitive title search, name ascending/created or updated descending ordering, deterministic key/id cursor and51-row limit. Card cover uses existing ACL-filtered read_album_cover; no automatic sharing. Strict scope/sort/search/cursor-pair validation; PUBLIC execution revoked.
+- Real PostgreSQL test PASS9.747s: private isolation, own/shared scopes, grant revocation, literal percent and mixed-case search, created/updated ordering, invalid parameters,63-album pagination without duplicates/missing rows. Lint/typecheck and local migration/checksums PASS; diff/secret clean.
+- Database slice only; runtime grant, HTTP validation/cursor binding and full Albums Library UI follow. Concurrent renames/updates can move rows between pages; no snapshot pagination claim. Stage04/full P0 incomplete.

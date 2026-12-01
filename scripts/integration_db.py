@@ -2524,6 +2524,56 @@ ROLLBACK;''', self.database)
         self.assertEqual(sql(f"SELECT row_to_json(r) FROM m10.resources r WHERE id='{media}';",self.database),original)
         self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
 
+    def test_album_library_query(self):
+        migrate(database=self.database); seed(self.database)
+        a='10000000-0000-4000-8000-000000000001'
+        b='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(a,'a'),(b,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        ids=[]
+        for title in ['Zulu','alpha','Literal % album']:
+            ids.append(sql(f"SELECT app_internal.register_album(repeat('a',64),'{uuid.uuid4()}','{title}',NULL);",self.database))
+        foreign=sql(f"SELECT app_internal.register_album(repeat('b',64),'{uuid.uuid4()}','Foreign private',NULL);",self.database)
+        def query(scope='all',search='',sort='name',token='a',after='NULL,NULL'):
+            return sql(f"SELECT coalesce(json_agg(t),'[]') FROM app_internal.list_album_library(repeat('{token}',64),'{scope}','{search}','{sort}',{after}) t;",self.database)
+        import json
+        rows=json.loads(query())
+        self.assertEqual([r['title'] for r in rows],['alpha','Literal % album','Zulu'])
+        self.assertEqual(len(json.loads(query(scope='mine'))),3)
+        self.assertEqual(json.loads(query(scope='shared')),[])
+        self.assertEqual([r['id'] for r in json.loads(query(search='%'))],[ids[2]])
+        self.assertEqual([r['id'] for r in json.loads(query(search='ALPHA'))],[ids[1]])
+        self.assertEqual([r['id'] for r in json.loads(query(token='b'))],[foreign])
+        self.assertEqual([r['id'] for r in json.loads(query(sort='created'))],list(reversed(ids)))
+        self.assertEqual(len(json.loads(query(after=f"'alpha','{ids[1]}'"))),2)
+        with self.assertRaises(subprocess.CalledProcessError): query(scope='bad')
+        with self.assertRaises(subprocess.CalledProcessError): query(sort='bad')
+        with self.assertRaises(subprocess.CalledProcessError): query(after="'alpha',NULL")
+        invitation,space=[str(uuid.uuid4()) for _ in range(2)]
+        sql(f"""BEGIN;
+        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('d',64));
+        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+        INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{ids[0]}','{a}','{b}','{space}','viewer');
+        COMMIT;""",self.database)
+        self.assertEqual([r['id'] for r in json.loads(query(scope='shared',token='b'))],[ids[0]])
+        self.assertEqual([r['id'] for r in json.loads(query(scope='mine',token='b'))],[foreign])
+        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{ids[0]}';",self.database)
+        self.assertEqual(json.loads(query(scope='shared',token='b')),[])
+        sql(f"UPDATE m02.album SET title='Newest update' WHERE id='{ids[1]}';",self.database)
+        self.assertEqual(json.loads(query(sort='updated'))[0]['id'],ids[1])
+        sql("SELECT app_internal.register_album(repeat('a',64),gen_random_uuid(),'Page '||lpad(n::text,3,'0'),NULL) FROM generate_series(1,60) n;",self.database)
+        first=json.loads(query())
+        self.assertEqual(len(first),51)
+        cursor=first[49]
+        second=json.loads(query(after=f"'{cursor['page_key']}','{cursor['id']}'"))
+        combined=[r['id'] for r in first[:50]+second]
+        self.assertEqual(len(combined),63)
+        self.assertEqual(len(set(combined)),63)
+
     def test_album_cover_authorized_reference(self):
         migrate(database=self.database); seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
