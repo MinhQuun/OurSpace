@@ -96,8 +96,54 @@ test("Gallery filters by captured local date without fabricating missing dates",
     const gallery = page.locator('section[aria-label="Thư viện media"]');
     const cards = gallery.locator("li");
     const groups = gallery.getByTestId("media-date-group");
-    await expect(cards).toHaveCount(50);
+    await expect(cards).toHaveCount(50, { timeout: 20_000 });
     await expect(groups).toHaveCount(2);
+    const sortResults = await page.evaluate(async () => {
+      const results: Record<string, { ids: string[]; missing: boolean[] }> = {};
+      for (const sortBy of ["memory", "captured", "uploaded"]) {
+        const first = await fetch(
+          `/api/media/list?sortBy=${sortBy}&timezone=Asia%2FHo_Chi_Minh`,
+          { cache: "no-store" },
+        ).then((response) => response.json());
+        const second = await fetch(
+          `/api/media/list?sortBy=${sortBy}&timezone=Asia%2FHo_Chi_Minh&after=${encodeURIComponent(first.nextCursor)}`,
+          { cache: "no-store" },
+        ).then((response) => response.json());
+        results[sortBy] = {
+          ids: [...first.media, ...second.media].map((item) => item.id),
+          missing: [...first.media, ...second.media].map(
+            (item) => item.timelineMissing,
+          ),
+        };
+      }
+      const changedBasis = await fetch(
+        `/api/media/list?sortBy=captured&timezone=Asia%2FHo_Chi_Minh&after=${encodeURIComponent((await fetch("/api/media/list?sortBy=memory&timezone=Asia%2FHo_Chi_Minh", { cache: "no-store" }).then((response) => response.json())).nextCursor)}`,
+        { cache: "no-store" },
+      );
+      return { results, changedBasis: changedBasis.status };
+    });
+    for (const sortBy of ["memory", "captured", "uploaded"]) {
+      expect(sortResults.results[sortBy].ids).toHaveLength(53);
+      expect(new Set(sortResults.results[sortBy].ids).size).toBe(53);
+      expect(sortResults.results[sortBy].missing.filter(Boolean)).toHaveLength(
+        sortBy === "uploaded" ? 0 : 1,
+      );
+      expect(sortResults.results[sortBy].missing.at(-1)).toBe(
+        sortBy === "uploaded" ? false : true,
+      );
+      expect(sortResults.results[sortBy].ids).not.toContain(hiddenId);
+    }
+    expect(sortResults.changedBasis).toBe(400);
+    for (const basis of ["memory", "captured", "uploaded"]) {
+      const response = page.waitForResponse(
+        (candidate) =>
+          candidate.url().includes(`/api/media/list?sortBy=${basis}`) &&
+          candidate.status() === 200,
+      );
+      await page.getByLabel("Sắp xếp theo ngày", { exact: true }).selectOption(basis);
+      await response;
+      await expect(cards).toHaveCount(50, { timeout: 20_000 });
+    }
     await page.getByLabel("Nhóm media theo ngày", { exact: true }).selectOption("month");
     await expect(groups).toHaveCount(2);
     await page.getByLabel("Nhóm media theo ngày", { exact: true }).selectOption("year");

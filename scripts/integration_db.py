@@ -2174,6 +2174,45 @@ SET LOCAL ROLE {role}; SELECT count(*) FROM m10.mfa_enrollments; ROLLBACK;''', s
         self.assertEqual(count_unread(token='b'),1)
         self.assertEqual(list_notifications(token='b')[0]['id'],account_note)
 
+    def test_m02_timeline_basis_keyset_and_acl(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        other='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(other,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        media=[]
+        for index in range(52):
+            item=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Timeline {index:02d}','image/png','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
+            media.append(item)
+        sql(f"UPDATE m02.media SET created_at='2024-03-01 00:00:00+00',memory_date='2024-03-01',memory_date_set_by='{owner}',memory_date_set_at=clock_timestamp(),captured_local_at='2024-03-01 23:59:00',captured_provenance='exif:DateTimeOriginal' WHERE id=ANY(ARRAY{media[:51]}::uuid[]); UPDATE m02.media SET created_at='2024-03-01 00:00:00+00' WHERE id='{media[51]}';",self.database)
+        hidden=sql(f"SELECT app_internal.register_media(repeat('b',64),'{uuid.uuid4()}','Hidden timeline','image/png','media','{uuid.uuid4()}',3,repeat('b',64));",self.database)
+        role='timeline_'+uuid.uuid4().hex
+        function='app_internal.search_media_timeline_page(text,text,text,boolean,text,uuid,date,date,date,date,text,date,date,uuid,text,boolean,timestamp without time zone,timestamptz,uuid)'
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION {function} TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        def page(sort='memory',token='a',cursor=None):
+            before=("NULL,NULL,NULL,NULL" if cursor is None else
+                    f"{str(cursor['timeline_missing']).lower()},'{cursor['sort_value']}'::timestamp,'{cursor['created_at']}'::timestamptz,'{cursor['id']}'::uuid")
+            statement=f"""SET ROLE {role};
+            SELECT coalesce(json_agg(row_to_json(p) ORDER BY p.ordinality),'[]'::json)
+            FROM app_internal.search_media_timeline_page(repeat('{token}',64),NULL,NULL,false,NULL,NULL,NULL,NULL,NULL,NULL,'Asia/Ho_Chi_Minh',NULL,NULL,NULL,'{sort}',{before}) WITH ORDINALITY AS p;"""
+            return json.loads(sql(statement,self.database))
+        for basis in ['memory','captured','uploaded']:
+            ordered=sorted(media if basis=='uploaded' else media[:51],reverse=True)
+            expected=ordered[:51]
+            first=page(basis)
+            self.assertEqual(len(first),51)
+            self.assertEqual([row['id'] for row in first],expected,
+                f"basis={basis} actual={[row['id'] for row in first[:4]]} expected={expected[:4]} last={first[-2:]}")
+            self.assertTrue(all(not row['timeline_missing'] for row in first))
+            tail=page(basis,cursor=first[-1])
+            self.assertEqual([row['id'] for row in tail],
+                [media[51] if basis!='uploaded' else ordered[51]])
+            self.assertEqual(tail[0]['timeline_missing'],basis!='uploaded')
+        self.assertEqual([row['id'] for row in page(token='b')],[hidden])
+        self.assertEqual(sql(f"SELECT has_table_privilege('{role}','m02.media','SELECT');",self.database),'f')
+
     def setUp(self):
         self.database = 'ourspace_test_' + uuid.uuid4().hex
         sql(f'CREATE DATABASE {self.database};')

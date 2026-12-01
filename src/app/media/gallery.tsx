@@ -21,21 +21,18 @@ type Media = {
   mimeType: string;
   byteSize: number;
   createdAt: string;
+  timelineDate?: string | null;
+  timelineMissing?: boolean;
 };
 type TimelineGrouping = "day" | "month" | "year";
+type TimelineSortBasis = "memory" | "captured" | "uploaded";
 type TimelineGroup = { key: string; label: string; items: Media[] };
 
 function groupByUploadDate(
   items: Media[],
   grouping: TimelineGrouping,
-  timezone: string,
+  sortBy: TimelineSortBasis,
 ): TimelineGroup[] {
-  const keyFormatter = new Intl.DateTimeFormat("en", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
   const labelOptions: Intl.DateTimeFormatOptions =
     grouping === "day"
       ? { weekday: "long", day: "numeric", month: "long", year: "numeric" }
@@ -43,25 +40,38 @@ function groupByUploadDate(
         ? { month: "long", year: "numeric" }
         : { year: "numeric" };
   const labelFormatter = new Intl.DateTimeFormat("vi-VN", {
-    timeZone: timezone,
+    timeZone: "UTC",
     ...labelOptions,
   });
   const groups = new Map<string, TimelineGroup>();
 
   for (const item of items) {
-    const date = new Date(item.createdAt);
-    const parts = Object.fromEntries(
-      keyFormatter
-        .formatToParts(date)
-        .filter((part) => part.type !== "literal")
-        .map((part) => [part.type, part.value]),
-    ) as Record<string, string>;
+    if (item.timelineMissing || !item.timelineDate) {
+      const key = "unknown";
+      const group = groups.get(key);
+      if (group) group.items.push(item);
+      else
+        groups.set(key, {
+          key,
+          label:
+            sortBy === "memory"
+              ? "Chưa gắn ngày kỷ niệm"
+              : sortBy === "captured"
+                ? "Chưa rõ ngày chụp"
+                : "Chưa xác định ngày tải lên",
+          items: [item],
+        });
+      continue;
+    }
+
+    const [year, month, day] = item.timelineDate.split("-");
     const key =
       grouping === "day"
-        ? `${parts.year}-${parts.month}-${parts.day}`
+        ? `${year}-${month}-${day}`
         : grouping === "month"
-          ? `${parts.year}-${parts.month}`
-          : parts.year;
+          ? `${year}-${month}`
+          : year;
+    const date = new Date(`${item.timelineDate}T12:00:00Z`);
     const group = groups.get(key);
     if (group) group.items.push(item);
     else
@@ -107,6 +117,7 @@ export default function Gallery() {
   const [items, setItems] = useState<Media[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [grouping, setGrouping] = useState<TimelineGrouping>("day");
+  const [sortBy, setSortBy] = useState<TimelineSortBasis>("uploaded");
   const [favorites, setFavorites] = useState(false);
   const [type, setType] = useState("");
   const [uploader, setUploader] = useState("");
@@ -160,9 +171,13 @@ export default function Gallery() {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [ended, setEnded] = useState(false);
+  const timelineSortBy: TimelineSortBasis = album ? "uploaded" : sortBy;
   const timelineGroups = useMemo(
-    () => groupByUploadDate(items, grouping, preferences.timezone),
-    [items, grouping, preferences.timezone],
+    () =>
+      album
+        ? [{ key: "album-order", label: "Thứ tự riêng của album", items }]
+        : groupByUploadDate(items, grouping, timelineSortBy),
+    [album, items, grouping, timelineSortBy],
   );
   const request = useRef<AbortController | null>(null);
   const viewerDenied = useCallback(() => {
@@ -189,6 +204,7 @@ export default function Gallery() {
       }
       try {
         const query = new URLSearchParams();
+        query.set("sortBy", album ? "album" : sortBy);
         if (after) query.set("after", after);
         if (favorites) query.set("favorites", "true");
         if (filters.text) query.set("q", filters.text);
@@ -197,8 +213,12 @@ export default function Gallery() {
         if (filters.to) query.set("memoryTo", filters.to);
         if (filters.uploadFrom) query.set("uploadedFrom", filters.uploadFrom);
         if (filters.uploadTo) query.set("uploadedTo", filters.uploadTo);
-        if (filters.uploadFrom || filters.uploadTo)
-          query.set("timezone", filters.zone);
+        query.set(
+          "timezone",
+          filters.uploadFrom || filters.uploadTo
+            ? filters.zone
+            : preferences.timezone,
+        );
         if (filters.capturedFrom)
           query.set("capturedFrom", filters.capturedFrom);
         if (filters.capturedTo) query.set("capturedTo", filters.capturedTo);
@@ -245,7 +265,7 @@ export default function Gallery() {
         if (!controller.signal.aborted) setBusy(false);
       }
     },
-    [favorites, filters, type, uploader, album],
+    [favorites, filters, type, uploader, album, sortBy, preferences.timezone],
   );
   const albumOrderEnabled =
     !!album &&
@@ -286,7 +306,7 @@ export default function Gallery() {
     let after: string | null = null;
     const cursors = new Set<string>();
     for (;;) {
-      const query = new URLSearchParams({ album: albumId });
+      const query = new URLSearchParams({ album: albumId, sortBy: "album" });
       if (after) query.set("after", after);
       const response = await fetch(`/api/media/list?${query}`, {
         cache: "no-store",
@@ -968,11 +988,27 @@ export default function Gallery() {
         </select>
       </label>
       <label>
+        Sắp xếp theo ngày
+        <select
+          aria-label="Sắp xếp theo ngày"
+          value={album ? "album" : sortBy}
+          disabled={!!selected || !!album}
+          onChange={(event) =>
+            setSortBy(event.target.value as TimelineSortBasis)
+          }
+        >
+          {album && <option value="album">Thứ tự riêng của album</option>}
+          <option value="memory">Ngày kỷ niệm</option>
+          <option value="captured">Ngày chụp</option>
+          <option value="uploaded">Ngày tải lên</option>
+        </select>
+      </label>
+      <label>
         Nhóm theo
         <select
           aria-label="Nhóm media theo ngày"
           value={grouping}
-          disabled={!!selected}
+          disabled={!!selected || !!album}
           onChange={(event) =>
             setGrouping(event.target.value as TimelineGrouping)
           }

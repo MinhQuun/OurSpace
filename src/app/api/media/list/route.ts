@@ -62,6 +62,7 @@ export const GET = async (request: NextRequest) => {
             "capturedTo",
             "timezone",
             "album",
+            "sortBy",
           ].includes(key),
       ) ||
       params.getAll("after").length > 1 ||
@@ -78,6 +79,7 @@ export const GET = async (request: NextRequest) => {
       params.getAll("capturedTo").length > 1 ||
       params.getAll("timezone").length > 1 ||
       params.getAll("album").length > 1 ||
+      params.getAll("sortBy").length > 1 ||
       (params.has("favorites") && params.get("favorites") !== "true")
     )
       return json({ error: "invalid_input" }, 400);
@@ -98,6 +100,7 @@ export const GET = async (request: NextRequest) => {
         params.get("album") ?? undefined,
         params.get("capturedFrom") ?? undefined,
         params.get("capturedTo") ?? undefined,
+        params.get("sortBy") ?? undefined,
       ),
     );
   } catch (error) {

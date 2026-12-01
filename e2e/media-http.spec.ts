@@ -492,7 +492,8 @@ test("Next upload HTTP stores real images and preserves private ownership",async
   const gallery=await request.get("/api/media/list",{headers:headers()});expect(gallery.status()).toBe(200);
   expect(gallery.headers()["cache-control"]).toBe("no-store");
   const galleryData=await gallery.json();expect(galleryData.media).toHaveLength(6);expect(galleryData.nextCursor).toBeNull();
-  expect(Object.keys(galleryData.media[0]).sort()).toEqual(["id","title","mimeType","createdAt","byteSize"].sort());
+  expect(Object.keys(galleryData.media[0]).sort()).toEqual(["id","title","mimeType","createdAt","byteSize","timelineDate","timelineMissing"].sort());
+  expect(galleryData.media.every((item:{timelineDate:string|null;timelineMissing:boolean})=>item.timelineMissing===(item.timelineDate===null))).toBe(true);
   expect(await (await request.get("/api/media/list",{headers:headers(1)})).json()).toEqual({media:[],nextCursor:null});
   for(const query of ["?after=bad","?after=","?after=a&after=b","?limit=100"]){expect((await request.get("/api/media/list"+query,{headers:headers()})).status()).toBe(400);}
   expect((await request.get("/api/media/list",{headers:{...headers(),Cookie:headers().Cookie+"; "+headers().Cookie}})).status()).toBe(401);
