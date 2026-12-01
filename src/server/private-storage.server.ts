@@ -64,7 +64,9 @@ export class PrivateStorage {
       // Snapshot before awaiting credentials: callers cannot mutate the payload
       // between hashing and sending it.
       const payload = Buffer.from(bytes);
-      if (createHash("sha256").update(payload).digest("hex") !== location.sha256)
+      if (
+        createHash("sha256").update(payload).digest("hex") !== location.sha256
+      )
         throw new Error();
       const abort = signal
         ? AbortSignal.any([signal, AbortSignal.timeout(30_000)])

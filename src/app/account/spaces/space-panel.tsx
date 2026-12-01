@@ -186,10 +186,8 @@ export default function SpacePanel() {
               </p>
               {space.processing_until && (
                 <p>
-                  Thời hạn xử lý:{" "}
-                  {formatDateTime(space.processing_until)}.
-                  Nội dung chung chỉ được truy cập theo quyền của từng đối
-                  tượng.
+                  Thời hạn xử lý: {formatDateTime(space.processing_until)}. Nội
+                  dung chung chỉ được truy cập theo quyền của từng đối tượng.
                 </p>
               )}
               {space.state === "active" && (

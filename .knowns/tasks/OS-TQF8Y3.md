@@ -1,0 +1,36 @@
+---
+id: OS-TQF8Y3
+title: Stage04 — Enable and verify album sharing UI
+status: in-progress
+priority: medium
+labels: []
+createdAt: '2026-12-01T03:55:29.199Z'
+updatedAt: '2026-12-01T03:57:47.359Z'
+timeSpent: 0
+---
+# Stage04 — Enable and verify album sharing UI
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Task04.113: actual UI grant/revoke from album detail, partner library visibility and owner grant verification.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Owner grants viewer from album detail permission link using explicit confirmation.
+- [ ] #2 Partner sees shared album after grant and loses it after UI revoke on desktop/mobile.
+<!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Seed paired synthetic accounts and empty album; operate actual permission form, switch session to partner library, then revoke through UI and recheck. Run lint/typecheck and actual desktop/mobile E2E; scan/commit/push with task records.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Initial desktop/mobile E2E failed: no sharing options. SQL0051 joins resource_role_policies but no production M02 album policy exists. Add migration0140 viewer/editor per BRD10.1; existing ACL commands enforce owner-only sharing. Not a fixture workaround.
+<!-- SECTION:NOTES:END -->
+

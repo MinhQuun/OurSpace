@@ -421,24 +421,46 @@ test("download service rechecks live source ACL around real Storage bytes", asyn
   }
 });
 
-
 test("immutable upload verifies real storage, retries and rejects replacement", async () => {
-  const headers = { Authorization: `Bearer ${credential()}`, "Content-Type": "application/json" };
+  const headers = {
+    Authorization: `Bearer ${credential()}`,
+    "Content-Type": "application/json",
+  };
   const bucket = "upload-" + randomUUID();
   const bytes = randomBytes(1025);
-  const location = { bucket, object_key: randomUUID(), byte_size: bytes.length,
-    sha256: createHash("sha256").update(bytes).digest("hex") };
+  const location = {
+    bucket,
+    object_key: randomUUID(),
+    byte_size: bytes.length,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+  };
   const storage = new PrivateStorage(base, async () => credential(), 2048);
-  expect((await fetch(base + "/bucket", { method: "POST", headers,
-    body: JSON.stringify({ id: bucket, name: bucket, public: false }) })).status).toBe(200);
+  expect(
+    (
+      await fetch(base + "/bucket", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ id: bucket, name: bucket, public: false }),
+      })
+    ).status,
+  ).toBe(200);
   try {
-    await Promise.all([storage.write(location, bytes), storage.write(location, bytes)]);
+    await Promise.all([
+      storage.write(location, bytes),
+      storage.write(location, bytes),
+    ]);
     await storage.write(location, bytes);
     expect(await storage.read(location)).toEqual(bytes);
     const replacement = randomBytes(bytes.length);
-    await expect(storage.write({ ...location,
-      sha256: createHash("sha256").update(replacement).digest("hex") }, replacement))
-      .rejects.toThrow(StorageUnavailableError);
+    await expect(
+      storage.write(
+        {
+          ...location,
+          sha256: createHash("sha256").update(replacement).digest("hex"),
+        },
+        replacement,
+      ),
+    ).rejects.toThrow(StorageUnavailableError);
     expect(await storage.read(location)).toEqual(bytes);
     for (const invalid of [
       { ...location, object_key: "../escape" },
@@ -446,122 +468,360 @@ test("immutable upload verifies real storage, retries and rejects replacement", 
       { ...location, byte_size: 4096 },
       { ...location, byte_size: bytes.length - 1 },
       { ...location, sha256: "0".repeat(64) },
-    ]) await expect(storage.write(invalid, bytes)).rejects.toThrow(StorageUnavailableError);
-    const unprivileged = new PrivateStorage(base, async () => credential("authenticated"), 2048);
-    await expect(unprivileged.write({ ...location, object_key: randomUUID() }, bytes))
-      .rejects.toThrow(StorageUnavailableError);
+    ])
+      await expect(storage.write(invalid, bytes)).rejects.toThrow(
+        StorageUnavailableError,
+      );
+    const unprivileged = new PrivateStorage(
+      base,
+      async () => credential("authenticated"),
+      2048,
+    );
+    await expect(
+      unprivileged.write({ ...location, object_key: randomUUID() }, bytes),
+    ).rejects.toThrow(StorageUnavailableError);
     const aborted = new AbortController();
     aborted.abort();
-    await expect(storage.write(location, bytes, aborted.signal)).rejects.toThrow(StorageUnavailableError);
+    await expect(
+      storage.write(location, bytes, aborted.signal),
+    ).rejects.toThrow(StorageUnavailableError);
     // Hash validation must happen before obtaining backend credentials.
     let calls = 0;
-    const guarded = new PrivateStorage(base, async () => { calls++; return credential(); }, 2048);
-    await expect(guarded.write(location, replacement)).rejects.toThrow(StorageUnavailableError);
+    const guarded = new PrivateStorage(
+      base,
+      async () => {
+        calls++;
+        return credential();
+      },
+      2048,
+    );
+    await expect(guarded.write(location, replacement)).rejects.toThrow(
+      StorageUnavailableError,
+    );
     expect(calls).toBe(0);
     const original = Buffer.from(bytes);
-    const snapshot = new PrivateStorage(base, async () => { bytes.fill(0); return credential(); }, 2048);
+    const snapshot = new PrivateStorage(
+      base,
+      async () => {
+        bytes.fill(0);
+        return credential();
+      },
+      2048,
+    );
     const snapshotLocation = { ...location, object_key: randomUUID() };
     await snapshot.write(snapshotLocation, bytes);
     expect(await storage.read(snapshotLocation)).toEqual(original);
-    expect((await fetch(`${base}/object/public/${bucket}/${location.object_key}`)).status).not.toBe(200);
+    expect(
+      (await fetch(`${base}/object/public/${bucket}/${location.object_key}`))
+        .status,
+    ).not.toBe(200);
   } finally {
-    expect((await fetch(base + "/bucket/" + bucket + "/empty", {
-      method: "POST", headers, body: "{}" })).status).toBe(200);
-    expect((await fetch(base + "/bucket/" + bucket, { method: "DELETE", headers })).status).toBe(200);
+    expect(
+      (
+        await fetch(base + "/bucket/" + bucket + "/empty", {
+          method: "POST",
+          headers,
+          body: "{}",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await fetch(base + "/bucket/" + bucket, { method: "DELETE", headers }))
+        .status,
+    ).toBe(200);
   }
 });
 
-
 test("upload service persists real private bytes and rechecks ownership after I/O", async () => {
-  const owner = new Pool({ host: "127.0.0.1", port: 55432, database: "ourspace", user: "ourspace_owner",
-    password: readFileSync(".local/db-password","utf8").trim(), max: 1 });
-  const db = createDatabase(`postgresql://ourspace_runtime:${readFileSync(".local/runtime-db-password","utf8").trim()}@127.0.0.1:55432/ourspace`);
-  const users = [randomUUID(),randomUUID()], tokens = users.map(() => randomBytes(32).toString("base64url"));
-  const headers = { Authorization: `Bearer ${credential()}`, "Content-Type": "application/json" };
+  const owner = new Pool({
+    host: "127.0.0.1",
+    port: 55432,
+    database: "ourspace",
+    user: "ourspace_owner",
+    password: readFileSync(".local/db-password", "utf8").trim(),
+    max: 1,
+  });
+  const db = createDatabase(
+    `postgresql://ourspace_runtime:${readFileSync(".local/runtime-db-password", "utf8").trim()}@127.0.0.1:55432/ourspace`,
+  );
+  const users = [randomUUID(), randomUUID()],
+    tokens = users.map(() => randomBytes(32).toString("base64url"));
+  const headers = {
+    Authorization: `Bearer ${credential()}`,
+    "Content-Type": "application/json",
+  };
   const limits = { maxBytes: 100000, maxPixels: 10000, timeoutSeconds: 5 };
-  const storage = new PrivateStorage(base,async () => credential(),limits.maxBytes);
-  const service = new MediaUploadService(db,storage,limits);
+  const storage = new PrivateStorage(
+    base,
+    async () => credential(),
+    limits.maxBytes,
+  );
+  const service = new MediaUploadService(db, storage, limits);
   const uploads: string[] = [];
   try {
-    await fetch(base+"/bucket",{method:"POST",headers,body:JSON.stringify({id:"media",name:"media",public:false})});
-    const bucket = await fetch(base+"/bucket/media",{headers});
+    await fetch(base + "/bucket", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ id: "media", name: "media", public: false }),
+    });
+    const bucket = await fetch(base + "/bucket/media", { headers });
     expect(bucket.status).toBe(200);
     expect((await bucket.json()).public).toBe(false);
-    for (let i=0;i<2;i++) {
-      await owner.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[users[i]]);
-      await owner.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
-        [randomUUID(),users[i],createHash("sha256").update(tokens[i]).digest("hex")]);
+    for (let i = 0; i < 2; i++) {
+      await owner.query(
+        "INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",
+        [users[i]],
+      );
+      await owner.query(
+        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        [
+          randomUUID(),
+          users[i],
+          createHash("sha256").update(tokens[i]).digest("hex"),
+        ],
+      );
     }
-    const bytes = await sharp({create:{width:8,height:8,channels:3,background:"red"}}).withMetadata().png().toBuffer();
-    const intent = { commandId:randomUUID(),title:"Synthetic upload",mimeType:"image/png",byteSize:bytes.length,
-      sha256:createHash("sha256").update(bytes).digest("hex") };
-    const handler=mediaUploadHandler({origin:"http://127.0.0.1:3102",maxBytes:limits.maxBytes,uploads:service,
-      sessions:new SessionService(db,new AuthProvider("http://127.0.0.1:55433")),budgets:new PairingService(db)});
-    const call=(method:string,path="",body?:BodyInit,i=0,extra:Record<string,string>={})=>handler(new Request("http://127.0.0.1:3102/api/media/upload"+path,{
-      method,headers:{Cookie:`ourspace_session=${users[i]}:${tokens[i]}`,Origin:"http://127.0.0.1:3102",
-      "Content-Type":method==="POST" ? "application/json" : "application/octet-stream",...extra},body}));
-    expect((await call("POST","",JSON.stringify(intent),0,{Origin:"https://foreign.invalid"})).status).toBe(403);
-    expect((await call("POST","",JSON.stringify(intent),0,{Cookie:""})).status).toBe(401);
-    expect((await call("POST","",JSON.stringify({...intent,objectKey:randomUUID()}))).status).toBe(400);
-    expect((await call("POST","","{" )).status).toBe(400);
-    expect((await call("POST","","x".repeat(5000))).status).toBe(413);
-    const begun=await call("POST","",JSON.stringify(intent)); expect(begun.status).toBe(200);
-    const started=await begun.json(); uploads.push(started.uploadId);
-    const path="?uploadId="+started.uploadId;
-    expect((await call("GET",path,undefined,1)).status).toBe(403);
-    expect((await call("GET",path+"&uploadId="+started.uploadId)).status).toBe(400);
-    expect((await call("PUT",path,bytes,1)).status).toBe(403);
-    expect((await call("PUT",path,Buffer.alloc(limits.maxBytes+1))).status).toBe(413);
-    const posted=await call("PUT",path,bytes); expect(posted.status).toBe(200);
+    const bytes = await sharp({
+      create: { width: 8, height: 8, channels: 3, background: "red" },
+    })
+      .withMetadata()
+      .png()
+      .toBuffer();
+    const intent = {
+      commandId: randomUUID(),
+      title: "Synthetic upload",
+      mimeType: "image/png",
+      byteSize: bytes.length,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+    };
+    const handler = mediaUploadHandler({
+      origin: "http://127.0.0.1:3102",
+      maxBytes: limits.maxBytes,
+      uploads: service,
+      sessions: new SessionService(
+        db,
+        new AuthProvider("http://127.0.0.1:55433"),
+      ),
+      budgets: new PairingService(db),
+    });
+    const call = (
+      method: string,
+      path = "",
+      body?: BodyInit,
+      i = 0,
+      extra: Record<string, string> = {},
+    ) =>
+      handler(
+        new Request("http://127.0.0.1:3102/api/media/upload" + path, {
+          method,
+          headers: {
+            Cookie: `ourspace_session=${users[i]}:${tokens[i]}`,
+            Origin: "http://127.0.0.1:3102",
+            "Content-Type":
+              method === "POST"
+                ? "application/json"
+                : "application/octet-stream",
+            ...extra,
+          },
+          body,
+        }),
+      );
+    expect(
+      (
+        await call("POST", "", JSON.stringify(intent), 0, {
+          Origin: "https://foreign.invalid",
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (await call("POST", "", JSON.stringify(intent), 0, { Cookie: "" }))
+        .status,
+    ).toBe(401);
+    expect(
+      (
+        await call(
+          "POST",
+          "",
+          JSON.stringify({ ...intent, objectKey: randomUUID() }),
+        )
+      ).status,
+    ).toBe(400);
+    expect((await call("POST", "", "{")).status).toBe(400);
+    expect((await call("POST", "", "x".repeat(5000))).status).toBe(413);
+    const begun = await call("POST", "", JSON.stringify(intent));
+    expect(begun.status).toBe(200);
+    const started = await begun.json();
+    uploads.push(started.uploadId);
+    const path = "?uploadId=" + started.uploadId;
+    expect((await call("GET", path, undefined, 1)).status).toBe(403);
+    expect(
+      (await call("GET", path + "&uploadId=" + started.uploadId)).status,
+    ).toBe(400);
+    expect((await call("PUT", path, bytes, 1)).status).toBe(403);
+    expect(
+      (await call("PUT", path, Buffer.alloc(limits.maxBytes + 1))).status,
+    ).toBe(413);
+    const posted = await call("PUT", path, bytes);
+    expect(posted.status).toBe(200);
     expect(posted.headers.get("cache-control")).toBe("no-store");
-    expect(await (await call("PUT",path,bytes)).json()).toEqual(await posted.json());
-    expect(await (await call("GET",path)).json()).toMatchObject({state:"completed"});
-    await owner.query("UPDATE app_internal.pairing_request_budgets SET requests=10000,window_started_at=clock_timestamp() WHERE account_id=$1 AND action='media_upload_bytes'",[users[0]]);
-    const limited=await call("PUT",path,bytes); expect(limited.status).toBe(429);
+    expect(await (await call("PUT", path, bytes)).json()).toEqual(
+      await posted.json(),
+    );
+    expect(await (await call("GET", path)).json()).toMatchObject({
+      state: "completed",
+    });
+    await owner.query(
+      "UPDATE app_internal.pairing_request_budgets SET requests=10000,window_started_at=clock_timestamp() WHERE account_id=$1 AND action='media_upload_bytes'",
+      [users[0]],
+    );
+    const limited = await call("PUT", path, bytes);
+    expect(limited.status).toBe(429);
     expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
-    expect((await call("GET",path)).status).toBe(200);
+    expect((await call("GET", path)).status).toBe(200);
 
-
-    expect(await service.begin(tokens[0],intent)).toEqual(started);
-    expect(await service.status(tokens[0],started.uploadId)).toMatchObject({state:"completed"});
-    await expect(service.upload(tokens[1],started.uploadId,bytes)).rejects.toThrow();
-    await expect(service.status(tokens[1],started.uploadId)).rejects.toThrow();
-    await expect(service.upload(tokens[0],started.uploadId,Buffer.from("corrupt"))).rejects.toThrow();
-    expect(await service.status(tokens[0],started.uploadId)).toMatchObject({state:"completed"});
-    const results = await Promise.all([service.upload(tokens[0],started.uploadId,bytes),service.upload(tokens[0],started.uploadId,bytes)]);
+    expect(await service.begin(tokens[0], intent)).toEqual(started);
+    expect(await service.status(tokens[0], started.uploadId)).toMatchObject({
+      state: "completed",
+    });
+    await expect(
+      service.upload(tokens[1], started.uploadId, bytes),
+    ).rejects.toThrow();
+    await expect(service.status(tokens[1], started.uploadId)).rejects.toThrow();
+    await expect(
+      service.upload(tokens[0], started.uploadId, Buffer.from("corrupt")),
+    ).rejects.toThrow();
+    expect(await service.status(tokens[0], started.uploadId)).toMatchObject({
+      state: "completed",
+    });
+    const results = await Promise.all([
+      service.upload(tokens[0], started.uploadId, bytes),
+      service.upload(tokens[0], started.uploadId, bytes),
+    ]);
     expect(results[0]).toEqual(results[1]);
-    expect(await service.upload(tokens[0],started.uploadId,bytes)).toEqual(results[0]);
-    expect(await service.status(tokens[0],started.uploadId)).toMatchObject({state:"completed",mediaId:results[0].mediaId});
-    const binary = (await owner.query("SELECT bucket,object_key,byte_size::integer,sha256 FROM app_internal.binary_objects WHERE resource_id=$1",[results[0].mediaId])).rows[0];
+    expect(await service.upload(tokens[0], started.uploadId, bytes)).toEqual(
+      results[0],
+    );
+    expect(await service.status(tokens[0], started.uploadId)).toMatchObject({
+      state: "completed",
+      mediaId: results[0].mediaId,
+    });
+    const binary = (
+      await owner.query(
+        "SELECT bucket,object_key,byte_size::integer,sha256 FROM app_internal.binary_objects WHERE resource_id=$1",
+        [results[0].mediaId],
+      )
+    ).rows[0];
     expect(await storage.read(binary)).toEqual(bytes);
-    expect((await owner.query("SELECT count(*)::integer n FROM m02.media WHERE uploaded_by=$1",[users[0]])).rows[0].n).toBe(1);
-    const previewService=new MediaPreviewService(db,storage,limits,4);
+    expect(
+      (
+        await owner.query(
+          "SELECT count(*)::integer n FROM m02.media WHERE uploaded_by=$1",
+          [users[0]],
+        )
+      ).rows[0].n,
+    ).toBe(1);
+    const previewService = new MediaPreviewService(db, storage, limits, 4);
     expect((await sharp(bytes).metadata()).exif).toBeTruthy();
-    const preview=await previewService.read(tokens[0],results[0].mediaId);expect(preview).toBeTruthy();
-    const previewMetadata=await sharp(preview!).metadata();
-    expect(previewMetadata.format).toBe("webp");expect(previewMetadata.width).toBe(4);expect(previewMetadata.height).toBe(4);
-    expect(previewMetadata.exif).toBeUndefined();expect(previewMetadata.icc).toBeUndefined();expect(previewMetadata.xmp).toBeUndefined();
-    expect(await previewService.read(tokens[1],results[0].mediaId)).toBeNull();
-    const previewToken=randomBytes(32).toString("base64url"),previewHash=createHash("sha256").update(previewToken).digest("hex");
-    await owner.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[randomUUID(),users[0],previewHash]);
-    const revokingPreviewStorage=new PrivateStorage(base,async()=>{
-      await owner.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE token_hash=$1",[previewHash]);return credential();
-    },limits.maxBytes);
-    expect(await new MediaPreviewService(db,revokingPreviewStorage,limits,4).read(previewToken,results[0].mediaId)).toBeNull();
-    const second = await service.begin(tokens[0],{...intent,commandId:randomUUID()}); uploads.push(second.uploadId);
-    await service.resolve(tokens[0],second.uploadId,{mode:"separate",confirmed:true});
-    const revokingStorage = new PrivateStorage(base,async () => {
-      await owner.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1 AND revoked_at IS NULL",[users[0]]);
-      return credential();
-    },limits.maxBytes);
-    await expect(new MediaUploadService(db,revokingStorage,limits).upload(tokens[0],second.uploadId,bytes)).rejects.toThrow();
-    expect((await owner.query("SELECT media_id FROM m02.upload_items WHERE id=$1",[second.uploadId])).rows[0].media_id).toBeNull();
-    expect((await owner.query("SELECT count(*)::integer n FROM m02.media WHERE uploaded_by=$1",[users[0]])).rows[0].n).toBe(1);
-    await expect(db.query("SELECT * FROM m02.upload_items")).rejects.toMatchObject({reason:"denied"});
+    const preview = await previewService.read(tokens[0], results[0].mediaId);
+    expect(preview).toBeTruthy();
+    const previewMetadata = await sharp(preview!).metadata();
+    expect(previewMetadata.format).toBe("webp");
+    expect(previewMetadata.width).toBe(4);
+    expect(previewMetadata.height).toBe(4);
+    expect(previewMetadata.exif).toBeUndefined();
+    expect(previewMetadata.icc).toBeUndefined();
+    expect(previewMetadata.xmp).toBeUndefined();
+    expect(await previewService.read(tokens[1], results[0].mediaId)).toBeNull();
+    const previewToken = randomBytes(32).toString("base64url"),
+      previewHash = createHash("sha256").update(previewToken).digest("hex");
+    await owner.query(
+      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+      [randomUUID(), users[0], previewHash],
+    );
+    const revokingPreviewStorage = new PrivateStorage(
+      base,
+      async () => {
+        await owner.query(
+          "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE token_hash=$1",
+          [previewHash],
+        );
+        return credential();
+      },
+      limits.maxBytes,
+    );
+    expect(
+      await new MediaPreviewService(db, revokingPreviewStorage, limits, 4).read(
+        previewToken,
+        results[0].mediaId,
+      ),
+    ).toBeNull();
+    const second = await service.begin(tokens[0], {
+      ...intent,
+      commandId: randomUUID(),
+    });
+    uploads.push(second.uploadId);
+    await service.resolve(tokens[0], second.uploadId, {
+      mode: "separate",
+      confirmed: true,
+    });
+    const revokingStorage = new PrivateStorage(
+      base,
+      async () => {
+        await owner.query(
+          "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1 AND revoked_at IS NULL",
+          [users[0]],
+        );
+        return credential();
+      },
+      limits.maxBytes,
+    );
+    await expect(
+      new MediaUploadService(db, revokingStorage, limits).upload(
+        tokens[0],
+        second.uploadId,
+        bytes,
+      ),
+    ).rejects.toThrow();
+    expect(
+      (
+        await owner.query("SELECT media_id FROM m02.upload_items WHERE id=$1", [
+          second.uploadId,
+        ])
+      ).rows[0].media_id,
+    ).toBeNull();
+    expect(
+      (
+        await owner.query(
+          "SELECT count(*)::integer n FROM m02.media WHERE uploaded_by=$1",
+          [users[0]],
+        )
+      ).rows[0].n,
+    ).toBe(1);
+    await expect(
+      db.query("SELECT * FROM m02.upload_items"),
+    ).rejects.toMatchObject({ reason: "denied" });
   } finally {
-    const keys = (await owner.query("SELECT object_key FROM m02.upload_items WHERE id=ANY($1::uuid[])",[uploads])).rows.map(row=>row.object_key);
-    if (keys.length) expect((await fetch(base+"/object/media",{method:"DELETE",headers,body:JSON.stringify({prefixes:keys})})).status).toBe(200);
-    await owner.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",[users]);
-    await db.close(); await owner.end();
+    const keys = (
+      await owner.query(
+        "SELECT object_key FROM m02.upload_items WHERE id=ANY($1::uuid[])",
+        [uploads],
+      )
+    ).rows.map((row) => row.object_key);
+    if (keys.length)
+      expect(
+        (
+          await fetch(base + "/object/media", {
+            method: "DELETE",
+            headers,
+            body: JSON.stringify({ prefixes: keys }),
+          })
+        ).status,
+      ).toBe(200);
+    await owner.query(
+      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
+      [users],
+    );
+    await db.close();
+    await owner.end();
   }
 });

@@ -53,8 +53,12 @@ export default function TrashPanel() {
   const [expired, setExpired] = useState(false);
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
-  const [pending,setPending]=useState<{kind:"restore"|"purge";itemId:string;commandId:string}|null>(null);
-  const running=useRef(false);
+  const [pending, setPending] = useState<{
+    kind: "restore" | "purge";
+    itemId: string;
+    commandId: string;
+  } | null>(null);
+  const running = useRef(false);
 
   const load = useCallback(() => {
     let active = true;
@@ -82,21 +86,52 @@ export default function TrashPanel() {
     };
   }, []);
   useEffect(() => load(), [load]);
-  useEffect(()=>{
-    const unload=(event:BeforeUnloadEvent)=>{if(pending){event.preventDefault();event.returnValue="";}};
-    const click=(event:MouseEvent)=>{
-      if(pending&&event.target instanceof Element&&event.target.closest("a[href]")&&!window.confirm("Rời trang khi thao tác chưa được xác minh? Yêu cầu có thể đã được xử lý.")){event.preventDefault();event.stopPropagation();}
+  useEffect(() => {
+    const unload = (event: BeforeUnloadEvent) => {
+      if (pending) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
     };
-    window.addEventListener("beforeunload",unload);document.addEventListener("click",click,true);
-    return()=>{window.removeEventListener("beforeunload",unload);document.removeEventListener("click",click,true);};
-  },[pending]);
+    const click = (event: MouseEvent) => {
+      if (
+        pending &&
+        event.target instanceof Element &&
+        event.target.closest("a[href]") &&
+        !window.confirm(
+          "Rời trang khi thao tác chưa được xác minh? Yêu cầu có thể đã được xử lý.",
+        )
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("beforeunload", unload);
+    document.addEventListener("click", click, true);
+    return () => {
+      window.removeEventListener("beforeunload", unload);
+      document.removeEventListener("click", click, true);
+    };
+  }, [pending]);
 
   async function mutate(kind: "restore" | "purge", itemId: string) {
-    if (running.current || busy || (pending&&(pending.kind!==kind||pending.itemId!==itemId))) return;
-    if (kind === "purge" && !pending && !window.confirm("Xóa vĩnh viễn mục này? Sau khi xử lý, bạn không thể khôi phục từ thùng rác. Với album, ảnh/video gốc vẫn được giữ nguyên.")) return;
-    const command=pending??{kind,itemId,commandId:crypto.randomUUID()};
-    const {commandId}=command;
-    running.current=true;
+    if (
+      running.current ||
+      busy ||
+      (pending && (pending.kind !== kind || pending.itemId !== itemId))
+    )
+      return;
+    if (
+      kind === "purge" &&
+      !pending &&
+      !window.confirm(
+        "Xóa vĩnh viễn mục này? Sau khi xử lý, bạn không thể khôi phục từ thùng rác. Với album, ảnh/video gốc vẫn được giữ nguyên.",
+      )
+    )
+      return;
+    const command = pending ?? { kind, itemId, commandId: crypto.randomUUID() };
+    const { commandId } = command;
+    running.current = true;
     setPending(command);
     setBusy(true);
     setMessage("");
@@ -132,8 +167,9 @@ export default function TrashPanel() {
         return;
       }
       if (!response.ok) throw new Error();
-      const result=await response.json() as Record<string,unknown>;
-      if(result[kind==="restore"?"restored":"purged"]!==itemId)throw new Error("uncertain result");
+      const result = (await response.json()) as Record<string, unknown>;
+      if (result[kind === "restore" ? "restored" : "purged"] !== itemId)
+        throw new Error("uncertain result");
       setPending(null);
       setItems((list) => list.filter((item) => item.id !== itemId));
       setMessage(
@@ -143,16 +179,18 @@ export default function TrashPanel() {
       );
     } catch {
       setFailed(true);
-      setMessage("Chưa xác nhận được kết quả. Thử lại sẽ gửi đúng thao tác cũ.");
+      setMessage(
+        "Chưa xác nhận được kết quả. Thử lại sẽ gửi đúng thao tác cũ.",
+      );
     } finally {
-      running.current=false;
+      running.current = false;
       setBusy(false);
     }
   }
 
   async function purgeExpired() {
     if (busy || pending || running.current) return;
-    running.current=true;
+    running.current = true;
     setBusy(true);
     setMessage("");
     setFailed(false);
@@ -171,14 +209,15 @@ export default function TrashPanel() {
       }
       if (!response.ok) throw new Error();
       const data = await response.json();
-      if (!Number.isSafeInteger(data.purged) || data.purged < 0) throw new Error("invalid cleanup result");
+      if (!Number.isSafeInteger(data.purged) || data.purged < 0)
+        throw new Error("invalid cleanup result");
       load();
       setMessage(`Đã dọn ${data.purged} mục đã hết hạn.`);
     } catch {
       setFailed(true);
       setMessage("Không thể kết nối. Vui lòng thử lại.");
     } finally {
-      running.current=false;
+      running.current = false;
       setBusy(false);
     }
   }
@@ -203,7 +242,15 @@ export default function TrashPanel() {
           {message}
         </p>
       )}
-      {pending&&!expired&&<button type="button" disabled={busy} onClick={()=>void mutate(pending.kind,pending.itemId)}>Thử lại thao tác chưa xác nhận</button>}
+      {pending && !expired && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void mutate(pending.kind, pending.itemId)}
+        >
+          Thử lại thao tác chưa xác nhận
+        </button>
+      )}
       {expired ? (
         <Link href="/account">Đăng nhập lại</Link>
       ) : (
@@ -227,7 +274,7 @@ export default function TrashPanel() {
             <button
               type="button"
               className="button"
-              disabled={busy||!!pending}
+              disabled={busy || !!pending}
               onClick={() => load()}
             >
               Tải lại
@@ -282,7 +329,11 @@ export default function TrashPanel() {
                     <button
                       type="button"
                       className="button"
-                      disabled={busy||!!pending||new Date(item.expires_at)<=new Date()}
+                      disabled={
+                        busy ||
+                        !!pending ||
+                        new Date(item.expires_at) <= new Date()
+                      }
                       onClick={() => mutate("restore", item.id)}
                     >
                       Khôi phục
@@ -290,7 +341,7 @@ export default function TrashPanel() {
                     <button
                       type="button"
                       className="button"
-                      disabled={busy||!!pending}
+                      disabled={busy || !!pending}
                       onClick={() => mutate("purge", item.id)}
                     >
                       Xóa vĩnh viễn

@@ -60,7 +60,10 @@ export const POST = async (request: NextRequest) => {
     );
     if (!match || !(await auth.sessions.actor(match[1])))
       return json({ error: "unauthenticated" }, 401);
-    const budget = await auth.pairing.consumeRequest(match[1], "media_album_add");
+    const budget = await auth.pairing.consumeRequest(
+      match[1],
+      "media_album_add",
+    );
     if (!budget.allowed) {
       const response = json(
         { error: "rate_limited", retryAfter: budget.retry_after },
@@ -71,7 +74,8 @@ export const POST = async (request: NextRequest) => {
     }
     const input = await body(request);
     const record = input as Record<string, unknown>;
-    if("mode" in record) return json(await auth.album.decide(match[1],record));
+    if ("mode" in record)
+      return json(await auth.album.decide(match[1], record));
     await auth.album.addMedia(match[1], record as never);
     return json({ ok: true });
   } catch (error) {
@@ -83,7 +87,13 @@ export const POST = async (request: NextRequest) => {
           : "unavailable";
     return json(
       { error: reason },
-      reason === "invalid_input" ? 400 : reason === "denied" ? 403 : reason === "conflict" ? 409 : 503,
+      reason === "invalid_input"
+        ? 400
+        : reason === "denied"
+          ? 403
+          : reason === "conflict"
+            ? 409
+            : 503,
     );
   }
 };
@@ -101,7 +111,10 @@ export const DELETE = async (request: NextRequest) => {
     );
     if (!match || !(await auth.sessions.actor(match[1])))
       return json({ error: "unauthenticated" }, 401);
-    const budget = await auth.pairing.consumeRequest(match[1], "media_album_remove");
+    const budget = await auth.pairing.consumeRequest(
+      match[1],
+      "media_album_remove",
+    );
     if (!budget.allowed) {
       const response = json(
         { error: "rate_limited", retryAfter: budget.retry_after },
@@ -123,7 +136,13 @@ export const DELETE = async (request: NextRequest) => {
           : "unavailable";
     return json(
       { error: reason },
-      reason === "invalid_input" ? 400 : reason === "denied" ? 403 : reason === "conflict" ? 409 : 503,
+      reason === "invalid_input"
+        ? 400
+        : reason === "denied"
+          ? 403
+          : reason === "conflict"
+            ? 409
+            : 503,
     );
   }
 };

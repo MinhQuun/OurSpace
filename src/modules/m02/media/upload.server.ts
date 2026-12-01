@@ -98,49 +98,111 @@ export class MediaUploadService {
   }
   async pending(session: string, after?: string) {
     const token = hash(session);
-    if (after !== undefined && !uuid(after)) throw new AuthProviderError("invalid_input");
-    const result = await this.db.query<Pick<Upload,"id"|"title"|"mime_type"|"byte_size"|"sha256">>(
-      "SELECT * FROM app_internal.list_pending_media_uploads($1,$2)", [token,after ?? null]);
-    const items = result.rows.slice(0,50).map(row => ({uploadId:row.id,title:row.title,mimeType:row.mime_type,
-      byteSize:Number(row.byte_size),sha256:row.sha256}));
-    return {items,nextCursor:result.rows.length>50 ? items[49].uploadId : null};
+    if (after !== undefined && !uuid(after))
+      throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<
+      Pick<Upload, "id" | "title" | "mime_type" | "byte_size" | "sha256">
+    >("SELECT * FROM app_internal.list_pending_media_uploads($1,$2)", [
+      token,
+      after ?? null,
+    ]);
+    const items = result.rows
+      .slice(0, 50)
+      .map((row) => ({
+        uploadId: row.id,
+        title: row.title,
+        mimeType: row.mime_type,
+        byteSize: Number(row.byte_size),
+        sha256: row.sha256,
+      }));
+    return {
+      items,
+      nextCursor: result.rows.length > 50 ? items[49].uploadId : null,
+    };
   }
   async duplicates(session: string, uploadId: string, after?: string) {
-    if (after !== undefined && !uuid(after)) throw new AuthProviderError("invalid_input");
+    if (after !== undefined && !uuid(after))
+      throw new AuthProviderError("invalid_input");
     const { token, item } = await this.owned(session, uploadId);
-    const result = await this.db.query<{id:string;title:string;mime_type:string}>(
-      "SELECT * FROM app_internal.find_media_duplicates($1,$2,$3,$4)",
-      [token,item.sha256,item.byte_size,after ?? null]);
-    const items=result.rows.slice(0,50).map(row=>({mediaId:row.id,title:row.title,mimeType:row.mime_type}));
-    return {items,nextCursor:result.rows.length>50 ? items[49].mediaId : null};
+    const result = await this.db.query<{
+      id: string;
+      title: string;
+      mime_type: string;
+    }>("SELECT * FROM app_internal.find_media_duplicates($1,$2,$3,$4)", [
+      token,
+      item.sha256,
+      item.byte_size,
+      after ?? null,
+    ]);
+    const items = result.rows
+      .slice(0, 50)
+      .map((row) => ({
+        mediaId: row.id,
+        title: row.title,
+        mimeType: row.mime_type,
+      }));
+    return {
+      items,
+      nextCursor: result.rows.length > 50 ? items[49].mediaId : null,
+    };
   }
   async status(session: string, uploadId: string) {
     const { item } = await this.owned(session, uploadId);
     return {
       uploadId: item.id,
-      ...(item.separate ? {separate:true} : {}),
+      ...(item.separate ? { separate: true } : {}),
       mediaId: item.media_id,
-      state: item.reused ? "reused" : item.cancelled_at ? "cancelled" : item.media_id ? "completed" : "pending",
+      state: item.reused
+        ? "reused"
+        : item.cancelled_at
+          ? "cancelled"
+          : item.media_id
+            ? "completed"
+            : "pending",
     };
   }
   async resolve(session: string, uploadId: string, input: unknown) {
-    const token=hash(session);
-    if(!uuid(uploadId)||!input||typeof input!=="object"||Array.isArray(input)) throw new AuthProviderError("invalid_input");
-    const value=input as Record<string,unknown>;
-    if(value.mode==="separate") {
-      if(Object.keys(value).some(k=>!["mode","confirmed"].includes(k))||value.confirmed!==true) throw new AuthProviderError("invalid_input");
-      await this.db.query("SELECT app_internal.keep_upload_separate($1,$2,$3)",[token,uploadId,true]);
-      return this.status(session,uploadId);
+    const token = hash(session);
+    if (
+      !uuid(uploadId) ||
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input)
+    )
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (value.mode === "separate") {
+      if (
+        Object.keys(value).some((k) => !["mode", "confirmed"].includes(k)) ||
+        value.confirmed !== true
+      )
+        throw new AuthProviderError("invalid_input");
+      await this.db.query(
+        "SELECT app_internal.keep_upload_separate($1,$2,$3)",
+        [token, uploadId, true],
+      );
+      return this.status(session, uploadId);
     }
-    if(Object.keys(value).some(k=>!["mediaId","confirmed"].includes(k))||!uuid(value.mediaId)||value.confirmed!==true) throw new AuthProviderError("invalid_input");
-    const result=await this.db.query<{id:string}>("SELECT app_internal.reuse_media_upload($1,$2,$3,$4) AS id",[token,uploadId,value.mediaId,true]);
-    return {uploadId,mediaId:result.rows[0].id,state:"reused"};
+    if (
+      Object.keys(value).some((k) => !["mediaId", "confirmed"].includes(k)) ||
+      !uuid(value.mediaId) ||
+      value.confirmed !== true
+    )
+      throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<{ id: string }>(
+      "SELECT app_internal.reuse_media_upload($1,$2,$3,$4) AS id",
+      [token, uploadId, value.mediaId, true],
+    );
+    return { uploadId, mediaId: result.rows[0].id, state: "reused" };
   }
   async cancel(session: string, uploadId: string) {
-    const token=hash(session);
+    const token = hash(session);
     if (!uuid(uploadId)) throw new AuthProviderError("invalid_input");
-    await this.db.query("SELECT app_internal.cancel_media_upload($1,$2)",[token,uploadId]);
-    return {uploadId,state:"cancelled"};
+    await this.db.query("SELECT app_internal.cancel_media_upload($1,$2)", [
+      token,
+      uploadId,
+    ]);
+    return { uploadId, state: "cancelled" };
   }
   async upload(
     session: string,
@@ -159,13 +221,18 @@ export class MediaUploadService {
       verified.sha256 !== item.sha256
     )
       throw new AuthProviderError("invalid_input");
-    if (!item.media_id && !item.separate && (await this.duplicates(session, uploadId)).items.length) {
+    if (
+      !item.media_id &&
+      !item.separate &&
+      (await this.duplicates(session, uploadId)).items.length
+    ) {
       // A concurrent retry may have just finalized this same upload. Its media
       // can appear in the duplicate list even though the initial item was pending.
       item = (await this.owned(session, uploadId)).item;
       if (item.reused) throw new DatabaseUnavailableError("conflict");
       if (item.cancelled_at) throw new AuthProviderError("denied");
-      if (!item.media_id && !item.separate) throw new DatabaseUnavailableError("conflict");
+      if (!item.media_id && !item.separate)
+        throw new DatabaseUnavailableError("conflict");
     }
     if (signal?.aborted) throw new AuthProviderError("unavailable");
     if (!item.media_id)

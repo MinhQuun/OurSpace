@@ -7,6 +7,9 @@ export async function GET(request: Request) {
   try {
     return await previewRuntime()(request);
   } catch {
-    return Response.json({ error: "unavailable" }, { status: 503, headers: previewHeaders() });
+    return Response.json(
+      { error: "unavailable" },
+      { status: 503, headers: previewHeaders() },
+    );
   }
 }

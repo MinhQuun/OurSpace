@@ -53,18 +53,24 @@ function shortId(accountId: string) {
   return accountId.length > 8 ? accountId.slice(0, 8) + "…" : accountId;
 }
 
-function SignedInHome({ session }: { session: { accountId: string } }): ReactNode {
+function SignedInHome({
+  session,
+}: {
+  session: { accountId: string };
+}): ReactNode {
   return (
     <>
       <p className="eyebrow">OUR SPACE</p>
       <h1>Chào mừng quay lại</h1>
       <p className="intro">
-        Trang chủ của bạn. Dữ liệu hiển thị chỉ những gì tài khoản này có
-        quyền xem; nội dung cá nhân của Partner không bị hiển thị qua inference.
+        Trang chủ của bạn. Dữ liệu hiển thị chỉ những gì tài khoản này có quyền
+        xem; nội dung cá nhân của Partner không bị hiển thị qua inference.
       </p>
       <section className="account-card" aria-busy={false}>
         <h2>Tài khoản của bạn</h2>
-        <p>Mã tài khoản: <code>{shortId(session.accountId)}</code></p>
+        <p>
+          Mã tài khoản: <code>{shortId(session.accountId)}</code>
+        </p>
         <div className="session-actions">
           <Link href="/account">Tài khoản &amp; cài đặt</Link>
           <Link href="/account/notifications">Thông báo</Link>
