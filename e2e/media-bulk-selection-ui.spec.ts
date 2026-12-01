@@ -357,6 +357,78 @@ test("Gallery multi-select favorites report partial failures and retry only fail
     expect(albumCommandsSeen).toHaveLength(3);
     expect(albumCommandsSeen[0].mediaId).toBe(failedMediaId);
     expect(albumCommandsSeen[2]).toEqual(albumCommandsSeen[0]);
+
+    await page.getByRole("button", { name: "Chọn nhiều", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Chọn tất cả media đã tải", exact: true })
+      .click();
+    await page.getByLabel("Album gỡ media", { exact: true }).selectOption(albumId);
+    let failRemovalOnce = true;
+    const removalCommandsSeen: Array<{
+      commandId: string;
+      albumId: string;
+      mediaId: string;
+    }> = [];
+    await page.route("**/api/media/album/media", async (route) => {
+      if (route.request().method() === "DELETE") {
+        const command = JSON.parse(route.request().postData() ?? "{}") as {
+          commandId: string;
+          albumId: string;
+          mediaId: string;
+        };
+        removalCommandsSeen.push(command);
+        if (failRemovalOnce) {
+          failRemovalOnce = false;
+          await route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({ error: "unavailable" }),
+          });
+          return;
+        }
+      }
+      await route.continue();
+    });
+    await page
+      .getByRole("button", {
+        name: "Gỡ media đã chọn khỏi album",
+        exact: true,
+      })
+      .click();
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: "Đã gỡ 1 media; 1 media chưa gỡ khỏi album" }),
+    ).toBeVisible();
+    const partialRemovals = await db.query(
+      "SELECT count(*)::integer AS total FROM m02.media_album WHERE album_id=$1 AND media_id=ANY($2::uuid[])",
+      [albumId, mediaIds],
+    );
+    expect(partialRemovals.rows[0].total).toBe(1);
+    await page
+      .getByRole("button", { name: "Thử lại gỡ khỏi album", exact: true })
+      .click();
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: "Đã gỡ 1 media khỏi album" }),
+    ).toBeVisible();
+    expect(removalCommandsSeen).toHaveLength(3);
+    expect(removalCommandsSeen[0].mediaId).toBeTruthy();
+    expect(removalCommandsSeen[0]).toEqual(removalCommandsSeen[2]);
+    const finalRemovals = await db.query(
+      "SELECT count(*)::integer AS total FROM m02.media_album WHERE album_id=$1 AND media_id=ANY($2::uuid[])",
+      [albumId, mediaIds],
+    );
+    expect(finalRemovals.rows[0].total).toBe(0);
+    const retainedAssetsAndSharedMemberships = await db.query(
+      "SELECT count(DISTINCT m.id)::integer AS assets,(SELECT count(*)::integer FROM m02.media_album a JOIN m02.media_copy_sources c ON c.copy_id=a.media_id WHERE a.album_id=$2 AND c.source_media_id=ANY($1::uuid[])) AS shared_memberships FROM m02.media m WHERE m.id=ANY($1::uuid[])",
+      [mediaIds, sharedAlbumId],
+    );
+    expect(retainedAssetsAndSharedMemberships.rows[0]).toEqual({
+      assets: 2,
+      shared_memberships: 2,
+    });
   } finally {
     await db.query(
       "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1",

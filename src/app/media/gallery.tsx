@@ -102,6 +102,10 @@ type AlbumAddCommand = {
   mode: AlbumDecision;
   sourceVersion: string | null;
 };
+type AlbumRemoveCommand = {
+  commandId: string;
+  albumId: string;
+};
 type TagBatchCommand = {
   commandId: string;
   spaceId: string | null;
@@ -157,6 +161,10 @@ export default function Gallery() {
   const [batchShareConfirmed, setBatchShareConfirmed] = useState(false);
   const [albumCommands, setAlbumCommands] = useState<
     Record<string, AlbumAddCommand>
+  >({});
+  const [batchRemoveAlbumId, setBatchRemoveAlbumId] = useState("");
+  const [albumRemoveCommands, setAlbumRemoveCommands] = useState<
+    Record<string, AlbumRemoveCommand>
   >({});
   const [batchTag, setBatchTag] = useState("");
   const [tagCommands, setTagCommands] = useState<
@@ -690,6 +698,78 @@ export default function Gallery() {
     batchAlbumMode,
     batchBusy,
     batchShareConfirmed,
+    items,
+    selectedIds,
+  ]);
+
+  const runAlbumRemoveBatch = useCallback(async () => {
+    const target = albumChoices.find(
+      (item) => item.id === batchRemoveAlbumId,
+    );
+    if (batchBusy || !target || selectedIds.length === 0) return;
+    setBatchBusy(true);
+    setBatchReport("");
+    const failures: string[] = [];
+    const successes: string[] = [];
+    const nextCommands = { ...albumRemoveCommands };
+    for (const id of selectedIds) {
+      if (!items.some((item) => item.id === id)) continue;
+      try {
+        let command = nextCommands[id];
+        if (!command || command.albumId !== target.id) {
+          command = { commandId: crypto.randomUUID(), albumId: target.id };
+          nextCommands[id] = command;
+          setAlbumRemoveCommands({ ...nextCommands });
+        }
+        const response = await fetch("/api/media/album/media", {
+          method: "DELETE",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            commandId: command.commandId,
+            albumId: command.albumId,
+            mediaId: id,
+          }),
+        });
+        if (response.status === 409) {
+          delete nextCommands[id];
+          throw new Error("album or media changed");
+        }
+        if (!response.ok) throw new Error("album membership removal failed");
+        delete nextCommands[id];
+        successes.push(id);
+      } catch {
+        failures.push(id);
+      }
+    }
+    setAlbumRemoveCommands(nextCommands);
+    setSelectedIds(failures);
+    setSelectionMode(failures.length > 0);
+    const failedNames = failures
+      .map((id) => items.find((item) => item.id === id)?.title ?? id)
+      .join(", ");
+    setBatchReport(
+      failures.length
+        ? "Đã gỡ " +
+            successes.length +
+            " media; " +
+            failures.length +
+            " media chưa gỡ khỏi album: " +
+            failedNames +
+            ". Thử lại để xử lý các mục còn lỗi."
+        : "Đã gỡ " +
+            successes.length +
+            " media khỏi album “" +
+            target.title +
+            "”. Media gốc và các album khác được giữ nguyên.",
+    );
+    setBatchBusy(false);
+  }, [
+    albumChoices,
+    albumRemoveCommands,
+    batchBusy,
+    batchRemoveAlbumId,
     items,
     selectedIds,
   ]);
@@ -1575,6 +1655,48 @@ export default function Gallery() {
                 {selectedIds.some((id) => !!albumCommands[id])
                   ? "Thử lại thêm vào album"
                   : "Thêm media đã chọn vào album"}
+              </button>
+              <label>
+                Album gỡ media
+                <select
+                  aria-label="Album gỡ media"
+                  value={batchRemoveAlbumId}
+                  disabled={
+                    batchBusy ||
+                    selectedIds.some((id) => !!albumRemoveCommands[id])
+                  }
+                  onChange={(event) => {
+                    setBatchRemoveAlbumId(event.target.value);
+                    setBatchReport("");
+                  }}
+                >
+                  <option value="">Chọn album có quyền chỉnh sửa</option>
+                  {albumChoices.map((choice) => (
+                    <option key={choice.id} value={choice.id}>
+                      {choice.title} — {choice.is_shared ? "Chia sẻ" : "Riêng tư"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p>
+                Gỡ chỉ xóa membership của album. Media gốc và quan hệ với album
+                khác vẫn được giữ nguyên.
+              </p>
+              <button
+                type="button"
+                disabled={
+                  batchBusy ||
+                  selectedIds.length === 0 ||
+                  !albumChoices.some(
+                    (choice) => choice.id === batchRemoveAlbumId,
+                  ) ||
+                  selectedIds.some((id) => !!albumCommands[id])
+                }
+                onClick={() => void runAlbumRemoveBatch()}
+              >
+                {selectedIds.some((id) => !!albumRemoveCommands[id])
+                  ? "Thử lại gỡ khỏi album"
+                  : "Gỡ media đã chọn khỏi album"}
               </button>
               <button
                 type="button"
