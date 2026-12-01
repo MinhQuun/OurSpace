@@ -2640,6 +2640,96 @@ ROLLBACK;''', self.database)
         with self.assertRaises(subprocess.CalledProcessError): transition(item,'purge')
         self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
 
+    def test_m02_media_variant_reservation_finalize_and_acl(self):
+        migrate(database=self.database); seed(self.database)
+        a='10000000-0000-4000-8000-000000000001'
+        b='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(a,'a'),(b,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Variant source','image/jpeg','media','{uuid.uuid4()}',128,repeat('a',64));",self.database)
+        source=sql(f"SELECT id FROM app_internal.binary_objects WHERE resource_id='{media}' AND purpose='original';",self.database)
+        original=sql(f"SELECT row_to_json(b) FROM app_internal.binary_objects b WHERE id='{source}';",self.database)
+        role='media_variant_'+uuid.uuid4().hex
+        functions='app_internal.begin_media_variant(text,uuid,uuid,bigint,uuid,jsonb),app_internal.finalize_media_variant(text,uuid,uuid,bigint,text),app_internal.list_media_variants(text,uuid),app_internal.resolve_media_variant(text,uuid),app_internal.resolve_readable_binary(text,uuid)'
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION {functions} TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        recipe='{"version":1,"rotate":90,"flipHorizontal":false,"flipVertical":false,"brightness":1,"contrast":1,"saturation":1}'
+        begin_command=str(uuid.uuid4())
+        def begin(command=begin_command,version=1,token='a',recipe_value=recipe):
+            return sql(f"SET ROLE {role}; SELECT row_to_json(v) FROM app_internal.begin_media_variant(repeat('{token}',64),'{command}','{media}',{version},NULL,'{recipe_value}'::jsonb) v;",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): begin(recipe_value='{"version":1}')
+        with self.assertRaises(subprocess.CalledProcessError): begin(version=99,command=str(uuid.uuid4()))
+        with self.assertRaises(subprocess.CalledProcessError): begin(token='b',command=str(uuid.uuid4()))
+        reservation=begin()
+        self.assertEqual(begin(),reservation)
+        reservation_data=json.loads(reservation)
+        variant=reservation_data['variant_id']
+        self.assertEqual(reservation_data['source_mime_type'],'image/jpeg')
+        self.assertEqual(reservation_data['source_byte_size'],128)
+        self.assertEqual(reservation_data['source_sha256'],'a'*64)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.resolve_readable_binary(repeat('a',64),'{variant}');",self.database),'0')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.resolve_media_variant(repeat('a',64),'{variant}');",self.database),'0')
+        finalize_command=str(uuid.uuid4())
+        def finalize(command=finalize_command,token='a',size=64,digest='b'*64):
+            return sql(f"SET ROLE {role}; SELECT app_internal.finalize_media_variant(repeat('{token}',64),'{command}','{variant}',{size},'{digest}');",self.database)
+        self.assertEqual(finalize(),variant)
+        self.assertEqual(finalize(),variant)
+        self.assertEqual(begin(),reservation)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_media_variants(repeat('a',64),'{media}');",self.database),'1')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT id FROM app_internal.resolve_media_variant(repeat('a',64),'{variant}');",self.database),variant)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.resolve_media_variant(repeat('b',64),'{variant}');",self.database),'0')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT purpose FROM app_internal.resolve_readable_binary(repeat('a',64),'{variant}');",self.database),'variant')
+        self.assertEqual(sql(f"SELECT row_to_json(b) FROM app_internal.binary_objects b WHERE id='{source}';",self.database),original)
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{finalize_command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{finalize_command}';",self.database),'1')
+        with self.assertRaises(subprocess.CalledProcessError): finalize(digest='c'*64)
+
+        pending_command=str(uuid.uuid4())
+        pending=json.loads(begin(command=pending_command))['variant_id']
+        sql(f"UPDATE m02.media SET title='Changed while editing' WHERE id='{media}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.finalize_media_variant(repeat('a',64),'{uuid.uuid4()}','{pending}',32,repeat('c',64));",self.database)
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.binary_objects WHERE id='{pending}';",self.database),'0')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.resolve_readable_binary(repeat('a',64),'{pending}');",self.database),'0')
+
+    def test_m02_media_variant_editor_role_and_revocation(self):
+        migrate(database=self.database); seed(self.database)
+        a='10000000-0000-4000-8000-000000000001'
+        b='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(a,'a'),(b,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Shared variant','image/jpeg','media','{uuid.uuid4()}',128,repeat('d',64));",self.database)
+        invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
+        sql(f"""BEGIN;
+INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('e',64));
+UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{media}','{a}','{b}','{space}','viewer');
+COMMIT;""",self.database)
+        role='media_variant_acl_'+uuid.uuid4().hex
+        functions='app_internal.begin_media_variant(text,uuid,uuid,bigint,uuid,jsonb),app_internal.finalize_media_variant(text,uuid,uuid,bigint,text),app_internal.list_media_variants(text,uuid)'
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION {functions} TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        recipe='{"version":1,"rotate":0,"flipHorizontal":false,"flipVertical":false,"brightness":1,"contrast":1,"saturation":1}'
+        def begin(token,command):
+            return sql(f"SET ROLE {role}; SELECT variant_id FROM app_internal.begin_media_variant(repeat('{token}',64),'{command}','{media}',1,NULL,'{recipe}'::jsonb);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): begin('b',str(uuid.uuid4()))
+        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}'; INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','editor');",self.database)
+        pending=begin('b',str(uuid.uuid4()))
+        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND grantee_id='{b}' AND revoked_at IS NULL;",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.finalize_media_variant(repeat('b',64),'{uuid.uuid4()}','{pending}',64,repeat('f',64));",self.database)
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.binary_objects WHERE id='{pending}';",self.database),'0')
+        owner_variant=sql(f"SET ROLE {role}; SELECT variant_id FROM app_internal.begin_media_variant(repeat('a',64),'{uuid.uuid4()}','{media}',1,NULL,'{recipe}'::jsonb);",self.database)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.finalize_media_variant(repeat('a',64),'{uuid.uuid4()}','{owner_variant}',64,repeat('1',64));",self.database),owner_variant)
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','viewer');",self.database)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_media_variants(repeat('b',64),'{media}');",self.database),'1')
+        with self.assertRaises(subprocess.CalledProcessError): begin('b',str(uuid.uuid4()))
+
     def test_album_library_query(self):
         migrate(database=self.database); seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
