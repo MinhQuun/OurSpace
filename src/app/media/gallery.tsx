@@ -1,7 +1,14 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import styles from "./gallery.module.css";
 import Viewer from "./viewer";
 import { usePreferences } from "../preference-runtime";
@@ -152,12 +159,15 @@ export default function Gallery() {
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchReport, setBatchReport] = useState("");
   const [albumChoices, setAlbumChoices] = useState<AlbumChoice[]>([]);
-  const [albumChoiceCursor, setAlbumChoiceCursor] = useState<string | null>(null);
+  const [albumChoiceCursor, setAlbumChoiceCursor] = useState<string | null>(
+    null,
+  );
   const [albumChoicesLoaded, setAlbumChoicesLoaded] = useState(false);
   const [albumChoicesBusy, setAlbumChoicesBusy] = useState(false);
   const [albumChoicesError, setAlbumChoicesError] = useState("");
   const [batchAlbumId, setBatchAlbumId] = useState("");
-  const [batchAlbumMode, setBatchAlbumMode] = useState<AlbumDecision>("private");
+  const [batchAlbumMode, setBatchAlbumMode] =
+    useState<AlbumDecision>("private");
   const [batchShareConfirmed, setBatchShareConfirmed] = useState(false);
   const [albumCommands, setAlbumCommands] = useState<
     Record<string, AlbumAddCommand>
@@ -403,8 +413,7 @@ export default function Gallery() {
       setOrderMessage("");
       try {
         if (
-          new TextEncoder().encode(JSON.stringify(command)).byteLength >
-          900_000
+          new TextEncoder().encode(JSON.stringify(command)).byteLength > 900_000
         ) {
           setOrderPending(null);
           setOrderError(
@@ -489,7 +498,14 @@ export default function Gallery() {
         setOrderBusy(false);
       }
     },
-    [album, albumOrderAccess, orderBusy, orderPending, readAlbumOrder, submitAlbumOrder],
+    [
+      album,
+      albumOrderAccess,
+      orderBusy,
+      orderPending,
+      readAlbumOrder,
+      submitAlbumOrder,
+    ],
   );
 
   const toggleSelected = useCallback((mediaId: string) => {
@@ -502,6 +518,83 @@ export default function Gallery() {
     setBatchReport("");
   }, []);
 
+  const selectAllResults = useCallback(async () => {
+    if (batchBusy || items.length === 0) return;
+    setBatchBusy(true);
+    setBatchReport("");
+    const ids: string[] = [];
+    const seenIds = new Set<string>();
+    const seenCursors = new Set<string>();
+    let after: string | null = null;
+    try {
+      for (;;) {
+        const query = new URLSearchParams();
+        query.set("sortBy", album ? "album" : sortBy);
+        if (after) query.set("after", after);
+        if (favorites) query.set("favorites", "true");
+        if (filters.text) query.set("q", filters.text);
+        if (filters.tag) query.set("tag", filters.tag);
+        if (filters.from) query.set("memoryFrom", filters.from);
+        if (filters.to) query.set("memoryTo", filters.to);
+        if (filters.uploadFrom) query.set("uploadedFrom", filters.uploadFrom);
+        if (filters.uploadTo) query.set("uploadedTo", filters.uploadTo);
+        query.set(
+          "timezone",
+          filters.uploadFrom || filters.uploadTo
+            ? filters.zone
+            : preferences.timezone,
+        );
+        if (filters.capturedFrom)
+          query.set("capturedFrom", filters.capturedFrom);
+        if (filters.capturedTo) query.set("capturedTo", filters.capturedTo);
+        if (type) query.set("type", type);
+        if (uploader) query.set("uploader", uploader);
+        if (album) query.set("album", album);
+        const response = await fetch("/api/media/list?" + query.toString(), {
+          cache: "no-store",
+          credentials: "same-origin",
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (!response.ok) throw new Error("gallery page unavailable");
+        const data = (await response.json()) as {
+          media: Media[];
+          nextCursor: string | null;
+        };
+        for (const item of data.media) {
+          if (seenIds.has(item.id))
+            throw new Error("gallery changed while loading pages");
+          seenIds.add(item.id);
+          ids.push(item.id);
+        }
+        if (!data.nextCursor) break;
+        if (seenCursors.has(data.nextCursor))
+          throw new Error("gallery pagination cursor repeated");
+        seenCursors.add(data.nextCursor);
+        after = data.nextCursor;
+      }
+      setSelectedIds((current) => [...new Set([...current, ...ids])]);
+      setBatchReport(
+        "Đã chọn " + ids.length + " media trong toàn bộ kết quả hiện tại.",
+      );
+    } catch {
+      setBatchReport(
+        "Không tải được toàn bộ các trang trong kết quả. Lựa chọn hiện tại được giữ nguyên; hãy thử lại.",
+      );
+    } finally {
+      setBatchBusy(false);
+    }
+  }, [
+    album,
+    batchBusy,
+    favorites,
+    filters,
+    items.length,
+    preferences.timezone,
+    sortBy,
+    type,
+    uploader,
+  ]);
+
   const runFavoriteBatch = useCallback(
     async (favorited: boolean) => {
       if (batchBusy || selectedIds.length === 0) return;
@@ -511,8 +604,6 @@ export default function Gallery() {
       const successes: string[] = [];
       const nextCommands = { ...favoriteCommands };
       for (const id of selectedIds) {
-        const item = items.find((candidate) => candidate.id === id);
-        if (!item) continue;
         try {
           let command = nextCommands[id];
           if (!command || command.favorited !== favorited) {
@@ -573,40 +664,38 @@ export default function Gallery() {
     },
     [batchBusy, favoriteCommands, favorites, items, selectedIds],
   );
-  const loadAlbumChoices = useCallback(
-    async (after: string | null = null) => {
-      setAlbumChoicesBusy(true);
-      setAlbumChoicesError("");
-      try {
-        const response = await fetch(
-          `/api/media/album?editable=true${after ? `&after=${encodeURIComponent(after)}` : ""}`,
-          { cache: "no-store", credentials: "same-origin" },
-        );
-        if (!response.ok) throw new Error("album list unavailable");
-        const data = (await response.json()) as {
-          albums: AlbumChoice[];
-          nextCursor: string | null;
-        };
-        setAlbumChoices((previous) =>
-          after
-            ? [
-                ...previous,
-                ...data.albums.filter(
-                  (candidate) => !previous.some((item) => item.id === candidate.id),
-                ),
-              ]
-            : data.albums,
-        );
-        setAlbumChoiceCursor(data.nextCursor);
-        setAlbumChoicesLoaded(true);
-      } catch {
-        setAlbumChoicesError("Không tải được album có quyền chỉnh sửa.");
-      } finally {
-        setAlbumChoicesBusy(false);
-      }
-    },
-    [],
-  );
+  const loadAlbumChoices = useCallback(async (after: string | null = null) => {
+    setAlbumChoicesBusy(true);
+    setAlbumChoicesError("");
+    try {
+      const response = await fetch(
+        `/api/media/album?editable=true${after ? `&after=${encodeURIComponent(after)}` : ""}`,
+        { cache: "no-store", credentials: "same-origin" },
+      );
+      if (!response.ok) throw new Error("album list unavailable");
+      const data = (await response.json()) as {
+        albums: AlbumChoice[];
+        nextCursor: string | null;
+      };
+      setAlbumChoices((previous) =>
+        after
+          ? [
+              ...previous,
+              ...data.albums.filter(
+                (candidate) =>
+                  !previous.some((item) => item.id === candidate.id),
+              ),
+            ]
+          : data.albums,
+      );
+      setAlbumChoiceCursor(data.nextCursor);
+      setAlbumChoicesLoaded(true);
+    } catch {
+      setAlbumChoicesError("Không tải được album có quyền chỉnh sửa.");
+    } finally {
+      setAlbumChoicesBusy(false);
+    }
+  }, []);
 
   const runAlbumBatch = useCallback(async () => {
     const target = albumChoices.find((item) => item.id === batchAlbumId);
@@ -623,8 +712,6 @@ export default function Gallery() {
     const successes: string[] = [];
     const nextCommands = { ...albumCommands };
     for (const id of selectedIds) {
-      const item = items.find((candidate) => candidate.id === id);
-      if (!item) continue;
       try {
         let command = nextCommands[id];
         if (
@@ -703,9 +790,7 @@ export default function Gallery() {
   ]);
 
   const runAlbumRemoveBatch = useCallback(async () => {
-    const target = albumChoices.find(
-      (item) => item.id === batchRemoveAlbumId,
-    );
+    const target = albumChoices.find((item) => item.id === batchRemoveAlbumId);
     if (batchBusy || !target || selectedIds.length === 0) return;
     setBatchBusy(true);
     setBatchReport("");
@@ -713,7 +798,6 @@ export default function Gallery() {
     const successes: string[] = [];
     const nextCommands = { ...albumRemoveCommands };
     for (const id of selectedIds) {
-      if (!items.some((item) => item.id === id)) continue;
       try {
         let command = nextCommands[id];
         if (!command || command.albumId !== target.id) {
@@ -784,8 +868,6 @@ export default function Gallery() {
       const successes: string[] = [];
       const nextCommands = { ...tagCommands };
       for (const id of selectedIds) {
-        const item = items.find((candidate) => candidate.id === id);
-        if (!item) continue;
         try {
           let pending = nextCommands[id];
           if (
@@ -811,8 +893,10 @@ export default function Gallery() {
             if (operation === "add") tagSet.add(tag);
             else tagSet.delete(tag);
             const nextTags = [...tagSet];
-            if (nextTags.length === currentTags.length &&
-                nextTags.every((value) => currentTags.includes(value))) {
+            if (
+              nextTags.length === currentTags.length &&
+              nextTags.every((value) => currentTags.includes(value))
+            ) {
               delete nextCommands[id];
               successes.push(id);
               continue;
@@ -1056,7 +1140,10 @@ export default function Gallery() {
               }}
             />
           </label>
-          <button type="submit" disabled={!!selected || orderLocked || batchBusy}>
+          <button
+            type="submit"
+            disabled={!!selected || orderLocked || batchBusy}
+          >
             Mở bộ sưu tập năm tải lên
           </button>
         </form>
@@ -1463,7 +1550,10 @@ export default function Gallery() {
           Làm mới thư viện
         </button>
       </p>
-      <section aria-label="Chọn nhiều media" className={styles.selectionToolbar}>
+      <section
+        aria-label="Chọn nhiều media"
+        className={styles.selectionToolbar}
+      >
         {!selectionMode ? (
           <button
             type="button"
@@ -1489,23 +1579,21 @@ export default function Gallery() {
               <button
                 type="button"
                 disabled={batchBusy || items.length === 0}
+                onClick={() => void selectAllResults()}
+              >
+                {batchBusy
+                  ? "Đang tải toàn bộ kết quả…"
+                  : "Chọn toàn bộ kết quả"}
+              </button>
+              <button
+                type="button"
+                disabled={batchBusy || selectedIds.length === 0}
                 onClick={() => {
-                  const visibleIds = items.map((item) => item.id);
-                  const allVisibleSelected = visibleIds.every((id) =>
-                    selectedIds.includes(id),
-                  );
-                  setSelectedIds((current) =>
-                    allVisibleSelected
-                      ? current.filter((id) => !visibleIds.includes(id))
-                      : [...new Set([...current, ...visibleIds])],
-                  );
+                  setSelectedIds([]);
                   setBatchReport("");
                 }}
               >
-                {items.length > 0 &&
-                items.every((item) => selectedIds.includes(item.id))
-                  ? "Bỏ chọn media đã tải"
-                  : "Chọn tất cả media đã tải"}
+                Bỏ chọn tất cả
               </button>
               <button
                 type="button"
@@ -1538,7 +1626,9 @@ export default function Gallery() {
                   batchBusy ||
                   !batchTag.trim() ||
                   selectedIds.length === 0 ||
-                  selectedIds.some((id) => tagCommands[id]?.operation === "remove")
+                  selectedIds.some(
+                    (id) => tagCommands[id]?.operation === "remove",
+                  )
                 }
                 onClick={() => void runTagBatch("add")}
               >
@@ -1556,7 +1646,9 @@ export default function Gallery() {
                 }
                 onClick={() => void runTagBatch("remove")}
               >
-                {selectedIds.some((id) => tagCommands[id]?.operation === "remove")
+                {selectedIds.some(
+                  (id) => tagCommands[id]?.operation === "remove",
+                )
                   ? "Thử lại bỏ nhãn đã chọn"
                   : "Bỏ nhãn đã chọn"}
               </button>
@@ -1565,7 +1657,9 @@ export default function Gallery() {
                 <select
                   aria-label="Album nhận media"
                   value={batchAlbumId}
-                  disabled={batchBusy || selectedIds.some((id) => !!albumCommands[id])}
+                  disabled={
+                    batchBusy || selectedIds.some((id) => !!albumCommands[id])
+                  }
                   onChange={(event) => {
                     setBatchAlbumId(event.target.value);
                     setBatchAlbumMode("private");
@@ -1576,7 +1670,8 @@ export default function Gallery() {
                   <option value="">Chọn album có quyền chỉnh sửa</option>
                   {albumChoices.map((choice) => (
                     <option key={choice.id} value={choice.id}>
-                      {choice.title} — {choice.is_shared ? "Chia sẻ" : "Riêng tư"}
+                      {choice.title} —{" "}
+                      {choice.is_shared ? "Chia sẻ" : "Riêng tư"}
                     </option>
                   ))}
                 </select>
@@ -1613,7 +1708,10 @@ export default function Gallery() {
                     <select
                       aria-label="Cách thêm media vào album chia sẻ"
                       value={batchAlbumMode}
-                      disabled={batchBusy || selectedIds.some((id) => !!albumCommands[id])}
+                      disabled={
+                        batchBusy ||
+                        selectedIds.some((id) => !!albumCommands[id])
+                      }
                       onChange={(event) => {
                         setBatchAlbumMode(event.target.value as AlbumDecision);
                         setBatchShareConfirmed(false);
@@ -1634,7 +1732,8 @@ export default function Gallery() {
                           setBatchShareConfirmed(event.target.checked)
                         }
                       />
-                      Tôi xác nhận thay đổi quyền truy cập cho từng media đã chọn.
+                      Tôi xác nhận thay đổi quyền truy cập cho từng media đã
+                      chọn.
                     </label>
                   )}
                 </>
@@ -1673,7 +1772,8 @@ export default function Gallery() {
                   <option value="">Chọn album có quyền chỉnh sửa</option>
                   {albumChoices.map((choice) => (
                     <option key={choice.id} value={choice.id}>
-                      {choice.title} — {choice.is_shared ? "Chia sẻ" : "Riêng tư"}
+                      {choice.title} —{" "}
+                      {choice.is_shared ? "Chia sẻ" : "Riêng tư"}
                     </option>
                   ))}
                 </select>
@@ -1710,7 +1810,7 @@ export default function Gallery() {
                 Thoát chọn nhiều
               </button>
             </div>
-            {batchBusy && <p role="status">Đang cập nhật yêu thích…</p>}
+            {batchBusy && <p role="status">Đang xử lý lựa chọn hàng loạt…</p>}
           </>
         )}
         {batchReport && <p role="status">{batchReport}</p>}
@@ -1770,72 +1870,77 @@ export default function Gallery() {
             <h2>{group.label}</h2>
             <ul className={styles.grid}>
               {group.items.map((item) => (
-          <li
-            key={item.id}
-            className={`${styles.card} ${selectedIds.includes(item.id) ? styles.selectedCard : ""}`}
-          >
-            {selectionMode && (
-              <label className={styles.cardSelection}>
-                <input
-                  type="checkbox"
-                  checked={selectedIds.includes(item.id)}
-                  disabled={batchBusy}
-                  aria-label={`Chọn ${item.title}`}
-                  onChange={() => toggleSelected(item.id)}
-                />
-                Chọn ảnh/video
-              </label>
-            )}
-            <button
-              type="button"
-              onClick={() =>
-                selectionMode ? toggleSelected(item.id) : setSelected(item.id)
-              }
-              aria-label={`Xem ${item.title}`}
-              aria-pressed={selectionMode ? selectedIds.includes(item.id) : undefined}
-              disabled={batchBusy}
-              style={{ width: "100%" }}
-            >
-              <Preview item={item} />
-            </button>
-            <h2>{item.title}</h2>
-            <p>
-              {item.mimeType} · {item.byteSize.toLocaleString("vi-VN")} byte
-            </p>
-            <p>
-              Ngày tải lên:{" "}
-              <time dateTime={item.createdAt}>
-                {formatDateTime(item.createdAt)}
-              </time>
-            </p>
-            {albumOrderEnabled && !orderFilteredMessage && (
-              <div
-                role="group"
-                aria-label={`Sắp xếp ${item.title} trong album`}
-                className={styles.orderActions}
-              >
-                <button
-                  type="button"
-                  aria-label={`Di chuyển ${item.title} lên trong album`}
-                  disabled={orderLocked || item.id === items[0]?.id}
-                  onClick={() => void moveAlbumMedia(item.id, -1)}
+                <li
+                  key={item.id}
+                  className={`${styles.card} ${selectedIds.includes(item.id) ? styles.selectedCard : ""}`}
                 >
-                  ↑ Lên
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Di chuyển ${item.title} xuống trong album`}
-                  disabled={
-                    orderLocked ||
-                    (!cursor && item.id === items.at(-1)?.id)
-                  }
-                  onClick={() => void moveAlbumMedia(item.id, 1)}
-                >
-                  ↓ Xuống
-                </button>
-              </div>
-            )}
-          </li>
+                  {selectionMode && (
+                    <label className={styles.cardSelection}>
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(item.id)}
+                        disabled={batchBusy}
+                        aria-label={`Chọn ${item.title}`}
+                        onChange={() => toggleSelected(item.id)}
+                      />
+                      Chọn ảnh/video
+                    </label>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      selectionMode
+                        ? toggleSelected(item.id)
+                        : setSelected(item.id)
+                    }
+                    aria-label={`Xem ${item.title}`}
+                    aria-pressed={
+                      selectionMode ? selectedIds.includes(item.id) : undefined
+                    }
+                    disabled={batchBusy}
+                    style={{ width: "100%" }}
+                  >
+                    <Preview item={item} />
+                  </button>
+                  <h2>{item.title}</h2>
+                  <p>
+                    {item.mimeType} · {item.byteSize.toLocaleString("vi-VN")}{" "}
+                    byte
+                  </p>
+                  <p>
+                    Ngày tải lên:{" "}
+                    <time dateTime={item.createdAt}>
+                      {formatDateTime(item.createdAt)}
+                    </time>
+                  </p>
+                  {albumOrderEnabled && !orderFilteredMessage && (
+                    <div
+                      role="group"
+                      aria-label={`Sắp xếp ${item.title} trong album`}
+                      className={styles.orderActions}
+                    >
+                      <button
+                        type="button"
+                        aria-label={`Di chuyển ${item.title} lên trong album`}
+                        disabled={orderLocked || item.id === items[0]?.id}
+                        onClick={() => void moveAlbumMedia(item.id, -1)}
+                      >
+                        ↑ Lên
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Di chuyển ${item.title} xuống trong album`}
+                        disabled={
+                          orderLocked ||
+                          (!cursor && item.id === items.at(-1)?.id)
+                        }
+                        onClick={() => void moveAlbumMedia(item.id, 1)}
+                      >
+                        ↓ Xuống
+                      </button>
+                    </div>
+                  )}
+                </li>
               ))}
             </ul>
           </section>
