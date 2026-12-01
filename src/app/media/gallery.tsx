@@ -22,6 +22,12 @@ type Media = {
   byteSize: number;
   createdAt: string;
 };
+type AlbumOrderCommand = {
+  commandId: string;
+  albumId: string;
+  version: string;
+  mediaIds: string[];
+};
 
 function Preview({ item }: { item: Media }) {
   const [failed, setFailed] = useState(false);
@@ -56,6 +62,16 @@ export default function Gallery() {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [albumRefresh, setAlbumRefresh] = useState(0);
   const [albumLocked, setAlbumLocked] = useState(false);
+  const [albumOrderAccess, setAlbumOrderAccess] = useState<{
+    canEdit: boolean;
+    version: string;
+  } | null>(null);
+  const [orderPending, setOrderPending] = useState<AlbumOrderCommand | null>(
+    null,
+  );
+  const [orderBusy, setOrderBusy] = useState(false);
+  const [orderError, setOrderError] = useState("");
+  const [orderMessage, setOrderMessage] = useState("");
   const [albumTrashed, setAlbumTrashed] = useState(false);
   const [textDraft, setTextDraft] = useState("");
   const [tagDraft, setTagDraft] = useState("");
@@ -166,6 +182,195 @@ export default function Gallery() {
     },
     [favorites, filters, type, uploader, album],
   );
+  const albumOrderEnabled =
+    !!album &&
+    albumOrderAccess?.canEdit === true &&
+    !favorites &&
+    !type &&
+    !uploader &&
+    !filters.text &&
+    !filters.tag &&
+    !filters.from &&
+    !filters.to &&
+    !filters.uploadFrom &&
+    !filters.uploadTo &&
+    !albumTrashed &&
+    !albumLocked;
+  const orderLocked = orderBusy || !!orderPending;
+  const albumActionLocked = albumLocked || orderLocked;
+  const orderFilteredMessage =
+    !!album &&
+    albumOrderAccess?.canEdit === true &&
+    (favorites ||
+      !!type ||
+      !!uploader ||
+      !!filters.text ||
+      !!filters.tag ||
+      !!filters.from ||
+      !!filters.to ||
+      !!filters.uploadFrom ||
+      !!filters.uploadTo);
+
+  const readAlbumOrder = useCallback(async (albumId: string) => {
+    const media: Media[] = [];
+    const seen = new Set<string>();
+    let after: string | null = null;
+    const cursors = new Set<string>();
+    for (;;) {
+      const query = new URLSearchParams({ album: albumId });
+      if (after) query.set("after", after);
+      const response = await fetch(`/api/media/list?${query}`, {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403)
+          throw new Error("Phiên đăng nhập hoặc quyền album đã hết hạn.");
+        throw new Error("Không tải đủ media đọc được trong album.");
+      }
+      const data = (await response.json()) as {
+        media: Media[];
+        nextCursor: string | null;
+      };
+      for (const item of data.media) {
+        if (seen.has(item.id))
+          throw new Error("Danh sách album vừa thay đổi. Hãy tải lại album.");
+        seen.add(item.id);
+        media.push(item);
+      }
+      if (media.length > 20_000)
+        throw new Error(
+          "Album có quá nhiều media để sắp xếp trong một thao tác an toàn.",
+        );
+      if (!data.nextCursor) break;
+      if (cursors.has(data.nextCursor))
+        throw new Error("Không thể tiếp tục tải thứ tự album.");
+      cursors.add(data.nextCursor);
+      after = data.nextCursor;
+    }
+    return media;
+  }, []);
+
+  const submitAlbumOrder = useCallback(
+    async (command: AlbumOrderCommand) => {
+      setOrderBusy(true);
+      setOrderError("");
+      setOrderMessage("");
+      try {
+        if (
+          new TextEncoder().encode(JSON.stringify(command)).byteLength >
+          900_000
+        ) {
+          setOrderPending(null);
+          setOrderError(
+            "Thứ tự album quá lớn cho một yêu cầu an toàn. Album cần được chia nhỏ trước khi sắp xếp.",
+          );
+          return;
+        }
+        const response = await fetch("/api/media/album/media", {
+          method: "PATCH",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(command),
+        });
+        if (response.status === 409) {
+          setOrderPending(null);
+          setOrderError(
+            "Album đã thay đổi trong lúc sắp xếp. Đã tải lại thứ tự; hãy thử thao tác lại.",
+          );
+          setAlbumRefresh((value) => value + 1);
+          void load();
+          return;
+        }
+        if ([400, 401, 403, 404].includes(response.status)) {
+          setOrderPending(null);
+          setOrderError(
+            response.status === 400
+              ? "Yêu cầu sắp xếp không còn hợp lệ. Hãy tải lại album."
+              : "Không còn quyền sắp xếp album. Hãy tải lại album.",
+          );
+          setAlbumRefresh((value) => value + 1);
+          return;
+        }
+        if (!response.ok) throw new Error("uncertain");
+        const result = (await response.json()) as { id: string };
+        if (result.id !== command.albumId) throw new Error("uncertain");
+        setOrderPending(null);
+        setOrderMessage("Đã cập nhật thứ tự media trong album.");
+        setAlbumRefresh((value) => value + 1);
+        await load();
+      } catch {
+        setOrderError(
+          "Chưa xác nhận được kết quả. Thử lại sẽ gửi đúng yêu cầu cũ.",
+        );
+      } finally {
+        setOrderBusy(false);
+      }
+    },
+    [load],
+  );
+
+  const moveAlbumMedia = useCallback(
+    async (mediaId: string, direction: -1 | 1) => {
+      if (orderBusy || orderPending || !album || !albumOrderAccess?.canEdit)
+        return;
+      setOrderError("");
+      setOrderMessage("");
+      setOrderBusy(true);
+      try {
+        const allMedia = await readAlbumOrder(album);
+        const from = allMedia.findIndex((item) => item.id === mediaId);
+        const to = from + direction;
+        if (from < 0 || to < 0 || to >= allMedia.length)
+          throw new Error("Media không còn trong album hoặc đã ở vị trí cuối.");
+        const mediaIds = allMedia.map((item) => item.id);
+        [mediaIds[from], mediaIds[to]] = [mediaIds[to], mediaIds[from]];
+        const command = {
+          commandId: crypto.randomUUID(),
+          albumId: album,
+          version: albumOrderAccess.version,
+          mediaIds,
+        };
+        setOrderPending(command);
+        await submitAlbumOrder(command);
+      } catch (error) {
+        setOrderError(
+          error instanceof Error
+            ? error.message
+            : "Không thể tải thứ tự album. Vui lòng thử lại.",
+        );
+      } finally {
+        setOrderBusy(false);
+      }
+    },
+    [album, albumOrderAccess, orderBusy, orderPending, readAlbumOrder, submitAlbumOrder],
+  );
+  useEffect(() => {
+    if (!orderPending) return;
+    const unload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    const click = (event: MouseEvent) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest("a[href]") &&
+        !window.confirm(
+          "Sắp xếp album chưa được xác nhận. Rời trang sẽ bỏ khả năng thử lại đúng yêu cầu cũ.",
+        )
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("beforeunload", unload);
+    document.addEventListener("click", click, true);
+    return () => {
+      window.removeEventListener("beforeunload", unload);
+      document.removeEventListener("click", click, true);
+    };
+  }, [orderPending]);
   const closeViewer = useCallback(() => {
     setSelected(null);
     if (
@@ -398,7 +603,7 @@ export default function Gallery() {
           )}
           <button
             type="button"
-            disabled={albumLocked}
+            disabled={albumActionLocked}
             onClick={() => {
               setTextDraft("");
               setTagDraft("");
@@ -428,7 +633,7 @@ export default function Gallery() {
         </fieldset>
       </form>
       <AlbumCreate
-        disabled={!!selected || albumLocked}
+        disabled={!!selected || albumActionLocked}
         created={(id) => {
           setAlbum(id);
           setAlbumRefresh((value) => value + 1);
@@ -444,7 +649,7 @@ export default function Gallery() {
       {libraryOpen && (
         <AlbumLibrary
           key={`library-${albumRefresh}`}
-          disabled={!!selected || albumLocked}
+          disabled={!!selected || albumActionLocked}
           open={(id) => {
             setAlbum(id);
             setLibraryOpen(false);
@@ -455,11 +660,11 @@ export default function Gallery() {
         key={`filter-${albumRefresh}`}
         value={album}
         change={setAlbum}
-        disabled={!!selected || albumLocked}
+        disabled={!!selected || albumActionLocked}
       />
       {album && (
         <AlbumEditor
-          key={album}
+          key={`editor-${album}-${albumRefresh}`}
           id={album}
           choices={items}
           trashed={() => {
@@ -467,9 +672,10 @@ export default function Gallery() {
             setAlbumRefresh((value) => value + 1);
             setAlbumTrashed(true);
           }}
-          disabled={!!selected}
+          disabled={!!selected || orderLocked}
           locked={setAlbumLocked}
           updated={() => setAlbumRefresh((value) => value + 1)}
+          orderAccess={setAlbumOrderAccess}
         />
       )}
       {albumTrashed && (
@@ -514,6 +720,24 @@ export default function Gallery() {
         </button>
       </p>
       {error && <p role="alert">{error}</p>}
+      {orderFilteredMessage && (
+        <p role="status">
+          Xóa bộ lọc tìm kiếm, loại media, người tải lên và yêu thích để sắp xếp
+          toàn bộ media đọc được trong album.
+        </p>
+      )}
+      {orderError && <p role="alert">{orderError}</p>}
+      {orderMessage && <p role="status">{orderMessage}</p>}
+      {orderPending && (
+        <button
+          type="button"
+          disabled={orderBusy}
+          onClick={() => void submitAlbumOrder(orderPending)}
+        >
+          {orderBusy ? "Đang xác minh thứ tự album…" : "Thử lại sắp xếp album"}
+        </button>
+      )}
+      {orderBusy && <p role="status">Đang tải thứ tự album…</p>}
       {error && !ended && (
         <button type="button" disabled={busy} onClick={() => void load(cursor)}>
           Thử lại
@@ -557,6 +781,33 @@ export default function Gallery() {
                 {formatDateTime(item.createdAt)}
               </time>
             </p>
+            {albumOrderEnabled && !orderFilteredMessage && (
+              <div
+                role="group"
+                aria-label={`Sắp xếp ${item.title} trong album`}
+                className={styles.orderActions}
+              >
+                <button
+                  type="button"
+                  aria-label={`Di chuyển ${item.title} lên trong album`}
+                  disabled={orderLocked || item.id === items[0]?.id}
+                  onClick={() => void moveAlbumMedia(item.id, -1)}
+                >
+                  ↑ Lên
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Di chuyển ${item.title} xuống trong album`}
+                  disabled={
+                    orderLocked ||
+                    (!cursor && item.id === items.at(-1)?.id)
+                  }
+                  onClick={() => void moveAlbumMedia(item.id, 1)}
+                >
+                  ↓ Xuống
+                </button>
+              </div>
+            )}
           </li>
         ))}
       </ul>

@@ -43,6 +43,7 @@ export default function AlbumEditor({
   disabled,
   locked,
   updated,
+  orderAccess,
   choices,
   trashed,
 }: {
@@ -51,6 +52,7 @@ export default function AlbumEditor({
   disabled: boolean;
   locked: (value: boolean) => void;
   updated: () => void;
+  orderAccess: (value: { canEdit: boolean; version: string } | null) => void;
   choices: { id: string; title: string }[];
 }) {
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -77,6 +79,7 @@ export default function AlbumEditor({
     const controller = new AbortController();
     reading.current = controller;
     setDetail(null);
+    orderAccess(null);
     try {
       const response = await fetch(
         `/api/media/album?id=${encodeURIComponent(id)}`,
@@ -88,14 +91,17 @@ export default function AlbumEditor({
       );
       if (!response.ok) throw new Error("unavailable");
       const data = (await response.json()) as Detail;
-      if (!controller.signal.aborted) setDetail(data);
+      if (!controller.signal.aborted) {
+        setDetail(data);
+        orderAccess({ canEdit: data.can_edit, version: data.version });
+      }
     } catch {
       if (!controller.signal.aborted)
         setError(
           "Album không còn khả dụng hoặc chưa thể xác minh quyền. Hãy tải lại thông tin.",
         );
     }
-  }, [id]);
+  }, [id, orderAccess]);
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0);
     const visibility = () => {
@@ -110,10 +116,11 @@ export default function AlbumEditor({
       window.clearTimeout(timer);
       reading.current?.abort();
       writing.current?.abort();
+      orderAccess(null);
       window.removeEventListener("pageshow", visibility);
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [load]);
+  }, [load, orderAccess]);
   useEffect(() => {
     dirty.current = !!draft || !!coverDraft || !!pending || trashLocked;
     locked(dirty.current);

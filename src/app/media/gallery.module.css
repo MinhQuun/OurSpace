@@ -18,6 +18,16 @@
 .card p {
   font-size: 0.875rem;
 }
+.orderActions {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+.orderActions button {
+  min-height: 44px;
+  flex: 1;
+  touch-action: manipulation;
+}
 .preview,
 .fallback {
   width: 100%;
