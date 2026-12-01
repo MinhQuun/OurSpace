@@ -2362,3 +2362,9 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Real HTTP E2E PASS1/1 (29.9s): rejects partner without album edit access and duplicate IDs; exact retry succeeds; stale version conflicts; reloaded gallery reflects the persisted reordered IDs. Lint, typecheck and production build PASS.
 - HTTP command slice complete; user-facing desktop/mobile reorder controls remain next. Stage04 and full P0 remain incomplete.
 - Implementation commit 3e1593bf12424387fef8d9399bf817be387c2f52 PUSHED; exact origin/master SHA verified. Knowns OS-9C0CGD done.
+
+## Task04.117 - Gallery album reorder controls (Knowns OS-B4AR1M)
+- Added touch-sized, keyboard-accessible move-up/move-down controls for a selected editable album. Controls are hidden while unrelated filters are active and are driven by AlbumEditor’s revalidated `can_edit` and version. Before a move, the UI loads every readable album page, rejects repeated cursors/IDs and oversized commands, and sends the versioned idempotent API command. Unreadable member IDs are never fetched into the client payload. A lost/uncertain response retains the byte-identical command for retry and guards navigation; conflicts refresh album details and gallery order.
+- Lint, typecheck and production build PASS. DB-backed Playwright desktop and mobile cases both reported `ok` (2/2), verifying pagination over 51 readable media, exclusion and position preservation for an interleaved unreadable member, exact retry after the server committed but the response was aborted, and refreshed order. The Playwright parent then stalled during managed Node server shutdown and was interrupted; assertions passed, but the runner did not return a clean exit status. Runner shutdown remains an infrastructure follow-up.
+- Album reorder controls are implemented; Stage04 and full M01-M10 P0 remain incomplete.
+- Implementation commit 656420f (`feat(m02): add album reorder controls`); report checkpoint follows. Knowns OS-B4AR1M done.
