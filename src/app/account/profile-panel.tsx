@@ -100,7 +100,9 @@ export default function ProfilePanel({ onExpired }: { onExpired: () => void }) {
       }
       if (response.status === 409) {
         setError(true);
-        setMessage("Hồ sơ đã thay đổi. Đã tải bản mới; hãy kiểm tra trước khi lưu lại.");
+        setMessage(
+          "Hồ sơ đã thay đổi. Đã tải bản mới; hãy kiểm tra trước khi lưu lại.",
+        );
         await fetchProfile();
         return;
       }

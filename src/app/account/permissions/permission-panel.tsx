@@ -55,14 +55,16 @@ export default function PermissionPanel({
         } else if (inspectResponse.status === 401) {
           setLogin(true);
           setMessage("Vui lòng đăng nhập để kiểm tra quyền của bạn.");
-        } else if (inspectResponse.status === 404 || inspectResponse.status === 400)
+        } else if (
+          inspectResponse.status === 404 ||
+          inspectResponse.status === 400
+        )
           setMessage("Không thể xem quyền của nội dung này.");
         else if (inspectResponse.status === 429)
           setMessage("Bạn đã kiểm tra nhiều lần. Vui lòng thử lại sau.");
         else setMessage("Chưa thể kiểm tra quyền. Vui lòng thử lại.");
       } catch {
-        if (active)
-          setMessage("Không thể kết nối. Vui lòng thử lại.");
+        if (active) setMessage("Không thể kết nối. Vui lòng thử lại.");
       }
       try {
         const grantsResponse = await fetch(
@@ -120,12 +122,14 @@ export default function PermissionPanel({
           <ul>
             {grantees.map((g) => (
               <li key={g.grant_id}>
-                {g.recipient_name ?? g.recipient_id} — {roles[g.role as keyof typeof roles] ?? g.role}
+                {g.recipient_name ?? g.recipient_id} —{" "}
+                {roles[g.role as keyof typeof roles] ?? g.role}
               </li>
             ))}
           </ul>
           <p className="field-help">
-            Danh sách chỉ bao gồm người bạn đã cho phép và được hệ thống xác nhận.
+            Danh sách chỉ bao gồm người bạn đã cho phép và được hệ thống xác
+            nhận.
           </p>
         </div>
       )}

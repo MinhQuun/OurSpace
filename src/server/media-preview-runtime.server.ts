@@ -5,7 +5,9 @@ import { createDatabase } from "./database.server";
 import { mediaPreviewHandler } from "./media-preview-http.server";
 import { PrivateStorage } from "./private-storage.server";
 
-const handlers: Partial<Record<"thumbnail" | "viewer", ReturnType<typeof mediaPreviewHandler>>> = {};
+const handlers: Partial<
+  Record<"thumbnail" | "viewer", ReturnType<typeof mediaPreviewHandler>>
+> = {};
 
 export function previewRuntime(kind: "thumbnail" | "viewer" = "thumbnail") {
   const cached = handlers[kind];
@@ -25,7 +27,16 @@ export function previewRuntime(kind: "thumbnail" | "viewer" = "thumbnail") {
     origin: auth.origin,
     sessions: auth.sessions,
     budgets: auth.pairing,
-    previews: new MediaPreviewService(createDatabase(process.env.DATABASE_URL ?? ""), storage, limits, Number(kind === "viewer" ? process.env.MEDIA_VIEWER_MAX_EDGE : process.env.MEDIA_PREVIEW_MAX_EDGE)),
+    previews: new MediaPreviewService(
+      createDatabase(process.env.DATABASE_URL ?? ""),
+      storage,
+      limits,
+      Number(
+        kind === "viewer"
+          ? process.env.MEDIA_VIEWER_MAX_EDGE
+          : process.env.MEDIA_PREVIEW_MAX_EDGE,
+      ),
+    ),
   });
   handlers[kind] = handler;
   return handler;

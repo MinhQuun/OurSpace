@@ -57,7 +57,8 @@ export default function PreferenceRuntime({
       }
       if (!response.ok) return;
       const data = (await response.json()) as { preferences?: unknown };
-      if (data.preferences) setPreferences(normalizePreferences(data.preferences));
+      if (data.preferences)
+        setPreferences(normalizePreferences(data.preferences));
     } catch {
       // Unauthenticated or offline pages keep the accessible defaults.
     }

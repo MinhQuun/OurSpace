@@ -9,16 +9,39 @@ const secret = "a".repeat(42) + "Q";
 const cookie = `ourspace_session=${id}:${secret}`;
 
 function fixture() {
-  const actor = vi.fn<(session: string) => Promise<string | null>>(async () => id);
-  const consumeRequest = vi.fn<(session: string, action: string) => Promise<{ allowed: boolean; retry_after: number }>>(async () => ({ allowed: true, retry_after: 0 }));
-  const read = vi.fn<(session: string, id: string, signal?: AbortSignal) => Promise<Buffer | null>>(async () => Buffer.from("thumbnail"));
+  const actor = vi.fn<(session: string) => Promise<string | null>>(
+    async () => id,
+  );
+  const consumeRequest = vi.fn<
+    (
+      session: string,
+      action: string,
+    ) => Promise<{ allowed: boolean; retry_after: number }>
+  >(async () => ({ allowed: true, retry_after: 0 }));
+  const read = vi.fn<
+    (
+      session: string,
+      id: string,
+      signal?: AbortSignal,
+    ) => Promise<Buffer | null>
+  >(async () => Buffer.from("thumbnail"));
   return {
-    actor, consumeRequest, read,
-    handler: mediaPreviewHandler({ origin, sessions: { actor }, budgets: { consumeRequest }, previews: { read } }),
+    actor,
+    consumeRequest,
+    read,
+    handler: mediaPreviewHandler({
+      origin,
+      sessions: { actor },
+      budgets: { consumeRequest },
+      previews: { read },
+    }),
   };
 }
 
-function request(query = `?mediaId=${id}`, headers: HeadersInit = { Cookie: cookie }) {
+function request(
+  query = `?mediaId=${id}`,
+  headers: HeadersInit = { Cookie: cookie },
+) {
   return new Request(`${origin}/api/media/preview${query}`, { headers });
 }
 
@@ -30,7 +53,9 @@ describe("private media preview HTTP", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toBe("image/webp");
     expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect(response.headers.get("Cross-Origin-Resource-Policy")).toBe("same-origin");
+    expect(response.headers.get("Cross-Origin-Resource-Policy")).toBe(
+      "same-origin",
+    );
     expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(response.headers.get("Vary")).toBe("Cookie");
     expect(await response.text()).toBe("thumbnail");
@@ -41,10 +66,28 @@ describe("private media preview HTTP", () => {
 
   it("rejects different origins, missing or duplicate cookies, and revoked sessions without touching storage", async () => {
     const f = fixture();
-    expect((await f.handler(request(undefined, { Cookie: cookie, Origin: "https://else.example" }))).status).toBe(403);
-    expect((await f.handler(request(undefined, { Cookie: cookie, "Sec-Fetch-Site": "same-site" }))).status).toBe(403);
+    expect(
+      (
+        await f.handler(
+          request(undefined, {
+            Cookie: cookie,
+            Origin: "https://else.example",
+          }),
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await f.handler(
+          request(undefined, { Cookie: cookie, "Sec-Fetch-Site": "same-site" }),
+        )
+      ).status,
+    ).toBe(403);
     expect((await f.handler(request(undefined, {}))).status).toBe(401);
-    expect((await f.handler(request(undefined, { Cookie: `${cookie}; ${cookie}` }))).status).toBe(401);
+    expect(
+      (await f.handler(request(undefined, { Cookie: `${cookie}; ${cookie}` })))
+        .status,
+    ).toBe(401);
     expect(f.actor).not.toHaveBeenCalled();
     f.actor.mockResolvedValueOnce(null);
     expect((await f.handler(request())).status).toBe(401);
@@ -54,7 +97,12 @@ describe("private media preview HTTP", () => {
 
   it("rejects malformed ids and refuses storage work when the preview budget is exhausted", async () => {
     const f = fixture();
-    for (const query of ["", "?mediaId=bad", `?mediaId=${id}&mediaId=${id}`, `?mediaId=${id}&bucket=private`])
+    for (const query of [
+      "",
+      "?mediaId=bad",
+      `?mediaId=${id}&mediaId=${id}`,
+      `?mediaId=${id}&bucket=private`,
+    ])
       expect((await f.handler(request(query))).status).toBe(400);
     expect(f.consumeRequest).not.toHaveBeenCalled();
     f.consumeRequest.mockResolvedValueOnce({ allowed: false, retry_after: 11 });

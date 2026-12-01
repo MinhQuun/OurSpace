@@ -4,6 +4,86 @@ import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 import sharp from "sharp";
 import { localStorageToken } from "./support/local-storage";
+test("album library cards search page and open",async({page,context})=>{
+ const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
+ const user=randomUUID(),session=randomUUID(),token=randomBytes(32).toString("base64url"),hash=createHash("sha256").update(token).digest("hex");
+ try{
+  await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[user]);
+  await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[session,user,hash]);
+  await db.query("SELECT app_internal.register_album($1,gen_random_uuid(),'Card '||lpad(n::text,3,'0'),NULL) FROM generate_series(1,53) n",[hash]);
+  await context.addCookies([{name:"ourspace_session",value:session+":"+token,url:"http://127.0.0.1:3103",httpOnly:true,sameSite:"Lax"}]);
+  await page.goto("/media");
+  await page.getByRole("button",{name:"Mở thư viện album",exact:true}).click();
+  const library=page.getByRole("region",{name:"Thư viện album",exact:true});
+  await library.getByLabel("Sắp xếp album",{exact:true}).selectOption("name");
+  await expect(library.getByRole("listitem")).toHaveCount(50);
+  await library.getByRole("button",{name:"Tải thêm thẻ album",exact:true}).click();
+  await expect(library.getByRole("listitem")).toHaveCount(53);
+  await library.getByLabel("Phạm vi album",{exact:true}).selectOption("shared");
+  await expect(library.getByText(/Chưa có album được chia sẻ/)).toBeVisible();
+  await library.getByLabel("Phạm vi album",{exact:true}).selectOption("mine");
+  await library.getByLabel("Tìm tên album",{exact:true}).fill("card 053");
+  await library.getByRole("button",{name:"Tìm album",exact:true}).click();
+  await expect(library.getByRole("listitem")).toHaveCount(1);
+  await library.getByRole("button",{name:"Mở album Card 053",exact:true}).click();
+  await expect(page.getByLabel("Tên album đang chọn",{exact:true})).toHaveValue("Card 053");
+  const selectedAlbum=await page.getByLabel("Album",{exact:true}).inputValue();
+  await page.getByRole("link",{name:"Quản lý quyền album",exact:true}).click();
+  await expect(page).toHaveURL(new RegExp("/account/permissions/"+selectedAlbum+"$"));
+  await expect(page.getByRole("heading",{name:"Chủ sở hữu",exact:true})).toBeVisible();
+  await page.goto("/media");
+  await page.getByRole("button",{name:"Thêm album",exact:true}).click();
+  await page.getByLabel("Album",{exact:true}).selectOption(selectedAlbum);
+  await expect(page.getByLabel("Tên album đang chọn",{exact:true})).toHaveValue("Card 053");
+  await page.getByLabel("Tên album đang chọn",{exact:true}).fill("Unsaved");
+  page.once("dialog",async dialog=>{expect(dialog.message()).toContain("Bỏ bản nháp");await dialog.dismiss();});
+  await page.getByRole("link",{name:"Quản lý quyền album",exact:true}).click();
+  await expect(page).toHaveURL(/\/media$/);
+  await expect(page.getByLabel("Tên album đang chọn",{exact:true})).toHaveValue("Unsaved");
+  await page.getByRole("button",{name:"Mở thư viện album",exact:true}).click();
+  await expect(library.getByRole("button",{name:"Mở album Card 053",exact:true})).toBeDisabled();
+  await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE owner_id=$1 AND kind='album'",[user]);
+  await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
+  await expect(library.getByRole("listitem")).toHaveCount(0);
+ }finally{await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1",[user]);await db.end();}
+});
+
+test("expired album cleanup retains restorable albums",async({page,context})=>{
+ const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
+ const user=randomUUID(),session=randomUUID(),token=randomBytes(32).toString("base64url"),hash=createHash("sha256").update(token).digest("hex");
+ try{
+  await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[user]);
+  await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[session,user,hash]);
+  const albums:string[]=[];
+  for(const title of ["Expired fixture album","Restorable fixture album"]){
+   const album=(await db.query("SELECT app_internal.register_album($1,gen_random_uuid(),$2,NULL) id",[hash,title])).rows[0].id;albums.push(album);
+   await db.query("SELECT app_internal.trash_album($1,gen_random_uuid(),$2,1,true)",[hash,album]);
+  }
+  await db.query("UPDATE m10.trashed_items SET expires_at=now()-interval '1 day' WHERE source_id=$1",[albums[0]]);
+  const other=randomUUID();
+  await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[other]);
+  await db.query("INSERT INTO m10.trashed_items(owner_id,source_module,source_type,source_id,title_key,expires_at) VALUES ($1,'M02','media',gen_random_uuid(),'Foreign expired fixture',now()-interval '1 day')",[other]);
+  await context.addCookies([{name:"ourspace_session",value:session+":"+token,url:"http://127.0.0.1:3103",httpOnly:true,sameSite:"Lax"}]);
+  await page.goto("/account/trash");
+  const old=page.getByRole("listitem").filter({hasText:"Expired fixture album"});
+  const recent=page.getByRole("listitem").filter({hasText:"Restorable fixture album"});
+  await expect(page.getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByText("Foreign expired fixture",{exact:true})).toHaveCount(0);
+  await expect(old.getByRole("button",{name:"Khôi phục",exact:true})).toBeDisabled();
+  await expect(recent.getByRole("button",{name:"Khôi phục",exact:true})).toBeEnabled();
+  await page.getByRole("button",{name:"Dọn mục hết hạn (1)",exact:true}).click();
+  await expect(page.getByText("Đã dọn 1 mục đã hết hạn.",{exact:true})).toBeVisible();
+  await expect(old).toHaveCount(0);
+  await expect(recent.getByRole("button",{name:"Khôi phục",exact:true})).toBeEnabled();
+  expect((await db.query("SELECT state FROM m10.trashed_items WHERE owner_id=$1",[other])).rows[0].state).toBe("trashed");
+  expect((await db.query("SELECT id FROM m02.album WHERE id=$1",[albums[0]])).rowCount).toBe(0);
+  expect((await db.query("SELECT id FROM m02.album WHERE id=$1",[albums[1]])).rowCount).toBe(1);
+  await recent.getByRole("button",{name:"Khôi phục",exact:true}).click();
+  await expect(page.getByText("Đã khôi phục nội dung.",{exact:true})).toBeVisible();
+  expect((await db.query("SELECT deleted_at FROM m10.resources WHERE id=$1",[albums[1]])).rows[0].deleted_at).toBeNull();
+ }finally{await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1",[user]);await db.end();}
+});
+
 test("album metadata editor retries and detects concurrent changes",async({page,context})=>{
  test.setTimeout(60000);
  const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
@@ -66,7 +146,7 @@ test("viewer manages album membership and retries uncertain changes",async({page
   const albums=(await db.query("SELECT app_internal.register_album($1,gen_random_uuid(),'Synthetic destination',NULL) AS id FROM generate_series(1,2)",[hash])).rows;
   const headers={Origin:"http://127.0.0.1:3103",Cookie:"ourspace_session="+session+":"+token};
   const bytes=await sharp({create:{width:12,height:9,channels:3,background:"green"}}).png().toBuffer();
-  const begin=await request.post("/api/media/upload",{headers,data:{commandId:randomUUID(),title:"Album member fixture",mimeType:"image/png",byteSize:bytes.length,sha256:createHash("sha256").update(bytes).digest("hex")}});
+  const begin=await request.post("/api/media/upload",{headers,data:{commandId:randomUUID(),title:"Album member fixture",originalName:"original-album-member.png",mimeType:"image/png",byteSize:bytes.length,sha256:createHash("sha256").update(bytes).digest("hex")}});
   expect(begin.status()).toBe(200);
   const uploaded=await request.put("/api/media/upload?uploadId="+(await begin.json()).uploadId,{headers:{...headers,"Content-Type":"application/octet-stream"},data:bytes});
   expect(uploaded.status()).toBe(200);const media=(await uploaded.json()).mediaId;
@@ -130,6 +210,82 @@ test("viewer manages album membership and retries uncertain changes",async({page
   await panel.getByRole("button",{name:"Lưu bìa album",exact:true}).click();
   await expect(panel.locator("p").filter({hasText:/^Bìa mặc định$/})).toBeVisible();
   expect((await db.query("SELECT cover_media_id FROM m02.album WHERE id=$1",[albums[1].id])).rows[0].cover_media_id).toBeNull();
+  const trashButton=panel.getByRole("button",{name:"Xóa album",exact:true});
+  await expect(trashButton).toBeDisabled();
+  await panel.getByRole("checkbox").check();
+  await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1",[albums[1].id]);
+  await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
+  await panel.getByRole("button",{name:"Hủy xác nhận xóa album",exact:true}).click();
+  await expect(page.getByLabel("Album",{exact:true})).toBeEnabled();
+  await db.query("UPDATE m10.resources SET deleted_at=NULL WHERE id=$1",[albums[1].id]);
+  await panel.getByRole("button",{name:"Tải lại thông tin album",exact:true}).click();
+  await panel.getByRole("checkbox").check();
+  await db.query("UPDATE m02.album SET updated_at=clock_timestamp() WHERE id=$1",[albums[1].id]);
+  await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
+  await trashButton.click();
+  await expect(panel.getByRole("alert")).toContainText("Album hoặc quyền đã thay đổi");
+  await expect(panel.getByRole("checkbox")).not.toBeChecked();
+  expect((await db.query("SELECT deleted_at FROM m10.resources WHERE id=$1",[albums[1].id])).rows[0].deleted_at).toBeNull();
+  await panel.getByRole("checkbox").check();
+  const trashBodies:string[]=[];let loseTrash=true;
+  await page.route("**/api/media/album",async route=>{
+   if(route.request().method()!=="DELETE"){await route.fallback();return;}
+   trashBodies.push(route.request().postData()!);const response=await route.fetch();
+   if(loseTrash){loseTrash=false;expect(response.status()).toBe(200);await route.abort();}else await route.fulfill({response});
+  });
+  await trashButton.click();
+  await expect(panel.getByRole("alert")).toContainText("Chưa xác nhận được kết quả xóa album");
+  await page.evaluate(()=>window.dispatchEvent(new Event("pageshow")));
+  await panel.getByRole("button",{name:"Thử lại xóa album",exact:true}).click();
+  await expect(page.getByText("Đã đưa album vào thùng rác; ảnh/video gốc được giữ nguyên.",{exact:false})).toBeVisible();
+  expect(trashBodies).toHaveLength(2);expect(trashBodies[0]).toBe(trashBodies[1]);
+  await expect(page.getByLabel("Album",{exact:true})).toHaveValue("");
+  await expect(page.getByRole("button",{name:"Xem Album member fixture",exact:true})).toBeVisible();
+  await page.getByRole("link",{name:"Mở thùng rác để khôi phục",exact:true}).click();
+  const purgeRequests:string[]=[];
+  page.on("request",request=>{if(new URL(request.url()).pathname==="/api/trash/purge")purgeRequests.push(request.postData()??"");});
+  page.once("dialog",async dialog=>{expect(dialog.message()).toContain("không thể khôi phục");await dialog.dismiss();});
+  await page.getByRole("button",{name:"Xóa vĩnh viễn",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Khôi phục",exact:true})).toBeEnabled();
+  expect(purgeRequests).toHaveLength(0);
+  const restoreBodies:string[]=[];let loseRestore=true;
+  await page.route("**/api/trash/restore",async route=>{
+   restoreBodies.push(route.request().postData()!);const response=await route.fetch();
+   if(loseRestore){loseRestore=false;expect(response.status()).toBe(200);await route.abort();}else await route.fulfill({response});
+  });
+  await page.getByRole("button",{name:"Khôi phục",exact:true}).click();
+  await expect(page.getByRole("alert").filter({hasText:"Chưa xác nhận được kết quả"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Xóa vĩnh viễn",exact:true})).toBeDisabled();
+  await expect(page.getByRole("button",{name:"Tải lại",exact:true})).toBeDisabled();
+  await page.getByRole("button",{name:"Thử lại thao tác chưa xác nhận",exact:true}).click();
+  await expect(page.getByText("Đã khôi phục nội dung.",{exact:true})).toBeVisible();
+  expect(restoreBodies).toHaveLength(2);expect(restoreBodies[0]).toBe(restoreBodies[1]);
+  expect((await db.query("SELECT count(*)::int n FROM app_internal.audit_events WHERE command_id=$1",[JSON.parse(restoreBodies[0]).commandId])).rows[0].n).toBe(1);
+  await page.goto("/media");
+  await page.getByLabel("Album",{exact:true}).selectOption(albums[1].id);
+  await expect(page.getByRole("button",{name:"Xem Album member fixture",exact:true})).toBeVisible();
+  expect((await db.query("SELECT deleted_at FROM m10.resources WHERE id=ANY($1::uuid[])",[[media,albums[1].id]])).rows.every(row=>row.deleted_at===null)).toBe(true);
+  await page.getByLabel("Tôi xác nhận đưa album vào thùng rác và giữ nguyên ảnh/video gốc.",{exact:true}).check();
+  await page.getByRole("button",{name:"Xóa album",exact:true}).click();
+  await page.getByRole("link",{name:"Mở thùng rác để khôi phục",exact:true}).click();
+  const purgeBodies:string[]=[];let losePurge=true;
+  await page.route("**/api/trash/purge",async route=>{
+   purgeBodies.push(route.request().postData()!);const response=await route.fetch();
+   if(losePurge){losePurge=false;expect(response.status()).toBe(200);await route.abort();}else await route.fulfill({response});
+  });
+  page.once("dialog",async dialog=>{expect(dialog.message()).toContain("không thể khôi phục");await dialog.accept();});
+  await page.getByRole("button",{name:"Xóa vĩnh viễn",exact:true}).click();
+  await expect(page.getByRole("alert").filter({hasText:"Chưa xác nhận được kết quả"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Khôi phục",exact:true})).toBeDisabled();
+  await page.getByRole("button",{name:"Thử lại thao tác chưa xác nhận",exact:true}).click();
+  await expect(page.getByText("Đã xử lý xóa vĩnh viễn theo quy tắc của phân hệ nguồn.",{exact:true})).toBeVisible();
+  expect(purgeBodies).toHaveLength(2);expect(purgeBodies[0]).toBe(purgeBodies[1]);
+  expect((await db.query("SELECT count(*)::int n FROM app_internal.audit_events WHERE command_id=$1",[JSON.parse(purgeBodies[0]).commandId])).rows[0].n).toBe(1);
+  expect((await db.query("SELECT id FROM m02.album WHERE id=$1",[albums[1].id])).rowCount).toBe(0);
+  expect((await db.query("SELECT album_id FROM m02.media_album WHERE album_id=$1",[albums[1].id])).rowCount).toBe(0);
+  expect((await db.query("SELECT deleted_at FROM m10.resources WHERE id=$1",[media])).rows[0].deleted_at).toBeNull();
+  await page.goto("/media");
+  await expect(page.getByRole("button",{name:"Xem Album member fixture",exact:true})).toBeVisible();
  }finally{await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1",[user]);await db.end();}
 });
 test("create private album retries a lost response without duplication",async({page,context})=>{
@@ -237,10 +393,10 @@ test("upload queue isolates bad files and retry preserves completed images",asyn
   expect(rows).toHaveLength(2);
   for(const row of rows){const stored=await request.get("http://127.0.0.1:55435/object/media/"+row.object_key,{headers});expect(await stored.body()).toEqual(row.title==="first.png"?png:jpg);}
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
-  const intent={commandId:randomUUID(),title:"recover.png",mimeType:"image/png",byteSize:png.length,sha256:createHash("sha256").update(png).digest("hex")};
+  const intent={commandId:randomUUID(),title:"recover.png",originalName:"recover.png",mimeType:"image/png",byteSize:png.length,sha256:createHash("sha256").update(png).digest("hex")};
   const reserved=await context.request.post("/api/media/upload",{headers:{Origin:"http://127.0.0.1:3103"},data:intent});
   expect(reserved.status()).toBe(200);const uploadId=(await reserved.json()).uploadId;
-  const discard=await context.request.post("/api/media/upload",{headers:{Origin:"http://127.0.0.1:3103"},data:{...intent,commandId:randomUUID(),title:"discard.png"}});
+  const discard=await context.request.post("/api/media/upload",{headers:{Origin:"http://127.0.0.1:3103"},data:{...intent,commandId:randomUUID(),title:"discard.png",originalName:"discard.png"}});
   const discardId=(await discard.json()).uploadId;
 
   page.on("dialog",dialog=>dialog.accept());

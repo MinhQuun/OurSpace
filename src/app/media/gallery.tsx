@@ -1,109 +1,480 @@
 "use client";
+/* eslint-disable @next/next/no-img-element */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import styles from "./gallery.module.css";
 import Viewer from "./viewer";
 import { usePreferences } from "../preference-runtime";
-import { timezones, defaultPreferences } from "../../modules/m10/profile/preferences";
+import {
+  timezones,
+  defaultPreferences,
+} from "../../modules/m10/profile/preferences";
 import UploaderFilter from "./uploader-filter";
 import AlbumFilter from "./album-filter";
 import AlbumCreate from "./album-create";
 import AlbumEditor from "./album-editor";
+import AlbumLibrary from "./album-library";
 
-type Media = { id: string; title: string; mimeType: string; byteSize: number; createdAt: string };
+type Media = {
+  id: string;
+  title: string;
+  mimeType: string;
+  byteSize: number;
+  createdAt: string;
+};
+type TimelineGrouping = "day" | "month" | "year";
+type TimelineGroup = { key: string; label: string; items: Media[] };
+
+function groupByUploadDate(
+  items: Media[],
+  grouping: TimelineGrouping,
+  timezone: string,
+): TimelineGroup[] {
+  const keyFormatter = new Intl.DateTimeFormat("en", {
+    timeZone: timezone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const labelOptions: Intl.DateTimeFormatOptions =
+    grouping === "day"
+      ? { weekday: "long", day: "numeric", month: "long", year: "numeric" }
+      : grouping === "month"
+        ? { month: "long", year: "numeric" }
+        : { year: "numeric" };
+  const labelFormatter = new Intl.DateTimeFormat("vi-VN", {
+    timeZone: timezone,
+    ...labelOptions,
+  });
+  const groups = new Map<string, TimelineGroup>();
+
+  for (const item of items) {
+    const date = new Date(item.createdAt);
+    const parts = Object.fromEntries(
+      keyFormatter
+        .formatToParts(date)
+        .filter((part) => part.type !== "literal")
+        .map((part) => [part.type, part.value]),
+    ) as Record<string, string>;
+    const key =
+      grouping === "day"
+        ? `${parts.year}-${parts.month}-${parts.day}`
+        : grouping === "month"
+          ? `${parts.year}-${parts.month}`
+          : parts.year;
+    const group = groups.get(key);
+    if (group) group.items.push(item);
+    else
+      groups.set(key, {
+        key,
+        label: labelFormatter.format(date),
+        items: [item],
+      });
+  }
+  return [...groups.values()];
+}
+type AlbumOrderCommand = {
+  commandId: string;
+  albumId: string;
+  version: string;
+  mediaIds: string[];
+};
 
 function Preview({ item }: { item: Media }) {
   const [failed, setFailed] = useState(false);
-  if (failed || !["image/jpeg", "image/png", "image/webp"].includes(item.mimeType)) {
+  if (
+    failed ||
+    !["image/jpeg", "image/png", "image/webp"].includes(item.mimeType)
+  ) {
     return <div className={styles.fallback}>Chưa có bản xem trước</div>;
   }
   // Native same-origin requests carry the session cookie; never send private images through an optimizer.
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img className={styles.preview} src={`/api/media/preview/${item.id}`} alt={item.title}
-    loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
+  return (
+    <img
+      className={styles.preview}
+      src={`/api/media/preview/${item.id}`}
+      alt={item.title}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+    />
+  );
 }
 
 export default function Gallery() {
   const { preferences, formatDateTime } = usePreferences();
   const [items, setItems] = useState<Media[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
+  const [grouping, setGrouping] = useState<TimelineGrouping>("day");
   const [favorites, setFavorites] = useState(false);
   const [type, setType] = useState("");
   const [uploader, setUploader] = useState("");
   const [album, setAlbum] = useState("");
-  const [albumRefresh,setAlbumRefresh]=useState(0);
-  const [albumLocked,setAlbumLocked]=useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [albumRefresh, setAlbumRefresh] = useState(0);
+  const [albumLocked, setAlbumLocked] = useState(false);
+  const [albumOrderAccess, setAlbumOrderAccess] = useState<{
+    canEdit: boolean;
+    version: string;
+  } | null>(null);
+  const [orderPending, setOrderPending] = useState<AlbumOrderCommand | null>(
+    null,
+  );
+  const [orderBusy, setOrderBusy] = useState(false);
+  const [orderError, setOrderError] = useState("");
+  const [orderMessage, setOrderMessage] = useState("");
+  const [albumTrashed, setAlbumTrashed] = useState(false);
+  const [smartYear, setSmartYear] = useState("");
+  const [smartYearError, setSmartYearError] = useState("");
   const [textDraft, setTextDraft] = useState("");
   const [tagDraft, setTagDraft] = useState("");
   const [fromDraft, setFromDraft] = useState("");
   const [toDraft, setToDraft] = useState("");
   const [uploadFromDraft, setUploadFromDraft] = useState("");
   const [uploadToDraft, setUploadToDraft] = useState("");
-  const [zoneOverride, setZoneOverride] = useState<string|null>(null);
+  const [capturedFromDraft, setCapturedFromDraft] = useState("");
+  const [capturedToDraft, setCapturedToDraft] = useState("");
+  const [zoneOverride, setZoneOverride] = useState<string | null>(null);
   const zoneDraft = zoneOverride ?? preferences.timezone;
   const [filterError, setFilterError] = useState("");
-  const [filters, setFilters] = useState({ text: "", tag: "", from: "", to: "", uploadFrom: "", uploadTo: "", zone: defaultPreferences.timezone });
-  const updateItem = useCallback((item: Media) => setItems(previous => previous.map(old => old.id === item.id ? item : old)), []);
+  const [filters, setFilters] = useState({
+    text: "",
+    tag: "",
+    from: "",
+    to: "",
+    uploadFrom: "",
+    uploadTo: "",
+    capturedFrom: "",
+    capturedTo: "",
+    zone: defaultPreferences.timezone,
+  });
+  const updateItem = useCallback(
+    (item: Media) =>
+      setItems((previous) =>
+        previous.map((old) => (old.id === item.id ? item : old)),
+      ),
+    [],
+  );
   const [cursor, setCursor] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const [ended, setEnded] = useState(false);
+  const timelineGroups = useMemo(
+    () => groupByUploadDate(items, grouping, preferences.timezone),
+    [items, grouping, preferences.timezone],
+  );
   const request = useRef<AbortController | null>(null);
   const viewerDenied = useCallback(() => {
-    setSelected(null); setItems([]); setCursor(null);
-    setError("Media không còn khả dụng hoặc phiên đăng nhập đã kết thúc. Hãy làm mới thư viện.");
+    setSelected(null);
+    setItems([]);
+    setCursor(null);
+    setError(
+      "Media không còn khả dụng hoặc phiên đăng nhập đã kết thúc. Hãy làm mới thư viện.",
+    );
   }, []);
 
-  const load = useCallback(async (after: string | null = null) => {
-    request.current?.abort();
-    const controller = new AbortController();
-    request.current = controller;
-    setBusy(true); setError(""); setEnded(false);
-    if (!after) { setSelected(null); setItems([]); setCursor(null); }
-    try {
-      const query = new URLSearchParams();
-      if (after) query.set("after", after);
-      if (favorites) query.set("favorites", "true");
-      if (filters.text) query.set("q", filters.text);
-      if (filters.tag) query.set("tag", filters.tag);
-      if (filters.from) query.set("memoryFrom", filters.from);
-      if (filters.to) query.set("memoryTo", filters.to);
-      if (filters.uploadFrom) query.set("uploadedFrom", filters.uploadFrom);
-      if (filters.uploadTo) query.set("uploadedTo", filters.uploadTo);
-      if (filters.uploadFrom || filters.uploadTo) query.set("timezone", filters.zone);
-      if (type) query.set("type", type);
-      if (uploader) query.set("uploader", uploader);
-      if (album) query.set("album", album);
-      const response = await fetch(`/api/media/list${query.size ? `?${query}` : ""}`, {
-        cache: "no-store", credentials: "same-origin", signal: controller.signal,
-      });
-      if (controller.signal.aborted) return;
-      if (response.status === 401 || response.status === 403) {
-        setItems([]); setCursor(null); setEnded(true);
-        setError("Phiên đăng nhập đã kết thúc. Vui lòng đăng nhập lại."); return;
+  const load = useCallback(
+    async (after: string | null = null) => {
+      request.current?.abort();
+      const controller = new AbortController();
+      request.current = controller;
+      setBusy(true);
+      setError("");
+      setEnded(false);
+      if (!after) {
+        setSelected(null);
+        setItems([]);
+        setCursor(null);
       }
-      if (!response.ok) throw new Error("list failed");
-      const data = await response.json() as { media: Media[]; nextCursor: string | null };
-      if (controller.signal.aborted) return;
-      setItems(previous => after ? [...previous, ...data.media.filter(item => !previous.some(old => old.id === item.id))] : data.media);
-      setCursor(data.nextCursor);
-    } catch {
-      if (!controller.signal.aborted) setError("Không tải được thư viện. Vui lòng thử lại.");
-    } finally {
-      if (!controller.signal.aborted) setBusy(false);
+      try {
+        const query = new URLSearchParams();
+        if (after) query.set("after", after);
+        if (favorites) query.set("favorites", "true");
+        if (filters.text) query.set("q", filters.text);
+        if (filters.tag) query.set("tag", filters.tag);
+        if (filters.from) query.set("memoryFrom", filters.from);
+        if (filters.to) query.set("memoryTo", filters.to);
+        if (filters.uploadFrom) query.set("uploadedFrom", filters.uploadFrom);
+        if (filters.uploadTo) query.set("uploadedTo", filters.uploadTo);
+        if (filters.uploadFrom || filters.uploadTo)
+          query.set("timezone", filters.zone);
+        if (filters.capturedFrom)
+          query.set("capturedFrom", filters.capturedFrom);
+        if (filters.capturedTo) query.set("capturedTo", filters.capturedTo);
+        if (type) query.set("type", type);
+        if (uploader) query.set("uploader", uploader);
+        if (album) query.set("album", album);
+        const response = await fetch(
+          `/api/media/list${query.size ? `?${query}` : ""}`,
+          {
+            cache: "no-store",
+            credentials: "same-origin",
+            signal: controller.signal,
+          },
+        );
+        if (controller.signal.aborted) return;
+        if (response.status === 401 || response.status === 403) {
+          setItems([]);
+          setCursor(null);
+          setEnded(true);
+          setError("Phiên đăng nhập đã kết thúc. Vui lòng đăng nhập lại.");
+          return;
+        }
+        if (!response.ok) throw new Error("list failed");
+        const data = (await response.json()) as {
+          media: Media[];
+          nextCursor: string | null;
+        };
+        if (controller.signal.aborted) return;
+        setItems((previous) =>
+          after
+            ? [
+                ...previous,
+                ...data.media.filter(
+                  (item) => !previous.some((old) => old.id === item.id),
+                ),
+              ]
+            : data.media,
+        );
+        setCursor(data.nextCursor);
+      } catch {
+        if (!controller.signal.aborted)
+          setError("Không tải được thư viện. Vui lòng thử lại.");
+      } finally {
+        if (!controller.signal.aborted) setBusy(false);
+      }
+    },
+    [favorites, filters, type, uploader, album],
+  );
+  const albumOrderEnabled =
+    !!album &&
+    albumOrderAccess?.canEdit === true &&
+    !favorites &&
+    !type &&
+    !uploader &&
+    !filters.text &&
+    !filters.tag &&
+    !filters.from &&
+    !filters.to &&
+    !filters.uploadFrom &&
+    !filters.uploadTo &&
+    !filters.capturedFrom &&
+    !filters.capturedTo &&
+    !albumTrashed &&
+    !albumLocked;
+  const orderLocked = orderBusy || !!orderPending;
+  const albumActionLocked = albumLocked || orderLocked;
+  const orderFilteredMessage =
+    !!album &&
+    albumOrderAccess?.canEdit === true &&
+    (favorites ||
+      !!type ||
+      !!uploader ||
+      !!filters.text ||
+      !!filters.tag ||
+      !!filters.from ||
+      !!filters.to ||
+      !!filters.uploadFrom ||
+      !!filters.uploadTo ||
+      !!filters.capturedFrom ||
+      !!filters.capturedTo);
+
+  const readAlbumOrder = useCallback(async (albumId: string) => {
+    const media: Media[] = [];
+    const seen = new Set<string>();
+    let after: string | null = null;
+    const cursors = new Set<string>();
+    for (;;) {
+      const query = new URLSearchParams({ album: albumId });
+      if (after) query.set("after", after);
+      const response = await fetch(`/api/media/list?${query}`, {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403)
+          throw new Error("Phiên đăng nhập hoặc quyền album đã hết hạn.");
+        throw new Error("Không tải đủ media đọc được trong album.");
+      }
+      const data = (await response.json()) as {
+        media: Media[];
+        nextCursor: string | null;
+      };
+      for (const item of data.media) {
+        if (seen.has(item.id))
+          throw new Error("Danh sách album vừa thay đổi. Hãy tải lại album.");
+        seen.add(item.id);
+        media.push(item);
+      }
+      if (media.length > 20_000)
+        throw new Error(
+          "Album có quá nhiều media để sắp xếp trong một thao tác an toàn.",
+        );
+      if (!data.nextCursor) break;
+      if (cursors.has(data.nextCursor))
+        throw new Error("Không thể tiếp tục tải thứ tự album.");
+      cursors.add(data.nextCursor);
+      after = data.nextCursor;
     }
-  }, [favorites, filters, type, uploader, album]);
-  const closeViewer = useCallback(() => { setSelected(null); if (favorites || filters.text || filters.tag || filters.from || filters.to || filters.uploadFrom || filters.uploadTo || type || uploader || album) void load(); }, [favorites, filters, type, uploader, album, load]);
+    return media;
+  }, []);
+
+  const submitAlbumOrder = useCallback(
+    async (command: AlbumOrderCommand) => {
+      setOrderBusy(true);
+      setOrderError("");
+      setOrderMessage("");
+      try {
+        if (
+          new TextEncoder().encode(JSON.stringify(command)).byteLength >
+          900_000
+        ) {
+          setOrderPending(null);
+          setOrderError(
+            "Thứ tự album quá lớn cho một yêu cầu an toàn. Album cần được chia nhỏ trước khi sắp xếp.",
+          );
+          return;
+        }
+        const response = await fetch("/api/media/album/media", {
+          method: "PATCH",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(command),
+        });
+        if (response.status === 409) {
+          setOrderPending(null);
+          setOrderError(
+            "Album đã thay đổi trong lúc sắp xếp. Đã tải lại thứ tự; hãy thử thao tác lại.",
+          );
+          setAlbumRefresh((value) => value + 1);
+          void load();
+          return;
+        }
+        if ([400, 401, 403, 404].includes(response.status)) {
+          setOrderPending(null);
+          setOrderError(
+            response.status === 400
+              ? "Yêu cầu sắp xếp không còn hợp lệ. Hãy tải lại album."
+              : "Không còn quyền sắp xếp album. Hãy tải lại album.",
+          );
+          setAlbumRefresh((value) => value + 1);
+          return;
+        }
+        if (!response.ok) throw new Error("uncertain");
+        const result = (await response.json()) as { id: string };
+        if (result.id !== command.albumId) throw new Error("uncertain");
+        setOrderPending(null);
+        setOrderMessage("Đã cập nhật thứ tự media trong album.");
+        setAlbumRefresh((value) => value + 1);
+        await load();
+      } catch {
+        setOrderError(
+          "Chưa xác nhận được kết quả. Thử lại sẽ gửi đúng yêu cầu cũ.",
+        );
+      } finally {
+        setOrderBusy(false);
+      }
+    },
+    [load],
+  );
+
+  const moveAlbumMedia = useCallback(
+    async (mediaId: string, direction: -1 | 1) => {
+      if (orderBusy || orderPending || !album || !albumOrderAccess?.canEdit)
+        return;
+      setOrderError("");
+      setOrderMessage("");
+      setOrderBusy(true);
+      try {
+        const allMedia = await readAlbumOrder(album);
+        const from = allMedia.findIndex((item) => item.id === mediaId);
+        const to = from + direction;
+        if (from < 0 || to < 0 || to >= allMedia.length)
+          throw new Error("Media không còn trong album hoặc đã ở vị trí cuối.");
+        const mediaIds = allMedia.map((item) => item.id);
+        [mediaIds[from], mediaIds[to]] = [mediaIds[to], mediaIds[from]];
+        const command = {
+          commandId: crypto.randomUUID(),
+          albumId: album,
+          version: albumOrderAccess.version,
+          mediaIds,
+        };
+        setOrderPending(command);
+        await submitAlbumOrder(command);
+      } catch (error) {
+        setOrderError(
+          error instanceof Error
+            ? error.message
+            : "Không thể tải thứ tự album. Vui lòng thử lại.",
+        );
+      } finally {
+        setOrderBusy(false);
+      }
+    },
+    [album, albumOrderAccess, orderBusy, orderPending, readAlbumOrder, submitAlbumOrder],
+  );
+  useEffect(() => {
+    if (!orderPending) return;
+    const unload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    const click = (event: MouseEvent) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest("a[href]") &&
+        !window.confirm(
+          "Sắp xếp album chưa được xác nhận. Rời trang sẽ bỏ khả năng thử lại đúng yêu cầu cũ.",
+        )
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("beforeunload", unload);
+    document.addEventListener("click", click, true);
+    return () => {
+      window.removeEventListener("beforeunload", unload);
+      document.removeEventListener("click", click, true);
+    };
+  }, [orderPending]);
+  const closeViewer = useCallback(() => {
+    setSelected(null);
+    if (
+      favorites ||
+      filters.text ||
+      filters.tag ||
+      filters.from ||
+      filters.to ||
+      filters.uploadFrom ||
+      filters.uploadTo ||
+      filters.capturedFrom ||
+      filters.capturedTo ||
+      type ||
+      uploader ||
+      album
+    )
+      void load();
+  }, [favorites, filters, type, uploader, album, load]);
 
   useEffect(() => {
     const initialLoad = window.setTimeout(() => void load(), 0);
-    return () => { window.clearTimeout(initialLoad); request.current?.abort(); };
+    return () => {
+      window.clearTimeout(initialLoad);
+      request.current?.abort();
+    };
   }, [load]);
   useEffect(() => {
     const visibility = () => {
       if (selected) return; // Viewer masks and revalidates itself without losing the draft.
       if (document.visibilityState === "hidden") {
-        request.current?.abort(); setSelected(null); setItems([]); setCursor(null); setBusy(true);
+        request.current?.abort();
+        setSelected(null);
+        setItems([]);
+        setCursor(null);
+        setBusy(true);
       } else void load();
     };
     window.addEventListener("pageshow", visibility);
@@ -114,51 +485,643 @@ export default function Gallery() {
     };
   }, [load, selected]);
 
-  return <section aria-label="Thư viện media" aria-busy={busy}>
-    <form onSubmit={event => { event.preventDefault(); if(fromDraft && toDraft && fromDraft>toDraft){setFilterError("Ngày bắt đầu không được sau ngày kết thúc.");return;} if(uploadFromDraft && uploadToDraft && uploadFromDraft>uploadToDraft){setFilterError("Ngày tải lên bắt đầu không được sau ngày kết thúc.");return;} setFilterError(""); setFilters({text: textDraft.trim(), tag: tagDraft.trim(), from: fromDraft, to: toDraft, uploadFrom: uploadFromDraft, uploadTo: uploadToDraft, zone: zoneDraft}); }}>
-      <fieldset disabled={!!selected}>
-        <legend>Tìm kiếm media</legend>
-        <p>Tìm trong tiêu đề, mô tả và nhãn. Các điều kiện được kết hợp với nhau.</p>
-        <label>Từ khóa<input value={textDraft} onChange={event => setTextDraft(event.target.value)} /></label>
-        <label>Nhãn chính xác<input value={tagDraft} onChange={event => setTagDraft(event.target.value)} /></label>
-        <p>Khoảng ngày kỷ niệm bao gồm cả hai mốc. Media chưa đặt ngày kỷ niệm sẽ không khớp.</p>
-        <label>Ngày kỷ niệm từ<input type="date" min="0001-01-01" max="9999-12-31" value={fromDraft} onChange={event=>setFromDraft(event.target.value)} /></label>
-        <label>Ngày kỷ niệm đến<input type="date" min="0001-01-01" max="9999-12-31" value={toDraft} onChange={event=>setToDraft(event.target.value)} /></label>
-        <p>Ngày tải lên được tính theo múi giờ đã chọn, độc lập với ngày kỷ niệm.</p>
-        <label>Ngày tải lên từ<input type="date" min="0001-01-01" max="9999-12-31" value={uploadFromDraft} onChange={event=>setUploadFromDraft(event.target.value)} /></label>
-        <label>Ngày tải lên đến<input type="date" min="0001-01-01" max="9999-12-31" value={uploadToDraft} onChange={event=>setUploadToDraft(event.target.value)} /></label>
-        <label>Múi giờ ngày tải lên<select aria-label="Múi giờ ngày tải lên" value={zoneDraft} onChange={event=>setZoneOverride(event.target.value)}>{[...new Set([...timezones, preferences.timezone])].map(zone=><option key={zone} value={zone}>{zone}</option>)}</select></label>
-        {filters.uploadFrom&&<button type="button" onClick={()=>{setUploadFromDraft("");setFilterError("");setFilters(previous=>({...previous,uploadFrom:""}));}}>Xóa ngày tải lên bắt đầu</button>}
-        {filters.uploadTo&&<button type="button" onClick={()=>{setUploadToDraft("");setFilterError("");setFilters(previous=>({...previous,uploadTo:""}));}}>Xóa ngày tải lên kết thúc</button>}
-        {filterError&&<p role="alert">{filterError}</p>}
-        <button type="submit">Áp dụng tìm kiếm</button>
-        {filters.from&&<button type="button" onClick={()=>{setFromDraft("");setFilterError("");setFilters(previous=>({...previous,from:""}));}}>Xóa ngày bắt đầu</button>}
-        {filters.to&&<button type="button" onClick={()=>{setToDraft("");setFilterError("");setFilters(previous=>({...previous,to:""}));}}>Xóa ngày kết thúc</button>}
-        {filters.text && <button type="button" onClick={() => { setTextDraft(""); setFilters(previous => ({...previous, text: ""})); }}>Xóa từ khóa</button>}
-        {filters.tag && <button type="button" onClick={() => { setTagDraft(""); setFilters(previous => ({...previous, tag: ""})); }}>Xóa lọc nhãn</button>}
-        <button type="button" disabled={albumLocked} onClick={() => { setTextDraft(""); setTagDraft(""); setFromDraft(""); setToDraft(""); setFilterError(""); setUploadFromDraft(""); setUploadToDraft(""); setZoneOverride(null); setFilters({text: "", tag: "", from: "", to: "", uploadFrom: "", uploadTo: "", zone: preferences.timezone}); setFavorites(false); setType(""); setUploader(""); setAlbum(""); }}>Xóa tất cả bộ lọc</button>
-      </fieldset>
-    </form>
-    <AlbumCreate disabled={!!selected||albumLocked} created={id=>{setAlbum(id);setAlbumRefresh(value=>value+1);}} />
-    <AlbumFilter key={albumRefresh} value={album} change={setAlbum} disabled={!!selected||albumLocked} />
-    {album&&<AlbumEditor key={album} id={album} choices={items} disabled={!!selected} locked={setAlbumLocked} updated={()=>setAlbumRefresh(value=>value+1)} />}
-    <UploaderFilter value={uploader} change={setUploader} disabled={!!selected} />
-    <label>Loại media<select aria-label="Loại media" value={type} disabled={!!selected} onChange={event => setType(event.target.value)}><option value="">Tất cả loại</option><option value="photo">Ảnh</option><option value="video">Video</option></select></label>
-    <label>Hiển thị<select aria-label="Hiển thị media" value={favorites ? "favorites" : "all"} disabled={!!selected} onChange={event => setFavorites(event.target.value === "favorites")}><option value="all">Tất cả media</option><option value="favorites">Yêu thích của tôi</option></select></label>
-    <p><button type="button" disabled={busy} onClick={() => void load()}>Làm mới thư viện</button></p>
-    {error && <p role="alert">{error}</p>}
-    {error && !ended && <button type="button" disabled={busy} onClick={() => void load(cursor)}>Thử lại</button>}
-    {!busy && !error && items.length === 0 && <p>{filters.text || filters.tag || filters.from || filters.to || filters.uploadFrom || filters.uploadTo || type || uploader || album ? "Không có media phù hợp với bộ lọc." : favorites ? "Chưa có media yêu thích còn khả dụng." : "Chưa có media. Tải ảnh đầu tiên để lưu kỷ niệm."}</p>}
-    <ul className={styles.grid}>
-      {items.map(item => <li key={item.id} className={styles.card}>
-        <button type="button" onClick={() => setSelected(item.id)} aria-label={`Xem ${item.title}`} style={{width:"100%"}}><Preview item={item} /></button>
-        <h2>{item.title}</h2>
-        <p>{item.mimeType} · {item.byteSize.toLocaleString("vi-VN")} byte</p>
-        <p>Ngày tải lên: <time dateTime={item.createdAt}>{formatDateTime(item.createdAt)}</time></p>
-      </li>)}
-    </ul>
-    {selected && items.some(item => item.id === selected) && <Viewer items={items} selected={selected} select={setSelected} close={closeViewer} denied={viewerDenied} updated={updateItem} />}
-    {busy && <p role="status">Đang tải thư viện…</p>}
-    {cursor && !error && <button type="button" disabled={busy} onClick={() => void load(cursor)}>Xem thêm media</button>}
-  </section>;
+  function clearGalleryFiltersForSmartCollection() {
+    setSelected(null);
+    setTextDraft("");
+    setTagDraft("");
+    setFromDraft("");
+    setToDraft("");
+    setUploadFromDraft("");
+    setUploadToDraft("");
+    setCapturedFromDraft("");
+    setCapturedToDraft("");
+    setZoneOverride(null);
+    setFilterError("");
+    setSmartYearError("");
+    setFilters({
+      text: "",
+      tag: "",
+      from: "",
+      to: "",
+      uploadFrom: "",
+      uploadTo: "",
+      capturedFrom: "",
+      capturedTo: "",
+      zone: preferences.timezone,
+    });
+    setFavorites(false);
+    setType("");
+    setUploader("");
+    setAlbum("");
+  }
+
+  function openSmartYear(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!/^[0-9]{1,4}$/.test(smartYear)) {
+      setSmartYearError("Nhập năm từ 1 đến 9999.");
+      return;
+    }
+    const yearNumber = Number(smartYear);
+    if (!Number.isInteger(yearNumber) || yearNumber < 1 || yearNumber > 9999) {
+      setSmartYearError("Nhập năm từ 1 đến 9999.");
+      return;
+    }
+    const year = String(yearNumber).padStart(4, "0");
+    clearGalleryFiltersForSmartCollection();
+    setSmartYearError("");
+    setFilters({
+      text: "",
+      tag: "",
+      from: "",
+      to: "",
+      uploadFrom: `${year}-01-01`,
+      uploadTo: `${year}-12-31`,
+      capturedFrom: "",
+      capturedTo: "",
+      zone: preferences.timezone,
+    });
+  }
+
+  return (
+    <section aria-label="Thư viện media" aria-busy={busy}>
+      <section
+        aria-labelledby="smart-collections-heading"
+        className={styles.smartCollections}
+      >
+        <h2 id="smart-collections-heading">Bộ sưu tập thông minh</h2>
+        <p>
+          Kết quả được tính lại theo media bạn có quyền xem. Các bộ sưu tập
+          không tạo bản sao và không thay đổi quyền ảnh gốc.
+        </p>
+        <div className={styles.smartCollectionActions}>
+          <button
+            type="button"
+            aria-pressed={favorites && !type && !album && !uploader}
+            disabled={!!selected || orderLocked}
+            onClick={() => {
+              clearGalleryFiltersForSmartCollection();
+              setSmartYear("");
+              setFavorites(true);
+            }}
+          >
+            Yêu thích
+          </button>
+          <button
+            type="button"
+            aria-pressed={type === "photo" && !favorites && !album && !uploader}
+            disabled={!!selected || orderLocked}
+            onClick={() => {
+              clearGalleryFiltersForSmartCollection();
+              setSmartYear("");
+              setType("photo");
+            }}
+          >
+            Ảnh
+          </button>
+          <button
+            type="button"
+            aria-pressed={type === "video" && !favorites && !album && !uploader}
+            disabled={!!selected || orderLocked}
+            onClick={() => {
+              clearGalleryFiltersForSmartCollection();
+              setSmartYear("");
+              setType("video");
+            }}
+          >
+            Video
+          </button>
+        </div>
+        <form onSubmit={openSmartYear}>
+          <label>
+            Năm tải lên
+            <input
+              type="number"
+              min="1"
+              max="9999"
+              step="1"
+              inputMode="numeric"
+              value={smartYear}
+              disabled={!!selected || orderLocked}
+              onChange={(event) => {
+                setSmartYear(event.target.value);
+                setSmartYearError("");
+              }}
+            />
+          </label>
+          <button type="submit" disabled={!!selected || orderLocked}>
+            Mở bộ sưu tập năm tải lên
+          </button>
+        </form>
+        <p>
+          Năm được tính theo ngày tải lên và múi giờ tài khoản; không suy đoán
+          ngày chụp của ảnh.
+        </p>
+        {smartYearError && <p role="alert">{smartYearError}</p>}
+      </section>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (fromDraft && toDraft && fromDraft > toDraft) {
+            setFilterError("Ngày bắt đầu không được sau ngày kết thúc.");
+            return;
+          }
+          if (
+            uploadFromDraft &&
+            uploadToDraft &&
+            uploadFromDraft > uploadToDraft
+          ) {
+            setFilterError(
+              "Ngày tải lên bắt đầu không được sau ngày kết thúc.",
+            );
+            return;
+          }
+          if (
+            capturedFromDraft &&
+            capturedToDraft &&
+            capturedFromDraft > capturedToDraft
+          ) {
+            setFilterError("Ngày chụp bắt đầu không được sau ngày kết thúc.");
+            return;
+          }
+          setFilterError("");
+          setFilters({
+            text: textDraft.trim(),
+            tag: tagDraft.trim(),
+            from: fromDraft,
+            to: toDraft,
+            uploadFrom: uploadFromDraft,
+            uploadTo: uploadToDraft,
+            capturedFrom: capturedFromDraft,
+            capturedTo: capturedToDraft,
+            zone: zoneDraft,
+          });
+        }}
+      >
+        <fieldset disabled={!!selected}>
+          <legend>Tìm kiếm media</legend>
+          <p>
+            Tìm trong tiêu đề, mô tả và nhãn. Các điều kiện được kết hợp với
+            nhau.
+          </p>
+          <label>
+            Từ khóa
+            <input
+              value={textDraft}
+              onChange={(event) => setTextDraft(event.target.value)}
+            />
+          </label>
+          <label>
+            Nhãn chính xác
+            <input
+              value={tagDraft}
+              onChange={(event) => setTagDraft(event.target.value)}
+            />
+          </label>
+          <p>
+            Khoảng ngày kỷ niệm bao gồm cả hai mốc. Media chưa đặt ngày kỷ niệm
+            sẽ không khớp.
+          </p>
+          <label>
+            Ngày kỷ niệm từ
+            <input
+              type="date"
+              min="0001-01-01"
+              max="9999-12-31"
+              value={fromDraft}
+              onChange={(event) => setFromDraft(event.target.value)}
+            />
+          </label>
+          <label>
+            Ngày kỷ niệm đến
+            <input
+              type="date"
+              min="0001-01-01"
+              max="9999-12-31"
+              value={toDraft}
+              onChange={(event) => setToDraft(event.target.value)}
+            />
+          </label>
+          <p>
+            Ngày chụp lấy từ DateTimeOriginal trong ảnh. Ảnh thiếu metadata sẽ
+            không khớp; bộ lọc dùng ngày được ghi trong EXIF và không tự đoán
+            múi giờ nếu file không lưu offset.
+          </p>
+          <label>
+            Ngày chụp từ
+            <input
+              type="date"
+              min="0001-01-01"
+              max="9999-12-31"
+              value={capturedFromDraft}
+              onChange={(event) => setCapturedFromDraft(event.target.value)}
+            />
+          </label>
+          <label>
+            Ngày chụp đến
+            <input
+              type="date"
+              min="0001-01-01"
+              max="9999-12-31"
+              value={capturedToDraft}
+              onChange={(event) => setCapturedToDraft(event.target.value)}
+            />
+          </label>
+          <p>
+            Ngày tải lên được tính theo múi giờ đã chọn, độc lập với ngày kỷ
+            niệm.
+          </p>
+          <label>
+            Ngày tải lên từ
+            <input
+              type="date"
+              min="0001-01-01"
+              max="9999-12-31"
+              value={uploadFromDraft}
+              onChange={(event) => setUploadFromDraft(event.target.value)}
+            />
+          </label>
+          <label>
+            Ngày tải lên đến
+            <input
+              type="date"
+              min="0001-01-01"
+              max="9999-12-31"
+              value={uploadToDraft}
+              onChange={(event) => setUploadToDraft(event.target.value)}
+            />
+          </label>
+          <label>
+            Múi giờ ngày tải lên
+            <select
+              aria-label="Múi giờ ngày tải lên"
+              value={zoneDraft}
+              onChange={(event) => setZoneOverride(event.target.value)}
+            >
+              {[...new Set([...timezones, preferences.timezone])].map(
+                (zone) => (
+                  <option key={zone} value={zone}>
+                    {zone}
+                  </option>
+                ),
+              )}
+            </select>
+          </label>
+          {filters.uploadFrom && (
+            <button
+              type="button"
+              onClick={() => {
+                setUploadFromDraft("");
+                setFilterError("");
+                setFilters((previous) => ({ ...previous, uploadFrom: "" }));
+              }}
+            >
+              Xóa ngày tải lên bắt đầu
+            </button>
+          )}
+          {filters.uploadTo && (
+            <button
+              type="button"
+              onClick={() => {
+                setUploadToDraft("");
+                setFilterError("");
+                setFilters((previous) => ({ ...previous, uploadTo: "" }));
+              }}
+            >
+              Xóa ngày tải lên kết thúc
+            </button>
+          )}
+          {filters.capturedFrom && (
+            <button
+              type="button"
+              onClick={() => {
+                setCapturedFromDraft("");
+                setFilterError("");
+                setFilters((previous) => ({ ...previous, capturedFrom: "" }));
+              }}
+            >
+              Xóa ngày chụp bắt đầu
+            </button>
+          )}
+          {filters.capturedTo && (
+            <button
+              type="button"
+              onClick={() => {
+                setCapturedToDraft("");
+                setFilterError("");
+                setFilters((previous) => ({ ...previous, capturedTo: "" }));
+              }}
+            >
+              Xóa ngày chụp kết thúc
+            </button>
+          )}
+          {filterError && <p role="alert">{filterError}</p>}
+          <button type="submit">Áp dụng tìm kiếm</button>
+          {filters.from && (
+            <button
+              type="button"
+              onClick={() => {
+                setFromDraft("");
+                setFilterError("");
+                setFilters((previous) => ({ ...previous, from: "" }));
+              }}
+            >
+              Xóa ngày bắt đầu
+            </button>
+          )}
+          {filters.to && (
+            <button
+              type="button"
+              onClick={() => {
+                setToDraft("");
+                setFilterError("");
+                setFilters((previous) => ({ ...previous, to: "" }));
+              }}
+            >
+              Xóa ngày kết thúc
+            </button>
+          )}
+          {filters.text && (
+            <button
+              type="button"
+              onClick={() => {
+                setTextDraft("");
+                setFilters((previous) => ({ ...previous, text: "" }));
+              }}
+            >
+              Xóa từ khóa
+            </button>
+          )}
+          {filters.tag && (
+            <button
+              type="button"
+              onClick={() => {
+                setTagDraft("");
+                setFilters((previous) => ({ ...previous, tag: "" }));
+              }}
+            >
+              Xóa lọc nhãn
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={albumActionLocked}
+            onClick={() => {
+              setTextDraft("");
+              setTagDraft("");
+              setFromDraft("");
+              setToDraft("");
+              setFilterError("");
+              setUploadFromDraft("");
+              setUploadToDraft("");
+              setCapturedFromDraft("");
+              setCapturedToDraft("");
+              setZoneOverride(null);
+              setFilters({
+                text: "",
+                tag: "",
+                from: "",
+                to: "",
+                uploadFrom: "",
+                uploadTo: "",
+                capturedFrom: "",
+                capturedTo: "",
+                zone: preferences.timezone,
+              });
+              setFavorites(false);
+              setType("");
+              setUploader("");
+              setAlbum("");
+            }}
+          >
+            Xóa tất cả bộ lọc
+          </button>
+        </fieldset>
+      </form>
+      <AlbumCreate
+        disabled={!!selected || albumActionLocked}
+        created={(id) => {
+          setAlbum(id);
+          setAlbumRefresh((value) => value + 1);
+        }}
+      />
+      <button
+        type="button"
+        aria-expanded={libraryOpen}
+        onClick={() => setLibraryOpen((value) => !value)}
+      >
+        {libraryOpen ? "Đóng thư viện album" : "Mở thư viện album"}
+      </button>
+      {libraryOpen && (
+        <AlbumLibrary
+          key={`library-${albumRefresh}`}
+          disabled={!!selected || albumActionLocked}
+          open={(id) => {
+            setAlbum(id);
+            setLibraryOpen(false);
+          }}
+        />
+      )}
+      <AlbumFilter
+        key={`filter-${albumRefresh}`}
+        value={album}
+        change={setAlbum}
+        disabled={!!selected || albumActionLocked}
+      />
+      {album && (
+        <AlbumEditor
+          key={`editor-${album}-${albumRefresh}`}
+          id={album}
+          choices={items}
+          trashed={() => {
+            setAlbum("");
+            setAlbumRefresh((value) => value + 1);
+            setAlbumTrashed(true);
+          }}
+          disabled={!!selected || orderLocked}
+          locked={setAlbumLocked}
+          updated={() => setAlbumRefresh((value) => value + 1)}
+          orderAccess={setAlbumOrderAccess}
+        />
+      )}
+      {albumTrashed && (
+        <p role="status">
+          Đã đưa album vào thùng rác; ảnh/video gốc được giữ nguyên.{" "}
+          <a href="/account/trash">Mở thùng rác để khôi phục</a>
+        </p>
+      )}
+      <UploaderFilter
+        value={uploader}
+        change={setUploader}
+        disabled={!!selected}
+      />
+      <label>
+        Loại media
+        <select
+          aria-label="Loại media"
+          value={type}
+          disabled={!!selected}
+          onChange={(event) => setType(event.target.value)}
+        >
+          <option value="">Tất cả loại</option>
+          <option value="photo">Ảnh</option>
+          <option value="video">Video</option>
+        </select>
+      </label>
+      <label>
+        Nhóm theo
+        <select
+          aria-label="Nhóm media theo ngày"
+          value={grouping}
+          disabled={!!selected}
+          onChange={(event) =>
+            setGrouping(event.target.value as TimelineGrouping)
+          }
+        >
+          <option value="day">Ngày</option>
+          <option value="month">Tháng</option>
+          <option value="year">Năm</option>
+        </select>
+      </label>
+      <label>
+        Hiển thị
+        <select
+          aria-label="Hiển thị media"
+          value={favorites ? "favorites" : "all"}
+          disabled={!!selected}
+          onChange={(event) => setFavorites(event.target.value === "favorites")}
+        >
+          <option value="all">Tất cả media</option>
+          <option value="favorites">Yêu thích của tôi</option>
+        </select>
+      </label>
+      <p>
+        <button type="button" disabled={busy} onClick={() => void load()}>
+          Làm mới thư viện
+        </button>
+      </p>
+      {error && <p role="alert">{error}</p>}
+      {orderFilteredMessage && (
+        <p role="status">
+          Xóa bộ lọc tìm kiếm, loại media, người tải lên và yêu thích để sắp xếp
+          toàn bộ media đọc được trong album.
+        </p>
+      )}
+      {orderError && <p role="alert">{orderError}</p>}
+      {orderMessage && <p role="status">{orderMessage}</p>}
+      {orderPending && (
+        <button
+          type="button"
+          disabled={orderBusy}
+          onClick={() => void submitAlbumOrder(orderPending)}
+        >
+          {orderBusy ? "Đang xác minh thứ tự album…" : "Thử lại sắp xếp album"}
+        </button>
+      )}
+      {orderBusy && <p role="status">Đang tải thứ tự album…</p>}
+      {error && !ended && (
+        <button type="button" disabled={busy} onClick={() => void load(cursor)}>
+          Thử lại
+        </button>
+      )}
+      {!busy && !error && items.length === 0 && (
+        <p>
+          {filters.text ||
+          filters.tag ||
+          filters.from ||
+          filters.to ||
+          filters.uploadFrom ||
+          filters.uploadTo ||
+          filters.capturedFrom ||
+          filters.capturedTo ||
+          type ||
+          uploader ||
+          album
+            ? "Không có media phù hợp với bộ lọc."
+            : favorites
+              ? "Chưa có media yêu thích còn khả dụng."
+              : "Chưa có media. Tải ảnh đầu tiên để lưu kỷ niệm."}
+        </p>
+      )}
+      <div className={styles.timeline}>
+        {timelineGroups.map((group) => (
+          <section
+            className={styles.timelineGroup}
+            aria-label={`Nhóm media: ${group.label}`}
+            data-testid="media-date-group"
+            data-timeline-key={group.key}
+            key={group.key}
+          >
+            <h2>{group.label}</h2>
+            <ul className={styles.grid}>
+              {group.items.map((item) => (
+          <li key={item.id} className={styles.card}>
+            <button
+              type="button"
+              onClick={() => setSelected(item.id)}
+              aria-label={`Xem ${item.title}`}
+              style={{ width: "100%" }}
+            >
+              <Preview item={item} />
+            </button>
+            <h2>{item.title}</h2>
+            <p>
+              {item.mimeType} · {item.byteSize.toLocaleString("vi-VN")} byte
+            </p>
+            <p>
+              Ngày tải lên:{" "}
+              <time dateTime={item.createdAt}>
+                {formatDateTime(item.createdAt)}
+              </time>
+            </p>
+            {albumOrderEnabled && !orderFilteredMessage && (
+              <div
+                role="group"
+                aria-label={`Sắp xếp ${item.title} trong album`}
+                className={styles.orderActions}
+              >
+                <button
+                  type="button"
+                  aria-label={`Di chuyển ${item.title} lên trong album`}
+                  disabled={orderLocked || item.id === items[0]?.id}
+                  onClick={() => void moveAlbumMedia(item.id, -1)}
+                >
+                  ↑ Lên
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Di chuyển ${item.title} xuống trong album`}
+                  disabled={
+                    orderLocked ||
+                    (!cursor && item.id === items.at(-1)?.id)
+                  }
+                  onClick={() => void moveAlbumMedia(item.id, 1)}
+                >
+                  ↓ Xuống
+                </button>
+              </div>
+            )}
+          </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+      {selected && items.some((item) => item.id === selected) && (
+        <Viewer
+          items={items}
+          selected={selected}
+          select={setSelected}
+          close={closeViewer}
+          denied={viewerDenied}
+          updated={updateItem}
+        />
+      )}
+      {busy && <p role="status">Đang tải thư viện…</p>}
+      {cursor && !error && (
+        <button type="button" disabled={busy} onClick={() => void load(cursor)}>
+          Xem thêm media
+        </button>
+      )}
+    </section>
+  );
 }

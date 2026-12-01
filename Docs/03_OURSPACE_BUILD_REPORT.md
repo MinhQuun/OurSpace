@@ -2262,3 +2262,132 @@ Updated: 2026-10-29 (Asia/Saigon)
 - DELETE /api/media/album validates exact confirmed command/album/version DTO and invokes owner-only SQL0136. Reuses bounded JSON, origin/session checks and update budget; explicit runtime grant.
 - Provision/lint/typecheck/build PASS; actual HTTP2/2 PASS16.9s: new trash/restore447ms checks denial/malformed/stale, identical trash retry, hidden album with readable original, owner-only Trash listing, identical restore retry and original membership/resource intact; existing album scenario13.9s passes. Diff/secret checks clean; inherited formatting excluded.
 - HTTP test uses synthetic media metadata to prove lifecycle; actual browser upload/preview coverage belongs to existing media E2E. Trash UI next; Stage04/full P0 incomplete.
+
+- Album Trash HTTP commit69ed9da8c8c7a4e8593db886fbf9eb9e47ed3c33 PUSHED; origin/master exact SHA verified. Knowns OS-YV65ZN done.
+
+## Task04.103 - Album Trash UI and owner context (Knowns OS-3K1M21)
+- SQL0137/detail can_trash exposes owner-only advisory permission; server command remains authoritative. AlbumTrash requires explicit preservation confirmation, captures version at confirmation, freezes DELETE retry, refreshes on rejection, and retains retry when deleted album detail is unavailable. Other album edits/switching are locked; unavailable pre-send confirmation can be cancelled. Success returns to gallery with Trash Center link.
+- Migration/provision/lint/typecheck/build PASS; HTTP2/2 PASS17.5s owner true/editor false context; initial metadata+life-cycle desktop/mobile4/4 PASS. Expanded real PNG lifecycle2/2 PASS59.8s (desktop28.4s/mobile28.1s): stale confirmation409 despite revalidation, cancel unavailable confirmation, lost DELETE response exact retry, original still visible, UI Restore and restored membership. Secret/diff checks clean; inherited service formatting excluded.
+- Mounted-memory pending commands only. Existing Trash Center restore UI currently generates a fresh command on each click; lost-response retry needs follow-up. Stage04/full P0 incomplete.
+
+- Album Trash UI commitef02301b70a4d62b03e26de668d4a518c7af1d47 PUSHED; origin/master exact SHA verified. Knowns OS-3K1M21 done.
+
+## Task04.104 - Trash Center immutable retry (Knowns OS-650AR1)
+- Restore/purge retains pending kind/item/command across uncertain responses, prevents switching actions/reloading, warns on navigation, and verifies response item before clearing pending state. Corrected source-lifecycle copy and effect cleanup.
+- Lint/typecheck/build PASS. Actual album lifecycle E2E desktop28.0s/mobile27.3s: 2/2 PASS58.7s. Restore response is lost after server success; retry sends identical payload and audit count remains one; competing purge/reload disabled; restored album membership remains visible. Diff/secret checks clean.
+- Pending state remains mounted-memory only. Expired cleanup/list behavior and purge confirmation require follow-up. Stage04 and full P0 remain incomplete.
+
+- Trash retry commit6fb37e08daffdcdcd641599ac34a14c1df551ca7 PUSHED; origin/master exact SHA verified. Knowns OS-650AR1 done.
+
+## Task04.105 - Confirm permanent deletion (Knowns OS-TRSKA2)
+- Fresh Trash Center purge requires an explicit irreversible-action confirmation before command allocation; cancel sends no request. Already pending uncertain purge retries retain their previously authorized command. Album warning states original media remain intact.
+- Lint/typecheck/build PASS. Actual album lifecycle desktop33.7s/mobile30.6s, 2/2 PASS1.1m: dismiss purge confirmation, no purge request, Restore remains enabled, then real lost-response restore succeeds exactly once. Diff/secret scan clean.
+- This is the confirmation/cancellation slice; accepted purge retry UI needs separate real coverage. Expired cleanup/list and remaining M02 P0 are incomplete.
+
+- Purge confirmation commit9adbe3f84633edfae57aa8b275c5c19512c3511f PUSHED; origin/master exact SHA verified. Knowns OS-TRSKA2 done.
+
+## Task04.106 - Accepted album purge and response-loss retry (Knowns OS-3THT3R)
+- Extended real uploaded-PNG lifecycle: restored album is trashed again through UI, permanent deletion is confirmed, actual successful server response is aborted, and retry submits the identical command. Restore is disabled while result is uncertain.
+- Lint/typecheck PASS. Desktop39.3s/mobile38.6s, 2/2 PASS1.4m against existing production build (application code unchanged). Database verifies exactly one audit for purge command, album/memberships removed, original resource untrashed; original media remains visible in gallery.
+- Stage04/full P0 incomplete; expired cleanup/list behavior and broader gallery/album library remain follow-up.
+
+- Purge E2E commit7a8c9b5a16085ca8aa27993b2a268bab166fb450 PUSHED; origin/master exact SHA verified. Knowns OS-3THT3R done.
+
+## Task04.107 - Expired Trash visibility and cleanup (Knowns OS-Y9PGHE)
+- SQL0138 lists all owner trashed entries including expired ones, preserving session/owner filtering. Expiry disables Restore in UI; server deadline remains authoritative. Cleanup validates count, uses synchronous running guard, and reloads source list instead of deleting all visible rows.
+- Migration/checksums, lint/typecheck/build PASS. Real desktop/mobile mixed-deadline album E2E2/2 PASS5.2s: expired album visible with Restore disabled, cleanup removes its source, unexpired album stays visible and restores. Foreign expired fixture neither appears nor gets purged. Diff/secret scan clean.
+- Stage04/full P0 incomplete. List paging/filtering and broader gallery/album functionality remain.
+
+- Expired cleanup commitc9688dd63f33bdd2c4bd56637608c94fd37c5b2c PUSHED; origin/master exact SHA verified. Knowns OS-Y9PGHE done.
+
+## Task04.108 - Album library database query (Knowns OS-MS4HKY)
+- SQL0139 adds authorized All/My/Shared album card query, literal case-insensitive title search, name ascending/created or updated descending ordering, deterministic key/id cursor and51-row limit. Card cover uses existing ACL-filtered read_album_cover; no automatic sharing. Strict scope/sort/search/cursor-pair validation; PUBLIC execution revoked.
+- Real PostgreSQL test PASS9.747s: private isolation, own/shared scopes, grant revocation, literal percent and mixed-case search, created/updated ordering, invalid parameters,63-album pagination without duplicates/missing rows. Lint/typecheck and local migration/checksums PASS; diff/secret clean.
+- Database slice only; runtime grant, HTTP validation/cursor binding and full Albums Library UI follow. Concurrent renames/updates can move rows between pages; no snapshot pagination claim. Stage04/full P0 incomplete.
+
+- Album library DB commit27841df1a48a4d20f2d73a16517a8bc0718c1a48 PUSHED; origin/master exact SHA verified. Knowns OS-MS4HKY done.
+
+## Task04.109 - Album library HTTP API (Knowns OS-D2SZCW)
+- GET /api/media/album?library=true accepts strict unique scope/q/sort/after keys, existing authenticated origin-checked read budget, no-store response. Service returns50 card DTOs and canonical base64url cursor bound to normalized scope/search/sort; SQL rechecks ACL every page. Runtime receives explicit function grant.
+- Provision/lint/typecheck/build PASS. Actual HTTP3/3 PASS28.2s:53-album paging under name/created/updated, private isolation, search/scopes, no internal page_key, unauthenticated/origin denial, malformed/duplicate/extra queries and changed-filter cursor rejection. Existing album lifecycle and command regression pass. Diff/secret clean; inherited service signature formatting excluded from staging.
+- API slice complete; Albums Library UI next. Cursor is validated pagination input, not an authorization capability. Stage04/full P0 incomplete.
+
+- Album library API commit994f8bef67674cd781ce4a68251cb67a373d9bc4 PUSHED; origin/master exact SHA verified. Knowns OS-D2SZCW done.
+
+## Task04.110 - Albums Library cards and navigation (Knowns OS-2BA51M)
+- Gallery library panel provides All/My/Shared scopes, title search, three sort modes,50-card paging, privacy badge, authenticated cover/fallback, dates and open-to-existing-detail action. Existing create form is reused. Pending album edits disable open actions. Requests abort on replacement/unmount; hidden/page-show revalidation clears stale cards.
+- Lint/typecheck/build PASS. First E2E exposed duplicate sibling React keys causing stale duplicate cards on reopen; fixed with library/filter key prefixes. Final library+metadata regression run: desktop library PASS5.6s observed; process handle expired before final poll, test-results/.last-run.json timestamp2026-12-01 07:19:27 local confirms passed with no failed tests for the4-test desktop/mobile invocation. Covers53-card paging, search, shared-empty state, open/detail, unsaved-edit lock and source deletion revalidation. No claim of shared-cover browser coverage yet.
+- Diff/secret scan clean. Smart Collections, broader share/archive/reorder and full M02 P0 remain incomplete.
+
+- Album library UI commit3a4e56b5b4c9a56219b04a5fbb107434856fe82b PUSHED; origin/master exact SHA verified. Knowns OS-2BA51M done.
+
+## Task04.111 - Shared library cover isolation (Knowns OS-V3HK1V)
+- Real two-account HTTP verifies shared album card hides private cover until media receives its own grant; album revoke/disconnect removes partner card.
+- Lint/typecheck PASS; HTTP lifecycle PASS21.1s, runner25.1s. Application build unchanged. Diff/secret checks clean.
+
+## Workspace reconciliation requested by Product Owner
+- Resolve outstanding changes before resuming feature work: preserve inherited formatting, record existing removal of17 legacy Knowns skill files, publish109 accumulated task records and their history.
+- Keep machine-local locks, active timer/agent claims and search-index watermarks on disk but outside Git tracking. No history rewrite or source reset. Build Report remains authoritative progress evidence; Stage04/full P0 incomplete.
+
+- Shared-library test commit739a232c01e1bd7c4541ad6bdc37e0f8b0aa097a PUSHED; exact remote verified. Inherited formatting commit7ebc3b3aa11953a80ae4ed6c0338cb28582e7997 PUSHED; TypeScript AST equivalence verified for both files.
+- Workspace metadata checkpoint:109 accumulated Knowns tasks/history retained, legacy skill deletions preserved as found; machine-local files untracked without deleting disk contents. All226 candidate files passed repository secret scanner. No business functionality removed or goal completion claimed.
+- Final staged audit:221 added/modified files, no secret findings; JSON/JSONL parse validation PASS. Knowns-generated task EOF blank lines retained intact; diff check passes with only blank-at-EOF warning disabled for this check.
+
+## Task04.112 - Album permission navigation (Knowns OS-J6XCJ8)
+- Detail links to canonical object permissions page and explains album/media permissions are independent. Existing draft navigation guard protects unsaved edits; permission server remains authoritative.
+- Lint/typecheck/build PASS. Final desktop7.3s/mobile7.9s E2E2/2 PASS19.0s verifies actual owner permission page, return/reselect, cancelled dirty navigation and existing library behavior. Fixture loads all album choices to avoid random UUID paging dependence.
+- Navigation slice only; complete two-account sharing interaction from this entry point remains follow-up. Stage04/full P0 incomplete. Prior workspace reconciliation commit3def40b989588ca9382ea29fc0bfa6a5490caae7 pushed and verified clean.
+
+## Task04.113 - Album sharing UI and role policy (Knowns OS-TQF8Y3)
+- Added SQL0140 whole-album viewer/editor policies according to M02 BRD section10.1; media ACL remains independent. Permission UI now offers actual owner grants.
+- Applied migration/checksums PASS; lint/typecheck/build PASS. Real two-account UI lifecycle desktop5.7s/mobile5.4s PASS2/2: owner grants viewer, partner sees and opens read-only album, owner revokes, partner shared library empties. Initial test uncovered missing production policy; fixed in migration rather than altering fixture.
+- Secret/diff checks clean. Full P0 and remaining M02 functionality are incomplete.
+
+- Album sharing role-policy commit a91fc3fdb1a64fe4c51925ee0eac673132e3bc49 PUSHED; origin/master exact SHA verified. Knowns OS-TQF8Y3 done.
+
+## Task04.114 - Persist manual album media order (Knowns OS-V2XX3R)
+- Migrations 0141-0144 add stable 1-based membership positions, deterministic `added_at,media_id` backfill, serialized append sequence, an immediate unique constraint compatible with existing membership commands, album-order keyset pagination, and removal of the redundant secondary index. Album filtered pages follow persisted position; other gallery pages retain created-date ordering and their existing cursor.
+- PostgreSQL integration 3/3 PASS: manual order despite conflicting media timestamps, cursor continuation, deterministic tied-timestamp backfill ordering, concurrent append positions without membership loss, private album ACL, unfiltered gallery order, and album-library/create-link regression. Migration/checksums PASS. Lint/typecheck/production build PASS.
+- The database slice persists order and reads it; no manual reorder control/API is claimed complete yet. Stage04 and full M01-M10 P0 remain incomplete.
+- Implementation commit a4a3c4cc5882508026c48ee73bbe8ea32c95c36d PUSHED; exact origin/master SHA verified. Knowns OS-V2XX3R done.
+
+## Task04.115 - Versioned album media reorder command (Knowns OS-XCVFE0)
+- Migration 0145 adds an album-edit-authorized, optimistic-version command with exact ordered readable membership validation, idempotent receipt, one audit/outbox event, and atomic position swap through free temporary slots. Editors only reorder media they can read; unreadable members keep their identities and positions and do not appear in query results. Runtime provisioning grants EXECUTE explicitly without table access.
+- PostgreSQL integration PASS: owner/editor authorization, private-member isolation and stable slots, exact retry once, changed command reuse, stale/omitted/duplicate/hidden member rejection, no membership loss, and serialized concurrent add/reorder. Migration/checksums, Python compile, lint, typecheck and production build PASS; runtime privilege verified.
+- Database command only; HTTP endpoint and desktop/mobile reorder controls remain the next M02 slices. Stage04 and full M01-M10 P0 remain incomplete.
+- Implementation commit bb2fdec8de171a5ad8e7dac1d3a9bd364f4b237c PUSHED; exact origin/master SHA verified. Knowns OS-XCVFE0 done.
+
+## Task04.116 - Album media reorder HTTP endpoint (Knowns OS-9C0CGD)
+- Added `PATCH /api/media/album/media` with same-origin/session checks, request budgeting, bounded JSON body and strict version/order validation through AlbumService. The database command remains authoritative for album editor rights and private media visibility.
+- Real HTTP E2E PASS1/1 (29.9s): rejects partner without album edit access and duplicate IDs; exact retry succeeds; stale version conflicts; reloaded gallery reflects the persisted reordered IDs. Lint, typecheck and production build PASS.
+- HTTP command slice complete; user-facing desktop/mobile reorder controls remain next. Stage04 and full P0 remain incomplete.
+- Implementation commit 3e1593bf12424387fef8d9399bf817be387c2f52 PUSHED; exact origin/master SHA verified. Knowns OS-9C0CGD done.
+
+## Task04.117 - Gallery album reorder controls (Knowns OS-B4AR1M)
+- Added touch-sized, keyboard-accessible move-up/move-down controls for a selected editable album. Controls are hidden while unrelated filters are active and are driven by AlbumEditor’s revalidated `can_edit` and version. Before a move, the UI loads every readable album page, rejects repeated cursors/IDs and oversized commands, and sends the versioned idempotent API command. Unreadable member IDs are never fetched into the client payload. A lost/uncertain response retains the byte-identical command for retry and guards navigation; conflicts refresh album details and gallery order.
+- Lint, typecheck and production build PASS. DB-backed Playwright desktop and mobile cases both reported `ok` (2/2), verifying pagination over 51 readable media, exclusion and position preservation for an interleaved unreadable member, exact retry after the server committed but the response was aborted, and refreshed order. The Playwright parent then stalled during managed Node server shutdown and was interrupted; assertions passed, but the runner did not return a clean exit status. Runner shutdown remains an infrastructure follow-up.
+- Album reorder controls are implemented; Stage04 and full M01-M10 P0 remain incomplete.
+- Implementation commit 656420f (`feat(m02): add album reorder controls`); report checkpoint follows. Knowns OS-B4AR1M done.
+
+## Task04.118 - Basic dynamic Smart Collections (Knowns OS-823S20)
+- Gallery now exposes dynamic Favorites, Photo, Video and By Year quick views. By Year is labeled as upload year and evaluated in the account timezone; selection clears conflicting Gallery filters and reuses the existing ACL-filtered list API. The views create no media copies and do not change asset permissions.
+- Lint, typecheck and production build PASS. DB-backed Playwright desktop and mobile cases both reported `ok` (2/2), checking Favorite, Photo/Video, and upload-year boundary behavior in Asia/Ho_Chi_Minh plus no-copy behavior. As in Task04.117, the Playwright parent stalled while shutting down its managed Node server after assertions passed and was interrupted, so runner exit status was not clean; this cleanup limitation is still open.
+- Basic Smart Collections P0 implemented; Stage04 and full M01-M10 P0 remain incomplete.
+- Implementation commit eef2cf2 (`feat(m02): add basic smart collections`); report checkpoint follows. Knowns OS-823S20 done.
+
+## Task04.119 - Preserve trusted EXIF capture metadata (Knowns OS-PSRKHP)
+- Validated JPEG/PNG/WebP image ingestion now reads only EXIF `DateTimeOriginal` and optional `OffsetTimeOriginal`. It preserves the file-local timestamp, explicit offset when present, and `exif:DateTimeOriginal` provenance. Missing or invalid EXIF stays null; uploadedAt is never substituted. An owner/session-checked idempotent DB function stores verified metadata after media finalization; a retry completes if metadata persistence was interrupted.
+- Focused Vitest: 3 files / 11 tests PASS. PostgreSQL isolated migration/ACL integration PASS: valid value, exact retry, unknown stays null, foreign session denied, changed retry conflicts. Migration/checksums and local runtime grant verified; runtime has EXECUTE on the function and no direct media-table SELECT. Lint, typecheck, production build, Python requirements suite (11 tests), Python compilation, and diff checks PASS.
+- EXIF ingestion slice is complete; Gallery captured-date filtering is tracked separately in Knowns OS-9TZMX5. Stage04 and full M01-M10 P0 remain incomplete.
+- Implementation commit 3617a9c53aa14359dd274076ed4d22c631d29020 (`feat(m02): preserve EXIF capture metadata`) PUSHED to master; exact origin/master SHA verified. Build Report/Knows checkpoint follows.
+
+## Task04.120 - Gallery captured-date filtering (Knowns OS-9TZMX5)
+- Added separate inclusive captured-date fields to Gallery. The API strictly accepts unique date parameters and validates dates/ranges. The new ACL-filtered SQL page query composes captured date with text, tag, favorite, media type, uploader, memory date, upload date/timezone, album, and cursor filters. Cursor scope includes every active condition. Captured dates use the file-local calendar day; rows without EXIF DateTimeOriginal remain unmatched and upload/memory dates are independent.
+- PostgreSQL migration and explicit runtime function grant applied. Vitest 9 files / 36 tests PASS. Desktop/mobile E2E2/2 PASS: 51 matching items across cursor pages, local-date boundary with +07:00 offset and timezone-less EXIF, missing capture date, other-account private media exclusion, combined text/memory/upload/capture filters, and changed-filter cursor rejection. Lint, typecheck, production build, requirements suite (11 tests), and diff checks PASS.
+- Captured-date filter slice complete; Stage04 and full M01-M10 P0 remain incomplete.
+- Implementation commit faaae1ce271da22e18d628c6a31a4a6c0449c115 (`feat(m02): filter gallery by captured date`) PUSHED to master; exact origin/master SHA verified. Build Report/Knows checkpoint follows.
+
+## Task04.121 - Preserve original filename separately from media title (Knowns OS-9QDVS2)
+- Upload intents now validate and persist the bounded original filename independently from the editable title. The filename is attached to the completed media only during finalization, is included in the idempotency fingerprint, is never used as a storage key, and is returned only through an owner/ACL-checked database function. Viewer details display it separately; title edits leave it unchanged. Existing rows remain null rather than guessing from titles.
+- Validation: lint PASS; typecheck PASS; Vitest 10 files / 42 tests PASS; production build PASS; Python requirements suite 11/11 PASS; focused PostgreSQL persistence/retry/ACL integration 1/1 PASS; focused desktop/mobile Playwright assertions 2/2 PASS; `git diff --check` PASS. The focused Playwright run did not exit cleanly after both assertions passed because managed web-server shutdown stalled and the runner was interrupted. The broad database suite could not start its 60 cases without Docker permission (all setup attempts failed); the focused database test was rerun with authorized local Docker access and passed. No production service or real account secret was used.
+- Implementation commit 029f21ebe723272d474d09697fc7850c39ba3017 (`feat(m02): preserve original media filenames`) PUSHED to master; exact origin/master SHA verified. Build Report/Knows checkpoint follows. Stage04 and full M01-M10 P0 remain incomplete.

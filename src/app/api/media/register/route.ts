@@ -60,7 +60,10 @@ export const POST = async (request: NextRequest) => {
     );
     if (!match || !(await auth.sessions.actor(match[1])))
       return json({ error: "unauthenticated" }, 401);
-    const budget = await auth.pairing.consumeRequest(match[1], "media_register");
+    const budget = await auth.pairing.consumeRequest(
+      match[1],
+      "media_register",
+    );
     if (!budget.allowed) {
       const response = json(
         { error: "rate_limited", retryAfter: budget.retry_after },
