@@ -2283,3 +2283,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Fresh Trash Center purge requires an explicit irreversible-action confirmation before command allocation; cancel sends no request. Already pending uncertain purge retries retain their previously authorized command. Album warning states original media remain intact.
 - Lint/typecheck/build PASS. Actual album lifecycle desktop33.7s/mobile30.6s, 2/2 PASS1.1m: dismiss purge confirmation, no purge request, Restore remains enabled, then real lost-response restore succeeds exactly once. Diff/secret scan clean.
 - This is the confirmation/cancellation slice; accepted purge retry UI needs separate real coverage. Expired cleanup/list and remaining M02 P0 are incomplete.
+
+- Purge confirmation commit9adbe3f84633edfae57aa8b275c5c19512c3511f PUSHED; origin/master exact SHA verified. Knowns OS-TRSKA2 done.
+
+## Task04.106 - Accepted album purge and response-loss retry (Knowns OS-3THT3R)
+- Extended real uploaded-PNG lifecycle: restored album is trashed again through UI, permanent deletion is confirmed, actual successful server response is aborted, and retry submits the identical command. Restore is disabled while result is uncertain.
+- Lint/typecheck PASS. Desktop39.3s/mobile38.6s, 2/2 PASS1.4m against existing production build (application code unchanged). Database verifies exactly one audit for purge command, album/memberships removed, original resource untrashed; original media remains visible in gallery.
+- Stage04/full P0 incomplete; expired cleanup/list behavior and broader gallery/album library remain follow-up.

@@ -185,6 +185,27 @@ test("viewer manages album membership and retries uncertain changes",async({page
   await page.getByLabel("Album",{exact:true}).selectOption(albums[1].id);
   await expect(page.getByRole("button",{name:"Xem Album member fixture",exact:true})).toBeVisible();
   expect((await db.query("SELECT deleted_at FROM m10.resources WHERE id=ANY($1::uuid[])",[[media,albums[1].id]])).rows.every(row=>row.deleted_at===null)).toBe(true);
+  await page.getByLabel("Tôi xác nhận đưa album vào thùng rác và giữ nguyên ảnh/video gốc.",{exact:true}).check();
+  await page.getByRole("button",{name:"Xóa album",exact:true}).click();
+  await page.getByRole("link",{name:"Mở thùng rác để khôi phục",exact:true}).click();
+  const purgeBodies:string[]=[];let losePurge=true;
+  await page.route("**/api/trash/purge",async route=>{
+   purgeBodies.push(route.request().postData()!);const response=await route.fetch();
+   if(losePurge){losePurge=false;expect(response.status()).toBe(200);await route.abort();}else await route.fulfill({response});
+  });
+  page.once("dialog",async dialog=>{expect(dialog.message()).toContain("không thể khôi phục");await dialog.accept();});
+  await page.getByRole("button",{name:"Xóa vĩnh viễn",exact:true}).click();
+  await expect(page.getByRole("alert").filter({hasText:"Chưa xác nhận được kết quả"})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Khôi phục",exact:true})).toBeDisabled();
+  await page.getByRole("button",{name:"Thử lại thao tác chưa xác nhận",exact:true}).click();
+  await expect(page.getByText("Đã xử lý xóa vĩnh viễn theo quy tắc của phân hệ nguồn.",{exact:true})).toBeVisible();
+  expect(purgeBodies).toHaveLength(2);expect(purgeBodies[0]).toBe(purgeBodies[1]);
+  expect((await db.query("SELECT count(*)::int n FROM app_internal.audit_events WHERE command_id=$1",[JSON.parse(purgeBodies[0]).commandId])).rows[0].n).toBe(1);
+  expect((await db.query("SELECT id FROM m02.album WHERE id=$1",[albums[1].id])).rowCount).toBe(0);
+  expect((await db.query("SELECT album_id FROM m02.media_album WHERE album_id=$1",[albums[1].id])).rowCount).toBe(0);
+  expect((await db.query("SELECT deleted_at FROM m10.resources WHERE id=$1",[media])).rows[0].deleted_at).toBeNull();
+  await page.goto("/media");
+  await expect(page.getByRole("button",{name:"Xem Album member fixture",exact:true})).toBeVisible();
  }finally{await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1",[user]);await db.end();}
 });
 test("create private album retries a lost response without duplication",async({page,context})=>{
