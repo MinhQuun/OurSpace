@@ -2689,6 +2689,51 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT status FROM m02.media_export_jobs WHERE id='{partner_job}';",self.database),'queued')
         self.assertEqual(sql(f"SELECT has_table_privilege('{role}','m02.media_export_jobs','SELECT');",self.database),'f')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_media_export_requests(repeat('a',64));",self.database),'1')
+    def test_m02_media_export_worker_lease_and_acl_recheck(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        partner='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(partner,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Worker source','image/jpeg','media','{uuid.uuid4()}',128,repeat('a',64));",self.database)
+        invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
+        sql(f"""BEGIN;
+INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
+UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role,can_download)
+VALUES ('{grant}','{media}','{owner}','{partner}','{space}','viewer',true);
+COMMIT;""",self.database)
+        job=sql(f"SELECT app_internal.create_media_export_request(repeat('b',64),'{uuid.uuid4()}','selection',NULL,ARRAY['{media}'::uuid]);",self.database)
+        role='media_export_worker_probe_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.claim_media_export_job(integer),app_internal.resolve_media_export_source(uuid,uuid,uuid) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        claim=f"SET ROLE {role}; SELECT job_id::text||':'||lease_token::text||':'||attempt_count::text FROM app_internal.claim_media_export_job(60);"
+        claimed=sql(claim,self.database)
+        claimed_job,lease,attempt=claimed.split(':')
+        self.assertEqual(claimed_job,job)
+        self.assertEqual(attempt,'1')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.claim_media_export_job(60);",self.database),'0')
+        source=f"SET ROLE {role}; SELECT count(*) FROM app_internal.resolve_media_export_source('{job}','{lease}','{media}');"
+        self.assertEqual(sql(source,self.database),'1')
+        self.assertEqual(sql(f"SELECT status FROM m02.media_export_jobs WHERE id='{job}';",self.database),'processing')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.claim_media_export_job(301);",self.database)
+        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+        self.assertEqual(sql(source,self.database),'0')
+        sql(f"UPDATE m02.media_export_jobs SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id='{job}';",self.database)
+        reclaimed=sql(claim,self.database)
+        claimed_job2,lease2,attempt2=reclaimed.split(':')
+        self.assertEqual(claimed_job2,job)
+        self.assertNotEqual(lease2,lease)
+        self.assertEqual(attempt2,'2')
+        self.assertEqual(sql(source,self.database),'0')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.resolve_media_export_source('{job}','{lease2}','{media}');",self.database),'0')
+        self.assertEqual(sql(f"SELECT has_table_privilege('{role}','m02.media_export_jobs','SELECT');",self.database),'f')
+
     def test_m02_media_variant_reservation_finalize_and_acl(self):
         migrate(database=self.database); seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
