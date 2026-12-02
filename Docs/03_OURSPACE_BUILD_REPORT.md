@@ -2777,3 +2777,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Verification: concurrent live RSS test PASS (1/1; 1 other test skipped by name filter), Vitest 25 files / 95 tests, lint, typecheck, requirements 17/17, production build, and `git diff --check` all PASS. Earlier single-worker live Storage and concurrent synthetic measurements remain separately recorded above.
 - Commit `443096510eec1e31db8394e485675056aac36d40` (`test(m02): measure concurrent export RSS with storage`) pushed to `origin/master`; `git ls-remote` confirmed the same SHA.
 - REV-0008 remains `FIXED_PENDING_REVIEW` pending independent reviewer assessment of runtime applicability; DB authorization was synthetic and no managed runtime concurrency policy was changed. Stage04/M02 P0 and the full Goal remain incomplete.
+
+### Repository audit false-positive correction — 2026-12-02
+
+- The post-worker audit initially flagged `.env.example` as a sensitive filename because two non-secret local defaults were populated: the Docker Desktop host-gateway origin and a five-second poll interval. The template contained no token value; `MEDIA_EXPORT_WORKER_TOKEN` remained empty. The finding was a scanner false positive, not a credential exposure.
+- Commit `11f2b8c84a3a3f82cc6a040f22656eac004ca0b7` narrows the `.env.example` exception to those exact safe values while still rejecting any nonempty token or other unapproved assignment. Regression tests cover both allowed worker settings and rejected token values.
+- Validation after the change: focused audit tests 8/8, requirements tests 17/17, Python compilation, lint, typecheck, Vitest 25 files / 95 tests, production build, and diff check passed. The full-history audit run with the updated scanner inspected 2,243 blobs and returned `findings: []`; it flagged the same three approved archive/media items for manual review. Product Owner permission remains on record. Heuristic scan cannot guarantee the absence of unknown secret formats or personal information.
+- The audit run began at `2b0106d` before the scanner-fix commit; that commit itself changes only the scanner and tests and contains no credentials. The local history remains unrewritten.
