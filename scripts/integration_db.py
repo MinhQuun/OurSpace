@@ -2958,6 +2958,15 @@ COMMIT;""",self.database)
         active=completed_artifact(False)
         with self.assertRaises(subprocess.CalledProcessError):
             sql("SELECT count(*) FROM app_internal.claim_expired_media_export_artifacts(0);",self.database)
+        probe='media_cleanup_unprivileged_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {probe} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {probe};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {probe};'))
+        for signature in (
+            'app_internal.claim_expired_media_export_artifacts(integer)',
+            'app_internal.finish_expired_media_export_artifact_cleanup(uuid,integer,uuid)',
+            'app_internal.release_expired_media_export_artifact_cleanup(uuid,integer,uuid)',
+        ):
+            self.assertEqual(sql(f"SELECT has_function_privilege('{probe}','{signature}','EXECUTE');",self.database),'f')
 
         claim_sql="SELECT coalesce(json_agg(row_to_json(c)),'[]'::json)::text FROM app_internal.claim_expired_media_export_artifacts(1) c;"
         with ThreadPoolExecutor(max_workers=2) as pool:
