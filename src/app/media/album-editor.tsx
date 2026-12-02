@@ -226,11 +226,11 @@ export default function AlbumEditor({
       setPending(null);
       setDraft(null);
       setCoverDraft(null);
+      await load();
+      updated();
       setMessage(
         "mediaId" in command ? "Đã lưu bìa album." : "Đã lưu thông tin album.",
       );
-      updated();
-      await load();
     } catch {
       if (!controller.signal.aborted)
         setError("Chưa xác nhận được kết quả. Thử lại sẽ gửi đúng yêu cầu cũ.");

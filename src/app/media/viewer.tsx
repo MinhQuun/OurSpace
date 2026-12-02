@@ -25,7 +25,7 @@ function ImageView({
   item: ViewerItem;
   move: (step: number) => void;
   denied: () => void;
-  updated: (item: ViewerItem) => void;
+  updated: (item: ViewerItem, favorited?: boolean) => void;
   dirtyChanged: (dirty: boolean) => void;
 }) {
   const drafts = useRef({ metadata: false, favorite: false, album: false, editor: false });
@@ -115,6 +115,7 @@ function ImageView({
             initial={detail.favorite}
             denied={denied}
             dirtyChanged={favoriteDirty}
+            saved={(favorited) => updated(item, favorited)}
           />
           {detail.canDownloadOriginal && (
             <a
@@ -298,7 +299,7 @@ export default function Viewer({
   select: (id: string) => void;
   close: () => void;
   denied: () => void;
-  updated: (item: ViewerItem) => void;
+  updated: (item: ViewerItem, favorited?: boolean) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const historyMarker = useRef<string | null>(null);

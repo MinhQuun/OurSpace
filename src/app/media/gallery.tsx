@@ -233,12 +233,18 @@ export default function Gallery() {
     capturedTo: "",
     zone: defaultPreferences.timezone,
   });
+  const pendingFavoriteRemovals = useRef(new Set<string>());
   const updateItem = useCallback(
-    (item: Media) =>
+    (item: Media, favorited?: boolean) => {
+      if (favorites && favorited !== undefined) {
+        if (favorited) pendingFavoriteRemovals.current.delete(item.id);
+        else pendingFavoriteRemovals.current.add(item.id);
+      }
       setItems((previous) =>
         previous.map((old) => (old.id === item.id ? item : old)),
-      ),
-    [],
+      );
+    },
+    [favorites],
   );
   const [cursor, setCursor] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
@@ -1072,6 +1078,15 @@ export default function Gallery() {
   }, [orderPending]);
   const closeViewer = useCallback(() => {
     setSelected(null);
+    const removedFavorites = pendingFavoriteRemovals.current;
+    if (favorites && removedFavorites.size) {
+      const removedIds = new Set(removedFavorites);
+      removedFavorites.clear();
+      setItems((previous) =>
+        previous.filter((item) => !removedIds.has(item.id)),
+      );
+      return;
+    }
     if (
       favorites ||
       filters.text ||
@@ -1563,7 +1578,7 @@ export default function Gallery() {
       />
       {album && (
         <AlbumEditor
-          key={`editor-${album}-${albumRefresh}`}
+          key={`editor-${album}`}
           id={album}
           choices={items}
           trashed={() => {

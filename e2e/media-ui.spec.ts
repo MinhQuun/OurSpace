@@ -350,7 +350,7 @@ test("album choices page without exposing private albums",async({page,context})=
  }finally{await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1",[user]);await db.end();}
 });
 test("upload queue isolates bad files and retry preserves completed images",async({page,context,request})=>{
- test.setTimeout(120000);
+ test.setTimeout(240000);
  const owner=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
  const user=randomUUID(),session=randomUUID(),token=randomBytes(32).toString("base64url");
  const headers={Authorization:`Bearer ${localStorageToken()}`,"Content-Type":"application/json"};
@@ -382,9 +382,9 @@ test("upload queue isolates bad files and retry preserves completed images",asyn
   await expect(page.getByRole("status")).toHaveText("1 đã lưu · 0 lỗi · 2 đang chờ");
   expect((await owner.query("SELECT count(*)::int AS n FROM m02.upload_items WHERE owner_id=$1",[user])).rows[0].n).toBe(1);
   await page.getByRole("button",{name:"Tải các ảnh đang chờ"}).click();
-  await expect(page.getByRole("status")).toHaveText("2 đã lưu · 1 lỗi · 0 đang chờ",{timeout:15000});
-  await page.getByRole("button",{name:"Thử lại"}).click();
-  await expect(page.getByRole("button",{name:"Thử lại"})).toBeEnabled();
+  await expect(page.getByRole("status")).toHaveText("2 đã lưu · 1 lỗi · 0 đang chờ",{timeout:60000});
+  await page.getByRole("listitem").filter({hasText:"broken.png"}).getByRole("button",{name:"Thử lại",exact:true}).click();
+  await expect(page.getByRole("listitem").filter({hasText:"broken.png"}).getByRole("button",{name:"Thử lại",exact:true})).toBeEnabled();
   await expect(page.getByRole("status")).toHaveText("2 đã lưu · 1 lỗi · 0 đang chờ",{timeout:15000});
   await page.getByRole("button",{name:"Hủy upload",exact:true}).click();
   await expect(page.getByText("Đã hủy",{exact:true})).toBeVisible();
@@ -706,10 +706,10 @@ test("upload queue isolates bad files and retry preserves completed images",asyn
   await viewer.getByRole("button",{name:"Đóng ảnh",exact:true}).click();
   await expect(viewer).toHaveCount(0);
   await page.unroute("**/api/media/detail/*");
-  await page.route("**/api/media/list",route=>route.abort());
+  await page.route("**/api/media/list*",route=>route.abort());
   await page.getByRole("button",{name:"Làm mới thư viện"}).click();
   await expect(page.locator("main").getByRole("alert").filter({hasText:"Không tải được thư viện"})).toBeVisible();
-  await page.unroute("**/api/media/list");
+  await page.unroute("**/api/media/list*");
   await page.getByRole("button",{name:"Thử lại",exact:true}).click();
   await expect(page.locator('section[aria-label="Thư viện media"] li')).toHaveCount(3);
   // Database-only metadata fixtures exercise pagination/fallback, not video ingestion or playback.

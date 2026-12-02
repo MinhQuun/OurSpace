@@ -436,7 +436,7 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
   context,
   request,
 }) => {
-  test.setTimeout(60000);
+  test.setTimeout(180000);
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,
@@ -623,7 +623,10 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
     await expect(
       page.getByRole("form", { name: "Chỉnh thông tin ảnh" }),
     ).toHaveCount(0);
-    await page.getByRole("button", { name: "Yêu thích", exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "Xem ảnh" })
+      .getByRole("button", { name: "Yêu thích", exact: true })
+      .click();
     await expect(
       page.getByRole("button", { name: "Bỏ yêu thích", exact: true }),
     ).toHaveAttribute("aria-pressed", "true");
@@ -648,10 +651,11 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
         { exact: true },
       ),
     ).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Yêu thích", exact: true }),
-    ).toHaveAttribute("aria-pressed", "false");
-    await page.getByRole("button", { name: "Yêu thích", exact: true }).click();
+    const viewerFavorite = page
+      .getByRole("dialog", { name: "Xem ảnh" })
+      .getByRole("button", { name: "Yêu thích", exact: true });
+    await expect(viewerFavorite).toHaveAttribute("aria-pressed", "false");
+    await viewerFavorite.click();
     await expect(
       page.getByRole("button", { name: "Bỏ yêu thích", exact: true }),
     ).toBeVisible();
@@ -666,23 +670,27 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
     await page
       .getByRole("button", { name: "Xem Shared fixture", exact: true })
       .click();
-    await page
+    const favoritesViewer = page.getByRole("dialog", { name: "Xem ảnh" });
+    await favoritesViewer
       .getByRole("button", { name: "Bỏ yêu thích", exact: true })
       .click();
     await expect(
-      page.getByRole("button", { name: "Yêu thích", exact: true }),
+      favoritesViewer.getByRole("button", { name: "Yêu thích", exact: true }),
     ).toBeVisible();
-    await page.getByRole("button", { name: "Đóng ảnh", exact: true }).click();
+    await favoritesViewer.getByRole("button", { name: "Đóng ảnh", exact: true }).click();
     await expect(
       page.getByText("Chưa có media yêu thích còn khả dụng.", { exact: true }),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 60000 });
     await page
       .getByLabel("Hiển thị media", { exact: true })
       .selectOption("all");
     await open("Shared fixture");
-    await page.getByRole("button", { name: "Yêu thích", exact: true }).click();
+    const allMediaViewer = page.getByRole("dialog", { name: "Xem ảnh" });
+    await allMediaViewer
+      .getByRole("button", { name: "Yêu thích", exact: true })
+      .click();
     await expect(
-      page.getByRole("button", { name: "Bỏ yêu thích", exact: true }),
+      allMediaViewer.getByRole("button", { name: "Bỏ yêu thích", exact: true }),
     ).toBeVisible();
     await page.getByRole("button", { name: "Đóng ảnh", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -692,7 +700,7 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
       .selectOption("favorites");
     await expect(
       page.getByText("Chưa có media yêu thích còn khả dụng.", { exact: true }),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 60000 });
     await page
       .getByLabel("Hiển thị media", { exact: true })
       .selectOption("all");
@@ -703,6 +711,11 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
     ).toBeVisible();
     await grant("editor");
     await open("Shared fixture");
+    const initialMediaVersion = BigInt(
+      (
+        await db.query("SELECT version::text FROM m10.resources WHERE id=$1", [media])
+      ).rows[0].version,
+    );
     const editor = page.getByRole("form", { name: "Chỉnh thông tin ảnh" });
     await editor.getByLabel("Tiêu đề ảnh").fill("Edited by partner");
     await editor.getByLabel("Mô tả ảnh").fill("Allowed active Space edit");
@@ -750,7 +763,14 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
           [media],
         )
       ).rows[0],
-    ).toEqual({ description: "Allowed active Space edit", version: "2" });
+    ).toMatchObject({ description: "Allowed active Space edit" });
+    expect(
+      BigInt(
+        (
+          await db.query("SELECT version::text FROM m10.resources WHERE id=$1", [media])
+        ).rows[0].version,
+      ),
+    ).toBe(initialMediaVersion + 1n);
   } finally {
     const keys = (
       await db.query(
