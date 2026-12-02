@@ -6,12 +6,13 @@ import styles from "./export-jobs.module.css";
 type Job = {
   id: string;
   scope: "selection" | "album" | "library";
-  status: "queued" | "processing" | "completed" | "failed" | "cancelled";
+  status: "queued" | "processing" | "completed" | "failed" | "cancelled" | "expired";
   item_count: number;
   exported_count: number;
   skipped_count: number;
   created_at: string;
   completed_at: string | null;
+  expires_at: string | null;
 };
 
 const labels: Record<Job["status"], string> = {
@@ -20,6 +21,7 @@ const labels: Record<Job["status"], string> = {
   completed: "Đã sẵn sàng",
   failed: "Không thể tạo gói",
   cancelled: "Đã hủy",
+  expired: "Đã hết hạn",
 };
 
 export default function MediaExportJobs({

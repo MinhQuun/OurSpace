@@ -26,6 +26,7 @@ function fixture(allowed = true) {
         skipped_count: 0,
         created_at: "2026-12-02T00:00:00.000Z",
         completed_at: null,
+        expires_at: null,
       },
     ]),
   };

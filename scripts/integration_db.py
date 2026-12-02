@@ -2885,6 +2885,10 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_media_export_artifact(repeat('a',64),'{job}');",self.database),'0')
         sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_media_export_artifact(repeat('b',64),'{job}');",self.database),'0')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_media_export_progress(repeat('a',64)) WHERE id='{job}';",self.database),'0')
+        sql(f"UPDATE m02.media_export_artifacts SET expires_at=clock_timestamp()-interval '1 second' WHERE job_id='{job}';",self.database)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT status||':'||(expires_at<=clock_timestamp())::text FROM app_internal.list_media_export_progress(repeat('b',64)) WHERE id='{job}';",self.database),'expired:true')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_media_export_artifact(repeat('b',64),'{job}');",self.database),'0')
         self.assertEqual(sql(f"SELECT has_table_privilege('{role}','m02.media_export_artifacts','SELECT');",self.database),'f')
 
     def test_m02_media_variant_reservation_finalize_and_acl(self):

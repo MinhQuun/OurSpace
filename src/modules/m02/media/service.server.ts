@@ -188,26 +188,28 @@ export class MediaService {
     Array<{
       id: string;
       scope: "selection" | "album" | "library";
-      status: "queued" | "processing" | "completed" | "failed" | "cancelled";
+      status: "queued" | "processing" | "completed" | "failed" | "cancelled" | "expired";
       item_count: number;
       exported_count: number;
       skipped_count: number;
       created_at: string;
       completed_at: string | null;
+      expires_at: string | null;
     }>
   > {
     const hash = digest(session);
     const result = await this.db.query<{
       id: string;
       scope: "selection" | "album" | "library";
-      status: "queued" | "processing" | "completed" | "failed" | "cancelled";
+      status: "queued" | "processing" | "completed" | "failed" | "cancelled" | "expired";
       item_count: number;
       exported_count: number;
       skipped_count: number;
       created_at: string;
       completed_at: string | null;
+      expires_at: string | null;
     }>(
-      "SELECT id,scope,status,item_count,exported_count,skipped_count,created_at,completed_at FROM app_internal.list_media_export_progress($1)",
+      "SELECT id,scope,status,item_count,exported_count,skipped_count,created_at,completed_at,expires_at FROM app_internal.list_media_export_progress($1)",
       [hash],
     );
     return result.rows;

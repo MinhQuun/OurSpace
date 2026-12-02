@@ -118,12 +118,22 @@ for (const width of [390, 1280]) {
             skipped_count: 0,
             created_at: new Date().toISOString(),
             completed_at: body.scope === "album" ? new Date().toISOString() : null,
+            expires_at: body.scope === "album" ? new Date(Date.now() + 60_000).toISOString() : null,
           });
           await route.fulfill({ status: 202, json: { jobId: jobs[0]?.id, scope: body.scope, status: "queued" } });
           return;
         }
         await route.fulfill({ json: { jobs } });
       });
+      jobs.push({
+        id: randomUUID(), scope: "library", status: "expired", item_count: 1,
+        exported_count: 1, skipped_count: 0, created_at: new Date().toISOString(),
+        completed_at: new Date(Date.now() - 86_400_000).toISOString(),
+        expires_at: new Date(Date.now() - 1_000).toISOString(),
+      });
+      await page.reload();
+      await expect(page.getByText("Toàn bộ thư viện: Đã hết hạn", { exact: true })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Tải gói ZIP", exact: true })).toHaveCount(0);
 
       await page.getByRole("button", { name: "Xuất toàn bộ thư viện", exact: true }).click();
       await expect(page.getByRole("button", { name: "Hủy gói xuất", exact: true })).toBeVisible();
