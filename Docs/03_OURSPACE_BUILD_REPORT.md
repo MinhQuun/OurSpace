@@ -2582,3 +2582,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Commit `b3f4306b834e69103468e52052f200913c5f8e2c` (`feat(m02): lease media export jobs with ACL rechecks`) pushed to `origin/master`; `git ls-remote` verified the same SHA.
 - This commit establishes only the lease/source authorization contract. Archive generation, bounded retry/final state, artifact persistence, final delivery ACL checks, progress/cancellation UI, and Backup/Restore remain open. It does not complete AC-M02-54 or AC-M02-56, Stage04, or Goal P0.
 - Report checkpoint updated: 2026-12-02 (Asia/Saigon).
+
+### Review Findings intake — mandatory continuation input
+
+- Read `Docs/04_OURSPACE_REVIEW_FINDINGS.md` before resuming fixes. Its review checkpoint targets commit `1a463b77a47ae6a41cb96ed604bbce9b238ae6fe`, reports zero confirmed/open findings, and explicitly says Stage04/M02 P0 and task `OS-XH806W` remain incomplete. It is a review input, not an approved business-policy source.
+- After that review checkpoint, the ZIP builder unit tests passed 2/2. The in-progress migration `0164`, worker integration, authenticated artifact delivery, and UI have not yet passed validation or been completed; no M02 P0 completion is claimed.
+- `Docs/00_OURSPACE_CODEX_GOAL_RUN_ALL.md` and `Docs/04_OURSPACE_MULTI_AGENT_HANDOFF.md` now require reading Review Findings before each continuation/fix, reconciling findings against approved requirements, then continuing the earliest incomplete stage without routine confirmation. The approved master spec remains unchanged.
+- Next: validate the in-progress artifact lifecycle against a fresh randomized PostgreSQL database, finish worker/storage integration and authenticated download checks, then commit and push the tested slices.

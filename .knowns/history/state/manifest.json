@@ -1157,9 +1157,9 @@
       "entityType": "task",
       "entityId": "OS-XH806W",
       "path": "tasks/OS-XH806W.md",
-      "hash": "602fcd2be58f5ddcee672fee3f5d54648c90f87239460c219f0b39801e2826b3",
-      "revision": 2,
-      "headHash": "602fcd2be58f5ddcee672fee3f5d54648c90f87239460c219f0b39801e2826b3"
+      "hash": "42a7f0c0f60f825f50d1b7f72c2ebe1589fcbbf10f61cbedaaec2733e1b0159d",
+      "revision": 3,
+      "headHash": "42a7f0c0f60f825f50d1b7f72c2ebe1589fcbbf10f61cbedaaec2733e1b0159d"
     },
     "task:OS-XQ93CD": {
       "entityType": "task",

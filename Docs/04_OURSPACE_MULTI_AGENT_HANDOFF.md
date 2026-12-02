@@ -18,7 +18,10 @@ Cả hai AI phải sử dụng cùng một workspace và tham chiếu:
 1. Git và code hiện tại — nguồn xác minh trạng thái triển khai.
 2. BRD, Approved Policies và Goal — nguồn yêu cầu chính thức.
 3. `Docs/03_OURSPACE_BUILD_REPORT.md` — bằng chứng tiến độ và checkpoint.
-4. Knowns MCP — quản lý task, trạng thái, quyết định kỹ thuật và ngữ cảnh.
+4. `Docs/04_OURSPACE_REVIEW_FINDINGS.md` — review findings cần đọc trước mỗi lượt sửa/fix; đây là kết quả review, không thay thế quyết định nghiệp vụ approved.
+5. Knowns MCP — quản lý task, trạng thái, quyết định kỹ thuật và ngữ cảnh.
+
+Trước khi sửa lỗi hoặc bắt đầu lát cắt mới, agent phải đọc Build Report và toàn bộ Review Findings hiện có, xác minh finding còn mở với code/test và ưu tiên xử lý finding đã xác nhận. Nếu review không có finding đã xác nhận, agent tiếp tục từ stage chưa đạt; không dừng chỉ để xin xác nhận thường lệ.
 
 Không được coi lịch sử chat riêng của một AI là nguồn tiến độ duy nhất.
 

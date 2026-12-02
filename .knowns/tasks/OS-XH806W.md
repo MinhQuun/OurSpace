@@ -10,7 +10,7 @@ labels:
   - p0
   - authorization
 createdAt: '2026-12-01T23:58:26.811Z'
-updatedAt: '2026-12-01T23:59:08.580Z'
+updatedAt: '2026-12-02T00:14:18.606Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 ---
@@ -39,5 +39,7 @@ Implement a durable worker slice for queued M02 exports using private storage, b
 
 <!-- SECTION:NOTES:BEGIN -->
 Starting continuation after durable request API. Existing export endpoint truthfully reports queued; no artifact or download currently exists.
+
+Read Docs/04_OURSPACE_REVIEW_FINDINGS.md on 2026-12-02 before resuming fixes. Review checkpoint is for 1a463b7, reports no confirmed/open findings, and explicitly leaves this task incomplete/unvalidated. After that checkpoint, ZIP builder unit coverage ran 2/2 PASS; migration 0164, worker integration, and artifact delivery remain unvalidated/open.
 <!-- SECTION:NOTES:END -->
 
