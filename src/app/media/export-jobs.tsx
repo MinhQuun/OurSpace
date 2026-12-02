@@ -5,7 +5,7 @@ import styles from "./export-jobs.module.css";
 
 type Job = {
   id: string;
-  scope: "selection" | "album";
+  scope: "selection" | "album" | "library";
   status: "queued" | "processing" | "completed" | "failed" | "cancelled";
   item_count: number;
   exported_count: number;
@@ -25,9 +25,11 @@ const labels: Record<Job["status"], string> = {
 export default function MediaExportJobs({
   mediaIds,
   albumId,
+  library = false,
 }: {
   mediaIds?: string[];
   albumId?: string;
+  library?: boolean;
 }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [busy, setBusy] = useState(false);
@@ -35,7 +37,7 @@ export default function MediaExportJobs({
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [refresh, setRefresh] = useState(0);
-  const canCreate = albumId ? true : !!mediaIds?.length && mediaIds.length <= 100;
+  const canCreate = library || (albumId ? true : !!mediaIds?.length && mediaIds.length <= 100);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -74,9 +76,11 @@ export default function MediaExportJobs({
         credentials: "same-origin",
         cache: "no-store",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(albumId
-          ? { commandId: crypto.randomUUID(), scope: "album", albumId }
-          : { commandId: crypto.randomUUID(), scope: "selection", mediaIds }),
+        body: JSON.stringify(library
+          ? { commandId: crypto.randomUUID(), scope: "library" }
+          : albumId
+            ? { commandId: crypto.randomUUID(), scope: "album", albumId }
+            : { commandId: crypto.randomUUID(), scope: "selection", mediaIds }),
       });
       if (!response.ok) throw new Error();
       setMessage("Đã gửi yêu cầu. Gói sẽ xuất hiện ở trạng thái bên dưới khi sẵn sàng.");
@@ -113,10 +117,15 @@ export default function MediaExportJobs({
     <section className={styles.panel} aria-label="Xuất media">
       <div className={styles.actions}>
         <button type="button" disabled={!canCreate || busy} onClick={() => void createExport()}>
-          {busy ? "Đang gửi…" : albumId ? "Tạo gói ZIP album" : "Tạo gói ZIP media đã chọn"}
+          {busy ? "Đang gửi…" : library ? "Xuất toàn bộ thư viện" : albumId ? "Tạo gói ZIP album" : "Tạo gói ZIP media đã chọn"}
         </button>
         {!albumId && mediaIds && mediaIds.length > 100 && (
           <span role="note">Mỗi gói chọn tối đa 100 media. Album có thể xuất tối đa 1.000 mục.</span>
+        )}
+        {library && (
+          <span role="note">
+            Gói thư viện dùng giới hạn kỹ thuật hiện tại là 1.000 media; yêu cầu vượt giới hạn sẽ bị từ chối, không bị cắt bớt.
+          </span>
         )}
       </div>
       {message && <p role="status">{message}</p>}
@@ -125,7 +134,7 @@ export default function MediaExportJobs({
         <ul className={styles.jobs} aria-label="Các gói xuất gần đây">
           {jobs.slice(0, 5).map((job) => (
             <li key={job.id}>
-              <span>{job.scope === "album" ? "Album" : "Media đã chọn"}: {labels[job.status]}</span>
+              <span>{job.scope === "library" ? "Toàn bộ thư viện" : job.scope === "album" ? "Album" : "Media đã chọn"}: {labels[job.status]}</span>
               <span>{job.exported_count}/{job.item_count} đã đóng gói · {job.skipped_count} bỏ qua</span>
               {(job.status === "queued" || job.status === "processing") && (
                 <button

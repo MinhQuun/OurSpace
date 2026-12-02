@@ -76,6 +76,7 @@ describe("M02 media export HTTP boundary", () => {
       { commandId, scope: "selection", mediaIds: [] },
       { commandId, scope: "album", albumId: "invalid" },
       { commandId, scope: "album", albumId: mediaId, mediaIds: [] },
+      { commandId, scope: "library", mediaIds: [mediaId] },
       { commandId, scope: "selection", mediaIds: Array(101).fill(mediaId) },
     ]) {
       expect((await d.handler(post(value))).status).toBe(400);
@@ -111,6 +112,23 @@ describe("M02 media export HTTP boundary", () => {
       commandId,
       scope: "album",
       albumId: mediaId,
+      mediaIds: [],
+    });
+  });
+
+  it("creates a library request without accepting client media IDs", async () => {
+    const d = fixture();
+    const response = await d.handler(post({ commandId, scope: "library" }));
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({
+      jobId: "40000000-0000-4000-8000-000000000001",
+      scope: "library",
+      status: "queued",
+    });
+    expect(d.media.createExportRequest).toHaveBeenCalledWith(session, {
+      commandId,
+      scope: "library",
+      albumId: null,
       mediaIds: [],
     });
   });

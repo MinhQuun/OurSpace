@@ -161,7 +161,7 @@ export class MediaService {
     session: string,
     input: {
       commandId: string;
-      scope: "selection" | "album";
+      scope: "selection" | "album" | "library";
       albumId: string | null;
       mediaIds: string[];
     },
@@ -169,7 +169,7 @@ export class MediaService {
     const hash = digest(session);
     if (
       !uuid(input.commandId) ||
-      !["selection", "album"].includes(input.scope) ||
+      !["selection", "album", "library"].includes(input.scope) ||
       (input.albumId !== null && !uuid(input.albumId)) ||
       !Array.isArray(input.mediaIds) ||
       input.mediaIds.some((id) => !uuid(id))
@@ -187,7 +187,7 @@ export class MediaService {
   async listExportRequests(session: string): Promise<
     Array<{
       id: string;
-      scope: "selection" | "album";
+      scope: "selection" | "album" | "library";
       status: "queued" | "processing" | "completed" | "failed" | "cancelled";
       item_count: number;
       exported_count: number;
@@ -199,7 +199,7 @@ export class MediaService {
     const hash = digest(session);
     const result = await this.db.query<{
       id: string;
-      scope: "selection" | "album";
+      scope: "selection" | "album" | "library";
       status: "queued" | "processing" | "completed" | "failed" | "cancelled";
       item_count: number;
       exported_count: number;

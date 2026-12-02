@@ -55,6 +55,22 @@ for (const width of [390, 1280]) {
       });
       expect(liveListing.status).toBe(200);
       expect(liveListing.body).toMatchObject({ jobs: [] });
+      const liveLibrary = await page.evaluate(async () => {
+        const response = await fetch("/api/media/export", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ commandId: crypto.randomUUID(), scope: "library" }),
+        });
+        return { status: response.status, body: await response.json() };
+      });
+      expect(liveLibrary.status, JSON.stringify(liveLibrary.body)).toBe(202);
+      expect(liveLibrary.body).toMatchObject({ scope: "library", status: "queued" });
+      const liveLibraryCancel = await page.evaluate(async (id) => {
+        const response = await fetch(`/api/media/export/${id}/cancel`, { method: "POST" });
+        return { status: response.status, body: await response.json() };
+      }, liveLibrary.body.jobId);
+      expect(liveLibraryCancel.status).toBe(200);
+      expect(liveLibraryCancel.body).toMatchObject({ jobId: liveLibrary.body.jobId, status: "cancelled" });
       const liveCreate = await page.evaluate(async (id) => {
         const response = await fetch("/api/media/export", {
           method: "POST",
@@ -96,12 +112,12 @@ for (const width of [390, 1280]) {
           jobs.unshift({
             id: randomUUID(),
             scope: body.scope,
-            status: body.scope === "selection" ? "queued" : "completed",
+            status: body.scope === "album" ? "completed" : "queued",
             item_count: 1,
-            exported_count: body.scope === "selection" ? 0 : 1,
+            exported_count: body.scope === "album" ? 1 : 0,
             skipped_count: 0,
             created_at: new Date().toISOString(),
-            completed_at: body.scope === "selection" ? null : new Date().toISOString(),
+            completed_at: body.scope === "album" ? new Date().toISOString() : null,
           });
           await route.fulfill({ status: 202, json: { jobId: jobs[0]?.id, scope: body.scope, status: "queued" } });
           return;
@@ -109,11 +125,17 @@ for (const width of [390, 1280]) {
         await route.fulfill({ json: { jobs } });
       });
 
+      await page.getByRole("button", { name: "Xuất toàn bộ thư viện", exact: true }).click();
+      await expect(page.getByRole("button", { name: "Hủy gói xuất", exact: true })).toBeVisible();
+      expect(requests[0]).toEqual({ commandId: expect.any(String), scope: "library" });
+      await page.getByRole("button", { name: "Hủy gói xuất", exact: true }).click({ force: true });
+      await expect(page.getByText("Toàn bộ thư viện: Đã hủy", { exact: true })).toBeVisible();
+
       await page.getByRole("button", { name: "Chọn nhiều", exact: true }).click();
       await page.getByRole("checkbox", { name: `Chọn ${mediaTitle}`, exact: true }).check();
       await page.getByRole("button", { name: "Tạo gói ZIP media đã chọn", exact: true }).click();
       await expect(page.getByRole("button", { name: "Hủy gói xuất", exact: true })).toBeVisible();
-      expect(requests[0]).toMatchObject({ scope: "selection", mediaIds: [mediaId] });
+      expect(requests[1]).toMatchObject({ scope: "selection", mediaIds: [mediaId] });
       await page.getByRole("button", { name: "Hủy gói xuất", exact: true }).click({ force: true });
       await expect(page.getByText("Media đã chọn: Đã hủy", { exact: true })).toBeVisible();
 
@@ -122,7 +144,7 @@ for (const width of [390, 1280]) {
       await page.getByRole("button", { name: `Mở album ${albumTitle}`, exact: true }).click();
       await page.getByRole("button", { name: "Tạo gói ZIP album", exact: true }).click();
       await expect(page.getByRole("link", { name: "Tải gói ZIP", exact: true }).first()).toBeVisible();
-      expect(requests[1]).toMatchObject({ scope: "album", albumId });
+      expect(requests[2]).toMatchObject({ scope: "album", albumId });
     } finally {
       await db.query(
         "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1 AND revoked_at IS NULL",

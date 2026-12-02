@@ -2757,6 +2757,39 @@ COMMIT;""",self.database)
         sql(f"UPDATE m10.resources SET access_mode='conditional' WHERE id='{album}';",self.database)
         self.assertEqual(sql(projection,self.database),f'NULL|2024-05-06|{tag_id}|anniversary')
 
+    def test_m02_library_export_snapshots_all_downloadable_media_across_albums(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        partner='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(partner,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        created=sql(f"""WITH media AS (
+  SELECT app_internal.register_media(repeat('a',64),gen_random_uuid(),'Library item '||n,
+    'image/jpeg','media',gen_random_uuid(),128,repeat('a',64)) id
+  FROM generate_series(1,105) n
+)
+SELECT string_agg(id::text,',' ORDER BY id) FROM media;""",self.database)
+        media_ids=created.split(',')
+        album=sql(f"SELECT app_internal.register_album(repeat('a',64),'{uuid.uuid4()}','Library fixture album',NULL);",self.database)
+        sql(f"SELECT app_internal.add_media_to_album(repeat('a',64),'{uuid.uuid4()}','{album}','{media_ids[0]}');",self.database)
+        private=sql(f"SELECT app_internal.register_media(repeat('b',64),'{uuid.uuid4()}','Partner private media','image/jpeg','media','{uuid.uuid4()}',128,repeat('b',64));",self.database)
+        command=str(uuid.uuid4())
+        def create(command_id=command):
+            return sql(f"SELECT app_internal.create_media_export_request(repeat('a',64),'{command_id}','library',NULL,ARRAY[]::uuid[]);",self.database)
+        job=create()
+        self.assertEqual(create(),job)
+        snapshot=sql(f"""SELECT j.item_count::text||':'||count(*)::text||':'||bool_and(r.owner_id='{owner}')::text
+  ||':'||(j.media_ids @> ARRAY['{private}'::uuid])::text
+  ||':'||(j.media_ids @> ARRAY['{media_ids[0]}'::uuid])::text
+  ||':'||(j.media_ids @> ARRAY['{media_ids[1]}'::uuid])::text
+FROM m02.media_export_jobs j CROSS JOIN unnest(j.media_ids) x(id)
+JOIN m10.resources r ON r.id=x.id WHERE j.id='{job}' GROUP BY j.id;""",self.database)
+        self.assertEqual(snapshot,'105:105:true:false:true:true')
+        self.assertEqual(sql(f"SELECT scope||':'||item_count FROM m02.media_export_jobs WHERE id='{job}';",self.database),'library:105')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SELECT app_internal.create_media_export_request(repeat('a',64),'{uuid.uuid4()}','library',NULL,ARRAY['{media_ids[0]}'::uuid]);",self.database)
+
     def test_m02_media_export_cancellation_is_actor_scoped_and_fenced(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'

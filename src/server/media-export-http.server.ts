@@ -121,18 +121,20 @@ export function mediaExportHandler(dependencies: {
       const value = input as Record<string, unknown>;
       const keys = Object.keys(value).sort().join(",");
       if (
-        !["albumId,commandId,scope", "commandId,mediaIds,scope"].includes(keys) ||
+        !["albumId,commandId,scope", "commandId,mediaIds,scope", "commandId,scope"].includes(keys) ||
         typeof value.commandId !== "string" ||
         !uuid.test(value.commandId) ||
-        (value.scope !== "album" && value.scope !== "selection")
+        (value.scope !== "album" && value.scope !== "selection" && value.scope !== "library") ||
+        (value.scope === "library" && keys !== "commandId,scope")
       )
         return json({ error: "invalid_input" }, 400);
 
       const albumScope = value.scope === "album";
+      const libraryScope = value.scope === "library";
       if (
         (albumScope &&
           (typeof value.albumId !== "string" || !uuid.test(value.albumId))) ||
-        (!albumScope &&
+        (!albumScope && !libraryScope &&
           (!Array.isArray(value.mediaIds) ||
             value.mediaIds.length < 1 ||
             value.mediaIds.length > 100 ||
@@ -156,7 +158,7 @@ export function mediaExportHandler(dependencies: {
         commandId: value.commandId,
         scope,
         albumId: albumScope ? (value.albumId as string) : null,
-        mediaIds: albumScope ? [] : (value.mediaIds as string[]),
+        mediaIds: albumScope || libraryScope ? [] : (value.mediaIds as string[]),
       });
       return json({ jobId, scope, status: "queued" }, 202);
     } catch (error) {

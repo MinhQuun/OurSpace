@@ -1174,6 +1174,7 @@ export default function Gallery() {
 
   return (
     <section aria-label="Thư viện media" aria-busy={busy}>
+      {!album && <MediaExportJobs library />}
       <section
         aria-labelledby="smart-collections-heading"
         className={styles.smartCollections}

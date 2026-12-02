@@ -9,7 +9,7 @@ import { createStoredZipStream } from "./zip-archive";
 type ClaimedJob = {
   job_id: string;
   actor_id: string;
-  scope: "selection" | "album";
+  scope: "selection" | "album" | "library";
   album_id: string | null;
   media_ids: string[];
   lease_token: string;
