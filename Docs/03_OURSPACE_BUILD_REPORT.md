@@ -2695,3 +2695,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Verification on the current worktree: npm test -- src/modules/m02/media/export-worker.test.ts PASS (1 file / 8 tests); full npm test PASS (25 files / 93 tests); npm run lint PASS; npm run typecheck PASS; git diff --check PASS; changed-file credential-pattern scan found no matches. Earlier focused PostgreSQL variant/ACL integration remains recorded above; this follow-up is a worker packaging regression, not a rerun of the database suite.
 - Commit 9cdf97a790da55507d8fdf58618dd71687124e75 (test(m02): verify requested variant export bytes) pushed to origin/master; git ls-remote confirmed the exact SHA.
 - REV-0013 remains in review pending independent reviewer status. This closes the test-evidence gap for exact packaged bytes and does not claim Stage04/M02 P0 or Goal completion. Next: reread the full review findings, address open REV-0015 artifact cleanup, then continue the earliest incomplete Goal work.
+
+### REV-0015 cleanup database lease foundation — 2026-12-02
+
+- Added migration 0173 with a DB-clock expiry index, validated 1..1000 batch claims fenced by five-minute row tokens and `FOR UPDATE SKIP LOCKED`, success acknowledgement that deletes only an expired artifact row, and explicit lease release for retry. It grants no `PUBLIC` or application-runtime execution and does not change source media or export job history.
+- Fresh disposable PostgreSQL integration passed 1/1: two concurrent claim calls returned distinct expired artifacts; batch limit validation, failure release/reclaim with a new token, fenced repeat acknowledgement, unexpired artifact retention, and source/job preservation all passed. Python compilation, typecheck, lint and diff checks passed for the active slice.
+- Commit `31420377a6648f6473e0095d8bcb5401b2d41bf6` (`feat(m02): claim expired export artifacts safely`) pushed to `origin/master`; remote SHA verified equal.
+- REV-0015 remains in progress until the Storage deletion runner is pushed and tested. The current migration is maintenance-only; no app endpoint or production credential is exposed.
