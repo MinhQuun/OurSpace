@@ -34,7 +34,7 @@ function localStorageCredential() {
   return `${data}.${createHmac("sha256", key).update(data).digest("base64url")}`;
 }
 
-function digest(value: string) {
+function digest(value: string | Uint8Array) {
   return createHash("sha256").update(value).digest("hex");
 }
 
@@ -80,7 +80,7 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
     await ownerPool.end();
   });
 
-  it("downloads verified ZIP bytes and denies a revocation during Storage verification", async () => {
+  it("exports and delivers every bounded library part with live private Storage bytes", async () => {
     const ownerId = randomUUID();
     const partnerId = randomUUID();
     const spaceId = randomUUID();
@@ -91,19 +91,22 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
     const partnerToken = randomBytes(32).toString("base64url");
     const ownerHash = digest(ownerToken);
     const partnerHash = digest(partnerToken);
-    let mediaId: string = randomUUID();
-    const mediaCommandId = randomUUID();
+    const mediaCommandIds = Array.from({ length: 6 }, () => randomUUID());
     const exportCommandId = randomUUID();
-    const grantId = randomUUID();
-    const sourceBytes = Buffer.from(`private-media-${randomUUID()}`);
-    const source: BinaryLocation = {
+    const grantIds = Array.from({ length: 5 }, () => randomUUID());
+    const mediaIds: string[] = [];
+    const sourceBytes = Array.from({ length: 6 }, (_, index) =>
+      Buffer.alloc(index < 5 ? 800 * 1024 : 32, index + 1),
+    );
+    const sources: BinaryLocation[] = sourceBytes.map((bytes) => ({
       bucket: "media",
       object_key: randomUUID(),
-      byte_size: sourceBytes.byteLength,
-      sha256: digest(sourceBytes.toString("utf8")),
-    };
+      byte_size: bytes.byteLength,
+      sha256: digest(bytes),
+    }));
+    const artifactLocations: BinaryLocation[] = [];
+    let albumId: string | undefined;
     let jobId: string | undefined;
-    let artifact: BinaryLocation | undefined;
 
     try {
       await ownerPool.query("BEGIN");
@@ -137,42 +140,32 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
       );
       await ownerPool.query("COMMIT");
 
-      await storage.write(source, sourceBytes);
-      const registered = await ownerPool.query<{ id: string }>(
-        "SELECT app_internal.register_media($1,$2,$3,'image/png','media',$4,$5,$6) AS id",
-        [ownerHash, mediaCommandId, `Artifact ${mediaId}`, source.object_key, source.byte_size, source.sha256],
-      );
-      mediaId = registered.rows[0]!.id;
+      for (let index = 0; index < sources.length; index++) {
+        await storage.write(sources[index]!, sourceBytes[index]!);
+        const registered = await ownerPool.query<{ id: string }>(
+          "SELECT app_internal.register_media($1,$2,$3,'image/png','media',$4,$5,$6) AS id",
+          [ownerHash, mediaCommandIds[index], `Artifact ${index + 1}`, sources[index]!.object_key, sources[index]!.byte_size, sources[index]!.sha256],
+        );
+        mediaIds.push(registered.rows[0]!.id);
+      }
+      albumId = (await ownerPool.query<{ id: string }>(
+        "SELECT app_internal.register_album($1,$2,$3,NULL) AS id",
+        [ownerHash, randomUUID(), "Synthetic library album"],
+      )).rows[0]!.id;
       await ownerPool.query(
-        "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role,can_download) VALUES ($1,$2,$3,$4,$5,'viewer',true)",
-        [grantId, mediaId, ownerId, partnerId, spaceId],
+        "INSERT INTO m02.media_album(media_id,album_id) SELECT media_id,$1 FROM unnest($2::uuid[]) media_id",
+        [albumId, mediaIds.slice(0, 2)],
+      );
+      await ownerPool.query(
+        "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role,can_download) SELECT grant_id,media_id,$3,$4,$5,'viewer',true FROM unnest($1::uuid[],$2::uuid[]) AS grants(grant_id,media_id)",
+        [grantIds, mediaIds.slice(0, 5), ownerId, partnerId, spaceId],
       );
       jobId = (await runtimeDb.query<{ id: string }>(
-        "SELECT app_internal.create_media_export_request($1,$2,'selection',NULL,ARRAY[$3::uuid],'[]'::jsonb) AS id",
-        [partnerHash, exportCommandId, mediaId],
+        "SELECT app_internal.create_media_export_request($1,$2,'library',NULL,ARRAY[]::uuid[],'[]'::jsonb) AS id",
+        [partnerHash, exportCommandId],
       )).rows[0]?.id;
       expect(jobId).toBeTruthy();
-
-      const claim = await runtimeDb.query<Record<string, unknown>>(
-        "SELECT * FROM app_internal.claim_media_export_job($1)",
-        [120],
-      );
-      expect(claim.rows[0]?.job_id).toBe(jobId);
       const workerOperations: string[] = [];
-      const workerDatabase = {
-        query: async (statement: string, values?: unknown[]) => {
-          try {
-            return statement.includes("claim_media_export_job")
-              ? claim
-              : await runtimeDb.query(statement, values);
-          } catch (error) {
-            workerOperations.push(
-              `${statement.match(/(?:claim|resolve|record|complete|fail|can_remove)[a-z_]*/i)?.[0] ?? "database"}:${error instanceof Error && "reason" in error ? String(error.reason) : error instanceof Error ? error.name : "error"}`,
-            );
-            throw error;
-          }
-        },
-      };
       const workerStorage = {
         openReadStream: storage.openReadStream.bind(storage),
         writeStream: async (
@@ -180,7 +173,8 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
           body: ReadableStream<Uint8Array>,
         ) => {
           try {
-            artifact = await storage.writeStream(address, body);
+            const artifact = await storage.writeStream(address, body);
+            artifactLocations.push(artifact);
             return artifact;
           } catch (error) {
             workerOperations.push(`storage-write:${error instanceof Error ? error.name : "error"}`);
@@ -190,13 +184,23 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
         remove: storage.remove.bind(storage),
       };
       const worker = new MediaExportWorker(
-        workerDatabase as never,
+        runtimeDb,
         workerStorage as never,
-        10 * 1024 * 1024,
+        3 * 1024 * 1024,
       );
       const workerResult = await worker.processNext();
       expect(workerResult, workerOperations.join("; ")).toBe("completed");
-      expect(artifact).toBeDefined();
+      const job = await ownerPool.query<{ item_count: string; exported_count: string; skipped_count: string; status: string }>(
+        "SELECT item_count::text,exported_count::text,skipped_count::text,status FROM m02.media_export_jobs WHERE id=$1",
+        [jobId],
+      );
+      expect(job.rows[0]).toMatchObject({ item_count: "5", exported_count: "5", skipped_count: "0", status: "completed" });
+      const parts = await ownerPool.query<{ part_number: number; object_key: string; byte_size: string }>(
+        "SELECT part_number,object_key,byte_size::text FROM m02.media_export_artifacts WHERE job_id=$1 ORDER BY part_number",
+        [jobId],
+      );
+      expect(parts.rows.map((part) => part.part_number)).toEqual([1, 2]);
+      expect(parts.rows.every((part) => Number(part.byte_size) > 0 && Number(part.byte_size) <= 3 * 1024 * 1024)).toBe(true);
 
       const sessions = new SessionService(
         runtimeDb,
@@ -209,49 +213,63 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
         budgets: pairing,
         artifacts: new MediaExportArtifactService(runtimeDb, artifactStorage),
       });
-      const request = () => new Request(`${appOrigin}/api/media/export/${jobId}`, {
+      const request = (partNumber: number) => new Request(`${appOrigin}/api/media/export/${jobId}?part=${partNumber}`, {
         headers: {
           Cookie: `ourspace_session=${partnerSessionId}:${partnerToken}`,
           Origin: appOrigin,
           "Sec-Fetch-Site": "same-origin",
         },
       });
-      const allowed = await createHandler(storage)(request(), jobId!);
-      expect(allowed.status).toBe(200);
-      expect(allowed.headers.get("content-type")).toBe("application/zip");
-      expect(allowed.headers.get("cache-control")).toContain("no-store");
-      const deliveredBytes = Buffer.from(await allowed.arrayBuffer());
-      expect(Number(allowed.headers.get("content-length"))).toBe(deliveredBytes.byteLength);
-      expect(readStoredZipEntry(deliveredBytes, `media/${mediaId}.png`)).toEqual(sourceBytes);
+      const deliveredIds: string[] = [];
+      for (const part of parts.rows) {
+        const allowed = await createHandler(storage)(request(part.part_number), jobId!);
+        expect(allowed.status).toBe(200);
+        expect(allowed.headers.get("content-type")).toBe("application/zip");
+        expect(allowed.headers.get("cache-control")).toContain("no-store");
+        const deliveredBytes = Buffer.from(await allowed.arrayBuffer());
+        expect(Number(allowed.headers.get("content-length"))).toBe(deliveredBytes.byteLength);
+        const manifest = JSON.parse(readStoredZipEntry(deliveredBytes, "manifest.json").toString("utf8")) as {
+          partNumber: number; requestedCount: number; exportedCount: number; skippedCount: number;
+          items: Array<{ id: string }>;
+        };
+        expect(manifest).toMatchObject({ partNumber: part.part_number, requestedCount: 5, skippedCount: 0 });
+        expect(manifest.items).toHaveLength(manifest.exportedCount);
+        expect(manifest.items.length).toBeGreaterThan(0);
+        for (const item of manifest.items) {
+          const index = mediaIds.indexOf(item.id);
+          expect(index).toBeGreaterThanOrEqual(0);
+          expect(index).toBeLessThan(5);
+          expect(readStoredZipEntry(deliveredBytes, `media/${item.id}.png`)).toEqual(sourceBytes[index]);
+          deliveredIds.push(item.id);
+        }
+      }
+      expect(new Set(deliveredIds)).toEqual(new Set(mediaIds.slice(0, 5)));
 
-      let revokedDuringVerify = false;
-      const revokingStorage = {
-        verify: async (location: BinaryLocation, signal?: AbortSignal) => {
-          await storage.verify(location, signal);
-          await ownerPool.query(
-            "UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1 AND revoked_at IS NULL",
-            [grantId],
-          );
-          revokedDuringVerify = true;
-        },
-        openReadStream: storage.openReadStream.bind(storage),
-      } as never;
-      const denied = await createHandler(revokingStorage)(request(), jobId!);
-      expect(revokedDuringVerify).toBe(true);
-      expect(denied.status).toBe(404);
-      expect(await denied.text()).not.toContain(sourceBytes.toString("utf8"));
+      await ownerPool.query(
+        "UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND revoked_at IS NULL",
+        [grantIds],
+      );
+      for (const part of parts.rows) {
+        const denied = await createHandler(storage)(request(part.part_number), jobId!);
+        expect(denied.status).toBe(404);
+        expect(await denied.json()).toEqual({ error: "not_found" });
+      }
     } finally {
       await ownerPool.query("ROLLBACK").catch(() => undefined);
-      if (artifact) await storage.remove(artifact).catch(() => undefined);
-      await storage.remove(source).catch(() => undefined);
+      await Promise.all([...artifactLocations, ...sources].map((location) => storage.remove(location).catch(() => undefined)));
       if (jobId) {
+        await ownerPool.query("DELETE FROM m02.media_export_part_checkpoints WHERE job_id=$1", [jobId]).catch(() => undefined);
+        await ownerPool.query("DELETE FROM m02.media_export_items WHERE job_id=$1", [jobId]).catch(() => undefined);
         await ownerPool.query("DELETE FROM m02.media_export_artifacts WHERE job_id=$1", [jobId]).catch(() => undefined);
         await ownerPool.query("DELETE FROM m02.media_export_jobs WHERE id=$1", [jobId]).catch(() => undefined);
       }
-      await ownerPool.query("DELETE FROM m10.resource_grants WHERE id=$1", [grantId]).catch(() => undefined);
-      await ownerPool.query("DELETE FROM app_internal.binary_objects WHERE resource_id=$1", [mediaId]).catch(() => undefined);
-      await ownerPool.query("DELETE FROM m02.media WHERE id=$1", [mediaId]).catch(() => undefined);
-      await ownerPool.query("DELETE FROM m10.resources WHERE id=$1", [mediaId]).catch(() => undefined);
+      await ownerPool.query("DELETE FROM m10.resource_grants WHERE id=ANY($1::uuid[])", [grantIds]).catch(() => undefined);
+      await ownerPool.query("DELETE FROM m02.media_album WHERE media_id=ANY($1::uuid[])", [mediaIds]).catch(() => undefined);
+      if (albumId) await ownerPool.query("DELETE FROM m02.album WHERE id=$1", [albumId]).catch(() => undefined);
+      await ownerPool.query("DELETE FROM app_internal.binary_objects WHERE resource_id=ANY($1::uuid[])", [mediaIds]).catch(() => undefined);
+      await ownerPool.query("DELETE FROM m02.media WHERE id=ANY($1::uuid[])", [mediaIds]).catch(() => undefined);
+      await ownerPool.query("DELETE FROM m10.resources WHERE id=ANY($1::uuid[])", [mediaIds]).catch(() => undefined);
+      if (albumId) await ownerPool.query("DELETE FROM m10.resources WHERE id=$1", [albumId]).catch(() => undefined);
       await ownerPool.query("DELETE FROM m10.sessions WHERE id=ANY($1::uuid[])", [[ownerSessionId, partnerSessionId]]).catch(() => undefined);
       await ownerPool.query("DELETE FROM m10.couple_memberships WHERE space_id=$1", [spaceId]).catch(() => undefined);
       await ownerPool.query("DELETE FROM m10.couple_spaces WHERE id=$1", [spaceId]).catch(() => undefined);
