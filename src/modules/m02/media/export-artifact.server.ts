@@ -35,7 +35,7 @@ export class MediaExportArtifactService {
       byte_size: Number(first.byte_size),
       sha256: first.sha256,
     };
-    const bytes = await this.storage.read(location, signal);
+    await this.storage.verify(location, signal);
     if (signal?.aborted) return null;
     const latest = (await query()).rows[0];
     if (
@@ -45,6 +45,8 @@ export class MediaExportArtifactService {
       latest.sha256 !== location.sha256 ||
       new Date(latest.expires_at).getTime() <= Date.now()
     ) return null;
-    return { bytes, expiresAt: new Date(latest.expires_at) };
+    const stream = await this.storage.openReadStream(location, signal);
+    if (signal?.aborted) return null;
+    return { stream, byteSize: location.byte_size, expiresAt: new Date(latest.expires_at) };
   }
 }

@@ -7,6 +7,25 @@ import { StorageObjectUnavailableError, StorageUnavailableError } from "../../..
 import { PrivateStorage } from "../../../server/private-storage.server";
 import { MediaExportWorker } from "./export-worker.server";
 
+async function collectStream(stream: ReadableStream<Uint8Array>): Promise<Buffer> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  try {
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)));
+      chunks.push(part.value);
+    }
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
+}
+
+function withDigest(location: { bucket: string; object_key: string; byte_size: number }, bytes: Uint8Array) {
+  return { ...location, sha256: createHash("sha256").update(bytes).digest("hex") };
+}
+
 describe("MediaExportWorker finalization recovery", () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => vi.unstubAllGlobals());
@@ -51,11 +70,11 @@ describe("MediaExportWorker finalization recovery", () => {
     });
     const storage = {
       read: vi.fn(async () => sourceBytes),
-      write: vi.fn(
-        async (location: { object_key: string }, bytes: Uint8Array) => {
-        objects.set(location.object_key, Buffer.from(bytes));
-        },
-      ),
+      writeStream: vi.fn(async (location: { bucket: string; object_key: string; byte_size: number }, stream: ReadableStream<Uint8Array>) => {
+        const bytes = await collectStream(stream);
+        objects.set(location.object_key, bytes);
+        return withDigest(location, bytes);
+      }),
       remove: vi.fn(async (location: { object_key: string }) => {
         objects.delete(location.object_key);
       }),
@@ -68,7 +87,7 @@ describe("MediaExportWorker finalization recovery", () => {
 
     await expect(worker.processNext()).resolves.toBe("completed");
     expect(completed).toBe(true);
-    expect(storage.write).toHaveBeenCalledOnce();
+    expect(storage.writeStream).toHaveBeenCalledOnce();
     expect(query.mock.calls.filter(([statement]) => statement.includes("complete_media_export_job"))).toHaveLength(2);
     expect(query).not.toHaveBeenCalledWith(
       expect.stringContaining("fail_media_export_job"),
@@ -96,13 +115,17 @@ describe("MediaExportWorker finalization recovery", () => {
     });
     const storage = {
       read: vi.fn(async () => sourceBytes),
-      write: vi.fn(async (location: { object_key: string }) => { objectKey = location.object_key; }),
+      writeStream: vi.fn(async (location: { bucket: string; object_key: string; byte_size: number }, stream: ReadableStream<Uint8Array>) => {
+        const bytes = await collectStream(stream);
+        objectKey = location.object_key;
+        return withDigest(location, bytes);
+      }),
       remove: vi.fn(async () => { objectKey = ""; }),
     };
     const worker = new MediaExportWorker({ query } as never, storage as never, 1024 * 1024);
 
     await expect(worker.processNext()).resolves.toBe("failed");
-    expect(storage.write).toHaveBeenCalledOnce();
+    expect(storage.writeStream).toHaveBeenCalledOnce();
     expect(query.mock.calls.filter(([statement]) => statement.includes("complete_media_export_job"))).toHaveLength(2);
     expect(query).toHaveBeenCalledWith(expect.stringContaining("can_remove_cancelled_media_export_artifact"), expect.anything());
     expect(storage.remove).toHaveBeenCalledOnce();
@@ -135,8 +158,9 @@ describe("MediaExportWorker finalization recovery", () => {
         if (location.object_key === unavailableId) throw new StorageObjectUnavailableError();
         return healthy;
       }),
-      write: vi.fn(async (_location: { object_key: string }, bytes: Uint8Array) => {
-        uploaded = bytes;
+      writeStream: vi.fn(async (location: { bucket: string; object_key: string; byte_size: number }, stream: ReadableStream<Uint8Array>) => {
+        uploaded = await collectStream(stream);
+        return withDigest(location, uploaded);
       }),
       remove: vi.fn(async () => undefined),
     };
@@ -167,13 +191,13 @@ describe("MediaExportWorker finalization recovery", () => {
     });
     const storage = {
       read: vi.fn(async () => { throw new StorageUnavailableError(); }),
-      write: vi.fn(async () => undefined),
+      writeStream: vi.fn(async () => { throw new Error("unexpected archive upload"); }),
       remove: vi.fn(async () => undefined),
     };
     const worker = new MediaExportWorker({ query } as never, storage as never, 1024 * 1024);
 
     await expect(worker.processNext()).resolves.toBe("failed");
-    expect(storage.write).not.toHaveBeenCalled();
+    expect(storage.writeStream).not.toHaveBeenCalled();
     expect(storage.remove).not.toHaveBeenCalled();
     expect(query).toHaveBeenCalledWith(
       expect.stringContaining("fail_media_export_job"),
@@ -204,7 +228,10 @@ describe("MediaExportWorker finalization recovery", () => {
         if (location.object_key === largeId) throw new Error("over-budget object must not be read");
         return healthy;
       }),
-      write: vi.fn(async (_location: { object_key: string }, bytes: Uint8Array) => { archive = bytes; }),
+      writeStream: vi.fn(async (location: { bucket: string; object_key: string; byte_size: number }, stream: ReadableStream<Uint8Array>) => {
+        archive = await collectStream(stream);
+        return withDigest(location, archive);
+      }),
       remove: vi.fn(async () => undefined),
     };
     const worker = new MediaExportWorker({ query } as never, storage as never, 1024);
@@ -221,14 +248,14 @@ describe("MediaExportWorker finalization recovery", () => {
     const corruptExpected = Buffer.from("bad");
     const healthy = Buffer.from("ok");
     let sourceIndex = 0;
-    let uploaded = Buffer.alloc(0);
+    let uploaded: Uint8Array = Buffer.alloc(0);
     vi.stubGlobal("fetch", vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       if (init?.method === "POST") {
-        uploaded = Buffer.from(init.body as Uint8Array);
+        uploaded = await collectStream(init.body as ReadableStream<Uint8Array>);
         return new Response(null, { status: 200 });
       }
       if (!init?.method && uploaded.length > 0)
-        return new Response(uploaded, { status: 200, headers: { "content-length": String(uploaded.length) } });
+        return new Response(Buffer.from(uploaded), { status: 200, headers: { "content-length": String(uploaded.length) } });
       const current = sourceIndex++;
       if (current === 0)
         return new Response(Buffer.from("bad!"), { status: 200 });

@@ -1,10 +1,10 @@
 import "server-only";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { createDatabase } from "../../../server/database.server";
 import { StorageObjectUnavailableError } from "../../../server/private-storage.server";
 import type { BinaryLocation, PrivateStorage } from "../../../server/private-storage.server";
 import { finalizeMediaExport } from "./export-finalization";
-import { createStoredZip } from "./zip-archive";
+import { createStoredZipStream } from "./zip-archive";
 
 type ClaimedJob = {
   job_id: string;
@@ -134,16 +134,17 @@ export class MediaExportWorker {
         "utf8",
       );
       entries.push({ name: "manifest.json", bytes: manifest });
-      const bytes = createStoredZip(entries, this.maxBytes);
-      const location = {
+      const archive = createStoredZipStream(entries, this.maxBytes);
+      let location: BinaryLocation = {
         bucket: "media-exports",
         object_key: randomUUID(),
-        byte_size: bytes.byteLength,
-        sha256: createHash("sha256").update(bytes).digest("hex"),
+        byte_size: archive.byteSize,
+        sha256: "0".repeat(64),
       } satisfies BinaryLocation;
       artifact = location;
       await this.recordProgress(job, exported.length, skipped);
-      await this.storage.write(location, bytes);
+      location = await this.storage.writeStream(location, archive.stream);
+      artifact = location;
       const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
       return await finalizeMediaExport({
         complete: async () => {

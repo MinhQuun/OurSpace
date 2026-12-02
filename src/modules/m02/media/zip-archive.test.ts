@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createStoredZip } from "./zip-archive";
+import { createStoredZip, createStoredZipStream } from "./zip-archive";
 
 describe("createStoredZip", () => {
   it("writes a valid UTF-8 stored entry with the expected checksum and payload", () => {
@@ -18,6 +18,29 @@ describe("createStoredZip", () => {
     const directoryStart = archive.readUInt32LE(archive.length - 6);
     expect(archive.readUInt32LE(directoryStart)).toBe(0x02014b50);
     expect(archive.readUInt32LE(archive.length - 22)).toBe(0x06054b50);
+  });
+
+
+  it("streams a ZIP byte-for-byte in chunks bounded to 64 KiB", async () => {
+    const bytes = Buffer.alloc(196_731, 0x61);
+    const entries = [
+      { name: "media/large.jpg", bytes },
+      { name: "manifest.json", bytes: Buffer.from('{"count":1}') },
+    ];
+    const expected = createStoredZip(entries, 300_000);
+    const { stream, byteSize } = createStoredZipStream(entries, 300_000);
+    const reader = stream.getReader();
+    const chunks: Uint8Array[] = [];
+    let maxChunk = 0;
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) break;
+      chunks.push(part.value);
+      maxChunk = Math.max(maxChunk, part.value.byteLength);
+    }
+    expect(byteSize).toBe(expected.byteLength);
+    expect(maxChunk).toBeLessThanOrEqual(64 * 1024);
+    expect(Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)))).toEqual(expected);
   });
 
   it("rejects duplicate paths, traversal, malformed entries and oversize archives", () => {

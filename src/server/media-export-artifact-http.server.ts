@@ -50,8 +50,8 @@ export function mediaExportArtifactHandler(d: {
       if (!artifact || request.signal.aborted) return fail("not_found", 404);
       headers.set("Content-Type", "application/zip");
       headers.set("Content-Disposition", `attachment; filename="our-space-export-${jobId}.zip"`);
-      headers.set("Content-Length", String(artifact.bytes.byteLength));
-      return new Response(new Uint8Array(artifact.bytes), { headers });
+      headers.set("Content-Length", String(artifact.byteSize));
+      return new Response(artifact.stream, { headers });
     } catch (error) {
       if (request.signal.aborted || error instanceof StorageObjectUnavailableError)
         return fail("not_found", 404);

@@ -546,6 +546,19 @@ test("immutable upload verifies real storage, retries and rejects replacement", 
     ]);
     await storage.write(location, bytes);
     expect(await storage.read(location)).toEqual(bytes);
+    const streamedBytes = Buffer.alloc(1700, 0x37);
+    const streamedAddress = {
+      bucket,
+      object_key: randomUUID(),
+      byte_size: streamedBytes.byteLength,
+    };
+    const streamedLocation = await storage.writeStream(
+      streamedAddress,
+      new ReadableStream<Uint8Array>({
+        start(controller) { controller.enqueue(streamedBytes); controller.close(); },
+      }),
+    );
+    expect(await storage.read(streamedLocation)).toEqual(streamedBytes);
     const replacement = randomBytes(bytes.length);
     await expect(
       storage.write(

@@ -13,7 +13,11 @@ describe("M02 export artifact delivery boundary", () => {
   it("streams only a current, authenticated artifact with private headers", async () => {
     const actor = vi.fn(async () => "account");
     const consumeRequest = vi.fn(async () => ({ allowed: true, retry_after: 0 }));
-    const read = vi.fn(async () => ({ bytes: Buffer.from("zip bytes"), expiresAt: new Date(Date.now() + 60_000) }));
+    const read = vi.fn(async () => ({
+      stream: new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(Buffer.from("zip bytes")); controller.close(); } }),
+      byteSize: 8,
+      expiresAt: new Date(Date.now() + 60_000),
+    }));
     const handler = mediaExportArtifactHandler({
       origin: "https://ours.example",
       sessions: { actor } as never,
