@@ -10,7 +10,7 @@ export default defineConfig({
     },
   },
   test: {
-    include: ["scripts/export-worker-rss.test.ts"],
+    include: ["integration/export-worker-rss.test.ts"],
     fileParallelism: false,
     testTimeout: 180_000,
   },

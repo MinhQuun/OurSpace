@@ -24,7 +24,7 @@ services:
       STORAGE_S3_BUCKET: ourspace-local
       TENANT_ID: ourspace-local
       REGION: local
-      UPLOAD_FILE_SIZE_LIMIT: 52428800
+      UPLOAD_FILE_SIZE_LIMIT: 524288000
       IMAGE_TRANSFORMATION_ENABLED: "false"
       S3_PROTOCOL_ENABLED: "false"
       EXPOSE_DOCS: "false"

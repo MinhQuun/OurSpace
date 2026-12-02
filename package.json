@@ -21,6 +21,7 @@
     "test:database": "vitest run --config vitest.database.config.mjs",
     "test:storage": "vitest run --config vitest.storage.config.mjs",
     "test:m02:rss": "vitest run --config vitest.export-rss.config.mjs",
+    "test:m02:rss:synthetic": "vitest run --config vitest.export-rss-synthetic.config.mjs",
     "worker:media-export": "python scripts/media_export_worker.py",
     "auth:start": "python scripts/local_auth.py start",
     "auth:stop": "python scripts/local_auth.py stop",
