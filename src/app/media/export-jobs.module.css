@@ -39,3 +39,31 @@
   align-items: center;
   font-weight: 650;
 }
+
+.variants {
+  display: grid;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.variants p {
+  margin: 0;
+}
+
+.variant {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(12rem, 0.8fr);
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.variant select {
+  width: 100%;
+  min-height: 2.75rem;
+}
+
+@media (max-width: 40rem) {
+  .variant {
+    grid-template-columns: 1fr;
+  }
+}

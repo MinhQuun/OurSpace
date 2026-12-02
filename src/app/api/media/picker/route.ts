@@ -28,10 +28,15 @@ export async function GET(request: NextRequest) {
       return json({ error: "forbidden" }, 403);
 
     const params = request.nextUrl.searchParams;
-    const allowed = ["after", "q", "tag", "type", "album"];
+    const allowed = ["after", "q", "tag", "type", "album", "mediaId"];
     if (
       [...params.keys()].some((key) => !allowed.includes(key)) ||
-      allowed.some((key) => params.getAll(key).length > 1)
+      allowed
+        .filter((key) => key !== "mediaId")
+        .some((key) => params.getAll(key).length > 1) ||
+      params.getAll("mediaId").length > 1000 ||
+      (params.has("mediaId") &&
+        [...params.keys()].some((key) => key !== "mediaId"))
     )
       return json({ error: "invalid_input" }, 400);
 
@@ -68,6 +73,7 @@ export async function GET(request: NextRequest) {
         tag: params.get("tag") ?? undefined,
         type: params.get("type") ?? undefined,
         album: params.get("album") ?? undefined,
+        mediaIds: params.has("mediaId") ? params.getAll("mediaId") : undefined,
       }),
     );
   } catch (error) {

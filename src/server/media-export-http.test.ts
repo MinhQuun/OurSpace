@@ -7,6 +7,7 @@ const actor = "10000000-0000-4000-8000-000000000001";
 const session = "a".repeat(43);
 const cookie = `ourspace_session=${actor}:${session}`;
 const mediaId = "20000000-0000-4000-8000-000000000001";
+const variantId = "21000000-0000-4000-8000-000000000001";
 const commandId = "30000000-0000-4000-8000-000000000001";
 
 function fixture(allowed = true) {
@@ -99,6 +100,7 @@ describe("M02 media export HTTP boundary", () => {
       scope: "selection",
       albumId: null,
       mediaIds: [mediaId],
+      variantChoices: [],
     });
     expect(d.budgets.consumeRequest).toHaveBeenCalledWith(
       session,
@@ -108,12 +110,18 @@ describe("M02 media export HTTP boundary", () => {
 
   it("creates album requests without exposing its selected media list", async () => {
     const d = fixture();
-    await d.handler(post({ commandId, scope: "album", albumId: mediaId }));
+    await d.handler(post({
+      commandId,
+      scope: "album",
+      albumId: mediaId,
+      variantChoices: [{ mediaId, variantId }],
+    }));
     expect(d.media.createExportRequest).toHaveBeenCalledWith(session, {
       commandId,
       scope: "album",
       albumId: mediaId,
       mediaIds: [],
+      variantChoices: [{ mediaId, variantId }],
     });
   });
 
@@ -131,6 +139,7 @@ describe("M02 media export HTTP boundary", () => {
       scope: "library",
       albumId: null,
       mediaIds: [],
+      variantChoices: [],
     });
   });
 

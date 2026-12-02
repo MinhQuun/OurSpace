@@ -22,6 +22,7 @@ for (const width of [390, 1280]) {
     const marker = randomUUID();
     const albumTitle = `Export album ${marker}`;
     const mediaTitle = `Export media ${marker}`;
+    const variantId = randomUUID();
     let mediaId = "";
     let albumId = "";
     const requests: Array<Record<string, unknown>> = [];
@@ -95,6 +96,22 @@ for (const width of [390, 1280]) {
         expect.objectContaining({ id: liveCreate.body.jobId, status: "cancelled" }),
       ]));
 
+      await page.route("**/api/media/picker?*", async (route) => {
+        const url = new URL(route.request().url());
+        const ids = url.searchParams.getAll("mediaId");
+        if (ids.length) {
+          await route.fulfill({ json: { variantOptions: ids.map((id) => ({
+            mediaId: id,
+            title: mediaTitle,
+            variants: [{ id: variantId, mimeType: "image/jpeg", byteSize: 2 }],
+          })) } });
+          return;
+        }
+        await route.fulfill({ json: {
+          media: [{ id: mediaId, title: mediaTitle, variants: [{ id: variantId, mimeType: "image/jpeg", byteSize: 2 }] }],
+          nextCursor: null,
+        } });
+      });
       await page.route("**/api/media/export/*/cancel", async (route) => {
         const jobId = route.request().url().split("/").at(-2);
         const job = jobs.find((value) => value.id === jobId);
@@ -143,18 +160,22 @@ for (const width of [390, 1280]) {
 
       await page.getByRole("button", { name: "Chọn nhiều", exact: true }).click();
       await page.getByRole("checkbox", { name: `Chọn ${mediaTitle}`, exact: true }).check();
+      await page.getByRole("button", { name: "Chọn phiên bản xuất", exact: true }).click();
+      await page.getByRole("combobox", { name: `Phiên bản xuất cho ${mediaTitle}` }).selectOption(variantId);
       await page.getByRole("button", { name: "Tạo gói ZIP media đã chọn", exact: true }).click();
       await expect(page.getByRole("button", { name: "Hủy gói xuất", exact: true })).toBeVisible();
-      expect(requests[1]).toMatchObject({ scope: "selection", mediaIds: [mediaId] });
+      expect(requests[1]).toMatchObject({ scope: "selection", mediaIds: [mediaId], variantChoices: [{ mediaId, variantId }] });
       await page.getByRole("button", { name: "Hủy gói xuất", exact: true }).click({ force: true });
       await expect(page.getByText("Media đã chọn: Đã hủy", { exact: true })).toBeVisible();
 
       await page.getByRole("button", { name: "Thoát chọn nhiều", exact: true }).click();
       await page.getByRole("button", { name: "Mở thư viện album", exact: true }).click();
       await page.getByRole("button", { name: `Mở album ${albumTitle}`, exact: true }).click();
+      await page.getByRole("button", { name: "Chọn phiên bản xuất", exact: true }).click();
+      await page.getByRole("combobox", { name: `Phiên bản xuất cho ${mediaTitle}` }).selectOption(variantId);
       await page.getByRole("button", { name: "Tạo gói ZIP album", exact: true }).click();
       await expect(page.getByRole("link", { name: "Tải gói ZIP", exact: true }).first()).toBeVisible();
-      expect(requests[2]).toMatchObject({ scope: "album", albumId });
+      expect(requests[2]).toMatchObject({ scope: "album", albumId, variantChoices: [{ mediaId, variantId }] });
     } finally {
       await db.query(
         "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1 AND revoked_at IS NULL",

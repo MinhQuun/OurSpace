@@ -7,7 +7,7 @@ export async function GET(request: Request) {
   const auth = authRuntime();
   return mediaExportHandler({
     origin: auth.origin,
-    maxBodyBytes: 16 * 1024,
+    maxBodyBytes: 256 * 1024,
     sessions: auth.sessions,
     budgets: auth.pairing,
     media: auth.media,
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   const auth = authRuntime();
   return mediaExportHandler({
     origin: auth.origin,
-    maxBodyBytes: 16 * 1024,
+    maxBodyBytes: 256 * 1024,
     sessions: auth.sessions,
     budgets: auth.pairing,
     media: auth.media,

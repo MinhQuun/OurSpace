@@ -28,10 +28,12 @@ type Source = {
   album_title: string | null;
   memory_date: string | null;
   tags: ExportTag[];
+  source_variant_id: string | null;
 };
 
 type ExportedItem = {
   id: string;
+  sourceVariantId: string | null;
   originalName: string | null;
   title: string;
   mimeType: string;
@@ -117,6 +119,7 @@ export class MediaExportWorker {
         entries.push({ name: archivePath, bytes });
         exported.push({
           id: mediaId,
+          sourceVariantId: source.source_variant_id,
           originalName: source.original_name,
           title: source.title,
           mimeType: source.mime_type,

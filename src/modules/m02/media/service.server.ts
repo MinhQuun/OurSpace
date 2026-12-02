@@ -109,8 +109,56 @@ export class MediaService {
       tag?: string;
       type?: string;
       album?: string;
+      mediaIds?: string[];
     },
   ) {
+    const hash = digest(session);
+    if (input.mediaIds !== undefined) {
+      if (
+        !Array.isArray(input.mediaIds) ||
+        input.mediaIds.length < 1 ||
+        input.mediaIds.length > 1000 ||
+        input.mediaIds.some((id) => !uuid(id)) ||
+        new Set(input.mediaIds).size !== input.mediaIds.length
+      )
+        throw new AuthProviderError("invalid_input");
+      const result = await this.db.query<{
+        media_id: string;
+        media_title: string;
+        variant_id: string;
+        mime_type: string;
+        byte_size: string;
+      }>(
+        "SELECT * FROM app_internal.list_media_export_variant_choices($1,$2::uuid[])",
+        [hash, input.mediaIds],
+      );
+      const byMedia = new Map<
+        string,
+        {
+          title: string;
+          variants: Array<{ id: string; mimeType: string; byteSize: number }>;
+        }
+      >();
+      for (const variant of result.rows) {
+        const current = byMedia.get(variant.media_id) ?? {
+          title: variant.media_title,
+          variants: [],
+        };
+        current.variants.push({
+          id: variant.variant_id,
+          mimeType: variant.mime_type,
+          byteSize: Number(variant.byte_size),
+        });
+        byMedia.set(variant.media_id, current);
+      }
+      return {
+        variantOptions: input.mediaIds.map((mediaId) => ({
+          mediaId,
+          title: byMedia.get(mediaId)?.title ?? "",
+          variants: byMedia.get(mediaId)?.variants ?? [],
+        })),
+      };
+    }
     const page = await this.page(
       session,
       input.after,
@@ -133,7 +181,7 @@ export class MediaService {
     const variants = mediaIds.length
       ? await this.db.query<MediaPickerVariantRow>(
           "SELECT * FROM app_internal.list_media_picker_variants($1,$2::uuid[])",
-          [digest(session), mediaIds],
+          [hash, mediaIds],
         )
       : { rows: [] as MediaPickerVariantRow[] };
     const byMedia = new Map<string, MediaPickerVariantRow[]>();
@@ -164,20 +212,43 @@ export class MediaService {
       scope: "selection" | "album" | "library";
       albumId: string | null;
       mediaIds: string[];
+      variantChoices?: Array<{ mediaId: string; variantId: string }>;
     },
   ): Promise<string> {
     const hash = digest(session);
+    const variantChoices = input.variantChoices ?? [];
     if (
       !uuid(input.commandId) ||
       !["selection", "album", "library"].includes(input.scope) ||
       (input.albumId !== null && !uuid(input.albumId)) ||
       !Array.isArray(input.mediaIds) ||
-      input.mediaIds.some((id) => !uuid(id))
+      input.mediaIds.some((id) => !uuid(id)) ||
+      !Array.isArray(variantChoices) ||
+      variantChoices.length > 65534 ||
+      variantChoices.some(
+        (choice) =>
+          !choice ||
+          typeof choice !== "object" ||
+          Object.keys(choice).sort().join(",") !== "mediaId,variantId" ||
+          !uuid(choice.mediaId) ||
+          !uuid(choice.variantId),
+      ) ||
+      new Set(variantChoices.map((choice) => choice.mediaId)).size !==
+        variantChoices.length ||
+      (input.scope === "selection" &&
+        variantChoices.some((choice) => !input.mediaIds.includes(choice.mediaId)))
     )
       throw new AuthProviderError("invalid_input");
     const result = await this.db.query<{ create_media_export_request: string }>(
-      "SELECT app_internal.create_media_export_request($1,$2,$3,$4,$5::uuid[]) AS create_media_export_request",
-      [hash, input.commandId, input.scope, input.albumId, input.mediaIds],
+      "SELECT app_internal.create_media_export_request($1,$2,$3,$4,$5::uuid[],$6::jsonb) AS create_media_export_request",
+      [
+        hash,
+        input.commandId,
+        input.scope,
+        input.albumId,
+        input.mediaIds,
+        JSON.stringify(variantChoices),
+      ],
     );
     const id = result.rows[0]?.create_media_export_request;
     if (!id) throw new AuthProviderError("unavailable");

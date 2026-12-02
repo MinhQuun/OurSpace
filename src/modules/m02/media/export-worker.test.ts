@@ -74,6 +74,7 @@ describe("MediaExportWorker finalization recovery", () => {
               album_title: "Our anniversary",
               memory_date: "2024-05-06",
               tags: [{ id: "tag-1", value: "anniversary" }],
+              source_variant_id: "00000000-0000-4000-8000-000000000007",
             },
           ],
         };
@@ -121,6 +122,7 @@ describe("MediaExportWorker finalization recovery", () => {
     expect(manifest.items).toEqual([
       expect.objectContaining({
         id: job.media_ids[0],
+        sourceVariantId: "00000000-0000-4000-8000-000000000007",
         memoryDate: "2024-05-06",
         tags: [{ id: "tag-1", value: "anniversary" }],
       }),

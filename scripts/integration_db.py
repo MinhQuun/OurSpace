@@ -2850,6 +2850,10 @@ JOIN m10.resources r ON r.id=x.id WHERE j.id='{job}' GROUP BY j.id;""",self.data
         for actor,token in [(owner,'a'),(partner,'b')]:
             sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Artifact fixture','image/png','media','{uuid.uuid4()}',5,repeat('a',64));",self.database)
+        recipe=json.dumps({'version':1,'rotate':90,'flipHorizontal':False,'flipVertical':False,'brightness':1,'contrast':1,'saturation':1})
+        variant_reservation=json.loads(sql(f"SELECT row_to_json(v) FROM app_internal.begin_media_variant(repeat('a',64),'{uuid.uuid4()}','{media}',1,NULL,'{recipe}'::jsonb) v;",self.database))
+        variant=variant_reservation['variant_id']
+        self.assertEqual(sql(f"SELECT app_internal.finalize_media_variant(repeat('a',64),'{uuid.uuid4()}','{variant}',4,repeat('e',64));",self.database),variant)
         invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
         sql(f"""BEGIN;
 INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
@@ -2860,7 +2864,13 @@ INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','
 INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role,can_download)
 VALUES ('{grant}','{media}','{owner}','{partner}','{space}','viewer',true);
 COMMIT;""",self.database)
-        job=sql(f"SELECT app_internal.create_media_export_request(repeat('b',64),'{uuid.uuid4()}','selection',NULL,ARRAY['{media}'::uuid]);",self.database)
+        variant_choices=json.dumps([{'mediaId':media,'variantId':variant}])
+        request_command=str(uuid.uuid4())
+        job=sql(f"SELECT app_internal.create_media_export_request(repeat('b',64),'{request_command}','selection',NULL,ARRAY['{media}'::uuid],'{variant_choices}'::jsonb);",self.database)
+        self.assertEqual(sql(f"SELECT app_internal.create_media_export_request(repeat('b',64),'{request_command}','selection',NULL,ARRAY['{media}'::uuid],'{variant_choices}'::jsonb);",self.database),job)
+        self.assertEqual(sql(f"SELECT variant_id::text FROM app_internal.list_media_export_variant_choices(repeat('b',64),ARRAY['{media}'::uuid]);",self.database),variant)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SELECT app_internal.create_media_export_request(repeat('b',64),'{request_command}','selection',NULL,ARRAY['{media}'::uuid],'[]'::jsonb);",self.database)
         role='media_export_artifact_probe_'+uuid.uuid4().hex
         functions='app_internal.claim_media_export_job(integer),app_internal.resolve_media_export_source(uuid,uuid,uuid),app_internal.record_media_export_progress(uuid,uuid,integer,integer),app_internal.complete_media_export_job(uuid,uuid,uuid,bigint,text,uuid[],timestamptz),app_internal.read_media_export_artifact(text,uuid),app_internal.list_media_export_progress(text)'
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION {functions} TO {role};",self.database)
@@ -2869,6 +2879,7 @@ COMMIT;""",self.database)
         claimed_job,lease=claimed.split(':')
         self.assertEqual(claimed_job,job)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.resolve_media_export_source('{job}','{lease}','{media}');",self.database),'1')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT source_variant_id::text||':'||mime_type FROM app_internal.resolve_media_export_source('{job}','{lease}','{media}');",self.database),f'{variant}:image/png')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.record_media_export_progress('{job}','{lease}',1,0);",self.database),'t')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT exported_count::text||':'||skipped_count::text FROM app_internal.list_media_export_progress(repeat('b',64)) WHERE id='{job}';",self.database),'1:0')
         lease_after=sql(f"SELECT lease_expires_at>now()+interval '110 seconds' FROM m02.media_export_jobs WHERE id='{job}';",self.database)

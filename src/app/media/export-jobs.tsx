@@ -39,7 +39,14 @@ export default function MediaExportJobs({
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const [variantItems, setVariantItems] = useState<
+    Array<{ id: string; title: string; variants: Array<{ id: string; mimeType: string; byteSize: number }> }>
+  >([]);
+  const [variantChoices, setVariantChoices] = useState<Record<string, string>>({});
+  const [variantsLoading, setVariantsLoading] = useState(false);
+  const [variantsOpen, setVariantsOpen] = useState(false);
   const canCreate = library || (albumId ? true : !!mediaIds?.length && mediaIds.length <= 100);
+  const canChooseVariants = !library && (!!albumId || !!mediaIds?.length);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -67,22 +74,79 @@ export default function MediaExportJobs({
     };
   }, [refresh]);
 
+  async function loadVariantChoices() {
+    if (variantsLoading) return;
+    setVariantsLoading(true);
+    setError("");
+    try {
+      const pages: Array<{ id: string; title: string; variants: Array<{ id: string; mimeType: string; byteSize: number }> }> = [];
+      if (albumId) {
+        let after: string | null = null;
+        for (let page = 0; page < 20; page++) {
+          const params = new URLSearchParams({ album: albumId });
+          if (after) params.set("after", after);
+          const response = await fetch(`/api/media/picker?${params}`, {
+            credentials: "same-origin",
+            cache: "no-store",
+          });
+          if (!response.ok) throw new Error();
+          const data = (await response.json()) as {
+            media: Array<{ id: string; title: string; variants?: Array<{ id: string; mimeType: string; byteSize: number }> }>;
+            nextCursor: string | null;
+          };
+          pages.push(...data.media.map((item) => ({
+            id: item.id,
+            title: item.title,
+            variants: item.variants ?? [],
+          })));
+          after = data.nextCursor;
+          if (!after) break;
+          if (page === 19) throw new Error();
+        }
+      } else {
+        const params = new URLSearchParams();
+        for (const id of mediaIds ?? []) params.append("mediaId", id);
+        const response = await fetch(`/api/media/picker?${params}`, {
+          credentials: "same-origin",
+          cache: "no-store",
+        });
+        if (!response.ok) throw new Error();
+        const data = (await response.json()) as {
+          variantOptions: Array<{ mediaId: string; title: string; variants: Array<{ id: string; mimeType: string; byteSize: number }> }>;
+        };
+        pages.push(...data.variantOptions.map((item) => ({
+          id: item.mediaId,
+          title: item.title,
+          variants: item.variants,
+        })));
+      }
+      setVariantItems(pages);
+      setVariantsOpen(true);
+    } catch {
+      setError("Không tải được các phiên bản có thể xuất. Hãy thử lại.");
+    } finally {
+      setVariantsLoading(false);
+    }
+  }
+
   async function createExport() {
     if (!canCreate || busy) return;
     setBusy(true);
     setError("");
     setMessage("");
     try {
+      const choices = Object.entries(variantChoices).map(([mediaId, variantId]) => ({ mediaId, variantId }));
+      const body = library
+        ? { commandId: crypto.randomUUID(), scope: "library" }
+        : albumId
+          ? { commandId: crypto.randomUUID(), scope: "album", albumId, variantChoices: choices }
+          : { commandId: crypto.randomUUID(), scope: "selection", mediaIds, variantChoices: choices };
       const response = await fetch("/api/media/export", {
         method: "POST",
         credentials: "same-origin",
         cache: "no-store",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(library
-          ? { commandId: crypto.randomUUID(), scope: "library" }
-          : albumId
-            ? { commandId: crypto.randomUUID(), scope: "album", albumId }
-            : { commandId: crypto.randomUUID(), scope: "selection", mediaIds }),
+        body: JSON.stringify(body),
       });
       if (!response.ok) throw new Error();
       setMessage("Đã gửi yêu cầu. Gói sẽ xuất hiện ở trạng thái bên dưới khi sẵn sàng.");
@@ -118,6 +182,15 @@ export default function MediaExportJobs({
   return (
     <section className={styles.panel} aria-label="Xuất media">
       <div className={styles.actions}>
+        {canChooseVariants && (
+          <button
+            type="button"
+            disabled={variantsLoading || busy}
+            onClick={() => variantsOpen ? setVariantsOpen(false) : void loadVariantChoices()}
+          >
+            {variantsLoading ? "Đang tải phiên bản…" : variantsOpen ? "Ẩn lựa chọn phiên bản" : "Chọn phiên bản xuất"}
+          </button>
+        )}
         <button type="button" disabled={!canCreate || busy} onClick={() => void createExport()}>
           {busy ? "Đang gửi…" : library ? "Xuất toàn bộ thư viện" : albumId ? "Tạo gói ZIP album" : "Tạo gói ZIP media đã chọn"}
         </button>
@@ -130,6 +203,34 @@ export default function MediaExportJobs({
           </span>
         )}
       </div>
+      {variantsOpen && (
+        <div className={styles.variants} aria-label="Phiên bản cho gói xuất">
+          <p>Bản gốc có thể chứa EXIF/GPS. Chọn một bản đã xử lý nếu muốn xuất bản đó.</p>
+          {variantItems.map((item) => (
+            <label className={styles.variant} key={item.id}>
+              <span>{item.title || item.id}</span>
+              <select
+                aria-label={`Phiên bản xuất cho ${item.title || item.id}`}
+                value={variantChoices[item.id] ?? ""}
+                onChange={(event) => setVariantChoices((current) => {
+                  const next = { ...current };
+                  if (event.target.value) next[item.id] = event.target.value;
+                  else delete next[item.id];
+                  return next;
+                })}
+              >
+                <option value="">Bản gốc</option>
+                {item.variants.map((variant) => (
+                  <option key={variant.id} value={variant.id}>
+                    Bản đã xử lý · {variant.mimeType} · {variant.byteSize} byte
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+          {variantItems.length === 0 && <p role="status">Không có media được phép tải trong mục này.</p>}
+        </div>
+      )}
       {message && <p role="status">{message}</p>}
       {error && <p role="alert">{error}</p>}
       {jobs.length > 0 && (

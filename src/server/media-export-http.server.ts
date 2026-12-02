@@ -29,7 +29,7 @@ export function mediaExportHandler(dependencies: {
     new URL(dependencies.origin).origin !== dependencies.origin ||
     !Number.isSafeInteger(dependencies.maxBodyBytes) ||
     dependencies.maxBodyBytes < 256 ||
-    dependencies.maxBodyBytes > 65536
+    dependencies.maxBodyBytes > 262144
   )
     throw new Error("Invalid media export configuration");
 
@@ -121,11 +121,19 @@ export function mediaExportHandler(dependencies: {
       const value = input as Record<string, unknown>;
       const keys = Object.keys(value).sort().join(",");
       if (
-        !["albumId,commandId,scope", "commandId,mediaIds,scope", "commandId,scope"].includes(keys) ||
+        ![
+          "albumId,commandId,scope",
+          "albumId,commandId,scope,variantChoices",
+          "commandId,mediaIds,scope",
+          "commandId,mediaIds,scope,variantChoices",
+          "commandId,scope",
+          "commandId,scope,variantChoices",
+        ].includes(keys) ||
         typeof value.commandId !== "string" ||
         !uuid.test(value.commandId) ||
         (value.scope !== "album" && value.scope !== "selection" && value.scope !== "library") ||
-        (value.scope === "library" && keys !== "commandId,scope")
+        (value.scope === "library" &&
+          !["commandId,scope", "commandId,scope,variantChoices"].includes(keys))
       )
         return json({ error: "invalid_input" }, 400);
 
@@ -145,6 +153,37 @@ export function mediaExportHandler(dependencies: {
       )
         return json({ error: "invalid_input" }, 400);
 
+      const variantChoices = value.variantChoices ?? [];
+      if (
+        !Array.isArray(variantChoices) ||
+        variantChoices.length > 1000 ||
+        variantChoices.some(
+          (choice) =>
+            !choice ||
+            typeof choice !== "object" ||
+            Array.isArray(choice) ||
+            Object.keys(choice).sort().join(",") !== "mediaId,variantId" ||
+            typeof choice.mediaId !== "string" ||
+            !uuid.test(choice.mediaId) ||
+            typeof choice.variantId !== "string" ||
+            !uuid.test(choice.variantId),
+        ) ||
+        new Set(
+          variantChoices.map((choice) =>
+            choice && typeof choice === "object" && "mediaId" in choice
+              ? choice.mediaId
+              : "",
+          ),
+        ).size !== variantChoices.length ||
+        (value.scope === "selection" &&
+          variantChoices.some(
+            (choice) =>
+              !Array.isArray(value.mediaIds) ||
+              !value.mediaIds.includes((choice as { mediaId: string }).mediaId),
+          ))
+      )
+        return json({ error: "invalid_input" }, 400);
+
       const budget = await dependencies.budgets.consumeRequest(
         session,
         "media_export_request",
@@ -159,6 +198,7 @@ export function mediaExportHandler(dependencies: {
         scope,
         albumId: albumScope ? (value.albumId as string) : null,
         mediaIds: albumScope || libraryScope ? [] : (value.mediaIds as string[]),
+        variantChoices: variantChoices as Array<{ mediaId: string; variantId: string }>,
       });
       return json({ jobId, scope, status: "queued" }, 202);
     } catch (error) {
