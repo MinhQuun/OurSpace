@@ -17,6 +17,27 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+  media-export-worker:
+    image: python:3.11.18-slim@sha256:807598ca5fc229ee3c3df79960185d05138befcd43ebc337d0a0ac3d19612285
+    profiles: ["media-export-worker"]
+    command: ["python", "/app/scripts/media_export_worker.py"]
+    working_dir: /app
+    user: "65534:65534"
+    read_only: true
+    init: true
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./scripts:/app/scripts:ro
+    environment:
+      APP_ORIGIN: ${MEDIA_EXPORT_WORKER_APP_ORIGIN:-http://host.docker.internal:3100}
+      MEDIA_EXPORT_WORKER_TOKEN: ${MEDIA_EXPORT_WORKER_TOKEN:-}
+      MEDIA_EXPORT_POLL_SECONDS: ${MEDIA_EXPORT_POLL_SECONDS:-5}
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
 secrets:
   db_password:
     file: ./.local/db-password

@@ -30,4 +30,30 @@ describe("M02 media export worker invoker", () => {
     expect(response.status).toBe(400);
     expect(processNext).not.toHaveBeenCalled();
   });
+
+  it("accepts an empty streamed POST body and rejects a nonempty body", async () => {
+    const processNext = vi.fn(async () => "idle" as const);
+    const handler = mediaExportWorkerHandler({ token, worker: { processNext } as never });
+    const emptyBody = new ReadableStream<Uint8Array>({ start(controller) { controller.close(); } });
+    const success = await handler(new Request("https://ours.example/api/internal/media-export/worker", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      body: emptyBody,
+      // Node requires duplex when a streamed request body is supplied.
+      duplex: "half",
+    } as RequestInit & { duplex: "half" }));
+    expect(success.status).toBe(200);
+    expect(processNext).toHaveBeenCalledOnce();
+
+    const processNextForPayload = vi.fn(async () => "idle" as const);
+    const handlerForPayload = mediaExportWorkerHandler({ token, worker: { processNext: processNextForPayload } as never });
+    const payload = await handlerForPayload(new Request("https://ours.example/api/internal/media-export/worker", {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      body: new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new Uint8Array([1])); controller.close(); } }),
+      duplex: "half",
+    } as RequestInit & { duplex: "half" }));
+    expect(payload.status).toBe(400);
+    expect(processNextForPayload).not.toHaveBeenCalled();
+  });
 });

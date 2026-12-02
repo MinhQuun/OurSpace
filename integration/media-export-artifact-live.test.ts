@@ -9,6 +9,7 @@ import { AuthProvider } from "../src/modules/m10/auth/provider.server";
 import { SessionService } from "../src/modules/m10/auth/session.server";
 import { PairingService } from "../src/modules/m10/pairing/service.server";
 import { mediaExportArtifactHandler } from "../src/server/media-export-artifact-http.server";
+import { mediaExportWorkerRuntime } from "../src/server/media-export-worker-runtime.server";
 import { createDatabase } from "../src/server/database.server";
 import { PrivateStorage, type BinaryLocation } from "../src/server/private-storage.server";
 
@@ -263,4 +264,37 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
       }
     }
   }, 120_000);
+
+  it("constructs the authenticated worker runtime and safely polls an empty local queue", async () => {
+    const pending = await ownerPool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM m02.media_export_jobs WHERE status IN ('queued','processing')",
+    );
+    expect(pending.rows[0]?.count).toBe("0");
+    const keys = [
+      "MEDIA_EXPORT_WORKER_TOKEN",
+      "SUPABASE_STORAGE_URL",
+      "SUPABASE_STORAGE_SERVER_TOKEN",
+      "MEDIA_MAX_EXPORT_BYTES",
+    ] as const;
+    const previous = new Map(keys.map((key) => [key, process.env[key]]));
+    process.env.MEDIA_EXPORT_WORKER_TOKEN = randomBytes(32).toString("base64url");
+    process.env.SUPABASE_STORAGE_URL = storageUrl.origin;
+    process.env.SUPABASE_STORAGE_SERVER_TOKEN = localStorageCredential();
+    process.env.MEDIA_MAX_EXPORT_BYTES = String(10 * 1024 * 1024);
+    try {
+      const handler = mediaExportWorkerRuntime();
+      const response = await handler(new Request(`${appOrigin}/api/internal/media-export/worker`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${process.env.MEDIA_EXPORT_WORKER_TOKEN}` },
+      }));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ result: "idle" });
+    } finally {
+      for (const key of keys) {
+        const value = previous.get(key);
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  });
 });
