@@ -40,28 +40,22 @@ def provision_media_bucket():
         'Authorization': 'Bearer ' + token('service_role'),
         'Content-Type': 'application/json',
     }
-    request = Request('http://127.0.0.1:55435/bucket/media', headers=headers)
+    request = Request(
+        'http://127.0.0.1:55435/bucket',
+        data=json.dumps({'id': 'media', 'name': 'media', 'public': False}).encode(),
+        headers=headers,
+        method='POST',
+    )
     try:
         with urlopen(request, timeout=15) as response:
             bucket = json.loads(response.read())
-    except HTTPError as error:
-        if error.code != 404:
-            raise
-        request = Request(
-            'http://127.0.0.1:55435/bucket',
-            data=json.dumps({'id': 'media', 'name': 'media', 'public': False}).encode(),
-            headers=headers,
-            method='POST',
-        )
+    except HTTPError as create_error:
+        request = Request('http://127.0.0.1:55435/bucket/media', headers=headers)
         try:
             with urlopen(request, timeout=15) as response:
                 bucket = json.loads(response.read())
-        except HTTPError as create_error:
-            if create_error.code != 409:
-                raise
-            request = Request('http://127.0.0.1:55435/bucket/media', headers=headers)
-            with urlopen(request, timeout=15) as response:
-                bucket = json.loads(response.read())
+        except HTTPError:
+            raise create_error
     if bucket.get('id') != 'media' or bucket.get('public') is not False:
         raise RuntimeError('Private media Storage bucket is unavailable')
 

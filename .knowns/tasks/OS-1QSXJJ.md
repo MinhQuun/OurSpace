@@ -8,7 +8,7 @@ labels:
   - storage
   - m02
 createdAt: '2026-12-01T23:46:33.147Z'
-updatedAt: '2026-12-01T23:47:35.037Z'
+updatedAt: '2026-12-02T00:02:09.096Z'
 completedAt: '2026-12-01T23:47:35.037Z'
 timeSpent: 0
 ---
@@ -34,5 +34,7 @@ Inspect the local Storage provisioning script and quality workflow. Add idempote
 
 <!-- SECTION:NOTES:BEGIN -->
 Updated scripts/local_storage.py to idempotently verify/create the private media bucket after starting the isolated Storage service. Updated .github/workflows/quality.yml to start Storage before test:database and stop it in always() cleanup. Validation: Python syntax compilation passed; npm run test:database passed 8/8 locally. The local Docker daemon could not be inspected due to Windows access denial, so container bootstrap itself was not exercised in this environment.
+
+Follow-up CI log showed Supabase Storage returns HTTP 400 (rather than 404) for GET /bucket/media when the bucket is absent. Updated provisioning to attempt POST /bucket first, and on HTTPError verify the bucket by GET; reject unless the returned bucket is private. Revalidated Python syntax and npm run test:database (8/8).
 <!-- SECTION:NOTES:END -->
 
