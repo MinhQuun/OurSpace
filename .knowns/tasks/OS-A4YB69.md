@@ -1,7 +1,7 @@
 ---
 id: OS-A4YB69
 title: M02 — Include authorized metadata in export packages (REV-0011)
-status: in-progress
+status: in-review
 priority: high
 labels:
   - stage04
@@ -11,7 +11,7 @@ labels:
   - review-rev-0011
   - authorization
 createdAt: '2026-12-02T02:15:29.299Z'
-updatedAt: '2026-12-02T02:15:36.420Z'
+updatedAt: '2026-12-02T02:28:43.380Z'
 timeSpent: 0
 parent: OS-XH806W
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -29,9 +29,9 @@ Fix the open M02 export metadata finding. Include album title, source-linked med
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The worker source resolver returns media memory dates/tags and includes an album title only while the export actor has current read access to that album.
-- [ ] #2 The ZIP manifest includes stable media and album source IDs, names, dates, tags, MIME type, sizes, archive paths, and package counts without exposing unauthorized metadata.
-- [ ] #3 Lint, typecheck, build, relevant automated tests, PostgreSQL migration/ACL integration, diff review, and secret scan pass; commit is pushed and Build Report records evidence.
+- [x] #1 The worker source resolver returns media memory dates/tags and includes an album title only while the export actor has current read access to that album.
+- [x] #2 The ZIP manifest includes stable media and album source IDs, names, dates, tags, MIME type, sizes, archive paths, and package counts without exposing unauthorized metadata.
+- [x] #3 Lint, typecheck, build, relevant automated tests, PostgreSQL migration/ACL integration, diff review, and secret scan pass; commit is pushed and Build Report records evidence.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -44,5 +44,7 @@ Fix the open M02 export metadata finding. Include album title, source-linked med
 
 <!-- SECTION:NOTES:BEGIN -->
 Starting implementation after re-reading Docs/04_OURSPACE_REVIEW_FINDINGS.md REV-0011 and M02 BRD section 13.2. A worker-only projection and manifest v2 are implemented locally; tests are in progress. Do not mark REV-0011 verified until independent review.
+
+Completed locally and pushed as `334178473e68e4da3ac38ede7d18024017913c43`. Source migration 0167 applies in the fresh integration test, worker manifest v2 contains authorized album/media metadata, and both unit and focused PostgreSQL ACL tests pass. Lint/typecheck/build, all 89 Vitest tests, requirements 11/11, Python compilation, implementation diff check, and changed-code credential scan passed. Full DB suite had 68/69 pass before the fixture-only correction; the corrected metadata integration test passed isolated. This full suite was not rerun, as recorded transparently in Build Report. Independent review remains required; REV-0011 was not marked verified.
 <!-- SECTION:NOTES:END -->
 
