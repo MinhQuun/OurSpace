@@ -1141,9 +1141,9 @@
       "entityType": "task",
       "entityId": "OS-VYRWHC",
       "path": "tasks/OS-VYRWHC.md",
-      "hash": "fe2e18775fda6ddb3143f72b3f8fa171b8860c91d631c5b8af3c8ca33c98ac04",
-      "revision": 3,
-      "headHash": "fe2e18775fda6ddb3143f72b3f8fa171b8860c91d631c5b8af3c8ca33c98ac04"
+      "hash": "257b6d57b7017236443f541eca76f99e9acd22323c5d2a905a711e79812c693d",
+      "revision": 4,
+      "headHash": "257b6d57b7017236443f541eca76f99e9acd22323c5d2a905a711e79812c693d"
     },
     "task:OS-WK4724": {
       "entityType": "task",
