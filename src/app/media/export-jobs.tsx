@@ -124,7 +124,7 @@ export default function MediaExportJobs({
         )}
         {library && (
           <span role="note">
-            Gói thư viện dùng giới hạn kỹ thuật hiện tại là 1.000 media; yêu cầu vượt giới hạn sẽ bị từ chối, không bị cắt bớt.
+            Gói thư viện hỗ trợ tối đa 65.534 media theo giới hạn mục ZIP32 và 500 MiB; yêu cầu vượt giới hạn bị từ chối, không bị cắt bớt.
           </span>
         )}
       </div>

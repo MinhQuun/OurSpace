@@ -19,7 +19,7 @@ export function createStoredZip(entries: ZipEntry[], maxBytes: number): Buffer {
   if (
     !Array.isArray(entries) ||
     entries.length < 1 ||
-    entries.length > 1001 ||
+    entries.length > 65535 ||
     !Number.isSafeInteger(maxBytes) ||
     maxBytes < 1 ||
     maxBytes > 524288000
@@ -113,7 +113,7 @@ export function createStoredZipStream(
   if (
     !Array.isArray(entries) ||
     entries.length < 1 ||
-    entries.length > 1001 ||
+    entries.length > 65535 ||
     !Number.isSafeInteger(maxBytes) ||
     maxBytes < 1 ||
     maxBytes > 524288000

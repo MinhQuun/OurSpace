@@ -313,7 +313,7 @@ describe("MediaExportWorker finalization recovery", () => {
   });
 
   it("packages every item in a library snapshot larger than selection scope", async () => {
-    const mediaIds = Array.from({ length: 105 }, (_, index) =>
+    const mediaIds = Array.from({ length: 1005 }, (_, index) =>
       `00000000-0000-4000-8000-${String(index + 100).padStart(12, "0")}`,
     );
     const bytes = Buffer.from("photo");
@@ -339,8 +339,8 @@ describe("MediaExportWorker finalization recovery", () => {
 
     await expect(worker.processNext()).resolves.toBe("completed");
     const manifest = JSON.parse(readStoredZipEntry(archive, "manifest.json").toString("utf8"));
-    expect(manifest).toMatchObject({ scope: "library", requestedCount: 105, exportedCount: 105, skippedCount: 0 });
+    expect(manifest).toMatchObject({ scope: "library", requestedCount: 1005, exportedCount: 1005, skippedCount: 0 });
     expect(manifest.items.map((item: { id: string }) => item.id)).toEqual(mediaIds);
-    expect(query.mock.calls.filter(([statement]) => statement.includes("resolve_media_export_source"))).toHaveLength(105);
+    expect(query.mock.calls.filter(([statement]) => statement.includes("resolve_media_export_source"))).toHaveLength(1005);
   });
 });

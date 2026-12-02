@@ -2767,7 +2767,7 @@ COMMIT;""",self.database)
         created=sql(f"""WITH media AS (
   SELECT app_internal.register_media(repeat('a',64),gen_random_uuid(),'Library item '||n,
     'image/jpeg','media',gen_random_uuid(),128,repeat('a',64)) id
-  FROM generate_series(1,105) n
+  FROM generate_series(1,1005) n
 )
 SELECT string_agg(id::text,',' ORDER BY id) FROM media;""",self.database)
         media_ids=created.split(',')
@@ -2785,8 +2785,8 @@ SELECT string_agg(id::text,',' ORDER BY id) FROM media;""",self.database)
   ||':'||(j.media_ids @> ARRAY['{media_ids[1]}'::uuid])::text
 FROM m02.media_export_jobs j CROSS JOIN unnest(j.media_ids) x(id)
 JOIN m10.resources r ON r.id=x.id WHERE j.id='{job}' GROUP BY j.id;""",self.database)
-        self.assertEqual(snapshot,'105:105:true:false:true:true')
-        self.assertEqual(sql(f"SELECT scope||':'||item_count FROM m02.media_export_jobs WHERE id='{job}';",self.database),'library:105')
+        self.assertEqual(snapshot,'1005:1005:true:false:true:true')
+        self.assertEqual(sql(f"SELECT scope||':'||item_count FROM m02.media_export_jobs WHERE id='{job}';",self.database),'library:1005')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SELECT app_internal.create_media_export_request(repeat('a',64),'{uuid.uuid4()}','library',NULL,ARRAY['{media_ids[0]}'::uuid]);",self.database)
 
