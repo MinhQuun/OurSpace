@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createStoredZip, createStoredZipStream } from "./zip-archive";
 
 describe("createStoredZip", () => {
@@ -41,6 +41,41 @@ describe("createStoredZip", () => {
     expect(byteSize).toBe(expected.byteLength);
     expect(maxChunk).toBeLessThanOrEqual(64 * 1024);
     expect(Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)))).toEqual(expected);
+  });
+
+  it("streams source entries without buffering and validates their exact CRC", async () => {
+    const bytes = Buffer.from("hello");
+    const open = vi.fn(async () => new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.subarray(0, 2));
+        controller.enqueue(bytes.subarray(2));
+        controller.close();
+      },
+    }));
+    const expected = createStoredZip([{ name: "media/asset.jpg", bytes }], 1024);
+    const { stream, byteSize } = createStoredZipStream([
+      { name: "media/asset.jpg", byteSize: bytes.byteLength, checksum: 0x3610a686, open },
+    ], 1024);
+    const chunks: Uint8Array[] = [];
+    const reader = stream.getReader();
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) break;
+      chunks.push(part.value);
+    }
+    expect(byteSize).toBe(expected.byteLength);
+    expect(Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)))).toEqual(expected);
+    expect(open).toHaveBeenCalledOnce();
+
+    const invalid = createStoredZipStream([
+      { name: "media/asset.jpg", byteSize: bytes.byteLength, checksum: 0, open },
+    ], 1024).stream.getReader();
+    await expect(async () => {
+      for (;;) {
+        const part = await invalid.read();
+        if (part.done) return;
+      }
+    }).rejects.toThrow("ZIP source integrity mismatch");
   });
 
   it("rejects duplicate paths, traversal, malformed entries and oversize archives", () => {

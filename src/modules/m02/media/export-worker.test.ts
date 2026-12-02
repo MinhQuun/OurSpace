@@ -22,6 +22,14 @@ async function collectStream(stream: ReadableStream<Uint8Array>): Promise<Buffer
   }
 }
 
+function readableBytes(bytes: Uint8Array): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(bytes);
+      controller.close();
+    },
+  });
+}
 function withDigest(location: { bucket: string; object_key: string; byte_size: number }, bytes: Uint8Array) {
   return { ...location, sha256: createHash("sha256").update(bytes).digest("hex") };
 }
@@ -88,7 +96,7 @@ describe("MediaExportWorker finalization recovery", () => {
       return { rows: [{ record_media_export_progress: true }] };
     });
     const storage = {
-      read: vi.fn(async () => sourceBytes),
+      openReadStream: vi.fn(async () => readableBytes(sourceBytes)),
       writeStream: vi.fn(async (location: { bucket: string; object_key: string; byte_size: number }, stream: ReadableStream<Uint8Array>) => {
         const bytes = await collectStream(stream);
         objects.set(location.object_key, bytes);
@@ -167,8 +175,8 @@ describe("MediaExportWorker finalization recovery", () => {
       return { rows: [{ record_media_export_progress: true }] };
     });
     const storage = {
-      read: vi.fn(async (location: { object_key: string }) =>
-        location.object_key === variantObjectKey ? variantBytes : originalBytes,
+      openReadStream: vi.fn(async (location: { object_key: string }) =>
+        readableBytes(location.object_key === variantObjectKey ? variantBytes : originalBytes),
       ),
       writeStream: vi.fn(async (location: { bucket: string; object_key: string; byte_size: number }, stream: ReadableStream<Uint8Array>) => {
         archive = await collectStream(stream);
@@ -179,7 +187,7 @@ describe("MediaExportWorker finalization recovery", () => {
     const worker = new MediaExportWorker({ query } as never, storage as never, 1024 * 1024);
 
     await expect(worker.processNext()).resolves.toBe("completed");
-    expect(storage.read).toHaveBeenCalledWith(expect.objectContaining({
+    expect(storage.openReadStream).toHaveBeenCalledWith(expect.objectContaining({
       bucket: "media",
       object_key: variantObjectKey,
       byte_size: variantBytes.byteLength,
@@ -213,7 +221,7 @@ describe("MediaExportWorker finalization recovery", () => {
       return { rows: [{ record_media_export_progress: true }] };
     });
     const storage = {
-      read: vi.fn(async () => sourceBytes),
+      openReadStream: vi.fn(async () => readableBytes(sourceBytes)),
       writeStream: vi.fn(async (location: { bucket: string; object_key: string; byte_size: number }, stream: ReadableStream<Uint8Array>) => {
         const bytes = await collectStream(stream);
         objectKey = location.object_key;
@@ -253,9 +261,9 @@ describe("MediaExportWorker finalization recovery", () => {
     });
     let uploaded: Uint8Array | undefined;
     const storage = {
-      read: vi.fn(async (location: { object_key: string }) => {
+      openReadStream: vi.fn(async (location: { object_key: string }) => {
         if (location.object_key === unavailableId) throw new StorageObjectUnavailableError();
-        return healthy;
+        return readableBytes(healthy);
       }),
       writeStream: vi.fn(async (location: { bucket: string; object_key: string; byte_size: number }, stream: ReadableStream<Uint8Array>) => {
         uploaded = await collectStream(stream);
@@ -273,7 +281,7 @@ describe("MediaExportWorker finalization recovery", () => {
     expect(archiveText).toContain('"skippedCount": 1');
     expect(archiveText).toContain(`media/${healthyId}.jpg`);
     expect(archive.indexOf(healthy)).toBeGreaterThanOrEqual(0);
-    expect(storage.read).toHaveBeenCalledTimes(2);
+    expect(storage.openReadStream).toHaveBeenCalledTimes(3);
   });
 
   it("fails safely on a global Storage outage", async () => {
@@ -289,7 +297,7 @@ describe("MediaExportWorker finalization recovery", () => {
       return { rows: [{ record_media_export_progress: true }] };
     });
     const storage = {
-      read: vi.fn(async () => { throw new StorageUnavailableError(); }),
+      openReadStream: vi.fn(async () => { throw new StorageUnavailableError(); }),
       writeStream: vi.fn(async () => { throw new Error("unexpected archive upload"); }),
       remove: vi.fn(async () => undefined),
     };
@@ -323,9 +331,9 @@ describe("MediaExportWorker finalization recovery", () => {
     });
     let archive: Uint8Array | undefined;
     const storage = {
-      read: vi.fn(async (location: { object_key: string }) => {
+      openReadStream: vi.fn(async (location: { object_key: string }) => {
         if (location.object_key === largeId) throw new Error("over-budget object must not be read");
-        return healthy;
+        return readableBytes(healthy);
       }),
       writeStream: vi.fn(async (location: { bucket: string; object_key: string; byte_size: number }, stream: ReadableStream<Uint8Array>) => {
         archive = await collectStream(stream);
@@ -336,8 +344,8 @@ describe("MediaExportWorker finalization recovery", () => {
     const worker = new MediaExportWorker({ query } as never, storage as never, 1024);
 
     await expect(worker.processNext()).resolves.toBe("completed");
-    expect(storage.read).toHaveBeenCalledOnce();
-    expect(storage.read).toHaveBeenCalledWith(expect.objectContaining({ object_key: healthyId }));
+    expect(storage.openReadStream).toHaveBeenCalledTimes(2);
+    expect(storage.openReadStream).toHaveBeenCalledWith(expect.objectContaining({ object_key: healthyId }));
     expect(Buffer.from(archive!).toString("utf8")).toContain('"skippedCount": 1');
   });
 
@@ -378,7 +386,7 @@ describe("MediaExportWorker finalization recovery", () => {
     await expect(worker.processNext()).resolves.toBe("completed");
     expect(Buffer.from(uploaded).toString("utf8")).toContain('"skippedCount": 1');
     expect(Buffer.from(uploaded).indexOf(healthy)).toBeGreaterThanOrEqual(0);
-    expect(sourceIndex).toBe(2);
+    expect(sourceIndex).toBe(3);
   });
 
   it("pages a full-library snapshot and emits resumable parts", async () => {
@@ -438,7 +446,7 @@ describe("MediaExportWorker finalization recovery", () => {
       return { rows: [{ record_media_export_progress: true }] };
     });
     const storage = {
-      read: vi.fn(async () => bytes),
+      openReadStream: vi.fn(async () => readableBytes(bytes)),
       writeStream: vi.fn(async (location: { bucket: string; object_key: string; byte_size: number }, stream: ReadableStream<Uint8Array>) => {
         const archive = await collectStream(stream);
         archives.push(archive);

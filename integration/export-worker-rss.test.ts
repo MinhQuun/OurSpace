@@ -58,7 +58,7 @@ test("measures a maximum export through local Storage upload, read-back and deli
   let source: BinaryLocation = sourceAddress;
   let artifact: BinaryLocation | undefined;
   const workerStorage = {
-    read: storage.read.bind(storage),
+    openReadStream: storage.openReadStream.bind(storage),
     writeStream: async (
       address: { bucket: string; object_key: string; byte_size: number },
       body: ReadableStream<Uint8Array>,
@@ -153,7 +153,7 @@ test("measures a maximum export through local Storage upload, read-back and deli
     workers: 1,
     sourceBytes,
     deliveredArtifactBytes: deliveryBytes,
-    path: "PrivateStorage writeStream/read/verify/openReadStream on local loopback Storage",
+    path: "PrivateStorage openReadStream/ZIP stream/writeStream/read-back/artifact delivery on local loopback Storage",
   };
   mkdirSync(".local", { recursive: true });
   writeFileSync(".local/m02-worker-rss-storage-measurement.json", `${JSON.stringify(measurement, null, 2)}\n`);

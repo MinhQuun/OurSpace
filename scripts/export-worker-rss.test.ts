@@ -8,6 +8,21 @@ import { MediaExportWorker } from "../src/modules/m02/media/export-worker.server
 const MAX_EXPORT_BYTES = 524_288_000;
 const SOURCE_BYTES = MAX_EXPORT_BYTES - 2 * 1024 * 1024;
 
+function repeatedBytes(byteLength: number): ReadableStream<Uint8Array> {
+  let remaining = byteLength;
+  const chunk = Buffer.alloc(64 * 1024, 0x5a);
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (remaining === 0) {
+        controller.close();
+        return;
+      }
+      const size = Math.min(remaining, chunk.byteLength);
+      controller.enqueue(chunk.subarray(0, size));
+      remaining -= size;
+    },
+  }, { highWaterMark: 1 });
+}
 function makeWorker(workerIndex: number, rssSamples: number[]) {
   let reads = 0;
   const jobId = `00000000-0000-4000-8000-${String(workerIndex).padStart(12, "0")}`;
@@ -48,11 +63,10 @@ function makeWorker(workerIndex: number, rssSamples: number[]) {
   };
 
   const storage = {
-    read: async () => {
+    openReadStream: async () => {
       reads++;
-      const payload = Buffer.alloc(SOURCE_BYTES, 0x5a);
       rssSamples.push(process.memoryUsage().rss);
-      return payload;
+      return repeatedBytes(SOURCE_BYTES);
     },
     writeStream: async (
       location: { bucket: string; object_key: string; byte_size: number },
@@ -115,7 +129,7 @@ describe("maximum-size export worker RSS measurement", () => {
     writeFileSync(".local/m02-worker-rss-measurement.json", `${JSON.stringify(measurement, null, 2)}\n`);
 
     expect(results).toEqual(["completed", "completed"]);
-    expect(workers.map(({ getReads }) => getReads())).toEqual([1, 1]);
+    expect(workers.map(({ getReads }) => getReads())).toEqual([2, 2]);
     expect(peakRss).toBeGreaterThan(baselineRss);
   }, 180_000);
 });

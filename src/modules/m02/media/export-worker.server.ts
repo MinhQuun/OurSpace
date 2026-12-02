@@ -4,7 +4,7 @@ import type { createDatabase } from "../../../server/database.server";
 import { StorageObjectUnavailableError } from "../../../server/private-storage.server";
 import type { BinaryLocation, PrivateStorage } from "../../../server/private-storage.server";
 import { finalizeMediaExport } from "./export-finalization";
-import { createStoredZipStream } from "./zip-archive";
+import { createStoredZipStream, inspectStoredZipSource, type ZipStreamSource } from "./zip-archive";
 
 type ClaimedJob = {
   job_id: string;
@@ -78,7 +78,7 @@ export class MediaExportWorker {
     if (job.scope === "library") return this.processLibrary(job);
     let artifact: BinaryLocation | undefined;
     try {
-      const entries: Array<{ name: string; bytes: Uint8Array }> = [];
+      const entries: Array<{ name: string; bytes: Uint8Array } | ZipStreamSource> = [];
       const exported: ExportedItem[] = [];
       let albumTitle: string | null = null;
       let skipped = 0;
@@ -109,20 +109,28 @@ export class MediaExportWorker {
           await this.recordProgress(job, exported.length, skipped);
           continue;
         }
-        let bytes: Buffer;
+        let inspected: { checksum: number; byteSize: number };
         try {
-          bytes = await this.storage.read(location);
+          const sourceStream = await this.storage.openReadStream(location);
+          inspected = await inspectStoredZipSource(sourceStream);
         } catch (error) {
           if (!(error instanceof StorageObjectUnavailableError)) throw error;
           skipped++;
           await this.recordProgress(job, exported.length, skipped);
           continue;
         }
+        if (inspected.byteSize !== location.byte_size)
+          throw new StorageObjectUnavailableError();
         sourceBytes += location.byte_size;
         if (sourceBytes > this.maxBytes)
           throw new Error("Export exceeds configured size limit");
         const archivePath = `media/${mediaId}${extensionByMime.get(source.mime_type) ?? ".bin"}`;
-        entries.push({ name: archivePath, bytes });
+        entries.push({
+          name: archivePath,
+          byteSize: inspected.byteSize,
+          checksum: inspected.checksum,
+          open: () => this.storage.openReadStream(location),
+        });
         exported.push({
           id: mediaId,
           sourceVariantId: source.source_variant_id,
@@ -246,7 +254,7 @@ export class MediaExportWorker {
     let nextPart = job.next_part;
     let completedExported = Number(job.exported_count);
     let completedSkipped = Number(job.skipped_count);
-    let entries: Array<{ name: string; bytes: Uint8Array }> = [];
+    let entries: Array<{ name: string; bytes: Uint8Array } | ZipStreamSource> = [];
     let exported: ExportedItem[] = [];
     let exportedIds: string[] = [];
     let skippedIds: string[] = [];
@@ -366,9 +374,10 @@ export class MediaExportWorker {
             byte_size: byteSize,
             sha256: source.sha256,
           } satisfies BinaryLocation;
-          let bytes: Buffer;
+          let inspected: { checksum: number; byteSize: number };
           try {
-            bytes = await this.storage.read(location);
+            const sourceStream = await this.storage.openReadStream(location);
+            inspected = await inspectStoredZipSource(sourceStream);
           } catch (error) {
             if (!(error instanceof StorageObjectUnavailableError)) throw error;
             skippedIds.push(item.media_id);
@@ -377,8 +386,15 @@ export class MediaExportWorker {
             if (exportedIds.length + skippedIds.length >= 1000 && !(await flush(cursor))) return "unknown";
             continue;
           }
+          if (inspected.byteSize !== location.byte_size)
+            throw new StorageObjectUnavailableError();
           const archivePath = `media/${item.media_id}${extensionByMime.get(source.mime_type) ?? ".bin"}`;
-          entries.push({ name: archivePath, bytes });
+          entries.push({
+            name: archivePath,
+            byteSize: inspected.byteSize,
+            checksum: inspected.checksum,
+            open: () => this.storage.openReadStream(location),
+          });
           exported.push({
             id: item.media_id,
             sourceVariantId: source.source_variant_id,

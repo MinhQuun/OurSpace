@@ -32,7 +32,7 @@ async function runRace(completionWins: boolean) {
   await storage.write(source, sourceBytes);
 
   const workerStorage = {
-    read: storage.read.bind(storage),
+    openReadStream: storage.openReadStream.bind(storage),
     writeStream: async (
       address: Omit<BinaryLocation, "sha256">,
       stream: ReadableStream<Uint8Array>,
