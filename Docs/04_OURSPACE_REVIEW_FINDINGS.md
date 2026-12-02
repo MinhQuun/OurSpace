@@ -2,15 +2,15 @@
 
 ## Review Overview
 
-- Last reviewed commit: `9ccf1abfb3c76b4b0e7d032c3712d6db99c41a19` (`test(m02): verify live export listing endpoint`; pushed to origin/master; live authenticated listing result verified)
+- Last reviewed commit: `1c5e96912667bf55f0a11a4040ce672e7b3f3ea0` (`docs(m02): record live export listing verification`; current uncommitted cancellation and export source reviewed statically)
 - Last review timestamp: 2026-12-02 (Asia/Saigon)
 - Current stage: Stage 04 — M02 Media Library; export UI integration in progress
-- Overall assessment: One high and one medium finding remain open, five are fixed pending review, and three are verified fixed. The active task is incomplete and its implementation has not been fully validated; this is not a Stage 04 or M02 P0 acceptance.
+- Overall assessment: Four high and two medium findings remain open, six are fixed pending review, and three are verified fixed. The active task is incomplete and its implementation has not been fully validated; this is not a Stage 04 or M02 P0 acceptance.
 - Open Critical: 0
-- Open High: 1
-- Open Medium: 1
+- Open High: 4
+- Open Medium: 2
 - Open Low: 0
-- Fixed Pending Review: 5
+- Fixed Pending Review: 6
 - Verified Fixed: 3
 
 ## Findings
@@ -197,7 +197,7 @@
 
 - Follow-up live verification after commit `3fae92f`: the UI E2E called authenticated `GET /api/media/export` against the built local application and PostgreSQL, verified HTTP 200 and `{jobs: []}`, and then passed the four desktop/mobile interaction cases. Migration 0165 was applied through the checksum-aware runner; the pre-existing 0161 history row was not changed. This directly meets REV-0009's endpoint check.
 
-### REV-0010 — Export jobs have no authorized cancellation path
+### REV-0010 — Export cancellation path needs race verification
 
 - Stage: Stage 04
 - Module: M02 Media Library — Export
@@ -205,17 +205,117 @@
 - Related BRD: M02 BRD, section 13.2 (Export)
 - Related Decision / AC: Export Job states; OS-XH806W AC 1 (durable job lifecycle)
 - Severity: HIGH
-- Status: OPEN
-- Affected files: `Docs/02_OURSPACE_SOURCE_ARCHIVE/Docs/OUR_SPACE_M02_MEDIA_LIBRARY_BRD_V1.0.md`, `db/migrations/0161_m02_media_export_requests.sql`, `db/migrations/0163_m02_media_export_worker_leases.sql`, `db/migrations/0164_m02_media_export_artifacts.sql`, `src/app/api/media/export/route.ts`, `src/modules/m02/media/service.server.ts`, `src/app/media/export-jobs.tsx`
-- Evidence: M02 BRD section 13.2 names `Cancelled` as an export-job terminal state (line 713). Migration 0161 permits a `cancelled` status, but across migrations 0161–0165 there is no cancellation function or transition; migration 0164 only completes jobs as `completed` or `failed`. The export API exposes request/list operations, and `MediaExportJobs` only labels `cancelled` jobs; it offers no cancellation action.
-- Actual behavior: An authenticated actor can create and inspect an export job but cannot cancel a queued or processing job. The `cancelled` state is accepted by the schema and client type but is unreachable through the export implementation.
+- Status: FIXED_PENDING_REVIEW
+- Affected files: `Docs/02_OURSPACE_SOURCE_ARCHIVE/Docs/OUR_SPACE_M02_MEDIA_LIBRARY_BRD_V1.0.md`, `db/migrations/0161_m02_media_export_requests.sql`, `db/migrations/0163_m02_media_export_worker_leases.sql`, `db/migrations/0164_m02_media_export_artifacts.sql`, `db/migrations/0166_m02_media_export_cancellation.sql`, `src/app/api/media/export/[jobId]/cancel/route.ts`, `src/server/media-export-cancel-http.server.ts`, `src/modules/m02/media/service.server.ts`, `src/modules/m02/media/export-worker.server.ts`, `src/modules/m02/media/export-finalization.ts`, `src/app/media/export-jobs.tsx`
+- Evidence: M02 BRD section 13.2 names `Cancelled` as an export-job terminal state (line 713). Commit `9b5c00ce88352492dc4e9acbb8e50989394336b2` adds the actor-scoped POST route, cancellation transition, runtime function grants, and UI control. Migration 0166 locks the owner-scoped job row, clears its lease on cancellation, and inserts the command receipt, audit event, and outbox event atomically; completion rejects the cancelled state. Before deleting a possible uploaded orphan, the worker asks the database to confirm the job remains cancelled and no artifact references the object. Verification passed: HTTP handler tests, worker orphan-cleanup regression, and a fresh randomized PostgreSQL integration test establish unauthenticated/foreign denial, owner queued cancellation, idempotency, processing cancellation fencing progress/completion, no artifact insertion, and completed-job/source preservation. The live UI E2E performs authenticated POST create/cancel and confirms the cancelled status in the listing; selection/album UI checks pass across desktop/mobile at 390px and 1280px. Full private-Storage race with an uploaded artifact is not exercised, so independent review remains pending.
+- Actual behavior: The verified local implementation permits an owner to cancel queued or processing jobs. A row lock clears the lease and prevents subsequent progress/completion; repeat cancellation is idempotent. Worker cleanup removes an artifact only after the database proves it is an unreferenced object for a cancelled job. A private-Storage upload/cancel race is still pending independent verification.
 - Expected behavior: Provide a current-actor-authorized cancellation operation for eligible export jobs, with a transactional race boundary against completion so a cancelled job cannot publish or deliver an artifact.
-- Reproduction steps: Submit a selection or album export and inspect its queued/processing state. There is no cancel control or cancel API operation; the job can only proceed to worker completion/failure or remain queued.
-- Impact: Users cannot stop an unwanted or stale export, and queued work can remain active indefinitely when the worker is unavailable. This leaves the BRD job lifecycle incomplete.
-- Recommended fix: Add an actor-scoped cancellation request and database transition for cancellable states; make worker processing and artifact finalization honor cancellation under a shared row/lease lock. Do not let cancellation delete or alter source media.
-- Verification criteria: Owner can cancel eligible queued/processing jobs; another actor cannot cancel them; completion-versus-cancel races resolve atomically; cancelled jobs cannot publish or release artifact bytes; completed jobs and source media remain unchanged.
+- Reproduction steps: `npm test -- --run src/server/media-export-cancel-http.test.ts src/modules/m02/media/export-worker.test.ts src/modules/m02/media/export-finalization.test.ts`; run `MigrationIntegrationTests.test_m02_media_export_cancellation_is_actor_scoped_and_fenced` against a fresh randomized PostgreSQL database; run the media export UI E2E against desktop/mobile at 390px and 1280px. All listed checks passed. Remaining: coordinate an actual private-Storage upload with cancellation after upload and before completion, verify no artifact row or orphan object remains, and cover a simultaneous completion winner whose artifact stays downloadable.
+- Impact: Actor authorization and completion fencing now have unit, PostgreSQL, and live authenticated HTTP evidence. The integration boundary with a real private Storage object during a cancellation/completion race has not yet been verified.
+- Recommended fix: Preserve the row-lock boundary and guarded `can_remove_cancelled_media_export_artifact` check; run tests covering both orderings of cancellation and completion with a real artifact object. Do not let cancellation delete or alter source media.
+- Verification criteria: Owner can cancel eligible queued/processing jobs; another actor cannot cancel them; completion-versus-cancel races resolve atomically; cancelled jobs cannot publish, release, or strand artifact bytes; completed jobs and source media remain unchanged. Verify worker cleanup after upload against PostgreSQL and private Storage.
 - First detected commit: Worktree based on `7ad6e76db6c03c9d8c3e160961534a63beaa05a2` (finding is in uncommitted changes)
-- Last reviewed commit: `3fae92f8d5066d9fd3fc62000948743cf775d533`
+- Last reviewed commit: `9b5c00ce88352492dc4e9acbb8e50989394336b2` (implementation verified locally; real private-Storage race remains pending independent review)
+
+### REV-0011 — Media export omits required album and media metadata
+
+- Stage: Stage 04
+- Module: M02 Media Library — Export
+- Related Task: OS-XH806W
+- Related BRD: M02 BRD, section 13.2 (Export)
+- Related Decision / AC: D14; AC-M02-55 (Export metadata)
+- Severity: HIGH
+- Status: OPEN
+- Affected files: `Docs/02_OURSPACE_SOURCE_ARCHIVE/Docs/OUR_SPACE_M02_MEDIA_LIBRARY_BRD_V1.0.md`, `src/modules/m02/media/export-worker.server.ts`, `src/modules/m02/media/service.server.ts`, `src/app/api/media/export/album-metadata/route.ts`, `db/migrations/0163_m02_media_export_worker_leases.sql`
+- Evidence: BRD section 13.2 requires a standalone export package with provenance metadata and permitted album, tag, and date information; AC-M02-55 requires manifest/metadata to match the exported files without exposing private data. The ZIP worker's `ExportedItem` contains only ID, original name, title, MIME type, byte size, and archive path (`export-worker.server.ts:28-35`), while the manifest contains the album ID and counts but no album title, tags, or media dates (`export-worker.server.ts:118-135`). The SQL source resolver supplies no tag or date fields. The separate album-metadata JSON route includes album ID/title and media ID/title/MIME type/createdAt/byteSize, but is not included in the media ZIP and omits tags and the media memory date (`service.server.ts:226-275`, `album-metadata/route.ts:67-93`).
+- Actual behavior: The generated ZIP includes originals and a basic file manifest, but does not preserve permitted album title, media tags, or memory dates. The metadata-only album endpoint supplies only a subset and remains separate from the media artifact.
+- Expected behavior: Include permitted, source-linked album and media metadata in the export package or provide a documented combined export path that satisfies AC-M02-55, while filtering all metadata by the same current authorization rules as the media.
+- Reproduction steps: Create an album with an authorized media item having a non-empty title, tag, and memory date. Request the album ZIP and inspect `manifest.json`; verify the album title, tag, and memory date are absent. Compare with the metadata-only JSON response and verify it is a separate artifact and has no tag/memory-date fields.
+- Impact: The P0 export package is incomplete for portability and metadata export. Users cannot reconstruct album membership context, tags, or memory dates from the generated media package.
+- Recommended fix: Extend the authorization-checked export snapshot/source projection and manifest schema with album title and permitted tags/date fields; include the metadata in the ZIP or provide an explicitly combined package path. Add tests proving fields match the exported files and private metadata is excluded.
+- Verification criteria: A built media export includes permitted album and per-media metadata with stable source IDs; tags/dates match the database snapshot; unauthorized or private metadata is absent; the combined export passes AC-M02-55.
+- First detected commit: Worktree based on `1c5e96912667bf55f0a11a4040ce672e7b3f3ea0` (implementation changes are uncommitted)
+- Last reviewed commit: `1c5e96912667bf55f0a11a4040ce672e7b3f3ea0`
+
+### REV-0012 — Export cannot cover the full authorized media library
+
+- Stage: Stage 04
+- Module: M02 Media Library — Export
+- Related Task: OS-XH806W
+- Related BRD: M02 BRD, section 13.2 (Export)
+- Related Decision / AC: D14; M02 BRD section 13.2 (P0 full-library export option)
+- Severity: HIGH
+- Status: OPEN
+- Affected files: `Docs/02_OURSPACE_SOURCE_ARCHIVE/Docs/OUR_SPACE_M02_MEDIA_LIBRARY_BRD_V1.0.md`, `db/migrations/0161_m02_media_export_requests.sql`, `db/migrations/0162_m02_media_export_request_concurrency.sql`, `src/modules/m02/media/service.server.ts`, `src/server/media-export-http.server.ts`, `src/app/media/export-jobs.tsx`, `src/app/media/gallery.tsx`, `src/app/media/album-editor.tsx`
+- Evidence: M02 BRD section 13.2 explicitly lists “Export toàn bộ phạm vi thư viện mà tài khoản có quyền xuất” (export the full library scope the account is permitted to export; line 711). The queue schema restricts `scope` to `selection` or `album` (`0161_m02_media_export_requests.sql:7`), and request creation rejects every other scope (`0162_m02_media_export_request_concurrency.sql:18`). The service input type likewise permits only `selection | album` (`service.server.ts:160-185`). The UI exposes the control only for gallery selection and album detail (`gallery.tsx:1935`, `album-editor.tsx:276`); selection requests cap at 100 items and album snapshots cap at 1,000. No M02 library-wide request path was found.
+- Actual behavior: Users can export selected media or one album, but cannot request a single asynchronous export of all media in the library that they are authorized to download. Media outside albums and beyond the 100-item selection cap cannot be covered by the current export controls as one library export.
+- Expected behavior: Provide a bounded asynchronous library-scope export that enumerates only the actor's currently exportable media, records requested/exported/skipped counts, and preserves the same execution-time and delivery-time authorization checks as selection and album jobs.
+- Reproduction steps: Open the Media Library with more than 100 authorized items across multiple albums and unassigned media. Inspect the export controls and attempt `POST /api/media/export` with a library scope; the UI offers no such action and the API/database reject the scope.
+- Impact: A P0 export option required by M02 BRD 13.2 is unavailable. Users cannot create a portable archive of their complete permitted library through the M02 export feature.
+- Recommended fix: Add a distinct library scope with bounded snapshot/pagination and per-item authorization checks; do not emulate it by silently truncating to the first 100 selected media or by exporting inaccessible items.
+- Verification criteria: A library-scope job includes all authorized originals across albums and unassigned media, skips inaccessible/deleted items without revealing their identity, handles a library larger than the single-selection cap through bounded processing, reports accurate requested/exported/skipped counts, and rechecks authorization before delivery.
+- First detected commit: Worktree based on `1c5e96912667bf55f0a11a4040ce672e7b3f3ea0`
+- Last reviewed commit: `1c5e96912667bf55f0a11a4040ce672e7b3f3ea0`
+
+### REV-0013 — Batch export jobs cannot include requested variants
+
+- Stage: Stage 04
+- Module: M02 Media Library — Export
+- Related Task: OS-XH806W
+- Related BRD: M02 BRD, section 13.2 (Export)
+- Related Decision / AC: D14; M02 BRD section 13.2 export package requirements
+- Severity: HIGH
+- Status: OPEN
+- Affected files: `Docs/02_OURSPACE_SOURCE_ARCHIVE/Docs/OUR_SPACE_M02_MEDIA_LIBRARY_BRD_V1.0.md`, `db/migrations/0161_m02_media_export_requests.sql`, `db/migrations/0163_m02_media_export_worker_leases.sql`, `src/modules/m02/media/service.server.ts`, `src/modules/m02/media/export-worker.server.ts`, `src/app/media/export-jobs.tsx`
+- Evidence: BRD section 13.2 lists downloading an authorized created variant and requires the export package to include a selected variant when requested (lines 709 and 715). The request/service shape contains only `scope`, `albumId`, and `mediaIds` (`service.server.ts:160-185`); the job schema stores no requested variant choice. The worker's `resolve_media_export_source` query joins only `binary_objects.purpose='original'` (`0163_m02_media_export_worker_leases.sql:44-60`), and its source type and ZIP item contain no variant ID (`export-worker.server.ts:18-35`). `MediaExportJobs` exposes no variant selection control. A separate variant read path does not allow a user to request that variant in the multi-item or album ZIP job.
+- Actual behavior: Every media item in an export job is packaged from its original binary. Users cannot request a created variant in the selected-media or album export package.
+- Expected behavior: Let the user select an authorized variant for a package item and ensure the worker resolves, reads, hashes, and records that exact variant under current authorization rules; preserve the original only when it is the requested source.
+- Reproduction steps: Create an authorized variant for a media item, open Gallery selection or album export, and inspect the request/UI. There is no variant choice. The worker always resolves `purpose='original'`, so the resulting ZIP contains the original even if the user needs the created variant.
+- Impact: The P0 export contract cannot package a requested variant, including a variant selected to avoid distributing the original's sensitive metadata or to reduce file size.
+- Recommended fix: Extend the export request snapshot and item manifest with an explicit source choice/variant ID; recheck current export permission and variant readiness during worker resolution and completion, and include only the requested authorized bytes.
+- Verification criteria: A request for an authorized variant places that exact variant bytes and metadata in the ZIP; the original is not substituted; unavailable or unauthorized variants are rejected or counted as skipped without revealing private metadata; revocation during processing prevents delivery.
+- First detected commit: Worktree based on `1c5e96912667bf55f0a11a4040ce672e7b3f3ea0`
+- Last reviewed commit: `1c5e96912667bf55f0a11a4040ce672e7b3f3ea0`
+
+### REV-0014 — Expired export jobs remain marked ready
+
+- Stage: Stage 04
+- Module: M02 Media Library — Export
+- Related Task: OS-XH806W
+- Related BRD: M02 BRD, section 13.2 (Export Job states)
+- Related Decision / AC: D14; M02 BRD section 13.2 export lifecycle
+- Severity: HIGH
+- Status: OPEN
+- Affected files: `Docs/02_OURSPACE_SOURCE_ARCHIVE/Docs/OUR_SPACE_M02_MEDIA_LIBRARY_BRD_V1.0.md`, `db/migrations/0164_m02_media_export_artifacts.sql`, `db/migrations/0165_m02_media_export_progress_listing.sql`, `src/modules/m02/media/service.server.ts`, `src/app/media/export-jobs.tsx`, `src/server/media-export-artifact-http.server.ts`
+- Evidence: BRD section 13.2 requires the export job lifecycle to convey `Expired` (state names may change, but the meaning must remain; line 713). Worker finalization gives artifacts a 24-hour lifetime (`export-worker.server.ts:147`). The artifact lookup filters out rows whose expiry has passed (`0164_m02_media_export_artifacts.sql:172`), while the progress listing returns stored status/counts and no expiry field (`0165_m02_media_export_progress_listing.sql:2-18`; `service.server.ts:187-214`). The UI status union has no expired state and continues to show the download link for every `completed` job (`export-jobs.tsx:6-23,139-143`).
+- Actual behavior: After 24 hours, a completed job remains listed as ready and its UI still offers “Tải gói ZIP”; following the link returns not found because the artifact lookup no longer returns the expired artifact.
+- Expected behavior: Expiration must be reflected in the job listing and UI so the user can distinguish a ready artifact from an expired one; the expired artifact must remain unavailable for download.
+- Reproduction steps: Complete an export and inspect its listing/UI after the artifact expiry time. The job still has status `completed` and a download link, while `GET /api/media/export/{jobId}` returns not found. This can also be covered by a focused fixture with an already-expired artifact timestamp without waiting 24 hours.
+- Impact: The required P0 export lifecycle state is missing, and users are offered a download action that cannot succeed after expiry.
+- Recommended fix: Expose expiry in the actor-scoped progress projection and return an effective `expired` state for expired artifacts; update the UI to label the job and omit its download link. Keep the server-side expiry and ACL checks authoritative.
+- Verification criteria: An expired completed artifact is listed as `expired`, the UI shows that state without a download link, and the download endpoint releases no bytes; a non-expired completed artifact remains downloadable when authorized.
+- First detected commit: Worktree based on `1c5e96912667bf55f0a11a4040ce672e7b3f3ea0`
+- Last reviewed commit: `1c5e96912667bf55f0a11a4040ce672e7b3f3ea0`
+
+### REV-0015 — Expired M02 export artifacts have no cleanup path
+
+- Stage: Stage 04
+- Module: M02 Media Library — Export
+- Related Task: OS-XH806W
+- Related BRD: M02 BRD, section 13.2 (Export)
+- Related Decision / AC: D14; M02 BRD section 13.2 export lifecycle and privacy rules
+- Severity: MEDIUM
+- Status: OPEN
+- Affected files: `db/migrations/0164_m02_media_export_artifacts.sql`, `db/migrations/0083_account_export_cleanup.sql`, `scripts/cleanup_exports.py`, `src/modules/m02/media/export-worker.server.ts`
+- Evidence: M02 artifacts are written to the private `media-exports` bucket and assigned a 24-hour `expires_at` (`export-worker.server.ts:139-148`, `0164_m02_media_export_artifacts.sql:5-14`). The download query rejects expired rows (`0164_m02_media_export_artifacts.sql:162-177`), but no M02 artifact cleanup function or Storage deletion runner exists. The repository's only export cleanup path invokes `purge_expired_account_export_artifacts`, which deletes rows from `m10.account_export_artifacts` only (`scripts/cleanup_exports.py:10-14`, `db/migrations/0083_account_export_cleanup.sql:3-18`).
+- Actual behavior: Once an M02 artifact expires it can no longer be downloaded through the app, but its private Storage object and `m02.media_export_artifacts` row remain indefinitely unless an operator removes them by another means.
+- Expected behavior: Expired M02 ZIP objects and their artifact records are removed through a bounded, failure-safe maintenance path that retains active artifacts and the export job's lifecycle history.
+- Reproduction steps: Create an M02 export artifact with an expiry in the past, then run the existing `scripts/cleanup_exports.py` path. It calls the account-export cleanup function and does not select or remove the M02 artifact or its Storage object.
+- Impact: Exported copies of personal media remain stored beyond their advertised 24-hour availability, and private Storage usage grows without bound.
+- Recommended fix: Add a bounded M02 cleanup function/runner that selects expired artifacts, deletes their private Storage objects safely, and removes artifact rows only after successful object deletion; schedule the operator job in the managed runtime.
+- Verification criteria: A focused integration test proves expired M02 artifacts are cleaned in bounded batches, failures retain enough state for retry, active artifacts remain downloadable, and source media and job history are unchanged.
+- First detected commit: Worktree based on `1c5e96912667bf55f0a11a4040ce672e7b3f3ea0`
+- Last reviewed commit: `1c5e96912667bf55f0a11a4040ce672e7b3f3ea0`
 
 ## Review Checkpoint — 2026-12-02
 
@@ -367,3 +467,48 @@
 - Added a real authenticated export-list GET to the UI E2E and reran desktop/mobile projects at 390px and 1280px: 4/4 PASS. The GET returned HTTP 200 with an empty actor-scoped job list before the later UI actions used an intercepted export API. REV-0009 endpoint verification is met. This does not verify worker execution or artifact delivery.
 - Commit `9ccf1abfb3c76b4b0e7d032c3712d6db99c41a19` containing the endpoint regression test and report/review updates is pushed to `origin/master`; remote SHA matched.
 - REV-0008 (memory) and REV-0010 (cancellation) remain OPEN; REV-0001/4/5/6/7 remain pending review. No M02 P0 or Stage 04 completion is claimed.
+
+## Cancellation Slice Static Review — 2026-12-02
+
+- The current worktree adds migration 0166, an actor-scoped cancellation endpoint and service method, queued/processing cancel controls, and cancellation coverage in HTTP, worker, PostgreSQL integration, and UI E2E test sources. These changes remain uncommitted.
+- Static review confirms the worker finalizer now checks through `can_remove_cancelled_media_export_artifact` before deleting a possible orphan, and keeps the object if the database cannot prove it is unreferenced. The UI E2E covers a live queued-job cancellation; test sources also cover actor scoping and a mocked post-upload finalization race.
+- No tests or database/Storage runtime checks were run in this review while the developer was actively editing. The database test does not exercise concurrent cancellation/completion with a real uploaded artifact. REV-0010 is therefore `FIXED_PENDING_REVIEW`, not verified fixed.
+- Current counts: Open Medium 1 (REV-0008), Fixed Pending Review 6 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007, REV-0010), Verified Fixed 3 (REV-0002, REV-0003, REV-0009). `OS-XH806W` remains in progress with all three acceptance criteria unchecked.
+
+## Export Metadata Contract Review — 2026-12-02
+
+- Compared the current ZIP worker and album metadata endpoint with M02 BRD section 13.2 and AC-M02-55. The ZIP manifest records a basic file list but omits permitted album title, media tags, and date metadata; the metadata-only album endpoint returns a separate, narrower JSON artifact.
+- Added REV-0011 (HIGH, OPEN) with the exact affected source projection, worker manifest, BRD requirement, and reproduction criteria. No tests were run during this static review while the cancellation implementation and test changes remain uncommitted.
+- Current counts: Open High 1 (REV-0011), Open Medium 1 (REV-0008), Fixed Pending Review 6 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007, REV-0010), Verified Fixed 3 (REV-0002, REV-0003, REV-0009). `OS-XH806W` remains in progress with all three acceptance criteria unchecked.
+
+## Full Library Export Scope Review — 2026-12-02
+
+- M02 BRD section 13.2 lists full authorized-library export as a required export option. The M02 request schema, service input, and UI currently support only selection and album scopes; selection is capped at 100 items and album snapshots at 1,000.
+- Added REV-0012 (HIGH, OPEN) for the missing M02 library-wide scope.
+- No tests or runtime checks were run during this static review. Current counts: Open High 2 (REV-0011, REV-0012), Open Medium 1 (REV-0008), Fixed Pending Review 6 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007, REV-0010), Verified Fixed 3 (REV-0002, REV-0003, REV-0009). `OS-XH806W` remains in progress with all three acceptance criteria unchecked.
+
+## Variant Export Scope Review — 2026-12-02
+
+- Compared BRD section 13.2's variant export requirement with the queued media export request shape and worker resolver. The job request has no variant choice and the worker resolves originals only; standalone variant reads do not place variants in an export ZIP.
+- Added REV-0013 (HIGH, OPEN) for the missing requested-variant path. No tests or runtime checks were run during this static review while the cancellation slice remains uncommitted.
+- Current counts: Open High 3 (REV-0011, REV-0012, REV-0013), Open Medium 1 (REV-0008), Fixed Pending Review 6 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007, REV-0010), Verified Fixed 3 (REV-0002, REV-0003, REV-0009). `OS-XH806W` remains in progress with all three acceptance criteria unchecked.
+
+## Export Expiry State Review — 2026-12-02
+
+- BRD section 13.2 requires an `Expired` export-job state. The artifact expires after 24 hours and the download query correctly denies it, but the progress projection omits artifact expiry and preserves the job's `completed` status; the UI consequently continues to label it ready and render a download link.
+- Added REV-0014 (HIGH, OPEN) for the missing expired-job state. No tests or database/Storage checks were run while the cancellation implementation remains uncommitted and active.
+- Current counts: Open High 4 (REV-0011, REV-0012, REV-0013, REV-0014), Open Medium 1 (REV-0008), Fixed Pending Review 6 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007, REV-0010), Verified Fixed 3 (REV-0002, REV-0003, REV-0009). `OS-XH806W` remains in progress with all three acceptance criteria unchecked.
+
+## Export Artifact Retention Review — 2026-12-02
+
+- Repository-wide cleanup-path review found that the existing bounded export cleanup targets only `m10.account_export_artifacts`; M02 ZIP artifacts in `m02.media_export_artifacts` and Storage bucket `media-exports` have no cleanup function or runner. Expiry blocks reads but does not remove the object or row.
+- Added REV-0015 (MEDIUM, OPEN) for unbounded retention of expired M02 export artifacts. No tests or database/Storage changes were run while the cancellation implementation remains uncommitted and active.
+- Current counts: Open High 4 (REV-0011, REV-0012, REV-0013, REV-0014), Open Medium 2 (REV-0008, REV-0015), Fixed Pending Review 6 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007, REV-0010), Verified Fixed 3 (REV-0002, REV-0003, REV-0009). `OS-XH806W` remains in progress with all three acceptance criteria unchecked.
+
+
+## M02 Export Cancellation Verification — 2026-12-02
+
+- Pushed implementation commit `9b5c00ce88352492dc4e9acbb8e50989394336b2` to `origin/master`; `git ls-remote` returned the same SHA.
+- Verification: lint, typecheck, build, Vitest 25 files / 87 tests, requirements tests 11/11, fresh randomized PostgreSQL cancellation integration 1/1, and desktop/mobile E2E 4/4 at 390px and 1280px all passed. The live E2E exercised authenticated export creation, cancellation, and subsequent actor-scoped listing. A worker unit regression proves database-confirmed orphan cleanup after cancellation.
+- Changed-file secret scan found no credential patterns; `git diff --check` passed. The prior history audit covered 2,045 blobs; no repository history rewrite was performed.
+- REV-0010 remains `FIXED_PENDING_REVIEW`: the remaining evidence gap is a real private-Storage object upload coordinated against cancellation and completion. REV-0008 remains open, as do REV-0011 through REV-0013; no M02 P0, Stage 04, or Goal completion is claimed.
