@@ -46,7 +46,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
         RECOVERY_COOKIE_KEY: randomBytes(32).toString("base64url"),
         SUPABASE_AUTH_URL: "http://127.0.0.1:55433",
         SUPABASE_STORAGE_URL: "http://127.0.0.1:55435",
-        SUPABASE_STORAGE_SERVER_TOKEN: localStorageToken(),
+        SUPABASE_STORAGE_SERVER_TOKEN: localStorageToken(2 * 60 * 60),
         MEDIA_MAX_UPLOAD_BYTES: "100000",
         MEDIA_MAX_IMAGE_PIXELS: "10000",
         MEDIA_DECODE_TIMEOUT_SECONDS: "5",

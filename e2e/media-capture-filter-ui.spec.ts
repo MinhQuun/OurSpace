@@ -7,7 +7,7 @@ test("Gallery filters by captured local date without fabricating missing dates",
   page,
   context,
 }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(240_000);
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,

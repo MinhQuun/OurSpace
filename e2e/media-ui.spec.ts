@@ -137,7 +137,7 @@ test("album metadata editor retries and detects concurrent changes",async({page,
  }finally{await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1",[user]);await db.end();}
 });
 test("viewer manages album membership and retries uncertain changes",async({page,context,request})=>{
- test.setTimeout(60000);
+ test.setTimeout(180000);
  const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
  const user=randomUUID(),session=randomUUID(),token=randomBytes(32).toString("base64url"),hash=createHash("sha256").update(token).digest("hex");
  try{

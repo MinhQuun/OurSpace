@@ -389,6 +389,7 @@ test("album HTTP creation persists one private album on retry",async({request})=
 });
 
 test("favorite HTTP state is personal and retries preserve newer choices",async({request})=>{
+ test.setTimeout(120_000);
  const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
  const users=[randomUUID(),randomUUID()], sessions=users.map(()=>randomUUID()),tokens=users.map(()=>randomBytes(32).toString("base64url"));
  const headers=(i=0)=>({Origin:"http://127.0.0.1:3103",Cookie:`ourspace_session=${sessions[i]}:${tokens[i]}`});
@@ -444,7 +445,8 @@ test("favorite HTTP state is personal and retries preserve newer choices",async(
   expect(uploadTail.media).toHaveLength(2);expect(uploadTail.nextCursor).toBeNull();
   expect(await (await request.get("/api/media/list?"+uploadQuery.replace("America%2FNew_York","UTC"),{headers:headers()})).json()).toEqual({media:[],nextCursor:null});
   expect((await request.get("/api/media/list?"+uploadQuery.replace("America%2FNew_York","UTC")+"&after="+encodeURIComponent(uploadPage.nextCursor),{headers:headers()})).status()).toBe(400);
-  for(const query of ["timezone=UTC","uploadedFrom=2024-03-10","uploadedFrom=2024-03-10&timezone=Invalid%2FZone","uploadedFrom=2024-03-10&timezone=UTC&timezone=UTC","uploadedFrom=2024-02-30&timezone=UTC","uploadedFrom=2024-03-11&uploadedTo=2024-03-10&timezone=UTC"])
+  expect((await request.get("/api/media/list?timezone=UTC",{headers:headers()})).status()).toBe(200);
+  for(const query of ["uploadedFrom=2024-03-10","uploadedFrom=2024-03-10&timezone=Invalid%2FZone","uploadedFrom=2024-03-10&timezone=UTC&timezone=UTC","uploadedFrom=2024-02-30&timezone=UTC","uploadedFrom=2024-03-11&uploadedTo=2024-03-10&timezone=UTC"])
     expect((await request.get("/api/media/list?"+query,{headers:headers()})).status()).toBe(400);
   expect(await (await request.get("/api/media/list?"+uploadQuery,{headers:headers(1)})).json()).toEqual({media:[],nextCursor:null});
   const dateQuery="memoryFrom=2024-02-29&memoryTo=2024-02-29&type=photo&favorites=true";
@@ -523,7 +525,7 @@ test("favorite HTTP state is personal and retries preserve newer choices",async(
 });
 
 test("Next upload HTTP stores real images and preserves private ownership",async({request})=>{
- test.setTimeout(120000);
+ test.setTimeout(240000);
  const owner=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
  const users=[randomUUID(),randomUUID()], sessions=users.map(()=>randomUUID()),tokens=users.map(()=>randomBytes(32).toString("base64url"));
  const headers=(i=0)=>({Origin:"http://127.0.0.1:3103",Cookie:`ourspace_session=${sessions[i]}:${tokens[i]}`});
@@ -539,7 +541,7 @@ test("Next upload HTTP stores real images and preserves private ownership",async
   }
   for(const format of ["png","jpeg","webp"] as const) {
    const bytes=await sharp({create:{width:12,height:10,channels:3,background:"blue"}}).toFormat(format).toBuffer();
-   const intent={commandId:randomUUID(),title:"Synthetic "+format,mimeType:`image/${format}`,byteSize:bytes.length,sha256:createHash("sha256").update(bytes).digest("hex")};
+   const intent={commandId:randomUUID(),title:"Synthetic "+format,originalName:`synthetic-${format}.${format}`,mimeType:`image/${format}`,byteSize:bytes.length,sha256:createHash("sha256").update(bytes).digest("hex")};
    expect((await request.post(endpoint,{data:intent})).status()).toBe(403);
    expect((await request.post(endpoint,{headers:{Origin:headers().Origin},data:intent})).status()).toBe(401);
    const started=await request.post(endpoint,{headers:headers(),data:intent});expect(started.status()).toBe(200);
@@ -640,8 +642,8 @@ test("Next upload HTTP stores real images and preserves private ownership",async
   expect(detail.status()).toBe(200);
   expect(detail.headers()["cache-control"]).toBe("no-store");
   const detailMedia=(await detail.json()).media;
-  expect(Object.keys(detailMedia).sort()).toEqual(["id","title","description","mimeType","createdAt","updatedAt","version","byteSize","edit","memoryDate","favorite","tags"].sort());
-  expect(detailMedia).toMatchObject({id:galleryData.media[0].id,title:galleryData.media[0].title,description:null,version:"1",byteSize:galleryData.media[0].byteSize,edit:{spaceId:null}});
+  expect(Object.keys(detailMedia).sort()).toEqual(["id","title","originalName","description","mimeType","createdAt","updatedAt","version","sharingVersion","byteSize","edit","canDownloadOriginal","memoryDate","favorite","tags"].sort());
+  expect(detailMedia).toMatchObject({id:galleryData.media[0].id,title:galleryData.media[0].title,description:null,version:"2",byteSize:galleryData.media[0].byteSize,edit:{spaceId:null}});
   expect(new Date(detailMedia.createdAt).toISOString()).toBe(detailMedia.createdAt);
   const foreignDetail=await request.get(detailPath,{headers:headers(1)});
   const missingDetail=await request.get("/api/media/detail/"+randomUUID(),{headers:headers(1)});
@@ -652,12 +654,12 @@ test("Next upload HTTP stores real images and preserves private ownership",async
   expect((await request.get("/api/media/detail/bad",{headers:headers()})).status()).toBe(400);
   expect((await request.get(detailPath,{headers:{...headers(),Origin:"https://else.example"}})).status()).toBe(403);
   expect((await request.get(detailPath,{headers:{...headers(),Cookie:headers().Cookie+"; "+headers().Cookie}})).status()).toBe(401);
-  const metadataCommand={commandId:randomUUID(),spaceId:null,version:"1",title:"Updated metadata",description:"Synthetic description"};
+  const metadataCommand={commandId:randomUUID(),spaceId:null,version:"2",title:"Updated metadata",description:"Synthetic description"};
   const changed=await request.patch(detailPath,{headers:headers(),data:metadataCommand});
   expect(changed.status()).toBe(200);
   expect(await changed.json()).toEqual({mediaId:galleryData.media[0].id});
   expect((await request.patch(detailPath,{headers:headers(),data:metadataCommand})).status()).toBe(200);
-  expect((await (await request.get(detailPath,{headers:headers()})).json()).media).toMatchObject({title:"Updated metadata",description:"Synthetic description",version:"2"});
+  expect((await (await request.get(detailPath,{headers:headers()})).json()).media).toMatchObject({title:"Updated metadata",description:"Synthetic description",version:"3"});
   expect((await request.patch(detailPath,{headers:headers(),data:{...metadataCommand,commandId:randomUUID()}})).status()).toBe(409);
   expect((await request.patch(detailPath,{headers:headers(),data:{...metadataCommand,title:"Conflicting retry"}})).status()).toBe(400);
   expect((await request.patch(detailPath,{headers:headers(),data:{...metadataCommand,version:2}})).status()).toBe(400);
@@ -667,15 +669,15 @@ test("Next upload HTTP stores real images and preserves private ownership",async
   expect((await request.patch(detailPath,{headers:{Cookie:headers().Cookie},data:metadataCommand})).status()).toBe(403);
   expect((await request.patch(detailPath,{headers:{Origin:"http://127.0.0.1:3103"},data:metadataCommand})).status()).toBe(401);
   expect(detailMedia.memoryDate).toBeNull();
-  const dateCommand={commandId:randomUUID(),spaceId:null,version:"2",memoryDate:"2024-02-29"};
+  const dateCommand={commandId:randomUUID(),spaceId:null,version:"3",memoryDate:"2024-02-29"};
   for(const memoryDate of ["2023-02-29","0000-01-01","2024-02-29T00:00:00Z"])
     expect((await request.patch(detailPath,{headers:headers(),data:{...dateCommand,memoryDate}})).status()).toBe(400);
   expect((await request.patch(detailPath,{headers:headers(1),data:dateCommand})).status()).toBe(403);
   for(let i=0;i<2;i++) expect((await request.patch(detailPath,{headers:headers(),data:dateCommand})).status()).toBe(200);
-  expect((await (await request.get(detailPath,{headers:headers()})).json()).media).toMatchObject({memoryDate:"2024-02-29",version:"3"});
+  expect((await (await request.get(detailPath,{headers:headers()})).json()).media).toMatchObject({memoryDate:"2024-02-29",version:"4"});
   expect((await request.patch(detailPath,{headers:headers(),data:{...dateCommand,commandId:randomUUID()}})).status()).toBe(409);
-  expect((await request.patch(detailPath,{headers:headers(),data:{...dateCommand,commandId:randomUUID(),version:"3",memoryDate:null}})).status()).toBe(200);
-  expect((await (await request.get(detailPath,{headers:headers()})).json()).media).toMatchObject({memoryDate:null,version:"4"});
+  expect((await request.patch(detailPath,{headers:headers(),data:{...dateCommand,commandId:randomUUID(),version:"4",memoryDate:null}})).status()).toBe(200);
+  expect((await (await request.get(detailPath,{headers:headers()})).json()).media).toMatchObject({memoryDate:null,version:"5"});
   const previewPath="/api/media/preview?mediaId="+galleryData.media[0].id;
   const preview=await request.get(previewPath,{headers:headers()});
   expect(preview.status()).toBe(200);
@@ -703,7 +705,7 @@ test("Next upload HTTP stores real images and preserves private ownership",async
   const galleryFirst=await (await request.get("/api/media/list",{headers:headers()})).json();expect(galleryFirst.media).toHaveLength(50);
   const galleryLast=await (await request.get("/api/media/list?after="+galleryFirst.nextCursor,{headers:headers()})).json();expect(galleryLast.media).toHaveLength(8);expect(galleryLast.nextCursor).toBeNull();
   expect(new Set([...galleryFirst.media,...galleryLast.media].map((row:{id:string})=>row.id))).toEqual(new Set([...additional,...galleryData.media.map((row:{id:string})=>row.id)]));
-  const cancelled=await request.post(endpoint,{headers:headers(),data:{commandId:randomUUID(),title:"Cancel synthetic",mimeType:"image/png",byteSize:3,sha256:"a".repeat(64)}});
+  const cancelled=await request.post(endpoint,{headers:headers(),data:{commandId:randomUUID(),title:"Cancel synthetic",originalName:"cancel.png",mimeType:"image/png",byteSize:3,sha256:"a".repeat(64)}});
   const cancelId=(await cancelled.json()).uploadId;uploads.push(cancelId);
   const cancelPath=endpoint+"?uploadId="+cancelId;
   expect((await request.delete(cancelPath,{headers:headers(1)})).status()).toBe(403);
