@@ -283,6 +283,186 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
     }
   }, 120_000);
 
+  it("fences cancellation against a real artifact upload and completion", async () => {
+    const runRace = async (cancelAfterUpload: boolean) => {
+      const ownerId = randomUUID();
+      const partnerId = randomUUID();
+      const spaceId = randomUUID();
+      const invitationId = randomUUID();
+      const ownerSessionId = randomUUID();
+      const partnerSessionId = randomUUID();
+      const ownerToken = randomBytes(32).toString("base64url");
+      const partnerToken = randomBytes(32).toString("base64url");
+      const ownerHash = digest(ownerToken);
+      const sourceBytes = Buffer.from(cancelAfterUpload ? "cancel-after-upload synthetic source" : "complete-before-cancel synthetic source");
+      const source: BinaryLocation = {
+        bucket: "media",
+        object_key: randomUUID(),
+        byte_size: sourceBytes.byteLength,
+        sha256: digest(sourceBytes),
+      };
+      const artifactLocations: BinaryLocation[] = [];
+      let mediaId: string | undefined;
+      let jobId: string | undefined;
+      try {
+        await ownerPool.query("BEGIN");
+        await ownerPool.query(
+          "INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')",
+          [ownerId, partnerId],
+        );
+        await ownerPool.query(
+          "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,clock_timestamp()+interval '1 hour'),($4,$5,$6,clock_timestamp()+interval '1 hour')",
+          [ownerSessionId, ownerId, ownerHash, partnerSessionId, partnerId, digest(partnerToken)],
+        );
+        await ownerPool.query(
+          "INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+          [invitationId, ownerId, digest(randomBytes(32).toString("base64url"))],
+        );
+        await ownerPool.query(
+          "UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+          [invitationId, partnerId],
+        );
+        await ownerPool.query(
+          "UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+          [invitationId],
+        );
+        await ownerPool.query("INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)", [spaceId, invitationId]);
+        await ownerPool.query(
+          "INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
+          [spaceId, ownerId, partnerId],
+        );
+        await ownerPool.query("COMMIT");
+
+        await storage.write(source, sourceBytes);
+        mediaId = (await ownerPool.query<{ id: string }>(
+          "SELECT app_internal.register_media($1,$2,$3,'text/plain','media',$4,$5,$6) AS id",
+          [ownerHash, randomUUID(), "Synthetic cancellation race source", source.object_key, source.byte_size, source.sha256],
+        )).rows[0]?.id;
+        expect(mediaId).toBeTruthy();
+        jobId = (await runtimeDb.query<{ id: string }>(
+          "SELECT app_internal.create_media_export_request($1,$2,'selection',NULL,$3::uuid[],'[]'::jsonb) AS id",
+          [ownerHash, randomUUID(), [mediaId]],
+        )).rows[0]?.id;
+        expect(jobId).toBeTruthy();
+
+        const workerStorage = {
+          openReadStream: storage.openReadStream.bind(storage),
+          writeStream: async (
+            address: Omit<BinaryLocation, "sha256">,
+            body: ReadableStream<Uint8Array>,
+          ) => {
+            const artifact = await storage.writeStream(address, body);
+            artifactLocations.push(artifact);
+            if (cancelAfterUpload) {
+              const cancelled = await runtimeDb.query<{ cancel_media_export_request: boolean }>(
+                "SELECT app_internal.cancel_media_export_request($1,$2) AS cancel_media_export_request",
+                [ownerHash, jobId],
+              );
+              expect(cancelled.rows[0]?.cancel_media_export_request).toBe(true);
+            }
+            return artifact;
+          },
+          remove: storage.remove.bind(storage),
+        };
+        const result = await new MediaExportWorker(
+          runtimeDb,
+          workerStorage as never,
+          1024 * 1024,
+        ).processNext();
+
+        const job = await ownerPool.query<{ status: string; exported_count: string; skipped_count: string }>(
+          "SELECT status,exported_count::text,skipped_count::text FROM m02.media_export_jobs WHERE id=$1",
+          [jobId],
+        );
+        const artifacts = await ownerPool.query<{ object_key: string }>(
+          "SELECT object_key FROM m02.media_export_artifacts WHERE job_id=$1",
+          [jobId],
+        );
+        const retainedSource = await storage.read(source);
+        expect(retainedSource).toEqual(sourceBytes);
+
+        if (cancelAfterUpload) {
+          expect(result).toBe("failed");
+          expect(job.rows[0]).toMatchObject({ status: "cancelled" });
+          expect(artifacts.rows).toHaveLength(0);
+          expect(artifactLocations).toHaveLength(1);
+          await expect(storage.read(artifactLocations[0]!)).rejects.toThrow();
+          return;
+        }
+
+        expect(result).toBe("completed");
+        expect(job.rows[0]).toMatchObject({ status: "completed", exported_count: "1", skipped_count: "0" });
+        expect(artifacts.rows).toHaveLength(1);
+        expect(artifactLocations).toHaveLength(1);
+        const cancelled = await runtimeDb.query<{ cancel_media_export_request: boolean }>(
+          "SELECT app_internal.cancel_media_export_request($1,$2) AS cancel_media_export_request",
+          [ownerHash, jobId],
+        );
+        expect(cancelled.rows[0]?.cancel_media_export_request).toBe(false);
+        const afterCancel = await ownerPool.query<{ status: string }>(
+          "SELECT status FROM m02.media_export_jobs WHERE id=$1",
+          [jobId],
+        );
+        expect(afterCancel.rows[0]?.status).toBe("completed");
+
+        const sessions = new SessionService(runtimeDb, new AuthProvider("http://127.0.0.1:54321"));
+        const pairing = new PairingService(runtimeDb);
+        const handler = mediaExportArtifactHandler({
+          origin: appOrigin,
+          sessions,
+          budgets: pairing,
+          artifacts: new MediaExportArtifactService(runtimeDb, storage),
+        });
+        const response = await handler(
+          new Request(appOrigin + "/api/media/export/" + jobId, {
+            headers: {
+              Cookie: "ourspace_session=" + ownerSessionId + ":" + ownerToken,
+              Origin: appOrigin,
+              "Sec-Fetch-Site": "same-origin",
+            },
+          }),
+          jobId,
+        );
+        expect(response.status).toBe(200);
+        const archive = Buffer.from(await response.arrayBuffer());
+        expect(Number(response.headers.get("content-length"))).toBe(archive.byteLength);
+        const manifest = JSON.parse(readStoredZipEntry(archive, "manifest.json").toString("utf8")) as {
+          items: Array<{ id: string }>;
+        };
+        expect(manifest.items).toHaveLength(1);
+        expect(manifest.items[0]?.id).toBe(mediaId);
+        expect(readStoredZipEntry(archive, "media/" + mediaId + ".bin")).toEqual(sourceBytes);
+      } finally {
+        await ownerPool.query("ROLLBACK").catch(() => undefined);
+        await Promise.all([source, ...artifactLocations].map((location) => storage.remove(location).catch(() => undefined)));
+        if (jobId) {
+          await ownerPool.query("DELETE FROM m02.media_export_part_checkpoints WHERE job_id=$1", [jobId]).catch(() => undefined);
+          await ownerPool.query("DELETE FROM m02.media_export_items WHERE job_id=$1", [jobId]).catch(() => undefined);
+          await ownerPool.query("DELETE FROM m02.media_export_artifacts WHERE job_id=$1", [jobId]).catch(() => undefined);
+          await ownerPool.query("DELETE FROM m02.media_export_jobs WHERE id=$1", [jobId]).catch(() => undefined);
+        }
+        if (mediaId) {
+          await ownerPool.query("DELETE FROM app_internal.binary_objects WHERE resource_id=$1", [mediaId]).catch(() => undefined);
+          await ownerPool.query("DELETE FROM m02.media WHERE id=$1", [mediaId]).catch(() => undefined);
+          await ownerPool.query("DELETE FROM m10.resources WHERE id=$1", [mediaId]).catch(() => undefined);
+        }
+        await ownerPool.query("DELETE FROM m10.sessions WHERE id=ANY($1::uuid[])", [[ownerSessionId, partnerSessionId]]).catch(() => undefined);
+        await ownerPool.query("DELETE FROM m10.couple_memberships WHERE space_id=$1", [spaceId]).catch(() => undefined);
+        await ownerPool.query("DELETE FROM m10.couple_spaces WHERE id=$1", [spaceId]).catch(() => undefined);
+        await ownerPool.query("DELETE FROM m10.pairing_invitations WHERE id=$1", [invitationId]).catch(() => undefined);
+        for (const accountId of [ownerId, partnerId]) {
+          await ownerPool.query("DELETE FROM app_internal.outbox WHERE actor_id=$1", [accountId]).catch(() => undefined);
+          await ownerPool.query("DELETE FROM app_internal.audit_events WHERE actor_id=$1", [accountId]).catch(() => undefined);
+          await ownerPool.query("DELETE FROM app_internal.command_receipts WHERE actor_id=$1", [accountId]).catch(() => undefined);
+          await ownerPool.query("DELETE FROM m10.accounts WHERE id=$1", [accountId]).catch(() => undefined);
+        }
+      }
+    };
+
+    await runRace(true);
+    await runRace(false);
+  }, 120_000);
+
   it("constructs the authenticated worker runtime and safely polls an empty local queue", async () => {
     const pending = await ownerPool.query<{ count: string }>(
       "SELECT count(*)::text AS count FROM m02.media_export_jobs WHERE status IN ('queued','processing')",
