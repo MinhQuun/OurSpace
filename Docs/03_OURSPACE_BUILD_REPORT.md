@@ -2568,3 +2568,17 @@ Updated: 2026-10-29 (Asia/Saigon)
 - The existing local `ourspace` database has a checksum mismatch recorded for migration 0161 after the migration body was revised after first application; I did not rewrite that database history. A clean randomized test database applied the complete 0161/0162 chain and passed. Follow-up must restore a clean local database workflow without bypassing checksum validation.
 - Commit `857a622e78de8d4ce3f4520c6c79a89e7b1057ac` (`feat(m02): queue authorized media export requests`) pushed to `origin/master`; remote SHA verified.
 - This is the durable request/API slice only. Artifact generation, per-item ACL rechecks during execution and before delivery, cancellation/progress, download UI, export of variants/metadata, Backup/Restore, and Stage04 exit criteria remain open. No M02 P0 or full Goal completion is claimed.
+
+### CI follow-up — Storage bucket creation response handling
+
+- Updated local Storage bootstrap to create the private `media` bucket first, then verify the existing bucket after any create error. This handles Storage versions returning HTTP 400 for a missing bucket while still rejecting a public or mismatched bucket.
+- Validation: `python -m py_compile scripts/local_storage.py` PASS. The Known task record includes the follow-up `npm run test:database` result (8/8); the Storage container bootstrap itself was not run in this session.
+- Commit `11f13ce511f8685c7c5e9dbdadcef66353c087f8` (`fix(ci): verify private Storage bucket after create`) pushed to `origin/master`.
+
+### Task OS-XH806W — M02 export worker lease and source ACL contract
+
+- Added a bounded 15–300 second lease claim using row locking with `SKIP LOCKED`, attempt tracking, and reclaim after lease expiry. Source resolution requires an active lease and rechecks account state, resource visibility, and explicit original-download permission before returning private Storage coordinates.
+- Validation: fresh randomized PostgreSQL integration test 1/1 PASS, including no duplicate claim, retry with a new lease token, stale-token rejection, and grant revocation before source resolution. `npm run lint`, `npm run typecheck`, Vitest 17 files / 65 tests, `npm run test:requirements` 11/11, `npm run build`, and Python compilation PASS. The worker claim functions are added to the runtime function allowlist.
+- Commit `b3f4306b834e69103468e52052f200913c5f8e2c` (`feat(m02): lease media export jobs with ACL rechecks`) pushed to `origin/master`; `git ls-remote` verified the same SHA.
+- This commit establishes only the lease/source authorization contract. Archive generation, bounded retry/final state, artifact persistence, final delivery ACL checks, progress/cancellation UI, and Backup/Restore remain open. It does not complete AC-M02-54 or AC-M02-56, Stage04, or Goal P0.
+- Report checkpoint updated: 2026-12-02 (Asia/Saigon).
