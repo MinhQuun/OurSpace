@@ -2935,6 +2935,58 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_media_export_artifact(repeat('b',64),'{job}');",self.database),'0')
         self.assertEqual(sql(f"SELECT has_table_privilege('{role}','m02.media_export_artifacts','SELECT');",self.database),'f')
 
+    def test_m02_expired_export_artifact_cleanup_is_bounded_and_retryable(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}',repeat('a',64),now()+interval '1 hour');",self.database)
+
+        def completed_artifact(expired):
+            media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Cleanup source','image/png','media','{uuid.uuid4()}',5,repeat('a',64));",self.database)
+            job=sql(f"SELECT app_internal.create_media_export_request(repeat('a',64),'{uuid.uuid4()}','selection',NULL,ARRAY['{media}'::uuid],'[]'::jsonb);",self.database)
+            claimed=sql(f"SELECT job_id::text||':'||lease_token::text FROM app_internal.claim_media_export_job(120);",self.database)
+            claimed_job,lease=claimed.split(':')
+            self.assertEqual(claimed_job,job)
+            object_key=str(uuid.uuid4())
+            self.assertEqual(sql(f"SELECT app_internal.complete_media_export_job('{job}','{lease}','{object_key}',5,repeat('b',64),ARRAY['{media}'::uuid],clock_timestamp()+interval '1 hour');",self.database),'t')
+            if expired:
+                sql(f"UPDATE m02.media_export_artifacts SET expires_at=clock_timestamp()-interval '1 second' WHERE job_id='{job}';",self.database)
+            return job,media,object_key
+
+        expired_one=completed_artifact(True)
+        expired_two=completed_artifact(True)
+        active=completed_artifact(False)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql("SELECT count(*) FROM app_internal.claim_expired_media_export_artifacts(0);",self.database)
+
+        claim_sql="SELECT coalesce(json_agg(row_to_json(c)),'[]'::json)::text FROM app_internal.claim_expired_media_export_artifacts(1) c;"
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first_future=pool.submit(sql,claim_sql,self.database)
+            second_future=pool.submit(sql,claim_sql,self.database)
+            first=json.loads(first_future.result())
+            second=json.loads(second_future.result())
+        self.assertEqual(len(first),1)
+        self.assertEqual(len(second),1)
+        self.assertNotEqual(first[0]['object_key'],second[0]['object_key'])
+
+        failed=first[0]
+        finished=second[0]
+        self.assertEqual(sql(f"SELECT app_internal.release_expired_media_export_artifact_cleanup('{failed['job_id']}',{failed['part_number']},'{failed['cleanup_token']}');",self.database),'t')
+        self.assertEqual(sql(f"SELECT app_internal.finish_expired_media_export_artifact_cleanup('{finished['job_id']}',{finished['part_number']},'{finished['cleanup_token']}');",self.database),'t')
+        self.assertEqual(sql(f"SELECT app_internal.finish_expired_media_export_artifact_cleanup('{finished['job_id']}',{finished['part_number']},'{finished['cleanup_token']}');",self.database),'f')
+        retry=json.loads(sql(claim_sql,self.database))
+        self.assertEqual(len(retry),1)
+        self.assertEqual(retry[0]['job_id'],failed['job_id'])
+        self.assertNotEqual(retry[0]['cleanup_token'],failed['cleanup_token'])
+        self.assertEqual(sql(f"SELECT app_internal.finish_expired_media_export_artifact_cleanup('{retry[0]['job_id']}',{retry[0]['part_number']},'{retry[0]['cleanup_token']}');",self.database),'t')
+
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_export_artifacts WHERE job_id IN ('{expired_one[0]}','{expired_two[0]}');",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_export_artifacts WHERE job_id='{active[0]}' AND expires_at>clock_timestamp();",self.database),'1')
+        for job,media,_ in (expired_one,expired_two,active):
+            self.assertEqual(sql(f"SELECT status FROM m02.media_export_jobs WHERE id='{job}';",self.database),'completed')
+            self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT bucket||':'||object_key::text FROM app_internal.read_media_export_artifact(repeat('a',64),'{active[0]}');",self.database),f'media-exports:{active[2]}')
+
     def test_m02_media_variant_reservation_finalize_and_acl(self):
         migrate(database=self.database); seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
