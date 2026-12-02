@@ -2734,6 +2734,58 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.resolve_media_export_source('{job}','{lease2}','{media}');",self.database),'0')
         self.assertEqual(sql(f"SELECT has_table_privilege('{role}','m02.media_export_jobs','SELECT');",self.database),'f')
 
+    def test_m02_media_export_cancellation_is_actor_scoped_and_fenced(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        partner='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(partner,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Cancellation source','image/png','media','{uuid.uuid4()}',5,repeat('a',64));",self.database)
+        role='media_export_cancel_probe_'+uuid.uuid4().hex
+        functions='app_internal.cancel_media_export_request(text,uuid),app_internal.claim_media_export_job(integer),app_internal.record_media_export_progress(uuid,uuid,integer,integer),app_internal.complete_media_export_job(uuid,uuid,uuid,bigint,text,uuid[],timestamptz),app_internal.can_remove_cancelled_media_export_artifact(uuid,uuid),app_internal.read_media_export_artifact(text,uuid)'
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION {functions} TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        def create():
+            return sql(f"SELECT app_internal.create_media_export_request(repeat('a',64),'{uuid.uuid4()}','selection',NULL,ARRAY['{media}'::uuid]);",self.database)
+        def cancel(job,token='a'):
+            return sql(f"SET ROLE {role}; SELECT app_internal.cancel_media_export_request(repeat('{token}',64),'{job}');",self.database)
+
+        queued=create()
+        self.assertEqual(cancel(queued,'b'),'f')
+        self.assertEqual(sql(f"SELECT status FROM m02.media_export_jobs WHERE id='{queued}';",self.database),'queued')
+        self.assertEqual(cancel(queued),'t')
+        self.assertEqual(cancel(queued),'t')
+        self.assertEqual(sql(f"SELECT status||':'||coalesce(lease_token::text,'none') FROM m02.media_export_jobs WHERE id='{queued}';",self.database),'cancelled:none')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.claim_media_export_job(60);",self.database),'0')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.can_remove_cancelled_media_export_artifact('{queued}','{uuid.uuid4()}');",self.database),'t')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE resource_id='{queued}' AND action='media.export.cancel';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE source_id='{queued}' AND event_type='media.export.cancelled';",self.database),'1')
+
+        processing=create()
+        claimed=sql(f"SET ROLE {role}; SELECT job_id::text||':'||lease_token::text FROM app_internal.claim_media_export_job(60);",self.database)
+        claimed_job,lease=claimed.split(':')
+        self.assertEqual(claimed_job,processing)
+        self.assertEqual(cancel(processing),'t')
+        self.assertEqual(sql(f"SELECT status FROM m02.media_export_jobs WHERE id='{processing}';",self.database),'cancelled')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.record_media_export_progress('{processing}','{lease}',0,0);",self.database)
+        artifact=str(uuid.uuid4())
+        completion=f"SET ROLE {role}; SELECT app_internal.complete_media_export_job('{processing}','{lease}','{artifact}',512,repeat('d',64),ARRAY['{media}'::uuid],clock_timestamp()+interval '1 hour');"
+        with self.assertRaises(subprocess.CalledProcessError): sql(completion,self.database)
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_export_artifacts WHERE job_id='{processing}';",self.database),'0')
+
+        completed=create()
+        claim=sql(f"SET ROLE {role}; SELECT job_id::text||':'||lease_token::text FROM app_internal.claim_media_export_job(60);",self.database)
+        completed_job,completed_lease=claim.split(':')
+        self.assertEqual(completed_job,completed)
+        completed_object=str(uuid.uuid4())
+        completion=f"SET ROLE {role}; SELECT app_internal.complete_media_export_job('{completed}','{completed_lease}','{completed_object}',512,repeat('e',64),ARRAY['{media}'::uuid],clock_timestamp()+interval '1 hour');"
+        self.assertEqual(sql(completion,self.database),'t')
+        self.assertEqual(cancel(completed),'f')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_media_export_artifact(repeat('a',64),'{completed}');",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
+
     def test_m02_media_export_artifact_acl_at_completion_and_delivery(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'

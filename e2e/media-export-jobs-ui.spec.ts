@@ -55,7 +55,40 @@ for (const width of [390, 1280]) {
       });
       expect(liveListing.status).toBe(200);
       expect(liveListing.body).toMatchObject({ jobs: [] });
+      const liveCreate = await page.evaluate(async (id) => {
+        const response = await fetch("/api/media/export", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ commandId: crypto.randomUUID(), scope: "selection", mediaIds: [id] }),
+        });
+        return { status: response.status, body: await response.json() };
+      }, mediaId);
+      expect(liveCreate.status, JSON.stringify(liveCreate.body)).toBe(202);
+      const liveCancel = await page.evaluate(async (id) => {
+        const response = await fetch(`/api/media/export/${id}/cancel`, { method: "POST" });
+        return { status: response.status, body: await response.json() };
+      }, liveCreate.body.jobId);
+      expect(liveCancel.status).toBe(200);
+      expect(liveCancel.body).toMatchObject({ jobId: liveCreate.body.jobId, status: "cancelled" });
+      const liveAfterCancel = await page.evaluate(async () => {
+        const response = await fetch("/api/media/export", { cache: "no-store" });
+        return { status: response.status, body: await response.json() };
+      });
+      expect(liveAfterCancel.status).toBe(200);
+      expect(liveAfterCancel.body.jobs).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: liveCreate.body.jobId, status: "cancelled" }),
+      ]));
 
+      await page.route("**/api/media/export/*/cancel", async (route) => {
+        const jobId = route.request().url().split("/").at(-2);
+        const job = jobs.find((value) => value.id === jobId);
+        if (!job || (job.status !== "queued" && job.status !== "processing")) {
+          await route.fulfill({ status: 409, json: { error: "not_cancellable" } });
+          return;
+        }
+        job.status = "cancelled";
+        await route.fulfill({ json: { jobId, status: "cancelled" } });
+      });
       await page.route("**/api/media/export", async (route) => {
         if (route.request().method() === "POST") {
           const body = route.request().postDataJSON() as Record<string, unknown>;
@@ -63,12 +96,12 @@ for (const width of [390, 1280]) {
           jobs.unshift({
             id: randomUUID(),
             scope: body.scope,
-            status: "completed",
+            status: body.scope === "selection" ? "queued" : "completed",
             item_count: 1,
-            exported_count: 1,
+            exported_count: body.scope === "selection" ? 0 : 1,
             skipped_count: 0,
             created_at: new Date().toISOString(),
-            completed_at: new Date().toISOString(),
+            completed_at: body.scope === "selection" ? null : new Date().toISOString(),
           });
           await route.fulfill({ status: 202, json: { jobId: jobs[0]?.id, scope: body.scope, status: "queued" } });
           return;
@@ -79,8 +112,10 @@ for (const width of [390, 1280]) {
       await page.getByRole("button", { name: "Chọn nhiều", exact: true }).click();
       await page.getByRole("checkbox", { name: `Chọn ${mediaTitle}`, exact: true }).check();
       await page.getByRole("button", { name: "Tạo gói ZIP media đã chọn", exact: true }).click();
-      await expect(page.getByRole("link", { name: "Tải gói ZIP", exact: true }).first()).toBeVisible();
+      await expect(page.getByRole("button", { name: "Hủy gói xuất", exact: true })).toBeVisible();
       expect(requests[0]).toMatchObject({ scope: "selection", mediaIds: [mediaId] });
+      await page.getByRole("button", { name: "Hủy gói xuất", exact: true }).click({ force: true });
+      await expect(page.getByText("Media đã chọn: Đã hủy", { exact: true })).toBeVisible();
 
       await page.getByRole("button", { name: "Thoát chọn nhiều", exact: true }).click();
       await page.getByRole("button", { name: "Mở thư viện album", exact: true }).click();

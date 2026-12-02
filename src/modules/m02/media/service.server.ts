@@ -212,6 +212,17 @@ export class MediaService {
     );
     return result.rows;
   }
+
+  async cancelExportRequest(session: string, jobId: string): Promise<boolean> {
+    if (!uuid(jobId)) throw new AuthProviderError("invalid_input");
+    const hash = digest(session);
+    const result = await this.db.query<{ cancel_media_export_request: boolean }>(
+      "SELECT app_internal.cancel_media_export_request($1,$2) AS cancel_media_export_request",
+      [hash, jobId],
+    );
+    return result.rows[0]?.cancel_media_export_request === true;
+  }
+
   async albumMetadata(session: string, albumId: string) {
     if (!uuid(albumId)) throw new AuthProviderError("invalid_input");
     const items: Array<{

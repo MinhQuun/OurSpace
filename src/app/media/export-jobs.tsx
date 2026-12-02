@@ -31,6 +31,7 @@ export default function MediaExportJobs({
 }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [busy, setBusy] = useState(false);
+  const [cancelling, setCancelling] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -87,6 +88,27 @@ export default function MediaExportJobs({
     }
   }
 
+  async function cancelExport(jobId: string) {
+    if (cancelling) return;
+    setCancelling(jobId);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/media/export/${jobId}/cancel`, {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error();
+      setMessage("Đã hủy gói xuất.");
+      setRefresh((value) => value + 1);
+    } catch {
+      setError("Không thể hủy gói xuất này.");
+    } finally {
+      setCancelling(null);
+    }
+  }
+
   return (
     <section className={styles.panel} aria-label="Xuất media">
       <div className={styles.actions}>
@@ -105,6 +127,15 @@ export default function MediaExportJobs({
             <li key={job.id}>
               <span>{job.scope === "album" ? "Album" : "Media đã chọn"}: {labels[job.status]}</span>
               <span>{job.exported_count}/{job.item_count} đã đóng gói · {job.skipped_count} bỏ qua</span>
+              {(job.status === "queued" || job.status === "processing") && (
+                <button
+                  type="button"
+                  disabled={cancelling !== null}
+                  onClick={() => void cancelExport(job.id)}
+                >
+                  {cancelling === job.id ? "Đang hủy…" : "Hủy gói xuất"}
+                </button>
+              )}
               {job.status === "completed" && (
                 <a href={`/api/media/export/${job.id}`} download>
                   Tải gói ZIP

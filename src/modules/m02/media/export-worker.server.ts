@@ -172,6 +172,15 @@ export class MediaExportWorker {
           ]);
           return result.rows[0]?.fail_media_export_job === true;
         },
+        removeCancelledOrphan: async () => {
+          const result = await this.db.query<{
+            can_remove_cancelled_media_export_artifact: boolean;
+          }>(
+            "SELECT app_internal.can_remove_cancelled_media_export_artifact($1,$2) AS can_remove_cancelled_media_export_artifact",
+            [job.job_id, location.object_key],
+          );
+          return result.rows[0]?.can_remove_cancelled_media_export_artifact === true;
+        },
         remove: () => this.storage.remove(location),
       });
     } catch {
@@ -185,6 +194,18 @@ export class MediaExportWorker {
         if (failed.rows[0]?.fail_media_export_job === true) {
           if (artifact) await this.storage.remove(artifact).catch(() => undefined);
           return "failed";
+        }
+        if (artifact) {
+          const cancelled = await this.db.query<{
+            can_remove_cancelled_media_export_artifact: boolean;
+          }>(
+            "SELECT app_internal.can_remove_cancelled_media_export_artifact($1,$2) AS can_remove_cancelled_media_export_artifact",
+            [job.job_id, artifact.object_key],
+          );
+          if (cancelled.rows[0]?.can_remove_cancelled_media_export_artifact === true) {
+            await this.storage.remove(artifact).catch(() => undefined);
+            return "failed";
+          }
         }
       } catch {
         return "unknown";

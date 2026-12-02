@@ -4,6 +4,7 @@ export type ExportFinalizationResult = "completed" | "failed" | "unknown";
 export async function finalizeMediaExport(input: {
   complete: () => Promise<boolean>;
   fail: () => Promise<boolean>;
+  removeCancelledOrphan?: () => Promise<boolean>;
   remove: () => Promise<void>;
 }): Promise<ExportFinalizationResult> {
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -15,7 +16,17 @@ export async function finalizeMediaExport(input: {
   }
 
   try {
-    if (!(await input.fail())) return "unknown";
+    if (!(await input.fail())) {
+      try {
+        if (await input.removeCancelledOrphan?.()) {
+          await input.remove().catch(() => undefined);
+          return "failed";
+        }
+      } catch {
+        // Keep the object when the database cannot confirm it is unreferenced.
+      }
+      return "unknown";
+    }
   } catch {
     return "unknown";
   }

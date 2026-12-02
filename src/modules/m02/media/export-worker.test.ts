@@ -78,6 +78,37 @@ describe("MediaExportWorker finalization recovery", () => {
     expect(objects.size).toBe(1);
   });
 
+  it("removes an unreferenced artifact after a queued cancellation wins finalization", async () => {
+    const sourceBytes = Buffer.from("image");
+    let objectKey = "";
+    const query = vi.fn(async (statement: string) => {
+      if (statement.includes("claim_media_export_job"))
+        return { rows: [{ job_id: "00000000-0000-4000-8000-000000000051", actor_id: "00000000-0000-4000-8000-000000000052", scope: "selection", album_id: null, media_ids: ["00000000-0000-4000-8000-000000000053"], lease_token: "00000000-0000-4000-8000-000000000054" }] };
+      if (statement.includes("resolve_media_export_source"))
+        return { rows: [{ bucket: "media", object_key: "00000000-0000-4000-8000-000000000055", byte_size: sourceBytes.length, sha256: createHash("sha256").update(sourceBytes).digest("hex"), original_name: null, mime_type: "image/jpeg", title: "Photo" }] };
+      if (statement.includes("complete_media_export_job"))
+        throw new Error("job was cancelled before completion");
+      if (statement.includes("fail_media_export_job"))
+        return { rows: [{ fail_media_export_job: false }] };
+      if (statement.includes("can_remove_cancelled_media_export_artifact"))
+        return { rows: [{ can_remove_cancelled_media_export_artifact: true }] };
+      return { rows: [{ record_media_export_progress: true }] };
+    });
+    const storage = {
+      read: vi.fn(async () => sourceBytes),
+      write: vi.fn(async (location: { object_key: string }) => { objectKey = location.object_key; }),
+      remove: vi.fn(async () => { objectKey = ""; }),
+    };
+    const worker = new MediaExportWorker({ query } as never, storage as never, 1024 * 1024);
+
+    await expect(worker.processNext()).resolves.toBe("failed");
+    expect(storage.write).toHaveBeenCalledOnce();
+    expect(query.mock.calls.filter(([statement]) => statement.includes("complete_media_export_job"))).toHaveLength(2);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("can_remove_cancelled_media_export_artifact"), expect.anything());
+    expect(storage.remove).toHaveBeenCalledOnce();
+    expect(objectKey).toBe("");
+  });
+
   it("skips one unavailable object and exports remaining readable media", async () => {
     const healthy = Buffer.from("healthy image");
     const unavailableId = "00000000-0000-4000-8000-000000000013";
