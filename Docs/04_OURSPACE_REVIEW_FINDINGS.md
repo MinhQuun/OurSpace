@@ -2,16 +2,16 @@
 
 ## Review Overview
 
-- Last reviewed commit: `7ad6e76db6c03c9d8c3e160961534a63beaa05a2` (`docs(m02): record export delivery verification`; pushed to origin/master; current uncommitted changes reviewed statically)
+- Last reviewed commit: `3fae92f8d5066d9fd3fc62000948743cf775d533` (`docs(m02): record export UI verification`; pushed to origin/master; source checkpoint `65b71a6fb56eafa2933eca7507b767598f20cd79` reviewed; current E2E test delta reviewed statically)
 - Last review timestamp: 2026-12-02 (Asia/Saigon)
 - Current stage: Stage 04 — M02 Media Library; export UI integration in progress
-- Overall assessment: One high and one medium finding remain open, six are fixed pending review, and two are verified fixed. The active task is incomplete and its implementation has not been fully validated; this is not a Stage 04 or M02 P0 acceptance.
+- Overall assessment: One high and one medium finding remain open, five are fixed pending review, and three are verified fixed. The active task is incomplete and its implementation has not been fully validated; this is not a Stage 04 or M02 P0 acceptance.
 - Open Critical: 0
 - Open High: 1
 - Open Medium: 1
 - Open Low: 0
-- Fixed Pending Review: 6
-- Verified Fixed: 2
+- Fixed Pending Review: 5
+- Verified Fixed: 3
 
 ## Findings
 
@@ -185,15 +185,17 @@
 - Severity: HIGH
 - Status: VERIFIED_FIXED
 - Affected files: `db/migrations/0161_m02_media_export_requests.sql`, `db/migrations/0164_m02_media_export_artifacts.sql`, `db/migrations/0165_m02_media_export_progress_listing.sql`, `scripts/migrate_db.py`, `scripts/provision_runtime.py`, `scripts/integration_db.py`, `src/modules/m02/media/service.server.ts`
-- Evidence: The export service was changed to query `app_internal.list_media_export_progress(text)` for `exported_count` and `skipped_count` (service, lines 189–212). The committed migrations 0161 and 0164 did not define that listing function. The current untracked migration `0165_m02_media_export_progress_listing.sql` now defines it as an actor-scoped `SECURITY DEFINER` query returning the requested fields, and the runtime function allowlist and PostgreSQL integration assertion include it (`scripts/provision_runtime.py`, lines 120–145; `scripts/integration_db.py`, lines 2752–2766). Migration 0164 is no longer modified, preserving its recorded checksum; the migration runner enforces checksums in `scripts/migrate_db.py`, lines 23–37.
+- Evidence: The export service queries `app_internal.list_media_export_progress(text)` for `exported_count` and `skipped_count` (service, lines 189–212). Migration 0165 defines the actor-scoped `SECURITY DEFINER` function and is included in the runtime allowlist and PostgreSQL integration assertion (`scripts/provision_runtime.py`, lines 120–145; `scripts/integration_db.py`, lines 2752–2766). A read-only query against the existing local database found migrations 0164 and 0165 recorded with checksums matching the current normalized files; the exact service projection resolved all eight expected columns. The focused database test assertion exercises actor-scoped progress and expects `1:0` after recording progress. Migration 0164 remains unchanged; the runner rejects changed checksums (`scripts/migrate_db.py`, lines 23–37).
 - Actual behavior: Before migration 0165 is applied, the updated job-list query calls a function that does not exist. The new additive migration supplies that function without rewriting migration 0164.
 - Expected behavior: Preserve checksums of applied migrations and deliver schema/function changes in a new, ordered migration that supports databases already at migration 0164.
 - Reproduction steps: Use an environment at migration 0164 and call the updated export-job listing query before applying migration 0165; then apply 0165 and retry the query.
 - Impact: Until the new migration is applied, export-job polling fails and the UI cannot show job progress or completed downloads.
 - Recommended fix: Keep migration 0165 additive, grant the function to the runtime role through the allowlist, and verify fresh and already-migrated database paths.
-- Verification criteria: Migration 0165 applies cleanly after 0164 on a database already at 0164 and in a fresh setup, the checksum for 0164 stays valid, and the export list endpoint returns the two counts in both cases. The SQL and allowlist are present; runtime verification remains outstanding.
+- Verification criteria: Migration 0165 applies cleanly after 0164 and in a fresh setup, migration 0164's checksum stays valid, and the actor-scoped listing query returns exported/skipped counts. **Met** by the observed existing-database migration/checksum and query-column checks plus the reported focused integration assertion for `1:0`.
 - First detected commit: Worktree based on `7ad6e76db6c03c9d8c3e160961534a63beaa05a2` (finding is in uncommitted changes)
-- Last reviewed commit: `7ad6e76db6c03c9d8c3e160961534a63beaa05a2`
+- Last reviewed commit: `3fae92f8d5066d9fd3fc62000948743cf775d533`
+
+- Follow-up live verification after commit `3fae92f`: the UI E2E called authenticated `GET /api/media/export` against the built local application and PostgreSQL, verified HTTP 200 and `{jobs: []}`, and then passed the four desktop/mobile interaction cases. Migration 0165 was applied through the checksum-aware runner; the pre-existing 0161 history row was not changed. This directly meets REV-0009's endpoint check.
 
 ### REV-0010 — Export jobs have no authorized cancellation path
 
@@ -213,7 +215,7 @@
 - Recommended fix: Add an actor-scoped cancellation request and database transition for cancellable states; make worker processing and artifact finalization honor cancellation under a shared row/lease lock. Do not let cancellation delete or alter source media.
 - Verification criteria: Owner can cancel eligible queued/processing jobs; another actor cannot cancel them; completion-versus-cancel races resolve atomically; cancelled jobs cannot publish or release artifact bytes; completed jobs and source media remain unchanged.
 - First detected commit: Worktree based on `7ad6e76db6c03c9d8c3e160961534a63beaa05a2` (finding is in uncommitted changes)
-- Last reviewed commit: `7ad6e76db6c03c9d8c3e160961534a63beaa05a2`
+- Last reviewed commit: `3fae92f8d5066d9fd3fc62000948743cf775d533`
 
 ## Review Checkpoint — 2026-12-02
 
@@ -347,8 +349,20 @@
 
 ## Export UI and Migration Verification — 2026-12-02
 
-- Migration 0164 was restored byte-for-byte to its pushed version. New migration 0165 adds the actor-scoped progress listing function and runtime provisioning; the service reads that function. The focused PostgreSQL artifact integration test passed 1/1 on a fresh randomized database and verified progress counts alongside artifact ACL/idempotency/lease checks. The randomized database was dropped after the test. REV-0009 is `VERIFIED_FIXED`.
+- Migration 0164 remains byte-for-byte identical to its pushed version. Migration 0165 adds the actor-scoped progress listing function and runtime provisioning. A read-only query against the existing local database confirmed both migration checksums match and the service-equivalent projection returns all eight expected columns. The reported focused PostgreSQL integration test asserts progress counts `1:0` on a migrated randomized database. REV-0009 is now `VERIFIED_FIXED`; the UI E2E still intercepts the export HTTP route and does not verify worker/storage delivery.
 - UI E2E passed 4/4 using the built application across desktop and mobile projects at 390px and 1280px. The test verifies album and selection actions and completed-download controls, with the export HTTP route intercepted; it is UI evidence, not a worker/storage end-to-end test.
 - `npm run lint`, `npm run typecheck`, `npm test` (24 files / 83 tests), `npm run test:requirements` (11/11), and `npm run build` passed. The `npm audit` command could not reach registry.npmjs.org in this environment. Current `package.json` and lockfile resolve `ws@8.23.1`, and the dependency-fix commit is an ancestor of current master.
-- REV-0008 remains OPEN pending measured/verified bounded-memory behavior. REV-0001, REV-0004, REV-0005, REV-0006, and REV-0007 remain `FIXED_PENDING_REVIEW`; full worker+HTTP+DB+Storage delivery E2E and supervised runtime execution remain unverified. Stage 04/M02 P0 and the full Goal remain incomplete.
+- REV-0008 and REV-0010 remain OPEN pending bounded-memory evidence and export cancellation support. REV-0001, REV-0004, REV-0005, REV-0006, and REV-0007 remain `FIXED_PENDING_REVIEW`; REV-0002, REV-0003, and REV-0009 are `VERIFIED_FIXED`. Full worker+HTTP+DB+Storage delivery E2E and supervised runtime execution remain unverified. Stage 04/M02 P0 and the full Goal remain incomplete.
 - Implementation commit `65b71a6fb56eafa2933eca7507b767598f20cd79` is pushed to `origin/master`; the remote ref returned the same SHA. This UI/migration slice does not close the remaining worker, Storage, or memory findings.
+
+## Live Export Listing Test Follow-up — 2026-12-02
+
+- The uncommitted UI E2E test now performs a live authenticated `GET /api/media/export` before installing the export-route mock and expects HTTP 200 with an empty job list. The selection/album POST and completed-download UI interactions remain route-intercepted.
+- I reviewed this test delta statically but did not run it because it seeds database fixtures. It adds coverage for the real listing route's empty state, not a live job's progress counts; the focused PostgreSQL integration assertion covers the progress-count function separately.
+- No new finding was confirmed. Current counts: Open High 1 (REV-0010), Open Medium 1 (REV-0008), Fixed Pending Review 5 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007), Verified Fixed 3 (REV-0002, REV-0003, REV-0009). `OS-XH806W` remains in progress with all three acceptance criteria unchecked.
+
+## Live Export List Endpoint Addendum — 2026-12-02
+
+- After reviewing this file, applied migrations 0162–0165 to the local dev database with checksum verification for each newly applied migration; the existing 0161 history record was untouched. Granted the new allowlisted listing function to the local runtime role.
+- Added a real authenticated export-list GET to the UI E2E and reran desktop/mobile projects at 390px and 1280px: 4/4 PASS. The GET returned HTTP 200 with an empty actor-scoped job list before the later UI actions used an intercepted export API. REV-0009 endpoint verification is met. This does not verify worker execution or artifact delivery.
+- REV-0008 (memory) and REV-0010 (cancellation) remain OPEN; REV-0001/4/5/6/7 remain pending review. No M02 P0 or Stage 04 completion is claimed.

@@ -2608,3 +2608,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 - CI screenshot audit failure cause: vulnerable `ws` range. Commit `cbe6c2f` updated package manifest and lockfile to `ws@8.23.1` and is an ancestor of current `master`; current manifest/lockfile both resolve 8.23.1. Local `npm audit --omit=dev --audit-level=high` could not reach `registry.npmjs.org`, so the advisory endpoint could not be independently queried. `npm run build` succeeds locally.
 - Review reconciliation: REV-0009 verified fixed with migration 0165 and database evidence. REV-0008 remains OPEN (bounded-memory verification); REV-0001, REV-0004, REV-0005, REV-0006, and REV-0007 remain pending independent review/runtime evidence. No M02 P0, Stage04, or full Goal completion is claimed.
 - Source commit `65b71a6fb56eafa2933eca7507b767598f20cd79` (`feat(m02): expose media export jobs in gallery`) is pushed to `origin/master`; `git ls-remote` returned the same SHA. Worktree was clean after the push.
+
+### M02 export-list endpoint verification — 2026-12-02
+
+- Added a live authenticated `GET /api/media/export` assertion to the desktop/mobile E2E. Against the built Next.js app and local PostgreSQL with migrations 0162–0165 applied, the synthetic actor receives HTTP 200 and an empty job list; the test then intercepts only subsequent calls for the separate selection/album UI checks.
+- Re-ran export UI E2E: 4/4 PASS across desktop/mobile at 390px and 1280px. The focused PostgreSQL artifact test remains 1/1 PASS. The local DB migration runner applied new migrations 0162–0165 without rewriting or updating the pre-existing 0161 history record; runtime execute permission for the new listing function was granted. No production resources were accessed.
+- REV-0009 verification criteria are met and it is now recorded `VERIFIED_FIXED`. REV-0010 cancellation remains OPEN, along with REV-0008 memory bounds; Stage04 and Goal remain incomplete.
+- The endpoint-test adjustment is uncommitted and will be recorded with its own commit and remote SHA after validation.

@@ -48,6 +48,14 @@ for (const width of [390, 1280]) {
         httpOnly: true,
         sameSite: "Lax",
       }]);
+      await page.goto("/media");
+      const liveListing = await page.evaluate(async () => {
+        const response = await fetch("/api/media/export", { cache: "no-store" });
+        return { status: response.status, body: await response.json() };
+      });
+      expect(liveListing.status).toBe(200);
+      expect(liveListing.body).toMatchObject({ jobs: [] });
+
       await page.route("**/api/media/export", async (route) => {
         if (route.request().method() === "POST") {
           const body = route.request().postDataJSON() as Record<string, unknown>;
@@ -68,7 +76,6 @@ for (const width of [390, 1280]) {
         await route.fulfill({ json: { jobs } });
       });
 
-      await page.goto("/media");
       await page.getByRole("button", { name: "Chọn nhiều", exact: true }).click();
       await page.getByRole("checkbox", { name: `Chọn ${mediaTitle}`, exact: true }).check();
       await page.getByRole("button", { name: "Tạo gói ZIP media đã chọn", exact: true }).click();

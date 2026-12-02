@@ -10,7 +10,7 @@ labels:
   - p0
   - authorization
 createdAt: '2026-12-01T23:58:26.811Z'
-updatedAt: '2026-12-02T00:55:50.065Z'
+updatedAt: '2026-12-02T01:19:21.337Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 ---
@@ -49,5 +49,9 @@ Read Docs/04_OURSPACE_REVIEW_FINDINGS.md on 2026-12-02 before resuming fixes. Re
 
 
 Implementation commit `33f53662eb36a7ca1706261ea710bde1f270b118` (`feat(m02): generate and deliver private media exports`) pushed to `origin/master`; exact remote SHA verified. Repository history audit scanned 2,045 blobs: no detected secrets; three approved media items were flagged for manual binary review and the Product Owner confirmed they may be public. Peak-memory finding REV-0008 remains open; do not mark this task complete.
+
+M02 export UI slice committed and pushed to master: 65b71a6fb56eafa2933eca7507b767598f20cd79. Migration 0165 adds actor-scoped progress listing while 0164 remains checksum-identical. Verification: lint, typecheck, unit tests 24 files/83, requirements 11/11, production build, focused PostgreSQL artifact test 1/1 on a fresh randomized database, UI E2E 4/4 across desktop/mobile and 390/1280px. E2E intercepts export API; full worker+HTTP+DB+Storage E2E still open. REV-0009 verified fixed. REV-0008 memory remains open; task acceptance criteria remain unchecked.
+
+Follow-up: migration 0165 applied to the local dev DB through the checksum-aware runner (0161 history left untouched); runtime execute grant confirmed. E2E now calls the real authenticated GET /api/media/export before the UI's intercepted action checks; 4/4 desktop/mobile viewport cases passed. `npm run lint` and `npm run typecheck` passed after the test change. REV-0009 endpoint verification is met; REV-0008 memory and REV-0010 cancellation remain open. Acceptance criteria remain unchecked.
 <!-- SECTION:NOTES:END -->
 
