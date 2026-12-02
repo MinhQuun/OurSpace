@@ -10,7 +10,7 @@ labels:
   - p0
   - authorization
 createdAt: '2026-12-01T23:58:26.811Z'
-updatedAt: '2026-12-02T01:45:57.293Z'
+updatedAt: '2026-12-02T02:08:06.074Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 ---
@@ -55,5 +55,7 @@ M02 export UI slice committed and pushed to master: 65b71a6fb56eafa2933eca7507b7
 Follow-up: migration 0165 applied to the local dev DB through the checksum-aware runner (0161 history left untouched); runtime execute grant confirmed. E2E now calls the real authenticated GET /api/media/export before the UI's intercepted action checks; 4/4 desktop/mobile viewport cases passed. `npm run lint` and `npm run typecheck` passed after the test change. REV-0009 endpoint verification is met; REV-0008 memory and REV-0010 cancellation remain open. Acceptance criteria remain unchecked.
 
 2026-12-02: pushed actor-authorized export cancellation as 9b5c00ce88352492dc4e9acbb8e50989394336b2. Lint/typecheck/build, Vitest 25 files/87 tests, requirements 11/11, fresh PostgreSQL cancellation integration 1/1, desktop/mobile live export E2E 4/4 passed. Keep all acceptance criteria unchecked; real private-Storage upload/cancel/completion race, export memory bounds, full M02 P0 remain open. See Docs/04_OURSPACE_REVIEW_FINDINGS.md.
+
+2026-12-02: REV-0008 streaming implementation pushed as a229663820c35da749476c38067efa2264d646f1; bounded ZIP/Storage/app response streams preserve the 500 MiB technical cap. Lint/typecheck/build, 89 Vitest tests, requirements 11/11, local Storage integration 6/6, desktop/mobile E2E 4/4 passed. REV-0008 remains pending review until maximum-size/concurrent worker RSS is measured. Continue review findings and earliest incomplete Stage04 work; no P0 AC marked.
 <!-- SECTION:NOTES:END -->
 

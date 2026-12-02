@@ -2,15 +2,15 @@
 
 ## Review Overview
 
-- Last reviewed commit: `1c5e96912667bf55f0a11a4040ce672e7b3f3ea0` (`docs(m02): record live export listing verification`; current uncommitted cancellation and export source reviewed statically)
+- Last reviewed commit: `a229663820c35da749476c38067efa2264d646f1` (`perf(m02): stream export assembly and delivery`; current HEAD includes the implementation, with the evidence report update pending)
 - Last review timestamp: 2026-12-02 (Asia/Saigon)
-- Current stage: Stage 04 — M02 Media Library; export UI integration in progress
-- Overall assessment: Four high and two medium findings remain open, six are fixed pending review, and three are verified fixed. The active task is incomplete and its implementation has not been fully validated; this is not a Stage 04 or M02 P0 acceptance.
+- Current stage: Stage 04 — M02 Media Library; export contract findings remain under review
+- Overall assessment: Four high and one medium finding remain open, seven are fixed pending review, and three are verified fixed. The active task is incomplete and its implementation has not been fully validated; this is not a Stage 04 or M02 P0 acceptance.
 - Open Critical: 0
 - Open High: 4
-- Open Medium: 2
+- Open Medium: 1
 - Open Low: 0
-- Fixed Pending Review: 6
+- Fixed Pending Review: 7
 - Verified Fixed: 3
 
 ## Findings
@@ -33,7 +33,7 @@
 - Recommended fix: Keep cleanup fenced and idempotent completion tied to an exact artifact match; run the focused migration test and add a worker/database integration case for response loss.
 - Verification criteria: The focused database test passes on migration 0164, and a worker/database test simulates a commit with a lost response, confirms the retry matches the completed artifact, and verifies the referenced object remains readable.
 - First detected commit: Worktree based on `1a463b77a47ae6a41cb96ed604bbce9b238ae6fe` (finding is in uncommitted changes)
-- Last reviewed commit: `33f53662eb36a7ca1706261ea710bde1f270b118`
+- Last reviewed commit: `9b5c00ce88352492dc4e9acbb8e50989394336b2`
 
 ### REV-0002 — A streamed overlength media response fails the entire export
 
@@ -159,21 +159,22 @@
 
 - Stage: Stage 04
 - Module: M02 Media Library — Export
-- Related Task: OS-XH806W
+- Related Task: OS-DXYG05 (child of OS-XH806W)
 - Related BRD: M02 BRD, section 13.2 (Export)
 - Related Decision / AC: OS-XH806W AC 1 (bounded worker processing)
 - Severity: MEDIUM
-- Status: OPEN
-- Affected files: `src/modules/m02/media/export-worker.server.ts`, `src/modules/m02/media/zip-archive.ts`, `src/server/private-storage.server.ts`, `src/server/media-export-artifact-http.server.ts`
-- Evidence: The worker retains source buffers in `entries`. `createStoredZip` copies every `entry.bytes` with `Buffer.from`, then `Buffer.concat` allocates the complete archive. `PrivateStorage.write` copies the archive to a payload buffer and calls `read` to verify the upload; `read` accumulates chunks and concatenates them into another full buffer. The delivery handler also copies the artifact buffer into a `Uint8Array` response body. The configured per-artifact limit is 524,288,000 bytes.
-- Actual behavior: Near the configured 500 MiB cap, the worker can simultaneously retain source data, ZIP entry copies, the concatenated ZIP, an upload payload copy, and read-back chunks plus the verification buffer. This creates multi-gigabyte peak payload-buffer use before runtime overhead, with an additional full-buffer copy in download delivery.
+- Status: FIXED_PENDING_REVIEW
+- Affected files: `src/modules/m02/media/export-worker.server.ts`, `src/modules/m02/media/zip-archive.ts`, `src/server/private-storage.server.ts`, `src/server/media-export-artifact-http.server.ts`, `src/modules/m02/media/export-worker.test.ts`, `src/modules/m02/media/zip-archive.test.ts`, `src/server/private-storage.test.ts`, `integration/storage.test.ts`
+- Evidence: Commit `a229663820c35da749476c38067efa2264d646f1` replaces worker ZIP concatenation with `createStoredZipStream`, which computes ZIP metadata without copying payload buffers and emits media in chunks no larger than 64 KiB. Source reads now allocate the declared bounded size and copy incoming chunks incrementally. `PrivateStorage.writeStream` sends a known `Content-Length`, hashes the outgoing stream, and verifies Storage read-back by consuming and discarding chunks. `MediaExportArtifactService` verifies bytes and rechecks artifact authorization/expiry before returning a second integrity-checked stream to the HTTP response. Unit tests compare streamed ZIP bytes with the legacy builder and assert 64 KiB maximum chunks for ZIP, upload, and download. The local Storage integration test passed 6/6, including a real streamed upload and read-back. The supported artifact cap remains 524,288,000 bytes.
+- Actual behavior: Export source payload buffers are still retained together, but their aggregate is capped by the existing `maxBytes` source budget. ZIP payloads, upload bodies, read-back verification, and artifact delivery no longer allocate another complete copy; upload, verification, and delivery expose at most 64 KiB application chunks. No arbitrary product quota was added.
 - Expected behavior: Enforce resource bounds that reflect peak memory across source reads, archive assembly, upload verification, and download delivery, rather than bounding only the final archive size.
-- Reproduction steps: Run an export with source data near the configured maximum and measure process RSS through ZIP creation, upload verification, and artifact delivery.
-- Impact: A valid near-limit export can exhaust worker or application memory and cause process termination or concurrent request failures.
-- Recommended fix: Stream archive construction and upload/download where feasible, avoid read-back buffering of the entire artifact, or lower/constrain concurrent export sizes based on measured peak memory.
-- Verification criteria: A bounded-memory test or runtime measurement demonstrates peak memory remains within the documented process budget at the maximum supported export size.
+- Reproduction steps: Run `npm test -- --run src/modules/m02/media/zip-archive.test.ts src/modules/m02/media/export-worker.test.ts src/server/private-storage.test.ts src/server/media-export-artifact-http.test.ts src/modules/m02/media/export-artifact.test.ts` and `npm run test:storage`. Both suites pass. For full acceptance, measure worker process RSS with a 500 MiB supported export through assembly, upload/read-back, and delivery.
+- Impact: The multi-copy amplification identified by review is removed. Total worker payload memory still includes up to the currently supported 500 MiB aggregate source buffers plus runtime overhead, so safety at that maximum under concurrent workers remains unmeasured.
+- Recommended fix: Preserve the streaming paths and current authorization/integrity checks. Measure peak RSS for the maximum supported export with the configured worker concurrency; adjust operational concurrency only from measured evidence, without changing approved product export scope or adding an unapproved quota.
+- Verification criteria: Unit and local Storage integration tests prove byte-for-byte ZIP equivalence, <=64 KiB ZIP/Storage chunks, exact Content-Length and hash verification, and streaming response bytes. **Met for deterministic application chunk bounds.** Peak process RSS at the maximum 500 MiB export and concurrent worker load remains unmeasured and must be independently reviewed before marking fully verified.
+- Remediation status: Knowns task OS-DXYG05 remains in progress pending maximum-size RSS measurement and independent review. The stream implementation is committed as `a229663820c35da749476c38067efa2264d646f1`; deterministic chunk and real Storage checks pass. The worker retains source buffers up to the existing aggregate cap, so the runtime RSS criterion is not claimed complete.
 - First detected commit: Worktree based on `f7e73d8086800582d853e2f83b47dcd15fce274b` (finding is in uncommitted changes)
-- Last reviewed commit: `33f53662eb36a7ca1706261ea710bde1f270b118`
+- Last reviewed commit: `a229663820c35da749476c38067efa2264d646f1`
 
 ### REV-0009 — Export progress listing needs an additive migration
 
@@ -512,3 +513,52 @@
 - Verification: lint, typecheck, build, Vitest 25 files / 87 tests, requirements tests 11/11, fresh randomized PostgreSQL cancellation integration 1/1, and desktop/mobile E2E 4/4 at 390px and 1280px all passed. The live E2E exercised authenticated export creation, cancellation, and subsequent actor-scoped listing. A worker unit regression proves database-confirmed orphan cleanup after cancellation.
 - Changed-file secret scan found no credential patterns; `git diff --check` passed. The prior history audit covered 2,045 blobs; no repository history rewrite was performed.
 - REV-0010 remains `FIXED_PENDING_REVIEW`: the remaining evidence gap is a real private-Storage object upload coordinated against cancellation and completion. REV-0008 remains open, as do REV-0011 through REV-0013; no M02 P0, Stage 04, or Goal completion is claimed.
+
+## Independent Cancellation Review — 2026-12-02
+
+- Reviewed source commit `9b5c00ce88352492dc4e9acbb8e50989394336b2`; current HEAD `67113c446952585d66115a828efc48ba087f7a8d` adds documentation and Knowns task updates only. The worktree was clean before this review-file update.
+- Independently ran `npm test -- src/modules/m02/media/export-worker.test.ts src/server/media-export-cancel-http.test.ts`: 2 files / 9 tests passed. This exercises the HTTP boundary and mocked worker finalization paths without changing database or Storage state.
+- The implementation commit's PostgreSQL and UI E2E results are recorded in the Build Report, but this review did not rerun the DB-mutating integration/E2E cases. No test coordinates a real private-Storage upload against concurrent cancellation and completion, so REV-0010 remains `FIXED_PENDING_REVIEW`.
+- Current counts: Open High 4 (REV-0011, REV-0012, REV-0013, REV-0014), Open Medium 2 (REV-0008, REV-0015), Fixed Pending Review 6 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007, REV-0010), Verified Fixed 3 (REV-0002, REV-0003, REV-0009). `OS-XH806W` remains in progress with all three acceptance criteria unchecked.
+
+## Bounded ZIP Helper Checkpoint — 2026-12-02
+
+- The uncommitted source draft adds `createStoredZipStream` in `src/modules/m02/media/zip-archive.ts` and `writeStream`, `verify`, and `openReadStream` in `src/server/private-storage.server.ts`. The worker now calls the ZIP stream helper and `writeStream`; Storage upload consumes an exact-length stream and verifies read-back by hashing/discarding chunks. ZIP payload output uses 64 KiB views with a one-chunk high-water mark.
+- `MediaExportArtifactService.read` now performs a full stream verification, repeats the actor/ACL artifact lookup, and only then opens the Storage stream; the HTTP handler returns that stream with the recorded length. This removes the full artifact buffer/copy from download delivery while preserving a complete integrity pass before byte release.
+- The ZIP helper still accepts `ZipEntry[]` containing complete `Uint8Array` payloads, and `MediaExportWorker.processNext` still reads and retains all source buffers before ZIP output starts. The worker's per-file source `read` still allocates a full-size buffer. Delivery/upload copies have been reduced, but per-source retention still reaches the aggregate 500 MiB cap rather than a bounded per-file/chunk amount, so REV-0008 remains OPEN.
+- `zip-archive.test.ts` now contains a regression asserting that stream output is byte-for-byte equal to the buffered ZIP and each emitted chunk is at most 64 KiB. The test source has not been executed in this review, and it does not exercise production retention of the input `entries` array.
+- Current source checkpoint is uncommitted. Counts remain Open High 4 (REV-0011, REV-0012, REV-0013, REV-0014), Open Medium 2 (REV-0008, REV-0015), Fixed Pending Review 6 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007, REV-0010), Verified Fixed 3 (REV-0002, REV-0003, REV-0009).
+
+## Bounded Memory Follow-up — 2026-12-02
+
+- Rechecked the latest worker body through Knowns code symbols. It now calls `createStoredZipStream(entries, ...)` and passes the resulting stream to `storage.writeStream`; this supersedes the earlier checkpoint's statement that the worker had not switched to the stream helper.
+- The worker still calls `storage.read(location)` for each source and pushes the resulting full Buffer into `entries`. The ZIP helper's `localParts` and output `parts` arrays retain references to those complete payloads; chunking emitted ZIP views to 64 KiB does not bound source-buffer residency. Peak source retention can still approach the configured 500 MiB aggregate cap, with additional metadata and per-file allocation overhead.
+- REV-0008 therefore remains OPEN. Streaming ZIP output, upload, and artifact delivery reduce copies, but the source ingestion/retention path needs a chunked source reader and a ZIP writer that consumes entries incrementally (or another measured process limit) before the finding can be considered fixed. No tests or Storage/DB operations were run in this static checkpoint.
+- Current counts remain Open High 4 (REV-0011, REV-0012, REV-0013, REV-0014), Open Medium 2 (REV-0008, REV-0015), Fixed Pending Review 6 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007, REV-0010), Verified Fixed 3 (REV-0002, REV-0003, REV-0009).
+
+## Stream Upload Test Adaptation — 2026-12-02
+
+- The worker unit tests now mock `writeStream` and consume the ZIP `ReadableStream`; this aligns the mocks with the current worker call. The test helper collects the emitted archive into a `Buffer` to preserve existing byte assertions.
+- This validates stream consumption in the test harness only. It does not measure production source-buffer residency, and the worker still calls full-object `storage.read` and retains each result in `entries` before creating the ZIP stream. REV-0008 remains OPEN.
+- Focused isolated unit tests passed: 4 files / 13 tests (`export-worker`, `zip-archive`, `private-storage`, and artifact HTTP handler). The Storage tests stub `fetch`; no database or live Storage operations were run. This verifies the current stream API and chunk-size assertions, but does not establish a process-level memory bound or exercise production upload/cancellation races.
+- Current counts remain Open High 4 (REV-0011, REV-0012, REV-0013, REV-0014), Open Medium 2 (REV-0008, REV-0015), Fixed Pending Review 6 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007, REV-0010), Verified Fixed 3 (REV-0002, REV-0003, REV-0009).
+
+## Storage and Artifact Stream Test Checkpoint — 2026-12-02
+
+- The focused unit suite now includes the artifact-service test and the worker's overlength-source integration through `PrivateStorage`. The Storage adapter test checks upload/readback stream chunks stay at or below 64 KiB and that bytes and SHA-256 match; artifact-service coverage confirms the second actor/ACL metadata lookup occurs before opening the returned stream.
+- Reran the focused isolated suite after these test and adapter edits: 5 files / 16 tests passed (`export-worker`, `export-artifact`, `zip-archive`, `private-storage`, and artifact HTTP handler). Tests stub `fetch` and database calls; no live database or Storage operations were run.
+- These tests verify byte integrity, stream plumbing, and chunk size at adapter output boundaries. They do not measure resident memory at maximum export size. `MediaExportWorker.processNext` still calls full-object `storage.read` and retains accepted source buffers in its `entries` array until ZIP upload; REV-0008 remains OPEN.
+- Current counts remain Open High 4 (REV-0011, REV-0012, REV-0013, REV-0014), Open Medium 2 (REV-0008, REV-0015), Fixed Pending Review 6 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007, REV-0010), Verified Fixed 3 (REV-0002, REV-0003, REV-0009).
+
+## Real Storage Stream Integration Test Checkpoint — 2026-12-02
+
+- `integration/storage.test.ts` now adds a `PrivateStorage.writeStream` round trip against a random private bucket: it streams 1,700 bytes, reads the resulting object back, and compares bytes. The test's `finally` block empties and deletes that bucket.
+- This integration case has not been run in this review because it mutates local Storage state while the implementation task is active. The prior isolated suite remains 5 files / 16 tests; it uses a stubbed `fetch` and does not include this integration test. No claim of live Storage verification is made from this checkpoint.
+- The worker ingestion path is unchanged in this checkpoint and still retains complete accepted source buffers in `entries`; the Storage round trip does not bound worker memory. REV-0008 remains OPEN. Current counts remain Open High 4 (REV-0011, REV-0012, REV-0013, REV-0014), Open Medium 2 (REV-0008, REV-0015), Fixed Pending Review 6 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007, REV-0010), Verified Fixed 3 (REV-0002, REV-0003, REV-0009).
+
+
+## M02 Bounded Export Streaming — 2026-12-02
+
+- Read REV-0008 and implemented commit `a229663820c35da749476c38067efa2264d646f1`, pushed to `origin/master`; remote SHA matched. ZIP generation, Storage upload/verification, and artifact delivery now use bounded streams while preserving the 500 MiB technical limit and authorization/integrity checks.
+- Verification: lint, typecheck, build, Vitest 25 files / 89 tests, requirements 11/11, local Storage integration 6/6, and desktop/mobile export E2E 4/4 all passed. ZIP equivalence and application chunk bounds (64 KiB maximum) are asserted. Changed-file secret scan found no credential patterns; `git diff --check` passed.
+- REV-0008 is `FIXED_PENDING_REVIEW`, not fully verified: maximum-size/concurrent worker process RSS has not been measured. REV-0010 is also pending independent review; REV-0011 through REV-0014 remain open (high), and REV-0015 remains open (medium). No M02 P0, Stage 04, or full Goal completion is claimed.
