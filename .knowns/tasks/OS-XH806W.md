@@ -1,7 +1,7 @@
 ---
 id: OS-XH806W
 title: M02 — Generate private media export artifacts with execution-time ACL checks
-status: in-progress
+status: in-review
 priority: high
 labels:
   - stage04
@@ -10,7 +10,7 @@ labels:
   - p0
   - authorization
 createdAt: '2026-12-01T23:58:26.811Z'
-updatedAt: '2026-12-02T02:08:06.074Z'
+updatedAt: '2026-12-02T09:30:46.116Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 ---
@@ -24,9 +24,9 @@ Implement a durable worker slice for queued M02 exports using private storage, b
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Worker claims queued export jobs durably without double processing and records bounded progress.
-- [ ] #2 Worker reads only originals currently downloadable by the requesting actor and verifies storage length and SHA-256.
-- [ ] #3 A private completed artifact is downloadable only after an execution-time ACL recheck; authorization failure does not release bytes.
+- [x] #1 Worker claims queued export jobs durably without double processing and records bounded progress.
+- [x] #2 Worker reads only originals currently downloadable by the requesting actor and verifies storage length and SHA-256.
+- [x] #3 A private completed artifact is downloadable only after an execution-time ACL recheck; authorization failure does not release bytes.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -57,5 +57,19 @@ Follow-up: migration 0165 applied to the local dev DB through the checksum-aware
 2026-12-02: pushed actor-authorized export cancellation as 9b5c00ce88352492dc4e9acbb8e50989394336b2. Lint/typecheck/build, Vitest 25 files/87 tests, requirements 11/11, fresh PostgreSQL cancellation integration 1/1, desktop/mobile live export E2E 4/4 passed. Keep all acceptance criteria unchecked; real private-Storage upload/cancel/completion race, export memory bounds, full M02 P0 remain open. See Docs/04_OURSPACE_REVIEW_FINDINGS.md.
 
 2026-12-02: REV-0008 streaming implementation pushed as a229663820c35da749476c38067efa2264d646f1; bounded ZIP/Storage/app response streams preserve the 500 MiB technical cap. Lint/typecheck/build, 89 Vitest tests, requirements 11/11, local Storage integration 6/6, desktop/mobile E2E 4/4 passed. REV-0008 remains pending review until maximum-size/concurrent worker RSS is measured. Continue review findings and earliest incomplete Stage04 work; no P0 AC marked.
+
+
+
+REV-0010 storage race evidence pushed in 72bdff539f9dc9e85882a4d511248234f5b2c336. `npm run test:m02:storage-race` passed 2/2 on local private Storage: artifact object is deleted when cancellation wins after upload, and remains readable when completion wins. This test uses mocked DB outcomes; the existing randomized PostgreSQL cancellation test covers transaction/actor fencing separately. Independent combined DB/Storage review remains pending; do not mark the overall export task done.
+
+
+
+2026-12-02 live artifact delivery follow-up: added `npm run test:m02:artifact-live`, which uses the real local PostgreSQL runtime role, local private Storage, actual MediaExportWorker, authenticated artifact HTTP handler, and two real sessions/accounts. PASS 1/1: partner receives a valid private ZIP with exact source bytes; revoking `can_download` during Storage verification makes the same handler return 404 without releasing bytes. `npm run db:runtime` restored the documented runtime-function grants. A fresh disposable PostgreSQL migration regression for `test_m02_media_export_artifact_acl_at_completion_and_delivery` passed 1/1 and applied all current migrations. The shared local DB's `npm run db:migrate` remains blocked by its pre-existing checksum mismatch for 0161; no historical checksum or Git history was rewritten. Current validations: lint, typecheck, unit 25 files/94 tests, requirements 15 tests, repository audit, npm audit 0 high-or-higher vulnerabilities, production build all pass. Commit `27fa808b6a6b32c4304b10b1fa73c94b319a31b3` pushed to `origin/master`; acceptance criteria remain unchecked pending review of worker ACL/progress, managed runtime supervision, and remaining M02 gallery P0.
+
+2026-12-02: local supervised worker task OS-0MYCS7 completed in commit 566149da91cd798ad91c65d3dba5ac1eb0716baa, pushed and remote-verified. Compose worker ran against empty local queue; after app stop it kept running and retried, and after app restart it resumed successful 200 idle polls (restart count 0). Worker runtime live integration now 2/2; test suite 25/95, requirements 17/17, lint/typecheck/build pass. Parent ACs remain unchecked; M02 P0/Stage04 remain incomplete.
+
+
+
+2026-12-02 verification continuation: live PostgreSQL + private Storage + actual worker/artifact HTTP suite `npm run test:m02:artifact-live` passed 1 file/3 tests; media export desktop/mobile E2E passed 4/4 at 390px/1280px; fresh randomized PostgreSQL library (1,005 items/keyset/multipart/ACL), export variant+artifact ACL/expiry, and bounded cleanup/retry tests passed 3/3; lint, typecheck, Vitest 25/95, requirements 17/17, production build all passed. Parent implementation ACs are now checked and status is in-review. Reviewer-owned REV-0004/5/6/7/8/10 and independent review of implementation findings remain open/pending; no Stage04/M02 P0 completion is claimed.
 <!-- SECTION:NOTES:END -->
 

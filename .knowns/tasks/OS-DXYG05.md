@@ -1,14 +1,14 @@
 ---
 id: OS-DXYG05
 title: REV-0008 — stream M02 export assembly and delivery with bounded memory
-status: in-progress
+status: in-review
 priority: high
 labels:
   - M02
   - Stage04
   - review-finding
 createdAt: '2026-12-02T01:48:42.465Z'
-updatedAt: '2026-12-02T02:07:36.894Z'
+updatedAt: '2026-12-02T06:43:41.446Z'
 timeSpent: 0
 parent: OS-XH806W
 spec: Docs/04_OURSPACE_REVIEW_FINDINGS.md
@@ -37,5 +37,21 @@ Resolve the export worker/storage/artifact peak-memory amplification without add
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-02: committed/pushed streaming assembly, Storage upload/read-back verification, and artifact delivery as a229663820c35da749476c38067efa2264d646f1. Lint/typecheck/build, 25 Vitest files/89 tests, requirements 11/11, Storage integration 6/6, E2E 4/4 passed. Deterministic app chunks are <=64 KiB and ZIP bytes equal legacy output. Keep task in progress: worker retains source buffers up to the existing aggregate limit and maximum-size/concurrent worker RSS remains unmeasured; do not mark acceptance criteria complete. See Docs/04_OURSPACE_REVIEW_FINDINGS.md REV-0008.
+
+
+
+Maximum-size process measurement added in commit 04686f05b23c51dd7809f8bd8c4dec7ce6d4b4c7 and pushed to origin/master. `npm run test:m02:rss` ran two concurrent worker instances, each with 522,190,848 synthetic source bytes (1,044,381,696 total); both completed and streamed/hash-consumed their ZIPs. Measured baseline RSS 54,710,272 bytes, peak 1,099,591,680 bytes (1,048.7 MiB), increase 996.5 MiB. The isolated benchmark uses an in-memory synthetic source and sink; it does not yet exercise real Storage upload/read-back/artifact delivery at maximum size. Keep this task in progress pending the remaining live Storage evidence and independent review.
+
+
+
+Follow-up pushed as 98f85fa3c4b0017bcc8afe99534e0870d2fd6245. Local Storage upload limit now matches the 500 MiB approved cap. `npm run test:m02:rss` passed against live local loopback Storage through source upload, worker read, ZIP assembly, artifact upload/read-back, and artifact delivery: 522,190,848 source bytes; 522,191,716 delivered ZIP bytes; RSS baseline 62,009,344, peak 628,928,512 bytes (599.8 MiB), increase 540.7 MiB. `npm run test:m02:rss:synthetic` also passed with two concurrent workers; peak 1,048.7 MiB for 1,044,381,696 aggregate source bytes. The live Storage case uses a mocked DB/ACL projection, so it does not replace independent authorization or managed-runtime review. Keep status in progress pending reviewer validation.
+
+
+
+2026-12-02 source-retention remediation pushed in c799563be763999fbdbfa83d4c6f4ff9995b704b: worker now measures CRC/length from a verified Storage stream, then streams a second verified read directly through ZIP assembly for selection, album, and library parts; it no longer stores source media buffers in the entries array. Live local Storage 498 MiB export plus upload/read-back/artifact delivery passed with RSS baseline 62,676,992, peak 128,151,552 bytes, +62.4 MiB. Two concurrent 498 MiB worker paths passed a synthetic streaming benchmark at 59,990,016 peak RSS (+3.6 MiB), explicitly not concurrent live Storage/runtime evidence. Focused worker/ZIP 12/12, full Vitest 25 files/94, Storage race 2/2, RSS live 1/1, RSS concurrent synthetic 1/1, lint/typecheck/build PASS. Build Report checkpoint is pushed as 1d1ffbe93b0ac35f6a1f8a2b1ddc90e1c41fa52b. Keep independent review pending; do not close Stage04 or parent export task.
+
+2026-12-02 continuation after reviewing the full Docs/04_OURSPACE_REVIEW_FINDINGS.md again: current prior evidence has one live Storage worker and two concurrent synthetic workers. Building a new two-worker concurrent live Storage RSS regression to close the remaining runtime-memory evidence gap; local host had 2.6 GB free before the run. No product cap or managed runtime setting will be changed.
+
+2026-12-02 follow-up: Added and pushed commit 443096510eec1e31db8394e485675056aac36d40 with an actual two-worker concurrent live local Storage RSS regression. Each worker processed 522,190,848 source bytes through upload, two-pass source reads, streamed ZIP upload/read-back, integrity verification and artifact delivery; both delivered 522,191,716 bytes. Peak process RSS 126,488,576 bytes (120.6 MiB), increase 60.7 MiB. The job/ACL DB projection is synthetic; local Storage is real. Measurement JSON is written under ignored .local and parsed by the test. Lint/typecheck/build, 25/95 Vitest, 17/17 requirements, focused concurrent RSS test PASS, diff check pass. Remains in review pending independent reviewer assessment; no managed runtime memory/concurrency setting changed.
 <!-- SECTION:NOTES:END -->
 

@@ -11,7 +11,7 @@ labels:
   - review-rev-0013
   - authorization
 createdAt: '2026-12-02T03:52:01.030Z'
-updatedAt: '2026-12-02T04:14:37.777Z'
+updatedAt: '2026-12-02T04:53:58.024Z'
 timeSpent: 1320
 parent: OS-XH806W
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -45,5 +45,9 @@ Extend M02 selection/album export requests so each media item can explicitly sel
 
 <!-- SECTION:NOTES:BEGIN -->
 Implemented in commit 9faf9df63775530da7b58a40e59012383f1e5fa2 and pushed to origin/master. Fresh randomized PostgreSQL focused artifact/variant integration passed 1/1 earlier in this task; current focused Vitest 3 files/15 tests passed, full Vitest 25/91, lint/typecheck/build/requirements/Python compilation passed. Desktop/mobile E2E completed all four 390px/1280px assertions, but Playwright hung during teardown and was interrupted. Local migration 0171 was applied directly for E2E without modifying migration history because local runner is blocked by Docker access and historical 0161 checksum mismatch.
+
+
+
+2026-12-02 follow-up evidence: added a worker regression that gives the resolver distinct original and selected-variant bytes, then reads the generated ZIP and asserts it contains only the selected variant bytes at the MIME-derived path. The manifest is asserted to carry the exact variant ID, MIME type, byte size and archive path. Focused worker suite: 1 file / 8 tests PASS; typecheck PASS; lint PASS. This closes a test-evidence gap, not the independent reviewer decision; REV-0013 stays in review.
 <!-- SECTION:NOTES:END -->
 
