@@ -39,17 +39,22 @@ export function mediaExportArtifactHandler(d: {
       const cookies = (request.headers.get("cookie") ?? "").split(";").map(v => v.trim()).filter(v => v.startsWith("ourspace_session="));
       const match = cookies.length === 1 ? sessionPattern.exec(cookies[0]) : null;
       if (!match || !(await d.sessions.actor(match[1]))) return fail("unauthenticated", 401);
-      if (!uuid.test(jobId) || new URL(request.url).search || request.headers.has("range"))
+      const url = new URL(request.url);
+      const parts = url.searchParams.getAll("part");
+      const partNumber = parts.length === 0 ? 0 : Number(parts[0]);
+      if (!uuid.test(jobId) || url.searchParams.size !== parts.length || parts.length > 1
+        || (parts.length === 1 && (!/^[1-9][0-9]*$/.test(parts[0]) || !Number.isSafeInteger(partNumber)))
+        || request.headers.has("range"))
         return fail("not_found", request.headers.has("range") ? 416 : 404);
       const budget = await d.budgets.consumeRequest(match[1], "media_export_list");
       if (!budget.allowed) {
         headers.set("Retry-After", String(budget.retry_after));
         return fail("rate_limited", 429);
       }
-      const artifact = await d.artifacts.read(match[1], jobId, request.signal);
+      const artifact = await d.artifacts.read(match[1], jobId, partNumber, request.signal);
       if (!artifact || request.signal.aborted) return fail("not_found", 404);
       headers.set("Content-Type", "application/zip");
-      headers.set("Content-Disposition", `attachment; filename="our-space-export-${jobId}.zip"`);
+      headers.set("Content-Disposition", `attachment; filename="our-space-export-${jobId}${partNumber ? `-part-${partNumber}` : ""}.zip"`);
       headers.set("Content-Length", String(artifact.byteSize));
       return new Response(artifact.stream, { headers });
     } catch (error) {

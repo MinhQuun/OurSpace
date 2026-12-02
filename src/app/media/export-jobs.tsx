@@ -13,6 +13,7 @@ type Job = {
   created_at: string;
   completed_at: string | null;
   expires_at: string | null;
+  parts: Array<{ partNumber: number; expiresAt: string }>;
 };
 
 const labels: Record<Job["status"], string> = {
@@ -199,7 +200,7 @@ export default function MediaExportJobs({
         )}
         {library && (
           <span role="note">
-            Gói thư viện hỗ trợ tối đa 65.534 media theo giới hạn mục ZIP32 và 500 MiB; yêu cầu vượt giới hạn bị từ chối, không bị cắt bớt.
+            Thư viện lớn được chia thành nhiều gói ZIP. Mỗi gói có thể tải trong 24 giờ sau khi hoàn tất.
           </span>
         )}
       </div>
@@ -249,9 +250,11 @@ export default function MediaExportJobs({
                 </button>
               )}
               {job.status === "completed" && (
-                <a href={`/api/media/export/${job.id}`} download>
-                  Tải gói ZIP
-                </a>
+                (job.parts ?? []).filter((part) => new Date(part.expiresAt).getTime() > Date.now()).map((part) => (
+                  <a key={part.partNumber} href={`/api/media/export/${job.id}${part.partNumber ? `?part=${part.partNumber}` : ""}`} download>
+                    {job.scope === "library" ? `Tải gói ZIP ${part.partNumber}` : "Tải gói ZIP"}
+                  </a>
+                ))
               )}
             </li>
           ))}

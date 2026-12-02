@@ -2776,19 +2776,52 @@ SELECT string_agg(id::text,',' ORDER BY id) FROM media;""",self.database)
         private=sql(f"SELECT app_internal.register_media(repeat('b',64),'{uuid.uuid4()}','Partner private media','image/jpeg','media','{uuid.uuid4()}',128,repeat('b',64));",self.database)
         command=str(uuid.uuid4())
         def create(command_id=command):
-            return sql(f"SELECT app_internal.create_media_export_request(repeat('a',64),'{command_id}','library',NULL,ARRAY[]::uuid[]);",self.database)
+            return sql(f"SELECT app_internal.create_media_export_request(repeat('a',64),'{command_id}','library',NULL,ARRAY[]::uuid[],'[]'::jsonb);",self.database)
         job=create()
         self.assertEqual(create(),job)
-        snapshot=sql(f"""SELECT j.item_count::text||':'||count(*)::text||':'||bool_and(r.owner_id='{owner}')::text
-  ||':'||(j.media_ids @> ARRAY['{private}'::uuid])::text
-  ||':'||(j.media_ids @> ARRAY['{media_ids[0]}'::uuid])::text
-  ||':'||(j.media_ids @> ARRAY['{media_ids[1]}'::uuid])::text
-FROM m02.media_export_jobs j CROSS JOIN unnest(j.media_ids) x(id)
-JOIN m10.resources r ON r.id=x.id WHERE j.id='{job}' GROUP BY j.id;""",self.database)
+        snapshot=sql(f"""SELECT j.item_count::text||':'||count(i.media_id)::text||':'||bool_and(r.owner_id='{owner}')::text
+  ||':'||bool_or(i.media_id='{private}')::text
+  ||':'||bool_or(i.media_id='{media_ids[0]}')::text
+  ||':'||bool_or(i.media_id='{media_ids[1]}')::text
+FROM m02.media_export_jobs j JOIN m02.media_export_items i ON i.job_id=j.id
+JOIN m10.resources r ON r.id=i.media_id WHERE j.id='{job}' GROUP BY j.id;""",self.database)
         self.assertEqual(snapshot,'1005:1005:true:false:true:true')
-        self.assertEqual(sql(f"SELECT scope||':'||item_count FROM m02.media_export_jobs WHERE id='{job}';",self.database),'library:1005')
+        self.assertEqual(sql(f"SELECT scope||':'||item_count||':'||cardinality(media_ids) FROM m02.media_export_jobs WHERE id='{job}';",self.database),'library:1005:0')
+        role='library_export_parts_probe_'+uuid.uuid4().hex
+        functions='app_internal.claim_media_export_job(integer),app_internal.list_media_export_snapshot_page(uuid,uuid,bigint,integer),app_internal.complete_media_export_library_part(uuid,uuid,integer,uuid,bigint,text,uuid[],uuid[],bigint,timestamptz),app_internal.read_media_export_artifact_part(text,uuid,integer),app_internal.list_media_export_progress(text)'
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION {functions} TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        claim=sql(f"SET ROLE {role}; SELECT job_id::text||':'||lease_token::text FROM app_internal.claim_media_export_job(60);",self.database)
+        claimed_job,lease=claim.split(':')
+        self.assertEqual(claimed_job,job)
+        snapshot_ids=[]
+        after=0
+        while True:
+            page=sql(f"SET ROLE {role}; SELECT coalesce(string_agg(ordinal::text||'='||media_id::text,',' ORDER BY ordinal),'') FROM app_internal.list_media_export_snapshot_page('{job}','{lease}',{after},200);",self.database)
+            if not page:
+                break
+            rows=[item.split('=') for item in page.split(',')]
+            snapshot_ids.extend(media_id for _,media_id in rows)
+            after=int(rows[-1][0])
+        self.assertEqual(len(snapshot_ids),1005)
+        self.assertEqual(len(set(snapshot_ids)),1005)
+        self.assertEqual(snapshot_ids[0],sql(f"SELECT media_id::text FROM m02.media_export_items WHERE job_id='{job}' AND ordinal=1;",self.database))
+        object_one=str(uuid.uuid4()); object_two=str(uuid.uuid4())
+        first_ids='ARRAY['+','.join(f"'{media_id}'::uuid" for media_id in snapshot_ids[:1000])+']'
+        second_ids='ARRAY['+','.join(f"'{media_id}'::uuid" for media_id in snapshot_ids[1000:])+']'
+        first=f"SET ROLE {role}; SELECT app_internal.complete_media_export_library_part('{job}','{lease}',1,'{object_one}',512,repeat('d',64), {first_ids},ARRAY[]::uuid[],1000,clock_timestamp()+interval '1 hour');"
+        second=f"SET ROLE {role}; SELECT app_internal.complete_media_export_library_part('{job}','{lease}',2,'{object_two}',256,repeat('e',64), {second_ids},ARRAY[]::uuid[],1005,clock_timestamp()+interval '1 hour');"
+        self.assertEqual(sql(first,self.database),'t')
+        self.assertEqual(sql(second,self.database),'t')
+        self.assertEqual(sql(first,self.database),'t')
+        self.assertEqual(sql(f"SELECT status||':'||item_count||':'||exported_count||':'||skipped_count FROM m02.media_export_jobs WHERE id='{job}';",self.database),'completed:1005:1005:0')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_media_export_artifact_part(repeat('a',64),'{job}',1);",self.database),'1')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT jsonb_array_length(parts)::text||':'||item_count::text||':'||exported_count::text FROM app_internal.list_media_export_progress(repeat('a',64)) WHERE id='{job}';",self.database),'2:1005:1005')
+        sql(f"UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{media_ids[0]}';",self.database)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_media_export_artifact_part(repeat('a',64),'{job}',1);",self.database),'0')
+        self.assertEqual(sql(f"SELECT has_table_privilege('{role}','m02.media_export_items','SELECT');",self.database),'f')
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"SELECT app_internal.create_media_export_request(repeat('a',64),'{uuid.uuid4()}','library',NULL,ARRAY['{media_ids[0]}'::uuid]);",self.database)
+            sql(f"SELECT app_internal.create_media_export_request(repeat('a',64),'{uuid.uuid4()}','library',NULL,ARRAY['{media_ids[0]}'::uuid],'[]'::jsonb);",self.database)
 
     def test_m02_media_export_cancellation_is_actor_scoped_and_fenced(self):
         migrate(database=self.database); seed(self.database)
@@ -2799,7 +2832,7 @@ JOIN m10.resources r ON r.id=x.id WHERE j.id='{job}' GROUP BY j.id;""",self.data
             sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Cancellation source','image/png','media','{uuid.uuid4()}',5,repeat('a',64));",self.database)
         role='media_export_cancel_probe_'+uuid.uuid4().hex
-        functions='app_internal.cancel_media_export_request(text,uuid),app_internal.claim_media_export_job(integer),app_internal.record_media_export_progress(uuid,uuid,integer,integer),app_internal.complete_media_export_job(uuid,uuid,uuid,bigint,text,uuid[],timestamptz),app_internal.can_remove_cancelled_media_export_artifact(uuid,uuid),app_internal.read_media_export_artifact(text,uuid)'
+        functions='app_internal.cancel_media_export_request(text,uuid),app_internal.claim_media_export_job(integer),app_internal.record_media_export_progress(uuid,uuid,bigint,bigint),app_internal.complete_media_export_job(uuid,uuid,uuid,bigint,text,uuid[],timestamptz),app_internal.can_remove_cancelled_media_export_artifact(uuid,uuid),app_internal.read_media_export_artifact(text,uuid)'
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION {functions} TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         def create():
@@ -2872,7 +2905,7 @@ COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SELECT app_internal.create_media_export_request(repeat('b',64),'{request_command}','selection',NULL,ARRAY['{media}'::uuid],'[]'::jsonb);",self.database)
         role='media_export_artifact_probe_'+uuid.uuid4().hex
-        functions='app_internal.claim_media_export_job(integer),app_internal.resolve_media_export_source(uuid,uuid,uuid),app_internal.record_media_export_progress(uuid,uuid,integer,integer),app_internal.complete_media_export_job(uuid,uuid,uuid,bigint,text,uuid[],timestamptz),app_internal.read_media_export_artifact(text,uuid),app_internal.list_media_export_progress(text)'
+        functions='app_internal.claim_media_export_job(integer),app_internal.resolve_media_export_source(uuid,uuid,uuid),app_internal.record_media_export_progress(uuid,uuid,bigint,bigint),app_internal.complete_media_export_job(uuid,uuid,uuid,bigint,text,uuid[],timestamptz),app_internal.read_media_export_artifact(text,uuid),app_internal.list_media_export_progress(text)'
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION {functions} TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         claimed=sql(f"SET ROLE {role}; SELECT job_id::text||':'||lease_token::text FROM app_internal.claim_media_export_job(60);",self.database)

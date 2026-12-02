@@ -266,6 +266,7 @@ export class MediaService {
       created_at: string;
       completed_at: string | null;
       expires_at: string | null;
+      parts: Array<{ partNumber: number; expiresAt: string }>;
     }>
   > {
     const hash = digest(session);
@@ -273,17 +274,25 @@ export class MediaService {
       id: string;
       scope: "selection" | "album" | "library";
       status: "queued" | "processing" | "completed" | "failed" | "cancelled" | "expired";
-      item_count: number;
-      exported_count: number;
-      skipped_count: number;
+      item_count: string | number;
+      exported_count: string | number;
+      skipped_count: string | number;
       created_at: string;
       completed_at: string | null;
       expires_at: string | null;
+      parts: Array<{ partNumber: number; expiresAt: string }>;
     }>(
-      "SELECT id,scope,status,item_count,exported_count,skipped_count,created_at,completed_at,expires_at FROM app_internal.list_media_export_progress($1)",
+      "SELECT id,scope,status,item_count,exported_count,skipped_count,created_at,completed_at,expires_at,parts FROM app_internal.list_media_export_progress($1)",
       [hash],
     );
-    return result.rows;
+    return result.rows.map((row) => {
+      const item_count = Number(row.item_count);
+      const exported_count = Number(row.exported_count);
+      const skipped_count = Number(row.skipped_count);
+      if (![item_count, exported_count, skipped_count].every(Number.isSafeInteger))
+        throw new Error("Media export count exceeds the safe response range");
+      return { ...row, item_count, exported_count, skipped_count, parts: row.parts ?? [] };
+    });
   }
 
   async cancelExportRequest(session: string, jobId: string): Promise<boolean> {

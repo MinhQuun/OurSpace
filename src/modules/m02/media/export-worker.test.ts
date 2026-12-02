@@ -314,25 +314,67 @@ describe("MediaExportWorker finalization recovery", () => {
     expect(sourceIndex).toBe(2);
   });
 
-  it("packages every item in a library snapshot larger than selection scope", async () => {
+  it("pages a full-library snapshot and emits resumable parts", async () => {
     const mediaIds = Array.from({ length: 1005 }, (_, index) =>
       `00000000-0000-4000-8000-${String(index + 100).padStart(12, "0")}`,
     );
     const bytes = Buffer.from("photo");
-    let archive: Buffer<ArrayBufferLike> = Buffer.alloc(0);
+    const archives: Buffer[] = [];
+    const parts: Array<{ part: number; cursor: number; exported: string[] }> = [];
     const query = vi.fn(async (statement: string, values?: unknown[]) => {
       if (statement.includes("claim_media_export_job"))
-        return { rows: [{ job_id: "00000000-0000-4000-8000-000000000071", actor_id: "00000000-0000-4000-8000-000000000072", scope: "library", album_id: null, media_ids: mediaIds, lease_token: "00000000-0000-4000-8000-000000000073" }] };
+        return { rows: [{
+          job_id: "00000000-0000-4000-8000-000000000071",
+          actor_id: "00000000-0000-4000-8000-000000000072",
+          scope: "library",
+          album_id: null,
+          media_ids: [],
+          lease_token: "00000000-0000-4000-8000-000000000073",
+          item_count: 1005,
+          exported_count: 0,
+          skipped_count: 0,
+          library_cursor: 0,
+          next_part: 1,
+        }] };
+      if (statement.includes("list_media_export_snapshot_page")) {
+        const after = Number(values?.[2] ?? 0);
+        return { rows: mediaIds.slice(after, after + 200).map((media_id, index) => ({
+          ordinal: after + index + 1,
+          media_id,
+        })) };
+      }
       if (statement.includes("resolve_media_export_source"))
-        return { rows: [{ bucket: "media", object_key: values?.[2], byte_size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"), original_name: null, mime_type: "image/jpeg", title: "Library photo", album_title: null, memory_date: null, tags: [] }] };
-      if (statement.includes("complete_media_export_job")) return { rows: [{ complete_media_export_job: true }] };
+        return { rows: [{
+          bucket: "media",
+          object_key: values?.[2],
+          byte_size: bytes.length,
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+          original_name: null,
+          mime_type: "image/jpeg",
+          title: "Library photo",
+          album_title: null,
+          memory_date: null,
+          tags: [],
+          source_variant_id: null,
+        }] };
+      if (statement.includes("complete_media_export_library_part")) {
+        parts.push({
+          part: Number(values?.[2]),
+          cursor: Number(values?.[8]),
+          exported: values?.[6] as string[],
+        });
+        return { rows: [{ complete_media_export_library_part: true }] };
+      }
       if (statement.includes("fail_media_export_job")) return { rows: [{ fail_media_export_job: true }] };
+      if (statement.includes("can_remove_cancelled_media_export_artifact"))
+        return { rows: [{ can_remove_cancelled_media_export_artifact: false }] };
       return { rows: [{ record_media_export_progress: true }] };
     });
     const storage = {
       read: vi.fn(async () => bytes),
       writeStream: vi.fn(async (location: { bucket: string; object_key: string; byte_size: number }, stream: ReadableStream<Uint8Array>) => {
-        archive = await collectStream(stream);
+        const archive = await collectStream(stream);
+        archives.push(archive);
         return withDigest(location, archive);
       }),
       remove: vi.fn(async () => undefined),
@@ -340,9 +382,15 @@ describe("MediaExportWorker finalization recovery", () => {
     const worker = new MediaExportWorker({ query } as never, storage as never, 1024 * 1024);
 
     await expect(worker.processNext()).resolves.toBe("completed");
-    const manifest = JSON.parse(readStoredZipEntry(archive, "manifest.json").toString("utf8"));
-    expect(manifest).toMatchObject({ scope: "library", requestedCount: 1005, exportedCount: 1005, skippedCount: 0 });
-    expect(manifest.items.map((item: { id: string }) => item.id)).toEqual(mediaIds);
+    expect(parts.map((part) => part.exported.length)).toEqual([1000, 5]);
+    expect(parts.map((part) => part.cursor)).toEqual([1000, 1005]);
+    expect(archives).toHaveLength(2);
+    const manifests = archives.map((archive) =>
+      JSON.parse(readStoredZipEntry(archive, "manifest.json").toString("utf8")),
+    );
+    expect(manifests.map((manifest) => manifest.partNumber)).toEqual([1, 2]);
+    expect(manifests.flatMap((manifest) => manifest.items.map((item: { id: string }) => item.id))).toEqual(mediaIds);
+    expect(query.mock.calls.filter(([statement]) => statement.includes("list_media_export_snapshot_page")).length).toBeGreaterThan(1);
     expect(query.mock.calls.filter(([statement]) => statement.includes("resolve_media_export_source"))).toHaveLength(1005);
   });
 });

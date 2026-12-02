@@ -17,15 +17,18 @@ export class MediaExportArtifactService {
     private readonly storage: PrivateStorage,
   ) {}
 
-  async read(session: string, jobId: string, signal?: AbortSignal) {
+  async read(session: string, jobId: string, partNumber = 0, signal?: AbortSignal) {
     if (!/^[A-Za-z0-9_-]{43}$/.test(session) ||
       Buffer.from(session, "base64url").toString("base64url") !== session)
       return null;
     const sessionHash = createHash("sha256").update(session).digest("hex");
+    if (!Number.isSafeInteger(partNumber) || partNumber < 0) return null;
     const query = () =>
       this.db.query<Artifact>(
-        "SELECT bucket,object_key,byte_size,sha256,expires_at FROM app_internal.read_media_export_artifact($1,$2)",
-        [sessionHash, jobId],
+        partNumber === 0
+          ? "SELECT bucket,object_key,byte_size,sha256,expires_at FROM app_internal.read_media_export_artifact($1,$2)"
+          : "SELECT bucket,object_key,byte_size,sha256,expires_at FROM app_internal.read_media_export_artifact_part($1,$2,$3)",
+        partNumber === 0 ? [sessionHash, jobId] : [sessionHash, jobId, partNumber],
       );
     const first = (await query()).rows[0];
     if (!first || signal?.aborted) return null;

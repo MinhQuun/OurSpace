@@ -13,6 +13,11 @@ type ClaimedJob = {
   album_id: string | null;
   media_ids: string[];
   lease_token: string;
+  item_count: string | number;
+  exported_count: string | number;
+  skipped_count: string | number;
+  library_cursor: string | number;
+  next_part: number;
 };
 
 type ExportTag = { id: string; value: string };
@@ -70,6 +75,7 @@ export class MediaExportWorker {
     );
     const job = claim.rows[0];
     if (!job) return "idle";
+    if (job.scope === "library") return this.processLibrary(job);
     let artifact: BinaryLocation | undefined;
     try {
       const entries: Array<{ name: string; bytes: Uint8Array }> = [];
@@ -229,6 +235,181 @@ export class MediaExportWorker {
         return "unknown";
       }
       return "unknown";
+    }
+  }
+
+  private async processLibrary(job: ClaimedJob): Promise<"completed" | "failed" | "unknown"> {
+    const partByteLimit = Math.min(this.maxBytes, 67108864);
+    const archiveReserve = 2 * 1024 * 1024;
+    const maxSourceBytes = Math.max(1024, this.maxBytes - archiveReserve);
+    let cursor = Number(job.library_cursor);
+    let nextPart = job.next_part;
+    let completedExported = Number(job.exported_count);
+    let completedSkipped = Number(job.skipped_count);
+    let entries: Array<{ name: string; bytes: Uint8Array }> = [];
+    let exported: ExportedItem[] = [];
+    let exportedIds: string[] = [];
+    let skippedIds: string[] = [];
+    let sourceBytes = 0;
+    let artifact: BinaryLocation | undefined;
+
+    const flush = async (after: number): Promise<boolean> => {
+      if (exportedIds.length === 0 && skippedIds.length === 0) return true;
+      let location: BinaryLocation | null = null;
+      if (exported.length > 0) {
+        entries.push({ name: "manifest.json", bytes: Buffer.from(JSON.stringify({
+          format: "our-space.media-export",
+          version: 3,
+          jobId: job.job_id,
+          scope: "library",
+          partNumber: nextPart,
+          requestedCount: Number(job.item_count),
+          exportedCount: exported.length,
+          skippedCount: skippedIds.length,
+          items: exported,
+        }, null, 2), "utf8") });
+        const archive = createStoredZipStream(entries, this.maxBytes);
+        location = {
+          bucket: "media-exports",
+          object_key: randomUUID(),
+          byte_size: archive.byteSize,
+          sha256: "0".repeat(64),
+        };
+        artifact = location;
+        location = await this.storage.writeStream(location, archive.stream);
+        artifact = location;
+      }
+      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      const args = [
+        job.job_id, job.lease_token, nextPart, location?.object_key ?? null,
+        location?.byte_size ?? null, location?.sha256 ?? null, exportedIds, skippedIds,
+        after, expiresAt,
+      ];
+      let committed = false;
+      try {
+        const result = await this.db.query<{ complete_media_export_library_part: boolean }>(
+          "SELECT app_internal.complete_media_export_library_part($1,$2,$3,$4,$5,$6,$7::uuid[],$8::uuid[],$9,$10) AS complete_media_export_library_part",
+          args,
+        );
+        committed = result.rows[0]?.complete_media_export_library_part === true;
+      } catch {
+        // The database may have committed while its response was lost. Repeat
+        // the exact checkpoint so SQL can confirm the persisted artifact.
+        try {
+          const retry = await this.db.query<{ complete_media_export_library_part: boolean }>(
+            "SELECT app_internal.complete_media_export_library_part($1,$2,$3,$4,$5,$6,$7::uuid[],$8::uuid[],$9,$10) AS complete_media_export_library_part",
+            args,
+          );
+          committed = retry.rows[0]?.complete_media_export_library_part === true;
+        } catch {
+          committed = false;
+        }
+      }
+      if (!committed) {
+        if (location) {
+          const removable = await this.db.query<{ can_remove_cancelled_media_export_artifact: boolean }>(
+            "SELECT app_internal.can_remove_cancelled_media_export_artifact($1,$2) AS can_remove_cancelled_media_export_artifact",
+            [job.job_id, location.object_key],
+          ).catch(() => ({ rows: [] }));
+          if (removable.rows[0]?.can_remove_cancelled_media_export_artifact) await this.storage.remove(location).catch(() => undefined);
+        }
+        return false;
+      }
+      completedExported += exportedIds.length;
+      completedSkipped += skippedIds.length;
+      cursor = after;
+      nextPart++;
+      entries = [];
+      exported = [];
+      exportedIds = [];
+      skippedIds = [];
+      sourceBytes = 0;
+      artifact = undefined;
+      return true;
+    };
+
+    try {
+      while (cursor < Number(job.item_count)) {
+        const page = await this.db.query<{ ordinal: string | number; media_id: string }>(
+          "SELECT ordinal,media_id FROM app_internal.list_media_export_snapshot_page($1,$2,$3,$4)",
+          [job.job_id, job.lease_token, cursor, 200],
+        );
+        if (page.rows.length === 0) break;
+        for (const item of page.rows) {
+          const ordinal = Number(item.ordinal);
+          const resolved = await this.db.query<Source>(
+            "SELECT * FROM app_internal.resolve_media_export_source($1,$2,$3)",
+            [job.job_id, job.lease_token, item.media_id],
+          );
+          const source = resolved.rows[0];
+          if (!source) {
+            skippedIds.push(item.media_id);
+            await this.recordProgress(job, completedExported + exportedIds.length, completedSkipped + skippedIds.length);
+            cursor = ordinal;
+            if (exportedIds.length + skippedIds.length >= 1000 && !(await flush(cursor))) return "unknown";
+            continue;
+          }
+          const byteSize = Number(source.byte_size);
+          if (!Number.isSafeInteger(byteSize) || byteSize < 1 || byteSize > maxSourceBytes) {
+            skippedIds.push(item.media_id);
+            await this.recordProgress(job, completedExported + exportedIds.length, completedSkipped + skippedIds.length);
+            cursor = ordinal;
+            if (exportedIds.length + skippedIds.length >= 1000 && !(await flush(cursor))) return "unknown";
+            continue;
+          }
+          const wouldOverflow = exportedIds.length + skippedIds.length >= 1000
+            || (exported.length > 0 && (sourceBytes + byteSize > partByteLimit));
+          if (wouldOverflow && !(await flush(cursor))) return "unknown";
+          const location = {
+            bucket: source.bucket,
+            object_key: source.object_key,
+            byte_size: byteSize,
+            sha256: source.sha256,
+          } satisfies BinaryLocation;
+          let bytes: Buffer;
+          try {
+            bytes = await this.storage.read(location);
+          } catch (error) {
+            if (!(error instanceof StorageObjectUnavailableError)) throw error;
+            skippedIds.push(item.media_id);
+            await this.recordProgress(job, completedExported + exportedIds.length, completedSkipped + skippedIds.length);
+            cursor = ordinal;
+            if (exportedIds.length + skippedIds.length >= 1000 && !(await flush(cursor))) return "unknown";
+            continue;
+          }
+          const archivePath = `media/${item.media_id}${extensionByMime.get(source.mime_type) ?? ".bin"}`;
+          entries.push({ name: archivePath, bytes });
+          exported.push({
+            id: item.media_id,
+            sourceVariantId: source.source_variant_id,
+            originalName: source.original_name,
+            title: source.title,
+            mimeType: source.mime_type,
+            byteSize,
+            memoryDate: source.memory_date ?? null,
+            tags: source.tags ?? [],
+            archivePath,
+          });
+          exportedIds.push(item.media_id);
+          sourceBytes += byteSize;
+          cursor = ordinal;
+          await this.recordProgress(job, completedExported + exportedIds.length, completedSkipped + skippedIds.length);
+          if (exportedIds.length + skippedIds.length >= 1000 && !(await flush(cursor))) return "unknown";
+        }
+      }
+      if (exportedIds.length + skippedIds.length > 0 && !(await flush(cursor))) return "unknown";
+      return "completed";
+    } catch {
+      try {
+        const failed = await this.db.query<{ fail_media_export_job: boolean }>(
+          "SELECT app_internal.fail_media_export_job($1,$2) AS fail_media_export_job",
+          [job.job_id, job.lease_token],
+        );
+        if (failed.rows[0]?.fail_media_export_job && artifact) await this.storage.remove(artifact).catch(() => undefined);
+        return failed.rows[0]?.fail_media_export_job ? "failed" : "unknown";
+      } catch {
+        return "unknown";
+      }
     }
   }
 
