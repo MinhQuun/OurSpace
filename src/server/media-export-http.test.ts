@@ -22,6 +22,8 @@ function fixture(allowed = true) {
         scope: "selection" as const,
         status: "queued" as const,
         item_count: 1,
+        exported_count: 0,
+        skipped_count: 0,
         created_at: "2026-12-02T00:00:00.000Z",
         completed_at: null,
       },

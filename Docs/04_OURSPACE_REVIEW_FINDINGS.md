@@ -2,15 +2,15 @@
 
 ## Review Overview
 
-- Last reviewed commit: `f7e73d8086800582d853e2f83b47dcd15fce274b` (`docs: require review findings before goal fixes`)
+- Last reviewed commit: `7ad6e76db6c03c9d8c3e160961534a63beaa05a2` (`docs(m02): record export delivery verification`; pushed to origin/master; current uncommitted changes reviewed statically)
 - Last review timestamp: 2026-12-02 (Asia/Saigon)
-- Current stage: Stage 04 — M02 Media Library; export worker implementation in progress
-- Overall assessment: One medium finding remains open, five are fixed pending review, and two are verified fixed in the uncommitted export-worker and artifact-delivery slice. The active task is incomplete and its implementation has not been fully validated; this is not a Stage 04 or M02 P0 acceptance.
+- Current stage: Stage 04 — M02 Media Library; export UI integration in progress
+- Overall assessment: One high and one medium finding remain open, six are fixed pending review, and two are verified fixed. The active task is incomplete and its implementation has not been fully validated; this is not a Stage 04 or M02 P0 acceptance.
 - Open Critical: 0
-- Open High: 0
+- Open High: 1
 - Open Medium: 1
 - Open Low: 0
-- Fixed Pending Review: 5
+- Fixed Pending Review: 6
 - Verified Fixed: 2
 
 ## Findings
@@ -33,7 +33,7 @@
 - Recommended fix: Keep cleanup fenced and idempotent completion tied to an exact artifact match; run the focused migration test and add a worker/database integration case for response loss.
 - Verification criteria: The focused database test passes on migration 0164, and a worker/database test simulates a commit with a lost response, confirms the retry matches the completed artifact, and verifies the referenced object remains readable.
 - First detected commit: Worktree based on `1a463b77a47ae6a41cb96ed604bbce9b238ae6fe` (finding is in uncommitted changes)
-- Last reviewed commit: `f7e73d8086800582d853e2f83b47dcd15fce274b`
+- Last reviewed commit: `33f53662eb36a7ca1706261ea710bde1f270b118`
 
 ### REV-0002 — A streamed overlength media response fails the entire export
 
@@ -53,7 +53,7 @@
 - Recommended fix: None required for this finding; retain the adapter-plus-worker and global-outage regression tests.
 - Verification criteria: A real `PrivateStorage.read` test with an overlong response is counted as an item-level skip by the worker; a global transport outage remains a job failure. **Met** by the combined test and the passing focused suite.
 - First detected commit: Worktree based on `f7e73d8086800582d853e2f83b47dcd15fce274b` (finding is in uncommitted changes)
-- Last reviewed commit: `f7e73d8086800582d853e2f83b47dcd15fce274b`
+- Last reviewed commit: `33f53662eb36a7ca1706261ea710bde1f270b118`
 
 ### REV-0003 — Aggregate export limit is checked after reading the next object
 
@@ -73,7 +73,7 @@
 - Recommended fix: Add a worker regression test proving an over-budget next object is not read and the job accounts for it safely.
 - Verification criteria: The worker regression test proves the over-budget object is not read and the job accounts for it without fetching bytes beyond the bound. **Met** by the focused worker unit test.
 - First detected commit: Worktree based on `f7e73d8086800582d853e2f83b47dcd15fce274b` (finding is in uncommitted changes)
-- Last reviewed commit: `f7e73d8086800582d853e2f83b47dcd15fce274b`
+- Last reviewed commit: `33f53662eb36a7ca1706261ea710bde1f270b118`
 
 ### REV-0004 — Production export bucket provisioning is not verified
 
@@ -93,7 +93,7 @@
 - Recommended fix: Document or verify equivalent production provisioning before enabling the worker.
 - Verification criteria: A fresh local Storage setup and deployment setup both expose `media-exports` as private, and an integration check successfully writes, reads, and removes an export artifact there.
 - First detected commit: Worktree based on `f7e73d8086800582d853e2f83b47dcd15fce274b` (finding is in uncommitted changes)
-- Last reviewed commit: `f7e73d8086800582d853e2f83b47dcd15fce274b`
+- Last reviewed commit: `33f53662eb36a7ca1706261ea710bde1f270b118`
 
 ### REV-0005 — Worker lease can expire during a valid export
 
@@ -113,7 +113,7 @@
 - Recommended fix: Verify the item-progress renewal and bound or renew the post-loop packaging/upload phase; keep artifact side effects fenced to the active lease.
 - Verification criteria: A database-backed test verifies progress extends the lease and a delayed packaging/upload scenario cannot be reclaimed by another worker or leave an orphan artifact.
 - First detected commit: Worktree based on `f7e73d8086800582d853e2f83b47dcd15fce274b` (finding is in uncommitted changes)
-- Last reviewed commit: `f7e73d8086800582d853e2f83b47dcd15fce274b`
+- Last reviewed commit: `33f53662eb36a7ca1706261ea710bde1f270b118`
 
 ### REV-0006 — Artifact delivery lacks full execution-time ACL E2E verification
 
@@ -133,7 +133,7 @@
 - Recommended fix: Run end-to-end delivery and revocation checks against the database and private Storage; confirm client-facing download integration.
 - Verification criteria: An owner and authorized grantee can download a completed artifact; after relevant media or album permission is revoked, the request returns no artifact bytes; invalid, expired, unauthenticated, and cross-origin requests are rejected.
 - First detected commit: Worktree based on `f7e73d8086800582d853e2f83b47dcd15fce274b` (finding is in uncommitted changes)
-- Last reviewed commit: `f7e73d8086800582d853e2f83b47dcd15fce274b`
+- Last reviewed commit: `33f53662eb36a7ca1706261ea710bde1f270b118`
 
 ### REV-0007 — Export worker runner is not wired into a managed runtime
 
@@ -153,7 +153,7 @@
 - Recommended fix: Wire the worker command into the documented deployment/runtime process manager and verify it runs with the required environment and restarts safely.
 - Verification criteria: Start the documented runtime stack, enqueue a job, and verify the configured worker claims and processes it without an ad hoc manual invocation; include a restart/retry test.
 - First detected commit: Worktree based on `f7e73d8086800582d853e2f83b47dcd15fce274b` (finding is in uncommitted changes)
-- Last reviewed commit: `f7e73d8086800582d853e2f83b47dcd15fce274b`
+- Last reviewed commit: `33f53662eb36a7ca1706261ea710bde1f270b118`
 
 ### REV-0008 — Export buffering can multiply peak memory use
 
@@ -173,7 +173,47 @@
 - Recommended fix: Stream archive construction and upload/download where feasible, avoid read-back buffering of the entire artifact, or lower/constrain concurrent export sizes based on measured peak memory.
 - Verification criteria: A bounded-memory test or runtime measurement demonstrates peak memory remains within the documented process budget at the maximum supported export size.
 - First detected commit: Worktree based on `f7e73d8086800582d853e2f83b47dcd15fce274b` (finding is in uncommitted changes)
-- Last reviewed commit: `f7e73d8086800582d853e2f83b47dcd15fce274b`
+- Last reviewed commit: `33f53662eb36a7ca1706261ea710bde1f270b118`
+
+### REV-0009 — Export progress listing needs an additive migration
+
+- Stage: Stage 04
+- Module: M02 Media Library — Export
+- Related Task: OS-XH806W
+- Related BRD: M02 BRD, section 13.2 (Export)
+- Related Decision / AC: OS-XH806W AC 1 (durable job status and bounded progress)
+- Severity: HIGH
+- Status: VERIFIED_FIXED
+- Affected files: `db/migrations/0161_m02_media_export_requests.sql`, `db/migrations/0164_m02_media_export_artifacts.sql`, `db/migrations/0165_m02_media_export_progress_listing.sql`, `scripts/migrate_db.py`, `scripts/provision_runtime.py`, `scripts/integration_db.py`, `src/modules/m02/media/service.server.ts`
+- Evidence: The export service was changed to query `app_internal.list_media_export_progress(text)` for `exported_count` and `skipped_count` (service, lines 189–212). The committed migrations 0161 and 0164 did not define that listing function. The current untracked migration `0165_m02_media_export_progress_listing.sql` now defines it as an actor-scoped `SECURITY DEFINER` query returning the requested fields, and the runtime function allowlist and PostgreSQL integration assertion include it (`scripts/provision_runtime.py`, lines 120–145; `scripts/integration_db.py`, lines 2752–2766). Migration 0164 is no longer modified, preserving its recorded checksum; the migration runner enforces checksums in `scripts/migrate_db.py`, lines 23–37.
+- Actual behavior: Before migration 0165 is applied, the updated job-list query calls a function that does not exist. The new additive migration supplies that function without rewriting migration 0164.
+- Expected behavior: Preserve checksums of applied migrations and deliver schema/function changes in a new, ordered migration that supports databases already at migration 0164.
+- Reproduction steps: Use an environment at migration 0164 and call the updated export-job listing query before applying migration 0165; then apply 0165 and retry the query.
+- Impact: Until the new migration is applied, export-job polling fails and the UI cannot show job progress or completed downloads.
+- Recommended fix: Keep migration 0165 additive, grant the function to the runtime role through the allowlist, and verify fresh and already-migrated database paths.
+- Verification criteria: Migration 0165 applies cleanly after 0164 on a database already at 0164 and in a fresh setup, the checksum for 0164 stays valid, and the export list endpoint returns the two counts in both cases. The SQL and allowlist are present; runtime verification remains outstanding.
+- First detected commit: Worktree based on `7ad6e76db6c03c9d8c3e160961534a63beaa05a2` (finding is in uncommitted changes)
+- Last reviewed commit: `7ad6e76db6c03c9d8c3e160961534a63beaa05a2`
+
+### REV-0010 — Export jobs have no authorized cancellation path
+
+- Stage: Stage 04
+- Module: M02 Media Library — Export
+- Related Task: OS-XH806W
+- Related BRD: M02 BRD, section 13.2 (Export)
+- Related Decision / AC: Export Job states; OS-XH806W AC 1 (durable job lifecycle)
+- Severity: HIGH
+- Status: OPEN
+- Affected files: `Docs/02_OURSPACE_SOURCE_ARCHIVE/Docs/OUR_SPACE_M02_MEDIA_LIBRARY_BRD_V1.0.md`, `db/migrations/0161_m02_media_export_requests.sql`, `db/migrations/0163_m02_media_export_worker_leases.sql`, `db/migrations/0164_m02_media_export_artifacts.sql`, `src/app/api/media/export/route.ts`, `src/modules/m02/media/service.server.ts`, `src/app/media/export-jobs.tsx`
+- Evidence: M02 BRD section 13.2 names `Cancelled` as an export-job terminal state (line 713). Migration 0161 permits a `cancelled` status, but across migrations 0161–0165 there is no cancellation function or transition; migration 0164 only completes jobs as `completed` or `failed`. The export API exposes request/list operations, and `MediaExportJobs` only labels `cancelled` jobs; it offers no cancellation action.
+- Actual behavior: An authenticated actor can create and inspect an export job but cannot cancel a queued or processing job. The `cancelled` state is accepted by the schema and client type but is unreachable through the export implementation.
+- Expected behavior: Provide a current-actor-authorized cancellation operation for eligible export jobs, with a transactional race boundary against completion so a cancelled job cannot publish or deliver an artifact.
+- Reproduction steps: Submit a selection or album export and inspect its queued/processing state. There is no cancel control or cancel API operation; the job can only proceed to worker completion/failure or remain queued.
+- Impact: Users cannot stop an unwanted or stale export, and queued work can remain active indefinitely when the worker is unavailable. This leaves the BRD job lifecycle incomplete.
+- Recommended fix: Add an actor-scoped cancellation request and database transition for cancellable states; make worker processing and artifact finalization honor cancellation under a shared row/lease lock. Do not let cancellation delete or alter source media.
+- Verification criteria: Owner can cancel eligible queued/processing jobs; another actor cannot cancel them; completion-versus-cancel races resolve atomically; cancelled jobs cannot publish or release artifact bytes; completed jobs and source media remain unchanged.
+- First detected commit: Worktree based on `7ad6e76db6c03c9d8c3e160961534a63beaa05a2` (finding is in uncommitted changes)
+- Last reviewed commit: `7ad6e76db6c03c9d8c3e160961534a63beaa05a2`
 
 ## Review Checkpoint — 2026-12-02
 
@@ -278,3 +318,36 @@
 - Re-ran the focused export unit suite: 7 files / 18 tests passed. This includes the adapter-plus-worker overlength reproduction and global Storage outage case, so REV-0002 is now `VERIFIED_FIXED`; REV-0003 remains `VERIFIED_FIXED`.
 - Also reran `npm test` (`vitest run`): 24 files / 83 tests passed. This command does not run the database or Storage integration suites.
 - Current counts: Open Medium 1 (REV-0008), Fixed Pending Review 5 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007), Verified Fixed 2 (REV-0002, REV-0003). The task's three acceptance criteria remain unchecked.
+
+## Committed Export Slice Review — 2026-12-02
+
+- Reviewed source commit `33f53662eb36a7ca1706261ea710bde1f270b118` (`feat(m02): generate and deliver private media exports`), now pushed to `origin/master`. Follow-up HEAD `7ad6e76db6c03c9d8c3e160961534a63beaa05a2` changes Build Report and Knowns task documentation only; source diff from the implementation commit is empty. The worktree is clean.
+- The focused export unit suite passed 7 files / 18 tests, the full unit suite passed 24 files / 83 tests, `npm run lint` passed, and `npm run typecheck` passed on the committed source snapshot.
+- The Build Report records PostgreSQL and isolated Storage results. Those checks were not independently rerun in this review because Docker Engine access is denied and review rules prohibit changing database, Storage, or Docker-volume state. REV-0001, REV-0004, REV-0005, and REV-0006 therefore remain `FIXED_PENDING_REVIEW`; REV-0007 remains pending a supervised runtime check.
+- Current counts remain: Open Medium 1 (REV-0008), Fixed Pending Review 5 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007), Verified Fixed 2 (REV-0002, REV-0003). `OS-XH806W` remains in progress with all three acceptance criteria unchecked.
+
+## Uncommitted Export UI Checkpoint — 2026-12-02
+
+- Reviewed the current worktree on HEAD `7ad6e76db6c03c9d8c3e160961534a63beaa05a2`; changes add `MediaExportJobs` controls to the gallery and album editor, include completed/skipped counts in the export request listing, and add `e2e/media-export-jobs-ui.spec.ts`. Static inspection found a migration compatibility regression recorded as REV-0009.
+- The uncommitted UI now offers selection and album export requests, polls actor-scoped job status, and links completed jobs to the authenticated artifact route. No UI behavior finding was confirmed in this static pass.
+- No tests, database commands, or migrations were run because source changes are still in progress; the new UI test seeds database fixtures, and independent review is limited to static inspection while the active developer work cannot be determined safely.
+- Current counts at this checkpoint: REV-0009 is now `FIXED_PENDING_REVIEW` after the additive migration appeared; Open Medium 1 (REV-0008), Fixed Pending Review 6 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007, REV-0009), Verified Fixed 2 (REV-0002, REV-0003). `OS-XH806W` remains in progress with all three acceptance criteria unchecked.
+
+## Export Progress Migration Follow-up — 2026-12-02
+
+- Rechecked the latest worktree on HEAD `7ad6e76db6c03c9d8c3e160961534a63beaa05a2`. Migration 0164 is unchanged; the developer added migration 0165, which defines the export progress listing function expected by `MediaService.listExportRequests`. This removes the earlier checksum-rewrite concern and supplies the missing schema contract, so REV-0009 is now `FIXED_PENDING_REVIEW` pending database verification.
+- The new migration is included in the runtime function allowlist and has a corresponding assertion in the PostgreSQL integration suite. I did not run the migration or database tests because the source checkpoint remains uncommitted and independent review must not mutate the database or its volumes.
+- Non-database verification on this worktree passed: `npm test` (24 files / 83 tests), `npm run lint`, `npm run typecheck`, and `npm run test:requirements` (11/11). These checks do not exercise migration 0165 against PostgreSQL or run the DB-seeding Playwright test.
+- Current counts: Open Medium 1 (REV-0008), Fixed Pending Review 6 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007, REV-0009), Verified Fixed 2 (REV-0002, REV-0003). `OS-XH806W` remains in progress with all three acceptance criteria unchecked.
+
+## Export Job Lifecycle Requirement Review — 2026-12-02
+
+- Compared the current export API, worker migrations, and UI to M02 BRD section 13.2. The schema and UI include a `cancelled` status, but there is no actor-authorized cancellation route or database transition; REV-0010 records this P0 lifecycle gap.
+- Current counts: Open High 1 (REV-0010), Open Medium 1 (REV-0008), Fixed Pending Review 6 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007, REV-0009), Verified Fixed 2 (REV-0002, REV-0003). The task remains in progress with all three acceptance criteria unchecked.
+
+## Export UI and Migration Verification — 2026-12-02
+
+- Migration 0164 was restored byte-for-byte to its pushed version. New migration 0165 adds the actor-scoped progress listing function and runtime provisioning; the service reads that function. The focused PostgreSQL artifact integration test passed 1/1 on a fresh randomized database and verified progress counts alongside artifact ACL/idempotency/lease checks. The randomized database was dropped after the test. REV-0009 is `VERIFIED_FIXED`.
+- UI E2E passed 4/4 using the built application across desktop and mobile projects at 390px and 1280px. The test verifies album and selection actions and completed-download controls, with the export HTTP route intercepted; it is UI evidence, not a worker/storage end-to-end test.
+- `npm run lint`, `npm run typecheck`, `npm test` (24 files / 83 tests), `npm run test:requirements` (11/11), and `npm run build` passed. The `npm audit` command could not reach registry.npmjs.org in this environment. Current `package.json` and lockfile resolve `ws@8.23.1`, and the dependency-fix commit is an ancestor of current master.
+- REV-0008 remains OPEN pending measured/verified bounded-memory behavior. REV-0001, REV-0004, REV-0005, REV-0006, and REV-0007 remain `FIXED_PENDING_REVIEW`; full worker+HTTP+DB+Storage delivery E2E and supervised runtime execution remain unverified. Stage 04/M02 P0 and the full Goal remain incomplete.

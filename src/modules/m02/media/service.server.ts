@@ -190,6 +190,8 @@ export class MediaService {
       scope: "selection" | "album";
       status: "queued" | "processing" | "completed" | "failed" | "cancelled";
       item_count: number;
+      exported_count: number;
+      skipped_count: number;
       created_at: string;
       completed_at: string | null;
     }>
@@ -200,10 +202,12 @@ export class MediaService {
       scope: "selection" | "album";
       status: "queued" | "processing" | "completed" | "failed" | "cancelled";
       item_count: number;
+      exported_count: number;
+      skipped_count: number;
       created_at: string;
       completed_at: string | null;
     }>(
-      "SELECT id,scope,status,item_count,created_at,completed_at FROM app_internal.list_media_export_requests($1)",
+      "SELECT id,scope,status,item_count,exported_count,skipped_count,created_at,completed_at FROM app_internal.list_media_export_progress($1)",
       [hash],
     );
     return result.rows;

@@ -2754,7 +2754,7 @@ VALUES ('{grant}','{media}','{owner}','{partner}','{space}','viewer',true);
 COMMIT;""",self.database)
         job=sql(f"SELECT app_internal.create_media_export_request(repeat('b',64),'{uuid.uuid4()}','selection',NULL,ARRAY['{media}'::uuid]);",self.database)
         role='media_export_artifact_probe_'+uuid.uuid4().hex
-        functions='app_internal.claim_media_export_job(integer),app_internal.resolve_media_export_source(uuid,uuid,uuid),app_internal.record_media_export_progress(uuid,uuid,integer,integer),app_internal.complete_media_export_job(uuid,uuid,uuid,bigint,text,uuid[],timestamptz),app_internal.read_media_export_artifact(text,uuid)'
+        functions='app_internal.claim_media_export_job(integer),app_internal.resolve_media_export_source(uuid,uuid,uuid),app_internal.record_media_export_progress(uuid,uuid,integer,integer),app_internal.complete_media_export_job(uuid,uuid,uuid,bigint,text,uuid[],timestamptz),app_internal.read_media_export_artifact(text,uuid),app_internal.list_media_export_progress(text)'
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION {functions} TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         claimed=sql(f"SET ROLE {role}; SELECT job_id::text||':'||lease_token::text FROM app_internal.claim_media_export_job(60);",self.database)
@@ -2762,6 +2762,7 @@ COMMIT;""",self.database)
         self.assertEqual(claimed_job,job)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.resolve_media_export_source('{job}','{lease}','{media}');",self.database),'1')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.record_media_export_progress('{job}','{lease}',1,0);",self.database),'t')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT exported_count::text||':'||skipped_count::text FROM app_internal.list_media_export_progress(repeat('b',64)) WHERE id='{job}';",self.database),'1:0')
         lease_after=sql(f"SELECT lease_expires_at>now()+interval '110 seconds' FROM m02.media_export_jobs WHERE id='{job}';",self.database)
         self.assertEqual(lease_after,'t')
         artifact=str(uuid.uuid4())

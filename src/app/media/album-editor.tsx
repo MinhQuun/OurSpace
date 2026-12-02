@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import AlbumTrash from "./album-trash";
 import Link from "next/link";
+import MediaExportJobs from "./export-jobs";
 
 type Detail = {
   id: string;
@@ -272,6 +273,7 @@ export default function AlbumEditor({
             </a>
           </p>
           <p>Gói metadata không chứa ảnh gốc, GPS hoặc đường dẫn lưu trữ.</p>
+          <MediaExportJobs albumId={id} />
           <p>
             Quyền album và quyền ảnh/video độc lập. Chia sẻ album không tự chia
             sẻ media riêng tư bên trong.

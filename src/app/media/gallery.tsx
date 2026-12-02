@@ -21,6 +21,7 @@ import AlbumFilter from "./album-filter";
 import AlbumCreate from "./album-create";
 import AlbumEditor from "./album-editor";
 import AlbumLibrary from "./album-library";
+import MediaExportJobs from "./export-jobs";
 
 type Media = {
   id: string;
@@ -1931,6 +1932,7 @@ export default function Gallery() {
           </>
         )}
         {batchReport && <p role="status">{batchReport}</p>}
+        {selectionMode && <MediaExportJobs mediaIds={selectedIds} />}
       </section>
       {error && <p role="alert">{error}</p>}
       {orderFilteredMessage && (
