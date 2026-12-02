@@ -2734,6 +2734,29 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.resolve_media_export_source('{job}','{lease2}','{media}');",self.database),'0')
         self.assertEqual(sql(f"SELECT has_table_privilege('{role}','m02.media_export_jobs','SELECT');",self.database),'f')
 
+    def test_m02_media_export_source_includes_only_authorized_metadata(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{owner}',repeat('a',64),now()+interval '1 hour');",self.database)
+        media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Metadata source','image/jpeg','media','{uuid.uuid4()}',128,repeat('a',64));",self.database)
+        sql(f"SELECT app_internal.update_media_memory_date(repeat('a',64),'{uuid.uuid4()}','{media}',NULL,(SELECT version FROM m02.media WHERE id='{media}'),'2024-05-06'::date);",self.database)
+        sql(f"SELECT app_internal.update_media_tags(repeat('a',64),'{uuid.uuid4()}','{media}',NULL,(SELECT version FROM m02.media WHERE id='{media}'),ARRAY['anniversary']);",self.database)
+        tag_id=sql(f"SELECT id FROM m02.tags WHERE owner_id='{owner}' AND value='anniversary';",self.database)
+        album=sql(f"SELECT app_internal.register_album(repeat('a',64),'{uuid.uuid4()}','Authorized album',NULL);",self.database)
+        sql(f"SELECT app_internal.add_media_to_album(repeat('a',64),'{uuid.uuid4()}','{album}','{media}');",self.database)
+        job=sql(f"SELECT app_internal.create_media_export_request(repeat('a',64),'{uuid.uuid4()}','album','{album}',ARRAY[]::uuid[]);",self.database)
+        role='media_export_metadata_probe_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.claim_media_export_job(integer),app_internal.resolve_media_export_source(uuid,uuid,uuid) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        claimed=sql(f"SET ROLE {role}; SELECT job_id::text||':'||lease_token::text FROM app_internal.claim_media_export_job(60);",self.database)
+        claimed_job,lease=claimed.split(':')
+        self.assertEqual(claimed_job,job)
+        projection=f"SET ROLE {role}; SELECT coalesce(album_title,'NULL')||'|'||memory_date||'|'||(tags->0->>'id')||'|'||(tags->0->>'value') FROM app_internal.resolve_media_export_source('{job}','{lease}','{media}');"
+        self.assertEqual(sql(projection,self.database),f'Authorized album|2024-05-06|{tag_id}|anniversary')
+        sql(f"UPDATE m10.resources SET access_mode='conditional' WHERE id='{album}';",self.database)
+        self.assertEqual(sql(projection,self.database),f'NULL|2024-05-06|{tag_id}|anniversary')
+
     def test_m02_media_export_cancellation_is_actor_scoped_and_fenced(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'

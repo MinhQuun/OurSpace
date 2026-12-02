@@ -26,6 +26,21 @@ function withDigest(location: { bucket: string; object_key: string; byte_size: n
   return { ...location, sha256: createHash("sha256").update(bytes).digest("hex") };
 }
 
+function readStoredZipEntry(archive: Buffer, wanted: string): Buffer {
+  let offset = 0;
+  while (archive.readUInt32LE(offset) === 0x04034b50) {
+    const nameLength = archive.readUInt16LE(offset + 26);
+    const extraLength = archive.readUInt16LE(offset + 28);
+    const byteLength = archive.readUInt32LE(offset + 18);
+    const nameStart = offset + 30;
+    const name = archive.toString("utf8", nameStart, nameStart + nameLength);
+    const dataStart = nameStart + nameLength + extraLength;
+    if (name === wanted) return archive.subarray(dataStart, dataStart + byteLength);
+    offset = dataStart + byteLength;
+  }
+  throw new Error(`ZIP entry not found: ${wanted}`);
+}
+
 describe("MediaExportWorker finalization recovery", () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => vi.unstubAllGlobals());
@@ -37,8 +52,8 @@ describe("MediaExportWorker finalization recovery", () => {
     const job = {
       job_id: "00000000-0000-4000-8000-000000000001",
       actor_id: "00000000-0000-4000-8000-000000000002",
-      scope: "selection" as const,
-      album_id: null,
+      scope: "album" as const,
+      album_id: "00000000-0000-4000-8000-000000000006",
       media_ids: ["00000000-0000-4000-8000-000000000003"],
       lease_token: "00000000-0000-4000-8000-000000000004",
     };
@@ -56,6 +71,9 @@ describe("MediaExportWorker finalization recovery", () => {
               original_name: "camera.jpg",
               mime_type: "image/jpeg",
               title: "Synthetic photo",
+              album_title: "Our anniversary",
+              memory_date: "2024-05-06",
+              tags: [{ id: "tag-1", value: "anniversary" }],
             },
           ],
         };
@@ -95,6 +113,18 @@ describe("MediaExportWorker finalization recovery", () => {
     );
     expect(storage.remove).not.toHaveBeenCalled();
     expect(objects.size).toBe(1);
+    const manifest = JSON.parse(
+      readStoredZipEntry([...objects.values()][0], "manifest.json").toString("utf8"),
+    );
+    expect(manifest.version).toBe(2);
+    expect(manifest.album).toEqual({ id: job.album_id, title: "Our anniversary" });
+    expect(manifest.items).toEqual([
+      expect.objectContaining({
+        id: job.media_ids[0],
+        memoryDate: "2024-05-06",
+        tags: [{ id: "tag-1", value: "anniversary" }],
+      }),
+    ]);
   });
 
   it("removes an unreferenced artifact after a queued cancellation wins finalization", async () => {

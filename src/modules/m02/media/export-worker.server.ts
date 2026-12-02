@@ -15,6 +15,8 @@ type ClaimedJob = {
   lease_token: string;
 };
 
+type ExportTag = { id: string; value: string };
+
 type Source = {
   bucket: string;
   object_key: string;
@@ -23,6 +25,9 @@ type Source = {
   original_name: string | null;
   mime_type: string;
   title: string;
+  album_title: string | null;
+  memory_date: string | null;
+  tags: ExportTag[];
 };
 
 type ExportedItem = {
@@ -31,6 +36,8 @@ type ExportedItem = {
   title: string;
   mimeType: string;
   byteSize: number;
+  memoryDate: string | null;
+  tags: ExportTag[];
   archivePath: string;
 };
 
@@ -65,6 +72,7 @@ export class MediaExportWorker {
     try {
       const entries: Array<{ name: string; bytes: Uint8Array }> = [];
       const exported: ExportedItem[] = [];
+      let albumTitle: string | null = null;
       let skipped = 0;
       let sourceBytes = 0;
       for (const mediaId of job.media_ids) {
@@ -77,6 +85,10 @@ export class MediaExportWorker {
           skipped++;
           await this.recordProgress(job, exported.length, skipped);
           continue;
+        }
+        if (job.scope === "album") {
+          if (!source.album_title) throw new Error("Album export authorization changed");
+          albumTitle = source.album_title;
         }
         const location = {
           bucket: source.bucket,
@@ -109,6 +121,8 @@ export class MediaExportWorker {
           title: source.title,
           mimeType: source.mime_type,
           byteSize: location.byte_size,
+          memoryDate: source.memory_date ?? null,
+          tags: source.tags ?? [],
           archivePath,
         });
         await this.recordProgress(job, exported.length, skipped);
@@ -119,10 +133,10 @@ export class MediaExportWorker {
         JSON.stringify(
           {
             format: "our-space.media-export",
-            version: 1,
+            version: 2,
             jobId: job.job_id,
             scope: job.scope,
-            albumId: job.album_id,
+            album: job.album_id ? { id: job.album_id, title: albumTitle } : null,
             requestedCount: job.media_ids.length,
             exportedCount: exported.length,
             skippedCount: skipped,
