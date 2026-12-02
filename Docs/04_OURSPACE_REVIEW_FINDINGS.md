@@ -2,7 +2,7 @@
 
 ## Review Overview
 
-- Last reviewed commit: `3fae92f8d5066d9fd3fc62000948743cf775d533` (`docs(m02): record export UI verification`; pushed to origin/master; source checkpoint `65b71a6fb56eafa2933eca7507b767598f20cd79` reviewed; current E2E test delta reviewed statically)
+- Last reviewed commit: `9ccf1abfb3c76b4b0e7d032c3712d6db99c41a19` (`test(m02): verify live export listing endpoint`; pushed to origin/master; live authenticated listing result verified)
 - Last review timestamp: 2026-12-02 (Asia/Saigon)
 - Current stage: Stage 04 — M02 Media Library; export UI integration in progress
 - Overall assessment: One high and one medium finding remain open, five are fixed pending review, and three are verified fixed. The active task is incomplete and its implementation has not been fully validated; this is not a Stage 04 or M02 P0 acceptance.
@@ -358,11 +358,12 @@
 ## Live Export Listing Test Follow-up — 2026-12-02
 
 - The uncommitted UI E2E test now performs a live authenticated `GET /api/media/export` before installing the export-route mock and expects HTTP 200 with an empty job list. The selection/album POST and completed-download UI interactions remain route-intercepted.
-- I reviewed this test delta statically but did not run it because it seeds database fixtures. It adds coverage for the real listing route's empty state, not a live job's progress counts; the focused PostgreSQL integration assertion covers the progress-count function separately.
+- The implementation ran 4/4 desktop/mobile E2E passes with the live authenticated empty-list GET. It covers the listing route's empty state, while the focused PostgreSQL integration assertion covers progress-count values separately. Neither check verifies worker execution or artifact delivery.
 - No new finding was confirmed. Current counts: Open High 1 (REV-0010), Open Medium 1 (REV-0008), Fixed Pending Review 5 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007), Verified Fixed 3 (REV-0002, REV-0003, REV-0009). `OS-XH806W` remains in progress with all three acceptance criteria unchecked.
 
 ## Live Export List Endpoint Addendum — 2026-12-02
 
 - After reviewing this file, applied migrations 0162–0165 to the local dev database with checksum verification for each newly applied migration; the existing 0161 history record was untouched. Granted the new allowlisted listing function to the local runtime role.
 - Added a real authenticated export-list GET to the UI E2E and reran desktop/mobile projects at 390px and 1280px: 4/4 PASS. The GET returned HTTP 200 with an empty actor-scoped job list before the later UI actions used an intercepted export API. REV-0009 endpoint verification is met. This does not verify worker execution or artifact delivery.
+- Commit `9ccf1abfb3c76b4b0e7d032c3712d6db99c41a19` containing the endpoint regression test and report/review updates is pushed to `origin/master`; remote SHA matched.
 - REV-0008 (memory) and REV-0010 (cancellation) remain OPEN; REV-0001/4/5/6/7 remain pending review. No M02 P0 or Stage 04 completion is claimed.
