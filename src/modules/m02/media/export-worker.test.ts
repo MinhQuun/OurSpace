@@ -129,6 +129,73 @@ describe("MediaExportWorker finalization recovery", () => {
     ]);
   });
 
+  it("packages the exact requested variant bytes and source metadata", async () => {
+    const mediaId = "00000000-0000-4000-8000-000000000061";
+    const variantId = "00000000-0000-4000-8000-000000000062";
+    const originalBytes = Buffer.from("original with sensitive metadata");
+    const variantBytes = Buffer.from("processed variant bytes");
+    const variantObjectKey = "00000000-0000-4000-8000-000000000063";
+    let archive: Buffer<ArrayBufferLike> = Buffer.alloc(0);
+    const query = vi.fn(async (statement: string) => {
+      if (statement.includes("claim_media_export_job"))
+        return { rows: [{
+          job_id: "00000000-0000-4000-8000-000000000064",
+          actor_id: "00000000-0000-4000-8000-000000000065",
+          scope: "selection",
+          album_id: null,
+          media_ids: [mediaId],
+          lease_token: "00000000-0000-4000-8000-000000000066",
+        }] };
+      if (statement.includes("resolve_media_export_source"))
+        return { rows: [{
+          bucket: "media",
+          object_key: variantObjectKey,
+          byte_size: variantBytes.byteLength,
+          sha256: createHash("sha256").update(variantBytes).digest("hex"),
+          original_name: "camera-original.jpg",
+          mime_type: "image/webp",
+          title: "Processed photo",
+          album_title: null,
+          memory_date: null,
+          tags: [],
+          source_variant_id: variantId,
+        }] };
+      if (statement.includes("complete_media_export_job"))
+        return { rows: [{ complete_media_export_job: true }] };
+      if (statement.includes("fail_media_export_job"))
+        return { rows: [{ fail_media_export_job: true }] };
+      return { rows: [{ record_media_export_progress: true }] };
+    });
+    const storage = {
+      read: vi.fn(async (location: { object_key: string }) =>
+        location.object_key === variantObjectKey ? variantBytes : originalBytes,
+      ),
+      writeStream: vi.fn(async (location: { bucket: string; object_key: string; byte_size: number }, stream: ReadableStream<Uint8Array>) => {
+        archive = await collectStream(stream);
+        return withDigest(location, archive);
+      }),
+      remove: vi.fn(async () => undefined),
+    };
+    const worker = new MediaExportWorker({ query } as never, storage as never, 1024 * 1024);
+
+    await expect(worker.processNext()).resolves.toBe("completed");
+    expect(storage.read).toHaveBeenCalledWith(expect.objectContaining({
+      bucket: "media",
+      object_key: variantObjectKey,
+      byte_size: variantBytes.byteLength,
+    }));
+    expect(readStoredZipEntry(archive, `media/${mediaId}.webp`)).toEqual(variantBytes);
+    expect(archive.includes(originalBytes)).toBe(false);
+    const manifest = JSON.parse(readStoredZipEntry(archive, "manifest.json").toString("utf8"));
+    expect(manifest.items).toEqual([expect.objectContaining({
+      id: mediaId,
+      sourceVariantId: variantId,
+      mimeType: "image/webp",
+      byteSize: variantBytes.byteLength,
+      archivePath: `media/${mediaId}.webp`,
+    })]);
+  });
+
   it("removes an unreferenced artifact after a queued cancellation wins finalization", async () => {
     const sourceBytes = Buffer.from("image");
     let objectKey = "";
