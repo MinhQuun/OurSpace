@@ -7,6 +7,13 @@ export class StorageUnavailableError extends Error {
   }
 }
 
+export class StorageObjectUnavailableError extends Error {
+  constructor() {
+    super("Storage object is unavailable or failed integrity verification");
+    this.name = "StorageObjectUnavailableError";
+  }
+}
+
 export type BinaryLocation = {
   bucket: string;
   object_key: string;
@@ -130,6 +137,22 @@ export class PrivateStorage {
           signal: abort,
         },
       );
+      if (response.status === 404) throw new StorageObjectUnavailableError();
+      if (response.status === 400) {
+        let missing = false;
+        try {
+          const body: unknown = await response.json();
+          missing =
+            !!body &&
+            typeof body === "object" &&
+            (("statusCode" in body && body.statusCode === "404") ||
+              ("code" in body && body.code === "NoSuchKey"));
+        } catch {
+          throw new Error();
+        }
+        if (missing) throw new StorageObjectUnavailableError();
+        throw new Error();
+      }
       reader = response.body?.getReader();
       if (response.status !== 200 || !reader) throw new Error();
       const length = response.headers.get("content-length");
@@ -137,7 +160,7 @@ export class PrivateStorage {
         length !== null &&
         (!/^\d+$/.test(length) || Number(length) !== location.byte_size)
       )
-        throw new Error();
+        throw new StorageObjectUnavailableError();
       const chunks: Uint8Array[] = [];
       let received = 0;
       const hash = createHash("sha256");
@@ -145,8 +168,9 @@ export class PrivateStorage {
         const { done, value } = await reader.read();
         if (done) break;
         received += value.byteLength;
-        if (received > location.byte_size || received > this.maxBytes)
-          throw new Error();
+        if (received > location.byte_size)
+          throw new StorageObjectUnavailableError();
+        if (received > this.maxBytes) throw new Error();
         hash.update(value);
         chunks.push(value);
       }
@@ -154,12 +178,39 @@ export class PrivateStorage {
         received !== location.byte_size ||
         hash.digest("hex") !== location.sha256
       )
-        throw new Error();
+        throw new StorageObjectUnavailableError();
       return Buffer.concat(chunks, received);
-    } catch {
+    } catch (error) {
+      if (error instanceof StorageObjectUnavailableError) throw error;
       throw new StorageUnavailableError();
     } finally {
       await reader?.cancel().catch(() => undefined);
+    }
+  }
+
+  /** Remove only a server-resolved private object after its DB finalization fails. */
+  async remove(location: BinaryLocation, signal?: AbortSignal): Promise<void> {
+    try {
+      this.validate(location);
+      const abort = signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(30_000)])
+        : AbortSignal.timeout(30_000);
+      const credential = await this.credential();
+      if (!credential || /[\r\n]/.test(credential)) throw new Error();
+      const response = await fetch(
+        `${this.base}/object/${location.bucket}/${location.object_key}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${credential}` },
+          cache: "no-store",
+          redirect: "error",
+          signal: abort,
+        },
+      );
+      await response.body?.cancel();
+      if (response.status !== 200 && response.status !== 204) throw new Error();
+    } catch {
+      throw new StorageUnavailableError();
     }
   }
 }

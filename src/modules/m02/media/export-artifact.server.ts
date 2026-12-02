@@ -1,0 +1,50 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import type { createDatabase } from "../../../server/database.server";
+import type { PrivateStorage } from "../../../server/private-storage.server";
+
+type Artifact = {
+  bucket: string;
+  object_key: string;
+  byte_size: string | number;
+  sha256: string;
+  expires_at: Date | string;
+};
+
+export class MediaExportArtifactService {
+  constructor(
+    private readonly db: ReturnType<typeof createDatabase>,
+    private readonly storage: PrivateStorage,
+  ) {}
+
+  async read(session: string, jobId: string, signal?: AbortSignal) {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(session) ||
+      Buffer.from(session, "base64url").toString("base64url") !== session)
+      return null;
+    const sessionHash = createHash("sha256").update(session).digest("hex");
+    const query = () =>
+      this.db.query<Artifact>(
+        "SELECT bucket,object_key,byte_size,sha256,expires_at FROM app_internal.read_media_export_artifact($1,$2)",
+        [sessionHash, jobId],
+      );
+    const first = (await query()).rows[0];
+    if (!first || signal?.aborted) return null;
+    const location = {
+      bucket: first.bucket,
+      object_key: first.object_key,
+      byte_size: Number(first.byte_size),
+      sha256: first.sha256,
+    };
+    const bytes = await this.storage.read(location, signal);
+    if (signal?.aborted) return null;
+    const latest = (await query()).rows[0];
+    if (
+      !latest || latest.bucket !== first.bucket ||
+      latest.object_key !== first.object_key ||
+      Number(latest.byte_size) !== location.byte_size ||
+      latest.sha256 !== location.sha256 ||
+      new Date(latest.expires_at).getTime() <= Date.now()
+    ) return null;
+    return { bytes, expiresAt: new Date(latest.expires_at) };
+  }
+}

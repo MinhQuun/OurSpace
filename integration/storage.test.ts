@@ -18,6 +18,7 @@ import { MediaOriginalDownloadService } from "../src/modules/m02/media/original-
 import { PermissionService } from "../src/modules/m10/permissions/service.server";
 import {
   PrivateStorage,
+  StorageObjectUnavailableError,
   StorageUnavailableError,
 } from "../src/server/private-storage.server";
 
@@ -75,8 +76,13 @@ test("private transport verifies real bytes and fails closed on integrity/access
       { ...location, sha256: "0".repeat(64) },
       { ...location, byte_size: 8192 },
       { ...location, byte_size: 8194 },
-      { ...location, byte_size: 20000 },
       { ...location, object_key: randomUUID() },
+    ])
+      await expect(storage.read(invalid)).rejects.toThrow(
+        StorageObjectUnavailableError,
+      );
+    for (const invalid of [
+      { ...location, byte_size: 20000 },
       { ...location, object_key: "../other" },
       { ...location, bucket: "../other" },
     ])
@@ -89,7 +95,7 @@ test("private transport verifies real bytes and fails closed on integrity/access
       16384,
     );
     await expect(unprivileged.read(location)).rejects.toThrow(
-      "Storage operation unavailable",
+      StorageObjectUnavailableError,
     );
     const controller = new AbortController();
     controller.abort();
@@ -125,6 +131,25 @@ test("transport rejects unsafe configuration without exposing credentials", () =
       "Storage operation unavailable",
     );
   }
+});
+
+test("private export artifact bucket accepts verified writes and cleanup", async () => {
+  const headers = { Authorization: `Bearer ${credential()}` };
+  const bucket = await fetch(`${base}/bucket/media-exports`, { headers });
+  expect(bucket.status).toBe(200);
+  expect((await bucket.json()).public).toBe(false);
+  const bytes = Buffer.from("synthetic private export artifact");
+  const location = {
+    bucket: "media-exports",
+    object_key: randomUUID(),
+    byte_size: bytes.byteLength,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+  };
+  const storage = new PrivateStorage(base, async () => credential(), 1024);
+  await storage.write(location, bytes);
+  expect(await storage.read(location)).toEqual(bytes);
+  await storage.remove(location);
+  await expect(storage.read(location)).rejects.toThrow(StorageObjectUnavailableError);
 });
 
 test("download service rechecks live source ACL around real Storage bytes", async () => {

@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import subprocess
 import time
 from urllib.error import HTTPError
@@ -35,29 +36,41 @@ def token(role, subject=None):
     return (data + b'.' + encode(signature)).decode()
 
 
-def provision_media_bucket():
+def provision_private_bucket(bucket_id):
+    if not isinstance(bucket_id, str) or not re.fullmatch(r'[a-z][a-z0-9-]{0,62}', bucket_id):
+        raise ValueError('Invalid local Storage bucket id')
     headers = {
         'Authorization': 'Bearer ' + token('service_role'),
         'Content-Type': 'application/json',
     }
-    request = Request(
+    create_request = Request(
         'http://127.0.0.1:55435/bucket',
-        data=json.dumps({'id': 'media', 'name': 'media', 'public': False}).encode(),
+        data=json.dumps({'id': bucket_id, 'name': bucket_id, 'public': False}).encode(),
         headers=headers,
         method='POST',
     )
+    create_error = None
     try:
-        with urlopen(request, timeout=15) as response:
+        with urlopen(create_request, timeout=15):
+            pass
+    except HTTPError as error:
+        create_error = error
+
+    get_request = Request('http://127.0.0.1:55435/bucket/' + bucket_id, headers=headers)
+    try:
+        with urlopen(get_request, timeout=15) as response:
             bucket = json.loads(response.read())
-    except HTTPError as create_error:
-        request = Request('http://127.0.0.1:55435/bucket/media', headers=headers)
-        try:
-            with urlopen(request, timeout=15) as response:
-                bucket = json.loads(response.read())
-        except HTTPError:
+    except HTTPError:
+        if create_error:
             raise create_error
-    if bucket.get('id') != 'media' or bucket.get('public') is not False:
-        raise RuntimeError('Private media Storage bucket is unavailable')
+        raise
+    if bucket.get('id') != bucket_id or bucket.get('public') is not False:
+        raise RuntimeError('Private Storage bucket is unavailable')
+
+
+def provision_media_bucket():
+    provision_private_bucket('media')
+    provision_private_bucket('media-exports')
 
 
 def provision():

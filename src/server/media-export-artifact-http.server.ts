@@ -1,0 +1,63 @@
+import "server-only";
+import type { MediaExportArtifactService } from "../modules/m02/media/export-artifact.server";
+import type { PairingService } from "../modules/m10/pairing/service.server";
+import type { SessionService } from "../modules/m10/auth/session.server";
+import { DatabaseUnavailableError } from "./database.server";
+import { StorageObjectUnavailableError } from "./private-storage.server";
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const sessionPattern = /^ourspace_session=[0-9a-f-]{36}:([A-Za-z0-9_-]{43})$/;
+
+export function mediaExportArtifactHandler(d: {
+  origin: string;
+  sessions: Pick<SessionService, "actor">;
+  budgets: Pick<PairingService, "consumeRequest">;
+  artifacts: Pick<MediaExportArtifactService, "read">;
+}) {
+  if (new URL(d.origin).origin !== d.origin) throw new Error("Invalid export origin");
+  return async (request: Request, jobId: string): Promise<Response> => {
+    const headers = new Headers({
+      "Cache-Control": "private, no-store, max-age=0",
+      Vary: "Cookie",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      "Cross-Origin-Resource-Policy": "same-origin",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+    });
+    const fail = (error: string, status: number) =>
+      Response.json({ error }, { status, headers });
+    try {
+      if (request.method !== "GET") {
+        headers.set("Allow", "GET");
+        return fail("method_not_allowed", 405);
+      }
+      if (
+        request.headers.get("sec-fetch-site") === "cross-site" ||
+        request.headers.get("sec-fetch-site") === "same-site" ||
+        (request.headers.has("origin") && request.headers.get("origin") !== d.origin)
+      ) return fail("forbidden", 403);
+      const cookies = (request.headers.get("cookie") ?? "").split(";").map(v => v.trim()).filter(v => v.startsWith("ourspace_session="));
+      const match = cookies.length === 1 ? sessionPattern.exec(cookies[0]) : null;
+      if (!match || !(await d.sessions.actor(match[1]))) return fail("unauthenticated", 401);
+      if (!uuid.test(jobId) || new URL(request.url).search || request.headers.has("range"))
+        return fail("not_found", request.headers.has("range") ? 416 : 404);
+      const budget = await d.budgets.consumeRequest(match[1], "media_export_list");
+      if (!budget.allowed) {
+        headers.set("Retry-After", String(budget.retry_after));
+        return fail("rate_limited", 429);
+      }
+      const artifact = await d.artifacts.read(match[1], jobId, request.signal);
+      if (!artifact || request.signal.aborted) return fail("not_found", 404);
+      headers.set("Content-Type", "application/zip");
+      headers.set("Content-Disposition", `attachment; filename="our-space-export-${jobId}.zip"`);
+      headers.set("Content-Length", String(artifact.bytes.byteLength));
+      return new Response(new Uint8Array(artifact.bytes), { headers });
+    } catch (error) {
+      if (request.signal.aborted || error instanceof StorageObjectUnavailableError)
+        return fail("not_found", 404);
+      if (error instanceof DatabaseUnavailableError && error.reason === "denied")
+        return fail("unauthenticated", 401);
+      return fail("unavailable", 503);
+    }
+  };
+}

@@ -2,14 +2,16 @@
 
 ## Review Overview
 
-- Last reviewed commit: `1a463b77a47ae6a41cb96ed604bbce9b238ae6fe` (`docs: record CI and M02 worker checkpoints`)
+- Last reviewed commit: `f7e73d8086800582d853e2f83b47dcd15fce274b` (`docs: require review findings before goal fixes`)
 - Last review timestamp: 2026-12-02 (Asia/Saigon)
 - Current stage: Stage 04 — M02 Media Library; export worker implementation in progress
-- Overall assessment: One medium severity artifact durability finding is open in the uncommitted export-worker slice. The active task is incomplete and its uncommitted implementation has not been validated; this is not a Stage 04 or M02 P0 acceptance.
+- Overall assessment: One medium finding remains open, five are fixed pending review, and two are verified fixed in the uncommitted export-worker and artifact-delivery slice. The active task is incomplete and its implementation has not been fully validated; this is not a Stage 04 or M02 P0 acceptance.
 - Open Critical: 0
 - Open High: 0
 - Open Medium: 1
 - Open Low: 0
+- Fixed Pending Review: 5
+- Verified Fixed: 2
 
 ## Findings
 
@@ -21,17 +23,157 @@
 - Related BRD: M02 BRD, section 13.2 (Export)
 - Related Decision / AC: AC-M02-54, AC-M02-56
 - Severity: MEDIUM
-- Status: OPEN
+- Status: FIXED_PENDING_REVIEW
 - Affected files: `src/modules/m02/media/export-worker.server.ts`, `db/migrations/0164_m02_media_export_artifacts.sql`
-- Evidence: `export-worker.server.ts:130-143` uploads the artifact and then calls `complete_media_export_job`; `export-worker.server.ts:146-151` removes the uploaded object on any thrown error. Migration `0164_m02_media_export_artifacts.sql:128-132` inserts the artifact row and marks the job `completed` in the completion function.
-- Actual behavior: If PostgreSQL commits the completion function but the client loses the response (for example, a connection interruption after commit), the query rejects and enters the catch block. The catch block deletes the artifact object even though the committed job is `completed` and its artifact row points to that object. The follow-up failure update cannot change a completed job, leaving a completed export that cannot be downloaded.
+- Evidence: The former unconditional cleanup in `export-worker.server.ts:146-151` has been replaced by `finalizeMediaExport` at lines 133-161. The current migration `0164_m02_media_export_artifacts.sql:111-117` returns true for a repeated completion only when the completed job's bucket, object key, size, hash, media IDs, and expiry match. The worker computes expiry once before retrying (`export-worker.server.ts:132`), and both unit tests model the repeated completion as true. `scripts/integration_db.py:2767-2770` now calls the SQL completion function twice with identical arguments and asserts both results are true.
+- Actual behavior: The initial implementation could delete an artifact after completion committed but its response was lost. The helper and SQL migration now make an exact repeated completion idempotent. The Build Report records a focused PostgreSQL artifact ACL/idempotency integration pass (1/1), but this review could not independently rerun it because Docker Engine access is denied. The worker lost-response case remains mocked rather than combined with the real database function, so this finding remains `FIXED_PENDING_REVIEW`.
 - Expected behavior: An ambiguous completion result must not delete an object that may already be referenced by a committed completed job. Reconcile the job/artifact state or use an idempotent finalization and cleanup protocol before removal.
-- Reproduction steps: With a test database and private Storage, allow `complete_media_export_job` to commit, then simulate dropping the database response before the worker receives it. Observe that the catch path removes the object while the database row remains completed.
-- Impact: A transient database/network failure can permanently break a successfully completed export and leave inconsistent artifact state.
-- Recommended fix: On a finalization error, query authoritative job/artifact state using a fresh connection and delete only when the object is proven unreferenced; alternatively implement an idempotent pending-artifact/reconciliation lifecycle so cleanup cannot race a committed completion.
-- Verification criteria: Add a worker integration test that simulates a lost completion response after commit and proves the referenced object remains available, the job/artifact state is consistent, and retry/reconciliation is safe.
+- Reproduction steps: Run `MigrationIntegrationTests.test_m02_media_export_artifact_acl_at_completion_and_delivery` against a fresh disposable PostgreSQL database. It completes the same artifact twice, then verifies authorized read succeeds and read after grant revocation returns no row. A separate worker test should simulate response loss and exercise the migration's exact idempotent completion behavior.
+- Impact: The initial cleanup path could permanently break a completed export. The current code appears to address the issue, but PostgreSQL-backed verification is still missing.
+- Recommended fix: Keep cleanup fenced and idempotent completion tied to an exact artifact match; run the focused migration test and add a worker/database integration case for response loss.
+- Verification criteria: The focused database test passes on migration 0164, and a worker/database test simulates a commit with a lost response, confirms the retry matches the completed artifact, and verifies the referenced object remains readable.
 - First detected commit: Worktree based on `1a463b77a47ae6a41cb96ed604bbce9b238ae6fe` (finding is in uncommitted changes)
-- Last reviewed commit: `1a463b77a47ae6a41cb96ed604bbce9b238ae6fe`
+- Last reviewed commit: `f7e73d8086800582d853e2f83b47dcd15fce274b`
+
+### REV-0002 — A streamed overlength media response fails the entire export
+
+- Stage: Stage 04
+- Module: M02 Media Library — Export
+- Related Task: OS-XH806W
+- Related BRD: M02 BRD, section 13.2 (Export)
+- Related Decision / AC: D14; section 13.2 requires requested/exported/skipped totals, with errors counted as skipped
+- Severity: MEDIUM
+- Status: VERIFIED_FIXED
+- Affected files: `src/modules/m02/media/export-worker.server.ts`, `src/server/private-storage.server.ts`, `src/server/private-storage.test.ts`, `src/modules/m02/media/export-worker.test.ts`
+- Evidence: `PrivateStorage.read` classifies a streamed overlength object as `StorageObjectUnavailableError`, and `MediaExportWorker.processNext` catches that error as an item-level failure. The combined test `skips a real overlength Storage stream and packages the next object` uses the actual adapter and worker, asserts one skipped item, and verifies the later healthy object is in the artifact. A separate worker test confirms a global Storage outage fails the job. The focused seven-file suite passed, 18 tests total.
+- Actual behavior: The overlength object is skipped and the next readable object is packaged; a global Storage outage fails the job.
+- Expected behavior: All object-specific integrity failures should increment `skippedCount` and allow remaining readable items to be exported, while actual Storage service outages fail the job.
+- Reproduction steps: Configure a Storage response whose body yields more bytes than the source row's declared `byte_size`, then run the worker with a second healthy object. Verify the overlength object is counted as skipped and the healthy object is packaged.
+- Impact: Before the fix, a single corrupt or inconsistent object could prevent a multi-item export from completing. The combined regression now covers the item skip and the unaffected global-outage behavior.
+- Recommended fix: None required for this finding; retain the adapter-plus-worker and global-outage regression tests.
+- Verification criteria: A real `PrivateStorage.read` test with an overlong response is counted as an item-level skip by the worker; a global transport outage remains a job failure. **Met** by the combined test and the passing focused suite.
+- First detected commit: Worktree based on `f7e73d8086800582d853e2f83b47dcd15fce274b` (finding is in uncommitted changes)
+- Last reviewed commit: `f7e73d8086800582d853e2f83b47dcd15fce274b`
+
+### REV-0003 — Aggregate export limit is checked after reading the next object
+
+- Stage: Stage 04
+- Module: M02 Media Library — Export
+- Related Task: OS-XH806W
+- Related BRD: M02 BRD, section 13.2 (Export)
+- Related Decision / AC: D14; OS-XH806W AC 1 (bounded worker processing)
+- Severity: MEDIUM
+- Status: VERIFIED_FIXED
+- Affected files: `src/modules/m02/media/export-worker.server.ts`
+- Evidence: `processNext` checks `sourceBytes + location.byte_size > this.maxBytes` before `storage.read`. The worker test `does not read an object that exceeds the remaining aggregate budget` asserts that the over-budget object is never read and a later readable item is exported. The focused worker suite passed as part of the 10-test run on 2026-12-02.
+- Actual behavior: An object that exceeds the remaining aggregate budget is skipped without reading its bytes, and the worker can continue with the next eligible item.
+- Expected behavior: The aggregate byte limit is enforced before fetching an object whose declared size would exceed the remaining budget, so the worker does not read and buffer data beyond its configured processing bound.
+- Reproduction steps: Set `maxBytes` to 500 MiB, queue authorized items sized 400 MiB and 200 MiB, and assert the second `storage.read` is not called.
+- Impact: An oversized export can consume memory and Storage bandwidth beyond the configured cap, increasing worker resource exhaustion risk.
+- Recommended fix: Add a worker regression test proving an over-budget next object is not read and the job accounts for it safely.
+- Verification criteria: The worker regression test proves the over-budget object is not read and the job accounts for it without fetching bytes beyond the bound. **Met** by the focused worker unit test.
+- First detected commit: Worktree based on `f7e73d8086800582d853e2f83b47dcd15fce274b` (finding is in uncommitted changes)
+- Last reviewed commit: `f7e73d8086800582d853e2f83b47dcd15fce274b`
+
+### REV-0004 — Production export bucket provisioning is not verified
+
+- Stage: Stage 04
+- Module: M02 Media Library — Export
+- Related Task: OS-XH806W
+- Related BRD: M02 BRD, section 13.2 (Export)
+- Related Decision / AC: AC-M02-54, AC-M02-56
+- Severity: MEDIUM
+- Status: FIXED_PENDING_REVIEW
+- Affected files: `src/modules/m02/media/export-worker.server.ts`, `scripts/local_storage.py`
+- Evidence: The worker writes artifacts to bucket `media-exports`; `scripts/local_storage.py` provisions both `media` and `media-exports` using `provision_private_bucket`. `integration/storage.test.ts` includes a private bucket write/integrity-read/delete case, and the Build Report records `npm run test:storage` passing 6/6. This review could not rerun that service test because Docker Engine access is denied. Production bucket provisioning is not evidenced.
+- Actual behavior: The local bootstrap provisions the required bucket, and the Build Report reports a passing isolated Storage write/read/delete check. Production environments without separate bucket setup remain unverified.
+- Expected behavior: Provision and verify the private export bucket before the worker accepts jobs, including in the standard local bootstrap and the deployment setup path.
+- Reproduction steps: Start a fresh isolated Storage instance with `python scripts/local_storage.py start`, inspect that both `media` and `media-exports` are private, then write/read/remove a test artifact from `media-exports`. The Build Report records this isolated test passing; verify the equivalent production bucket provisioning before enabling exports there.
+- Impact: The local bootstrap is covered, but any deployed environment that lacks a private `media-exports` bucket will fail artifact writes and cannot complete exports.
+- Recommended fix: Document or verify equivalent production provisioning before enabling the worker.
+- Verification criteria: A fresh local Storage setup and deployment setup both expose `media-exports` as private, and an integration check successfully writes, reads, and removes an export artifact there.
+- First detected commit: Worktree based on `f7e73d8086800582d853e2f83b47dcd15fce274b` (finding is in uncommitted changes)
+- Last reviewed commit: `f7e73d8086800582d853e2f83b47dcd15fce274b`
+
+### REV-0005 — Worker lease can expire during a valid export
+
+- Stage: Stage 04
+- Module: M02 Media Library — Export
+- Related Task: OS-XH806W
+- Related BRD: M02 BRD, section 13.2 (Export)
+- Related Decision / AC: OS-XH806W AC 1 (durable claims without double processing)
+- Severity: MEDIUM
+- Status: FIXED_PENDING_REVIEW
+- Affected files: `src/modules/m02/media/export-worker.server.ts`, `src/server/private-storage.server.ts`, `db/migrations/0163_m02_media_export_worker_leases.sql`, `db/migrations/0164_m02_media_export_artifacts.sql`
+- Evidence: The worker claims a 120-second lease. Migration 0164's `record_media_export_progress` renews `lease_expires_at` by 120 seconds. The worker calls it after each item and again after ZIP creation before `storage.write`; `PrivateStorage.write` uses a 30-second abort signal. The Build Report records a focused PostgreSQL artifact ACL/idempotency/progress-renewal integration pass that asserts the renewed lease exceeds 110 seconds. This review could not independently rerun it because Docker Engine access is denied; no delayed archive/upload side-effect integration is reported.
+- Actual behavior: Item processing and pre-upload progress renew the lease. A slow ZIP build must pass a lease-checked progress update before artifact upload begins, but runtime timing and the stale-worker side-effect path remain unverified in this review.
+- Expected behavior: Keep ownership valid for the full processing lifecycle, and prevent stale workers from performing artifact writes after lease loss. Any abandoned object must be safely reconciled or removed without deleting a committed artifact.
+- Reproduction steps: Use a database-backed worker test with a delayed final packaging/upload phase. Verify progress renews the lease and a second worker cannot reclaim the job before the first worker completes or loses its fence.
+- Impact: Long-running exports may be processed more than once, waste Storage and worker resources, and leave unreferenced private objects that accumulate.
+- Recommended fix: Verify the item-progress renewal and bound or renew the post-loop packaging/upload phase; keep artifact side effects fenced to the active lease.
+- Verification criteria: A database-backed test verifies progress extends the lease and a delayed packaging/upload scenario cannot be reclaimed by another worker or leave an orphan artifact.
+- First detected commit: Worktree based on `f7e73d8086800582d853e2f83b47dcd15fce274b` (finding is in uncommitted changes)
+- Last reviewed commit: `f7e73d8086800582d853e2f83b47dcd15fce274b`
+
+### REV-0006 — Artifact delivery lacks full execution-time ACL E2E verification
+
+- Stage: Stage 04
+- Module: M02 Media Library — Export
+- Related Task: OS-XH806W
+- Related BRD: M02 BRD, section 13.2 (Export)
+- Related Decision / AC: OS-XH806W AC 3 (current ACL check before artifact download)
+- Severity: MEDIUM
+- Status: FIXED_PENDING_REVIEW
+- Affected files: `src/app/api/media/export/[jobId]/route.ts`, `src/server/media-export-artifact-http.server.ts`, `src/server/media-export-artifact-runtime.server.ts`, `src/modules/m02/media/export-artifact.server.ts`, `db/migrations/0164_m02_media_export_artifacts.sql`
+- Evidence: A job-specific `GET /api/media/export/[jobId]` route now calls `mediaExportArtifactRuntime`. Its HTTP handler authenticates same-origin requests and returns private no-store bytes; `MediaExportArtifactService` calls `read_media_export_artifact`, reads Storage, then rechecks SQL authorization and artifact metadata before returning bytes. Mocked HTTP/service tests exist, but no live DB/Storage/HTTP end-to-end run was performed.
+- Actual behavior: The authenticated delivery path and second ACL check are now implemented. End-to-end behavior against the real database and private Storage remains unverified.
+- Expected behavior: An authenticated download request must recheck the requesting actor's current permissions at delivery time and release artifact bytes only after that check succeeds.
+- Reproduction steps: Queue and complete an export, then verify authenticated owner and grantee downloads against the live database and Storage. Revoke access during artifact Storage I/O and confirm the response returns no artifact bytes; cover expired, invalid, and unauthenticated requests.
+- Impact: The download route and layer tests exist, but without the live end-to-end test the execution-time revocation acceptance remains unproven.
+- Recommended fix: Run end-to-end delivery and revocation checks against the database and private Storage; confirm client-facing download integration.
+- Verification criteria: An owner and authorized grantee can download a completed artifact; after relevant media or album permission is revoked, the request returns no artifact bytes; invalid, expired, unauthenticated, and cross-origin requests are rejected.
+- First detected commit: Worktree based on `f7e73d8086800582d853e2f83b47dcd15fce274b` (finding is in uncommitted changes)
+- Last reviewed commit: `f7e73d8086800582d853e2f83b47dcd15fce274b`
+
+### REV-0007 — Export worker runner is not wired into a managed runtime
+
+- Stage: Stage 04
+- Module: M02 Media Library — Export
+- Related Task: OS-XH806W
+- Related BRD: M02 BRD, section 13.2 (Export)
+- Related Decision / AC: OS-XH806W AC 1 (durable worker claims)
+- Severity: MEDIUM
+- Status: FIXED_PENDING_REVIEW
+- Affected files: `src/modules/m02/media/export-worker.server.ts`, `src/server/media-export-worker-runtime.server.ts`, `src/server/media-export-worker-http.server.ts`, `src/app/api/internal/media-export/worker/route.ts`, `scripts/media_export_worker.py`, `package.json`, `.env.example`, `compose.yaml`
+- Evidence: `package.json` defines `worker:media-export`; `scripts/media_export_worker.py` polls the authenticated internal route; and that route constructs `MediaExportWorker` and invokes `processNext`. The HTTP handler has focused tests for bearer authentication and one-job execution. `.env.example` now documents the required token, but `compose.yaml` only defines the database service and no production scheduler or managed worker service is present in the checked-in deployment config. No supervised runtime execution was verified.
+- Actual behavior: A repository-provided worker command can drain queued jobs when explicitly started with its environment configured. The checked-in default runtime does not start or supervise it automatically.
+- Expected behavior: The application or deployment must start a durable background worker that polls/claims jobs and continues processing independently of user requests.
+- Reproduction steps: Start only the services in `compose.yaml`, submit an export request, and observe that no worker service is started. Then start `npm run worker:media-export` with the documented environment and verify it claims the job.
+- Impact: The default checked-in runtime does not advance queued jobs unless an operator or deployment process separately starts the worker command.
+- Recommended fix: Wire the worker command into the documented deployment/runtime process manager and verify it runs with the required environment and restarts safely.
+- Verification criteria: Start the documented runtime stack, enqueue a job, and verify the configured worker claims and processes it without an ad hoc manual invocation; include a restart/retry test.
+- First detected commit: Worktree based on `f7e73d8086800582d853e2f83b47dcd15fce274b` (finding is in uncommitted changes)
+- Last reviewed commit: `f7e73d8086800582d853e2f83b47dcd15fce274b`
+
+### REV-0008 — Export buffering can multiply peak memory use
+
+- Stage: Stage 04
+- Module: M02 Media Library — Export
+- Related Task: OS-XH806W
+- Related BRD: M02 BRD, section 13.2 (Export)
+- Related Decision / AC: OS-XH806W AC 1 (bounded worker processing)
+- Severity: MEDIUM
+- Status: OPEN
+- Affected files: `src/modules/m02/media/export-worker.server.ts`, `src/modules/m02/media/zip-archive.ts`, `src/server/private-storage.server.ts`, `src/server/media-export-artifact-http.server.ts`
+- Evidence: The worker retains source buffers in `entries`. `createStoredZip` copies every `entry.bytes` with `Buffer.from`, then `Buffer.concat` allocates the complete archive. `PrivateStorage.write` copies the archive to a payload buffer and calls `read` to verify the upload; `read` accumulates chunks and concatenates them into another full buffer. The delivery handler also copies the artifact buffer into a `Uint8Array` response body. The configured per-artifact limit is 524,288,000 bytes.
+- Actual behavior: Near the configured 500 MiB cap, the worker can simultaneously retain source data, ZIP entry copies, the concatenated ZIP, an upload payload copy, and read-back chunks plus the verification buffer. This creates multi-gigabyte peak payload-buffer use before runtime overhead, with an additional full-buffer copy in download delivery.
+- Expected behavior: Enforce resource bounds that reflect peak memory across source reads, archive assembly, upload verification, and download delivery, rather than bounding only the final archive size.
+- Reproduction steps: Run an export with source data near the configured maximum and measure process RSS through ZIP creation, upload verification, and artifact delivery.
+- Impact: A valid near-limit export can exhaust worker or application memory and cause process termination or concurrent request failures.
+- Recommended fix: Stream archive construction and upload/download where feasible, avoid read-back buffering of the entire artifact, or lower/constrain concurrent export sizes based on measured peak memory.
+- Verification criteria: A bounded-memory test or runtime measurement demonstrates peak memory remains within the documented process budget at the maximum supported export size.
+- First detected commit: Worktree based on `f7e73d8086800582d853e2f83b47dcd15fce274b` (finding is in uncommitted changes)
+- Last reviewed commit: `f7e73d8086800582d853e2f83b47dcd15fce274b`
 
 ## Review Checkpoint — 2026-12-02
 
@@ -44,6 +186,95 @@
 
 ## Follow-up Static Review — 2026-12-02
 
-- HEAD remains `1a463b77a47ae6a41cb96ed604bbce9b238ae6fe`; the active task is still in progress. The working tree now also contains modified `scripts/integration_db.py`, `scripts/local_storage.py`, and `scripts/provision_runtime.py` alongside the previously observed export-worker changes.
+- HEAD is now `f7e73d8086800582d853e2f83b47dcd15fce274b` (`docs: require review findings before goal fixes`); that commit changes review/workflow documentation and task notes, not the worker implementation. The active task is still in progress. The working tree contains modified `scripts/integration_db.py`, `scripts/local_storage.py`, `scripts/provision_runtime.py`, and `src/server/private-storage.server.ts` alongside the untracked migration, worker, and ZIP utility files.
 - REV-0001 was identified in the worker's finalization/cleanup path. The database completion function inserts the artifact row and completes the job in one transaction. If that transaction commits but its response is lost, `processNext` enters the generic catch and removes the uploaded object, leaving the committed job completed with a missing artifact.
 - No execution checks were run while these changes remained uncommitted. The worker and authenticated artifact-delivery path remain incomplete and require a stable checkpoint for runtime verification.
+
+## Checkpoint Reconciliation — 2026-12-02
+
+- The current Build Report and Knowns task notes still quote the earlier review snapshot as having zero findings. That snapshot predates REV-0001; this file is the current review record. REV-0001 was initially OPEN and is now `FIXED_PENDING_REVIEW` after the helper change.
+- The worker files remain untracked and the migration, integration tests, provisioning, and Storage edits remain uncommitted. The only later validation reported outside this file is ZIP builder unit coverage (2/2); it does not exercise ambiguous database finalization or clear REV-0001.
+
+## Focused Unit Verification — 2026-12-02
+
+- Ran `npx vitest run --config vitest.config.mjs src/modules/m02/media/export-finalization.test.ts`: 1 test file and 3 tests passed. This unit suite does not use PostgreSQL or Storage. Migration 0164 now allows an exact duplicate completion for a completed job; the matching database behavior was not executed in this review.
+- REV-0002 remains OPEN: the inspected worker still calls `storage.read` without a per-item catch, and the outer catch fails the job.
+
+## Worker Unit Verification — 2026-12-02
+
+- Ran `npx vitest run --config vitest.config.mjs src/modules/m02/media/export-worker.test.ts`: 1 test file and 1 test passed. Its mock returns `complete_media_export_job: true` on retry after simulating a lost response; this now matches migration 0164's exact-match idempotent branch. The PostgreSQL test `test_m02_media_export_artifact_acl_at_completion_and_delivery` asserts repeated completion and revoke denial, but this review could not run it: test setup failed at `CREATE DATABASE` because access to the Docker Engine pipe was denied. REV-0001 remains `FIXED_PENDING_REVIEW` pending a successful database run; REV-0002 remains OPEN because the worker still has no per-item `storage.read` error handling.
+
+## PostgreSQL Verification Attempt — 2026-12-02
+
+- Attempted `python scripts/integration_db.py MigrationIntegrationTests.test_m02_media_export_artifact_acl_at_completion_and_delivery`. It errored in `setUp` before creating the test database or running assertions: the `docker compose exec ... psql ... CREATE DATABASE` process exited 1. Read-only `docker compose ps` and `docker ps` checks confirmed Docker Engine pipe access is denied in this session. No database or Docker service was changed.
+- The code now contains an idempotent completion branch and a regression test for repeated completion plus revocation denial, so REV-0001 is improved and remains `FIXED_PENDING_REVIEW` pending that test running successfully. REV-0002 remains OPEN; the worker's source read is still not caught per item.
+
+## Latest Worker Review — 2026-12-02
+
+- The worker now distinguishes per-object missing/integrity failures (`StorageObjectUnavailableError`) from global Storage failures (`StorageUnavailableError`). Per-object failures increment `skipped` and continue; global failures still fail the job. The focused worker and finalization suites passed together: 2 files, 6 tests. REV-0002 is `VERIFIED_FIXED` based on the inspected code and passing reproduction tests.
+- The aggregate source-byte limit is checked only after the next object's bytes are read. REV-0003 records the resulting over-budget read and memory/bandwidth risk.
+- REV-0001 remains `FIXED_PENDING_REVIEW`; the migration and database test now cover exact idempotent completion, but Docker access prevented running that integration test in this review.
+
+## Storage Provisioning Review — 2026-12-02
+
+- Rechecked the active worker and test symbols through Knowns. No worker or test changes had landed since the latest worker review: REV-0003 is still open, with the aggregate limit checked after `storage.read`.
+- Repository-wide search found `media-exports` only in the worker, migration constraints/idempotency checks, and the database integration assertion. The local Storage bootstrap provisions only the `media` bucket. This confirms REV-0004 for a fresh local setup; production behavior remains conditional on whether an external deployment step provisions the private bucket.
+- `docker ps` still fails because Docker Engine pipe access is denied. No Storage service or database was changed, and the missing-bucket runtime reproduction could not be run.
+- The worker task `OS-XH806W` remains in progress with its three acceptance criteria unchecked. The artifact worker, migration, and supporting tests are still uncommitted; the Build Report and task notes have not been changed by this review.
+- Current finding counts: Open Medium 2 (REV-0003, REV-0004), Fixed Pending Review 1 (REV-0001), Verified Fixed 1 (REV-0002).
+
+## Lease Lifetime Review — 2026-12-02
+
+- The worker currently claims a 120-second lease and has no renewal operation. Queue requests permit album exports up to 1,000 items, and per-source reads can each take up to 30 seconds. Progress recording verifies the lease but does not extend it. This supports REV-0005 as a valid long-running worker failure mode; no artificial delay or database run was attempted because Docker Engine access remains denied.
+- Current finding counts: Open Medium 3 (REV-0003, REV-0004, REV-0005), Fixed Pending Review 1 (REV-0001), Verified Fixed 1 (REV-0002). The active task remains in progress and all three acceptance criteria remain unchecked.
+
+## Artifact Delivery Review — 2026-12-02
+
+- Rechecked export service symbols, the `/api/media/export` route and handler, runtime function grants, and the application route tree. `read_media_export_artifact` is provisioned but has no application caller; the export HTTP handler supports request creation and list only. No M02 artifact byte-delivery route exists, confirming REV-0006 as an unimplemented acceptance path.
+- The SQL read function itself checks the session actor, active account, album read access, artifact expiry, and current original-download permission for every exported media ID before returning Storage coordinates. The gap is that no authenticated HTTP path invokes this check and streams the artifact.
+- The task's third acceptance criterion remains unchecked. No HTTP, Storage, or database runtime check was possible in this environment; Docker Engine access is denied.
+- Current finding counts: Open Medium 4 (REV-0003, REV-0004, REV-0005, REV-0006), Fixed Pending Review 1 (REV-0001), Verified Fixed 1 (REV-0002).
+
+## Worker Runtime Wiring Review — 2026-12-02
+
+- Searched the repository for `MediaExportWorker` and `processNext()`: occurrences are limited to the worker implementation and its unit tests. The package scripts contain no export-worker command, and there is no runtime invoker in the route tree or deployment source. REV-0007 records that the queue has no repository-provided consumer; an external, undocumented worker remains possible but is not evidenced here.
+- Current finding counts before the next review: Open Medium 5 (REV-0003, REV-0004, REV-0005, REV-0006, REV-0007), Fixed Pending Review 1 (REV-0001), Verified Fixed 1 (REV-0002). The active task is still in progress with its three acceptance criteria unchecked.
+
+## Storage Error Classification Review — 2026-12-02
+
+- The previous `VERIFIED_FIXED` status for REV-0002 covered the tested missing-object and global-outage cases but overstated the worker's object-integrity handling. `PrivateStorage.read` still maps a streamed overlength object to `StorageUnavailableError`; the worker then fails the job. REV-0002 is reopened with this remaining case and the evidence/test gap.
+- Current finding counts: Open Medium 6 (REV-0002 through REV-0007), Fixed Pending Review 1 (REV-0001), Verified Fixed 0.
+
+## Latest Reassessment — 2026-12-02
+
+- Rechecked the current uncommitted export implementation and ran focused unit tests for the worker, private Storage adapter, artifact service, artifact HTTP handler, and worker invoker: 5 files / 12 tests passed. The worker test was rerun after a subsequent worker edit: 1 file / 5 tests passed. REV-0002 and REV-0003 are `VERIFIED_FIXED`: their reproduction tests passed in the focused seven-file suite (18 tests). REV-0004 and REV-0006 remain `FIXED_PENDING_REVIEW` pending local Storage and live DB/Storage/HTTP delivery checks.
+- REV-0005 is `FIXED_PENDING_REVIEW`: progress renews the 120-second lease after ZIP creation and before artifact upload; database-backed lease/fencing behavior remains unverified in this reviewer session. REV-0007 is `FIXED_PENDING_REVIEW`: a CLI worker command, polling script, authenticated route, and worker runtime exist, but no Compose/deployment supervisor or managed-runtime execution was verified.
+- Added REV-0008 for peak memory amplification: source buffers, ZIP copies/concatenation, upload snapshot, read-back buffers, and download response copy can coexist near the 524,288,000-byte artifact limit. No RSS measurement was run.
+- Current finding counts: Open Medium 1 (REV-0008), Fixed Pending Review 5 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007), Verified Fixed 2 (REV-0002, REV-0003). The active task OS-XH806W remains in progress with all three acceptance criteria unchecked. Docker remains inaccessible; no database, Storage, Docker volume, or application runtime checks were performed by this review.
+
+## Worker Lease Recheck — 2026-12-02
+
+- The worker source changed after the preceding reassessment: it now records progress after ZIP creation and before writing the artifact. The focused worker suite passed again (1 file / 5 tests). This reduces the stale-worker side-effect window; it does not verify the SQL lease renewal or a real delayed upload.
+- HEAD remains `f7e73d8086800582d853e2f83b47dcd15fce274b`, and `OS-XH806W` remains in progress with its three acceptance criteria unchecked. Docker access is still denied. No DB/Storage runtime checks were attempted and no application or Docker state was changed.
+
+## Worker Runtime Configuration Review — 2026-12-02
+
+- A repository-wide filename-only search confirmed the worker command and polling script exist, but `MEDIA_EXPORT_WORKER_TOKEN` is absent from `.env.example`, and `compose.yaml` has no worker service. This narrows REV-0007 to missing default runtime wiring/configuration; the opt-in command itself and token-protected route exist.
+- No source checkpoint or Build Report update has appeared. The finding remains `FIXED_PENDING_REVIEW` until the worker is configured and supervised by the documented runtime and a job is observed completing there.
+
+## Codex Verification Update — 2026-12-02
+
+- Focused verification: export/Storage unit suites passed 7 files / 18 tests, including a combined real `PrivateStorage` + worker case where an overlength source is skipped and the next healthy source is packaged. The global Storage outage case still fails the job. Full `npm test` passed 24 files / 83 tests.
+- Static checks/build: `npm run lint`, `npm run typecheck`, and `npm run build` passed; the build includes `/api/media/export/[jobId]` and `/api/internal/media-export/worker`.
+- PostgreSQL: full `scripts/integration_db.py` suite passed 67/67 before the latest lease-renewal assertion. The focused artifact ACL/idempotency/renewal test passed 1/1 afterward against a fresh randomized database. It verifies repeat completion, authorized artifact lookup, denial after grant revocation, and progress renewal beyond 110 seconds.
+- Storage: `npm run test:storage` passed 6/6 against the isolated local service. `media-exports` is private and an artifact completed write, integrity read, and delete. Production bucket provisioning was not attempted.
+- Status remains: REV-0001, REV-0002, REV-0004, REV-0005, REV-0006, and REV-0007 are `FIXED_PENDING_REVIEW`; REV-0003 is `VERIFIED_FIXED`; REV-0008 remains OPEN because buffering can multiply memory use near the artifact limit. The worker poller is implemented but not configured in the default Compose stack or a deployed runtime. The delivery endpoint passed layer tests, but no combined live app HTTP + DB + Storage E2E has run.
+- Stage 04/M02 P0 and the full 15-stage Goal remain incomplete.
+
+## Independent Verification Reconciliation — 2026-12-02
+
+- The Build Report now records database and isolated Storage results. This review did not repeat those runtime checks: `docker ps` still fails because Docker Engine pipe access is denied, and the review instructions prohibit changing database, Storage, or Docker-volume state. The current integration test source includes idempotent artifact completion, authorization/revocation checks, and a progress-renewal assertion beyond 110 seconds; REV-0001 and REV-0005 remain `FIXED_PENDING_REVIEW` here pending independently executable runtime evidence.
+- `.env.example` now contains worker configuration keys, so the earlier note that the token was absent applied only to the earlier snapshot. The deployment gap remains: `compose.yaml` does not start the worker and no managed production scheduler is represented in the repository.
+- Re-ran the focused export unit suite: 7 files / 18 tests passed. This includes the adapter-plus-worker overlength reproduction and global Storage outage case, so REV-0002 is now `VERIFIED_FIXED`; REV-0003 remains `VERIFIED_FIXED`.
+- Also reran `npm test` (`vitest run`): 24 files / 83 tests passed. This command does not run the database or Storage integration suites.
+- Current counts: Open Medium 1 (REV-0008), Fixed Pending Review 5 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007), Verified Fixed 2 (REV-0002, REV-0003). The task's three acceptance criteria remain unchecked.

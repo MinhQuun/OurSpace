@@ -1,0 +1,226 @@
+import { createHash } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+import { StorageObjectUnavailableError, StorageUnavailableError } from "../../../server/private-storage.server";
+import { PrivateStorage } from "../../../server/private-storage.server";
+import { MediaExportWorker } from "./export-worker.server";
+
+describe("MediaExportWorker finalization recovery", () => {
+  beforeEach(() => vi.clearAllMocks());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps the uploaded artifact when completion committed but its response was lost", async () => {
+    const sourceBytes = Buffer.from("image");
+    const objects = new Map<string, Buffer>();
+    let completed = false;
+    const job = {
+      job_id: "00000000-0000-4000-8000-000000000001",
+      actor_id: "00000000-0000-4000-8000-000000000002",
+      scope: "selection" as const,
+      album_id: null,
+      media_ids: ["00000000-0000-4000-8000-000000000003"],
+      lease_token: "00000000-0000-4000-8000-000000000004",
+    };
+    const query = vi.fn(async (statement: string) => {
+      if (statement.includes("claim_media_export_job"))
+        return { rows: [job] };
+      if (statement.includes("resolve_media_export_source"))
+        return {
+          rows: [
+            {
+              bucket: "media",
+              object_key: "00000000-0000-4000-8000-000000000005",
+              byte_size: String(sourceBytes.byteLength),
+              sha256: createHash("sha256").update(sourceBytes).digest("hex"),
+              original_name: "camera.jpg",
+              mime_type: "image/jpeg",
+              title: "Synthetic photo",
+            },
+          ],
+        };
+      if (statement.includes("complete_media_export_job")) {
+        if (completed) return { rows: [{ complete_media_export_job: true }] };
+        completed = true;
+        throw new Error("connection dropped after transaction commit");
+      }
+      if (statement.includes("fail_media_export_job"))
+        return { rows: [{ fail_media_export_job: !completed }] };
+      return { rows: [{ record_media_export_progress: true }] };
+    });
+    const storage = {
+      read: vi.fn(async () => sourceBytes),
+      write: vi.fn(
+        async (location: { object_key: string }, bytes: Uint8Array) => {
+        objects.set(location.object_key, Buffer.from(bytes));
+        },
+      ),
+      remove: vi.fn(async (location: { object_key: string }) => {
+        objects.delete(location.object_key);
+      }),
+    };
+    const worker = new MediaExportWorker(
+      { query } as never,
+      storage as never,
+      1024 * 1024,
+    );
+
+    await expect(worker.processNext()).resolves.toBe("completed");
+    expect(completed).toBe(true);
+    expect(storage.write).toHaveBeenCalledOnce();
+    expect(query.mock.calls.filter(([statement]) => statement.includes("complete_media_export_job"))).toHaveLength(2);
+    expect(query).not.toHaveBeenCalledWith(
+      expect.stringContaining("fail_media_export_job"),
+      expect.anything(),
+    );
+    expect(storage.remove).not.toHaveBeenCalled();
+    expect(objects.size).toBe(1);
+  });
+
+  it("skips one unavailable object and exports remaining readable media", async () => {
+    const healthy = Buffer.from("healthy image");
+    const unavailableId = "00000000-0000-4000-8000-000000000013";
+    const healthyId = "00000000-0000-4000-8000-000000000014";
+    const ids = [unavailableId, healthyId];
+    let resolvedIndex = 0;
+    const query = vi.fn(async (statement: string) => {
+      if (statement.includes("claim_media_export_job"))
+        return { rows: [{ job_id: "00000000-0000-4000-8000-000000000011", actor_id: "00000000-0000-4000-8000-000000000012", scope: "selection", album_id: null, media_ids: ids, lease_token: "00000000-0000-4000-8000-000000000015" }] };
+      if (statement.includes("resolve_media_export_source")) {
+        const index = resolvedIndex++;
+        const bytes = index === 0 ? Buffer.from("lost") : healthy;
+        return { rows: [{ bucket: "media", object_key: index === 0 ? unavailableId : healthyId, byte_size: String(bytes.byteLength), sha256: createHash("sha256").update(bytes).digest("hex"), original_name: null, mime_type: "image/jpeg", title: "Photo" }] };
+      }
+      if (statement.includes("complete_media_export_job"))
+        return { rows: [{ complete_media_export_job: true }] };
+      if (statement.includes("fail_media_export_job"))
+        return { rows: [{ fail_media_export_job: true }] };
+      return { rows: [{ record_media_export_progress: true }] };
+    });
+    let uploaded: Uint8Array | undefined;
+    const storage = {
+      read: vi.fn(async (location: { object_key: string }) => {
+        if (location.object_key === unavailableId) throw new StorageObjectUnavailableError();
+        return healthy;
+      }),
+      write: vi.fn(async (_location: { object_key: string }, bytes: Uint8Array) => {
+        uploaded = bytes;
+      }),
+      remove: vi.fn(async () => undefined),
+    };
+    const worker = new MediaExportWorker({ query } as never, storage as never, 1024 * 1024);
+
+    await expect(worker.processNext()).resolves.toBe("completed");
+    const archive = Buffer.from(uploaded!);
+    const archiveText = archive.toString("utf8");
+    expect(archiveText).toContain('"requestedCount": 2');
+    expect(archiveText).toContain('"exportedCount": 1');
+    expect(archiveText).toContain('"skippedCount": 1');
+    expect(archiveText).toContain(`media/${healthyId}.jpg`);
+    expect(archive.indexOf(healthy)).toBeGreaterThanOrEqual(0);
+    expect(storage.read).toHaveBeenCalledTimes(2);
+  });
+
+  it("fails safely on a global Storage outage", async () => {
+    const mediaId = "00000000-0000-4000-8000-000000000023";
+    const bytes = Buffer.from("image");
+    const query = vi.fn(async (statement: string) => {
+      if (statement.includes("claim_media_export_job"))
+        return { rows: [{ job_id: "00000000-0000-4000-8000-000000000021", actor_id: "00000000-0000-4000-8000-000000000022", scope: "selection", album_id: null, media_ids: [mediaId], lease_token: "00000000-0000-4000-8000-000000000024" }] };
+      if (statement.includes("resolve_media_export_source"))
+        return { rows: [{ bucket: "media", object_key: mediaId, byte_size: String(bytes.byteLength), sha256: createHash("sha256").update(bytes).digest("hex"), original_name: null, mime_type: "image/jpeg", title: "Photo" }] };
+      if (statement.includes("fail_media_export_job"))
+        return { rows: [{ fail_media_export_job: true }] };
+      return { rows: [{ record_media_export_progress: true }] };
+    });
+    const storage = {
+      read: vi.fn(async () => { throw new StorageUnavailableError(); }),
+      write: vi.fn(async () => undefined),
+      remove: vi.fn(async () => undefined),
+    };
+    const worker = new MediaExportWorker({ query } as never, storage as never, 1024 * 1024);
+
+    await expect(worker.processNext()).resolves.toBe("failed");
+    expect(storage.write).not.toHaveBeenCalled();
+    expect(storage.remove).not.toHaveBeenCalled();
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining("fail_media_export_job"),
+      expect.anything(),
+    );
+  });
+
+  it("does not read an object that exceeds the remaining aggregate budget", async () => {
+    const largeId = "00000000-0000-4000-8000-000000000031";
+    const healthyId = "00000000-0000-4000-8000-000000000032";
+    const healthy = Buffer.from("ok");
+    let index = 0;
+    const query = vi.fn(async (statement: string) => {
+      if (statement.includes("claim_media_export_job"))
+        return { rows: [{ job_id: "00000000-0000-4000-8000-000000000033", actor_id: "00000000-0000-4000-8000-000000000034", scope: "selection", album_id: null, media_ids: [largeId, healthyId], lease_token: "00000000-0000-4000-8000-000000000035" }] };
+      if (statement.includes("resolve_media_export_source")) {
+        const current = index++ === 0;
+        const bytes = current ? Buffer.alloc(1025) : healthy;
+        return { rows: [{ bucket: "media", object_key: current ? largeId : healthyId, byte_size: bytes.byteLength, sha256: createHash("sha256").update(bytes).digest("hex"), original_name: null, mime_type: "image/jpeg", title: "Photo" }] };
+      }
+      if (statement.includes("complete_media_export_job")) return { rows: [{ complete_media_export_job: true }] };
+      if (statement.includes("fail_media_export_job")) return { rows: [{ fail_media_export_job: true }] };
+      return { rows: [{ record_media_export_progress: true }] };
+    });
+    let archive: Uint8Array | undefined;
+    const storage = {
+      read: vi.fn(async (location: { object_key: string }) => {
+        if (location.object_key === largeId) throw new Error("over-budget object must not be read");
+        return healthy;
+      }),
+      write: vi.fn(async (_location: { object_key: string }, bytes: Uint8Array) => { archive = bytes; }),
+      remove: vi.fn(async () => undefined),
+    };
+    const worker = new MediaExportWorker({ query } as never, storage as never, 1024);
+
+    await expect(worker.processNext()).resolves.toBe("completed");
+    expect(storage.read).toHaveBeenCalledOnce();
+    expect(storage.read).toHaveBeenCalledWith(expect.objectContaining({ object_key: healthyId }));
+    expect(Buffer.from(archive!).toString("utf8")).toContain('"skippedCount": 1');
+  });
+
+  it("skips a real overlength Storage stream and packages the next object", async () => {
+    const corruptId = "00000000-0000-4000-8000-000000000041";
+    const healthyId = "00000000-0000-4000-8000-000000000042";
+    const corruptExpected = Buffer.from("bad");
+    const healthy = Buffer.from("ok");
+    let sourceIndex = 0;
+    let uploaded = Buffer.alloc(0);
+    vi.stubGlobal("fetch", vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        uploaded = Buffer.from(init.body as Uint8Array);
+        return new Response(null, { status: 200 });
+      }
+      if (!init?.method && uploaded.length > 0)
+        return new Response(uploaded, { status: 200, headers: { "content-length": String(uploaded.length) } });
+      const current = sourceIndex++;
+      if (current === 0)
+        return new Response(Buffer.from("bad!"), { status: 200 });
+      return new Response(healthy, { status: 200, headers: { "content-length": String(healthy.length) } });
+    }));
+    const query = vi.fn(async (statement: string) => {
+      if (statement.includes("claim_media_export_job"))
+        return { rows: [{ job_id: "00000000-0000-4000-8000-000000000043", actor_id: "00000000-0000-4000-8000-000000000044", scope: "selection", album_id: null, media_ids: [corruptId, healthyId], lease_token: "00000000-0000-4000-8000-000000000045" }] };
+      if (statement.includes("resolve_media_export_source")) {
+        const corrupt = sourceIndex === 0;
+        const bytes = corrupt ? corruptExpected : healthy;
+        return { rows: [{ bucket: "media", object_key: corrupt ? corruptId : healthyId, byte_size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"), original_name: null, mime_type: "image/jpeg", title: "Photo" }] };
+      }
+      if (statement.includes("complete_media_export_job")) return { rows: [{ complete_media_export_job: true }] };
+      if (statement.includes("fail_media_export_job")) return { rows: [{ fail_media_export_job: true }] };
+      return { rows: [{ record_media_export_progress: true }] };
+    });
+    const storage = new PrivateStorage("http://127.0.0.1:55435", async () => "test-token", 1024);
+    const worker = new MediaExportWorker({ query } as never, storage, 1024);
+
+    await expect(worker.processNext()).resolves.toBe("completed");
+    expect(Buffer.from(uploaded).toString("utf8")).toContain('"skippedCount": 1');
+    expect(Buffer.from(uploaded).indexOf(healthy)).toBeGreaterThanOrEqual(0);
+    expect(sourceIndex).toBe(2);
+  });
+});
