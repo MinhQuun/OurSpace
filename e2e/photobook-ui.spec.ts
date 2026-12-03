@@ -81,7 +81,7 @@ test("photobook library creates a private book and hides it from another account
     await expect(page.locator("html")).toHaveJSProperty("scrollWidth", await page.locator("html").evaluate((node) => node.clientWidth));
     const pageId = (await db.query("SELECT id FROM m01.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])).rows[0].id;
     const legacyElementId = randomUUID();
-    await db.query("UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2,'type','sticker','emoji','🌙'))) WHERE id=$1", [pageId, legacyElementId]);
+    await db.query("UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2::text,'type','sticker','emoji','🌙'))) WHERE id=$1", [pageId, legacyElementId]);
     await page.reload();
     await expect(page.getByRole("heading", { name: "Page 1", exact: true })).toBeVisible();
     await page.getByLabel("Tên trang").fill("Edited cover");

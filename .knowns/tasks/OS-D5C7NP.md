@@ -10,7 +10,7 @@ labels:
   - photobook
   - validation
 createdAt: '2026-12-03T09:01:33.011Z'
-updatedAt: '2026-12-03T09:03:18.566Z'
+updatedAt: '2026-12-03T09:05:39.915Z'
 timeSpent: 0
 parent: OS-P6KX1A
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -50,5 +50,7 @@ Resolve the M01 Create form findings without introducing unapproved field-length
 Based on latest full reread of reviewer-owned REV-0016 and REV-0019. Do not change Docs/04 findings; reconcile evidence in Build Report only.
 
 Static inspection found the previously reported UI behavior has already changed on current master: Create inputs have no maxLength attributes, long values are sent intact, and whitespace-only title produces an accessible alert and prevents POST. Added explicit DOM `maxLength === -1` regression assertions to the existing long-value desktop/mobile E2E. Runtime browser confirmation is pending CI; local database E2E cannot use the legacy checksum-mismatched DB.
+
+CI run 47070944339 reached the dedicated Photobook E2E after all earlier quality/database gates passed, then found a PostgreSQL test-fixture error: the text parameter used inside `jsonb_build_object` was untyped. Both desktop/mobile cases failed at fixture setup before exercising the editor. Added an explicit `::text` cast to the fixture parameter; lint, typecheck and Vitest pass after the correction. A new CI run is required for browser confirmation.
 <!-- SECTION:NOTES:END -->
 
