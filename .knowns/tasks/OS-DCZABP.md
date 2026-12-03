@@ -10,7 +10,7 @@ labels:
   - simple-editor
   - photobook
 createdAt: '2026-12-03T08:34:26.593Z'
-updatedAt: '2026-12-03T08:54:13.661Z'
+updatedAt: '2026-12-03T08:59:04.800Z'
 timeSpent: 0
 parent: OS-P6KX1A
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -35,5 +35,7 @@ Implement one complete P0 Simple Editor slice for existing Photobooks: Owner/Edi
 
 <!-- SECTION:NOTES:BEGIN -->
 Implementation and unit/HTTP/PostgreSQL evidence on 2026-12-03: added authenticated PATCH route + idempotent, page-version-fenced SQL command; Owner/Editor can edit, Viewer and revoked Editor are denied; title/text bounds are enforced; unsupported JSON elements are preserved; retries replay; stale versions reject; Viewer keeps the immutable publication after later Editor and Owner Draft edits. `npm run lint`, `npm run typecheck`, `npm test` (27 files/109 tests), `npm run test:requirements` (17/17), production build (41 static pages), and fresh PostgreSQL M01 migration regression passed. AC3 remains open pending desktop/mobile E2E. Local E2E bootstrap is blocked because the existing local DB migration history has a changed checksum for 0161; no destructive reset or history rewrite was used. `npm audit` could not reach registry.npmjs.org from this environment; CI confirmation remains open.
+
+Policy correction after rereading REV-0016: removed the unapproved 120/10,000-character limits from the Page editor, service, and migration. The UI does not set maxLength; the title still rejects whitespace-only input, and the existing bounded JSON request handler remains in place. Re-ran lint, typecheck, 109 unit tests, and the fresh PostgreSQL M01 integration; all passed. Responsive E2E remains pending local runner verification/CI.
 <!-- SECTION:NOTES:END -->
 

@@ -185,8 +185,8 @@ export class PhotobookService {
       ) ||
       !uuid(value.commandId) || !Number.isSafeInteger(value.expectedVersion) ||
       Number(value.expectedVersion) < 1 || !uuid(value.elementId) ||
-      typeof value.title !== "string" || value.title.trim().length < 1 || value.title.trim().length > 120 ||
-      typeof value.text !== "string" || value.text.length > 10_000 || value.confirmed !== true
+      typeof value.title !== "string" || value.title.trim().length < 1 ||
+      typeof value.text !== "string" || value.confirmed !== true
     )
       throw new AuthProviderError("invalid_input");
 

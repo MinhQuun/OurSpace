@@ -126,9 +126,6 @@ describe("PhotobookService", () => {
     await expect(service.updatePageText(token, bookId, pageId, {
       commandId, expectedVersion: 2, elementId, title: "   ", text: "Text", confirmed: true,
     })).rejects.toMatchObject({ kind: "invalid_input" });
-    await expect(service.updatePageText(token, bookId, pageId, {
-      commandId, expectedVersion: 2, elementId, title: "Opening", text: "x".repeat(10001), confirmed: true,
-    })).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
   });
   it("validates IDs before resolving detail and returns only the authorized query result", async () => {

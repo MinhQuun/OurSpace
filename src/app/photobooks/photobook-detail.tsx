@@ -85,11 +85,11 @@ function SimplePageEditor({
       <p className={styles.help}>Simple Editor · Các thành phần khác được giữ nguyên khi lưu.</p>
       <label className={styles.field}>
         Tên trang
-        <input maxLength={120} value={pageTitle} onChange={(event) => { setPageTitle(event.target.value); setSaveMessage(""); setSaveError(""); }} />
+        <input value={pageTitle} onChange={(event) => { setPageTitle(event.target.value); setSaveMessage(""); setSaveError(""); }} />
       </label>
       <label className={styles.field}>
         Nội dung chữ
-        <textarea maxLength={10000} rows={5} value={pageText} onChange={(event) => { setPageText(event.target.value); setSaveMessage(""); setSaveError(""); }} />
+        <textarea rows={5} value={pageText} onChange={(event) => { setPageText(event.target.value); setSaveMessage(""); setSaveError(""); }} />
       </label>
       <button className={styles.primaryButton} type="button" onClick={() => void savePage()} disabled={saving}>
         {saving ? "Đang lưu…" : "Lưu trang"}

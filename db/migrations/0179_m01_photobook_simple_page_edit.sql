@@ -25,8 +25,7 @@ BEGIN
   actor:=app_internal.session_actor(p_session_hash);
   IF actor IS NULL OR p_command IS NULL OR p_book_id IS NULL OR p_page_id IS NULL
     OR p_expected_page_version IS NULL OR p_expected_page_version<1 OR p_element_id IS NULL
-    OR p_title IS NULL OR length(btrim(p_title)) NOT BETWEEN 1 AND 120
-    OR p_title ~ '^[[:space:]]*$' OR p_text IS NULL OR length(p_text)>10000
+    OR p_title IS NULL OR p_title ~ '^[[:space:]]*$' OR p_text IS NULL
     OR p_confirmed IS DISTINCT FROM true THEN
     RAISE EXCEPTION 'invalid photobook page edit' USING ERRCODE='22023';
   END IF;
