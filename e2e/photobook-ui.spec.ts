@@ -1,0 +1,69 @@
+import { expect, test } from "@playwright/test";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { Pool } from "pg";
+
+test("photobook library creates a private book and hides it from another account", async ({ page, context }) => {
+  const db = new Pool({
+    host: "127.0.0.1",
+    port: 55432,
+    database: "ourspace",
+    user: "ourspace_owner",
+    password: readFileSync(".local/db-password", "utf8").trim(),
+    max: 1,
+  });
+  const owner = randomUUID();
+  const other = randomUUID();
+  const session = randomUUID();
+  const otherSession = randomUUID();
+  const token = randomBytes(32).toString("base64url");
+  const otherToken = randomBytes(32).toString("base64url");
+  let bookId = "";
+  try {
+    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')", [owner, other]);
+    await db.query(
+      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
+      [session, owner, createHash("sha256").update(token).digest("hex"), otherSession, other, createHash("sha256").update(otherToken).digest("hex")],
+    );
+    await context.addCookies([{ name: "ourspace_session", value: `${session}:${token}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
+    await page.goto("/");
+    await page.getByRole("link", { name: "Photobook", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Photobook của chúng mình" })).toBeVisible();
+    await expect(page.getByText("Mặc định riêng tư · Bạn là người sở hữu", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Dọc", { exact: true })).toBeChecked();
+    await page.getByLabel("Tên photobook").fill("Kỷ niệm riêng tư");
+    await page.getByLabel("Lời giới thiệu (không bắt buộc)").fill("Một ngày đặc biệt");
+    await page.getByLabel("Ngang", { exact: true }).check();
+    const createResponse = page.waitForResponse((response) => response.url().endsWith("/api/photobooks") && response.request().method() === "POST");
+    await page.getByRole("button", { name: "Tạo photobook", exact: true }).click();
+    const created = await createResponse;
+    expect(created.status(), "Photobook API must create a book").toBe(201);
+    await expect(page).toHaveURL(/\/photobooks\/[0-9a-f-]+$/);
+    await expect(page.getByRole("heading", { name: "Kỷ niệm riêng tư", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Page 1", exact: true })).toBeVisible();
+    bookId = page.url().split("/").at(-1) ?? "";
+    const resource = await db.query("SELECT owner_id,access_mode FROM m10.resources WHERE id=$1", [bookId]);
+    expect(resource.rows[0]).toEqual({ owner_id: owner, access_mode: "standard" });
+    const grants = await db.query("SELECT 1 FROM m10.resource_grants WHERE resource_id=$1 AND revoked_at IS NULL", [bookId]);
+    expect(grants.rowCount).toBe(0);
+    await expect(page.locator("html")).toHaveJSProperty("scrollWidth", await page.locator("html").evaluate((node) => node.clientWidth));
+    const pageId = (await db.query("SELECT id FROM m01.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])).rows[0].id;
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Page 1", exact: true })).toBeVisible();
+    expect((await db.query("SELECT id FROM m01.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])).rows[0].id).toBe(pageId);
+    await page.getByRole("link", { name: "← Thư viện" }).click();
+    await expect(page.getByText("Kỷ niệm riêng tư", { exact: true })).toBeVisible();
+    await page.locator("html").evaluate((node) => { if (node.scrollWidth > node.clientWidth) throw new Error("Horizontal overflow in photobook library"); });
+
+    await context.addCookies([{ name: "ourspace_session", value: `${otherSession}:${otherToken}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
+    await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
+    await expect(page.getByRole("heading", { name: "Không tìm thấy photobook" })).toBeVisible();
+    await expect(page.getByText("Kỷ niệm riêng tư", { exact: true })).toHaveCount(0);
+    await page.goto("/photobooks");
+    await expect(page.getByText("Kỷ niệm riêng tư", { exact: true })).toHaveCount(0);
+  } finally {
+    if (bookId) await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1", [bookId]);
+    await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id IN ($1,$2)", [session, otherSession]);
+    await db.end();
+  }
+});
