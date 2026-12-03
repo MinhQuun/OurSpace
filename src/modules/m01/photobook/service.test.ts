@@ -244,17 +244,26 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
-  it("validates IDs before resolving detail and returns only the authorized query result", async () => {
+it("validates IDs and combines authorized detail with owner-only page-management state", async () => {
     await expect(service.detail(token, "invalid")).rejects.toMatchObject({
       kind: "invalid_input",
     });
-    query.mockResolvedValue({ rows: [{ id: bookId, pages: [] }] });
+    query
+      .mockResolvedValueOnce({ rows: [{ id: bookId, pages: [{ id: "page-1", pageOrder: 1, title: "Page 1", version: 1, content: { elements: [] } }] }] })
+      .mockResolvedValueOnce({ rows: [{ can_manage_pages: true, page_access_modes: [{ id: "page-1", accessMode: "private" }] }] });
     await expect(service.detail(token, bookId)).resolves.toEqual({
       id: bookId,
-      pages: [],
+      pages: [{ id: "page-1", pageOrder: 1, title: "Page 1", version: 1, content: { elements: [] }, accessMode: "private" }],
+      can_manage_pages: true,
     });
-    expect(query).toHaveBeenCalledWith(
+    expect(query).toHaveBeenNthCalledWith(
+      1,
       "SELECT * FROM app_internal.read_photobook($1,$2)",
+      [createHash("sha256").update(token).digest("hex"), bookId],
+    );
+    expect(query).toHaveBeenNthCalledWith(
+      2,
+      "SELECT * FROM app_internal.photobook_page_manager_state($1,$2)",
       [createHash("sha256").update(token).digest("hex"), bookId],
     );
   });

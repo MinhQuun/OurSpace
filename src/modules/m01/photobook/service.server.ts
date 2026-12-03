@@ -19,10 +19,14 @@ export type PhotobookPage = {
   id: string;
   pageOrder: number;
   title: string;
+  accessMode?: "inherited" | "private";
   content: { elements: unknown[] };
   version: number;
 };
-export type PhotobookDetail = Photobook & { pages: PhotobookPage[] };
+export type PhotobookDetail = Photobook & {
+  pages: PhotobookPage[];
+  can_manage_pages: boolean;
+};
 export type PhotobookCreateInput = {
   commandId: string;
   title: string;
@@ -106,7 +110,28 @@ export class PhotobookService {
       "SELECT * FROM app_internal.read_photobook($1,$2)",
       [tokenHash, bookId],
     );
-    return result.rows[0] ?? null;
+    const detail = result.rows[0];
+    if (!detail) return null;
+
+    const manager = await this.db.query<{
+      can_manage_pages: boolean;
+      page_access_modes: { id: string; accessMode: "inherited" | "private" }[];
+    }>(
+      "SELECT * FROM app_internal.photobook_page_manager_state($1,$2)",
+      [tokenHash, bookId],
+    );
+    const state = manager.rows[0];
+    const pageModes = new Map(
+      (state?.page_access_modes ?? []).map((page) => [page.id, page.accessMode]),
+    );
+    return {
+      ...detail,
+      can_manage_pages: state?.can_manage_pages === true,
+      pages: detail.pages.map((page) => ({
+        ...page,
+        accessMode: pageModes.get(page.id),
+      })),
+    };
   }
 
   async publish(

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import styles from "./photobook-library.module.css";
 
 type TextElement = { id: string; type: "text"; text: string };
-type BookDetail = { id: string; title: string; description: string | null; orientation: "portrait" | "landscape"; status: string; version: string; can_edit: boolean; pages: { id: string; pageOrder: number; title: string; version: number; content: { elements: unknown[] } }[] };
+type BookDetail = { id: string; title: string; description: string | null; orientation: "portrait" | "landscape"; status: string; version: string; can_edit: boolean; can_manage_pages: boolean; pages: { id: string; pageOrder: number; title: string; version: number; accessMode?: "inherited" | "private"; content: { elements: unknown[] } }[] };
 type EditablePage = BookDetail["pages"][number];
 
 function pageTextElement(page: EditablePage | undefined): TextElement | undefined {
@@ -108,6 +108,102 @@ function SimplePageEditor({
 }
 
 
+function PagePrivacyManager({
+  bookId,
+  pages,
+  onChanged,
+}: {
+  bookId: string;
+  pages: EditablePage[];
+  onChanged: () => Promise<void>;
+}) {
+  const [busyPageId, setBusyPageId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState("");
+
+  const changeAccess = async (page: EditablePage) => {
+    const nextMode = page.accessMode === "private" ? "inherited" : "private";
+    const pageName = page.title || `trang ${page.pageOrder}`;
+    const confirmation = nextMode === "private"
+      ? `Đặt riêng tư cho “${pageName}”? Người được chia sẻ photobook sẽ không đọc được trang này.`
+      : `Khôi phục quyền kế thừa cho “${pageName}” từ photobook?`;
+    if (busyPageId || !window.confirm(confirmation)) return;
+
+    setBusyPageId(page.id);
+    setFeedback("");
+    try {
+      const response = await fetch(
+        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(page.id)}/access`,
+        {
+          method: "PATCH",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            commandId: crypto.randomUUID(),
+            expectedVersion: page.version,
+            accessMode: nextMode,
+            confirmed: true,
+          }),
+        },
+      );
+      if (!response.ok) {
+        setFeedback(response.status === 409
+          ? "Trang đã thay đổi ở nơi khác. Tải lại để cập nhật trạng thái."
+          : response.status === 403
+            ? "Tài khoản này không có quyền thay đổi quyền của trang."
+            : "Chưa thể cập nhật quyền trang. Hãy tải lại và thử lại.");
+        return;
+      }
+      await onChanged();
+      setFeedback(nextMode === "private"
+        ? "Đã đặt trang ở chế độ riêng tư."
+        : "Trang đã khôi phục quyền kế thừa.");
+    } catch {
+      setFeedback("Kết nối bị gián đoạn. Tải lại trạng thái trước khi thử lại.");
+    } finally {
+      setBusyPageId(null);
+    }
+  };
+
+  return (
+    <section className={styles.createCard} aria-labelledby="page-access-title">
+      <div className={styles.sectionHeading}>
+        <h2 id="page-access-title">Quyền riêng tư từng trang</h2>
+      </div>
+      <p className={styles.help}>
+        Trang kế thừa quyền của photobook trừ khi bạn đặt riêng tư.
+      </p>
+      <ol className={styles.pageAccessList}>
+        {pages.map((page) => {
+          const isPrivate = page.accessMode === "private";
+          return (
+            <li className={styles.pageAccessItem} key={page.id}>
+              <div className={styles.pageAccessInfo}>
+                <strong>Trang {page.pageOrder}: {page.title}</strong>
+                <span>{isPrivate ? "Riêng tư" : "Kế thừa quyền photobook"}</span>
+              </div>
+              <button
+                className={styles.inlineButton}
+                type="button"
+                aria-label={isPrivate
+                  ? `Khôi phục quyền photobook cho trang ${page.pageOrder}`
+                  : `Đặt riêng tư cho trang ${page.pageOrder}`}
+                onClick={() => void changeAccess(page)}
+                disabled={busyPageId !== null}
+              >
+                {busyPageId === page.id
+                  ? "Đang lưu…"
+                  : isPrivate
+                    ? "Khôi phục quyền"
+                    : "Đặt riêng tư"}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+      {feedback && <p role="status" className={styles.help}>{feedback}</p>}
+    </section>
+  );
+}
 export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const [book, setBook] = useState<BookDetail | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
@@ -240,6 +336,9 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
         )}
         <p className={styles.meta}>ID trang {displayFirstPage?.id ?? "đang cập nhật"}</p>
       </section>
+      {book.can_manage_pages && (
+        <PagePrivacyManager bookId={bookId} pages={book.pages} onChanged={loadBook} />
+      )}
     </div>
   );
 }

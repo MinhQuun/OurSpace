@@ -47,4 +47,10 @@
 .success { background: var(--success-bg); }
 .error { background: var(--error-bg); color: var(--error-ink); }
 .inlineButton { min-height: 40px; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.pageAccessList { display: grid; gap: .75rem; margin: 1rem 0 0; padding: 0; list-style: none; }
+.pageAccessItem { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .9rem 1rem; border: 1px solid var(--line); border-radius: .7rem; }
+.pageAccessInfo { display: grid; gap: .25rem; min-width: 0; overflow-wrap: anywhere; }
+.pageAccessInfo span { color: var(--muted); font-size: .88rem; }
+.pageAccessItem button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 @media (max-width: 600px) { .page { padding: 1rem 1rem 3rem; } .hero { padding-top: 1rem; } .formFooter { align-items: stretch; flex-direction: column; } .primaryButton { width: 100%; } .bookCard { grid-template-columns: 5.3rem minmax(0,1fr); gap: .8rem; padding: .75rem; } .cover { min-height: 7.5rem; } .cover.landscape { min-height: 4.8rem; } .titleRow { display: block; } }
+@media (max-width: 600px) { .pageAccessItem { align-items: stretch; flex-direction: column; } .pageAccessItem button { min-height: 44px; align-self: flex-start; padding: .4rem 0; } }
