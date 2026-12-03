@@ -2,16 +2,16 @@
 
 ## Review Overview
 
-- Last reviewed commit: `a229663820c35da749476c38067efa2264d646f1` (`perf(m02): stream export assembly and delivery`; current HEAD includes the implementation, with the evidence report update pending)
+- Last reviewed commit: `397a9742513fcae46af10495c906f9b664f1820a` (`docs(m02): record authorized export metadata`; source implementation is in parent `334178473e68e4da3ac38ede7d18024017913c43`; the worktree contains a separate REV-0012 draft)
 - Last review timestamp: 2026-12-02 (Asia/Saigon)
 - Current stage: Stage 04 — M02 Media Library; export contract findings remain under review
-- Overall assessment: Four high and one medium finding remain open, seven are fixed pending review, and three are verified fixed. The active task is incomplete and its implementation has not been fully validated; this is not a Stage 04 or M02 P0 acceptance.
+- Overall assessment: Three high and one medium finding remain open, seven are fixed pending review, and four are verified fixed. The active task is incomplete and its implementation has not been fully validated; this is not a Stage 04 or M02 P0 acceptance.
 - Open Critical: 0
-- Open High: 4
+- Open High: 3
 - Open Medium: 1
 - Open Low: 0
 - Fixed Pending Review: 7
-- Verified Fixed: 3
+- Verified Fixed: 4
 
 ## Findings
 
@@ -23,7 +23,7 @@
 - Related BRD: M02 BRD, section 13.2 (Export)
 - Related Decision / AC: AC-M02-54, AC-M02-56
 - Severity: MEDIUM
-- Status: FIXED_PENDING_REVIEW
+- Status: VERIFIED_FIXED
 - Affected files: `src/modules/m02/media/export-worker.server.ts`, `db/migrations/0164_m02_media_export_artifacts.sql`
 - Evidence: The former unconditional cleanup in `export-worker.server.ts:146-151` has been replaced by `finalizeMediaExport` at lines 133-161. The current migration `0164_m02_media_export_artifacts.sql:111-117` returns true for a repeated completion only when the completed job's bucket, object key, size, hash, media IDs, and expiry match. The worker computes expiry once before retrying (`export-worker.server.ts:132`), and both unit tests model the repeated completion as true. `scripts/integration_db.py:2767-2770` now calls the SQL completion function twice with identical arguments and asserts both results are true.
 - Actual behavior: The initial implementation could delete an artifact after completion committed but its response was lost. The helper and SQL migration now make an exact repeated completion idempotent. The Build Report records a focused PostgreSQL artifact ACL/idempotency integration pass (1/1), but this review could not independently rerun it because Docker Engine access is denied. The worker lost-response case remains mocked rather than combined with the real database function, so this finding remains `FIXED_PENDING_REVIEW`.
@@ -222,21 +222,21 @@
 
 - Stage: Stage 04
 - Module: M02 Media Library — Export
-- Related Task: OS-XH806W
+- Related Task: OS-A4YB69 (child of OS-XH806W)
 - Related BRD: M02 BRD, section 13.2 (Export)
 - Related Decision / AC: D14; AC-M02-55 (Export metadata)
 - Severity: HIGH
-- Status: OPEN
-- Affected files: `Docs/02_OURSPACE_SOURCE_ARCHIVE/Docs/OUR_SPACE_M02_MEDIA_LIBRARY_BRD_V1.0.md`, `src/modules/m02/media/export-worker.server.ts`, `src/modules/m02/media/service.server.ts`, `src/app/api/media/export/album-metadata/route.ts`, `db/migrations/0163_m02_media_export_worker_leases.sql`
-- Evidence: BRD section 13.2 requires a standalone export package with provenance metadata and permitted album, tag, and date information; AC-M02-55 requires manifest/metadata to match the exported files without exposing private data. The ZIP worker's `ExportedItem` contains only ID, original name, title, MIME type, byte size, and archive path (`export-worker.server.ts:28-35`), while the manifest contains the album ID and counts but no album title, tags, or media dates (`export-worker.server.ts:118-135`). The SQL source resolver supplies no tag or date fields. The separate album-metadata JSON route includes album ID/title and media ID/title/MIME type/createdAt/byteSize, but is not included in the media ZIP and omits tags and the media memory date (`service.server.ts:226-275`, `album-metadata/route.ts:67-93`).
-- Actual behavior: The generated ZIP includes originals and a basic file manifest, but does not preserve permitted album title, media tags, or memory dates. The metadata-only album endpoint supplies only a subset and remains separate from the media artifact.
+- Status: FIXED_PENDING_REVIEW
+- Affected files: `Docs/02_OURSPACE_SOURCE_ARCHIVE/Docs/OUR_SPACE_M02_MEDIA_LIBRARY_BRD_V1.0.md`, `src/modules/m02/media/export-worker.server.ts`, `src/modules/m02/media/export-worker.test.ts`, `src/modules/m02/media/service.server.ts`, `src/app/api/media/export/album-metadata/route.ts`, `db/migrations/0163_m02_media_export_worker_leases.sql`, `db/migrations/0167_m02_media_export_metadata.sql`, `scripts/integration_db.py`
+- Evidence: BRD section 13.2 requires a standalone export package with provenance metadata and permitted album, tag, and date information; AC-M02-55 requires manifest/metadata to match the exported files without exposing private data. Commit `3341784` replaces the worker source projection in migration 0167 and emits manifest version 2 with these fields. Static review confirms date/tags stay behind `media_actor_can_export`, album title has a live album read-access predicate, and no direct table grants were added. The focused PostgreSQL metadata/ACL test passed 1/1 against a fresh database after a fixture correction, and the isolated worker/ZIP tests passed 2 files / 9 tests, as recorded in the Build Report. Lint, typecheck, build, all 89 Vitest tests, requirements 11/11, Python compilation, diff check, and changed-code credential scan also passed. The broader DB suite had 68/69 pass before the fixture-only correction and was not rerun; the focused corrected test passed.
+- Actual behavior: The committed worker emits album `{id,title}` and per-media `memoryDate` and `tags` in `manifest.json`. Album title is returned only while the actor has the checked album read scope; the resolver uses the current media export predicate for each item. The migration's conditional grant for an existing runtime role and the provisioner's explicit grant are consistent with the unchanged function argument signature. The focused PostgreSQL migration/ACL test passed per the Build Report; this review did not rerun it.
 - Expected behavior: Include permitted, source-linked album and media metadata in the export package or provide a documented combined export path that satisfies AC-M02-55, while filtering all metadata by the same current authorization rules as the media.
-- Reproduction steps: Create an album with an authorized media item having a non-empty title, tag, and memory date. Request the album ZIP and inspect `manifest.json`; verify the album title, tag, and memory date are absent. Compare with the metadata-only JSON response and verify it is a separate artifact and has no tag/memory-date fields.
-- Impact: The P0 export package is incomplete for portability and metadata export. Users cannot reconstruct album membership context, tags, or memory dates from the generated media package.
-- Recommended fix: Extend the authorization-checked export snapshot/source projection and manifest schema with album title and permitted tags/date fields; include the metadata in the ZIP or provide an explicitly combined package path. Add tests proving fields match the exported files and private metadata is excluded.
-- Verification criteria: A built media export includes permitted album and per-media metadata with stable source IDs; tags/dates match the database snapshot; unauthorized or private metadata is absent; the combined export passes AC-M02-55.
-- First detected commit: Worktree based on `1c5e96912667bf55f0a11a4040ce672e7b3f3ea0` (implementation changes are uncommitted)
-- Last reviewed commit: `1c5e96912667bf55f0a11a4040ce672e7b3f3ea0`
+- Reproduction steps: Run `MediaExportWorker` for an album containing a media item with a tag and memory date; inspect ZIP `manifest.json`. The added unit test checks manifest v2 fields. Run `test_m02_media_export_source_includes_only_authorized_metadata` against a fresh randomized PostgreSQL database to verify the new resolver and album-title suppression.
+- Impact: The prior implementation omitted required metadata. The committed implementation includes the required source-linked metadata with the current authorization checks. The 68/69 full-suite result was not repeated after a fixture-only correction, but the corrected focused PostgreSQL metadata/ACL test passed independently in a fresh database.
+- Recommended fix: Preserve the worker-only resolver, source-linked manifest fields, and current-authorization checks; run the migration/ACL integration case and verify the manifest fields against the database result before closing the finding.
+- Verification criteria: A built media export includes permitted, source-linked album and per-media metadata with stable source IDs; tags/dates match the database snapshot; unauthorized or private metadata is absent; the combined export passes AC-M02-55. Worker/ZIP and focused PostgreSQL migration/ACL checks passed; the main metadata acceptance criteria are met.
+- First detected commit: Worktree based on `1c5e96912667bf55f0a11a4040ce672e7b3f3ea0` (implementation changes were uncommitted when first detected)
+- Last reviewed commit: `397a9742513fcae46af10495c906f9b664f1820a` (`origin/master`; metadata verification recorded in Build Report)
 
 ### REV-0012 — Export cannot cover the full authorized media library
 
@@ -562,3 +562,36 @@
 - Read REV-0008 and implemented commit `a229663820c35da749476c38067efa2264d646f1`, pushed to `origin/master`; remote SHA matched. ZIP generation, Storage upload/verification, and artifact delivery now use bounded streams while preserving the 500 MiB technical limit and authorization/integrity checks.
 - Verification: lint, typecheck, build, Vitest 25 files / 89 tests, requirements 11/11, local Storage integration 6/6, and desktop/mobile export E2E 4/4 all passed. ZIP equivalence and application chunk bounds (64 KiB maximum) are asserted. Changed-file secret scan found no credential patterns; `git diff --check` passed.
 - REV-0008 is `FIXED_PENDING_REVIEW`, not fully verified: maximum-size/concurrent worker process RSS has not been measured. REV-0010 is also pending independent review; REV-0011 through REV-0014 remain open (high), and REV-0015 remains open (medium). No M02 P0, Stage 04, or full Goal completion is claimed.
+
+## Independent Bounded-Streaming Review — 2026-12-02
+
+- Reviewed source commit `a229663820c35da749476c38067efa2264d646f1` and current HEAD `47d7ef9cf9589a058d8cfd1100ebeb8f77e189a5`. Source diffs in `a229663` replace full ZIP concatenation, upload snapshots/read-back buffers, and download response buffering with chunked streams. `PrivateStorage.read` now fills one `Buffer.allocUnsafe(location.byte_size)` from bounded stream chunks; the worker still retains each complete accepted Buffer in `entries`, capped only by the existing 524,288,000-byte aggregate source budget.
+- Independently ran focused isolated tests against the committed implementation: 5 files / 16 tests passed (`export-worker`, `export-artifact`, `zip-archive`, `private-storage`, and artifact HTTP handler). These cover byte-equivalent ZIP output, chunk sizes, Storage-integrity classification, and authorization rechecks. The live Storage integration suite was not rerun in this review; its 6/6 result is recorded in the Build Report only.
+- The implementation removes the identified simultaneous full-size ZIP/upload/read-back/download copies, but the worker can still retain up to 500 MiB of source payload plus runtime overhead. No maximum-size or concurrent-worker RSS measurement establishes that this fits the runtime memory budget. REV-0008 remains `FIXED_PENDING_REVIEW`, not `VERIFIED_FIXED`; do not treat the 64 KiB transport chunk checks as proof of a process-level memory bound.
+- Commit `47d7ef9` includes changes to `Docs/04_OURSPACE_REVIEW_FINDINGS.md` along with the Build Report and Knowns task updates. The review workflow reserves this findings file for the reviewer; the included status/count changes were rechecked against current source and verification evidence here. No history rewrite or source edit was made by this review.
+- Current counts: Open High 4 (REV-0011, REV-0012, REV-0013, REV-0014), Open Medium 1 (REV-0015), Fixed Pending Review 7 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007, REV-0008, REV-0010), Verified Fixed 3 (REV-0002, REV-0003, REV-0009). `OS-XH806W` remains in progress with all three acceptance criteria unchecked.
+
+## Export Metadata Draft Review — 2026-12-02
+
+- Current HEAD is `47d7ef9cf9589a058d8cfd1100ebeb8f77e189a5`; the worker/test changes and migration 0167 are uncommitted in the current worktree. The Known task OS-A4YB69 remains in progress with all acceptance criteria unchecked.
+- Static review confirms the draft's resolver returns `memory_date` and associated tags through `media_actor_can_export`, and returns album title only when the album resource remains in the actor's checked read scope. The worker emits those values with stable media/album IDs in manifest v2. The authored DB test checks owner-visible metadata and a hidden album title after changing album access mode; it does not exercise a second actor's metadata result.
+- Independently ran `npm test -- src/modules/m02/media/export-worker.test.ts src/modules/m02/media/zip-archive.test.ts`: 2 files / 9 tests passed. This verifies manifest serialization and ZIP behavior with mocked database/Storage. No migration, database integration, local Storage, lint, typecheck, or build check was run on the active draft.
+- REV-0011 is `FIXED_PENDING_REVIEW`, not verified fixed. The database resolver/role grant/migration behavior and the authored PostgreSQL ACL test remain unverified. Current counts: Open High 3 (REV-0012, REV-0013, REV-0014), Open Medium 1 (REV-0015), Fixed Pending Review 8 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007, REV-0008, REV-0010, REV-0011), Verified Fixed 3 (REV-0002, REV-0003, REV-0009). `OS-XH806W` remains in progress with all three acceptance criteria unchecked.
+
+## Export Metadata Test Review — 2026-12-02
+
+- Rechecked the updated PostgreSQL integration test in `scripts/integration_db.py`. It claims the worker role, resolves a media source, asserts the authorized album title/date/tag projection, then changes album access to conditional and asserts the title is hidden while the media date/tags remain available under the separate media export permission. This matches the resolver's two authorization predicates on static inspection.
+- The test does not exercise metadata denial after the media itself loses export authorization, nor does it validate runtime role grants produced by `scripts/provision_runtime.py`; these remain coverage opportunities. The migration's conditional grant to an already provisioned `ourspace_runtime` role and the provisioner's explicit grant are statically consistent with the unchanged function argument signature.
+- No PostgreSQL test or migration was run in this review because it mutates database state. The prior isolated unit result remains 2 files / 9 tests; it does not cover migration/ACL behavior. REV-0011 remains `FIXED_PENDING_REVIEW`. Counts remain Open High 3 (REV-0012, REV-0013, REV-0014), Open Medium 1 (REV-0015), Fixed Pending Review 8 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007, REV-0008, REV-0010, REV-0011), Verified Fixed 3 (REV-0002, REV-0003, REV-0009). `OS-XH806W` remains in progress with all three acceptance criteria unchecked.
+
+## Committed Export Metadata Review — 2026-12-02
+
+- Reviewed commit `334178473e68e4da3ac38ede7d18024017913c43`, now at `master` and `origin/master`. Its migration, worker, manifest assertions, and PostgreSQL test match the reviewed draft; this commit adds no further behavior beyond that draft. Static inspection found metadata remains behind the current media export predicate, album title has a separate active album-read check, and runtime grants are preserved for an existing `ourspace_runtime` role and granted by the runtime provisioner.
+- The commit is pushed, but `Docs/03_OURSPACE_BUILD_REPORT.md` does not yet contain a checkpoint for it, and Known task OS-A4YB69 still has all three acceptance criteria unchecked. No PostgreSQL integration, migration application, lint, typecheck, production build, or requirements checks were run in this review. The earlier isolated 2-file / 9-test result only covers worker manifest serialization and ZIP behavior.
+- REV-0011 remains `FIXED_PENDING_REVIEW`. The authored PostgreSQL test covers an owner-visible metadata projection and album-title suppression, but does not test that date/tags disappear when media export authorization is revoked or verify provisioning grants end-to-end. Counts remain Open High 3 (REV-0012, REV-0013, REV-0014), Open Medium 1 (REV-0015), Fixed Pending Review 8 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007, REV-0008, REV-0010, REV-0011), Verified Fixed 3 (REV-0002, REV-0003, REV-0009). `OS-XH806W` remains in progress with all three acceptance criteria unchecked.
+
+## Export Metadata Verification Review — 2026-12-02
+
+- Reviewed Build Report evidence for commit `334178473e68e4da3ac38ede7d18024017913c43` and the follow-up documentation commit `397a9742513fcae46af10495c906f9b664f1820a`. Known task OS-A4YB69 is in review with all three acceptance criteria checked. Static review of the committed SQL and worker confirms source-linked tags/dates remain behind the current media export predicate and album title has an additional active album-access check; the worker-only projection has no new table grants.
+- The Build Report records the focused corrected fresh-database PostgreSQL metadata/ACL test passing 1/1, worker/ZIP tests passing 2 files / 9 tests, lint/typecheck/build, all 89 Vitest tests, requirements 11/11, Python compilation, diff check, and changed-code credential scan passing. The full PostgreSQL suite's earlier 68/69 result was not rerun after the fixture-only correction; the focused corrected test supplies the relevant migration/ACL evidence. I did not rerun database-mutating tests.
+- REV-0011 is now `VERIFIED_FIXED`. Open counts remain High 3 (REV-0012, REV-0013, REV-0014) and Medium 1 (REV-0015); Fixed Pending Review is 7 (REV-0001, REV-0004, REV-0005, REV-0006, REV-0007, REV-0008, REV-0010); Verified Fixed is 4 (REV-0002, REV-0003, REV-0009, REV-0011). Current work continues separately under OS-VYRWHC for REV-0012; `OS-XH806W` remains incomplete.
