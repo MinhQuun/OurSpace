@@ -8,7 +8,10 @@ export async function GET(
   { params }: { params: Promise<{ mediaId: string }> },
 ) {
   try {
-    return await mediaOriginalDownloadRuntime()(request, (await params).mediaId);
+    return await mediaOriginalDownloadRuntime()(
+      request,
+      (await params).mediaId,
+    );
   } catch {
     return Response.json(
       { error: "unavailable" },

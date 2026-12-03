@@ -6,8 +6,15 @@ const session = "10000000-0000-4000-8000-000000000001:" + "A".repeat(43);
 const origin = "http://127.0.0.1:3100";
 const bookId = "20000000-0000-4000-8000-000000000001";
 
-function createHandler(options?: { authenticated?: boolean; allowed?: boolean }) {
-  const sessions = { actor: vi.fn(async () => (options?.authenticated === false ? null : "actor")) };
+function createHandler(options?: {
+  authenticated?: boolean;
+  allowed?: boolean;
+}) {
+  const sessions = {
+    actor: vi.fn(async () =>
+      options?.authenticated === false ? null : "actor",
+    ),
+  };
   const budgets = {
     consumeRequest: vi.fn(async () => ({
       allowed: options?.allowed !== false,
@@ -23,17 +30,26 @@ function createHandler(options?: { authenticated?: boolean; allowed?: boolean })
     setPageAccessMode: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
   };
   return {
-    handler: photobookHttpHandler({ origin, sessions: sessions as never, budgets: budgets as never, photobooks: photobooks as never }),
+    handler: photobookHttpHandler({
+      origin,
+      sessions: sessions as never,
+      budgets: budgets as never,
+      photobooks: photobooks as never,
+    }),
     sessions,
     budgets,
     photobooks,
   };
 }
 
-function request(path: string, options: { method?: string; body?: unknown; headers?: HeadersInit } = {}) {
+function request(
+  path: string,
+  options: { method?: string; body?: unknown; headers?: HeadersInit } = {},
+) {
   const headers = new Headers(options.headers);
   if (options.body !== undefined) {
-    if (!headers.has("content-type")) headers.set("content-type", "application/json");
+    if (!headers.has("content-type"))
+      headers.set("content-type", "application/json");
   }
   if (!headers.has("origin")) headers.set("origin", origin);
   headers.set("cookie", `ourspace_session=${session}`);
@@ -60,7 +76,10 @@ describe("photobook HTTP boundary", () => {
       request("/api/photobooks", {
         method: "POST",
         body: { title: "Book" },
-        headers: { origin: "https://outside.example", "sec-fetch-site": "cross-site" },
+        headers: {
+          origin: "https://outside.example",
+          "sec-fetch-site": "cross-site",
+        },
       }),
     );
     expect(blocked.status).toBe(403);
@@ -80,21 +99,31 @@ describe("photobook HTTP boundary", () => {
     expect(list.headers.get("cache-control")).toBe("no-store");
     expect(await list.json()).toEqual({ books: [{ id: bookId }] });
 
-    const detail = await handler.detailGET(request(`/api/photobooks/${bookId}`), bookId);
+    const detail = await handler.detailGET(
+      request(`/api/photobooks/${bookId}`),
+      bookId,
+    );
     expect(detail.status).toBe(200);
-    expect(await detail.json()).toEqual({ book: { id: bookId, pages: [{ id: "page-1" }] } });
+    expect(await detail.json()).toEqual({
+      book: { id: bookId, pages: [{ id: "page-1" }] },
+    });
     expect(photobooks.detail).toHaveBeenCalledWith("A".repeat(43), bookId);
   });
 
   it("validates request origin and returns not-found for an unreadable ID", async () => {
     const { handler, photobooks } = createHandler();
     const wrongOrigin = await handler.GET(
-      request("/api/photobooks", { headers: { origin: "https://outside.example" } }),
+      request("/api/photobooks", {
+        headers: { origin: "https://outside.example" },
+      }),
     );
     expect(wrongOrigin.status).toBe(403);
 
     photobooks.detail.mockResolvedValueOnce(null as never);
-    const hidden = await handler.detailGET(request(`/api/photobooks/${bookId}`), bookId);
+    const hidden = await handler.detailGET(
+      request(`/api/photobooks/${bookId}`),
+      bookId,
+    );
     expect(hidden.status).toBe(404);
     expect(await hidden.json()).toEqual({ error: "not_found" });
   });
@@ -104,7 +133,11 @@ describe("photobook HTTP boundary", () => {
     const response = await handler.POST(
       request("/api/photobooks", {
         method: "POST",
-        body: { commandId: bookId, title: "First book", orientation: "portrait" },
+        body: {
+          commandId: bookId,
+          title: "First book",
+          orientation: "portrait",
+        },
       }),
     );
     expect(response.status).toBe(201);
@@ -116,7 +149,11 @@ describe("photobook HTTP boundary", () => {
     });
 
     const invalid = await handler.POST(
-      request("/api/photobooks", { method: "POST", body: { title: "Book" }, headers: { "content-type": "text/plain" } }),
+      request("/api/photobooks", {
+        method: "POST",
+        body: { title: "Book" },
+        headers: { "content-type": "text/plain" },
+      }),
     );
     expect(invalid.status).toBe(400);
   });
@@ -126,22 +163,42 @@ describe("photobook HTTP boundary", () => {
     const response = await handler.publishGrantPOST(
       request(`/api/photobooks/${bookId}/publish-permission`, {
         method: "POST",
-        body: { commandId: bookId, granteeId: "30000000-0000-4000-8000-000000000001", canPublish: true, version: 3, confirmed: true },
+        body: {
+          commandId: bookId,
+          granteeId: "30000000-0000-4000-8000-000000000001",
+          canPublish: true,
+          version: 3,
+          confirmed: true,
+        },
       }),
       bookId,
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ updated: true });
     expect(photobooks.setPublishGrant).toHaveBeenCalledWith("A".repeat(43), {
-      commandId: bookId, granteeId: "30000000-0000-4000-8000-000000000001", canPublish: true, version: 3, confirmed: true, bookId,
+      commandId: bookId,
+      granteeId: "30000000-0000-4000-8000-000000000001",
+      canPublish: true,
+      version: 3,
+      confirmed: true,
+      bookId,
     });
-    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_publish");
+    expect(budgets.consumeRequest).toHaveBeenCalledWith(
+      "A".repeat(43),
+      "photobook_publish",
+    );
 
     const limited = createHandler({ allowed: false });
     const denied = await limited.handler.publishGrantPOST(
       request(`/api/photobooks/${bookId}/publish-permission`, {
         method: "POST",
-        body: { commandId: bookId, granteeId: "30000000-0000-4000-8000-000000000001", canPublish: true, version: 3, confirmed: true },
+        body: {
+          commandId: bookId,
+          granteeId: "30000000-0000-4000-8000-000000000001",
+          canPublish: true,
+          version: 3,
+          confirmed: true,
+        },
       }),
       bookId,
     );
@@ -155,23 +212,48 @@ describe("photobook HTTP boundary", () => {
     const response = await handler.pageTextPATCH(
       request(`/api/photobooks/${bookId}/pages/${pageId}`, {
         method: "PATCH",
-        body: { commandId: bookId, expectedVersion: 2, elementId: "50000000-0000-4000-8000-000000000001", title: "Opening", text: "First trip", confirmed: true },
+        body: {
+          commandId: bookId,
+          expectedVersion: 2,
+          elementId: "50000000-0000-4000-8000-000000000001",
+          title: "Opening",
+          text: "First trip",
+          confirmed: true,
+        },
       }),
       bookId,
       pageId,
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ pageId });
-    expect(photobooks.updatePageText).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, {
-      commandId: bookId, expectedVersion: 2, elementId: "50000000-0000-4000-8000-000000000001", title: "Opening", text: "First trip", confirmed: true,
-    });
-    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+    expect(photobooks.updatePageText).toHaveBeenCalledWith(
+      "A".repeat(43),
+      bookId,
+      pageId,
+      {
+        commandId: bookId,
+        expectedVersion: 2,
+        elementId: "50000000-0000-4000-8000-000000000001",
+        title: "Opening",
+        text: "First trip",
+        confirmed: true,
+      },
+    );
+    expect(budgets.consumeRequest).toHaveBeenCalledWith(
+      "A".repeat(43),
+      "photobook_edit",
+    );
   });
 
   it("uses the edit budget and authenticates Page access override mutations", async () => {
     const { handler, photobooks, budgets } = createHandler();
     const pageId = "40000000-0000-4000-8000-000000000001";
-    const input = { commandId: bookId, expectedVersion: 4, accessMode: "private", confirmed: true };
+    const input = {
+      commandId: bookId,
+      expectedVersion: 4,
+      accessMode: "private",
+      confirmed: true,
+    };
     const response = await handler.pageAccessPATCH(
       request(`/api/photobooks/${bookId}/pages/${pageId}/access`, {
         method: "PATCH",
@@ -182,12 +264,23 @@ describe("photobook HTTP boundary", () => {
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ pageId });
-    expect(photobooks.setPageAccessMode).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, input);
-    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+    expect(photobooks.setPageAccessMode).toHaveBeenCalledWith(
+      "A".repeat(43),
+      bookId,
+      pageId,
+      input,
+    );
+    expect(budgets.consumeRequest).toHaveBeenCalledWith(
+      "A".repeat(43),
+      "photobook_edit",
+    );
 
     const limited = createHandler({ allowed: false });
     const denied = await limited.handler.pageAccessPATCH(
-      request(`/api/photobooks/${bookId}/pages/${pageId}/access`, { method: "PATCH", body: input }),
+      request(`/api/photobooks/${bookId}/pages/${pageId}/access`, {
+        method: "PATCH",
+        body: input,
+      }),
       bookId,
       pageId,
     );
