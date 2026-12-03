@@ -1,7 +1,7 @@
 ---
 id: OS-RSDNDV
 title: Stage05.2 — M01 responsive Photobook library and create flow
-status: todo
+status: in-review
 priority: high
 labels:
   - stage05
@@ -11,8 +11,8 @@ labels:
   - ui
   - mobile
 createdAt: '2026-12-03T04:50:43.716Z'
-updatedAt: '2026-12-03T04:50:43.716Z'
-timeSpent: 0
+updatedAt: '2026-12-03T05:37:53.881Z'
+timeSpent: 1040
 parent: OS-MM79TK
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -35,11 +35,11 @@ Add the P0 responsive desktop/mobile Book Library, Create form and book overview
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The authenticated Book Library is reachable from Our Space navigation and lists only books the current actor may read.
-- [ ] #2 Create Book supports title, description, portrait/landscape and defaults visibility Private without an owner/visibility choice that bypasses server policy.
-- [ ] #3 Opening a Book resolves an authorized Book and stable initial Page; direct unauthorized IDs reveal no private metadata or page content.
-- [ ] #4 Desktop and mobile can complete create/list/open flows with accessible status text and no horizontal overflow at target viewports.
-- [ ] #5 Desktop/mobile Playwright plus relevant API checks pass against the actual local DB and authenticated session.
+- [x] #1 The authenticated Book Library is reachable from Our Space navigation and lists only books the current actor may read.
+- [x] #2 Create Book supports title, description, portrait/landscape and defaults visibility Private without an owner/visibility choice that bypasses server policy.
+- [x] #3 Opening a Book resolves an authorized Book and stable initial Page; direct unauthorized IDs reveal no private metadata or page content.
+- [x] #4 Desktop and mobile can complete create/list/open flows with accessible status text and no horizontal overflow at target viewports.
+- [x] #5 Desktop/mobile Playwright plus relevant API checks pass against the actual local DB and authenticated session.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -47,4 +47,12 @@ Add the P0 responsive desktop/mobile Book Library, Create form and book overview
 <!-- SECTION:PLAN:BEGIN -->
 Build responsive Book Library/Create/Overview client UI on Stage05.1 API; add navigation; test empty/create/duplicate titles, persistence on reload, loading/error states and two-account private denial at mobile and desktop viewports.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Implementation complete for this UI slice. Added responsive authenticated Photobook Library/Create/overview with same-origin API fetch, private-by-default messaging, idempotent retry command ID, loading/empty/error states, and privacy-preserving 404 detail behavior. Verified desktop and Pixel 7 Playwright against local PostgreSQL/auth sessions (2/2), including cross-account library/detail denial, no grants, stable opening Page across reload, private default, and no horizontal overflow. Fixed the integration issue by adding migration 0176 for photobook request budgets and runtime grants. Also passed fresh randomized PostgreSQL M01 migration integration 1/1, lint, typecheck, full Vitest 27 files/104 tests, requirements 17/17, and production build. This completes the implementation task only; M01 P0 remains incomplete while editor/sharing/publishing/capsule dependencies remain.
+
+Source commit 36b5db4410f5e8c6f38ef4e34716d9caff668b4e was pushed to origin/master and remote ls-remote matched. Build evidence and CI run 47043910213 are recorded in Docs/03_OURSPACE_BUILD_REPORT.md; CI was in progress at report time.
+<!-- SECTION:NOTES:END -->
 

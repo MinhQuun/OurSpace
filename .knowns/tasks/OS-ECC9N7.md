@@ -1,7 +1,7 @@
 ---
 id: OS-ECC9N7
 title: M02 — Verify multi-part library export through live private Storage and HTTP
-status: in-review
+status: done
 priority: high
 labels:
   - stage04
@@ -11,7 +11,8 @@ labels:
   - library
   - integration
 createdAt: '2026-12-02T07:05:58.544Z'
-updatedAt: '2026-12-02T07:20:18.403Z'
+updatedAt: '2026-12-03T05:16:44.238Z'
+completedAt: '2026-12-03T05:16:44.238Z'
 timeSpent: 0
 parent: OS-XH806W
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -46,5 +47,7 @@ Add an isolated local integration slice that runs an authorized multi-part libra
 
 <!-- SECTION:NOTES:BEGIN -->
 Implementation and verification complete. Commit 97a74cc50de1e68014d738e5f2e95a00b1106f0b pushed to origin/master and exact remote SHA verified at the time. Focused actual PostgreSQL + private Storage + worker + authenticated HTTP multi-part library export test passed; all parts byte/manifest/progress checks passed and revocation denied download. Lint, typecheck, full Vitest 25/95, requirements 17/17, production build, diff check and changed-file credential scan passed. Build Report evidence committed separately as 6c24acb and pushed; reread Review Findings and independent review remain required. This does not close parent OS-XH806W or M02 P0.
+
+2026-12-03 independent continuation evidence: fresh randomized DB tests for full-library pagination, variant/artifact ACL/expiry, and bounded cleanup passed 3/3; desktop/mobile media export UI passed 4/4 at 390px/1280px; live PostgreSQL + private Storage + worker + authenticated HTTP artifact suite passed 3/3; private Storage integration passed 6/6; targeted cleanup runner tests passed 4/4. Current master Quality gates run also passed lint/typecheck/unit/requirements/history audit/npm audit/build/general E2E/full DB suite/DB runtime/Storage/database/auth-environment/auth tests and was executing the final auth HTTP suite at the time of this note. These are implementation/evidence task completions only; reviewer-owned Docs/04 statuses remain unchanged and must not be claimed closed.
 <!-- SECTION:NOTES:END -->
 

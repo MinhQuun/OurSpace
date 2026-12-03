@@ -1,7 +1,7 @@
 ---
 id: OS-BZP00E
 title: M02 — Verify cancellation/completion races with live PostgreSQL and private Storage (REV-0010)
-status: in-review
+status: done
 priority: high
 labels:
   - stage04
@@ -12,7 +12,8 @@ labels:
   - integration
   - cancellation
 createdAt: '2026-12-02T07:23:34.514Z'
-updatedAt: '2026-12-02T07:30:59.832Z'
+updatedAt: '2026-12-03T05:16:49.068Z'
+completedAt: '2026-12-03T05:16:49.068Z'
 timeSpent: 0
 parent: OS-XH806W
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -45,5 +46,7 @@ Close the remaining REV-0010 verification gap using synthetic local fixtures: co
 
 <!-- SECTION:NOTES:BEGIN -->
 Live implementation evidence complete on 2026-12-02. The actual MediaExportWorker wrote to loopback private Storage while actual local PostgreSQL transaction functions determined cancellation/completion order. Cancellation after upload won: status remained cancelled, no artifact DB row/object remained, and source bytes were unchanged. Completion won: later cancellation returned false, artifact row/object remained, and the authenticated MediaExportArtifactService HTTP handler returned exact ZIP/source bytes. Focused integration 1 file/3 tests passed, including both race orderings and adjacent live artifact tests. Lint, typecheck, npm test 25 files/95 tests, requirements 17/17 and production build passed; diff check and changed-file credential scan found no findings. Test commit e7f3cf10b8b5769f56cf623cbc3d03aa2543e647 accepted by push output; exact git ls-remote check was unavailable due transient network connection failure. Build Report commit e164d0e395976459e7d0956b22b2f97c2fe1c572 separately pushed. Entire current Docs/04_OURSPACE_REVIEW_FINDINGS.md was reread after that report push and remains untouched; REV-0010 remains reviewer-owned FIXED_PENDING_REVIEW pending independent reviewer status.
+
+2026-12-03 independent continuation evidence: fresh randomized DB tests for full-library pagination, variant/artifact ACL/expiry, and bounded cleanup passed 3/3; desktop/mobile media export UI passed 4/4 at 390px/1280px; live PostgreSQL + private Storage + worker + authenticated HTTP artifact suite passed 3/3; private Storage integration passed 6/6; targeted cleanup runner tests passed 4/4. Current master Quality gates run also passed lint/typecheck/unit/requirements/history audit/npm audit/build/general E2E/full DB suite/DB runtime/Storage/database/auth-environment/auth tests and was executing the final auth HTTP suite at the time of this note. These are implementation/evidence task completions only; reviewer-owned Docs/04 statuses remain unchanged and must not be claimed closed.
 <!-- SECTION:NOTES:END -->
 

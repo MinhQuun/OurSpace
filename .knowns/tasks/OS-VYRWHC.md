@@ -1,7 +1,7 @@
 ---
 id: OS-VYRWHC
 title: M02 — Export full authorized media library (REV-0012)
-status: in-review
+status: done
 priority: high
 labels:
   - stage04
@@ -11,7 +11,8 @@ labels:
   - review-rev-0012
   - authorization
 createdAt: '2026-12-02T02:30:23.115Z'
-updatedAt: '2026-12-02T05:27:11.433Z'
+updatedAt: '2026-12-03T05:16:51.380Z'
+completedAt: '2026-12-03T05:16:51.380Z'
 timeSpent: 0
 parent: OS-XH806W
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -59,5 +60,7 @@ Implementation slice is in the worktree: authenticated library-scope request, ac
 
 
 Revalidated on current HEAD: `python scripts/integration_db.py MigrationIntegrationTests.test_m02_library_export_snapshots_all_downloadable_media_across_albums` passed 1/1 in 11.578s on a fresh disposable PostgreSQL DB. Verified 1,005 authorized media IDs across albums/unassigned scope, partner-private exclusion, 200-row keyset pages, two artifact parts, exact completion retry, aggregate progress, revoked-source artifact denial, no direct snapshot table SELECT, and legacy request signature rejection. This remains DB evidence; live Storage bytes/large-library browser delivery are separate evidence and independent review remains pending.
+
+2026-12-03 independent continuation evidence: fresh randomized DB tests for full-library pagination, variant/artifact ACL/expiry, and bounded cleanup passed 3/3; desktop/mobile media export UI passed 4/4 at 390px/1280px; live PostgreSQL + private Storage + worker + authenticated HTTP artifact suite passed 3/3; private Storage integration passed 6/6; targeted cleanup runner tests passed 4/4. Current master Quality gates run also passed lint/typecheck/unit/requirements/history audit/npm audit/build/general E2E/full DB suite/DB runtime/Storage/database/auth-environment/auth tests and was executing the final auth HTTP suite at the time of this note. These are implementation/evidence task completions only; reviewer-owned Docs/04 statuses remain unchanged and must not be claimed closed.
 <!-- SECTION:NOTES:END -->
 
