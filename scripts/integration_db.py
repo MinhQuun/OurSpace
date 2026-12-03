@@ -3440,6 +3440,63 @@ COMMIT;""",self.database)
         # Private album owner remains writable independently of a frozen shared Space.
         sql(f"SET ROLE {role}; SELECT app_internal.remove_media_from_album(repeat('a',64),gen_random_uuid(),'{second_album}','{media}');",self.database)
 
+
+    def test_m01_photobook_private_create_list_and_opening_page(self):
+        migrate(database=self.database)
+        seed(self.database)
+        a='10000000-0000-4000-8000-000000000001'
+        b='10000000-0000-4000-8000-000000000002'
+        space,invitation=[str(uuid.uuid4()) for _ in range(2)]
+        sql(f"""BEGIN;
+        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+        COMMIT;""",self.database)
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(a,'a'),(b,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        role='photobook_probe_'+uuid.uuid4().hex
+        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.list_photobooks(text),app_internal.read_photobook(text,uuid) TO {role};',self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        first_command=str(uuid.uuid4())
+        def register(command, title='First book', orientation='portrait', token='a'):
+            return sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.register_photobook(repeat('{token}',64),'{command}','{title}',NULL,'{orientation}'); COMMIT;",self.database)
+        def listing(token='a'):
+            return json.loads(sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT coalesce(json_agg(row_to_json(b)),'[]'::json) FROM app_internal.list_photobooks(repeat('{token}',64)) b; COMMIT;",self.database))
+        def detail(book, token='a'):
+            output=sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT row_to_json(b) FROM app_internal.read_photobook(repeat('{token}',64),'{book}') b; COMMIT;",self.database)
+            return json.loads(output) if output else None
+        book=register(first_command)
+        repeated=register(first_command)
+        self.assertEqual(book,repeated)
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.pages WHERE book_id='{book}';",self.database),'1')
+        page=detail(book)['pages'][0]['id']
+        self.assertEqual(detail(book)['pages'][0]['pageOrder'],1)
+        self.assertEqual(detail(book)['status'],'draft')
+        self.assertEqual(sql(f"SELECT owner_id FROM m01.photobooks WHERE id='{book}' AND title='First book';",self.database),a)
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{first_command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{first_command}';",self.database),'1')
+        second=register(str(uuid.uuid4()),title='First book',orientation='landscape')
+        self.assertNotEqual(second,book)
+        self.assertEqual(sql(f"SELECT orientation FROM m01.photobooks WHERE id='{second}';",self.database),'landscape')
+        self.assertEqual({entry['id'] for entry in listing()},{book,second})
+        self.assertEqual(listing('b'),[])
+        self.assertIsNone(detail(book,'b'))
+        grant=str(uuid.uuid4())
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{book}','{a}','{b}','{space}','viewer');",self.database)
+        self.assertNotIn(book,{entry['id'] for entry in listing('b')})
+        self.assertIsNone(detail(book,'b'))
+        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}'; INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{book}','{a}','{b}','{space}','editor');",self.database)
+        self.assertIn(book,{entry['id'] for entry in listing('b')})
+        self.assertEqual(detail(book,'b')['pages'][0]['id'],page)
+        with self.assertRaises(subprocess.CalledProcessError):
+            register(first_command,title='Different book')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT count(*) FROM m01.photobooks;",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            register(str(uuid.uuid4()),title='  ')
     def test_m02_album_manual_position_and_ordered_page(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'

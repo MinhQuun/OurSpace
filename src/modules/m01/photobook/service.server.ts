@@ -1,0 +1,110 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import type { createDatabase } from "../../../server/database.server";
+import { AuthProviderError } from "../../m10/auth/provider.server";
+
+export type Photobook = {
+  id: string;
+  title: string;
+  description: string | null;
+  orientation: "portrait" | "landscape";
+  status: "draft" | "published" | "archived" | "trashed";
+  created_at: Date;
+  updated_at: Date;
+  version: string;
+};
+
+export type PhotobookSummary = Photobook & { opening_page_id: string | null };
+export type PhotobookPage = {
+  id: string;
+  pageOrder: number;
+  title: string;
+  content: { elements: unknown[] };
+  version: number;
+};
+export type PhotobookDetail = Photobook & { pages: PhotobookPage[] };
+export type PhotobookCreateInput = {
+  commandId: string;
+  title: string;
+  description?: string | null;
+  orientation: "portrait" | "landscape";
+};
+
+const uuid = (value: unknown): value is string =>
+  typeof value === "string" &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    value,
+  );
+
+function sessionDigest(session: string) {
+  if (
+    !/^[A-Za-z0-9_-]{43}$/.test(session) ||
+    Buffer.from(session, "base64url").toString("base64url") !== session
+  )
+    throw new AuthProviderError("denied");
+  return createHash("sha256").update(session).digest("hex");
+}
+
+export class PhotobookService {
+  constructor(private readonly db: ReturnType<typeof createDatabase>) {}
+
+  async create(session: string, input: unknown): Promise<{ id: string }> {
+    const tokenHash = sessionDigest(session);
+    if (!input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some(
+        (key) =>
+          !["commandId", "title", "description", "orientation"].includes(key),
+      ) ||
+      !uuid(value.commandId) ||
+      typeof value.title !== "string" ||
+      !value.title.trim() ||
+      (value.description !== undefined &&
+        value.description !== null &&
+        typeof value.description !== "string") ||
+      (value.orientation !== "portrait" && value.orientation !== "landscape")
+    )
+      throw new AuthProviderError("invalid_input");
+
+    try {
+      const result = await this.db.query<{ id: string }>(
+        "SELECT app_internal.register_photobook($1,$2,$3,$4,$5) AS id",
+        [
+          tokenHash,
+          value.commandId,
+          value.title.trim(),
+          value.description ?? null,
+          value.orientation,
+        ],
+      );
+      if (!result.rows[0]?.id) throw new AuthProviderError("denied");
+      return { id: result.rows[0].id };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const code = (error as { code?: string }).code;
+      if (code === "22023") throw new AuthProviderError("invalid_input");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
+  async list(session: string): Promise<PhotobookSummary[]> {
+    const result = await this.db.query<PhotobookSummary>(
+      "SELECT * FROM app_internal.list_photobooks($1)",
+      [sessionDigest(session)],
+    );
+    return result.rows;
+  }
+
+  async detail(session: string, bookId: string): Promise<PhotobookDetail | null> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId)) throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<PhotobookDetail>(
+      "SELECT * FROM app_internal.read_photobook($1,$2)",
+      [tokenHash, bookId],
+    );
+    return result.rows[0] ?? null;
+  }
+}

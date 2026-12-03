@@ -1,0 +1,82 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
+
+vi.mock("server-only", () => ({}));
+
+import { PhotobookService } from "./service.server";
+import { AuthProviderError } from "../../m10/auth/provider.server";
+
+const token = "A".repeat(43);
+const commandId = "10000000-0000-4000-8000-000000000001";
+const bookId = "20000000-0000-4000-8000-000000000001";
+
+describe("PhotobookService", () => {
+  const query = vi.fn();
+  const service = new PhotobookService({ query } as never);
+
+  beforeEach(() => query.mockReset());
+
+  it("hashes the active session and creates a trimmed private-book command", async () => {
+    query.mockResolvedValue({ rows: [{ id: bookId }] });
+
+    await expect(
+      service.create(token, {
+        commandId,
+        title: "  First memories  ",
+        description: "A book",
+        orientation: "landscape",
+      }),
+    ).resolves.toEqual({ id: bookId });
+
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.register_photobook($1,$2,$3,$4,$5) AS id",
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        "First memories",
+        "A book",
+        "landscape",
+      ],
+    );
+  });
+
+  it("rejects client-supplied owner or access fields before touching the database", async () => {
+    await expect(
+      service.create(token, {
+        commandId,
+        title: "Private",
+        orientation: "portrait",
+        ownerId: bookId,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("rejects blank titles, invalid orientation and invalid session capabilities", async () => {
+    await expect(
+      service.create(token, { commandId, title: "  ", orientation: "portrait" }),
+    ).rejects.toBeInstanceOf(AuthProviderError);
+    await expect(
+      service.create(token, { commandId, title: "Book", orientation: "square" }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.list("not-a-session-capability"),
+    ).rejects.toMatchObject({ kind: "denied" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("validates IDs before resolving detail and returns only the authorized query result", async () => {
+    await expect(service.detail(token, "invalid")).rejects.toMatchObject({
+      kind: "invalid_input",
+    });
+    query.mockResolvedValue({ rows: [{ id: bookId, pages: [] }] });
+    await expect(service.detail(token, bookId)).resolves.toEqual({
+      id: bookId,
+      pages: [],
+    });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT * FROM app_internal.read_photobook($1,$2)",
+      [createHash("sha256").update(token).digest("hex"), bookId],
+    );
+  });
+});

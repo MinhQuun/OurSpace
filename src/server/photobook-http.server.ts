@@ -1,0 +1,137 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { AuthProviderError } from "../modules/m10/auth/provider.server";
+import type { PairingService } from "../modules/m10/pairing/service.server";
+import type { SessionService } from "../modules/m10/auth/session.server";
+import type { PhotobookService } from "../modules/m01/photobook/service.server";
+
+const json = (value: unknown, status = 200) =>
+  NextResponse.json(value, {
+    status,
+    headers: {
+      "Cache-Control": "no-store",
+      Vary: "Cookie",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+    },
+  });
+
+async function body(request: NextRequest): Promise<unknown> {
+  if (
+    request.headers.get("content-type")?.split(";")[0].trim() !==
+    "application/json"
+  )
+    throw new AuthProviderError("invalid_input");
+  const reader = request.body?.getReader();
+  if (!reader) throw new AuthProviderError("invalid_input");
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) break;
+      size += part.value.byteLength;
+      if (size > 20_000) {
+        await reader.cancel();
+        throw new Error("request body too large");
+      }
+      chunks.push(part.value);
+    }
+    const value: unknown = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)),
+    );
+    if (!value || typeof value !== "object" || Array.isArray(value))
+      throw new Error("request must be an object");
+    return value;
+  } catch {
+    throw new AuthProviderError("invalid_input");
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export function photobookHttpHandler(deps: {
+  origin: string;
+  sessions: Pick<SessionService, "actor">;
+  budgets: Pick<PairingService, "consumeRequest">;
+  photobooks: Pick<PhotobookService, "create" | "list" | "detail">;
+}) {
+  type Access =
+    | { kind: "denied"; response: NextResponse }
+    | { kind: "authorized"; session: string };
+
+  async function authorize(
+    request: NextRequest,
+    write: boolean,
+  ): Promise<Access> {
+    const origin = request.headers.get("origin");
+    if (
+      request.headers.get("sec-fetch-site") === "cross-site" ||
+      (write
+        ? origin !== deps.origin
+        : origin !== null && origin !== deps.origin)
+    )
+      return { kind: "denied", response: json({ error: "forbidden" }, 403) };
+    const match = /^[0-9a-f-]{36}:([A-Za-z0-9_-]{43})$/.exec(
+      request.cookies.get("ourspace_session")?.value ?? "",
+    );
+    if (!match || !(await deps.sessions.actor(match[1])))
+      return { kind: "denied", response: json({ error: "unauthenticated" }, 401) };
+    const budget = await deps.budgets.consumeRequest(
+      match[1],
+      write ? "photobook_create" : "photobook_read",
+    );
+    if (!budget.allowed) {
+      const response = json(
+        { error: "rate_limited", retryAfter: budget.retry_after },
+        429,
+      );
+      response.headers.set("Retry-After", String(budget.retry_after));
+      return { kind: "denied", response };
+    }
+    return { kind: "authorized", session: match[1] };
+  }
+
+  function failure(error: unknown) {
+    const reason =
+      error instanceof AuthProviderError ? error.kind : "unavailable";
+    return json(
+      { error: reason },
+      reason === "invalid_input" ? 400 : reason === "denied" ? 403 : 503,
+    );
+  }
+
+  return {
+    async GET(request: NextRequest) {
+      try {
+        const access = await authorize(request, false);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json({ books: await deps.photobooks.list(access.session) });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async POST(request: NextRequest) {
+      try {
+        const access = await authorize(request, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        const result = await deps.photobooks.create(access.session, await body(request));
+        return json(result, 201);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async detailGET(request: NextRequest, bookId: string) {
+      try {
+        const access = await authorize(request, false);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        const book = await deps.photobooks.detail(access.session, bookId);
+        return book ? json({ book }) : json({ error: "not_found" }, 404);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  };
+}

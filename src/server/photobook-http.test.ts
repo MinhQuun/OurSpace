@@ -1,0 +1,120 @@
+import { describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+import { photobookHttpHandler } from "./photobook-http.server";
+
+const session = "10000000-0000-4000-8000-000000000001:" + "A".repeat(43);
+const origin = "http://127.0.0.1:3100";
+const bookId = "20000000-0000-4000-8000-000000000001";
+
+function createHandler(options?: { authenticated?: boolean; allowed?: boolean }) {
+  const sessions = { actor: vi.fn(async () => (options?.authenticated === false ? null : "actor")) };
+  const budgets = {
+    consumeRequest: vi.fn(async () => ({
+      allowed: options?.allowed !== false,
+      retry_after: 30,
+    })),
+  };
+  const photobooks = {
+    create: vi.fn(async () => ({ id: bookId })),
+    list: vi.fn(async () => [{ id: bookId }]),
+    detail: vi.fn(async () => ({ id: bookId, pages: [{ id: "page-1" }] })),
+  };
+  return {
+    handler: photobookHttpHandler({ origin, sessions: sessions as never, budgets: budgets as never, photobooks: photobooks as never }),
+    sessions,
+    budgets,
+    photobooks,
+  };
+}
+
+function request(path: string, options: { method?: string; body?: unknown; headers?: HeadersInit } = {}) {
+  const headers = new Headers(options.headers);
+  if (options.body !== undefined) {
+    if (!headers.has("content-type")) headers.set("content-type", "application/json");
+  }
+  if (!headers.has("origin")) headers.set("origin", origin);
+  headers.set("cookie", `ourspace_session=${session}`);
+  return new NextRequest(`http://127.0.0.1:3100${path}`, {
+    method: options.method ?? "GET",
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  });
+}
+
+describe("photobook HTTP boundary", () => {
+  it("rejects unauthenticated requests before reading the private library", async () => {
+    const { handler, photobooks } = createHandler({ authenticated: false });
+    const response = await handler.GET(
+      new NextRequest("http://127.0.0.1:3100/api/photobooks"),
+    );
+    expect(response.status).toBe(401);
+    expect(photobooks.list).not.toHaveBeenCalled();
+  });
+
+  it("rejects cross-site mutations and rate-limits authenticated callers", async () => {
+    const crossSite = createHandler();
+    const blocked = await crossSite.handler.POST(
+      request("/api/photobooks", {
+        method: "POST",
+        body: { title: "Book" },
+        headers: { origin: "https://outside.example", "sec-fetch-site": "cross-site" },
+      }),
+    );
+    expect(blocked.status).toBe(403);
+    expect(crossSite.photobooks.create).not.toHaveBeenCalled();
+
+    const limited = createHandler({ allowed: false });
+    const response = await limited.handler.GET(request("/api/photobooks"));
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("30");
+    expect(limited.photobooks.list).not.toHaveBeenCalled();
+  });
+
+  it("returns a private library with no-store headers and an authorized detail response", async () => {
+    const { handler, photobooks } = createHandler();
+    const list = await handler.GET(request("/api/photobooks"));
+    expect(list.status).toBe(200);
+    expect(list.headers.get("cache-control")).toBe("no-store");
+    expect(await list.json()).toEqual({ books: [{ id: bookId }] });
+
+    const detail = await handler.detailGET(request(`/api/photobooks/${bookId}`), bookId);
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toEqual({ book: { id: bookId, pages: [{ id: "page-1" }] } });
+    expect(photobooks.detail).toHaveBeenCalledWith("A".repeat(43), bookId);
+  });
+
+  it("validates request origin and returns not-found for an unreadable ID", async () => {
+    const { handler, photobooks } = createHandler();
+    const wrongOrigin = await handler.GET(
+      request("/api/photobooks", { headers: { origin: "https://outside.example" } }),
+    );
+    expect(wrongOrigin.status).toBe(403);
+
+    photobooks.detail.mockResolvedValueOnce(null as never);
+    const hidden = await handler.detailGET(request(`/api/photobooks/${bookId}`), bookId);
+    expect(hidden.status).toBe(404);
+    expect(await hidden.json()).toEqual({ error: "not_found" });
+  });
+
+  it("creates through the authenticated service and rejects invalid JSON content types", async () => {
+    const { handler, photobooks } = createHandler();
+    const response = await handler.POST(
+      request("/api/photobooks", {
+        method: "POST",
+        body: { commandId: bookId, title: "First book", orientation: "portrait" },
+      }),
+    );
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ id: bookId });
+    expect(photobooks.create).toHaveBeenCalledWith("A".repeat(43), {
+      commandId: bookId,
+      title: "First book",
+      orientation: "portrait",
+    });
+
+    const invalid = await handler.POST(
+      request("/api/photobooks", { method: "POST", body: { title: "Book" }, headers: { "content-type": "text/plain" } }),
+    );
+    expect(invalid.status).toBe(400);
+  });
+});
