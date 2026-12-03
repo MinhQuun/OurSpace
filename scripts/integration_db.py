@@ -2823,6 +2823,71 @@ JOIN m10.resources r ON r.id=i.media_id WHERE j.id='{job}' GROUP BY j.id;""",sel
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SELECT app_internal.create_media_export_request(repeat('a',64),'{uuid.uuid4()}','library',NULL,ARRAY['{media_ids[0]}'::uuid],'[]'::jsonb);",self.database)
 
+    def test_m02_failed_library_part_is_terminal_and_orphan_cleanup_is_fenced(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        partner='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(partner,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        invitation,space=str(uuid.uuid4()),str(uuid.uuid4())
+        sql(f"""BEGIN;
+INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{partner}',repeat('c',64));
+UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{owner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{partner}',1),('{space}','{owner}',2);
+COMMIT;""",self.database)
+        media=sql(f"SELECT app_internal.register_media(repeat('b',64),'{uuid.uuid4()}','Cleanup source','image/jpeg','media','{uuid.uuid4()}',128,repeat('a',64));",self.database)
+        grant=str(uuid.uuid4())
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role,can_download) VALUES ('{grant}','{media}','{partner}','{owner}','{space}','viewer',true);",self.database)
+        role='library_part_cleanup_probe_'+uuid.uuid4().hex
+        functions='app_internal.create_media_export_request(text,uuid,text,uuid,uuid[],jsonb),app_internal.cancel_media_export_request(text,uuid),app_internal.claim_media_export_job(integer),app_internal.complete_media_export_library_part(uuid,uuid,integer,uuid,bigint,text,uuid[],uuid[],bigint,timestamptz),app_internal.fail_media_export_library_part(uuid,uuid,uuid),app_internal.claim_media_export_orphan_cleanup(integer),app_internal.finish_media_export_orphan_cleanup(uuid,uuid,uuid),app_internal.read_media_export_artifact_part(text,uuid,integer)'
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION {functions} TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        failed_job=sql(f"SELECT app_internal.create_media_export_request(repeat('a',64),'{uuid.uuid4()}','library',NULL,ARRAY[]::uuid[],'[]'::jsonb);",self.database)
+        claim=sql(f"SET ROLE {role}; SELECT job_id::text||':'||lease_token::text FROM app_internal.claim_media_export_job(60);",self.database)
+        claimed_job,lease=claim.split(':')
+        self.assertEqual(claimed_job,failed_job)
+        orphan=str(uuid.uuid4())
+        rejected=f"SET ROLE {role}; SELECT app_internal.complete_media_export_library_part('{failed_job}','{lease}',1,'{orphan}',512,repeat('d',64),ARRAY['{media}'::uuid],ARRAY[]::uuid[],1,clock_timestamp()+interval '1 hour');"
+        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(rejected,self.database)
+        fail=f"SET ROLE {role}; SELECT app_internal.fail_media_export_library_part('{failed_job}','{lease}','{orphan}');"
+        self.assertEqual(sql(fail,self.database),'t')
+        self.assertEqual(sql(f"SELECT status FROM m02.media_export_jobs WHERE id='{failed_job}';",self.database),'failed')
+        cleanup=sql(f"SET ROLE {role}; SELECT job_id::text||':'||object_key::text||':'||cleanup_token::text FROM app_internal.claim_media_export_orphan_cleanup(10);",self.database)
+        cleanup_job,cleanup_object,cleanup_token=cleanup.split(':')
+        self.assertEqual((cleanup_job,cleanup_object),(failed_job,orphan))
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.finish_media_export_orphan_cleanup('{cleanup_job}','{cleanup_object}','{cleanup_token}');",self.database),'t')
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_export_orphan_cleanup WHERE object_key='{orphan}';",self.database),'0')
+
+        owner_media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Committed source','image/jpeg','media','{uuid.uuid4()}',128,repeat('b',64));",self.database)
+        completed_job=sql(f"SELECT app_internal.create_media_export_request(repeat('a',64),'{uuid.uuid4()}','library',NULL,ARRAY[]::uuid[],'[]'::jsonb);",self.database)
+        claim=sql(f"SET ROLE {role}; SELECT job_id::text||':'||lease_token::text FROM app_internal.claim_media_export_job(60);",self.database)
+        claimed_job,completed_lease=claim.split(':')
+        self.assertEqual(claimed_job,completed_job)
+        committed_object=str(uuid.uuid4())
+        complete=f"SET ROLE {role}; SELECT app_internal.complete_media_export_library_part('{completed_job}','{completed_lease}',1,'{committed_object}',512,repeat('d',64),ARRAY['{owner_media}'::uuid],ARRAY[]::uuid[],1,clock_timestamp()+interval '1 hour');"
+        self.assertEqual(sql(complete,self.database),'t')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.fail_media_export_library_part('{completed_job}','{completed_lease}','{committed_object}');",self.database),'f')
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_export_orphan_cleanup WHERE object_key='{committed_object}';",self.database),'0')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_media_export_artifact_part(repeat('a',64),'{completed_job}',1);",self.database),'1')
+
+        cancelled_job=sql(f"SELECT app_internal.create_media_export_request(repeat('a',64),'{uuid.uuid4()}','library',NULL,ARRAY[]::uuid[],'[]'::jsonb);",self.database)
+        claim=sql(f"SET ROLE {role}; SELECT job_id::text||':'||lease_token::text FROM app_internal.claim_media_export_job(60);",self.database)
+        claimed_job,cancelled_lease=claim.split(':')
+        self.assertEqual(claimed_job,cancelled_job)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.cancel_media_export_request(repeat('a',64),'{cancelled_job}');",self.database),'t')
+        cancelled_object=str(uuid.uuid4())
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.fail_media_export_library_part('{cancelled_job}','{cancelled_lease}','{cancelled_object}');",self.database),'t')
+        self.assertEqual(sql(f"SELECT status FROM m02.media_export_jobs WHERE id='{cancelled_job}';",self.database),'cancelled')
+        cleanup=sql(f"SET ROLE {role}; SELECT job_id::text||':'||object_key::text||':'||cleanup_token::text FROM app_internal.claim_media_export_orphan_cleanup(10);",self.database)
+        cleanup_job,cleanup_object,cleanup_token=cleanup.split(':')
+        self.assertEqual((cleanup_job,cleanup_object),(cancelled_job,cancelled_object))
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.finish_media_export_orphan_cleanup('{cleanup_job}','{cleanup_object}','{cleanup_token}');",self.database),'t')
+
     def test_m02_media_export_cancellation_is_actor_scoped_and_fenced(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'

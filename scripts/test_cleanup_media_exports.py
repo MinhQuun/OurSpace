@@ -64,10 +64,44 @@ class MediaExportCleanupTests(unittest.TestCase):
         self.assertIn('release_expired_media_export_artifact_cleanup', statements[2][0])
         self.assertTrue(all(database == 'ourspace_test' for _, database in statements))
 
+    def test_orphan_part_cleanup_acks_success_and_releases_failed_deletion_for_retry(self):
+        records = [
+            {'job_id': '00000000-0000-4000-8000-000000000041',
+             'object_key': '00000000-0000-4000-8000-000000000051',
+             'cleanup_token': '00000000-0000-4000-8000-000000000061'},
+            {'job_id': '00000000-0000-4000-8000-000000000042',
+             'object_key': '00000000-0000-4000-8000-000000000052',
+             'cleanup_token': '00000000-0000-4000-8000-000000000062'},
+        ]
+        statements = []
+
+        def run_sql(statement, database):
+            statements.append((statement, database))
+            if 'claim_media_export_orphan_cleanup' in statement:
+                return json.dumps(records)
+            if 'finish_media_export_orphan_cleanup' in statement:
+                return 't'
+            return 't'
+
+        def delete(bucket, key):
+            self.assertEqual(bucket, 'media-exports')
+            if key.endswith('0052'):
+                raise RuntimeError('synthetic Storage outage')
+
+        with patch.object(cleanup, 'sql', side_effect=run_sql):
+            result = cleanup.cleanup_orphan_parts(2, 'ourspace_test', delete)
+        self.assertEqual(result, {'claimed': 2, 'removed': 1, 'failed': 1})
+        self.assertEqual(len(statements), 3)
+        self.assertIn('finish_media_export_orphan_cleanup', statements[1][0])
+        self.assertIn('release_media_export_orphan_cleanup', statements[2][0])
+        self.assertTrue(all(database == 'ourspace_test' for _, database in statements))
+
     def test_cleanup_rejects_unbounded_or_empty_batches(self):
         for limit in (0, 1001, True, 1.5):
             with self.subTest(limit=limit), self.assertRaises(ValueError):
                 cleanup.cleanup(limit)
+            with self.subTest(limit=limit), self.assertRaises(ValueError):
+                cleanup.cleanup_orphan_parts(limit)
 
 
 if __name__ == '__main__':

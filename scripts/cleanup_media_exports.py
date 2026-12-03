@@ -91,11 +91,55 @@ def cleanup(limit=100, database='ourspace', delete_object=delete_expired_object)
     return {'claimed': len(records), 'removed': removed, 'failed': failed}
 
 
+def cleanup_orphan_parts(limit=100, database='ourspace', delete_object=delete_expired_object):
+    if type(limit) is not int or not 1 <= limit <= 1000:
+        raise ValueError('batch size must be 1..1000')
+    claim = (
+        "SELECT coalesce(json_agg(row_to_json(c)),'[]'::json)::text "
+        f'FROM app_internal.claim_media_export_orphan_cleanup({limit}) c;'
+    )
+    records = json.loads(sql(claim, database))
+    if not isinstance(records, list):
+        raise RuntimeError('Invalid orphan cleanup claim response')
+    removed = 0
+    failed = 0
+    for item in records:
+        job_id = _uuid(item.get('job_id', ''))
+        object_key = _uuid(item.get('object_key', ''))
+        token_id = _uuid(item.get('cleanup_token', ''))
+        try:
+            delete_object('media-exports', object_key)
+        except Exception:
+            release = (
+                'SELECT app_internal.release_media_export_orphan_cleanup('
+                f"'{job_id}','{object_key}','{token_id}');"
+            )
+            try:
+                sql(release, database)
+            except Exception:
+                # The database lease expires automatically if release also fails.
+                pass
+            failed += 1
+            continue
+
+        finish = (
+            'SELECT app_internal.finish_media_export_orphan_cleanup('
+            f"'{job_id}','{object_key}','{token_id}');"
+        )
+        if sql(finish, database) == 't':
+            removed += 1
+        else:
+            failed += 1
+    return {'claimed': len(records), 'removed': removed, 'failed': failed}
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--limit', type=int, default=100)
     parser.add_argument('--database', default='ourspace')
     args = parser.parse_args()
     result = cleanup(args.limit, args.database)
+    orphan_result = cleanup_orphan_parts(args.limit, args.database)
     print('Expired media export artifacts removed: ' + str(result['removed']))
-    print('Retryable cleanup failures: ' + str(result['failed']))
+    print('Unreferenced failed export parts removed: ' + str(orphan_result['removed']))
+    print('Retryable cleanup failures: ' + str(result['failed'] + orphan_result['failed']))

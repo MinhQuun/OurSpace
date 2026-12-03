@@ -260,6 +260,7 @@ export class MediaExportWorker {
     let skippedIds: string[] = [];
     let sourceBytes = 0;
     let artifact: BinaryLocation | undefined;
+    let checkpointFailed = false;
 
     const flush = async (after: number): Promise<boolean> => {
       if (exportedIds.length === 0 && skippedIds.length === 0) return true;
@@ -314,12 +315,14 @@ export class MediaExportWorker {
         }
       }
       if (!committed) {
-        if (location) {
-          const removable = await this.db.query<{ can_remove_cancelled_media_export_artifact: boolean }>(
-            "SELECT app_internal.can_remove_cancelled_media_export_artifact($1,$2) AS can_remove_cancelled_media_export_artifact",
-            [job.job_id, location.object_key],
-          ).catch(() => ({ rows: [] }));
-          if (removable.rows[0]?.can_remove_cancelled_media_export_artifact) await this.storage.remove(location).catch(() => undefined);
+        try {
+          const terminal = await this.db.query<{ fail_media_export_library_part: boolean }>(
+            "SELECT app_internal.fail_media_export_library_part($1,$2,$3) AS fail_media_export_library_part",
+            [job.job_id, job.lease_token, location?.object_key ?? null],
+          );
+          checkpointFailed = terminal.rows[0]?.fail_media_export_library_part === true;
+        } catch {
+          checkpointFailed = false;
         }
         return false;
       }
@@ -354,7 +357,7 @@ export class MediaExportWorker {
             skippedIds.push(item.media_id);
             await this.recordProgress(job, completedExported + exportedIds.length, completedSkipped + skippedIds.length);
             cursor = ordinal;
-            if (exportedIds.length + skippedIds.length >= 1000 && !(await flush(cursor))) return "unknown";
+            if (exportedIds.length + skippedIds.length >= 1000 && !(await flush(cursor))) return checkpointFailed ? "failed" : "unknown";
             continue;
           }
           const byteSize = Number(source.byte_size);
@@ -362,12 +365,12 @@ export class MediaExportWorker {
             skippedIds.push(item.media_id);
             await this.recordProgress(job, completedExported + exportedIds.length, completedSkipped + skippedIds.length);
             cursor = ordinal;
-            if (exportedIds.length + skippedIds.length >= 1000 && !(await flush(cursor))) return "unknown";
+            if (exportedIds.length + skippedIds.length >= 1000 && !(await flush(cursor))) return checkpointFailed ? "failed" : "unknown";
             continue;
           }
           const wouldOverflow = exportedIds.length + skippedIds.length >= 1000
             || (exported.length > 0 && (sourceBytes + byteSize > partByteLimit));
-          if (wouldOverflow && !(await flush(cursor))) return "unknown";
+          if (wouldOverflow && !(await flush(cursor))) return checkpointFailed ? "failed" : "unknown";
           const location = {
             bucket: source.bucket,
             object_key: source.object_key,
@@ -383,7 +386,7 @@ export class MediaExportWorker {
             skippedIds.push(item.media_id);
             await this.recordProgress(job, completedExported + exportedIds.length, completedSkipped + skippedIds.length);
             cursor = ordinal;
-            if (exportedIds.length + skippedIds.length >= 1000 && !(await flush(cursor))) return "unknown";
+            if (exportedIds.length + skippedIds.length >= 1000 && !(await flush(cursor))) return checkpointFailed ? "failed" : "unknown";
             continue;
           }
           if (inspected.byteSize !== location.byte_size)
@@ -410,10 +413,10 @@ export class MediaExportWorker {
           sourceBytes += byteSize;
           cursor = ordinal;
           await this.recordProgress(job, completedExported + exportedIds.length, completedSkipped + skippedIds.length);
-          if (exportedIds.length + skippedIds.length >= 1000 && !(await flush(cursor))) return "unknown";
+          if (exportedIds.length + skippedIds.length >= 1000 && !(await flush(cursor))) return checkpointFailed ? "failed" : "unknown";
         }
       }
-      if (exportedIds.length + skippedIds.length > 0 && !(await flush(cursor))) return "unknown";
+      if (exportedIds.length + skippedIds.length > 0 && !(await flush(cursor))) return checkpointFailed ? "failed" : "unknown";
       return "completed";
     } catch {
       try {

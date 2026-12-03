@@ -468,4 +468,91 @@ describe("MediaExportWorker finalization recovery", () => {
     expect(query.mock.calls.filter(([statement]) => statement.includes("list_media_export_snapshot_page")).length).toBeGreaterThan(1);
     expect(query.mock.calls.filter(([statement]) => statement.includes("resolve_media_export_source"))).toHaveLength(1005);
   });
+
+  it("fails a library job and keeps a rejected uploaded part in the durable cleanup queue", async () => {
+    const mediaId = "00000000-0000-4000-8000-000000000081";
+    const jobId = "00000000-0000-4000-8000-000000000082";
+    const bytes = Buffer.from("library photo");
+    let objectKey = "";
+    const query = vi.fn(async (statement: string) => {
+      if (statement.includes("claim_media_export_job")) return { rows: [{
+        job_id: jobId, actor_id: "00000000-0000-4000-8000-000000000083", scope: "library",
+        album_id: null, media_ids: [], lease_token: "00000000-0000-4000-8000-000000000084",
+        item_count: 1, exported_count: 0, skipped_count: 0, library_cursor: 0, next_part: 1,
+      }] };
+      if (statement.includes("list_media_export_snapshot_page"))
+        return { rows: [{ ordinal: 1, media_id: mediaId }] };
+      if (statement.includes("resolve_media_export_source")) return { rows: [{
+        bucket: "media", object_key: mediaId, byte_size: bytes.length,
+        sha256: createHash("sha256").update(bytes).digest("hex"), original_name: null,
+        mime_type: "image/jpeg", title: "Library photo", memory_date: null, tags: [],
+        source_variant_id: null,
+      }] };
+      if (statement.includes("complete_media_export_library_part"))
+        throw new Error("current media authorization was revoked");
+      if (statement.includes("fail_media_export_library_part"))
+        return { rows: [{ fail_media_export_library_part: true }] };
+      return { rows: [{ record_media_export_progress: true }] };
+    });
+    const storage = {
+      openReadStream: vi.fn(async () => readableBytes(bytes)),
+      writeStream: vi.fn(async (location: { bucket: string; object_key: string; byte_size: number }, stream: ReadableStream<Uint8Array>) => {
+        await collectStream(stream);
+        objectKey = location.object_key;
+        return withDigest(location, Buffer.from("uploaded archive"));
+      }),
+      remove: vi.fn(async () => undefined),
+    };
+    const worker = new MediaExportWorker({ query } as never, storage as never, 1024 * 1024);
+
+    await expect(worker.processNext()).resolves.toBe("failed");
+    expect(objectKey).not.toBe("");
+    expect(query.mock.calls.filter(([statement]) => statement.includes("complete_media_export_library_part"))).toHaveLength(2);
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining("fail_media_export_library_part"),
+      [jobId, "00000000-0000-4000-8000-000000000084", objectKey],
+    );
+    expect(storage.remove).not.toHaveBeenCalled();
+  });
+
+  it("does not fail or queue a library part when retry confirms the checkpoint committed", async () => {
+    const mediaId = "00000000-0000-4000-8000-000000000091";
+    const bytes = Buffer.from("library photo");
+    let checkpointCalls = 0;
+    const query = vi.fn(async (statement: string) => {
+      if (statement.includes("claim_media_export_job")) return { rows: [{
+        job_id: "00000000-0000-4000-8000-000000000092", actor_id: "00000000-0000-4000-8000-000000000093", scope: "library",
+        album_id: null, media_ids: [], lease_token: "00000000-0000-4000-8000-000000000094",
+        item_count: 1, exported_count: 0, skipped_count: 0, library_cursor: 0, next_part: 1,
+      }] };
+      if (statement.includes("list_media_export_snapshot_page"))
+        return { rows: [{ ordinal: 1, media_id: mediaId }] };
+      if (statement.includes("resolve_media_export_source")) return { rows: [{
+        bucket: "media", object_key: mediaId, byte_size: bytes.length,
+        sha256: createHash("sha256").update(bytes).digest("hex"), original_name: null,
+        mime_type: "image/jpeg", title: "Library photo", memory_date: null, tags: [],
+        source_variant_id: null,
+      }] };
+      if (statement.includes("complete_media_export_library_part")) {
+        checkpointCalls++;
+        if (checkpointCalls === 1) throw new Error("checkpoint committed but response was lost");
+        return { rows: [{ complete_media_export_library_part: true }] };
+      }
+      return { rows: [{ record_media_export_progress: true }] };
+    });
+    const storage = {
+      openReadStream: vi.fn(async () => readableBytes(bytes)),
+      writeStream: vi.fn(async (location: { bucket: string; object_key: string; byte_size: number }, stream: ReadableStream<Uint8Array>) => {
+        await collectStream(stream);
+        return withDigest(location, Buffer.from("uploaded archive"));
+      }),
+      remove: vi.fn(async () => undefined),
+    };
+    const worker = new MediaExportWorker({ query } as never, storage as never, 1024 * 1024);
+
+    await expect(worker.processNext()).resolves.toBe("completed");
+    expect(checkpointCalls).toBe(2);
+    expect(query).not.toHaveBeenCalledWith(expect.stringContaining("fail_media_export_library_part"), expect.anything());
+    expect(storage.remove).not.toHaveBeenCalled();
+  });
 });

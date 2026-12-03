@@ -151,6 +151,7 @@ app_internal.complete_media_export_library_part(uuid,uuid,integer,uuid,bigint,te
 app_internal.record_media_export_progress(uuid,uuid,bigint,bigint),
 app_internal.complete_media_export_job(uuid,uuid,uuid,bigint,text,uuid[],timestamptz),
 app_internal.fail_media_export_job(uuid,uuid),
+app_internal.fail_media_export_library_part(uuid,uuid,uuid),
 app_internal.read_media_export_artifact(text,uuid),
 app_internal.read_media_export_artifact_part(text,uuid,integer),
 app_internal.can_remove_cancelled_media_export_artifact(uuid,uuid),
