@@ -40,6 +40,8 @@ jobs:
       - run: npm run test:db
       - run: npm run db:runtime
       - run: python scripts/local_storage.py start
+      - name: Run Photobook privacy and responsive E2E
+        run: npx playwright test --config playwright.media.config.ts e2e/photobook-ui.spec.ts
       - run: npm run test:database
       - run: npm run auth:start
       - run: npm run test:auth-env

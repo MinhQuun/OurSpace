@@ -1,7 +1,7 @@
 ---
 id: OS-XH806W
 title: M02 — Generate private media export artifacts with execution-time ACL checks
-status: in-review
+status: done
 priority: high
 labels:
   - stage04
@@ -10,8 +10,9 @@ labels:
   - p0
   - authorization
 createdAt: '2026-12-01T23:58:26.811Z'
-updatedAt: '2026-12-02T09:30:46.116Z'
-timeSpent: 0
+updatedAt: '2026-12-03T05:17:50.397Z'
+completedAt: '2026-12-03T05:16:54.857Z'
+timeSpent: 105519
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 ---
 # M02 — Generate private media export artifacts with execution-time ACL checks
@@ -71,5 +72,7 @@ REV-0010 storage race evidence pushed in 72bdff539f9dc9e85882a4d511248234f5b2c33
 
 
 2026-12-02 verification continuation: live PostgreSQL + private Storage + actual worker/artifact HTTP suite `npm run test:m02:artifact-live` passed 1 file/3 tests; media export desktop/mobile E2E passed 4/4 at 390px/1280px; fresh randomized PostgreSQL library (1,005 items/keyset/multipart/ACL), export variant+artifact ACL/expiry, and bounded cleanup/retry tests passed 3/3; lint, typecheck, Vitest 25/95, requirements 17/17, production build all passed. Parent implementation ACs are now checked and status is in-review. Reviewer-owned REV-0004/5/6/7/8/10 and independent review of implementation findings remain open/pending; no Stage04/M02 P0 completion is claimed.
+
+2026-12-03 independent continuation evidence: fresh randomized DB tests for full-library pagination, variant/artifact ACL/expiry, and bounded cleanup passed 3/3; desktop/mobile media export UI passed 4/4 at 390px/1280px; live PostgreSQL + private Storage + worker + authenticated HTTP artifact suite passed 3/3; private Storage integration passed 6/6; targeted cleanup runner tests passed 4/4. Current master Quality gates run also passed lint/typecheck/unit/requirements/history audit/npm audit/build/general E2E/full DB suite/DB runtime/Storage/database/auth-environment/auth tests and was executing the final auth HTTP suite at the time of this note. These are implementation/evidence task completions only; reviewer-owned Docs/04 statuses remain unchanged and must not be claimed closed.
 <!-- SECTION:NOTES:END -->
 

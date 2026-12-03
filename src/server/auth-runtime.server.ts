@@ -1,4 +1,5 @@
 import { MediaService } from "../modules/m02/media/service.server";
+import { PhotobookService } from "../modules/m01/photobook/service.server";
 import { AlbumService } from "../modules/m02/album/service.server";
 import { PermissionService } from "../modules/m10/permissions/service.server";
 import { ProfileService } from "../modules/m10/profile/service.server";
@@ -34,6 +35,7 @@ let instance:
       backup: BackupService;
       media: MediaService;
       album: AlbumService;
+      photobook: PhotobookService;
     }
   | undefined;
 export function authRuntime() {
@@ -73,6 +75,7 @@ export function authRuntime() {
     backup: new BackupService(db),
     media: new MediaService(db),
     album: new AlbumService(db),
+    photobook: new PhotobookService(db),
   };
   return instance;
 }

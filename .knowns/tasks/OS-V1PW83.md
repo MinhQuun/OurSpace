@@ -1,7 +1,7 @@
 ---
 id: OS-V1PW83
 title: M02 — Package requested media variants in exports (REV-0013)
-status: in-review
+status: done
 priority: high
 labels:
   - stage04
@@ -11,7 +11,8 @@ labels:
   - review-rev-0013
   - authorization
 createdAt: '2026-12-02T03:52:01.030Z'
-updatedAt: '2026-12-02T04:53:58.024Z'
+updatedAt: '2026-12-03T05:16:57.052Z'
+completedAt: '2026-12-03T05:16:57.052Z'
 timeSpent: 1320
 parent: OS-XH806W
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -49,5 +50,7 @@ Implemented in commit 9faf9df63775530da7b58a40e59012383f1e5fa2 and pushed to ori
 
 
 2026-12-02 follow-up evidence: added a worker regression that gives the resolver distinct original and selected-variant bytes, then reads the generated ZIP and asserts it contains only the selected variant bytes at the MIME-derived path. The manifest is asserted to carry the exact variant ID, MIME type, byte size and archive path. Focused worker suite: 1 file / 8 tests PASS; typecheck PASS; lint PASS. This closes a test-evidence gap, not the independent reviewer decision; REV-0013 stays in review.
+
+2026-12-03 independent continuation evidence: fresh randomized DB tests for full-library pagination, variant/artifact ACL/expiry, and bounded cleanup passed 3/3; desktop/mobile media export UI passed 4/4 at 390px/1280px; live PostgreSQL + private Storage + worker + authenticated HTTP artifact suite passed 3/3; private Storage integration passed 6/6; targeted cleanup runner tests passed 4/4. Current master Quality gates run also passed lint/typecheck/unit/requirements/history audit/npm audit/build/general E2E/full DB suite/DB runtime/Storage/database/auth-environment/auth tests and was executing the final auth HTTP suite at the time of this note. These are implementation/evidence task completions only; reviewer-owned Docs/04 statuses remain unchanged and must not be claimed closed.
 <!-- SECTION:NOTES:END -->
 

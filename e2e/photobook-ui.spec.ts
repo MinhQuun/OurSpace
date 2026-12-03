@@ -1,0 +1,201 @@
+import { expect, test } from "@playwright/test";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { Pool } from "pg";
+
+test("photobook library creates a private book and hides it from another account", async ({ page, context }) => {
+  const db = new Pool({
+    host: "127.0.0.1",
+    port: 55432,
+    database: "ourspace",
+    user: "ourspace_owner",
+    password: readFileSync(".local/db-password", "utf8").trim(),
+    max: 1,
+  });
+  const owner = randomUUID();
+  const other = randomUUID();
+  const session = randomUUID();
+  const otherSession = randomUUID();
+  const token = randomBytes(32).toString("base64url");
+  const otherToken = randomBytes(32).toString("base64url");
+  let bookId = "";
+  try {
+    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')", [owner, other]);
+    await db.query(
+      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
+      [session, owner, createHash("sha256").update(token).digest("hex"), otherSession, other, createHash("sha256").update(otherToken).digest("hex")],
+    );
+    const invitation = randomUUID();
+    const spaceId = randomUUID();
+    await db.query("BEGIN");
+    try {
+      await db.query("INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [
+        invitation, owner, createHash("sha256").update(randomBytes(32)).digest("hex"),
+      ]);
+      await db.query("UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, other]);
+      await db.query("UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+      await db.query("INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)", [spaceId, invitation]);
+      await db.query("INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [spaceId, owner, other]);
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK");
+      throw error;
+    }
+    await context.addCookies([{ name: "ourspace_session", value: `${session}:${token}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
+    await page.goto("/");
+    await page.getByRole("link", { name: "Photobook", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Photobook của chúng mình" })).toBeVisible();
+    await expect(page.getByText("Mặc định riêng tư · Bạn là người sở hữu", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Dọc", { exact: true })).toBeChecked();
+    const title = "Kỷ niệm riêng tư" + " x".repeat(60);
+    const description = "Một ngày đặc biệt " + "ghi nhớ ".repeat(260);
+    await expect(page.getByLabel("Tên photobook")).toHaveJSProperty("maxLength", -1);
+    await expect(page.getByLabel("Lời giới thiệu (không bắt buộc)")).toHaveJSProperty("maxLength", -1);
+    let createRequests = 0;
+    page.on("request", (request) => {
+      if (request.url().endsWith("/api/photobooks") && request.method() === "POST") createRequests++;
+    });
+    await page.getByLabel("Tên photobook").fill("   ");
+    await expect(page.getByRole("alert").getByText("Tên photobook không thể chỉ gồm khoảng trắng.")).toBeVisible();
+    await expect(page.getByLabel("Tên photobook")).toHaveAttribute("aria-invalid", "true");
+    await page.getByRole("button", { name: "Tạo photobook", exact: true }).click();
+    expect(createRequests).toBe(0);
+    await page.getByLabel("Tên photobook").fill(title);
+    await expect(page.getByRole("alert").getByText("Tên photobook không thể chỉ gồm khoảng trắng.")).toHaveCount(0);
+    await page.getByLabel("Lời giới thiệu (không bắt buộc)").fill(description);
+    await page.getByLabel("Ngang", { exact: true }).check();
+    const createResponse = page.waitForResponse((response) => response.url().endsWith("/api/photobooks") && response.request().method() === "POST");
+    await page.getByRole("button", { name: "Tạo photobook", exact: true }).click();
+    const created = await createResponse;
+    expect(created.status(), "Photobook API must create a book").toBe(201);
+    await expect(page).toHaveURL(/\/photobooks\/[0-9a-f-]+$/);
+    bookId = page.url().split("/").at(-1) ?? "";
+    await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Page 1", exact: true })).toBeVisible();
+    const resource = await db.query("SELECT owner_id,access_mode FROM m10.resources WHERE id=$1", [bookId]);
+    expect(resource.rows[0]).toEqual({ owner_id: owner, access_mode: "standard" });
+    const savedBook = await db.query("SELECT title,description FROM m01.photobooks WHERE id=$1", [bookId]);
+    expect(savedBook.rows[0]).toEqual({ title, description: description.trim() });
+    const grants = await db.query("SELECT 1 FROM m10.resource_grants WHERE resource_id=$1 AND revoked_at IS NULL", [bookId]);
+    expect(grants.rowCount).toBe(0);
+    await expect(page.locator("html")).toHaveJSProperty("scrollWidth", await page.locator("html").evaluate((node) => node.clientWidth));
+    const pageId = (await db.query("SELECT id FROM m01.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])).rows[0].id;
+    await expect(page.getByRole("heading", { name: "Quyền riêng tư từng trang" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Đặt riêng tư cho trang 1" })).toBeVisible();
+    await page.route(`**/api/photobooks/${bookId}/pages/${pageId}/access`, (route) =>
+      route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "conflict" }) }),
+    );
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "Đặt riêng tư cho trang 1" }).click();
+    await expect(page.getByRole("status").getByText("Trang đã thay đổi ở nơi khác. Tải lại để cập nhật trạng thái.")).toBeVisible();
+    await expect(page.getByText("Kế thừa quyền photobook", { exact: true })).toBeVisible();
+    await page.unroute(`**/api/photobooks/${bookId}/pages/${pageId}/access`);
+    await page.route(`**/api/photobooks/${bookId}/pages/${pageId}/access`, (route) =>
+      route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "forbidden" }) }),
+    );
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "Đặt riêng tư cho trang 1" }).click();
+    await expect(page.getByRole("status").getByText("Tài khoản này không có quyền thay đổi quyền của trang.")).toBeVisible();
+    await expect(page.getByText("Kế thừa quyền photobook", { exact: true })).toBeVisible();
+    await page.unroute(`**/api/photobooks/${bookId}/pages/${pageId}/access`);
+    await page.route(`**/api/photobooks/${bookId}/pages/${pageId}/access`, (route) => route.abort());
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "Đặt riêng tư cho trang 1" }).click();
+    await expect(page.getByRole("status").getByText("Kết nối bị gián đoạn. Tải lại trạng thái trước khi thử lại.")).toBeVisible();
+    await expect(page.getByText("Kế thừa quyền photobook", { exact: true })).toBeVisible();
+    await page.unroute(`**/api/photobooks/${bookId}/pages/${pageId}/access`);
+    page.once("dialog", (dialog) => dialog.accept());
+    const privatePageResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/access`) && response.request().method() === "PATCH",
+    );
+    await page.getByRole("button", { name: "Đặt riêng tư cho trang 1" }).click();
+    expect((await privatePageResponse).status()).toBe(200);
+    await expect(page.getByText("Riêng tư", { exact: true })).toBeVisible();
+    page.once("dialog", (dialog) => dialog.accept());
+    const inheritedPageResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/access`) && response.request().method() === "PATCH",
+    );
+    await page.getByRole("button", { name: "Khôi phục quyền photobook cho trang 1" }).click();
+    expect((await inheritedPageResponse).status()).toBe(200);
+    await expect(page.getByText("Kế thừa quyền photobook", { exact: true })).toBeVisible();
+    const legacyElementId = randomUUID();
+    await db.query("UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2::text,'type','sticker','emoji','🌙'))) WHERE id=$1", [pageId, legacyElementId]);
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Page 1", exact: true })).toBeVisible();
+    await page.getByLabel("Tên trang").fill("Edited cover");
+    await page.getByLabel("Nội dung chữ").fill("Published text");
+    const firstEdit = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}`) && response.request().method() === "PATCH",
+    );
+    await page.getByRole("button", { name: "Lưu trang", exact: true }).click();
+    expect((await firstEdit).status()).toBe(200);
+    await expect(page.getByRole("heading", { name: "Edited cover", exact: true })).toBeVisible();
+    const editedPage = await db.query("SELECT title,content FROM m01.pages WHERE id=$1", [pageId]);
+    expect(editedPage.rows[0].title).toBe("Edited cover");
+    expect(editedPage.rows[0].content.elements).toEqual([
+      { id: legacyElementId, type: "sticker", emoji: "🌙" },
+      { id: expect.any(String), type: "text", text: "Published text" },
+    ]);
+    expect((await db.query("SELECT id FROM m01.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])).rows[0].id).toBe(pageId);
+    await page.getByRole("link", { name: "← Thư viện" }).click();
+    await expect(page.getByText(title, { exact: true })).toBeVisible();
+    await page.locator("html").evaluate((node) => { if (node.scrollWidth > node.clientWidth) throw new Error("Horizontal overflow in photobook library"); });
+
+    await context.addCookies([{ name: "ourspace_session", value: `${otherSession}:${otherToken}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
+    await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
+    await expect(page.getByRole("heading", { name: "Không tìm thấy photobook" })).toBeVisible();
+    await expect(page.getByText(title, { exact: true })).toHaveCount(0);
+    await page.goto("/photobooks");
+    await expect(page.getByText(title, { exact: true })).toHaveCount(0);
+    await db.query(
+      "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
+      [randomUUID(), bookId, owner, other, spaceId],
+    );
+    await page.reload();
+    await expect(page.getByText(title, { exact: true })).toHaveCount(0);
+    await context.addCookies([{ name: "ourspace_session", value: `${session}:${token}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
+    await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
+    page.once("dialog", (dialog) => dialog.accept());
+    const publishResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/publish`) && response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Xuất bản", exact: true }).click();
+    expect((await publishResponse).status()).toBe(201);
+    await expect(page.getByText("PUBLISHED READER", { exact: false })).toBeVisible();
+    await page.getByLabel("Tên trang").fill("Draft-only change");
+    await page.getByLabel("Nội dung chữ").fill("Draft text only");
+    const secondEdit = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}`) && response.request().method() === "PATCH",
+    );
+    await page.getByRole("button", { name: "Lưu trang", exact: true }).click();
+    expect((await secondEdit).status()).toBe(200);
+    await expect(page.getByRole("heading", { name: "Draft-only change", exact: true })).toBeVisible();
+    expect((await db.query("SELECT status FROM m01.photobooks WHERE id=$1", [bookId])).rows[0].status).toBe("draft");
+    await context.addCookies([{ name: "ourspace_session", value: `${otherSession}:${otherToken}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
+    await db.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=$2 AND role='viewer' AND revoked_at IS NULL", [bookId, other]);
+    await db.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')", [randomUUID(), bookId, owner, other, spaceId]);
+    await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
+    await expect(page.getByText("Draft-only change", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Quyền riêng tư từng trang" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /privat.*trang/i })).toHaveCount(0);
+    await db.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL", [bookId, other]);
+    await db.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')", [randomUUID(), bookId, owner, other, spaceId]);
+    await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
+    await expect(page.getByRole("heading", { name: "Edited cover", exact: true })).toBeVisible();
+    await expect(page.getByText("Published text", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Quyền riêng tư từng trang" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /privat.*trang/i })).toHaveCount(0);
+    await expect(page.getByText("Draft-only change", { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel("Nội dung chữ")).toHaveCount(0);
+    await page.goto("/photobooks");
+    await expect(page.getByText(title, { exact: true })).toBeVisible();
+
+    await db.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=$2 AND role='viewer' AND revoked_at IS NULL", [bookId, other]);
+    await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
+    await expect(page.getByRole("heading", { name: "Không tìm thấy photobook" })).toBeVisible();
+  } finally {
+    if (bookId) await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1", [bookId]);
+    await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id IN ($1,$2)", [session, otherSession]);
+    await db.end();
+  }
+});

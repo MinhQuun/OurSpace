@@ -3,6 +3,7 @@ export class AuthProviderError extends Error {
     public readonly kind:
       | "invalid_input"
       | "denied"
+      | "conflict"
       | "unavailable"
       | "mfa_required",
     public readonly reason?: "recovery_not_enrolled",

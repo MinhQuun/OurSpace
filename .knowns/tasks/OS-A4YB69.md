@@ -1,7 +1,7 @@
 ---
 id: OS-A4YB69
 title: M02 — Include authorized metadata in export packages (REV-0011)
-status: in-review
+status: done
 priority: high
 labels:
   - stage04
@@ -11,7 +11,8 @@ labels:
   - review-rev-0011
   - authorization
 createdAt: '2026-12-02T02:15:29.299Z'
-updatedAt: '2026-12-02T02:28:43.380Z'
+updatedAt: '2026-12-03T05:16:41.906Z'
+completedAt: '2026-12-03T05:16:41.906Z'
 timeSpent: 0
 parent: OS-XH806W
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -46,5 +47,7 @@ Fix the open M02 export metadata finding. Include album title, source-linked med
 Starting implementation after re-reading Docs/04_OURSPACE_REVIEW_FINDINGS.md REV-0011 and M02 BRD section 13.2. A worker-only projection and manifest v2 are implemented locally; tests are in progress. Do not mark REV-0011 verified until independent review.
 
 Completed locally and pushed as `334178473e68e4da3ac38ede7d18024017913c43`. Source migration 0167 applies in the fresh integration test, worker manifest v2 contains authorized album/media metadata, and both unit and focused PostgreSQL ACL tests pass. Lint/typecheck/build, all 89 Vitest tests, requirements 11/11, Python compilation, implementation diff check, and changed-code credential scan passed. Full DB suite had 68/69 pass before the fixture-only correction; the corrected metadata integration test passed isolated. This full suite was not rerun, as recorded transparently in Build Report. Independent review remains required; REV-0011 was not marked verified.
+
+2026-12-03 independent continuation evidence: fresh randomized DB tests for full-library pagination, variant/artifact ACL/expiry, and bounded cleanup passed 3/3; desktop/mobile media export UI passed 4/4 at 390px/1280px; live PostgreSQL + private Storage + worker + authenticated HTTP artifact suite passed 3/3; private Storage integration passed 6/6; targeted cleanup runner tests passed 4/4. Current master Quality gates run also passed lint/typecheck/unit/requirements/history audit/npm audit/build/general E2E/full DB suite/DB runtime/Storage/database/auth-environment/auth tests and was executing the final auth HTTP suite at the time of this note. These are implementation/evidence task completions only; reviewer-owned Docs/04 statuses remain unchanged and must not be claimed closed.
 <!-- SECTION:NOTES:END -->
 
