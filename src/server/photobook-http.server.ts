@@ -53,7 +53,7 @@ export function photobookHttpHandler(deps: {
   origin: string;
   sessions: Pick<SessionService, "actor">;
   budgets: Pick<PairingService, "consumeRequest">;
-  photobooks: Pick<PhotobookService, "create" | "list" | "detail"> & Partial<Pick<PhotobookService, "publish" | "setPublishGrant" | "updatePageText">>;
+  photobooks: Pick<PhotobookService, "create" | "list" | "detail"> & Partial<Pick<PhotobookService, "publish" | "setPublishGrant" | "updatePageText" | "setPageAccessMode">>;
 }) {
   type Access =
     | { kind: "denied"; response: NextResponse }
@@ -180,5 +180,24 @@ export function photobookHttpHandler(deps: {
         return failure(error);
       }
     },
+    async pageAccessPATCH(request: NextRequest, bookId: string, pageId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.setPageAccessMode)
+          return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.setPageAccessMode(
+          access.session,
+          bookId,
+          pageId,
+          await body(request),
+        );
+        return json(result, 200);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+
   };
 }

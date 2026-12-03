@@ -128,6 +128,27 @@ describe("PhotobookService", () => {
     })).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
   });
+
+  it("sets only inherited or private Page access through the confirmed owner command", async () => {
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    query.mockResolvedValue({ rows: [{ set_photobook_page_access_mode: pageId }] });
+    await expect(service.setPageAccessMode(token, bookId, pageId, {
+      commandId, expectedVersion: 4, accessMode: "private", confirmed: true,
+    })).resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.set_photobook_page_access_mode($1,$2,$3,$4,$5,$6,$7)",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 4, "private", true],
+    );
+    query.mockReset();
+    await expect(service.setPageAccessMode(token, bookId, pageId, {
+      commandId, expectedVersion: 4, accessMode: "public", confirmed: true,
+    })).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(service.setPageAccessMode(token, bookId, pageId, {
+      commandId, expectedVersion: 4, accessMode: "inherited", confirmed: false,
+    })).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it("validates IDs before resolving detail and returns only the authorized query result", async () => {
     await expect(service.detail(token, "invalid")).rejects.toMatchObject({
       kind: "invalid_input",

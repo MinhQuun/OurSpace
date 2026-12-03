@@ -20,6 +20,7 @@ function createHandler(options?: { authenticated?: boolean; allowed?: boolean })
     detail: vi.fn(async () => ({ id: bookId, pages: [{ id: "page-1" }] })),
     setPublishGrant: vi.fn(async () => undefined),
     updatePageText: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
+    setPageAccessMode: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
   };
   return {
     handler: photobookHttpHandler({ origin, sessions: sessions as never, budgets: budgets as never, photobooks: photobooks as never }),
@@ -165,5 +166,32 @@ describe("photobook HTTP boundary", () => {
       commandId: bookId, expectedVersion: 2, elementId: "50000000-0000-4000-8000-000000000001", title: "Opening", text: "First trip", confirmed: true,
     });
     expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+  });
+
+  it("uses the edit budget and authenticates Page access override mutations", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const input = { commandId: bookId, expectedVersion: 4, accessMode: "private", confirmed: true };
+    const response = await handler.pageAccessPATCH(
+      request(`/api/photobooks/${bookId}/pages/${pageId}/access`, {
+        method: "PATCH",
+        body: input,
+      }),
+      bookId,
+      pageId,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ pageId });
+    expect(photobooks.setPageAccessMode).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, input);
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+
+    const limited = createHandler({ allowed: false });
+    const denied = await limited.handler.pageAccessPATCH(
+      request(`/api/photobooks/${bookId}/pages/${pageId}/access`, { method: "PATCH", body: input }),
+      bookId,
+      pageId,
+    );
+    expect(denied.status).toBe(429);
+    expect(limited.photobooks.setPageAccessMode).not.toHaveBeenCalled();
   });
 });
