@@ -23,8 +23,10 @@ export type PhotobookPage = {
   content: { elements: unknown[] };
   version: number;
 };
+export type PhotobookRecoveryPage = Pick<PhotobookPage, "id" | "pageOrder" | "title" | "version" | "accessMode">;
 export type PhotobookDetail = Photobook & {
   pages: PhotobookPage[];
+  deletedPages: PhotobookRecoveryPage[];
   can_edit: boolean;
   can_manage_pages: boolean;
 };
@@ -117,6 +119,7 @@ export class PhotobookService {
     const manager = await this.db.query<{
       can_manage_pages: boolean;
       page_access_modes: { id: string; accessMode: "inherited" | "private" }[];
+      deleted_pages: { id: string; pageOrder: number; title: string; version: number; accessMode: "inherited" | "private" }[];
     }>(
       "SELECT * FROM app_internal.photobook_page_manager_state($1,$2)",
       [tokenHash, bookId],
@@ -128,6 +131,7 @@ export class PhotobookService {
     return {
       ...detail,
       can_manage_pages: state?.can_manage_pages === true,
+      deletedPages: state?.deleted_pages ?? [],
       pages: detail.pages.map((page) => ({
         ...page,
         accessMode: pageModes.get(page.id),
@@ -393,6 +397,46 @@ export class PhotobookService {
       const pageId = result.rows[0]?.create_photobook_page;
       if (!pageId) throw new AuthProviderError("denied");
       return { pageId };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const code = (error as { code?: string }).code;
+      if (code === "22023") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
+  async deletePage(session: string, bookId: string, pageId: string, input: unknown): Promise<void> {
+    await this.pageRecoveryCommand("delete_photobook_page", session, bookId, pageId, input);
+  }
+
+  async restorePage(session: string, bookId: string, pageId: string, input: unknown): Promise<void> {
+    await this.pageRecoveryCommand("restore_photobook_page", session, bookId, pageId, input);
+  }
+
+  private async pageRecoveryCommand(
+    functionName: "delete_photobook_page" | "restore_photobook_page",
+    session: string,
+    bookId: string,
+    pageId: string,
+    input: unknown,
+  ): Promise<void> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId) || !uuid(pageId) || !input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (Object.keys(value).some((key) => !["commandId", "expectedBookVersion", "expectedPageVersion", "confirmed"].includes(key)) ||
+      !uuid(value.commandId) || typeof value.expectedBookVersion !== "string" ||
+      !/^[1-9]\d*$/.test(value.expectedBookVersion) || !Number.isSafeInteger(value.expectedPageVersion) ||
+      Number(value.expectedPageVersion) < 1 || value.confirmed !== true)
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<Record<string, string>>(
+        `SELECT app_internal.${functionName}($1,$2,$3,$4,$5,$6,$7) AS page_id`,
+        [tokenHash, value.commandId, bookId, pageId, value.expectedBookVersion, value.expectedPageVersion, value.confirmed],
+      );
+      if (!result.rows[0]?.page_id) throw new AuthProviderError("denied");
     } catch (error) {
       if (error instanceof AuthProviderError) throw error;
       const code = (error as { code?: string }).code;

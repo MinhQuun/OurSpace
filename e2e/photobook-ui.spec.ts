@@ -105,6 +105,25 @@ test("photobook library creates a private book and hides it from another account
     const duplicateElements = await db.query("SELECT content->'elements'->0->>'id' AS element_id,access_mode FROM m01.pages WHERE id=$1", [duplicatePageId]);
     expect(duplicateElements.rows[0]).toEqual({ element_id: expect.not.stringMatching(new RegExp(`^${legacyElementId}$`)), access_mode: "inherited" });
     expect((await db.query("SELECT count(*)::int AS count FROM m10.resource_grants WHERE resource_id=$1 AND revoked_at IS NULL", [duplicatePageId])).rows[0].count).toBe(0);
+    page.once("dialog", (dialog) => dialog.accept());
+    const deletePageResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${duplicatePageId}`) && response.request().method() === "DELETE",
+    );
+    await page.getByRole("button", { name: "Đưa trang 3 vào khu vực khôi phục" }).click();
+    expect((await deletePageResponse).status()).toBe(200);
+    await expect(page.getByRole("heading", { name: "Trang có thể khôi phục" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Khôi phục Page 1" })).toBeVisible();
+    expect((await db.query("SELECT deleted_at IS NOT NULL AS deleted FROM m10.resources WHERE id=$1", [duplicatePageId])).rows[0].deleted).toBe(true);
+    expect((await db.query("SELECT count(*)::int AS count FROM m01.pages WHERE id=$1", [duplicatePageId])).rows[0].count).toBe(1);
+    page.once("dialog", (dialog) => dialog.accept());
+    const restorePageResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${duplicatePageId}/restore`) && response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Khôi phục Page 1" }).click();
+    expect((await restorePageResponse).status()).toBe(200);
+    await expect(page.getByRole("button", { name: "Khôi phục Page 1" })).toHaveCount(0);
+    expect((await db.query("SELECT id FROM m01.pages WHERE id=$1", [duplicatePageId])).rows[0].id).toBe(duplicatePageId);
+    expect((await db.query("SELECT deleted_at IS NULL AS active FROM m10.resources WHERE id=$1", [duplicatePageId])).rows[0].active).toBe(true);
     await page.route(`**/api/photobooks/${bookId}/pages/${pageId}/access`, (route) =>
       route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "conflict" }) }),
     );

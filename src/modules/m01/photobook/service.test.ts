@@ -276,6 +276,26 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it("sends confirmed versioned delete and restore commands to their scoped database functions", async () => {
+    query.mockResolvedValue({ rows: [{ page_id: bookId }] });
+    const input = { commandId, expectedBookVersion: "7", expectedPageVersion: 3, confirmed: true };
+    await expect(service.deletePage(token, bookId, bookId, input)).resolves.toBeUndefined();
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT app_internal.delete_photobook_page($1,$2,$3,$4,$5,$6,$7) AS page_id",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, bookId, "7", 3, true],
+    );
+    query.mockReset();
+    query.mockResolvedValue({ rows: [{ page_id: bookId }] });
+    await expect(service.restorePage(token, bookId, bookId, input)).resolves.toBeUndefined();
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT app_internal.restore_photobook_page($1,$2,$3,$4,$5,$6,$7) AS page_id",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, bookId, "7", 3, true],
+    );
+    query.mockReset();
+    await expect(service.deletePage(token, bookId, bookId, { ...input, confirmed: false })).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
 it("validates IDs and combines authorized detail with owner-only page-management state", async () => {
     await expect(service.detail(token, "invalid")).rejects.toMatchObject({
       kind: "invalid_input",
@@ -286,6 +306,7 @@ it("validates IDs and combines authorized detail with owner-only page-management
     await expect(service.detail(token, bookId)).resolves.toEqual({
       id: bookId,
       can_edit: true,
+      deletedPages: [],
       pages: [{ id: "page-1", pageOrder: 1, title: "Page 1", version: 1, content: { elements: [] }, accessMode: "private" }],
       can_manage_pages: true,
     });

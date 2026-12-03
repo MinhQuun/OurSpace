@@ -5,8 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import styles from "./photobook-library.module.css";
 
 type TextElement = { id: string; type: "text"; text: string };
-type BookDetail = { id: string; title: string; description: string | null; orientation: "portrait" | "landscape"; status: string; version: string; can_edit: boolean; can_manage_pages: boolean; pages: { id: string; pageOrder: number; title: string; version: number; accessMode?: "inherited" | "private"; content: { elements: unknown[] } }[] };
+type BookDetail = { id: string; title: string; description: string | null; orientation: "portrait" | "landscape"; status: string; version: string; can_edit: boolean; can_manage_pages: boolean; pages: { id: string; pageOrder: number; title: string; version: number; accessMode?: "inherited" | "private"; content: { elements: unknown[] } }[]; deletedPages: { id: string; pageOrder: number; title: string; version: number; accessMode: "inherited" | "private" }[] };
 type EditablePage = BookDetail["pages"][number];
+type RecoveryPage = Pick<EditablePage, "id" | "pageOrder" | "title" | "version" | "accessMode">;
 
 function pageTextElement(page: EditablePage | undefined): TextElement | undefined {
   return page?.content.elements.find((element): element is TextElement =>
@@ -208,16 +209,19 @@ function PageStructureManager({
   bookId,
   bookVersion,
   pages,
+  deletedPages,
   onChanged,
 }: {
   bookId: string;
   bookVersion: string;
   pages: EditablePage[];
+  deletedPages: BookDetail["deletedPages"];
   onChanged: () => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
   const pendingCommands = useRef(new Map<string, string>());
+  const pendingRecoveryCommands = useRef(new Map<string, string>());
 
   const createPage = async (source?: EditablePage) => {
     if (busy) return;
@@ -256,6 +260,58 @@ function PageStructureManager({
     }
   };
 
+  const changePageLifecycle = async (page: RecoveryPage, action: "delete" | "restore") => {
+    if (busy) return;
+    const label = page.title || `trang ${page.pageOrder}`;
+    const message = action === "delete"
+      ? `Đưa “${label}” vào khu vực khôi phục? Nếu có người đang sửa trang, thay đổi phiên bản sẽ được giữ lại và có thể khôi phục. Ảnh gốc trong Thư viện M02 vẫn còn nguyên.`
+      : `Khôi phục “${label}” về photobook? Trang sẽ trở lại với cùng nội dung, ID và quyền riêng tư.`;
+    if (!window.confirm(message)) return;
+    const key = `${action}:${page.id}:${page.version}:${bookVersion}`;
+    const commandId = pendingRecoveryCommands.current.get(key) ?? crypto.randomUUID();
+    pendingRecoveryCommands.current.set(key, commandId);
+    setBusy(true);
+    setFeedback("");
+    try {
+      const response = await fetch(
+        action === "delete"
+          ? `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(page.id)}`
+          : `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(page.id)}/restore`,
+        {
+          method: action === "delete" ? "DELETE" : "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            commandId,
+            expectedBookVersion: bookVersion,
+            expectedPageVersion: page.version,
+            confirmed: true,
+          }),
+        },
+      );
+      if (!response.ok) {
+        if (response.status < 500) pendingRecoveryCommands.current.delete(key);
+        setFeedback(response.status === 409
+          ? "Photobook hoặc trang đã thay đổi ở nơi khác. Hãy tải lại để bảo toàn bản mới nhất rồi thử lại."
+          : response.status === 403
+            ? "Tài khoản này không có quyền thực hiện thao tác với trang."
+            : response.status === 400
+              ? "Photobook phải còn ít nhất một trang đang hoạt động."
+              : "Chưa thể cập nhật trang. Hãy tải lại để kiểm tra trạng thái.");
+        return;
+      }
+      pendingRecoveryCommands.current.delete(key);
+      await onChanged();
+      setFeedback(action === "delete"
+        ? "Đã đưa trang vào khu vực khôi phục. Ảnh gốc M02 vẫn được giữ nguyên."
+        : "Đã khôi phục trang cùng nội dung và quyền riêng tư.");
+    } catch {
+      setFeedback("Kết nối bị gián đoạn. Thử lại để xác nhận trạng thái đã lưu hay chưa.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <section className={styles.createCard} aria-labelledby="page-structure-title">
       <div className={styles.sectionHeading}>
@@ -280,9 +336,44 @@ function PageStructureManager({
             >
               Sao chép
             </button>
+            <button
+              className={styles.inlineButton}
+              type="button"
+              aria-label={`Đưa trang ${page.pageOrder} vào khu vực khôi phục`}
+              onClick={() => void changePageLifecycle(page, "delete")}
+              disabled={busy || pages.length <= 1}
+            >
+              Xóa trang
+            </button>
           </li>
         ))}
       </ol>
+      {bookVersion && (
+        <section aria-labelledby="page-recovery-title">
+          <h3 id="page-recovery-title">Trang có thể khôi phục</h3>
+          {deletedPages.length === 0 ? (
+            <p className={styles.help}>Chưa có trang nào trong khu vực khôi phục.</p>
+          ) : (
+            <ol className={styles.pageAccessList}>
+              {deletedPages.map((page) => (
+                <li className={styles.pageAccessItem} key={page.id}>
+                  <div className={styles.pageAccessInfo}>
+                    <strong>{page.title || `Trang ${page.pageOrder}`}</strong>
+                    <span>{page.accessMode === "private" ? "Riêng tư" : "Kế thừa quyền photobook"}</span>
+                  </div>
+                  <button
+                    className={styles.inlineButton}
+                    type="button"
+                    aria-label={`Khôi phục ${page.title || `trang ${page.pageOrder}`}`}
+                    onClick={() => void changePageLifecycle(page, "restore")}
+                    disabled={busy}
+                  >Khôi phục</button>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      )}
       {feedback && <p role="status" className={styles.help}>{feedback}</p>}
     </section>
   );
@@ -424,7 +515,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
         <PagePrivacyManager bookId={bookId} pages={book.pages} onChanged={loadBook} />
       )}
       {book.can_edit && (
-        <PageStructureManager bookId={bookId} bookVersion={book.version} pages={book.pages} onChanged={loadBook} />
+        <PageStructureManager bookId={bookId} bookVersion={book.version} pages={book.pages} deletedPages={book.deletedPages} onChanged={loadBook} />
       )}
     </div>
   );

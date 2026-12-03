@@ -29,6 +29,8 @@ function createHandler(options?: {
     updatePageText: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     setPageAccessMode: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     createPage: vi.fn(async () => ({ pageId: "40000000-0000-4000-8000-000000000001" })),
+    deletePage: vi.fn(async () => undefined),
+    restorePage: vi.fn(async () => undefined),
   };
   return {
     handler: photobookHttpHandler({
@@ -307,5 +309,20 @@ describe("photobook HTTP boundary", () => {
     );
     expect(crossSite.status).toBe(403);
     expect(photobooks.createPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("deletes and restores Pages only through authenticated same-origin edit routes", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const input = { commandId: bookId, expectedBookVersion: "4", expectedPageVersion: 2, confirmed: true };
+    const removed = await handler.pageDELETE(request(`/api/photobooks/${bookId}/pages/${bookId}`, { method: "DELETE", body: input }), bookId, bookId);
+    expect(removed.status).toBe(200);
+    expect(await removed.json()).toEqual({ deleted: true });
+    expect(photobooks.deletePage).toHaveBeenCalledWith("A".repeat(43), bookId, bookId, input);
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+
+    const restored = await handler.pageRestorePOST(request(`/api/photobooks/${bookId}/pages/${bookId}/restore`, { method: "POST", body: input }), bookId, bookId);
+    expect(restored.status).toBe(200);
+    expect(await restored.json()).toEqual({ restored: true });
+    expect(photobooks.restorePage).toHaveBeenCalledWith("A".repeat(43), bookId, bookId, input);
   });
 });

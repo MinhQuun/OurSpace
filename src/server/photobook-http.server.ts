@@ -62,6 +62,8 @@ export function photobookHttpHandler(deps: {
         | "updatePageText"
         | "setPageAccessMode"
         | "createPage"
+        | "deletePage"
+        | "restorePage"
       >
     >;
 }) {
@@ -262,6 +264,27 @@ export function photobookHttpHandler(deps: {
       } catch (error) {
         return failure(error);
       }
+    },
+
+    async pageDELETE(request: NextRequest, bookId: string, pageId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.deletePage) return json({ error: "unavailable" }, 503);
+        await deps.photobooks.deletePage(access.session, bookId, pageId, await body(request));
+        return json({ deleted: true }, 200);
+      } catch (error) { return failure(error); }
+    },
+    async pageRestorePOST(request: NextRequest, bookId: string, pageId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.restorePage) return json({ error: "unavailable" }, 503);
+        await deps.photobooks.restorePage(access.session, bookId, pageId, await body(request));
+        return json({ restored: true }, 200);
+      } catch (error) { return failure(error); }
     },
   };
 }

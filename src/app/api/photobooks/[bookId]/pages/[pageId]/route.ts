@@ -17,3 +17,17 @@ export async function PATCH(
     photobooks: auth.photobook,
   }).pageTextPATCH(request, bookId, pageId);
 }
+
+export async function DELETE(
+  request: NextRequest,
+  context: { params: Promise<{ bookId: string; pageId: string }> },
+) {
+  const { bookId, pageId } = await context.params;
+  const auth = authRuntime();
+  return photobookHttpHandler({
+    origin: auth.origin,
+    sessions: auth.sessions,
+    budgets: auth.pairing,
+    photobooks: auth.photobook,
+  }).pageDELETE(request, bookId, pageId);
+}
