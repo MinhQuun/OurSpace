@@ -49,6 +49,8 @@ test("photobook library creates a private book and hides it from another account
     await expect(page.getByLabel("Dọc", { exact: true })).toBeChecked();
     const title = "Kỷ niệm riêng tư" + " x".repeat(60);
     const description = "Một ngày đặc biệt " + "ghi nhớ ".repeat(260);
+    await expect(page.getByLabel("Tên photobook")).toHaveJSProperty("maxLength", -1);
+    await expect(page.getByLabel("Lời giới thiệu (không bắt buộc)")).toHaveJSProperty("maxLength", -1);
     let createRequests = 0;
     page.on("request", (request) => {
       if (request.url().endsWith("/api/photobooks") && request.method() === "POST") createRequests++;

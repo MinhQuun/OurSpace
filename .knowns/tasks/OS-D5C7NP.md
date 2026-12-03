@@ -1,0 +1,54 @@
+---
+id: OS-D5C7NP
+title: 'Stage05.5 — M01 Create form: approved text policy and whitespace feedback'
+status: in-progress
+priority: high
+labels:
+  - stage05
+  - m01
+  - p0
+  - photobook
+  - validation
+createdAt: '2026-12-03T09:01:33.011Z'
+updatedAt: '2026-12-03T09:03:18.566Z'
+timeSpent: 0
+parent: OS-P6KX1A
+spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
+fulfills:
+  - M01 AC-01
+  - M01 AC-02
+  - AC-68
+---
+# Stage05.5 — M01 Create form: approved text policy and whitespace feedback
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Resolve the M01 Create form findings without introducing unapproved field-length limits. Remove ad hoc client maxLength caps and keep validation consistent with the current server/database policy. A whitespace-only title must show accessible inline feedback, prevent POST, and clear feedback after valid input. Keep long valid title/description values intact through the real Create flow.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 The Create title and optional description have no unapproved client maxLength cap; long values permitted by the current service and database remain intact.
+- [ ] #2 Whitespace-only title shows clear accessible validation, does not send a create request, and valid input clears the feedback.
+- [ ] #3 Desktop and mobile regression covers long valid title/description persistence and whitespace rejection through the real Create UI.
+<!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Inspect current Create form, service validation, and existing desktop/mobile E2E against REV-0016/0019.
+2. Remove only the unapproved client length caps; preserve existing server/database validation and the existing request-size guard.
+3. Make whitespace-only title state visible and accessible, prevent POST, and clear the message on valid input.
+4. Assert long title/description values survive UI submission and are stored unchanged; run lint, typecheck, unit, requirements, production build, and fresh DB/E2E checks.
+5. Review the exact diff for secrets/scope, commit this task separately, push, verify CI, and record evidence in Build Report.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Based on latest full reread of reviewer-owned REV-0016 and REV-0019. Do not change Docs/04 findings; reconcile evidence in Build Report only.
+
+Static inspection found the previously reported UI behavior has already changed on current master: Create inputs have no maxLength attributes, long values are sent intact, and whitespace-only title produces an accessible alert and prevents POST. Added explicit DOM `maxLength === -1` regression assertions to the existing long-value desktop/mobile E2E. Runtime browser confirmation is pending CI; local database E2E cannot use the legacy checksum-mismatched DB.
+<!-- SECTION:NOTES:END -->
+
