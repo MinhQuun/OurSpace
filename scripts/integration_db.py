@@ -3458,7 +3458,7 @@ COMMIT;""",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
             sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='photobook_probe_'+uuid.uuid4().hex
-        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.list_photobooks(text),app_internal.read_photobook(text,uuid),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.set_photobook_publish_grant(text,uuid,uuid,uuid,boolean,bigint,boolean),app_internal.edit_photobook_page_text(text,uuid,uuid,uuid,bigint,uuid,text,text,boolean),app_internal.set_photobook_page_access_mode(text,uuid,uuid,uuid,bigint,text,boolean),app_internal.photobook_page_manager_state(text,uuid),app_internal.can_read_photobook_page(text,uuid,uuid) TO {role};',self.database)
+        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.list_photobooks(text),app_internal.read_photobook(text,uuid),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.set_photobook_publish_grant(text,uuid,uuid,uuid,boolean,bigint,boolean),app_internal.edit_photobook_page_text(text,uuid,uuid,uuid,bigint,uuid,text,text,boolean),app_internal.set_photobook_page_access_mode(text,uuid,uuid,uuid,bigint,text,boolean),app_internal.photobook_page_manager_state(text,uuid),app_internal.create_photobook_page(text,uuid,uuid,bigint,uuid,bigint),app_internal.can_read_photobook_page(text,uuid,uuid) TO {role};',self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         first_command=str(uuid.uuid4())
         def register(command, title='First book', orientation='portrait', token='a'):
@@ -3579,6 +3579,43 @@ COMMIT;""",self.database)
             sql(f"SET ROLE {role}; SELECT count(*) FROM m01.photobooks;",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             register(str(uuid.uuid4()),title='  ')
+
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{book}','{a}','{b}','{space}','editor');",self.database)
+        shared_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        concurrent_commands=[str(uuid.uuid4()),str(uuid.uuid4())]
+        def add_page_as(index,token):
+            return sql(f"SET ROLE {role}; SELECT app_internal.create_photobook_page(repeat('{token}',64),'{concurrent_commands[index]}','{book}',{shared_version},NULL,NULL);",self.database)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            concurrent_pages=list(pool.map(lambda args:add_page_as(*args),[(0,'a'),(1,'b')]))
+        self.assertEqual(len(set(concurrent_pages)),2)
+        self.assertEqual(sql(f"SELECT string_agg(page_order::text,',' ORDER BY page_order) FROM m01.pages WHERE book_id='{book}';",self.database),'1,2,3')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id IN ('{concurrent_commands[0]}','{concurrent_commands[1]}');",self.database),'2')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id IN ('{concurrent_commands[0]}','{concurrent_commands[1]}');",self.database),'2')
+        self.assertEqual(add_page_as(0,'a'),concurrent_pages[0])
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.create_photobook_page(repeat('a',64),'{concurrent_commands[0]}','{book}',{shared_version},'{page}',5);",self.database)
+
+        page_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database))
+        private_command=str(uuid.uuid4())
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_access_mode(repeat('a',64),'{private_command}','{book}','{page}',{page_version},'private',true);",self.database),page)
+        page_version+=1
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{page}','{a}','{b}','{space}','editor');",self.database)
+        book_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        duplicate_command=str(uuid.uuid4())
+        duplicate_sql=f"SET ROLE {role}; SELECT app_internal.create_photobook_page(repeat('b',64),'{duplicate_command}','{book}',{book_version},'{page}',{page_version});"
+        duplicate=sql(duplicate_sql,self.database)
+        self.assertEqual(sql(duplicate_sql,self.database),duplicate)
+        self.assertEqual(sql(f"SELECT access_mode FROM m01.pages WHERE id='{duplicate}';",self.database),'private')
+        self.assertEqual(sql(f"SELECT count(*) FROM m10.resource_grants WHERE resource_id='{duplicate}' AND revoked_at IS NULL;",self.database),'0')
+        original_element=sql(f"SELECT content->'elements'->0->>'id' FROM m01.pages WHERE id='{page}';",self.database)
+        copied_element=sql(f"SELECT content->'elements'->0->>'id' FROM m01.pages WHERE id='{duplicate}';",self.database)
+        self.assertNotEqual(original_element,copied_element)
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{duplicate_command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{duplicate_command}';",self.database),'1')
+        self.assertNotIn(duplicate,{item['id'] for item in detail(book,'b')['pages']})
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.create_photobook_page(repeat('b',64),'{uuid.uuid4()}','{book}',{book_version},'{page}',{page_version-1});",self.database)
+
     def test_m02_album_manual_position_and_ordered_page(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'

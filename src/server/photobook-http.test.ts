@@ -28,6 +28,7 @@ function createHandler(options?: {
     setPublishGrant: vi.fn(async () => undefined),
     updatePageText: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     setPageAccessMode: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
+    createPage: vi.fn(async () => ({ pageId: "40000000-0000-4000-8000-000000000001" })),
   };
   return {
     handler: photobookHttpHandler({
@@ -286,5 +287,25 @@ describe("photobook HTTP boundary", () => {
     );
     expect(denied.status).toBe(429);
     expect(limited.photobooks.setPageAccessMode).not.toHaveBeenCalled();
+  });
+
+  it("creates Pages through the authenticated same-origin edit budget", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const input = { commandId: bookId, expectedBookVersion: "4" };
+    const response = await handler.pagesPOST(
+      request(`/api/photobooks/${bookId}/pages`, { method: "POST", body: input }),
+      bookId,
+    );
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ pageId: "40000000-0000-4000-8000-000000000001" });
+    expect(photobooks.createPage).toHaveBeenCalledWith("A".repeat(43), bookId, input);
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+
+    const crossSite = await handler.pagesPOST(
+      request(`/api/photobooks/${bookId}/pages`, { method: "POST", body: input, headers: { origin: "https://example.invalid" } }),
+      bookId,
+    );
+    expect(crossSite.status).toBe(403);
+    expect(photobooks.createPage).toHaveBeenCalledTimes(1);
   });
 });

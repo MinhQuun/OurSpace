@@ -244,15 +244,48 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it("validates add/duplicate Page commands and sends versions to the database command", async () => {
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    query.mockResolvedValue({ rows: [{ create_photobook_page: pageId }] });
+    await expect(service.createPage(token, bookId, {
+      commandId,
+      expectedBookVersion: "12",
+    })).resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.create_photobook_page($1,$2,$3,$4,$5,$6)",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, "12", null, null],
+    );
+
+    query.mockReset();
+    query.mockResolvedValue({ rows: [{ create_photobook_page: pageId }] });
+    await expect(service.createPage(token, bookId, {
+      commandId,
+      expectedBookVersion: "12",
+      sourcePageId: pageId,
+      expectedPageVersion: 3,
+    })).resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.create_photobook_page($1,$2,$3,$4,$5,$6)",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, "12", pageId, 3],
+    );
+
+    query.mockReset();
+    await expect(service.createPage(token, bookId, { commandId, expectedBookVersion: 0 })).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(service.createPage(token, bookId, { commandId, expectedBookVersion: "1x" })).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(service.createPage(token, bookId, { commandId, expectedBookVersion: "1", sourcePageId: pageId })).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
 it("validates IDs and combines authorized detail with owner-only page-management state", async () => {
     await expect(service.detail(token, "invalid")).rejects.toMatchObject({
       kind: "invalid_input",
     });
     query
-      .mockResolvedValueOnce({ rows: [{ id: bookId, pages: [{ id: "page-1", pageOrder: 1, title: "Page 1", version: 1, content: { elements: [] } }] }] })
+      .mockResolvedValueOnce({ rows: [{ id: bookId, can_edit: true, pages: [{ id: "page-1", pageOrder: 1, title: "Page 1", version: 1, content: { elements: [] } }] }] })
       .mockResolvedValueOnce({ rows: [{ can_manage_pages: true, page_access_modes: [{ id: "page-1", accessMode: "private" }] }] });
     await expect(service.detail(token, bookId)).resolves.toEqual({
       id: bookId,
+      can_edit: true,
       pages: [{ id: "page-1", pageOrder: 1, title: "Page 1", version: 1, content: { elements: [] }, accessMode: "private" }],
       can_manage_pages: true,
     });

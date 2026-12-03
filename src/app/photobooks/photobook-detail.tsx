@@ -204,6 +204,90 @@ function PagePrivacyManager({
     </section>
   );
 }
+function PageStructureManager({
+  bookId,
+  bookVersion,
+  pages,
+  onChanged,
+}: {
+  bookId: string;
+  bookVersion: string;
+  pages: EditablePage[];
+  onChanged: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const pendingCommands = useRef(new Map<string, string>());
+
+  const createPage = async (source?: EditablePage) => {
+    if (busy) return;
+    const key = `${source ? `duplicate:${source.id}:${source.version}` : "blank"}:${bookVersion}`;
+    const commandId = pendingCommands.current.get(key) ?? crypto.randomUUID();
+    pendingCommands.current.set(key, commandId);
+    setBusy(true);
+    setFeedback("");
+    try {
+      const response = await fetch(`/api/photobooks/${encodeURIComponent(bookId)}/pages`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          commandId,
+          expectedBookVersion: bookVersion,
+          ...(source ? { sourcePageId: source.id, expectedPageVersion: source.version } : {}),
+        }),
+      });
+      if (!response.ok) {
+        if (response.status < 500) pendingCommands.current.delete(key);
+        setFeedback(response.status === 409
+          ? "Photobook hoặc trang đã thay đổi. Tải lại trước khi tiếp tục."
+          : response.status === 403
+            ? "Tài khoản này không có quyền quản lý trang đã chọn."
+            : "Chưa thể lưu thay đổi trang. Hãy tải lại và thử lại.");
+        return;
+      }
+      pendingCommands.current.delete(key);
+      await onChanged();
+      setFeedback(source ? "Đã sao chép trang." : "Đã thêm trang trống.");
+    } catch {
+      setFeedback("Kết nối bị gián đoạn. Thử lại để xác nhận thao tác đã lưu hay chưa.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className={styles.createCard} aria-labelledby="page-structure-title">
+      <div className={styles.sectionHeading}>
+        <h2 id="page-structure-title">Quản lý trang</h2>
+        <button className={styles.inlineButton} type="button" onClick={() => void createPage()} disabled={busy}>
+          {busy ? "Đang lưu…" : "Thêm trang trống"}
+        </button>
+      </div>
+      <ol className={styles.pageAccessList}>
+        {pages.map((page) => (
+          <li className={styles.pageAccessItem} key={page.id}>
+            <div className={styles.pageAccessInfo}>
+              <strong>Trang {page.pageOrder}: {page.title}</strong>
+              <span>{page.accessMode === "private" ? "Riêng tư" : "Kế thừa quyền photobook"}</span>
+            </div>
+            <button
+              className={styles.inlineButton}
+              type="button"
+              aria-label={`Sao chép trang ${page.pageOrder}`}
+              onClick={() => void createPage(page)}
+              disabled={busy}
+            >
+              Sao chép
+            </button>
+          </li>
+        ))}
+      </ol>
+      {feedback && <p role="status" className={styles.help}>{feedback}</p>}
+    </section>
+  );
+}
+
 export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const [book, setBook] = useState<BookDetail | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
@@ -338,6 +422,9 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
       </section>
       {book.can_manage_pages && (
         <PagePrivacyManager bookId={bookId} pages={book.pages} onChanged={loadBook} />
+      )}
+      {book.can_edit && (
+        <PageStructureManager bookId={bookId} bookVersion={book.version} pages={book.pages} onChanged={loadBook} />
       )}
     </div>
   );

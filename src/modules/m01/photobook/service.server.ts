@@ -25,6 +25,7 @@ export type PhotobookPage = {
 };
 export type PhotobookDetail = Photobook & {
   pages: PhotobookPage[];
+  can_edit: boolean;
   can_manage_pages: boolean;
 };
 export type PhotobookCreateInput = {
@@ -346,6 +347,51 @@ export class PhotobookService {
       );
       if (result.rows[0]?.set_photobook_page_access_mode !== pageId)
         throw new AuthProviderError("denied");
+      return { pageId };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const code = (error as { code?: string }).code;
+      if (code === "22023") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
+  async createPage(
+    session: string,
+    bookId: string,
+    input: unknown,
+  ): Promise<{ pageId: string }> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId) || !input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    const hasSource = value.sourcePageId !== undefined;
+    if (
+      Object.keys(value).some((key) => !["commandId", "expectedBookVersion", "sourcePageId", "expectedPageVersion"].includes(key)) ||
+      !uuid(value.commandId) ||
+      typeof value.expectedBookVersion !== "string" ||
+      !/^[1-9]\d*$/.test(value.expectedBookVersion) ||
+      (hasSource && (!uuid(value.sourcePageId) || !Number.isSafeInteger(value.expectedPageVersion) || Number(value.expectedPageVersion) < 1)) ||
+      (!hasSource && value.expectedPageVersion !== undefined)
+    )
+      throw new AuthProviderError("invalid_input");
+
+    try {
+      const result = await this.db.query<{ create_photobook_page: string }>(
+        "SELECT app_internal.create_photobook_page($1,$2,$3,$4,$5,$6)",
+        [
+          tokenHash,
+          value.commandId,
+          bookId,
+          value.expectedBookVersion,
+          hasSource ? value.sourcePageId : null,
+          hasSource ? value.expectedPageVersion : null,
+        ],
+      );
+      const pageId = result.rows[0]?.create_photobook_page;
+      if (!pageId) throw new AuthProviderError("denied");
       return { pageId };
     } catch (error) {
       if (error instanceof AuthProviderError) throw error;
