@@ -1,6 +1,6 @@
 ﻿# Our Space — Build Report
 
-Updated: 2026-10-28 (Asia/Saigon). This report records implementation evidence, not product acceptance.
+Updated: 2026-12-03 (Asia/Saigon). This report records implementation evidence, not product acceptance.
 
 ## Workspace and authority
 
@@ -19,7 +19,7 @@ Updated: 2026-10-28 (Asia/Saigon). This report records implementation evidence, 
 | 02 | DONE (POC gate) | Real Auth/MFA/pairing/ACL/storage/realtime security evidence and full regression; see STAGE02_SECURITY_REVIEW.md. Full M10/domain P0 remains later stages |
 | 03 | DONE | Shared-platform/M10 journeys complete: own profile, field sharing, Couple Profile, preferences, notification center/preferences/Quiet Hours, personalized home, Privacy Inspector, Trash Center, export section artifacts, backup/restore center schemas, notification source ACL. Remaining: domain integration in Stage 13; full export/backup/restore artifact workflows depend on domain modules |
 | 04 | IN_PROGRESS | M02 Media Library: media schema foundation pushed and verified; private upload service/API, album, gallery and sharing next |
-| 05 | NOT_STARTED | M01 |
+| 05 | IN_PROGRESS | M01: private Photobook domain/API slice pushed; responsive library/create UI and remaining P0 still open |
 | 06 | NOT_STARTED | M05 |
 | 07 | NOT_STARTED | M03 |
 | 08 | NOT_STARTED | M04 |
@@ -2856,3 +2856,11 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Repository audit scanned 2,294 Git history blobs with no secret findings. Its three manual binary review paths are the public project reference media that the Product Owner explicitly approved. No credentials, `.env`, or real user data were included in this change.
 - Commit `93cfc592e33b76e6ae3f91cbb8269868f1c275dd` (`test(m02): keep media E2E storage credentials valid`) is pushed to `origin/master`; `git ls-remote` returned the exact SHA. Only the five reviewed E2E/config files were included; Knowns-managed task state and reviewer-owned Findings were not staged.
 - Current review state remains REV-0011 `VERIFIED_FIXED`; REV-0012/0013/0014 remain open HIGH and REV-0015 open MEDIUM; REV-0001/0004/0005/0006/0007/0008/0010 remain pending independent review. This verification fixes the media test/CI failure only; Stage 04/M02 P0 and the full Goal remain incomplete. Reread the full current reviewer-owned `Docs/04_OURSPACE_REVIEW_FINDINGS.md` after this report push before continuing.
+
+### Stage 05.1 — M01 private Photobook domain and API — 2026-12-03
+
+- Added additive migration `0175_m01_photobook_private_create.sql` for private Photobooks and stable opening Pages; server derives the owner from the live application session, creates M10 resources without grants (Private default), audits and emits an outbox event in the same transaction, and makes command retries idempotent. The authenticated API supports library listing, creation and authorized detail reads; direct runtime table access is not granted.
+- Live PostgreSQL checks cover portrait/landscape, same-title independent books, atomic single opening Page, exact retry and mismatched retry, owner isolation, Viewer denial, Editor access, audit/outbox rows, blank-title rejection, and direct-table denial. Randomized DB test `MigrationIntegrationTests.test_m01_photobook_private_create_list_and_opening_page`: PASS (1/1) against local PostgreSQL. Docker Desktop and local DB required elevated access; no production services/data were used.
+- Verification: focused service/HTTP Vitest 9/9; full Vitest 27 files / 104 tests; `npm run lint`; `npm run typecheck`; `npm run test:requirements` 17/17; Python compile; `npm run build` (Next.js 16.4.6, 40 static pages); staged diff whitespace and scoped secret scan passed. The online npm audit endpoint was unreachable; installed `ws` is 8.23.1, the patched version identified by the earlier CI audit failure. Do not report online audit as newly verified.
+- Source commit `0f010a2d2149223d9357154b174df8f82f59586f` (`feat(m01): add private photobook creation API`) is pushed to `origin/master`; `git ls-remote` matched the exact SHA. No `.env`, credential, real user data, or reviewer-owned Findings file was changed.
+- Knowns task `OS-MM79TK` is `in-review` with implementation acceptance checked. Dependent UI task `OS-RSDNDV` remains next; this is only the first M01 server slice. Stage 05/M01 P0 and the full Goal remain `IN_PROGRESS`. After pushing this report, reread the complete current reviewer-owned `Docs/04_OURSPACE_REVIEW_FINDINGS.md`, then continue the next M01 P0 task automatically.

@@ -1,7 +1,7 @@
 ---
 id: OS-MM79TK
 title: Stage05.1 — M01 private Photobook domain and API
-status: in-progress
+status: in-review
 priority: high
 labels:
   - stage05
@@ -10,8 +10,8 @@ labels:
   - photobook
   - privacy
 createdAt: '2026-12-03T04:47:52.365Z'
-updatedAt: '2026-12-03T04:51:20.877Z'
-timeSpent: 0
+updatedAt: '2026-12-03T05:07:39.778Z'
+timeSpent: 1173
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
   - M01 AC-01
@@ -32,11 +32,11 @@ Implement the first M01 server-side vertical slice: create and list private Phot
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Create accepts portrait/landscape and valid non-empty title; duplicate titles receive independent stable IDs.
-- [ ] #2 Database derives owner from the live session and defaults the M10 resource to Private; client cannot supply owner or visibility.
-- [ ] #3 Creation transaction creates exactly one stable-ID opening Page; same command retry is idempotent and mismatched reuse is rejected.
-- [ ] #4 Book listing/detail returns only current actor-authorized books/pages; private content is not discoverable to another account.
-- [ ] #5 Fresh randomized PostgreSQL integration and authenticated HTTP allow/deny, validation, idempotency tests pass; no mock is used as acceptance evidence.
+- [x] #1 Create accepts portrait/landscape and valid non-empty title; duplicate titles receive independent stable IDs.
+- [x] #2 Database derives owner from the live session and defaults the M10 resource to Private; client cannot supply owner or visibility.
+- [x] #3 Creation transaction creates exactly one stable-ID opening Page; same command retry is idempotent and mismatched reuse is rejected.
+- [x] #4 Book listing/detail returns only current actor-authorized books/pages; private content is not discoverable to another account.
+- [x] #5 Fresh randomized PostgreSQL integration and authenticated HTTP allow/deny, validation, idempotency tests pass; no mock is used as acceptance evidence.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -51,5 +51,9 @@ Implement the first M01 server-side vertical slice: create and list private Phot
 Started after rereading the full current Docs/04_OURSPACE_REVIEW_FINDINGS.md. This is the first ordered M01 slice after M02 implementation checkpoints; M02 findings remain stale/pending reviewer reconciliation and no finding status is changed here.
 
 Task narrowed to the server-side Book/Page domain and authenticated API slice so the responsive UI ships as a separate focused task OS-RSDNDV.
+
+
+
+Implementation pushed as 0f010a2d2149223d9357154b174df8f82f59586f (`feat(m01): add private photobook creation API`). Verification passed: focused service/HTTP tests 9/9; full Vitest 27 files / 104 tests; lint; typecheck; requirements 17/17; Python compile; fresh randomized PostgreSQL integration `MigrationIntegrationTests.test_m01_photobook_private_create_list_and_opening_page` 1/1 using local Docker/PostgreSQL; production build (Next.js 16.4.6, 40 static pages); `git diff --cached --check` and scoped staged secret scan. Docker required elevated access to the local engine; no production services were used. Task is in review; next dependent slice is responsive M01 library/create UI OS-RSDNDV. Online `npm audit` endpoint was unreachable; installed top-level `ws` is 8.23.1, and CI screenshot's identified patched version is present.
 <!-- SECTION:NOTES:END -->
 
