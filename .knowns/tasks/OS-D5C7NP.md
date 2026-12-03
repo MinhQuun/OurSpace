@@ -1,7 +1,7 @@
 ---
 id: OS-D5C7NP
 title: 'Stage05.5 — M01 Create form: approved text policy and whitespace feedback'
-status: in-progress
+status: in-review
 priority: high
 labels:
   - stage05
@@ -10,7 +10,7 @@ labels:
   - photobook
   - validation
 createdAt: '2026-12-03T09:01:33.011Z'
-updatedAt: '2026-12-03T09:05:39.915Z'
+updatedAt: '2026-12-03T09:19:53.677Z'
 timeSpent: 0
 parent: OS-P6KX1A
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -29,9 +29,9 @@ Resolve the M01 Create form findings without introducing unapproved field-length
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The Create title and optional description have no unapproved client maxLength cap; long values permitted by the current service and database remain intact.
-- [ ] #2 Whitespace-only title shows clear accessible validation, does not send a create request, and valid input clears the feedback.
-- [ ] #3 Desktop and mobile regression covers long valid title/description persistence and whitespace rejection through the real Create UI.
+- [x] #1 The Create title and optional description have no unapproved client maxLength cap; long values permitted by the current service and database remain intact.
+- [x] #2 Whitespace-only title shows clear accessible validation, does not send a create request, and valid input clears the feedback.
+- [x] #3 Desktop and mobile regression covers long valid title/description persistence and whitespace rejection through the real Create UI.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -52,5 +52,9 @@ Based on latest full reread of reviewer-owned REV-0016 and REV-0019. Do not chan
 Static inspection found the previously reported UI behavior has already changed on current master: Create inputs have no maxLength attributes, long values are sent intact, and whitespace-only title produces an accessible alert and prevents POST. Added explicit DOM `maxLength === -1` regression assertions to the existing long-value desktop/mobile E2E. Runtime browser confirmation is pending CI; local database E2E cannot use the legacy checksum-mismatched DB.
 
 CI run 47070944339 reached the dedicated Photobook E2E after all earlier quality/database gates passed, then found a PostgreSQL test-fixture error: the text parameter used inside `jsonb_build_object` was untyped. Both desktop/mobile cases failed at fixture setup before exercising the editor. Added an explicit `::text` cast to the fixture parameter; lint, typecheck and Vitest pass after the correction. A new CI run is required for browser confirmation.
+
+Run 47072652438 passed the dedicated `Run Photobook privacy and responsive E2E` step on the clean CI database: desktop and mobile both passed. The case asserts the title and description DOM maxLength are unset, whitespace title shows an accessible error with zero POSTs, valid input clears the message, long title/description values are persisted unchanged, and later privacy/editor checks pass. Full workflow is still finishing auth steps; do not claim overall CI complete until its final conclusion.
+
+Final CI verification: Quality gates run 47072652438 completed successfully. Dedicated Photobook privacy/responsive E2E passed on desktop and mobile; both DOM maxLength assertions, whitespace-title accessible feedback/no POST, cleared feedback for valid input, and long title/description persistence passed. This task adds a regression guard because current implementation already had the approved behavior.
 <!-- SECTION:NOTES:END -->
 
