@@ -11,8 +11,8 @@ labels:
   - ui
   - mobile
 createdAt: '2026-12-03T04:50:43.716Z'
-updatedAt: '2026-12-03T05:37:53.881Z'
-timeSpent: 1040
+updatedAt: '2026-12-03T07:51:41.478Z'
+timeSpent: 1278
 parent: OS-MM79TK
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -54,5 +54,11 @@ Build responsive Book Library/Create/Overview client UI on Stage05.1 API; add na
 Implementation complete for this UI slice. Added responsive authenticated Photobook Library/Create/overview with same-origin API fetch, private-by-default messaging, idempotent retry command ID, loading/empty/error states, and privacy-preserving 404 detail behavior. Verified desktop and Pixel 7 Playwright against local PostgreSQL/auth sessions (2/2), including cross-account library/detail denial, no grants, stable opening Page across reload, private default, and no horizontal overflow. Fixed the integration issue by adding migration 0176 for photobook request budgets and runtime grants. Also passed fresh randomized PostgreSQL M01 migration integration 1/1, lint, typecheck, full Vitest 27 files/104 tests, requirements 17/17, and production build. This completes the implementation task only; M01 P0 remains incomplete while editor/sharing/publishing/capsule dependencies remain.
 
 Source commit 36b5db4410f5e8c6f38ef4e34716d9caff668b4e was pushed to origin/master and remote ls-remote matched. Build evidence and CI run 47043910213 are recorded in Docs/03_OURSPACE_BUILD_REPORT.md; CI was in progress at report time.
+
+Follow-up after full Findings reread: addressing REV-0016 (remove unapproved silent maxLength), REV-0019 (accessible whitespace-title validation), and REV-0020 (execute the actual desktop/mobile Playwright suite in CI after DB/runtime/Storage fixtures exist). Keep reviewer-owned Findings unchanged; then run local tests, inspect, commit and push.
+
+Post-review remediation implementation is now present: REV-0016's unapproved maxLength limits are removed, REV-0019 has inline aria-linked whitespace-only title feedback, and REV-0020 has a dedicated Quality workflow step after DB runtime and local Storage initialization. Desktop/mobile E2E passed 2/2 with >120-character title, >2,000-character description persisted exactly (after documented trim), invalid whitespace made zero POSTs, and privacy/overflow assertions still pass. Lint, typecheck, full Vitest 27/104, requirements 17/17, and build passed. Await source commit, then record its SHA and workflow result.
+
+Fixes for the three findings from reviewer checkpoint 9f96479 were pushed as 123e3fb5bac9b27ca6dd0deeb159baeaeaca18f2. Source UI now accepts longer text without an unapproved browser cap and provides accessible whitespace-only title feedback; E2E covers both. Quality workflow invokes that test on desktop/mobile after local DB/runtime/Storage bootstrap. The local matrix passed; GitHub run 47061264380 was in progress at this checkpoint. Findings remain reviewer-owned and were not edited.
 <!-- SECTION:NOTES:END -->
 
