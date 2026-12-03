@@ -3458,7 +3458,7 @@ COMMIT;""",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
             sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='photobook_probe_'+uuid.uuid4().hex
-        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.list_photobooks(text),app_internal.read_photobook(text,uuid) TO {role};',self.database)
+        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.list_photobooks(text),app_internal.read_photobook(text,uuid),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.can_read_photobook_page(text,uuid,uuid) TO {role};',self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         first_command=str(uuid.uuid4())
         def register(command, title='First book', orientation='portrait', token='a'):
@@ -3488,9 +3488,26 @@ COMMIT;""",self.database)
         sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{book}','{a}','{b}','{space}','viewer');",self.database)
         self.assertNotIn(book,{entry['id'] for entry in listing('b')})
         self.assertIsNone(detail(book,'b'))
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}'; INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{book}','{a}','{b}','{space}','editor');",self.database)
+        publish_command=str(uuid.uuid4())
+        publish_sql=f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('a',64),'{publish_command}','{book}',1,true);"
+        publication=sql(publish_sql,self.database)
+        self.assertEqual(sql(publish_sql,self.database),publication)
         self.assertIn(book,{entry['id'] for entry in listing('b')})
-        self.assertEqual(detail(book,'b')['pages'][0]['id'],page)
+        published=detail(book,'b')
+        self.assertEqual(published['status'],'published')
+        self.assertEqual(published['pages'][0]['title'],'Page 1')
+        self.assertEqual(published['pages'][0]['id'],page)
+        sql(f"UPDATE m01.pages SET access_mode='private' WHERE id='{page}';",self.database)
+        self.assertEqual(detail(book,'b')['pages'],[])
+        self.assertIsNone(listing('b')[0]['opening_page_id'] if listing('b') else None)
+        sql(f"UPDATE m01.pages SET access_mode='inherited',title='Draft changed' WHERE id='{page}';",self.database)
+        self.assertEqual(detail(book,'b')['pages'][0]['title'],'Page 1')
+        self.assertEqual(detail(book,'a')['pages'][0]['title'],'Draft changed')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"UPDATE m01.photobook_publications SET title='tampered' WHERE id='{publication}';",self.database)
+        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+        self.assertNotIn(book,{entry['id'] for entry in listing('b')})
+        self.assertIsNone(detail(book,'b'))
         with self.assertRaises(subprocess.CalledProcessError):
             register(first_command,title='Different book')
         with self.assertRaises(subprocess.CalledProcessError):

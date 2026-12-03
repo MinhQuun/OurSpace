@@ -213,6 +213,14 @@
       "duration": 68
     }
   ],
+  "OS-VYRWHC": [
+    {
+      "id": "te-1796284608004-OS-VYRWHC",
+      "startedAt": "2026-12-02T04:18:28.704Z",
+      "endedAt": "2026-12-03T07:56:48.004Z",
+      "duration": 99499
+    }
+  ],
   "OS-XH806W": [
     {
       "id": "te-1796275070397-OS-XH806W",

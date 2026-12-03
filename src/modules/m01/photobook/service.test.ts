@@ -65,6 +65,30 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+
+  it("publishes an explicitly confirmed version through the actor-scoped command", async () => {
+    const publicationId = "30000000-0000-4000-8000-000000000001";
+    query.mockResolvedValue({ rows: [{ publication_id: publicationId }] });
+
+    await expect(
+      service.publish(token, bookId, {
+        commandId,
+        version: 7,
+        confirmed: true,
+      }),
+    ).resolves.toEqual({ publicationId });
+
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.publish_photobook($1,$2,$3,$4,$5) AS publication_id",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, 7, true],
+    );
+
+    query.mockReset();
+    await expect(
+      service.publish(token, bookId, { commandId, version: 7, confirmed: false }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
   it("validates IDs before resolving detail and returns only the authorized query result", async () => {
     await expect(service.detail(token, "invalid")).rejects.toMatchObject({
       kind: "invalid_input",

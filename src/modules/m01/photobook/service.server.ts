@@ -107,4 +107,38 @@ export class PhotobookService {
     );
     return result.rows[0] ?? null;
   }
+
+  async publish(session: string, bookId: string, input: unknown): Promise<{ publicationId: string }> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId) || !input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some(
+        (key) => !["commandId", "version", "confirmed"].includes(key),
+      ) ||
+      !uuid(value.commandId) ||
+      !Number.isSafeInteger(value.version) ||
+      Number(value.version) < 1 ||
+      value.confirmed !== true
+    )
+      throw new AuthProviderError("invalid_input");
+
+    try {
+      const result = await this.db.query<{ publication_id: string }>(
+        "SELECT app_internal.publish_photobook($1,$2,$3,$4,$5) AS publication_id",
+        [tokenHash, value.commandId, bookId, value.version, value.confirmed],
+      );
+      if (!result.rows[0]?.publication_id)
+        throw new AuthProviderError("denied");
+      return { publicationId: result.rows[0].publication_id };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const code = (error as { code?: string }).code;
+      if (code === "22023" || code === "40001")
+        throw new AuthProviderError("invalid_input");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
 }

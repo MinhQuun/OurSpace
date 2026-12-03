@@ -53,7 +53,7 @@ export function photobookHttpHandler(deps: {
   origin: string;
   sessions: Pick<SessionService, "actor">;
   budgets: Pick<PairingService, "consumeRequest">;
-  photobooks: Pick<PhotobookService, "create" | "list" | "detail">;
+  photobooks: Pick<PhotobookService, "create" | "list" | "detail"> & Partial<Pick<PhotobookService, "publish">>;
 }) {
   type Access =
     | { kind: "denied"; response: NextResponse }
@@ -62,6 +62,7 @@ export function photobookHttpHandler(deps: {
   async function authorize(
     request: NextRequest,
     write: boolean,
+    publish = false,
   ): Promise<Access> {
     const origin = request.headers.get("origin");
     if (
@@ -78,7 +79,7 @@ export function photobookHttpHandler(deps: {
       return { kind: "denied", response: json({ error: "unauthenticated" }, 401) };
     const budget = await deps.budgets.consumeRequest(
       match[1],
-      write ? "photobook_create" : "photobook_read",
+      publish ? "photobook_publish" : write ? "photobook_create" : "photobook_read",
     );
     if (!budget.allowed) {
       const response = json(
@@ -129,6 +130,24 @@ export function photobookHttpHandler(deps: {
         if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
         const book = await deps.photobooks.detail(access.session, bookId);
         return book ? json({ book }) : json({ error: "not_found" }, 404);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+
+    async publishPOST(request: NextRequest, bookId: string) {
+      try {
+        const access = await authorize(request, true, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.publish)
+          return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.publish(
+          access.session,
+          bookId,
+          await body(request),
+        );
+        return json(result, 201);
       } catch (error) {
         return failure(error);
       }
