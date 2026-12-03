@@ -18,6 +18,7 @@ function createHandler(options?: { authenticated?: boolean; allowed?: boolean })
     create: vi.fn(async () => ({ id: bookId })),
     list: vi.fn(async () => [{ id: bookId }]),
     detail: vi.fn(async () => ({ id: bookId, pages: [{ id: "page-1" }] })),
+    setPublishGrant: vi.fn(async () => undefined),
   };
   return {
     handler: photobookHttpHandler({ origin, sessions: sessions as never, budgets: budgets as never, photobooks: photobooks as never }),
@@ -116,5 +117,33 @@ describe("photobook HTTP boundary", () => {
       request("/api/photobooks", { method: "POST", body: { title: "Book" }, headers: { "content-type": "text/plain" } }),
     );
     expect(invalid.status).toBe(400);
+  });
+
+  it("authenticates and rate-limits separate publish-permission mutations", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const response = await handler.publishGrantPOST(
+      request(`/api/photobooks/${bookId}/publish-permission`, {
+        method: "POST",
+        body: { commandId: bookId, granteeId: "30000000-0000-4000-8000-000000000001", canPublish: true, version: 3, confirmed: true },
+      }),
+      bookId,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ updated: true });
+    expect(photobooks.setPublishGrant).toHaveBeenCalledWith("A".repeat(43), {
+      commandId: bookId, granteeId: "30000000-0000-4000-8000-000000000001", canPublish: true, version: 3, confirmed: true, bookId,
+    });
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_publish");
+
+    const limited = createHandler({ allowed: false });
+    const denied = await limited.handler.publishGrantPOST(
+      request(`/api/photobooks/${bookId}/publish-permission`, {
+        method: "POST",
+        body: { commandId: bookId, granteeId: "30000000-0000-4000-8000-000000000001", canPublish: true, version: 3, confirmed: true },
+      }),
+      bookId,
+    );
+    expect(denied.status).toBe(429);
+    expect(limited.photobooks.setPublishGrant).not.toHaveBeenCalled();
   });
 });

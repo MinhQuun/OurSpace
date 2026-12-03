@@ -89,6 +89,24 @@ describe("PhotobookService", () => {
     ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
   });
+
+  it("sets a separately confirmed publish permission through the owner-scoped command", async () => {
+    query.mockResolvedValue({ rows: [{ set_photobook_publish_grant: true }] });
+    const granteeId = "30000000-0000-4000-8000-000000000001";
+    await expect(service.setPublishGrant(token, {
+      commandId, bookId, granteeId, canPublish: true, version: 7, confirmed: true,
+    })).resolves.toBeUndefined();
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.set_photobook_publish_grant($1,$2,$3,$4,$5,$6,$7)",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, granteeId, true, 7, true],
+    );
+
+    query.mockReset();
+    await expect(service.setPublishGrant(token, {
+      commandId, bookId, granteeId, canPublish: true, version: 7, confirmed: false,
+    })).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
   it("validates IDs before resolving detail and returns only the authorized query result", async () => {
     await expect(service.detail(token, "invalid")).rejects.toMatchObject({
       kind: "invalid_input",

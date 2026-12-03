@@ -3458,7 +3458,7 @@ COMMIT;""",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
             sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='photobook_probe_'+uuid.uuid4().hex
-        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.list_photobooks(text),app_internal.read_photobook(text,uuid),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.can_read_photobook_page(text,uuid,uuid) TO {role};',self.database)
+        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.list_photobooks(text),app_internal.read_photobook(text,uuid),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.set_photobook_publish_grant(text,uuid,uuid,uuid,boolean,bigint,boolean),app_internal.can_read_photobook_page(text,uuid,uuid) TO {role};',self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         first_command=str(uuid.uuid4())
         def register(command, title='First book', orientation='portrait', token='a'):
@@ -3485,13 +3485,31 @@ COMMIT;""",self.database)
         self.assertEqual(listing('b'),[])
         self.assertIsNone(detail(book,'b'))
         grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{book}','{a}','{b}','{space}','viewer');",self.database)
         self.assertNotIn(book,{entry['id'] for entry in listing('b')})
         self.assertIsNone(detail(book,'b'))
+        editor_grant=str(uuid.uuid4())
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{editor_grant}','{book}','{a}','{b}','{space}','editor');",self.database)
         publish_command=str(uuid.uuid4())
-        publish_sql=f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('a',64),'{publish_command}','{book}',1,true);"
-        publication=sql(publish_sql,self.database)
-        self.assertEqual(sql(publish_sql,self.database),publication)
+        editor_publish_sql=f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('b',64),'{publish_command}','{book}',1,true);"
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(editor_publish_sql,self.database)
+        grant_publish_command=str(uuid.uuid4())
+        set_publish_sql=f"SET ROLE {role}; SELECT app_internal.set_photobook_publish_grant(repeat('a',64),'{grant_publish_command}','{book}','{b}',true,1,true);"
+        self.assertEqual(sql(set_publish_sql,self.database),'t')
+        self.assertEqual(sql(set_publish_sql,self.database),'t')
+        self.assertEqual(sql(f"SELECT can_publish FROM m10.resource_grants WHERE id='{editor_grant}';",self.database),'t')
+        revoke_publish_command=str(uuid.uuid4())
+        revoke_publish_sql=f"SET ROLE {role}; SELECT app_internal.set_photobook_publish_grant(repeat('a',64),'{revoke_publish_command}','{book}','{b}',false,2,true);"
+        self.assertEqual(sql(revoke_publish_sql,self.database),'t')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('b',64),'{publish_command}','{book}',3,true);",self.database)
+        restore_publish_command=str(uuid.uuid4())
+        restore_publish_sql=f"SET ROLE {role}; SELECT app_internal.set_photobook_publish_grant(repeat('a',64),'{restore_publish_command}','{book}','{b}',true,3,true);"
+        self.assertEqual(sql(restore_publish_sql,self.database),'t')
+        publication=sql(f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('b',64),'{publish_command}','{book}',4,true);",self.database)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('b',64),'{publish_command}','{book}',4,true);",self.database),publication)
+        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{editor_grant}';",self.database)
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{book}','{a}','{b}','{space}','viewer');",self.database)
         self.assertIn(book,{entry['id'] for entry in listing('b')})
         published=detail(book,'b')
         self.assertEqual(published['status'],'published')

@@ -141,4 +141,35 @@ export class PhotobookService {
       throw error;
     }
   }
+
+  async setPublishGrant(session: string, input: unknown): Promise<void> {
+    const tokenHash = sessionDigest(session);
+    if (!input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some((key) =>
+        !["commandId", "bookId", "granteeId", "canPublish", "version", "confirmed"].includes(key),
+      ) ||
+      !uuid(value.commandId) || !uuid(value.bookId) || !uuid(value.granteeId) ||
+      typeof value.canPublish !== "boolean" || !Number.isSafeInteger(value.version) ||
+      Number(value.version) < 1 || value.confirmed !== true
+    )
+      throw new AuthProviderError("invalid_input");
+
+    try {
+      const result = await this.db.query<{ set_photobook_publish_grant: boolean }>(
+        "SELECT app_internal.set_photobook_publish_grant($1,$2,$3,$4,$5,$6,$7)",
+        [tokenHash, value.commandId, value.bookId, value.granteeId, value.canPublish, value.version, value.confirmed],
+      );
+      if (result.rows[0]?.set_photobook_publish_grant !== true)
+        throw new AuthProviderError("denied");
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const code = (error as { code?: string }).code;
+      if (code === "22023" || code === "40001") throw new AuthProviderError("invalid_input");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
 }
