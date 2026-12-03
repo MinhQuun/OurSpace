@@ -12,7 +12,7 @@ labels:
   - authorization
   - review-rev-0018
 createdAt: '2026-12-03T07:56:20.169Z'
-updatedAt: '2026-12-03T08:11:27.596Z'
+updatedAt: '2026-12-03T08:30:17.663Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -34,7 +34,7 @@ Implement the next M01 P0 vertical slice addressing REV-0018. Add an authenticat
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Publish is an authenticated idempotent command that produces an immutable snapshot of the current Book and ordered Pages only when the actor is Owner or has the approved publish grant.
+- [x] #1 Publish is an authenticated idempotent command that produces an immutable snapshot of the current Book and ordered Pages only when the actor is Owner or has the approved publish grant.
 - [ ] #2 Owner/Editor continue to receive only authorized live Draft detail; Viewer/Commenter can list and read only a Published snapshot and receive no Draft metadata/content.
 - [x] #3 After source Page edits or grant revocation, the Published snapshot remains unchanged while current ACL is rechecked; inaccessible Books and Pages expose no content or identifying metadata.
 - [x] #4 A browser-level Reader path exposes the correct Draft/Published view on desktop and mobile, and fresh PostgreSQL/API tests cover allow/deny, idempotency, snapshot immutability, and revocation.
@@ -50,5 +50,7 @@ Implement the next M01 P0 vertical slice addressing REV-0018. Add an authenticat
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-03 source checkpoint: additive migration 0177 adds immutable publication snapshots, current Page inheritance/private ACL filtering, owner-only confirmed/idempotent publish, and role-aware Published list/detail projections. Added authenticated rate-limited POST /api/photobooks/{bookId}/publish, Owner Publish control, SQL regression assertions for Viewer denial before publish, snapshot stability after live Page mutation, private Page filtering, immutable rows, command replay and access revocation. Fresh randomized PostgreSQL test `MigrationIntegrationTests.test_m01_photobook_private_create_list_and_opening_page` passed 1/1; dedicated Photobook E2E passed desktop/mobile 2/2; Vitest 27 files/105 tests, lint, typecheck, requirements 17/17, production build all passed. Local full migration runner is blocked by existing checksum drift on legacy M02 migration 0161; no historical migration was edited or rerun. Verified 0175/0176 were present, applied only additive 0177 with its correct new checksum, then provisioned local runtime and ran E2E. Remaining: D07 separate publish permission for explicitly authorized Editors is not modeled yet; page override management UI, full Editor/Reader workflows and remaining M01 P0 are open. Keep task in progress; do not claim REV-0018 or M01 complete until the editor permission and all acceptance details pass independent/current CI checks.
+
+2026-12-03 D07 follow-up pushed in 324c5afb50c744ab66a917b0b8562b8e710ab9eb. Additive migration 0178 adds can_publish (false by default) to Editor grants, owner-only confirmed/idempotent version-fenced permission toggle, and Publish authorization for active separately authorized Editors. Added authenticated rate-limited POST /api/photobooks/{bookId}/publish-permission and runtime function allowlist. Focused fresh PostgreSQL integration passed 1/1, covering no-grant denial, grant, revoke, replay idempotency, allowed publish while granted, and return to Viewer-only snapshot reads; full local lint/typecheck/Vitest 27/107/requirements 17/17/build passed. GitHub Quality gates run 47066997841 is pending. The user-facing sharing/permission management UI and D08 Page Manager remain follow-up work; keep task and Stage 05 open.
 <!-- SECTION:NOTES:END -->
 
