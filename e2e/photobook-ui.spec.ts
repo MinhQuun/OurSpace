@@ -31,19 +31,33 @@ test("photobook library creates a private book and hides it from another account
     await expect(page.getByRole("heading", { name: "Photobook của chúng mình" })).toBeVisible();
     await expect(page.getByText("Mặc định riêng tư · Bạn là người sở hữu", { exact: true })).toBeVisible();
     await expect(page.getByLabel("Dọc", { exact: true })).toBeChecked();
-    await page.getByLabel("Tên photobook").fill("Kỷ niệm riêng tư");
-    await page.getByLabel("Lời giới thiệu (không bắt buộc)").fill("Một ngày đặc biệt");
+    const title = "Kỷ niệm riêng tư" + " x".repeat(60);
+    const description = "Một ngày đặc biệt " + "ghi nhớ ".repeat(260);
+    let createRequests = 0;
+    page.on("request", (request) => {
+      if (request.url().endsWith("/api/photobooks") && request.method() === "POST") createRequests++;
+    });
+    await page.getByLabel("Tên photobook").fill("   ");
+    await expect(page.getByRole("alert").getByText("Tên photobook không thể chỉ gồm khoảng trắng.")).toBeVisible();
+    await expect(page.getByLabel("Tên photobook")).toHaveAttribute("aria-invalid", "true");
+    await page.getByRole("button", { name: "Tạo photobook", exact: true }).click();
+    expect(createRequests).toBe(0);
+    await page.getByLabel("Tên photobook").fill(title);
+    await expect(page.getByRole("alert").getByText("Tên photobook không thể chỉ gồm khoảng trắng.")).toHaveCount(0);
+    await page.getByLabel("Lời giới thiệu (không bắt buộc)").fill(description);
     await page.getByLabel("Ngang", { exact: true }).check();
     const createResponse = page.waitForResponse((response) => response.url().endsWith("/api/photobooks") && response.request().method() === "POST");
     await page.getByRole("button", { name: "Tạo photobook", exact: true }).click();
     const created = await createResponse;
     expect(created.status(), "Photobook API must create a book").toBe(201);
     await expect(page).toHaveURL(/\/photobooks\/[0-9a-f-]+$/);
-    await expect(page.getByRole("heading", { name: "Kỷ niệm riêng tư", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Page 1", exact: true })).toBeVisible();
     bookId = page.url().split("/").at(-1) ?? "";
     const resource = await db.query("SELECT owner_id,access_mode FROM m10.resources WHERE id=$1", [bookId]);
     expect(resource.rows[0]).toEqual({ owner_id: owner, access_mode: "standard" });
+    const savedBook = await db.query("SELECT title,description FROM m01.photobooks WHERE id=$1", [bookId]);
+    expect(savedBook.rows[0]).toEqual({ title, description: description.trim() });
     const grants = await db.query("SELECT 1 FROM m10.resource_grants WHERE resource_id=$1 AND revoked_at IS NULL", [bookId]);
     expect(grants.rowCount).toBe(0);
     await expect(page.locator("html")).toHaveJSProperty("scrollWidth", await page.locator("html").evaluate((node) => node.clientWidth));
@@ -52,15 +66,15 @@ test("photobook library creates a private book and hides it from another account
     await expect(page.getByRole("heading", { name: "Page 1", exact: true })).toBeVisible();
     expect((await db.query("SELECT id FROM m01.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])).rows[0].id).toBe(pageId);
     await page.getByRole("link", { name: "← Thư viện" }).click();
-    await expect(page.getByText("Kỷ niệm riêng tư", { exact: true })).toBeVisible();
+    await expect(page.getByText(title, { exact: true })).toBeVisible();
     await page.locator("html").evaluate((node) => { if (node.scrollWidth > node.clientWidth) throw new Error("Horizontal overflow in photobook library"); });
 
     await context.addCookies([{ name: "ourspace_session", value: `${otherSession}:${otherToken}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
     await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
     await expect(page.getByRole("heading", { name: "Không tìm thấy photobook" })).toBeVisible();
-    await expect(page.getByText("Kỷ niệm riêng tư", { exact: true })).toHaveCount(0);
+    await expect(page.getByText(title, { exact: true })).toHaveCount(0);
     await page.goto("/photobooks");
-    await expect(page.getByText("Kỷ niệm riêng tư", { exact: true })).toHaveCount(0);
+    await expect(page.getByText(title, { exact: true })).toHaveCount(0);
   } finally {
     if (bookId) await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1", [bookId]);
     await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id IN ($1,$2)", [session, otherSession]);

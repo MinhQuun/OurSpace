@@ -26,6 +26,7 @@ export default function PhotobookLibrary() {
   const [books, setBooks] = useState<Book[]>([]);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [titleError, setTitleError] = useState("");
   const [orientation, setOrientation] = useState<Book["orientation"]>("portrait");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -62,7 +63,12 @@ export default function PhotobookLibrary() {
   async function createBook(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const cleanTitle = title.trim();
-    if (!cleanTitle || saving) return;
+    if (saving) return;
+    if (!cleanTitle) {
+      setTitleError("Nhập tên photobook bằng ký tự khác khoảng trắng.");
+      return;
+    }
+    setTitleError("");
     const payload = JSON.stringify({ title: cleanTitle, description: description.trim() || null, orientation });
     if (retry.current.payload !== payload) retry.current = { payload, commandId: crypto.randomUUID() };
     setSaving(true);
@@ -110,10 +116,11 @@ export default function PhotobookLibrary() {
         <p className={styles.help}>Chỉ bạn có thể xem cuốn sách này. Bạn có thể quản lý quyền chia sẻ sau.</p>
         <form className={styles.form} onSubmit={createBook}>
           <label className={styles.field}>Tên photobook
-            <input required maxLength={120} value={title} onChange={(event) => setTitle(event.target.value)} autoComplete="off" />
+            <input required aria-invalid={Boolean(titleError)} aria-describedby={titleError ? "photobook-title-error" : undefined} value={title} onChange={(event) => { const value = event.target.value; setTitle(value); setTitleError(value.length > 0 && !value.trim() ? "Tên photobook không thể chỉ gồm khoảng trắng." : ""); }} autoComplete="off" />
+            {titleError && <span className={styles.errorText} id="photobook-title-error" role="alert">{titleError}</span>}
           </label>
           <label className={styles.field}>Lời giới thiệu <span className={styles.optional}>(không bắt buộc)</span>
-            <textarea maxLength={2000} rows={3} value={description} onChange={(event) => setDescription(event.target.value)} />
+            <textarea rows={3} value={description} onChange={(event) => setDescription(event.target.value)} />
           </label>
           <fieldset className={styles.orientation}>
             <legend>Khổ trang</legend>
@@ -122,7 +129,7 @@ export default function PhotobookLibrary() {
           </fieldset>
           <div className={styles.formFooter}>
             <span className={styles.privacyNote}>Mặc định riêng tư · Bạn là người sở hữu</span>
-            <button className={styles.primaryButton} type="submit" disabled={saving || !title.trim()}>{saving ? "Đang tạo…" : "Tạo photobook"}</button>
+            <button className={styles.primaryButton} type="submit" disabled={saving}>{saving ? "Đang tạo…" : "Tạo photobook"}</button>
           </div>
         </form>
         {message && <p className={styles.success} role="status">{message}</p>}

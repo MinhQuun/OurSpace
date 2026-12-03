@@ -14,6 +14,7 @@
 .field { display: grid; gap: .5rem; font-weight: 700; }
 .field input,.field textarea { width: 100%; min-width: 0; border: 1px solid var(--line-strong); border-radius: .55rem; padding: .8rem .9rem; background: var(--surface); color: var(--ink); font: inherit; }
 .field input { min-height: 48px; }
+.errorText { color: var(--error-ink); font-size: .9rem; font-weight: 600; }
 .field textarea { resize: vertical; }
 .field input:focus-visible,.field textarea:focus-visible,.orientation input:focus-visible,.primaryButton:focus-visible,.openLink:focus-visible,.inlineButton:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .orientation { display: flex; gap: 1.4rem; padding: 0; border: 0; }
