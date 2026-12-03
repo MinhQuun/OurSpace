@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import AlbumTrash from "./album-trash";
 import Link from "next/link";
+import MediaExportJobs from "./export-jobs";
 
 type Detail = {
   id: string;
@@ -225,11 +226,11 @@ export default function AlbumEditor({
       setPending(null);
       setDraft(null);
       setCoverDraft(null);
+      await load();
+      updated();
       setMessage(
         "mediaId" in command ? "Đã lưu bìa album." : "Đã lưu thông tin album.",
       );
-      updated();
-      await load();
     } catch {
       if (!controller.signal.aborted)
         setError("Chưa xác nhận được kết quả. Thử lại sẽ gửi đúng yêu cầu cũ.");
@@ -263,6 +264,16 @@ export default function AlbumEditor({
         <>
           <p>{detail.is_shared ? "Album đã chia sẻ" : "Album riêng tư"}</p>
           <Link href={`/account/permissions/${id}`}>Quản lý quyền album</Link>
+          <p>
+            <a
+              href={`/api/media/export/album-metadata?albumId=${encodeURIComponent(id)}`}
+              download
+            >
+              Tải metadata album (JSON)
+            </a>
+          </p>
+          <p>Gói metadata không chứa ảnh gốc, GPS hoặc đường dẫn lưu trữ.</p>
+          <MediaExportJobs albumId={id} />
           <p>
             Quyền album và quyền ảnh/video độc lập. Chia sẻ album không tự chia
             sẻ media riêng tư bên trong.

@@ -13,6 +13,30 @@ export type MediaItem = {
   byte_size: number;
   sha256: string;
 };
+type MediaStorageDashboardRow = {
+  photo_count: string;
+  video_count: string;
+  logical_asset_count: string;
+  trash_asset_count: string;
+  original_bytes: string;
+  preview_variant_bytes: string;
+  trash_bytes: string;
+  total_bytes: string;
+  recent_uploads: Array<{
+    id: string;
+    title: string;
+    mimeType: string;
+    createdAt: string;
+  }>;
+};
+type MediaPickerVariantRow = {
+  media_id: string;
+  variant_id: string;
+  source_variant_id: string | null;
+  mime_type: string;
+  byte_size: string;
+  created_at: Date;
+};
 export type MediaRegisterInput = {
   commandId: string;
   title: string;
@@ -30,6 +54,7 @@ export type MediaShareInput = {
   mode: "private" | "share_existing" | "shared_copy";
   version: number;
   confirmed: boolean;
+  canDownload?: boolean;
 };
 export type MediaTrashInput = {
   commandId: string;
@@ -50,6 +75,287 @@ function digest(session: string) {
 }
 export class MediaService {
   constructor(private readonly db: ReturnType<typeof createDatabase>) {}
+
+  async storageDashboard(session: string) {
+    const result = await this.db.query<MediaStorageDashboardRow>(
+      "SELECT * FROM app_internal.media_storage_dashboard($1)",
+      [digest(session)],
+    );
+    const row = result.rows[0];
+    if (!row) throw new AuthProviderError("denied");
+    return {
+      scope: "owned" as const,
+      counts: {
+        photos: row.photo_count,
+        videos: row.video_count,
+        logicalAssets: row.logical_asset_count,
+        trashAssets: row.trash_asset_count,
+      },
+      storage: {
+        originalBytes: row.original_bytes,
+        previewVariantBytes: row.preview_variant_bytes,
+        trashBytes: row.trash_bytes,
+        totalBytes: row.total_bytes,
+      },
+      recentUploads: row.recent_uploads,
+    };
+  }
+
+  async picker(
+    session: string,
+    input: {
+      after?: string;
+      query?: string;
+      tag?: string;
+      type?: string;
+      album?: string;
+      mediaIds?: string[];
+    },
+  ) {
+    const hash = digest(session);
+    if (input.mediaIds !== undefined) {
+      if (
+        !Array.isArray(input.mediaIds) ||
+        input.mediaIds.length < 1 ||
+        input.mediaIds.length > 1000 ||
+        input.mediaIds.some((id) => !uuid(id)) ||
+        new Set(input.mediaIds).size !== input.mediaIds.length
+      )
+        throw new AuthProviderError("invalid_input");
+      const result = await this.db.query<{
+        media_id: string;
+        media_title: string;
+        variant_id: string;
+        mime_type: string;
+        byte_size: string;
+      }>(
+        "SELECT * FROM app_internal.list_media_export_variant_choices($1,$2::uuid[])",
+        [hash, input.mediaIds],
+      );
+      const byMedia = new Map<
+        string,
+        {
+          title: string;
+          variants: Array<{ id: string; mimeType: string; byteSize: number }>;
+        }
+      >();
+      for (const variant of result.rows) {
+        const current = byMedia.get(variant.media_id) ?? {
+          title: variant.media_title,
+          variants: [],
+        };
+        current.variants.push({
+          id: variant.variant_id,
+          mimeType: variant.mime_type,
+          byteSize: Number(variant.byte_size),
+        });
+        byMedia.set(variant.media_id, current);
+      }
+      return {
+        variantOptions: input.mediaIds.map((mediaId) => ({
+          mediaId,
+          title: byMedia.get(mediaId)?.title ?? "",
+          variants: byMedia.get(mediaId)?.variants ?? [],
+        })),
+      };
+    }
+    const page = await this.page(
+      session,
+      input.after,
+      false,
+      input.query,
+      input.tag,
+      input.type,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      input.album,
+      undefined,
+      undefined,
+      "uploaded",
+    );
+    const mediaIds = page.media.map((item) => item.id);
+    const variants = mediaIds.length
+      ? await this.db.query<MediaPickerVariantRow>(
+          "SELECT * FROM app_internal.list_media_picker_variants($1,$2::uuid[])",
+          [hash, mediaIds],
+        )
+      : { rows: [] as MediaPickerVariantRow[] };
+    const byMedia = new Map<string, MediaPickerVariantRow[]>();
+    for (const variant of variants.rows) {
+      const current = byMedia.get(variant.media_id) ?? [];
+      current.push(variant);
+      byMedia.set(variant.media_id, current);
+    }
+    return {
+      media: page.media.map((item) => ({
+        ...item,
+        variants: (byMedia.get(item.id) ?? []).map((variant) => ({
+          id: variant.variant_id,
+          sourceVariantId: variant.source_variant_id,
+          mimeType: variant.mime_type,
+          byteSize: variant.byte_size,
+          createdAt: variant.created_at,
+        })),
+      })),
+      nextCursor: page.nextCursor,
+    };
+  }
+
+  async createExportRequest(
+    session: string,
+    input: {
+      commandId: string;
+      scope: "selection" | "album" | "library";
+      albumId: string | null;
+      mediaIds: string[];
+      variantChoices?: Array<{ mediaId: string; variantId: string }>;
+    },
+  ): Promise<string> {
+    const hash = digest(session);
+    const variantChoices = input.variantChoices ?? [];
+    if (
+      !uuid(input.commandId) ||
+      !["selection", "album", "library"].includes(input.scope) ||
+      (input.albumId !== null && !uuid(input.albumId)) ||
+      !Array.isArray(input.mediaIds) ||
+      input.mediaIds.some((id) => !uuid(id)) ||
+      !Array.isArray(variantChoices) ||
+      variantChoices.length > 65534 ||
+      variantChoices.some(
+        (choice) =>
+          !choice ||
+          typeof choice !== "object" ||
+          Object.keys(choice).sort().join(",") !== "mediaId,variantId" ||
+          !uuid(choice.mediaId) ||
+          !uuid(choice.variantId),
+      ) ||
+      new Set(variantChoices.map((choice) => choice.mediaId)).size !==
+        variantChoices.length ||
+      (input.scope === "selection" &&
+        variantChoices.some((choice) => !input.mediaIds.includes(choice.mediaId)))
+    )
+      throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<{ create_media_export_request: string }>(
+      "SELECT app_internal.create_media_export_request($1,$2,$3,$4,$5::uuid[],$6::jsonb) AS create_media_export_request",
+      [
+        hash,
+        input.commandId,
+        input.scope,
+        input.albumId,
+        input.mediaIds,
+        JSON.stringify(variantChoices),
+      ],
+    );
+    const id = result.rows[0]?.create_media_export_request;
+    if (!id) throw new AuthProviderError("unavailable");
+    return id;
+  }
+
+  async listExportRequests(session: string): Promise<
+    Array<{
+      id: string;
+      scope: "selection" | "album" | "library";
+      status: "queued" | "processing" | "completed" | "failed" | "cancelled" | "expired";
+      item_count: number;
+      exported_count: number;
+      skipped_count: number;
+      created_at: string;
+      completed_at: string | null;
+      expires_at: string | null;
+      parts: Array<{ partNumber: number; expiresAt: string }>;
+    }>
+  > {
+    const hash = digest(session);
+    const result = await this.db.query<{
+      id: string;
+      scope: "selection" | "album" | "library";
+      status: "queued" | "processing" | "completed" | "failed" | "cancelled" | "expired";
+      item_count: string | number;
+      exported_count: string | number;
+      skipped_count: string | number;
+      created_at: string;
+      completed_at: string | null;
+      expires_at: string | null;
+      parts: Array<{ partNumber: number; expiresAt: string }>;
+    }>(
+      "SELECT id,scope,status,item_count,exported_count,skipped_count,created_at,completed_at,expires_at,parts FROM app_internal.list_media_export_progress($1)",
+      [hash],
+    );
+    return result.rows.map((row) => {
+      const item_count = Number(row.item_count);
+      const exported_count = Number(row.exported_count);
+      const skipped_count = Number(row.skipped_count);
+      if (![item_count, exported_count, skipped_count].every(Number.isSafeInteger))
+        throw new Error("Media export count exceeds the safe response range");
+      return { ...row, item_count, exported_count, skipped_count, parts: row.parts ?? [] };
+    });
+  }
+
+  async cancelExportRequest(session: string, jobId: string): Promise<boolean> {
+    if (!uuid(jobId)) throw new AuthProviderError("invalid_input");
+    const hash = digest(session);
+    const result = await this.db.query<{ cancel_media_export_request: boolean }>(
+      "SELECT app_internal.cancel_media_export_request($1,$2) AS cancel_media_export_request",
+      [hash, jobId],
+    );
+    return result.rows[0]?.cancel_media_export_request === true;
+  }
+
+  async albumMetadata(session: string, albumId: string) {
+    if (!uuid(albumId)) throw new AuthProviderError("invalid_input");
+    const items: Array<{
+      id: string;
+      title: string;
+      mimeType: string;
+      createdAt: string;
+      byteSize: number;
+    }> = [];
+    const seenIds = new Set<string>();
+    const seenCursors = new Set<string>();
+    let after: string | undefined;
+    for (;;) {
+      const page = await this.page(
+        session,
+        after,
+        false,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        albumId,
+        undefined,
+        undefined,
+        "uploaded",
+      );
+      for (const item of page.media) {
+        if (seenIds.has(item.id)) throw new AuthProviderError("unavailable");
+        seenIds.add(item.id);
+        items.push({
+          id: item.id,
+          title: item.title,
+          mimeType: item.mimeType,
+          createdAt: item.createdAt,
+          byteSize: item.byteSize,
+        });
+      }
+      if (!page.nextCursor) break;
+      if (seenCursors.has(page.nextCursor))
+        throw new AuthProviderError("unavailable");
+      seenCursors.add(page.nextCursor);
+      after = page.nextCursor;
+    }
+    return items;
+  }
+
   async register(
     session: string,
     input: MediaRegisterInput,
@@ -516,16 +822,14 @@ export class MediaService {
       nextCursor:
         result.rows.length > 50 && last
           ? Buffer.from(
-              JSON.stringify(
-                [
-                  sortBy,
-                  last.timeline_missing,
-                  last.sort_value,
-                  last.created_at,
-                  last.id,
-                  scope,
-                ],
-              ),
+              JSON.stringify([
+                sortBy,
+                last.timeline_missing,
+                last.sort_value,
+                last.created_at,
+                last.id,
+                scope,
+              ]),
             ).toString("base64url")
           : null,
     };
@@ -564,7 +868,9 @@ export class MediaService {
   async trashBatch(
     session: string,
     input: unknown,
-  ): Promise<{ items: Array<{ mediaId: string; id?: string; error?: string }> }> {
+  ): Promise<{
+    items: Array<{ mediaId: string; id?: string; error?: string }>;
+  }> {
     if (!Array.isArray(input) || input.length === 0 || input.length > 100)
       throw new AuthProviderError("invalid_input");
     const mediaIds = new Set<string>();
@@ -631,6 +937,7 @@ export class MediaService {
             "mode",
             "version",
             "confirmed",
+            "canDownload",
           ].includes(key),
       ) ||
       !uuid(input.commandId) ||
@@ -640,11 +947,13 @@ export class MediaService {
       !["private", "share_existing", "shared_copy"].includes(input.mode) ||
       !Number.isSafeInteger(input.version) ||
       input.version < 1 ||
-      input.confirmed !== true
+      input.confirmed !== true ||
+      (input.canDownload !== undefined &&
+        typeof input.canDownload !== "boolean")
     )
       throw new AuthProviderError("invalid_input");
     const result = await this.db.query<{ id: string }>(
-      "SELECT app_internal.share_media($1,$2,$3,$4,$5,$6,$7,$8) AS id",
+      "SELECT app_internal.share_media($1,$2,$3,$4,$5,$6,$7,$8,$9) AS id",
       [
         hash,
         input.commandId,
@@ -654,6 +963,7 @@ export class MediaService {
         input.mode,
         input.version,
         input.confirmed,
+        input.canDownload ?? false,
       ],
     );
     if (!result.rows[0]?.id) throw new AuthProviderError("denied");

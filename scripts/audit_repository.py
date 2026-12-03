@@ -56,10 +56,23 @@ def main():
 
 def sensitive_filename(path, data):
     if path.split('/')[-1] == '.env.example':
-        # Only comments, blank lines and empty assignments are allowed.
-        return any(line.strip() and not line.lstrip().startswith(b'#')
-                   and not re.fullmatch(rb'[A-Z][A-Z0-9_]*=\s*', line.strip())
-                   for line in data.splitlines())
+        # Permit only empty variables plus the documented non-secret local worker defaults.
+        safe_defaults = {
+            b'MEDIA_EXPORT_WORKER_APP_ORIGIN': b'http://host.docker.internal:3100',
+            b'MEDIA_EXPORT_POLL_SECONDS': b'5',
+        }
+        for line in data.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith(b'#'):
+                continue
+            match = re.fullmatch(rb'([A-Z][A-Z0-9_]*)=([^\r\n]*)', stripped)
+            if not match:
+                return True
+            key, value = match.groups()
+            value = value.strip()
+            if value and safe_defaults.get(key) != value:
+                return True
+        return False
     return bool(re.search(r'(^|/)\.env(?:\.|$)|\.(pem|key)$', path))
 
 

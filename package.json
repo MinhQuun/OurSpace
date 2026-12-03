@@ -19,6 +19,12 @@
     "db:seed": "python scripts/seed_local.py",
     "db:runtime": "python scripts/provision_runtime.py",
     "test:database": "vitest run --config vitest.database.config.mjs",
+    "test:storage": "vitest run --config vitest.storage.config.mjs",
+    "test:m02:rss": "vitest run --config vitest.export-rss.config.mjs",
+    "test:m02:rss:synthetic": "vitest run --config vitest.export-rss-synthetic.config.mjs",
+    "test:m02:storage-race": "vitest run --config vitest.media-export-storage.config.mjs",
+    "test:m02:artifact-live": "vitest run --config vitest.export-artifact-live.config.mjs",
+    "worker:media-export": "python scripts/media_export_worker.py",
     "auth:start": "python scripts/local_auth.py start",
     "auth:stop": "python scripts/local_auth.py stop",
     "test:auth-env": "python scripts/integration_auth_environment.py",
@@ -35,7 +41,7 @@
     "react-dom": "19.3.1",
     "server-only": "0.0.1",
     "sharp": "0.35.5",
-    "ws": "8.22.0"
+    "ws": "8.23.1"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1",

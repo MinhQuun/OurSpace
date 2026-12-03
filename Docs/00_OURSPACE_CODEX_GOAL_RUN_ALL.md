@@ -15,6 +15,7 @@ Tại thời điểm bàn giao, toàn bộ tài liệu gói mới nằm **cùng 
 - `Docs/00_OURSPACE_CODEX_GOAL_RUN_ALL.md` — file này, chỉ dẫn triển khai.
 - `Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md` — bản hợp nhất 10 BRD và phụ lục chính sách, giữ nguyên nội dung từng tệp.
 - `Docs/02_OURSPACE_SOURCE_ARCHIVE.zip` — **bản nguyên trạng** `OurSpace.zip` do người dùng đưa, chứa BRD gốc, policy gốc, Reviews CSV/MD và video tham chiếu.
+- `Docs/04_OURSPACE_REVIEW_FINDINGS.md` — đầu vào review bắt buộc phải đọc trước khi tiếp tục sửa lỗi hoặc chuyển sang lát cắt mới; đây là kết quả kiểm tra, không phải nguồn thay đổi nghiệp vụ đã duyệt.
 
 Chỉ `01_OURSPACE_MASTER_SPEC_APPROVED.md` và 11 tệp chính thức tương ứng trong archive mang tính **approved**. Các tài liệu `Reviews/**` có trạng thái DRAFT/PROPOSAL là tài liệu hỗ trợ, **không tự nâng thành chính sách**. Trong ZIP hiện tại **không có** `OUR_SPACE_PROJECT_HANDOFF_V2.0.md`; đừng bịa nguồn.
 
@@ -23,9 +24,10 @@ Chỉ `01_OURSPACE_MASTER_SPEC_APPROVED.md` và 11 tệp chính thức tương �
 1. Xác nhận root workspace thực sự là Our Space, xem Git status, Git remote/branch và các file đang có. **Không ghi đè hoặc xóa dữ liệu cá nhân/untracked files.** Nếu root có tài liệu cũ, so SHA theo archive rồi giữ backup khi dọn; ưu tiên làm code bên ngoài `Docs/`.
 2. Tạo `Docs/03_OURSPACE_BUILD_REPORT.md` **một file duy nhất** cập nhật liên tục: môi trường, các lựa chọn kỹ thuật, tiến độ từng stage **và từng commit/push**, AC/P0/E2E mapping, test evidence, blockers, tài liệu chạy local/deploy/restore. Không rải ra thêm các báo cáo Markdown lặp lại.
 3. Mở `Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md` theo từng module; trích riêng source từ `Docs/02_OURSPACE_SOURCE_ARCHIVE.zip` **khi cần** để tra cứu và so checksum. Không dùng tài liệu Review cũ có chữ `CHƯA CÓ` để phủ nhận Policy Supplement đã duyệt sau đó.
-4. Ghi bảng trạng thái từ `NOT_STARTED` cho toàn bộ Stage 00–15. Tiếp tục thực thi tự động theo thứ tự phụ thuộc, không hỏi duyệt lại Dxx/DEC đã khóa.
-5. Verify workspace, Git status, master and origin https://github.com/MinhQuun/OurSpace. PUBLIC is approved. Develop exclusively on master; do not create feature/Codex branches or require routine PRs. Never force push or rewrite history.
-6. Nếu không có credentials Supabase/Vercel: dùng môi trường local phù hợp (ví dụ Supabase local CLI + Docker hoặc PostgreSQL local; dùng tài khoản test). Xây đầy đủ code, migrations và tests trước; ghi bước người dùng phải thao tác để triển khai cloud. **Không hard-code credentials, không commit .env.**
+4. **Bắt buộc đọc lại toàn bộ phiên bản hiện tại của `Docs/04_OURSPACE_REVIEW_FINDINGS.md` ở đầu mọi lần tiếp tục Goal, trước mỗi lần sửa lỗi/chuyển lát cắt, và sau mỗi lần cập nhật tài liệu hoặc push.** Quy tắc này vẫn áp dụng khi người dùng chỉ đạo tiếp tục tự động, sau gián đoạn/compaction, và khi Build Report đã có checkpoint trước đó. Phải đọc đến cuối file hiện tại trước khi code phụ thuộc vào review; không dùng checkpoint/số dòng/trạng thái cũ trong Build Report thay cho lần đọc này. Đối chiếu từng finding còn mở/đang chờ xác minh với code, kiểm thử mới nhất và nguồn approved trong `Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md` cùng `Docs/03_OURSPACE_BUILD_REPORT.md`; xử lý finding đã được xác nhận theo mức độ và tiếp tục các phần độc lập. Review là bằng chứng kiểm tra, không được ghi đè BRD, Dxx, DEC hoặc tự nâng đề xuất thành policy. Nếu review không có finding đã xác nhận, ghi rõ điều đó rồi tiếp tục stage/lát cắt chưa đạt.
+5. Ghi bảng trạng thái từ `NOT_STARTED` cho toàn bộ Stage 00–15. Tiếp tục thực thi tự động theo thứ tự phụ thuộc, không hỏi duyệt lại Dxx/DEC đã khóa.
+6. Verify workspace, Git status, master and origin https://github.com/MinhQuun/OurSpace. PUBLIC is approved. Develop exclusively on master; do not create feature/Codex branches or require routine PRs. Never force push or rewrite history.
+7. Nếu không có credentials Supabase/Vercel: dùng môi trường local phù hợp (ví dụ Supabase local CLI + Docker hoặc PostgreSQL local; dùng tài khoản test). Xây đầy đủ code, migrations và tests trước; ghi bước người dùng phải thao tác để triển khai cloud. **Không hard-code credentials, không commit .env.**
 
 ## B. Nguồn chính thức, phạm vi và những điều không thể thương lượng
 
@@ -106,7 +108,7 @@ Nếu lỗi môi trường (network package registry, Docker, thiếu Git/công 
 - Nếu push thất bại vì network/auth/permission/non-fast-forward/remote không PUBLIC: tối đa thử lại an toàn sau khi kiểm tra nguyên nhân, **không dùng force push**; ghi `GIT_PUSH_BLOCKED` cùng stderr không chứa secrets. Không chuyển sang stage mới làm hàng loạt thay đổi không được sao lưu từ xa. Việc cần quyền truy cập phải hỏi người dùng một lần rõ ràng.
 - Nếu remote CI phát hiện lỗi: ghi lại kết quả, tạo **commit sửa lỗi nhỏ tiếp theo**, chạy lại và push; stage không DONE cho đến khi các kiểm thử bắt buộc pass. Không tự vô hiệu hóa CI/tests.
 - Nếu phiên Codex bị ngắt: lần sau đọc report, `git status -sb`, log các commit mới nhất và trạng thái upstream; tìm lát cắt chưa được push/test, tiếp tục từ đó. **Không scaffold lại, không reset, không tạo commit trùng.**
-- **Push authorization:** The Product Owner authorizes safe source commits and pushes to origin/master on the PUBLIC repository. This does not authorize visibility changes, billing, production deployment, or publishing sensitive data.
+- **Push authorization:** The Product Owner authorizes safe source and goal/build-document commits and pushes to origin/master on the PUBLIC repository; the Product Owner reaffirmed this authorization on 2026-12-02 and asked Codex to continue automatically after document updates. This does not authorize visibility changes, billing, production deployment, or publishing secrets, real user data, or sensitive personal documents.
 
 ### D.1.4. Mẫu chia nhỏ commit (hướng dẫn, không giới hạn số commit)
 
@@ -366,6 +368,8 @@ Nếu một E2E tham chiếu OP chưa approved, chỉ chạy được phần thu
 - Không tự động xoá/truncate database chưa được chứng minh chỉ chứa data thử. Không commit API keys, recovery codes, cookie secrets, private media của người dùng hay log dữ liệu nhạy cảm.
 - Tài khoản demo chỉ dành cho local/staging và cần thay hoặc xoá trước production. Không bypass authorization để tests dễ qua.
 - Mỗi lần tiếp tục goal, **đọc `Docs/03_OURSPACE_BUILD_REPORT.md` trước**, kiểm tra Git branch/upstream/remote SHA, lát cắt chưa push và tiếp tục từ stage gần nhất chưa đạt, không tạo project mới lại từ đầu.
+- Trước khi sửa lỗi hoặc đổi lát cắt, đọc hết phiên bản hiện tại của `Docs/04_OURSPACE_REVIEW_FINDINGS.md`; ưu tiên xử lý các finding đã xác nhận còn mở, ghi kết quả vào Build Report, rồi mới tiếp tục Stage. Finding chưa xác nhận phải được tái hiện/đối chiếu, không tự biến nhận xét thành thay đổi nghiệp vụ. Sau mọi chỉnh sửa tài liệu/push, đọc lại toàn bộ file review mới nhất trước khi code tiếp; không coi lần đọc trước hoặc trạng thái ghi trong report là đủ.
+- **Duy trì goal liên tục:** hoàn tất cập nhật tài liệu/checkpoint xong phải tự động quay lại triển khai task kế tiếp trong cùng lượt làm việc; không kết thúc lượt chỉ vì đã cập nhật goal/report, chạy xong một task, hoặc chờ người dùng xác nhận bước đã được ủy quyền. Sau mỗi lần push Build Report, đọc lại toàn bộ review findings hiện hành rồi tiếp tục theo thứ tự phụ thuộc. Chỉ dừng khi goal hoàn tất hoặc blocker thật sự cần thay đổi từ bên ngoài; ghi rõ blocker và vẫn làm các phần độc lập.
 - Trạng thái cuối cùng cho phép: `RELEASE_READY` nếu đủ bằng chứng, `IMPLEMENTED_BUT_POLICY_BLOCKED` nếu còn OP phụ thuộc, `ENVIRONMENT_BLOCKED` nếu thiếu credentials/hạ tầng, hoặc `IN_PROGRESS` nếu còn P0. **Không tự báo DONE sai sự thật**.
 
 ## I. Mẫu nội dung `Docs/03_OURSPACE_BUILD_REPORT.md` (Codex tự tạo)
@@ -393,4 +397,4 @@ Nếu một E2E tham chiếu OP chưa approved, chỉ chạy được phần thu
 
 ---
 
-**LỆNH KẾT:** Bắt đầu STAGE 00 ngay sau khi đọc tài liệu này. Sau đó **triển khai theo từng lát cắt, commit nhỏ và push ngay sau khi kiểm thử đạt** cho đến STAGE 15 trong phạm vi môi trường/ủy quyền cho phép. Nếu có blocker, tiếp tục mọi phần độc lập rồi báo trung thực chính xác những gì người dùng cần thực hiện để mở chặn. Không yêu cầu người dùng ngồi chờ trong chat; Codex phải làm việc trong workspace thật và tự ghi bằng chứng.
+**LỆNH KẾT:** Xác minh STAGE 00 và trạng thái thật trong Build Report; nếu đã hoàn tất, tiếp tục từ stage gần nhất chưa đạt thay vì khởi động lại. Đọc `Docs/04_OURSPACE_REVIEW_FINDINGS.md`, xử lý finding còn mở, rồi **triển khai liên tục theo từng lát cắt, commit nhỏ và push ngay sau khi kiểm thử đạt** cho đến STAGE 15 trong phạm vi môi trường/ủy quyền cho phép. Cập nhật xong goal hoặc Build Report không phải điểm dừng: đọc lại review theo quy định và tiếp tục code/test/commit/push task tiếp theo. Nếu có blocker, tiếp tục mọi phần độc lập rồi báo trung thực chính xác những gì người dùng cần thực hiện để mở chặn. Không yêu cầu người dùng ngồi chờ trong chat; Codex phải làm việc trong workspace thật và tự ghi bằng chứng.

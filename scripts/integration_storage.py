@@ -6,6 +6,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from local_storage import token
+from cleanup_media_exports import delete_expired_object
 
 
 def request(method, path, credential=None, data=None, content_type=None):
@@ -24,6 +25,26 @@ def request(method, path, credential=None, data=None, content_type=None):
 
 
 class PrivateStorageTests(unittest.TestCase):
+    def test_media_export_cleanup_removes_private_bytes_and_retries_missing_object(self):
+        service = token('service_role')
+        key = str(uuid.uuid4())
+        path = '/object/media-exports/' + key
+        payload = b'synthetic expired M02 export ' + uuid.uuid4().bytes
+        status, _ = request('POST', path, service, payload, 'application/octet-stream')
+        self.assertIn(status, (200, 201))
+        status, body = request('GET', path, service)
+        self.assertEqual(status, 200)
+        self.assertEqual(body, payload)
+        try:
+            delete_expired_object('media-exports', key)
+            delete_expired_object('media-exports', key)
+            status, body = request('GET', path, service)
+            self.assertIn(status, (400, 404))
+            self.assertNotIn(payload, body)
+        finally:
+            # A retry is safe if an assertion failed after the first deletion.
+            delete_expired_object('media-exports', key)
+
     def test_private_bytes_reject_direct_user_and_public_access(self):
         service = token('service_role')
         bucket = 'poc-' + uuid.uuid4().hex

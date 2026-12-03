@@ -14,11 +14,13 @@ export default function FavoriteControl({
   initial,
   denied,
   dirtyChanged,
+  saved,
 }: {
   mediaId: string;
   initial: Favorite;
   denied: () => void;
   dirtyChanged: (dirty: boolean) => void;
+  saved: (favorited: boolean) => void;
 }) {
   const [value, setValue] = useState(initial);
   const [pending, setPending] = useState<Command | null>(null);
@@ -79,6 +81,7 @@ export default function FavoriteControl({
             const data = await current.json();
             if (request.signal.aborted) return;
             setValue(data.media.favorite);
+            saved(data.media.favorite.favorited);
             setPending(null);
             if (response.status === 409)
               setMessage(
