@@ -53,7 +53,7 @@ export function photobookHttpHandler(deps: {
   origin: string;
   sessions: Pick<SessionService, "actor">;
   budgets: Pick<PairingService, "consumeRequest">;
-  photobooks: Pick<PhotobookService, "create" | "list" | "detail"> & Partial<Pick<PhotobookService, "publish" | "setPublishGrant">>;
+  photobooks: Pick<PhotobookService, "create" | "list" | "detail"> & Partial<Pick<PhotobookService, "publish" | "setPublishGrant" | "updatePageText">>;
 }) {
   type Access =
     | { kind: "denied"; response: NextResponse }
@@ -63,6 +63,7 @@ export function photobookHttpHandler(deps: {
     request: NextRequest,
     write: boolean,
     publish = false,
+    edit = false,
   ): Promise<Access> {
     const origin = request.headers.get("origin");
     if (
@@ -79,7 +80,7 @@ export function photobookHttpHandler(deps: {
       return { kind: "denied", response: json({ error: "unauthenticated" }, 401) };
     const budget = await deps.budgets.consumeRequest(
       match[1],
-      publish ? "photobook_publish" : write ? "photobook_create" : "photobook_read",
+      publish ? "photobook_publish" : edit ? "photobook_edit" : write ? "photobook_create" : "photobook_read",
     );
     if (!budget.allowed) {
       const response = json(
@@ -97,7 +98,7 @@ export function photobookHttpHandler(deps: {
       error instanceof AuthProviderError ? error.kind : "unavailable";
     return json(
       { error: reason },
-      reason === "invalid_input" ? 400 : reason === "denied" ? 403 : 503,
+      reason === "invalid_input" ? 400 : reason === "denied" ? 403 : reason === "conflict" ? 409 : 503,
     );
   }
 
@@ -162,6 +163,19 @@ export function photobookHttpHandler(deps: {
         const value = await body(request);
         await deps.photobooks.setPublishGrant(access.session, { ...value as object, bookId });
         return json({ updated: true }, 200);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async pageTextPATCH(request: NextRequest, bookId: string, pageId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.updatePageText)
+          return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.updatePageText(access.session, bookId, pageId, await body(request));
+        return json(result, 200);
       } catch (error) {
         return failure(error);
       }

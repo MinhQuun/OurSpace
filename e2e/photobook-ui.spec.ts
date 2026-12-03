@@ -78,8 +78,24 @@ test("photobook library creates a private book and hides it from another account
     expect(grants.rowCount).toBe(0);
     await expect(page.locator("html")).toHaveJSProperty("scrollWidth", await page.locator("html").evaluate((node) => node.clientWidth));
     const pageId = (await db.query("SELECT id FROM m01.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])).rows[0].id;
+    const legacyElementId = randomUUID();
+    await db.query("UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2,'type','sticker','emoji','🌙'))) WHERE id=$1", [pageId, legacyElementId]);
     await page.reload();
     await expect(page.getByRole("heading", { name: "Page 1", exact: true })).toBeVisible();
+    await page.getByLabel("Tên trang").fill("Edited cover");
+    await page.getByLabel("Nội dung chữ").fill("Published text");
+    const firstEdit = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}`) && response.request().method() === "PATCH",
+    );
+    await page.getByRole("button", { name: "Lưu trang", exact: true }).click();
+    expect((await firstEdit).status()).toBe(200);
+    await expect(page.getByRole("heading", { name: "Edited cover", exact: true })).toBeVisible();
+    const editedPage = await db.query("SELECT title,content FROM m01.pages WHERE id=$1", [pageId]);
+    expect(editedPage.rows[0].title).toBe("Edited cover");
+    expect(editedPage.rows[0].content.elements).toEqual([
+      { id: legacyElementId, type: "sticker", emoji: "🌙" },
+      { id: expect.any(String), type: "text", text: "Published text" },
+    ]);
     expect((await db.query("SELECT id FROM m01.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])).rows[0].id).toBe(pageId);
     await page.getByRole("link", { name: "← Thư viện" }).click();
     await expect(page.getByText(title, { exact: true })).toBeVisible();
@@ -107,12 +123,21 @@ test("photobook library creates a private book and hides it from another account
     await page.getByRole("button", { name: "Xuất bản", exact: true }).click();
     expect((await publishResponse).status()).toBe(201);
     await expect(page.getByText("PUBLISHED READER", { exact: false })).toBeVisible();
-
-    await db.query("UPDATE m01.pages SET title='Draft-only change' WHERE book_id=$1", [bookId]);
+    await page.getByLabel("Tên trang").fill("Draft-only change");
+    await page.getByLabel("Nội dung chữ").fill("Draft text only");
+    const secondEdit = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}`) && response.request().method() === "PATCH",
+    );
+    await page.getByRole("button", { name: "Lưu trang", exact: true }).click();
+    expect((await secondEdit).status()).toBe(200);
+    await expect(page.getByRole("heading", { name: "Draft-only change", exact: true })).toBeVisible();
+    expect((await db.query("SELECT status FROM m01.photobooks WHERE id=$1", [bookId])).rows[0].status).toBe("draft");
     await context.addCookies([{ name: "ourspace_session", value: `${otherSession}:${otherToken}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
     await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
-    await expect(page.getByRole("heading", { name: "Page 1", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Edited cover", exact: true })).toBeVisible();
+    await expect(page.getByText("Published text", { exact: true })).toBeVisible();
     await expect(page.getByText("Draft-only change", { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel("Nội dung chữ")).toHaveCount(0);
     await page.goto("/photobooks");
     await expect(page.getByText(title, { exact: true })).toBeVisible();
 

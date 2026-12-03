@@ -107,6 +107,30 @@ describe("PhotobookService", () => {
     })).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
   });
+
+  it("validates and sends page title/text edits to the versioned command", async () => {
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const elementId = "50000000-0000-4000-8000-000000000001";
+    query.mockResolvedValue({ rows: [{ edit_photobook_page_text: pageId }] });
+    await expect(service.updatePageText(token, bookId, pageId, {
+      commandId, expectedVersion: 2, elementId, title: "Opening", text: "Our first trip", confirmed: true,
+    })).resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.edit_photobook_page_text($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 2, elementId, "Opening", "Our first trip", true],
+    );
+    query.mockReset();
+    await expect(service.updatePageText(token, bookId, pageId, {
+      commandId, expectedVersion: 0, elementId, title: "Opening", text: "Text", confirmed: true,
+    })).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(service.updatePageText(token, bookId, pageId, {
+      commandId, expectedVersion: 2, elementId, title: "   ", text: "Text", confirmed: true,
+    })).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(service.updatePageText(token, bookId, pageId, {
+      commandId, expectedVersion: 2, elementId, title: "Opening", text: "x".repeat(10001), confirmed: true,
+    })).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
   it("validates IDs before resolving detail and returns only the authorized query result", async () => {
     await expect(service.detail(token, "invalid")).rejects.toMatchObject({
       kind: "invalid_input",

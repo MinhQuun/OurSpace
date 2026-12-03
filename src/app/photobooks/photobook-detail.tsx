@@ -1,10 +1,111 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import styles from "./photobook-library.module.css";
 
-type BookDetail = { id: string; title: string; description: string | null; orientation: "portrait" | "landscape"; status: string; version: string; pages: { id: string; pageOrder: number; title: string; content: { elements: unknown[] } }[] };
+type TextElement = { id: string; type: "text"; text: string };
+type BookDetail = { id: string; title: string; description: string | null; orientation: "portrait" | "landscape"; status: string; version: string; can_edit: boolean; pages: { id: string; pageOrder: number; title: string; version: number; content: { elements: unknown[] } }[] };
+type EditablePage = BookDetail["pages"][number];
+
+function pageTextElement(page: EditablePage | undefined): TextElement | undefined {
+  return page?.content.elements.find((element): element is TextElement =>
+    !!element && typeof element === "object" && "type" in element && element.type === "text" &&
+    "id" in element && typeof element.id === "string" && "text" in element && typeof element.text === "string",
+  );
+}
+
+function SimplePageEditor({
+  bookId,
+  page,
+  onSaved,
+}: {
+  bookId: string;
+  page: EditablePage;
+  onSaved: () => Promise<void>;
+}) {
+  const existingText = pageTextElement(page);
+  const [pageTitle, setPageTitle] = useState(page.title);
+  const [pageText, setPageText] = useState(existingText?.text ?? "");
+  const [saving, setSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const pendingTextId = useRef(existingText?.id ?? null);
+  const pendingCommand = useRef<{ title: string; text: string; elementId: string; commandId: string } | null>(null);
+
+  const savePage = async () => {
+    if (saving) return;
+    setSaving(true);
+    setSaveMessage("");
+    setSaveError("");
+    const elementId = existingText?.id ?? pendingTextId.current ?? crypto.randomUUID();
+    pendingTextId.current = elementId;
+    const pending = pendingCommand.current;
+    const command = pending && pending.title === pageTitle && pending.text === pageText && pending.elementId === elementId
+      ? pending
+      : { title: pageTitle, text: pageText, elementId, commandId: crypto.randomUUID() };
+    pendingCommand.current = command;
+    try {
+      const response = await fetch(
+        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(page.id)}`,
+        {
+          method: "PATCH",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            commandId: command.commandId,
+            expectedVersion: page.version,
+            elementId,
+            title: pageTitle,
+            text: pageText,
+            confirmed: true,
+          }),
+        },
+      );
+      if (!response.ok) {
+        setSaveError(response.status === 409
+          ? "Trang đã được cập nhật ở nơi khác. Tải lại để xem bản mới nhất."
+          : response.status === 403
+            ? "Tài khoản này không có quyền sửa trang."
+            : "Chưa thể lưu trang. Hãy thử lại.");
+        return;
+      }
+      pendingCommand.current = null;
+      setSaveMessage("Đã lưu bản nháp.");
+      await onSaved();
+    } catch {
+      setSaveError("Kết nối bị gián đoạn. Thử lưu lại để gửi lại cùng thay đổi.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className={styles.form} aria-label="Simple Editor">
+      <p className={styles.help}>Simple Editor · Các thành phần khác được giữ nguyên khi lưu.</p>
+      <label className={styles.field}>
+        Tên trang
+        <input maxLength={120} value={pageTitle} onChange={(event) => { setPageTitle(event.target.value); setSaveMessage(""); setSaveError(""); }} />
+      </label>
+      <label className={styles.field}>
+        Nội dung chữ
+        <textarea maxLength={10000} rows={5} value={pageText} onChange={(event) => { setPageText(event.target.value); setSaveMessage(""); setSaveError(""); }} />
+      </label>
+      <button className={styles.primaryButton} type="button" onClick={() => void savePage()} disabled={saving}>
+        {saving ? "Đang lưu…" : "Lưu trang"}
+      </button>
+      {saveMessage && <p role="status" className={styles.success}>{saveMessage}</p>}
+      {saveError && (
+        <div role="alert" className={styles.error}>
+          <p>{saveError}</p>
+          {saveError.startsWith("Trang đã được cập nhật") && (
+            <button type="button" onClick={() => window.location.reload()}>Tải lại trang</button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 
 export default function PhotobookDetail({ bookId }: { bookId: string }) {
@@ -106,7 +207,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   if (state === "missing") return <section className={styles.empty} role="status"><h1>Không tìm thấy photobook</h1><p>Photobook không tồn tại hoặc tài khoản này không có quyền xem.</p><Link href="/photobooks">Quay lại thư viện</Link></section>;
   if (state === "error" || !book) return <section className={styles.empty} role="alert"><h1>Chưa thể mở photobook</h1><p>Hãy kiểm tra kết nối rồi thử lại.</p><Link href="/photobooks">Quay lại thư viện</Link></section>;
 
-  const firstPage = book.pages[0];
+  const displayFirstPage = book.pages[0];
 
   return (
     <div className={styles.shell}>
@@ -126,16 +227,18 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
         {error && <p role="alert">{error}</p>}
       </header>
       <section className={styles.createCard} aria-labelledby="opening-page-title">
-        <p className={styles.kicker}>TRANG {firstPage?.pageOrder ?? 1}</p>
-        <h2 id="opening-page-title">{firstPage?.title ?? "Trang mở đầu"}</h2>
-        <p className={styles.help}>
-          {book.status === "published"
-            ? "Nội dung này được đọc từ ấn bản đã lưu tại thời điểm xuất bản."
-            : "Trang mở đầu đã được tạo cùng photobook. Bạn có thể tiếp tục biên tập trang trong bước triển khai tiếp theo."}
-        </p>
-        <p className={styles.meta}>
-          {firstPage?.content.elements.length ?? 0} thành phần · ID trang {firstPage?.id ?? "đang cập nhật"}
-        </p>
+        <p className={styles.kicker}>TRANG {displayFirstPage?.pageOrder ?? 1}</p>
+        <h2 id="opening-page-title">{displayFirstPage?.title ?? "Trang mở đầu"}</h2>
+        {pageTextElement(displayFirstPage)?.text && <p className={styles.lede}>{pageTextElement(displayFirstPage)?.text}</p>}
+        {book.can_edit && displayFirstPage ? (
+          <SimplePageEditor key={`${displayFirstPage.id}:${displayFirstPage.version}`} bookId={bookId} page={displayFirstPage} onSaved={loadBook} />
+        ) : (
+          <>
+            <p className={styles.help}>Nội dung này được đọc từ ấn bản đã lưu tại thời điểm xuất bản.</p>
+            <p className={styles.meta}>{displayFirstPage?.content.elements.length ?? 0} thành phần</p>
+          </>
+        )}
+        <p className={styles.meta}>ID trang {displayFirstPage?.id ?? "đang cập nhật"}</p>
       </section>
     </div>
   );

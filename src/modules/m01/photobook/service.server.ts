@@ -167,7 +167,42 @@ export class PhotobookService {
     } catch (error) {
       if (error instanceof AuthProviderError) throw error;
       const code = (error as { code?: string }).code;
-      if (code === "22023" || code === "40001") throw new AuthProviderError("invalid_input");
+      if (code === "22023") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
+  async updatePageText(session: string, bookId: string, pageId: string, input: unknown): Promise<{ pageId: string }> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId) || !uuid(pageId) || !input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some((key) =>
+        !["commandId", "expectedVersion", "elementId", "title", "text", "confirmed"].includes(key),
+      ) ||
+      !uuid(value.commandId) || !Number.isSafeInteger(value.expectedVersion) ||
+      Number(value.expectedVersion) < 1 || !uuid(value.elementId) ||
+      typeof value.title !== "string" || value.title.trim().length < 1 || value.title.trim().length > 120 ||
+      typeof value.text !== "string" || value.text.length > 10_000 || value.confirmed !== true
+    )
+      throw new AuthProviderError("invalid_input");
+
+    try {
+      const result = await this.db.query<{ edit_photobook_page_text: string }>(
+        "SELECT app_internal.edit_photobook_page_text($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+        [tokenHash, value.commandId, bookId, pageId, value.expectedVersion, value.elementId, value.title, value.text, value.confirmed],
+      );
+      if (result.rows[0]?.edit_photobook_page_text !== pageId)
+        throw new AuthProviderError("denied");
+      return { pageId };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const code = (error as { code?: string }).code;
+      if (code === "22023") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
       if (code === "42501") throw new AuthProviderError("denied");
       throw error;
     }

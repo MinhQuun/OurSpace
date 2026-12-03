@@ -19,6 +19,7 @@ function createHandler(options?: { authenticated?: boolean; allowed?: boolean })
     list: vi.fn(async () => [{ id: bookId }]),
     detail: vi.fn(async () => ({ id: bookId, pages: [{ id: "page-1" }] })),
     setPublishGrant: vi.fn(async () => undefined),
+    updatePageText: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
   };
   return {
     handler: photobookHttpHandler({ origin, sessions: sessions as never, budgets: budgets as never, photobooks: photobooks as never }),
@@ -145,5 +146,24 @@ describe("photobook HTTP boundary", () => {
     );
     expect(denied.status).toBe(429);
     expect(limited.photobooks.setPublishGrant).not.toHaveBeenCalled();
+  });
+
+  it("uses the edit budget and authenticates Page text mutation", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const response = await handler.pageTextPATCH(
+      request(`/api/photobooks/${bookId}/pages/${pageId}`, {
+        method: "PATCH",
+        body: { commandId: bookId, expectedVersion: 2, elementId: "50000000-0000-4000-8000-000000000001", title: "Opening", text: "First trip", confirmed: true },
+      }),
+      bookId,
+      pageId,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ pageId });
+    expect(photobooks.updatePageText).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, {
+      commandId: bookId, expectedVersion: 2, elementId: "50000000-0000-4000-8000-000000000001", title: "Opening", text: "First trip", confirmed: true,
+    });
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
   });
 });
