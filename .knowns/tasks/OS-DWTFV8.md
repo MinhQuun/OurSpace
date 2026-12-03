@@ -1,7 +1,7 @@
 ---
 id: OS-DWTFV8
 title: Stage05.8.1 — M01 add and duplicate Pages
-status: in-progress
+status: done
 priority: high
 labels:
   - stage05
@@ -11,7 +11,8 @@ labels:
   - page-manager
   - idempotency
 createdAt: '2026-12-03T10:08:27.391Z'
-updatedAt: '2026-12-03T14:02:08.451Z'
+updatedAt: '2026-12-03T14:15:28.560Z'
+completedAt: '2026-12-03T14:15:28.560Z'
 timeSpent: 0
 parent: OS-E6ZKM1
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -30,10 +31,10 @@ Implement the first isolated Page Manager structure task: add a blank Page or du
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Authenticated same-origin rate-limited API and owner/editor responsive controls display persisted Pages, with desktop/mobile E2E and fresh PostgreSQL integration passing.
-- [ ] #2 Owner or an active Editor with a current Book grant can add a blank Page; duplicate is allowed only when the actor can currently read the source Page. Viewer/Commenter/ungranted actors cannot mutate structure.
-- [ ] #3 A concurrent or retried identical command converges to one result, while independent concurrent add commands both succeed with distinct stable IDs and a valid order; duplicate rejects a stale source Page version and mismatched command replay without altering existing Pages.
-- [ ] #4 Duplicate creates one Page with a fresh stable ID and fresh IDs for copied elements, preserves supported content, layout and orientation, preserves a source Page private override instead of widening access, never copies grants, and does not bypass current media authorization.
+- [x] #1 Authenticated same-origin rate-limited API and owner/editor responsive controls display persisted Pages, with desktop/mobile E2E and fresh PostgreSQL integration passing.
+- [x] #2 Owner or an active Editor with a current Book grant can add a blank Page; duplicate is allowed only when the actor can currently read the source Page. Viewer/Commenter/ungranted actors cannot mutate structure.
+- [x] #3 A concurrent or retried identical command converges to one result, while independent concurrent add commands both succeed with distinct stable IDs and a valid order; duplicate rejects a stale source Page version and mismatched command replay without altering existing Pages.
+- [x] #4 Duplicate creates one Page with a fresh stable ID and fresh IDs for copied elements, preserves supported content, layout and orientation, preserves a source Page private override instead of widening access, never copies grants, and does not bypass current media authorization.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -46,5 +47,7 @@ Implement the first isolated Page Manager structure task: add a blank Page or du
 
 <!-- SECTION:NOTES:BEGIN -->
 Implementation pushed in commit 9375578 (origin/master). Passed lint, typecheck, 27 Vitest files / 113 tests, requirements 17/17, Next build (41 pages), and Photobook desktop/mobile E2E 2/2. Fresh randomized PostgreSQL integration is still unverified locally: Docker Engine denied access on Windows; CI is expected to run it. Keep task in-progress pending PostgreSQL evidence.
+
+Fresh randomized PostgreSQL integration passed locally 1/1 after running the authorized disposable Docker test with elevated local access. GitHub Quality gates run 47122082368 for commit 93755782b54dcf838da9e224f153046e7412e27f completed success, including lint, typecheck, unit/requirements, full-history repository audit, npm audit, build, database migration/integration, Photobook desktop/mobile E2E, auth, and runtime/storage steps.
 <!-- SECTION:NOTES:END -->
 
