@@ -65,6 +65,7 @@ export function photobookHttpHandler(deps: {
         | "reorderPages"
         | "deletePage"
         | "restorePage"
+        | "issueCollaborationTicket"
       >
     >;
 }) {
@@ -221,6 +222,28 @@ export function photobookHttpHandler(deps: {
           await body(request),
         );
         return json(result, 200);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async collaborationTicketPOST(
+      request: NextRequest,
+      bookId: string,
+      pageId: string,
+    ) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.issueCollaborationTicket)
+          return json({ error: "unavailable" }, 503);
+        const ticket = await deps.photobooks.issueCollaborationTicket(
+          access.session,
+          bookId,
+          pageId,
+        );
+        return json(ticket, 201);
       } catch (error) {
         return failure(error);
       }

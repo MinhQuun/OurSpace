@@ -32,6 +32,7 @@ function createHandler(options?: {
     reorderPages: vi.fn(async () => undefined),
     deletePage: vi.fn(async () => undefined),
     restorePage: vi.fn(async () => undefined),
+    issueCollaborationTicket: vi.fn(async () => ({ token: "A".repeat(43), expiresAt: "2026-12-04T04:00:00.000Z" })),
   };
   return {
     handler: photobookHttpHandler({
@@ -208,6 +209,33 @@ describe("photobook HTTP boundary", () => {
     );
     expect(denied.status).toBe(429);
     expect(limited.photobooks.setPublishGrant).not.toHaveBeenCalled();
+  });
+  it("issues a scoped collaboration ticket only after authenticated same-origin authorization", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const pageId = "40000000-0000-4000-8000-000000000002";
+    const response = await handler.collaborationTicketPOST(
+      request(`/api/photobooks/${bookId}/pages/${pageId}/collaboration`, { method: "POST" }),
+      bookId,
+      pageId,
+    );
+    expect(response.status).toBe(201);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const payload = await response.json();
+    expect(payload).toEqual({ token: "A".repeat(43), expiresAt: "2026-12-04T04:00:00.000Z" });
+    expect(photobooks.issueCollaborationTicket).toHaveBeenCalledWith("A".repeat(43), bookId, pageId);
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+
+    const crossSite = createHandler();
+    const denied = await crossSite.handler.collaborationTicketPOST(
+      request(`/api/photobooks/${bookId}/pages/${pageId}/collaboration`, {
+        method: "POST",
+        headers: { origin: "https://outside.example", "sec-fetch-site": "cross-site" },
+      }),
+      bookId,
+      pageId,
+    );
+    expect(denied.status).toBe(403);
+    expect(crossSite.photobooks.issueCollaborationTicket).not.toHaveBeenCalled();
   });
 
   it("uses the edit budget and authenticates Page text mutation", async () => {

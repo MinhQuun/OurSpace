@@ -147,6 +147,29 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it("issues a random short-lived Book/Page ticket without returning a session token", async () => {
+    const expiresAt = new Date("2026-12-04T04:00:00.000Z");
+    query.mockResolvedValue({ rows: [{ expires_at: expiresAt }] });
+
+    const ticket = await service.issueCollaborationTicket(
+      token,
+      bookId,
+      "40000000-0000-4000-8000-000000000002",
+    );
+
+    expect(ticket.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(ticket.token).not.toBe(token);
+    expect(ticket.expiresAt).toBe(expiresAt.toISOString());
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.issue_photobook_collaboration_ticket($1,$2,$3,$4) AS expires_at",
+      [
+        createHash("sha256").update(token).digest("hex"),
+        bookId,
+        "40000000-0000-4000-8000-000000000002",
+        createHash("sha256").update(ticket.token).digest("hex"),
+      ],
+    );
+  });
   it("validates and sends page title/text edits to the versioned command", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";

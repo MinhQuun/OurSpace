@@ -13,7 +13,7 @@ labels:
   - durability
   - authorization
 createdAt: '2026-12-04T03:49:06.223Z'
-updatedAt: '2026-12-04T03:56:15.079Z'
+updatedAt: '2026-12-04T03:59:20.643Z'
 timeSpent: 0
 parent: OS-P6KX1A
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -56,5 +56,9 @@ Turn the M01 collaboration POC into a real browser editing slice for Photobook P
 
 
 Source checkpoint pushed as `96b3afa` (`feat(m01): issue scoped collaboration tickets`) to origin/master; local and remote SHA matched at `96b3afab18e61edeb1ef544081afdba9d4774056`. The migration, POC authentication refactor, DB regression and runtime allowlist are included. Browser/API issuance and canonical Page materialization remain outstanding.
+
+
+
+2026-12-04 second implementation slice: added authenticated same-origin POST `/api/photobooks/{bookId}/pages/{pageId}/collaboration` that uses the edit request budget and returns a `no-store` 10-minute scoped ticket from the service. Added service and HTTP tests for hashing, token generation, authentication, edit-budget use, response headers, and cross-site denial. Focused Vitest passed (2 files/24 tests); lint, typecheck and `git diff --check` passed. This endpoint only issues credentials; browser provider integration and canonical Page writes remain open.
 <!-- SECTION:NOTES:END -->
 

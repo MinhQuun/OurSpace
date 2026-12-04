@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { createDatabase } from "@/server/database.server";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
 
@@ -241,6 +241,33 @@ export class PhotobookService {
     }
   }
 
+  async issueCollaborationTicket(
+    session: string,
+    bookId: string,
+    pageId: string,
+  ): Promise<{ token: string; expiresAt: string }> {
+    const sessionHash = sessionDigest(session);
+    if (!uuid(bookId) || !uuid(pageId))
+      throw new AuthProviderError("invalid_input");
+    const token = randomBytes(32).toString("base64url");
+    const ticketHash = createHash("sha256").update(token).digest("hex");
+    try {
+      const result = await this.db.query<{ expires_at: Date }>(
+        "SELECT app_internal.issue_photobook_collaboration_ticket($1,$2,$3,$4) AS expires_at",
+        [sessionHash, bookId, pageId, ticketHash],
+      );
+      const expiresAt = result.rows[0]?.expires_at;
+      if (!(expiresAt instanceof Date) || !Number.isFinite(expiresAt.getTime()))
+        throw new AuthProviderError("unavailable");
+      return { token, expiresAt: expiresAt.toISOString() };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const code = (error as { code?: string }).code;
+      if (code === "22023") throw new AuthProviderError("invalid_input");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
   async updatePageText(
     session: string,
     bookId: string,
