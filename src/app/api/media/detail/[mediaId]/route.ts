@@ -1,6 +1,6 @@
-import { authRuntime } from "../../../../../server/auth-runtime.server";
-import { AuthProviderError } from "../../../../../modules/m10/auth/provider.server";
-import { DatabaseUnavailableError } from "../../../../../server/database.server";
+import { authRuntime } from "@/server/auth-runtime.server";
+import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
+import { DatabaseUnavailableError } from "@/server/database.server";
 
 export const runtime = "nodejs";
 const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";

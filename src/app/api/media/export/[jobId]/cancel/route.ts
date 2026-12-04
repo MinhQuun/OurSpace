@@ -1,5 +1,5 @@
-import { mediaExportCancelHandler } from "../../../../../../server/media-export-cancel-http.server";
-import { authRuntime } from "../../../../../../server/auth-runtime.server";
+import { mediaExportCancelHandler } from "@/server/media-export-cancel-http.server";
+import { authRuntime } from "@/server/auth-runtime.server";
 
 export const runtime = "nodejs";
 

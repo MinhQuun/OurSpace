@@ -2,6 +2,8 @@
 
 Compatibility entrypoint for runtimes that auto-detect `CLAUDE.md`.
 
+For source folder names, imports, and formatting, follow [Docs/05_OURSPACE_CODE_RULES.md](Docs/05_OURSPACE_CODE_RULES.md).
+
 <!-- KNOWNS GUIDELINES START -->
 
 **CRITICAL: Start with Knowns MCP `initial` when available. Use `help("tool.*")` or `help("workflow.*")` for domain details on demand.**

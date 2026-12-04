@@ -1,5 +1,5 @@
-import { previewHeaders } from "../../../../server/media-preview-http.server";
-import { previewRuntime } from "../../../../server/media-preview-runtime.server";
+import { previewHeaders } from "@/server/media-preview-http.server";
+import { previewRuntime } from "@/server/media-preview-runtime.server";
 
 export const runtime = "nodejs";
 

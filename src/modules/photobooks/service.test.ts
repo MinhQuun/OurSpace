@@ -1,0 +1,324 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
+
+vi.mock("server-only", () => ({}));
+
+import { PhotobookService } from "./service.server";
+import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
+
+const token = "A".repeat(43);
+const commandId = "10000000-0000-4000-8000-000000000001";
+const bookId = "20000000-0000-4000-8000-000000000001";
+
+describe("PhotobookService", () => {
+  const query = vi.fn();
+  const service = new PhotobookService({ query } as never);
+
+  beforeEach(() => query.mockReset());
+
+  it("hashes the active session and creates a trimmed private-book command", async () => {
+    query.mockResolvedValue({ rows: [{ id: bookId }] });
+
+    await expect(
+      service.create(token, {
+        commandId,
+        title: "  First memories  ",
+        description: "A book",
+        orientation: "landscape",
+      }),
+    ).resolves.toEqual({ id: bookId });
+
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.register_photobook($1,$2,$3,$4,$5) AS id",
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        "First memories",
+        "A book",
+        "landscape",
+      ],
+    );
+  });
+
+  it("rejects client-supplied owner or access fields before touching the database", async () => {
+    await expect(
+      service.create(token, {
+        commandId,
+        title: "Private",
+        orientation: "portrait",
+        ownerId: bookId,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("rejects blank titles, invalid orientation and invalid session capabilities", async () => {
+    await expect(
+      service.create(token, {
+        commandId,
+        title: "  ",
+        orientation: "portrait",
+      }),
+    ).rejects.toBeInstanceOf(AuthProviderError);
+    await expect(
+      service.create(token, {
+        commandId,
+        title: "Book",
+        orientation: "square",
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.list("not-a-session-capability"),
+    ).rejects.toMatchObject({ kind: "denied" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("publishes an explicitly confirmed version through the actor-scoped command", async () => {
+    const publicationId = "30000000-0000-4000-8000-000000000001";
+    query.mockResolvedValue({ rows: [{ publication_id: publicationId }] });
+
+    await expect(
+      service.publish(token, bookId, {
+        commandId,
+        version: 7,
+        confirmed: true,
+      }),
+    ).resolves.toEqual({ publicationId });
+
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.publish_photobook($1,$2,$3,$4,$5) AS publication_id",
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        7,
+        true,
+      ],
+    );
+
+    query.mockReset();
+    await expect(
+      service.publish(token, bookId, {
+        commandId,
+        version: 7,
+        confirmed: false,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("sets a separately confirmed publish permission through the owner-scoped command", async () => {
+    query.mockResolvedValue({ rows: [{ set_photobook_publish_grant: true }] });
+    const granteeId = "30000000-0000-4000-8000-000000000001";
+    await expect(
+      service.setPublishGrant(token, {
+        commandId,
+        bookId,
+        granteeId,
+        canPublish: true,
+        version: 7,
+        confirmed: true,
+      }),
+    ).resolves.toBeUndefined();
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.set_photobook_publish_grant($1,$2,$3,$4,$5,$6,$7)",
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        granteeId,
+        true,
+        7,
+        true,
+      ],
+    );
+
+    query.mockReset();
+    await expect(
+      service.setPublishGrant(token, {
+        commandId,
+        bookId,
+        granteeId,
+        canPublish: true,
+        version: 7,
+        confirmed: false,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("validates and sends page title/text edits to the versioned command", async () => {
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const elementId = "50000000-0000-4000-8000-000000000001";
+    query.mockResolvedValue({ rows: [{ edit_photobook_page_text: pageId }] });
+    await expect(
+      service.updatePageText(token, bookId, pageId, {
+        commandId,
+        expectedVersion: 2,
+        elementId,
+        title: "Opening",
+        text: "Our first trip",
+        confirmed: true,
+      }),
+    ).resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.edit_photobook_page_text($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        pageId,
+        2,
+        elementId,
+        "Opening",
+        "Our first trip",
+        true,
+      ],
+    );
+    query.mockReset();
+    await expect(
+      service.updatePageText(token, bookId, pageId, {
+        commandId,
+        expectedVersion: 0,
+        elementId,
+        title: "Opening",
+        text: "Text",
+        confirmed: true,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.updatePageText(token, bookId, pageId, {
+        commandId,
+        expectedVersion: 2,
+        elementId,
+        title: "   ",
+        text: "Text",
+        confirmed: true,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("sets only inherited or private Page access through the confirmed owner command", async () => {
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    query.mockResolvedValue({
+      rows: [{ set_photobook_page_access_mode: pageId }],
+    });
+    await expect(
+      service.setPageAccessMode(token, bookId, pageId, {
+        commandId,
+        expectedVersion: 4,
+        accessMode: "private",
+        confirmed: true,
+      }),
+    ).resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.set_photobook_page_access_mode($1,$2,$3,$4,$5,$6,$7)",
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        pageId,
+        4,
+        "private",
+        true,
+      ],
+    );
+    query.mockReset();
+    await expect(
+      service.setPageAccessMode(token, bookId, pageId, {
+        commandId,
+        expectedVersion: 4,
+        accessMode: "public",
+        confirmed: true,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.setPageAccessMode(token, bookId, pageId, {
+        commandId,
+        expectedVersion: 4,
+        accessMode: "inherited",
+        confirmed: false,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("validates add/duplicate Page commands and sends versions to the database command", async () => {
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    query.mockResolvedValue({ rows: [{ create_photobook_page: pageId }] });
+    await expect(service.createPage(token, bookId, {
+      commandId,
+      expectedBookVersion: "12",
+    })).resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.create_photobook_page($1,$2,$3,$4,$5,$6)",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, "12", null, null],
+    );
+
+    query.mockReset();
+    query.mockResolvedValue({ rows: [{ create_photobook_page: pageId }] });
+    await expect(service.createPage(token, bookId, {
+      commandId,
+      expectedBookVersion: "12",
+      sourcePageId: pageId,
+      expectedPageVersion: 3,
+    })).resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.create_photobook_page($1,$2,$3,$4,$5,$6)",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, "12", pageId, 3],
+    );
+
+    query.mockReset();
+    await expect(service.createPage(token, bookId, { commandId, expectedBookVersion: 0 })).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(service.createPage(token, bookId, { commandId, expectedBookVersion: "1x" })).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(service.createPage(token, bookId, { commandId, expectedBookVersion: "1", sourcePageId: pageId })).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("sends confirmed versioned delete and restore commands to their scoped database functions", async () => {
+    query.mockResolvedValue({ rows: [{ page_id: bookId }] });
+    const input = { commandId, expectedBookVersion: "7", expectedPageVersion: 3, confirmed: true };
+    await expect(service.deletePage(token, bookId, bookId, input)).resolves.toBeUndefined();
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT app_internal.delete_photobook_page($1,$2,$3,$4,$5,$6,$7) AS page_id",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, bookId, "7", 3, true],
+    );
+    query.mockReset();
+    query.mockResolvedValue({ rows: [{ page_id: bookId }] });
+    await expect(service.restorePage(token, bookId, bookId, input)).resolves.toBeUndefined();
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT app_internal.restore_photobook_page($1,$2,$3,$4,$5,$6,$7) AS page_id",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, bookId, "7", 3, true],
+    );
+    query.mockReset();
+    await expect(service.deletePage(token, bookId, bookId, { ...input, confirmed: false })).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
+it("validates IDs and combines authorized detail with owner-only page-management state", async () => {
+    await expect(service.detail(token, "invalid")).rejects.toMatchObject({
+      kind: "invalid_input",
+    });
+    query
+      .mockResolvedValueOnce({ rows: [{ id: bookId, can_edit: true, pages: [{ id: "page-1", pageOrder: 1, title: "Page 1", version: 1, content: { elements: [] } }] }] })
+      .mockResolvedValueOnce({ rows: [{ can_manage_pages: true, page_access_modes: [{ id: "page-1", accessMode: "private" }] }] });
+    await expect(service.detail(token, bookId)).resolves.toEqual({
+      id: bookId,
+      can_edit: true,
+      deletedPages: [],
+      pages: [{ id: "page-1", pageOrder: 1, title: "Page 1", version: 1, content: { elements: [] }, accessMode: "private" }],
+      can_manage_pages: true,
+    });
+    expect(query).toHaveBeenNthCalledWith(
+      1,
+      "SELECT * FROM app_internal.read_photobook($1,$2)",
+      [createHash("sha256").update(token).digest("hex"), bookId],
+    );
+    expect(query).toHaveBeenNthCalledWith(
+      2,
+      "SELECT * FROM app_internal.photobook_page_manager_state($1,$2)",
+      [createHash("sha256").update(token).digest("hex"), bookId],
+    );
+  });
+});

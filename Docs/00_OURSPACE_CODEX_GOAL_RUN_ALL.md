@@ -16,6 +16,7 @@ Tại thời điểm bàn giao, toàn bộ tài liệu gói mới nằm **cùng 
 - `Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md` — bản hợp nhất 10 BRD và phụ lục chính sách, giữ nguyên nội dung từng tệp.
 - `Docs/02_OURSPACE_SOURCE_ARCHIVE.zip` — **bản nguyên trạng** `OurSpace.zip` do người dùng đưa, chứa BRD gốc, policy gốc, Reviews CSV/MD và video tham chiếu.
 - `Docs/04_OURSPACE_REVIEW_FINDINGS.md` — đầu vào review bắt buộc phải đọc trước khi tiếp tục sửa lỗi hoặc chuyển sang lát cắt mới; đây là kết quả kiểm tra, không phải nguồn thay đổi nghiệp vụ đã duyệt.
+- `Docs/05_OURSPACE_CODE_RULES.md` — quy tắc đặt tên thư mục theo nghiệp vụ, format-on-save, alias import, ranh giới module và cách giữ lịch sử tài liệu.
 
 Chỉ `01_OURSPACE_MASTER_SPEC_APPROVED.md` và 11 tệp chính thức tương ứng trong archive mang tính **approved**. Các tài liệu `Reviews/**` có trạng thái DRAFT/PROPOSAL là tài liệu hỗ trợ, **không tự nâng thành chính sách**. Trong ZIP hiện tại **không có** `OUR_SPACE_PROJECT_HANDOFF_V2.0.md`; đừng bịa nguồn.
 
@@ -64,6 +65,29 @@ Quy tắc bắt buộc:
 - Jobs: transactional outbox/idempotency + scheduler/worker bảo đảm retry. M08 unlock không phụ thuộc device clock.
 - Hosting: Vercel + Supabase ứng viên, WebSocket collaboration service có thể cần host riêng. **Không mặc định WebSocket giữ ổn định chỉ vì có tài liệu quảng bá**; POC thực tế.
 - Trước khi pin versions / SDK APIs: kiểm tra version compatible hiện có, lockfile và official docs. Không bịa API hay biến môi trường.
+
+### C.1. Cấu trúc source và quy tắc import
+
+Đặt tên thư mục theo trách nhiệm nghiệp vụ để người đọc hiểu vai trò ngay từ đường dẫn. Mã `Mxx` vẫn dùng trong BRD, acceptance criteria, migration và database khi cần truy vết; không dùng mã đó làm tên thư mục code.
+
+| Nghiệp vụ đã duyệt | Thư mục source |
+|---|---|
+| M01 — Photobook & Diary | `src/modules/photobooks/` |
+| M02 — Memories & Media Library | `src/modules/media-library/` |
+| M03 — Food & Places | `src/modules/food-places/` |
+| M04 — Travel & Trip Planner | `src/modules/travel-planner/` |
+| M05 — Couple Calendar | `src/modules/couple-calendar/` |
+| M06 — Bucket List & Goals | `src/modules/bucket-list/` |
+| M07 — Budget & Savings | `src/modules/budget-savings/` |
+| M08 — Special Moments | `src/modules/special-moments/` |
+| M09 — Couple Interaction | `src/modules/couple-interaction/` |
+| M10 — Personalization, Accounts & Settings; gồm dịch vụ nền tảng dùng chung hiện có | `src/modules/account-platform/` |
+
+Các tên trong bảng là quy ước cho toàn bộ M01–M10; hiện chỉ tạo thư mục cho phân hệ đã có code, không tạo thư mục rỗng. Khi triển khai phân hệ mới, dùng đúng tên trong bảng, không tạo `src/modules/m03`, `m04` hoặc thư mục chỉ có số. Dùng alias TypeScript `@/` (đã ánh xạ tới `src/`) cho import qua các thư mục cấp cao hoặc qua ranh giới module, ví dụ `@/server/auth-runtime.server` và `@/modules/photobooks/service.server`. Không viết import tương đối có từ ba cấp `../` trở lên. Giữ nguyên cấu trúc `src/app` do Next.js dùng các thư mục này để xác định URL; rút ngắn import thay vì di chuyển route.
+
+Quy tắc chi tiết và cấu hình VS Code/Prettier nằm trong `Docs/05_OURSPACE_CODE_RULES.md`. Bật format-on-save; không dồn nhiều câu lệnh hoặc cả hàm lên một dòng. Chỉ format các tệp thuộc lát cắt đang sửa.
+
+Trong `src/app/api`, dùng tên thư mục tĩnh cho từng thao tác có URL cố định; không tạo route tổng quát `[action]`. Chỉ giữ thư mục `[param]` cho giá trị tài nguyên thật sự cần lấy từ URL (ví dụ `[mediaId]`, `[bookId]`), đặt tên tham số theo đúng nghiệp vụ và giữ nguyên API contract hiện hành.
 
 ## D. Quy trình tự thực thi của Goal mode
 

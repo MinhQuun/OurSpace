@@ -1,7 +1,7 @@
 import "server-only";
 import { createDatabase } from "./database.server";
 import { PrivateStorage } from "./private-storage.server";
-import { MediaExportWorker } from "../modules/m02/media/export-worker.server";
+import { MediaExportWorker } from "@/modules/media-library/media/export-worker.server";
 import { mediaExportWorkerHandler } from "./media-export-worker-http.server";
 
 let handler: ReturnType<typeof mediaExportWorkerHandler> | undefined;

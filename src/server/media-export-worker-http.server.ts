@@ -1,6 +1,6 @@
 import "server-only";
 import { timingSafeEqual } from "node:crypto";
-import type { MediaExportWorker } from "../modules/m02/media/export-worker.server";
+import type { MediaExportWorker } from "@/modules/media-library/media/export-worker.server";
 
 async function hasRequestBody(request: Request) {
   if (!request.body) return false;

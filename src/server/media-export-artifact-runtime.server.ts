@@ -2,7 +2,7 @@ import "server-only";
 import { authRuntime } from "./auth-runtime.server";
 import { createDatabase } from "./database.server";
 import { PrivateStorage } from "./private-storage.server";
-import { MediaExportArtifactService } from "../modules/m02/media/export-artifact.server";
+import { MediaExportArtifactService } from "@/modules/media-library/media/export-artifact.server";
 import { mediaExportArtifactHandler } from "./media-export-artifact-http.server";
 
 let handler: ReturnType<typeof mediaExportArtifactHandler> | undefined;

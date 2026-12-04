@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import SharingPanel from "./sharing-panel";
-import type { BasePermissionInspection } from "../../../modules/m10/permissions/service.server";
+import type { BasePermissionInspection } from "@/modules/account-platform/permissions/service.server";
 const roles = {
   owner: "Chủ sở hữu",
   editor: "Người chỉnh sửa",

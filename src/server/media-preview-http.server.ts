@@ -1,7 +1,7 @@
 import "server-only";
-import type { MediaPreviewService } from "../modules/m02/media/preview.server";
-import type { SessionService } from "../modules/m10/auth/session.server";
-import type { PairingService } from "../modules/m10/pairing/service.server";
+import type { MediaPreviewService } from "@/modules/media-library/media/preview.server";
+import type { SessionService } from "@/modules/account-platform/auth/session.server";
+import type { PairingService } from "@/modules/account-platform/pairing/service.server";
 import { DatabaseUnavailableError } from "./database.server";
 
 const uuid = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";

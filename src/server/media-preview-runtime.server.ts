@@ -1,5 +1,5 @@
 import "server-only";
-import { MediaPreviewService } from "../modules/m02/media/preview.server";
+import { MediaPreviewService } from "@/modules/media-library/media/preview.server";
 import { authRuntime } from "./auth-runtime.server";
 import { createDatabase } from "./database.server";
 import { mediaPreviewHandler } from "./media-preview-http.server";

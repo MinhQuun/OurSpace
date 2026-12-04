@@ -1,6 +1,6 @@
 import { createHmac, createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { MediaExportWorker } from "../src/modules/m02/media/export-worker.server";
+import { MediaExportWorker } from "../src/modules/media-library/media/export-worker.server";
 import { PrivateStorage, StorageObjectUnavailableError, type BinaryLocation } from "../src/server/private-storage.server";
 import { expect, test } from "vitest";
 

@@ -1,11 +1,11 @@
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { Pool } from "pg";
-import { PermissionService } from "../src/modules/m10/permissions/service.server";
-import { ProfileService } from "../src/modules/m10/profile/service.server";
+import { PermissionService } from "../src/modules/account-platform/permissions/service.server";
+import { ProfileService } from "../src/modules/account-platform/profile/service.server";
 import { readFileSync } from "node:fs";
 import { afterAll, expect, test } from "vitest";
 import sharp from "sharp";
-import { MediaVariantService } from "../src/modules/m02/media/variant.server";
+import { MediaVariantService } from "../src/modules/media-library/media/variant.server";
 import { PrivateStorage } from "../src/server/private-storage.server";
 import { localStorageToken } from "../e2e/support/local-storage";
 import {

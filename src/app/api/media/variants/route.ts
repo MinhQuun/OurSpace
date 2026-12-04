@@ -1,5 +1,5 @@
-import { mediaVariantHeaders } from "../../../../server/media-variant-http.server";
-import { mediaVariantRuntime } from "../../../../server/media-variant-runtime.server";
+import { mediaVariantHeaders } from "@/server/media-variant-http.server";
+import { mediaVariantRuntime } from "@/server/media-variant-runtime.server";
 
 export const runtime = "nodejs";
 

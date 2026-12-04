@@ -1,8 +1,8 @@
 import "server-only";
-import type { MediaService } from "../modules/m02/media/service.server";
-import type { PairingService } from "../modules/m10/pairing/service.server";
-import type { SessionService } from "../modules/m10/auth/session.server";
-import { AuthProviderError } from "../modules/m10/auth/provider.server";
+import type { MediaService } from "@/modules/media-library/media/service.server";
+import type { PairingService } from "@/modules/account-platform/pairing/service.server";
+import type { SessionService } from "@/modules/account-platform/auth/session.server";
+import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
 import { DatabaseUnavailableError } from "./database.server";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

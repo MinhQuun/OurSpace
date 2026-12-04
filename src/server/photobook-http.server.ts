@@ -1,8 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { AuthProviderError } from "../modules/m10/auth/provider.server";
-import type { PairingService } from "../modules/m10/pairing/service.server";
-import type { SessionService } from "../modules/m10/auth/session.server";
-import type { PhotobookService } from "../modules/m01/photobook/service.server";
+import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
+import type { PairingService } from "@/modules/account-platform/pairing/service.server";
+import type { SessionService } from "@/modules/account-platform/auth/session.server";
+import type { PhotobookService } from "@/modules/photobooks/service.server";
 
 const json = (value: unknown, status = 200) =>
   NextResponse.json(value, {

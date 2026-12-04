@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { freemem } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { MediaExportWorker } from "../src/modules/m02/media/export-worker.server";
+import { MediaExportWorker } from "../src/modules/media-library/media/export-worker.server";
 
 const MAX_EXPORT_BYTES = 524_288_000;
 const SOURCE_BYTES = MAX_EXPORT_BYTES - 2 * 1024 * 1024;

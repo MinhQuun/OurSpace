@@ -1,21 +1,21 @@
-import { MediaService } from "../modules/m02/media/service.server";
-import { PhotobookService } from "../modules/m01/photobook/service.server";
-import { AlbumService } from "../modules/m02/album/service.server";
-import { PermissionService } from "../modules/m10/permissions/service.server";
-import { ProfileService } from "../modules/m10/profile/service.server";
-import { SpaceService } from "../modules/m10/spaces/service.server";
+import { MediaService } from "@/modules/media-library/media/service.server";
+import { PhotobookService } from "@/modules/photobooks/service.server";
+import { AlbumService } from "@/modules/media-library/albums/service.server";
+import { PermissionService } from "@/modules/account-platform/permissions/service.server";
+import { ProfileService } from "@/modules/account-platform/profile/service.server";
+import { SpaceService } from "@/modules/account-platform/spaces/service.server";
 import "server-only";
-import { PairingService } from "../modules/m10/pairing/service.server";
+import { PairingService } from "@/modules/account-platform/pairing/service.server";
 import { createDatabase } from "./database.server";
-import { AuthProvider } from "../modules/m10/auth/provider.server";
-import { SessionService } from "../modules/m10/auth/session.server";
-import { MfaService } from "../modules/m10/auth/mfa.server";
+import { AuthProvider } from "@/modules/account-platform/auth/provider.server";
+import { SessionService } from "@/modules/account-platform/auth/session.server";
+import { MfaService } from "@/modules/account-platform/auth/mfa.server";
 
-import { RecoveryService } from "../modules/m10/auth/recovery.server";
-import { NotificationService } from "../modules/m10/notifications/service.server";
-import { TrashService } from "../modules/m10/trash/service.server";
-import { ExportService } from "../modules/m10/export/service.server";
-import { BackupService } from "../modules/m10/backup/service.server";
+import { RecoveryService } from "@/modules/account-platform/auth/recovery.server";
+import { NotificationService } from "@/modules/account-platform/notifications/service.server";
+import { TrashService } from "@/modules/account-platform/trash/service.server";
+import { ExportService } from "@/modules/account-platform/export/service.server";
+import { BackupService } from "@/modules/account-platform/backup/service.server";
 
 let instance:
   | {

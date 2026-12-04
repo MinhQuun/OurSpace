@@ -1,16 +1,16 @@
-import { PermissionService } from "../src/modules/m10/permissions/service.server";
-import { SpaceService } from "../src/modules/m10/spaces/service.server";
+import { PermissionService } from "../src/modules/account-platform/permissions/service.server";
+import { SpaceService } from "../src/modules/account-platform/spaces/service.server";
 import { randomUUID, randomBytes, createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 import { afterAll, expect, test } from "vitest";
-import { AuthProvider } from "../src/modules/m10/auth/provider.server";
+import { AuthProvider } from "../src/modules/account-platform/auth/provider.server";
 import { createDatabase } from "../src/server/database.server";
-import { SessionService } from "../src/modules/m10/auth/session.server";
+import { SessionService } from "../src/modules/account-platform/auth/session.server";
 import { localTotp } from "./local-totp";
-import { RecoveryService } from "../src/modules/m10/auth/recovery.server";
-import { PairingService } from "../src/modules/m10/pairing/service.server";
-import { MfaService } from "../src/modules/m10/auth/mfa.server";
+import { RecoveryService } from "../src/modules/account-platform/auth/recovery.server";
+import { PairingService } from "../src/modules/account-platform/pairing/service.server";
+import { MfaService } from "../src/modules/account-platform/auth/mfa.server";
 
 const auth = new AuthProvider("http://127.0.0.1:55433");
 const db = createDatabase(

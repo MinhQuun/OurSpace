@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
-import { authRuntime } from "../../../../../../server/auth-runtime.server";
-import { photobookHttpHandler } from "../../../../../../server/photobook-http.server";
+import { authRuntime } from "@/server/auth-runtime.server";
+import { photobookHttpHandler } from "@/server/photobook-http.server";
 
 export const runtime = "nodejs";
 
