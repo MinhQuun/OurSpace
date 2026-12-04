@@ -13,7 +13,7 @@ labels:
   - durability
   - authorization
 createdAt: '2026-12-04T03:49:06.223Z'
-updatedAt: '2026-12-04T07:46:24.812Z'
+updatedAt: '2026-12-04T07:52:48.918Z'
 timeSpent: 0
 parent: OS-P6KX1A
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -78,5 +78,9 @@ Source checkpoint `37af4be9abb3e20e4d703b3f92879d826ff5ff97` (`feat(m01): issue 
 
 
 2026-12-04 CI verification complete: GitHub Actions run 47290330129 for source b813690bcc5d9ac452b1d42a75051918a0c3c8ee completed success. Lint, typecheck, unit, requirements, full-history repository audit, production npm audit, build, default E2E, PostgreSQL/WebSocket integration, runtime/Storage, Photobook privacy/responsive desktop+mobile E2E, database, auth environment, auth and auth HTTP all passed. The browser assertion now compares Number(canonical.version); CI confirms realtime sync, durability, presence, revoke denial and responsive privacy flows. Build Report checkpoint Stage 05.11.7 records this. Keep ACs unchecked pending criterion-by-criterion review and remaining reconnect/status coverage; M01 P0 and Goal are incomplete.
+
+
+
+2026-12-04 fourth implementation slice: added a desktop/mobile E2E transport regression using Playwright routeWebSocket. The Owner session connects to the real CI Hocuspocus server, the test closes that live WebSocket with a network interruption, asserts the accessible offline/reconnecting state, and waits for automatic reconnect and durable `saved` status before continuing two-session sync/revoke assertions. Commit 10269a10bf24b850861247fcf34298a7f531838f is pushed to origin/master; local lint, typecheck, Vitest 27 files/121 tests, requirements 18/18, production build 103 pages and diff check pass. Local DB E2E is unavailable because Docker Engine is missing; GitHub run 47292729554 is pending. Keep all ACs unchecked pending desktop/mobile CI and criterion-by-criterion verification.
 <!-- SECTION:NOTES:END -->
 
