@@ -80,7 +80,8 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
     },
     async onLoadDocument({ context, documentName }) {
       const { bookId, pageId } = parseDocumentName(documentName);
-      const { sessionHash } = await authorizeSession(context.sessionHash, bookId, pageId);
+      const sessionHash = context.sessionHash;
+      await authorizeSession(sessionHash, bookId, pageId);
       const client = await pool.connect();
       let document;
       let keepDocument = false;
@@ -100,7 +101,8 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
     },
     async beforeHandleMessage({ context, documentName, update, connection }) {
       const { bookId, pageId } = parseDocumentName(documentName);
-      const { sessionHash } = await authorizeSession(context.sessionHash, bookId, pageId);
+      const sessionHash = context.sessionHash;
+      await authorizeSession(sessionHash, bookId, pageId);
       const decoder = createDecoder(update);
       if (readVarString(decoder) !== documentName || readVarUint(decoder) !== 0) return;
       const syncType = readVarUint(decoder);
