@@ -13,7 +13,7 @@ labels:
   - durability
   - authorization
 createdAt: '2026-12-04T03:49:06.223Z'
-updatedAt: '2026-12-04T03:59:43.755Z'
+updatedAt: '2026-12-04T04:09:59.824Z'
 timeSpent: 0
 parent: OS-P6KX1A
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -64,5 +64,7 @@ Source checkpoint pushed as `96b3afa` (`feat(m01): issue scoped collaboration ti
 
 
 Source checkpoint `37af4be9abb3e20e4d703b3f92879d826ff5ff97` (`feat(m01): issue authenticated collaboration tickets`) is pushed to `origin/master`; remote SHA matched. The endpoint is in place, but it is not yet called by the browser and does not start/connect to a collaboration service.
+
+2026-12-04 third implementation slice: added additive migration 0188 with an ACL-checked Draft Page baseline and a transaction that stores each Yjs update while materializing title/body into canonical m01.pages and preserving unrelated JSON elements. Updated the collaboration server to seed deterministic base title/text, rehydrate the CRDT from baseline plus durable updates under a page transaction, and acknowledge only after materialization commits. Expanded the real two-account DB/WebSocket integration to prove concurrent title/body convergence, persisted reload after server restart, canonical Page title/text, sticker preservation, version increments, Viewer/Commenter/unshared denial, and revoke-before-write. Fresh randomized PostgreSQL/WebSocket regression passed 1/1 (87.86ms), Vitest 27 files/121 tests, requirements 18/18, lint, typecheck, and Next production build (103 pages). Source is ready for its own task-sized commit and push; browser provider/presence/mobile E2E are still outstanding; keep ACs unchecked.
 <!-- SECTION:NOTES:END -->
 

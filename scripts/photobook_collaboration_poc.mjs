@@ -15,6 +15,28 @@ export function parseDocumentName(documentName) {
   return { bookId: match[1], pageId: match[2] };
 }
 
+function seedDocument(document, pageId, baseline) {
+  const stableClientId = Number.parseInt(pageId.replaceAll("-", "").slice(-8), 16) >>> 0;
+  document.clientID = stableClientId || 1;
+  document.getText("page-title").insert(0, baseline.base_title);
+  document.getText("page-text").insert(0, baseline.base_text);
+  return document;
+}
+
+async function loadDocumentState(client, tokenHash, bookId, pageId) {
+  const baseline = await client.query(
+    "SELECT * FROM app_internal.read_photobook_collaboration_document($1,$2,$3)",
+    [tokenHash, bookId, pageId],
+  );
+  const stored = await client.query(
+    "SELECT revision, update_bytes FROM app_internal.read_photobook_collaboration_updates($1,$2,$3)",
+    [tokenHash, bookId, pageId],
+  );
+  const document = seedDocument(new Y.Doc(), pageId, baseline.rows[0]);
+  for (const row of stored.rows) Y.applyUpdate(document, row.update_bytes);
+  return { document, baseline: baseline.rows[0] };
+}
+
 export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1" }) {
   const authorize = async (token, bookId, pageId, requireWrite = false) => {
     if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
@@ -47,13 +69,22 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
     async onLoadDocument({ context, documentName }) {
       const { bookId, pageId } = parseDocumentName(documentName);
       const { tokenHash } = await authorize(context.sessionToken ?? context.token, bookId, pageId, true);
-      const stored = await pool.query(
-        "SELECT revision, update_bytes FROM app_internal.read_photobook_collaboration_updates($1,$2,$3)",
-        [tokenHash, bookId, pageId],
-      );
-      const document = new Y.Doc();
-      for (const row of stored.rows) Y.applyUpdate(document, row.update_bytes);
-      return document;
+      const client = await pool.connect();
+      let document;
+      let keepDocument = false;
+      try {
+        await client.query("BEGIN");
+        ({ document } = await loadDocumentState(client, tokenHash, bookId, pageId));
+        await client.query("COMMIT");
+        keepDocument = true;
+        return document;
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        if (!keepDocument) document?.destroy();
+        client.release();
+      }
     },
     async beforeHandleMessage({ context, documentName, update, connection }) {
       const { bookId, pageId } = parseDocumentName(documentName);
@@ -70,10 +101,27 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
         throw new Error("Collaboration update exceeds the local POC transport bound.");
       }
       const updateHash = createHash("sha256").update(yUpdate).digest("hex");
-      const saved = await pool.query(
-        "SELECT * FROM app_internal.store_photobook_collaboration_update($1,$2,$3,$4,$5)",
-        [tokenHash, bookId, pageId, updateHash, Buffer.from(yUpdate)],
-      );
+      const client = await pool.connect();
+      let saved;
+      let document;
+      try {
+        await client.query("BEGIN");
+        ({ document } = await loadDocumentState(client, tokenHash, bookId, pageId));
+        Y.applyUpdate(document, yUpdate);
+        const title = document.getText("page-title").toString();
+        const text = document.getText("page-text").toString();
+        saved = await client.query(
+          "SELECT * FROM app_internal.apply_photobook_collaboration_update($1,$2,$3,$4,$5,$6,$7)",
+          [tokenHash, bookId, pageId, updateHash, Buffer.from(yUpdate), title, text],
+        );
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        document?.destroy();
+        client.release();
+      }
       // Hocuspocus applies and broadcasts the update only after this awaited hook returns.
       // The message confirms DB durability; it is not a general-purpose production save UI.
       connection.sendStateless(
