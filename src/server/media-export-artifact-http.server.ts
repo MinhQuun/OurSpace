@@ -1,7 +1,7 @@
 import "server-only";
-import type { MediaExportArtifactService } from "../modules/m02/media/export-artifact.server";
-import type { PairingService } from "../modules/m10/pairing/service.server";
-import type { SessionService } from "../modules/m10/auth/session.server";
+import type { MediaExportArtifactService } from "@/modules/media-library/media/export-artifact.server";
+import type { PairingService } from "@/modules/account-platform/pairing/service.server";
+import type { SessionService } from "@/modules/account-platform/auth/session.server";
 import { DatabaseUnavailableError } from "./database.server";
 import { StorageObjectUnavailableError } from "./private-storage.server";
 

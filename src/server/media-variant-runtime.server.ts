@@ -1,5 +1,5 @@
 import "server-only";
-import { MediaVariantService } from "../modules/m02/media/variant.server";
+import { MediaVariantService } from "@/modules/media-library/media/variant.server";
 import { authRuntime } from "./auth-runtime.server";
 import { createDatabase } from "./database.server";
 import { mediaVariantHandler } from "./media-variant-http.server";

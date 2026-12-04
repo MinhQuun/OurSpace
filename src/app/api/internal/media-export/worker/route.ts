@@ -1,4 +1,4 @@
-import { mediaExportWorkerRuntime } from "../../../../../server/media-export-worker-runtime.server";
+import { mediaExportWorkerRuntime } from "@/server/media-export-worker-runtime.server";
 
 export const runtime = "nodejs";
 export async function POST(request: Request) {

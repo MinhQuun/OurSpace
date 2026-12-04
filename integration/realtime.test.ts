@@ -6,7 +6,7 @@ import { Pool } from "pg";
 import { WebSocket } from "ws";
 import { test, expect } from "vitest";
 import { createDatabase } from "../src/server/database.server";
-import { PermissionService } from "../src/modules/m10/permissions/service.server";
+import { PermissionService } from "../src/modules/account-platform/permissions/service.server";
 import { AuthorizedChannel } from "../src/server/authorized-channel.server";
 
 test("open WebSocket stops private delivery after grant or session revocation", async () => {

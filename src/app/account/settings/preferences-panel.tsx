@@ -14,8 +14,8 @@ import {
   normalizePreferences,
   timezones,
   type StoredPreferences,
-} from "../../../modules/m10/profile/preferences";
-import { formatDateTime } from "../../../modules/m10/profile/format";
+} from "@/modules/account-platform/profile/preferences";
+import { formatDateTime } from "@/modules/account-platform/profile/format";
 
 type Draft = {
   theme: StoredPreferences["theme"];

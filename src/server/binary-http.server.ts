@@ -1,6 +1,6 @@
 import "server-only";
-import type { SessionService } from "../modules/m10/auth/session.server";
-import type { PairingService } from "../modules/m10/pairing/service.server";
+import type { SessionService } from "@/modules/account-platform/auth/session.server";
+import type { PairingService } from "@/modules/account-platform/pairing/service.server";
 import type { BinaryDownloadService } from "./binary-download.server";
 
 /** Bind to a domain's authorized BinaryDownloadService; never bypass its policy. */

@@ -7,7 +7,7 @@ test("photobook library creates a private book and hides it from another account
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -82,13 +82,85 @@ test("photobook library creates a private book and hides it from another account
     const pageId = (await db.query("SELECT id FROM m01.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])).rows[0].id;
     await expect(page.getByRole("heading", { name: "Quyền riêng tư từng trang" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Đặt riêng tư cho trang 1" })).toBeVisible();
+    const legacyElementId = randomUUID();
+    await db.query("UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2::text,'type','sticker','emoji','🌙'))) WHERE id=$1", [pageId, legacyElementId]);
+    await page.reload();
+    const blankPageResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages`) && response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Thêm trang trống" }).click();
+    const blankPageResult = await blankPageResponse;
+    expect(blankPageResult.status()).toBe(201);
+    const blankPageId = (await db.query("SELECT id FROM m01.pages WHERE book_id=$1 AND page_order=2", [bookId])).rows[0].id as string;
+    await expect(page.getByRole("heading", { name: "Quản lý trang" }).locator("xpath=../..").getByText("Trang 2: Page mới", { exact: true })).toBeVisible();
+    const duplicateResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages`) && response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Sao chép trang 1" }).click();
+    const duplicateResult = await duplicateResponse;
+    expect(duplicateResult.status()).toBe(201);
+    const duplicatePageId = (await db.query("SELECT id FROM m01.pages WHERE book_id=$1 AND page_order=3", [bookId])).rows[0].id as string;
+    await expect(page.getByRole("heading", { name: "Quản lý trang" }).locator("xpath=../..").getByText("Trang 3: Page 1", { exact: true })).toBeVisible();
+    expect(new Set([pageId, blankPageId, duplicatePageId]).size).toBe(3);
+    const duplicateElements = await db.query("SELECT content->'elements'->0->>'id' AS element_id,access_mode FROM m01.pages WHERE id=$1", [duplicatePageId]);
+    expect(duplicateElements.rows[0]).toEqual({ element_id: expect.not.stringMatching(new RegExp(`^${legacyElementId}$`)), access_mode: "inherited" });
+    expect((await db.query("SELECT count(*)::int AS count FROM m10.resource_grants WHERE resource_id=$1 AND revoked_at IS NULL", [duplicatePageId])).rows[0].count).toBe(0);
+    page.once("dialog", (dialog) => dialog.accept());
+    const deletePageResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${duplicatePageId}`) && response.request().method() === "DELETE",
+    );
+    await page.getByRole("button", { name: "Đưa trang 3 vào khu vực khôi phục" }).click();
+    expect((await deletePageResponse).status()).toBe(200);
+    await expect(page.getByRole("heading", { name: "Trang có thể khôi phục" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Khôi phục Page 1" })).toBeVisible();
+    expect((await db.query("SELECT deleted_at IS NOT NULL AS deleted FROM m10.resources WHERE id=$1", [duplicatePageId])).rows[0].deleted).toBe(true);
+    expect((await db.query("SELECT count(*)::int AS count FROM m01.pages WHERE id=$1", [duplicatePageId])).rows[0].count).toBe(1);
+    page.once("dialog", (dialog) => dialog.accept());
+    const restorePageResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${duplicatePageId}/restore`) && response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Khôi phục Page 1" }).click();
+    expect((await restorePageResponse).status()).toBe(200);
+    await expect(page.getByRole("button", { name: "Khôi phục Page 1" })).toHaveCount(0);
+    expect((await db.query("SELECT id FROM m01.pages WHERE id=$1", [duplicatePageId])).rows[0].id).toBe(duplicatePageId);
+    expect((await db.query("SELECT deleted_at IS NULL AS active FROM m10.resources WHERE id=$1", [duplicatePageId])).rows[0].active).toBe(true);
+    const pagesBeforeReorder = await db.query(
+      "SELECT id,title,content,access_mode FROM m01.pages WHERE book_id=$1 ORDER BY page_order",
+      [bookId],
+    );
+    const moveDownResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/reorder`) && response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Di chuyển trang 1 xuống" }).click();
+    expect((await moveDownResponse).status()).toBe(200);
+    expect((await db.query("SELECT id FROM m01.pages WHERE book_id=$1 ORDER BY page_order", [bookId])).rows.map((row) => row.id)).toEqual([blankPageId, pageId, duplicatePageId]);
+    await expect(page.getByRole("status").getByText("Đã cập nhật thứ tự trang.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Di chuyển trang 2 lên" })).toBeEnabled();
+    const moveUpResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/reorder`) && response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Di chuyển trang 2 lên" }).click();
+    expect((await moveUpResponse).status()).toBe(200);
+    expect((await db.query("SELECT id FROM m01.pages WHERE book_id=$1 ORDER BY page_order", [bookId])).rows.map((row) => row.id)).toEqual([pageId, blankPageId, duplicatePageId]);
+    const pageManager = page.getByRole("heading", { name: "Quản lý trang" }).locator("xpath=../..");
+    await expect(pageManager.getByRole("listitem").nth(0)).toContainText("Trang 1: Page 1");
+    await expect(pageManager.getByRole("listitem").nth(1)).toContainText("Trang 2: Page mới");
+    const pagesAfterReorder = await db.query(
+      "SELECT id,title,content,access_mode FROM m01.pages WHERE book_id=$1 ORDER BY id",
+      [bookId],
+    );
+    expect(pagesAfterReorder.rows).toEqual(pagesBeforeReorder.rows.toSorted((left, right) => left.id.localeCompare(right.id)));
     await page.route(`**/api/photobooks/${bookId}/pages/${pageId}/access`, (route) =>
       route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "conflict" }) }),
     );
     page.once("dialog", (dialog) => dialog.accept());
+    const staleAccessResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/access`) && response.request().method() === "PATCH",
+    );
     await page.getByRole("button", { name: "Đặt riêng tư cho trang 1" }).click();
+    expect((await staleAccessResponse).status()).toBe(409);
     await expect(page.getByRole("status").getByText("Trang đã thay đổi ở nơi khác. Tải lại để cập nhật trạng thái.")).toBeVisible();
-    await expect(page.getByText("Kế thừa quyền photobook", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Quyền riêng tư từng trang" }).locator("xpath=../..").getByRole("listitem").filter({ hasText: "Trang 1: Page 1" }).getByText("Kế thừa quyền photobook", { exact: true })).toBeVisible();
     await page.unroute(`**/api/photobooks/${bookId}/pages/${pageId}/access`);
     await page.route(`**/api/photobooks/${bookId}/pages/${pageId}/access`, (route) =>
       route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "forbidden" }) }),
@@ -96,13 +168,13 @@ test("photobook library creates a private book and hides it from another account
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Đặt riêng tư cho trang 1" }).click();
     await expect(page.getByRole("status").getByText("Tài khoản này không có quyền thay đổi quyền của trang.")).toBeVisible();
-    await expect(page.getByText("Kế thừa quyền photobook", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Quyền riêng tư từng trang" }).locator("xpath=../..").getByRole("listitem").filter({ hasText: "Trang 1: Page 1" }).getByText("Kế thừa quyền photobook", { exact: true })).toBeVisible();
     await page.unroute(`**/api/photobooks/${bookId}/pages/${pageId}/access`);
     await page.route(`**/api/photobooks/${bookId}/pages/${pageId}/access`, (route) => route.abort());
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Đặt riêng tư cho trang 1" }).click();
     await expect(page.getByRole("status").getByText("Kết nối bị gián đoạn. Tải lại trạng thái trước khi thử lại.")).toBeVisible();
-    await expect(page.getByText("Kế thừa quyền photobook", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Quyền riêng tư từng trang" }).locator("xpath=../..").getByRole("listitem").filter({ hasText: "Trang 1: Page 1" }).getByText("Kế thừa quyền photobook", { exact: true })).toBeVisible();
     await page.unroute(`**/api/photobooks/${bookId}/pages/${pageId}/access`);
     page.once("dialog", (dialog) => dialog.accept());
     const privatePageResponse = page.waitForResponse((response) =>
@@ -110,16 +182,29 @@ test("photobook library creates a private book and hides it from another account
     );
     await page.getByRole("button", { name: "Đặt riêng tư cho trang 1" }).click();
     expect((await privatePageResponse).status()).toBe(200);
-    await expect(page.getByText("Riêng tư", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Quyền riêng tư từng trang" }).locator("xpath=../..").getByText("Riêng tư", { exact: true })).toBeVisible();
+    const editorBookGrant = randomUUID();
+    await db.query(
+      "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",
+      [editorBookGrant, bookId, owner, other, spaceId],
+    );
+    await context.addCookies([{ name: "ourspace_session", value: `${otherSession}:${otherToken}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Quản lý trang" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Quyền riêng tư từng trang" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Page 1", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Sao chép trang 1" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Sao chép trang 2" })).toBeVisible();
+    await db.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1", [editorBookGrant]);
+    await context.addCookies([{ name: "ourspace_session", value: `${session}:${token}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
+    await page.reload();
     page.once("dialog", (dialog) => dialog.accept());
     const inheritedPageResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/access`) && response.request().method() === "PATCH",
     );
     await page.getByRole("button", { name: "Khôi phục quyền photobook cho trang 1" }).click();
     expect((await inheritedPageResponse).status()).toBe(200);
-    await expect(page.getByText("Kế thừa quyền photobook", { exact: true })).toBeVisible();
-    const legacyElementId = randomUUID();
-    await db.query("UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2::text,'type','sticker','emoji','🌙'))) WHERE id=$1", [pageId, legacyElementId]);
+    await expect(page.getByRole("heading", { name: "Quyền riêng tư từng trang" }).locator("xpath=../..").getByRole("listitem").filter({ hasText: "Trang 1: Page 1" }).getByText("Kế thừa quyền photobook", { exact: true })).toBeVisible();
     await page.reload();
     await expect(page.getByRole("heading", { name: "Page 1", exact: true })).toBeVisible();
     await page.getByLabel("Tên trang").fill("Edited cover");

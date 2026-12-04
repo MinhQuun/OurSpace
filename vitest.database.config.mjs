@@ -5,6 +5,7 @@ export default defineConfig({
   // Use the package's real server entry point for server-only imports.
   resolve: {
     alias: {
+      "@": fileURLToPath(new URL("./src", import.meta.url)),
       "server-only": fileURLToPath(
         new URL("./node_modules/server-only/empty.js", import.meta.url),
       ),

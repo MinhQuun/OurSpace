@@ -8,6 +8,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
+## OurSpace code conventions
+
+Read [Docs/05_OURSPACE_CODE_RULES.md](Docs/05_OURSPACE_CODE_RULES.md) before restructuring source folders, adding a business module, or making broad formatting/import changes. It defines the module folder map, `@/` import convention, formatting-on-save setup, and module-boundary expectations.
+
 <!-- KNOWNS GUIDELINES START -->
 
 **CRITICAL: Start with Knowns MCP `initial` when available. Use `help("tool.*")` or `help("workflow.*")` for domain details on demand.**

@@ -2,7 +2,7 @@ import "server-only";
 import { authRuntime } from "./auth-runtime.server";
 import { createDatabase } from "./database.server";
 import { PrivateStorage } from "./private-storage.server";
-import { MediaUploadService } from "../modules/m02/media/upload.server";
+import { MediaUploadService } from "@/modules/media-library/media/upload.server";
 import { mediaUploadHandler } from "./media-upload-http.server";
 let handler: ReturnType<typeof mediaUploadHandler> | undefined;
 export function uploadRuntime() {

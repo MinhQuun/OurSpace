@@ -1,5 +1,5 @@
-import { mediaOriginalDownloadHeaders } from "../../../../../server/media-original-download-http.server";
-import { mediaOriginalDownloadRuntime } from "../../../../../server/media-original-download-runtime.server";
+import { mediaOriginalDownloadHeaders } from "@/server/media-original-download-http.server";
+import { mediaOriginalDownloadRuntime } from "@/server/media-original-download-runtime.server";
 
 export const runtime = "nodejs";
 

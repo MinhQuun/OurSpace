@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type {
   ResourceGrant,
   SharingOption,
-} from "../../../modules/m10/permissions/service.server";
+} from "@/modules/account-platform/permissions/service.server";
 const labels: Record<string, string> = {
   viewer: "Người xem",
   commenter: "Người bình luận",

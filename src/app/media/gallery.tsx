@@ -15,7 +15,7 @@ import { usePreferences } from "../preference-runtime";
 import {
   timezones,
   defaultPreferences,
-} from "../../modules/m10/profile/preferences";
+} from "@/modules/account-platform/profile/preferences";
 import UploaderFilter from "./uploader-filter";
 import AlbumFilter from "./album-filter";
 import AlbumCreate from "./album-create";

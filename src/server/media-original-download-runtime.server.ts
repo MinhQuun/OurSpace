@@ -1,5 +1,5 @@
 import "server-only";
-import { MediaOriginalDownloadService } from "../modules/m02/media/original-download.server";
+import { MediaOriginalDownloadService } from "@/modules/media-library/media/original-download.server";
 import { authRuntime } from "./auth-runtime.server";
 import { createDatabase } from "./database.server";
 import { mediaOriginalDownloadHandler } from "./media-original-download-http.server";

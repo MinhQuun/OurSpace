@@ -13,11 +13,11 @@ import {
   defaultPreferences,
   normalizePreferences,
   type StoredPreferences,
-} from "../modules/m10/profile/preferences";
+} from "@/modules/account-platform/profile/preferences";
 import {
   formatDate as formatDateValue,
   formatDateTime as formatDateTimeValue,
-} from "../modules/m10/profile/format";
+} from "@/modules/account-platform/profile/format";
 
 type PreferenceContextValue = {
   preferences: StoredPreferences;
