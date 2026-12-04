@@ -10,7 +10,7 @@ labels:
   - photobook
   - validation
 createdAt: '2026-12-03T09:01:33.011Z'
-updatedAt: '2026-12-03T09:19:53.677Z'
+updatedAt: '2026-12-04T03:47:01.926Z'
 timeSpent: 0
 parent: OS-P6KX1A
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -56,5 +56,9 @@ CI run 47070944339 reached the dedicated Photobook E2E after all earlier quality
 Run 47072652438 passed the dedicated `Run Photobook privacy and responsive E2E` step on the clean CI database: desktop and mobile both passed. The case asserts the title and description DOM maxLength are unset, whitespace title shows an accessible error with zero POSTs, valid input clears the message, long title/description values are persisted unchanged, and later privacy/editor checks pass. Full workflow is still finishing auth steps; do not claim overall CI complete until its final conclusion.
 
 Final CI verification: Quality gates run 47072652438 completed successfully. Dedicated Photobook privacy/responsive E2E passed on desktop and mobile; both DOM maxLength assertions, whitespace-title accessible feedback/no POST, cleared feedback for valid input, and long title/description persistence passed. This task adds a regression guard because current implementation already had the approved behavior.
+
+
+
+2026-12-04 independent browser verification: `e2e/photobook-ui.spec.ts` passed on a freshly migrated, seeded, randomized disposable PostgreSQL database after provisioning the documented runtime allowlist. Desktop and Pixel 7 projects both passed (2/2, 8.1s); the test asserts whitespace-only input shows accessible feedback and sends zero POSTs, then accepts and persists long title/description values. The existing local `ourspace` DB could not run pending migrations due its previously recorded legacy migration-checksum drift, so it was left untouched. Reviewer-owned REV-0019/REV-0020 statuses were not changed.
 <!-- SECTION:NOTES:END -->
 
