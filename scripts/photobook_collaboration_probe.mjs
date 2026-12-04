@@ -1,0 +1,240 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+
+import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
+import { Pool } from "pg";
+import WebSocket from "ws";
+import * as Y from "yjs";
+
+import { createCollaborationServer } from "./photobook_collaboration_poc.mjs";
+
+const { DATABASE_URL, BOOK_ID, PAGE_ID, OWNER_TOKEN, EDITOR_TOKEN } = process.env;
+if (!DATABASE_URL || !BOOK_ID || !PAGE_ID || !OWNER_TOKEN || !EDITOR_TOKEN) {
+  throw new Error("The disposable two-account collaboration fixture is incomplete.");
+}
+
+const pool = new Pool({ connectionString: DATABASE_URL, max: 8 });
+const documentName = `photobook:${BOOK_ID}:page:${PAGE_ID}`;
+const docs = [];
+const providers = [];
+const websockets = [];
+
+function makeProvider(token, name = documentName) {
+  const document = new Y.Doc();
+  const websocketProvider = new HocuspocusProviderWebsocket({
+    url: "ws://127.0.0.1:1",
+    WebSocketPolyfill: WebSocket,
+    autoConnect: false,
+    maxAttempts: 2,
+    delay: 1000,
+  });
+  const provider = new HocuspocusProvider({
+    name,
+    document,
+    websocketProvider,
+    token,
+  });
+  provider.attach();
+  docs.push(document);
+  providers.push(provider);
+  websockets.push(websocketProvider);
+  return { document, provider, websocketProvider };
+}
+
+function waitFor(emitter, event, predicate = () => true, timeoutMs = 5_000) {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      emitter.off(event, onEvent);
+      reject(new Error(`Timed out waiting for ${event}.`));
+    }, timeoutMs);
+    const onEvent = (value) => {
+      if (!predicate(value)) return;
+      clearTimeout(timeout);
+      emitter.off(event, onEvent);
+      resolve(value);
+    };
+    emitter.on(event, onEvent);
+  });
+}
+
+function listenForDurableUpdates(provider) {
+  let resolve;
+  let count = 0;
+  const received = [];
+  const wait = (target) => {
+    if (received.length >= target) return Promise.resolve(received.slice());
+    return new Promise((res, rej) => {
+      const timeout = setTimeout(() => rej(new Error("Timed out waiting for durable database acknowledgments.")), 5_000);
+      resolve = (ack) => {
+        received.push(ack);
+        if (received.length >= target) {
+          clearTimeout(timeout);
+          res(received.slice());
+        }
+      };
+    });
+  };
+  provider.on("stateless", ({ payload }) => {
+    let message;
+    try {
+      message = JSON.parse(payload);
+    } catch {
+      return;
+    }
+    if (message.type === "durable-update") {
+      count++;
+      resolve?.(message);
+    }
+  });
+  return { wait, get count() { return count; }, received };
+}
+
+async function connect(client, url) {
+  client.websocketProvider.configuration.url = url;
+  const diagnostics = [];
+  for (const event of ["status", "close", "authenticationFailed"]) {
+    client.provider.on(event, (details) => diagnostics.push({ event, details }));
+    client.websocketProvider.on(event, (details) => diagnostics.push({ websocket: event, details }));
+  }
+  client.websocketProvider.on("error", (error) => diagnostics.push({ websocket: "error", message: error.message }));
+  const synced = waitFor(client.provider, "synced", (state) => state.state === true);
+  const authenticated = waitFor(client.provider, "authenticated");
+  client.websocketProvider.connect();
+  try {
+    await Promise.all([synced, authenticated]);
+  } catch (error) {
+    throw new Error(`${error.message} ${JSON.stringify(diagnostics)}`);
+  }
+}
+
+async function waitUntil(predicate, message, timeoutMs = 5_000) {
+  const started = Date.now();
+  while (!predicate()) {
+    if (Date.now() - started > timeoutMs) throw new Error(message);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+let server = createCollaborationServer({ pool, port: 0 });
+try {
+  await server.listen();
+  const url = server.webSocketURL;
+  const owner = makeProvider(OWNER_TOKEN);
+  const editor = makeProvider(EDITOR_TOKEN);
+  const ownerAcks = listenForDurableUpdates(owner.provider);
+  const editorAcks = listenForDurableUpdates(editor.provider);
+  await Promise.all([connect(owner, url), connect(editor, url)]);
+  const deniedSessions = [
+    {
+      token: EDITOR_TOKEN,
+      name: `photobook:${process.env.VIEWER_BOOK_ID}:page:${process.env.VIEWER_PAGE_ID}`,
+    },
+    {
+      token: EDITOR_TOKEN,
+      name: `photobook:${process.env.COMMENTER_BOOK_ID}:page:${process.env.COMMENTER_PAGE_ID}`,
+    },
+    { token: process.env.UNAUTHORIZED_TOKEN, name: documentName },
+  ];
+  for (const { token, name } of deniedSessions) {
+    const denied = makeProvider(token, name);
+    const rejected = waitFor(denied.provider, "close");
+    denied.websocketProvider.connect().catch(() => {});
+    await rejected;
+    assert.equal(denied.document.getMap("objects").size, 0);
+    assert.equal(denied.document.getText("page-title").length, 0);
+  }
+
+  const ownerText = owner.document.getText("page-title");
+  const editorText = editor.document.getText("page-title");
+  const ownerObjects = owner.document.getMap("objects");
+  const editorObjects = editor.document.getMap("objects");
+  const ownerPages = owner.document.getArray("book-pages");
+  const editorPages = editor.document.getArray("book-pages");
+  const started = performance.now();
+  owner.document.transact(() => {
+    ownerText.insert(0, "Owner");
+    ownerObjects.set("owner-object", { type: "sticker", emoji: "🌙" });
+    ownerPages.insert(0, [{ id: "owner-page", order: 1 }]);
+  }, "owner-local");
+  editor.document.transact(() => {
+    editorText.insert(0, "Editor");
+    editorObjects.set("editor-object", { type: "text", value: "kept" });
+    editorPages.insert(0, [{ id: "editor-page", order: 1 }]);
+  }, "editor-local");
+  const [ownerSaved, editorSaved] = await Promise.all([ownerAcks.wait(1), editorAcks.wait(1)]);
+  await waitUntil(
+    () => ownerText.toString() === editorText.toString()
+      && ownerObjects.has("editor-object") && editorObjects.has("owner-object")
+      && ownerPages.length === 2 && editorPages.length === 2,
+    "The two clients did not converge on the concurrent Yjs changes.",
+  );
+  const propagationMs = performance.now() - started;
+  assert.equal(ownerText.toString(), editorText.toString());
+  assert.deepEqual([...ownerObjects.keys()].sort(), ["editor-object", "owner-object"]);
+  assert.deepEqual([...editorObjects.keys()].sort(), ["editor-object", "owner-object"]);
+  assert.deepEqual(editorPages.toJSON().sort((a, b) => a.id.localeCompare(b.id)), ownerPages.toJSON().sort((a, b) => a.id.localeCompare(b.id)));
+  assert.ok(ownerSaved[0].revision && editorSaved[0].revision);
+  assert.equal(owner.provider.hasUnsyncedChanges, false);
+  assert.equal(editor.provider.hasUnsyncedChanges, false);
+
+  const storedBeforeRestart = await pool.query(
+    "SELECT count(*)::int AS count FROM m01.photobook_collaboration_updates WHERE book_id=$1 AND page_id=$2",
+    [BOOK_ID, PAGE_ID],
+  );
+  assert.equal(storedBeforeRestart.rows[0].count, 2);
+  const expectedText = ownerText.toString();
+
+  for (const provider of providers.splice(0)) provider.destroy();
+  for (const websocket of websockets.splice(0)) websocket.destroy();
+  for (const document of docs.splice(0)) document.destroy();
+  await server.destroy();
+
+  server = createCollaborationServer({ pool, port: 0 });
+  await server.listen();
+  const reconnected = makeProvider(EDITOR_TOKEN);
+  await connect(reconnected, server.webSocketURL);
+  assert.equal(reconnected.document.getText("page-title").toString(), expectedText);
+  assert.deepEqual([...reconnected.document.getMap("objects").keys()].sort(), ["editor-object", "owner-object"]);
+  assert.deepEqual(reconnected.document.getArray("book-pages").toJSON().sort((a, b) => a.id.localeCompare(b.id)), [
+    { id: "editor-page", order: 1 },
+    { id: "owner-page", order: 1 },
+  ]);
+
+  const actorHash = createHash("sha256").update(EDITOR_TOKEN).digest("hex");
+  await pool.query(
+    "UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=app_internal.session_actor($2) AND role='editor' AND revoked_at IS NULL",
+    [BOOK_ID, actorHash],
+  );
+  const beforeDeniedUpdate = Number((await pool.query(
+    "SELECT count(*)::int AS count FROM m01.photobook_collaboration_updates WHERE book_id=$1 AND page_id=$2",
+    [BOOK_ID, PAGE_ID],
+  )).rows[0].count);
+  const revoked = waitFor(reconnected.provider, "close", undefined, 5_000);
+  reconnected.document.getText("page-title").insert(0, "revoked-write");
+  await revoked;
+  assert.equal(reconnected.provider.hasUnsyncedChanges, true);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  const afterDeniedUpdate = Number((await pool.query(
+    "SELECT count(*)::int AS count FROM m01.photobook_collaboration_updates WHERE book_id=$1 AND page_id=$2",
+    [BOOK_ID, PAGE_ID],
+  )).rows[0].count);
+  assert.equal(afterDeniedUpdate, beforeDeniedUpdate);
+
+  process.stdout.write(JSON.stringify({
+    result: "passed",
+    clients: 2,
+    viewerDenied: true,
+    commenterDenied: true,
+    unauthorizedDenied: true,
+    persistedUpdates: storedBeforeRestart.rows[0].count,
+    reconnectRestored: true,
+    revokedWriteBlocked: true,
+    propagationMs: Number(propagationMs.toFixed(2)),
+  }) + "\n");
+} finally {
+  for (const provider of providers) provider.destroy();
+  for (const websocket of websockets) websocket.destroy();
+  for (const document of docs) document.destroy();
+  await server.destroy();
+  await pool.end();
+}

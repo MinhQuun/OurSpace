@@ -3892,5 +3892,69 @@ COMMIT;""",self.database)
         sql(f'CREATE DATABASE {self.database};')
 
 
+    def test_m01_yjs_collaboration_websocket_durability_and_revocation(self):
+        migrate(database=self.database)
+        seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        editor='10000000-0000-4000-8000-000000000002'
+        invitation,space=[str(uuid.uuid4()) for _ in range(2)]
+        raw_tokens=[base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('=') for _ in range(2)]
+        unauthorized=str(uuid.uuid4())
+        unauthorized_token=base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('=')
+        raw_tokens.append(unauthorized_token)
+        token_hashes=[hashlib.sha256(token.encode()).hexdigest() for token in raw_tokens]
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql(f"""BEGIN;
+        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('a',64));
+        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{editor}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{editor}',2);
+        COMMIT;""",self.database)
+        for account,token_hash in zip([owner,editor],token_hashes):
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}','{token_hash}',now()+interval '1 hour');",self.database)
+        sql(f"INSERT INTO m10.accounts(id,state) VALUES ('{unauthorized}','active'); INSERT INTO m10.profiles(user_id,display_name) VALUES ('{unauthorized}','Unauthorized test account'); INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{unauthorized}','{token_hashes[2]}',now()+interval '1 hour');",self.database)
+        book=sql(f"SELECT app_internal.register_photobook('{token_hashes[0]}','{uuid.uuid4()}','Realtime POC',NULL,'portrait');",self.database)
+        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        grant=str(uuid.uuid4())
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{book}','{owner}','{editor}','{space}','editor');",self.database)
+        access=sql(f"SELECT can_read::text||':'||can_write::text FROM app_internal.photobook_collaboration_access('{token_hashes[1]}','{book}','{page}');",self.database)
+        self.assertEqual(access,'true:true')
+        viewer_book=sql(f"SELECT app_internal.register_photobook('{token_hashes[0]}','{uuid.uuid4()}','Realtime Viewer POC',NULL,'portrait');",self.database)
+        viewer_page=sql(f"SELECT id FROM m01.pages WHERE book_id='{viewer_book}' ORDER BY page_order LIMIT 1;",self.database)
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{viewer_book}','{owner}','{editor}','{space}','viewer');",self.database)
+        viewer_access=sql(f"SELECT can_read::text||':'||can_write::text FROM app_internal.photobook_collaboration_access('{token_hashes[1]}','{viewer_book}','{viewer_page}');",self.database)
+        self.assertEqual(viewer_access,'true:false')
+        commenter_book=sql(f"SELECT app_internal.register_photobook('{token_hashes[0]}','{uuid.uuid4()}','Realtime Commenter POC',NULL,'portrait');",self.database)
+        commenter_page=sql(f"SELECT id FROM m01.pages WHERE book_id='{commenter_book}' ORDER BY page_order LIMIT 1;",self.database)
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{commenter_book}','{owner}','{editor}','{space}','commenter');",self.database)
+        commenter_access=sql(f"SELECT can_read::text||':'||can_write::text FROM app_internal.photobook_collaboration_access('{token_hashes[1]}','{commenter_book}','{commenter_page}');",self.database)
+        self.assertEqual(commenter_access,'true:false')
+        password=(ROOT/'.local/db-password').read_text(encoding='utf-8').strip()
+        from urllib.parse import quote
+        database_url=f"postgresql://ourspace_owner:{quote(password,safe='')}@127.0.0.1:55432/{self.database}"
+        env={**__import__('os').environ,'DATABASE_URL':database_url,'BOOK_ID':book,'PAGE_ID':page,'OWNER_TOKEN':raw_tokens[0],'EDITOR_TOKEN':raw_tokens[1],'VIEWER_BOOK_ID':viewer_book,'VIEWER_PAGE_ID':viewer_page,'COMMENTER_BOOK_ID':commenter_book,'COMMENTER_PAGE_ID':commenter_page,'UNAUTHORIZED_TOKEN':unauthorized_token}
+        try:
+            result=subprocess.run(['node',str(ROOT/'scripts/photobook_collaboration_probe.mjs')],cwd=ROOT,env=env,text=True,capture_output=True,timeout=30)
+        except subprocess.TimeoutExpired as error:
+            self.fail('The WebSocket probe exceeded 30 seconds. stdout='+str(error.stdout)+' stderr='+str(error.stderr))
+        self.assertEqual(result.returncode,0,'The real two-provider WebSocket collaboration probe failed: '+result.stderr[-4000:])
+        measured=json.loads(result.stdout.strip().splitlines()[-1])
+        self.assertEqual(measured['result'],'passed')
+        self.assertTrue(measured['viewerDenied'])
+        self.assertTrue(measured['commenterDenied'])
+        self.assertTrue(measured['unauthorizedDenied'])
+        self.assertTrue(measured['reconnectRestored'])
+        self.assertTrue(measured['revokedWriteBlocked'])
+        self.assertLessEqual(measured['propagationMs'],2000)
+        sql(f"SELECT app_internal.publish_photobook('{token_hashes[0]}','{uuid.uuid4()}','{viewer_book}',1,true);",self.database)
+        published_write=sql(f"SELECT can_write::text FROM app_internal.photobook_collaboration_access('{token_hashes[0]}','{viewer_book}','{viewer_page}');",self.database)
+        self.assertEqual(published_write,'false')
+        print('M01 realtime POC:',json.dumps(measured,sort_keys=True))
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_collaboration_updates WHERE book_id='{book}' AND page_id='{page}';",self.database),'2')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE resource_id='{page}' AND action='photobook.collaboration.update';",self.database),'2')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE source_id='{page}' AND event_type='photobook.collaboration.updated';",self.database),'2')
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)
