@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
 import { Pool } from "pg";
@@ -115,22 +115,39 @@ async function waitUntil(predicate, message, timeoutMs = 5_000) {
   }
 }
 
+async function issueTicket(sessionToken, bookId, pageId) {
+  const ticket = randomBytes(32).toString("base64url");
+  await pool.query(
+    "SELECT app_internal.issue_photobook_collaboration_ticket($1,$2,$3,$4)",
+    [
+      createHash("sha256").update(sessionToken).digest("hex"),
+      bookId,
+      pageId,
+      createHash("sha256").update(ticket).digest("hex"),
+    ],
+  );
+  return ticket;
+}
+
 let server = createCollaborationServer({ pool, port: 0 });
 try {
   await server.listen();
   const url = server.webSocketURL;
-  const owner = makeProvider(OWNER_TOKEN);
-  const editor = makeProvider(EDITOR_TOKEN);
+  const ownerTicket = await issueTicket(OWNER_TOKEN, BOOK_ID, PAGE_ID);
+  const editorTicket = await issueTicket(EDITOR_TOKEN, BOOK_ID, PAGE_ID);
+  const owner = makeProvider(ownerTicket);
+  const editor = makeProvider(editorTicket);
   const ownerAcks = listenForDurableUpdates(owner.provider);
   const editorAcks = listenForDurableUpdates(editor.provider);
   await Promise.all([connect(owner, url), connect(editor, url)]);
   const deniedSessions = [
+    { token: OWNER_TOKEN, name: documentName },
     {
-      token: EDITOR_TOKEN,
+      token: ownerTicket,
       name: `photobook:${process.env.VIEWER_BOOK_ID}:page:${process.env.VIEWER_PAGE_ID}`,
     },
     {
-      token: EDITOR_TOKEN,
+      token: editorTicket,
       name: `photobook:${process.env.COMMENTER_BOOK_ID}:page:${process.env.COMMENTER_PAGE_ID}`,
     },
     { token: process.env.UNAUTHORIZED_TOKEN, name: documentName },
@@ -191,7 +208,7 @@ try {
 
   server = createCollaborationServer({ pool, port: 0 });
   await server.listen();
-  const reconnected = makeProvider(EDITOR_TOKEN);
+  const reconnected = makeProvider(editorTicket);
   await connect(reconnected, server.webSocketURL);
   assert.equal(reconnected.document.getText("page-title").toString(), expectedText);
   assert.deepEqual([...reconnected.document.getMap("objects").keys()].sort(), ["editor-object", "owner-object"]);

@@ -20,16 +20,16 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
     if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
       throw new Error("Authentication required.");
     }
-    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const ticketHash = createHash("sha256").update(token).digest("hex");
     const result = await pool.query(
-      "SELECT * FROM app_internal.photobook_collaboration_access($1,$2,$3)",
-      [tokenHash, bookId, pageId],
+      "SELECT * FROM app_internal.resolve_photobook_collaboration_ticket($1,$2,$3)",
+      [ticketHash, bookId, pageId],
     );
     const access = result.rows[0];
     if (!access?.can_read || (requireWrite && !access.can_write)) {
       throw new Error("Photobook collaboration access denied.");
     }
-    return { tokenHash, actorId: access.actor_id };
+    return { tokenHash: access.session_hash, actorId: access.actor_id };
   };
 
   const server = new Server({
