@@ -13,7 +13,7 @@ labels:
   - durability
   - authorization
 createdAt: '2026-12-04T03:49:06.223Z'
-updatedAt: '2026-12-04T04:09:59.824Z'
+updatedAt: '2026-12-04T07:46:24.812Z'
 timeSpent: 0
 parent: OS-P6KX1A
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -66,5 +66,17 @@ Source checkpoint pushed as `96b3afa` (`feat(m01): issue scoped collaboration ti
 Source checkpoint `37af4be9abb3e20e4d703b3f92879d826ff5ff97` (`feat(m01): issue authenticated collaboration tickets`) is pushed to `origin/master`; remote SHA matched. The endpoint is in place, but it is not yet called by the browser and does not start/connect to a collaboration service.
 
 2026-12-04 third implementation slice: added additive migration 0188 with an ACL-checked Draft Page baseline and a transaction that stores each Yjs update while materializing title/body into canonical m01.pages and preserving unrelated JSON elements. Updated the collaboration server to seed deterministic base title/text, rehydrate the CRDT from baseline plus durable updates under a page transaction, and acknowledge only after materialization commits. Expanded the real two-account DB/WebSocket integration to prove concurrent title/body convergence, persisted reload after server restart, canonical Page title/text, sticker preservation, version increments, Viewer/Commenter/unshared denial, and revoke-before-write. Fresh randomized PostgreSQL/WebSocket regression passed 1/1 (87.86ms), Vitest 27 files/121 tests, requirements 18/18, lint, typecheck, and Next production build (103 pages). Source is ready for its own task-sized commit and push; browser provider/presence/mobile E2E are still outstanding; keep ACs unchecked.
+
+
+
+2026-12-04 correction after CI run 47287360480: the full database suite failed in the M01 WebSocket probe at onLoadDocument. authorizeSession returns ACL columns only, but the caller had destructured sessionHash from that result and consequently queried with undefined. The server now retains sessionHash from authenticated Hocuspocus context and calls authorizeSession only as an ACL check in both onLoadDocument and beforeHandleMessage. Fix commit acf13f6cf573214d98d006b582a67152a0f35823 is pushed to origin/master. Local Node syntax, lint, typecheck, Vitest 27 files/121 tests, requirements 18/18, and diff check pass. Full CI run 47288543870 is in progress; task ACs remain unchecked until DB/WebSocket and desktop/mobile browser CI complete.
+
+
+
+2026-12-04 browser CI follow-up: run 47288543870 passed the full PostgreSQL/WebSocket integration after the sessionHash fix. Photobook desktop/mobile E2E reached and passed realtime connect, cross-session sync, durable canonical title/body, and presence, then failed only because node-postgres exposes page.version as a string while the assertion expected a number. The E2E assertion now converts with Number(...); commit b813690bcc5d9ac452b1d42a75051918a0c3c8ee is pushed to origin/master. Local lint and typecheck pass. New full workflow run 47290330129 is queued; keep all ACs unchecked pending its desktop/mobile E2E and remaining workflow gates.
+
+
+
+2026-12-04 CI verification complete: GitHub Actions run 47290330129 for source b813690bcc5d9ac452b1d42a75051918a0c3c8ee completed success. Lint, typecheck, unit, requirements, full-history repository audit, production npm audit, build, default E2E, PostgreSQL/WebSocket integration, runtime/Storage, Photobook privacy/responsive desktop+mobile E2E, database, auth environment, auth and auth HTTP all passed. The browser assertion now compares Number(canonical.version); CI confirms realtime sync, durability, presence, revoke denial and responsive privacy flows. Build Report checkpoint Stage 05.11.7 records this. Keep ACs unchecked pending criterion-by-criterion review and remaining reconnect/status coverage; M01 P0 and Goal are incomplete.
 <!-- SECTION:NOTES:END -->
 
