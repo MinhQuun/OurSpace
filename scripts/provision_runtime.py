@@ -5,7 +5,9 @@ import secrets
 from local_db import ROOT, sql
 
 
-def provision():
+def provision(database='ourspace'):
+    if not re.fullmatch(r'ourspace(?:_[a-z0-9]+)*', database):
+        raise ValueError('Invalid local database name')
     path = ROOT / '.local/runtime-db-password'
     path.parent.mkdir(exist_ok=True)
     if not path.exists():
@@ -21,7 +23,7 @@ END IF;
 END $$;""")
     # Secret is passed on stdin, never printed or included in process arguments.
     sql(f"ALTER ROLE ourspace_runtime PASSWORD '{password}';")
-    sql('GRANT CONNECT ON DATABASE ourspace TO ourspace_runtime;')
+    sql(f'GRANT CONNECT ON DATABASE {database} TO ourspace_runtime;')
     sql('''GRANT USAGE ON SCHEMA app_internal TO ourspace_runtime;
 GRANT EXECUTE ON FUNCTION app_internal.session_actor(text),
     app_internal.revoke_session(text, uuid),
@@ -184,7 +186,7 @@ app_internal.list_export_jobs(text),
     app_internal.list_backup_jobs(text),
     app_internal.create_backup_job(text,uuid,text),
     app_internal.list_restore_jobs(text),
-    app_internal.create_restore_job(text,uuid,text,uuid) TO ourspace_runtime;''')
+    app_internal.create_restore_job(text,uuid,text,uuid) TO ourspace_runtime;''', database)
     # Support both deployed profile command signatures during the avatar migration.
     # Resolve only this fixed allowlist; never grant all schema functions.
     sql("""DO $$ DECLARE signature text; target regprocedure; BEGIN
@@ -197,7 +199,7 @@ app_internal.list_export_jobs(text),
           EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO ourspace_runtime', target);
         END IF;
       END LOOP;
-    END $$;""")
+    END $$;""", database)
     # Local evaluation defaults only; production thresholds require separate review.
     # Independent action windows keep inspection spam from exhausting revocation.
     sql("""INSERT INTO app_internal.pairing_request_policies(action,max_requests,window_seconds)
@@ -216,7 +218,7 @@ VALUES ('create',10,60),('inspect',30,60),('list',60,60),
 ('media_preview',120,60),('media_variant_save',20,60),('media_variant_list',120,60),('media_variant_read',60,60),('media_variant_source_dimensions',30,60),('media_original_download',20,60),('media_storage_dashboard',60,60),('media_picker_list',120,60),('media_album_export_metadata',60,60),('media_export_request',10,60),('media_export_list',60,60),('media_list',120,60),('media_upload_reuse',30,60),('media_upload_cancel',30,60),('media_upload_begin',30,60),('media_upload_status',120,60),('media_upload_bytes',30,60),
 ('export_jobs_create',20,60),('export_jobs_list',60,60),
 ('backup_jobs_create',20,60),('backup_jobs_list',60,60),('restore_jobs_create',20,60),('restore_jobs_list',60,60)
-ON CONFLICT(action) DO NOTHING;""")
+ON CONFLICT(action) DO NOTHING;""", database)
     print('Local runtime login provisioned; explicit auth functions only, no table grants.')
 
 

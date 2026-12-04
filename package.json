@@ -19,6 +19,7 @@
     "test:auth-http": "playwright test --config playwright.auth.config.ts",
     "db:seed": "python scripts/seed_local.py",
     "db:runtime": "python scripts/provision_runtime.py",
+    "collaboration:start": "node --env-file-if-exists=.env scripts/photobook_collaboration_poc.mjs",
     "test:database": "vitest run --config vitest.database.config.mjs",
     "test:storage": "vitest run --config vitest.storage.config.mjs",
     "test:m02:rss": "vitest run --config vitest.export-rss.config.mjs",

@@ -9,6 +9,8 @@ const bookId = "20000000-0000-4000-8000-000000000001";
 function createHandler(options?: {
   authenticated?: boolean;
   allowed?: boolean;
+  collaborationWebSocketUrl?: string;
+  omitCollaborationWebSocketUrl?: boolean;
 }) {
   const sessions = {
     actor: vi.fn(async () =>
@@ -37,6 +39,9 @@ function createHandler(options?: {
   return {
     handler: photobookHttpHandler({
       origin,
+      collaborationWebSocketUrl: options?.omitCollaborationWebSocketUrl
+        ? undefined
+        : options?.collaborationWebSocketUrl ?? "wss://collaboration.example/ws",
       sessions: sessions as never,
       budgets: budgets as never,
       photobooks: photobooks as never,
@@ -221,7 +226,11 @@ describe("photobook HTTP boundary", () => {
     expect(response.status).toBe(201);
     expect(response.headers.get("cache-control")).toBe("no-store");
     const payload = await response.json();
-    expect(payload).toEqual({ token: "A".repeat(43), expiresAt: "2026-12-04T04:00:00.000Z" });
+    expect(payload).toEqual({
+      token: "A".repeat(43),
+      expiresAt: "2026-12-04T04:00:00.000Z",
+      websocketUrl: "wss://collaboration.example/ws",
+    });
     expect(photobooks.issueCollaborationTicket).toHaveBeenCalledWith("A".repeat(43), bookId, pageId);
     expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
 
@@ -236,6 +245,24 @@ describe("photobook HTTP boundary", () => {
     );
     expect(denied.status).toBe(403);
     expect(crossSite.photobooks.issueCollaborationTicket).not.toHaveBeenCalled();
+
+    const unavailable = createHandler({ omitCollaborationWebSocketUrl: true });
+    const missingEndpoint = await unavailable.handler.collaborationTicketPOST(
+      request(`/api/photobooks/${bookId}/pages/${pageId}/collaboration`, { method: "POST" }),
+      bookId,
+      pageId,
+    );
+    expect(missingEndpoint.status).toBe(503);
+    expect(unavailable.photobooks.issueCollaborationTicket).not.toHaveBeenCalled();
+
+    const unsafeEndpoint = createHandler({ collaborationWebSocketUrl: "http://collaboration.example?token=secret" });
+    const invalidEndpoint = await unsafeEndpoint.handler.collaborationTicketPOST(
+      request(`/api/photobooks/${bookId}/pages/${pageId}/collaboration`, { method: "POST" }),
+      bookId,
+      pageId,
+    );
+    expect(invalidEndpoint.status).toBe(503);
+    expect(unsafeEndpoint.photobooks.issueCollaborationTicket).not.toHaveBeenCalled();
   });
 
   it("uses the edit budget and authenticates Page text mutation", async () => {

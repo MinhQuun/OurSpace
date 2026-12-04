@@ -9,7 +9,7 @@ from verify_sources import verify
 class BaselineTests(unittest.TestCase):
     def test_only_empty_env_template_is_allowed(self):
         self.assertFalse(sensitive_filename('.env.example', b'# local settings\nDATABASE_URL=\n'))
-        self.assertFalse(sensitive_filename('.env.example', b'MEDIA_EXPORT_WORKER_APP_ORIGIN=http://host.docker.internal:3100\nMEDIA_EXPORT_POLL_SECONDS=5\nMEDIA_EXPORT_WORKER_TOKEN=\n'))
+        self.assertFalse(sensitive_filename('.env.example', b'MEDIA_EXPORT_WORKER_APP_ORIGIN=http://host.docker.internal:3100\nMEDIA_EXPORT_POLL_SECONDS=5\nPHOTOBOOK_COLLABORATION_WS_URL=ws://127.0.0.1:1240\nMEDIA_EXPORT_WORKER_TOKEN=\n'))
         self.assertTrue(sensitive_filename('.env.example', b'MEDIA_EXPORT_WORKER_TOKEN=long-secret-value'))
         self.assertTrue(sensitive_filename('.env.example', b'DATABASE_URL=some-value'))
         self.assertTrue(sensitive_filename('.env.local', b''))

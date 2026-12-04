@@ -12,6 +12,7 @@ export async function POST(
   const auth = authRuntime();
   return photobookHttpHandler({
     origin: auth.origin,
+    collaborationWebSocketUrl: process.env.PHOTOBOOK_COLLABORATION_WS_URL,
     sessions: auth.sessions,
     budgets: auth.pairing,
     photobooks: auth.photobook,

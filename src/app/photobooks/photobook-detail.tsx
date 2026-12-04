@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import styles from "./photobook-library.module.css";
+import PhotobookCollaborationEditor from "./photobook-collaboration-editor";
+import PhotobookPublishedDraftEditor from "./photobook-published-draft-editor";
 
 type TextElement = { id: string; type: "text"; text: string };
 type BookDetail = { id: string; title: string; description: string | null; orientation: "portrait" | "landscape"; status: string; version: string; can_edit: boolean; can_manage_pages: boolean; can_manage_page_access: boolean; pages: { id: string; pageOrder: number; title: string; version: number; accessMode?: "inherited" | "private"; canManage?: boolean; content: { elements: unknown[] } }[]; deletedPages: { id: string; pageOrder: number; title: string; version: number; accessMode: "inherited" | "private" }[] };
@@ -15,99 +17,6 @@ function pageTextElement(page: EditablePage | undefined): TextElement | undefine
     "id" in element && typeof element.id === "string" && "text" in element && typeof element.text === "string",
   );
 }
-
-function SimplePageEditor({
-  bookId,
-  page,
-  onSaved,
-}: {
-  bookId: string;
-  page: EditablePage;
-  onSaved: () => Promise<void>;
-}) {
-  const existingText = pageTextElement(page);
-  const [pageTitle, setPageTitle] = useState(page.title);
-  const [pageText, setPageText] = useState(existingText?.text ?? "");
-  const [saving, setSaving] = useState(false);
-  const [saveMessage, setSaveMessage] = useState("");
-  const [saveError, setSaveError] = useState("");
-  const pendingTextId = useRef(existingText?.id ?? null);
-  const pendingCommand = useRef<{ title: string; text: string; elementId: string; commandId: string } | null>(null);
-
-  const savePage = async () => {
-    if (saving) return;
-    setSaving(true);
-    setSaveMessage("");
-    setSaveError("");
-    const elementId = existingText?.id ?? pendingTextId.current ?? crypto.randomUUID();
-    pendingTextId.current = elementId;
-    const pending = pendingCommand.current;
-    const command = pending && pending.title === pageTitle && pending.text === pageText && pending.elementId === elementId
-      ? pending
-      : { title: pageTitle, text: pageText, elementId, commandId: crypto.randomUUID() };
-    pendingCommand.current = command;
-    try {
-      const response = await fetch(
-        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(page.id)}`,
-        {
-          method: "PATCH",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            commandId: command.commandId,
-            expectedVersion: page.version,
-            elementId,
-            title: pageTitle,
-            text: pageText,
-            confirmed: true,
-          }),
-        },
-      );
-      if (!response.ok) {
-        setSaveError(response.status === 409
-          ? "Trang đã được cập nhật ở nơi khác. Tải lại để xem bản mới nhất."
-          : response.status === 403
-            ? "Tài khoản này không có quyền sửa trang."
-            : "Chưa thể lưu trang. Hãy thử lại.");
-        return;
-      }
-      pendingCommand.current = null;
-      setSaveMessage("Đã lưu bản nháp.");
-      await onSaved();
-    } catch {
-      setSaveError("Kết nối bị gián đoạn. Thử lưu lại để gửi lại cùng thay đổi.");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className={styles.form} aria-label="Simple Editor">
-      <p className={styles.help}>Simple Editor · Các thành phần khác được giữ nguyên khi lưu.</p>
-      <label className={styles.field}>
-        Tên trang
-        <input value={pageTitle} onChange={(event) => { setPageTitle(event.target.value); setSaveMessage(""); setSaveError(""); }} />
-      </label>
-      <label className={styles.field}>
-        Nội dung chữ
-        <textarea rows={5} value={pageText} onChange={(event) => { setPageText(event.target.value); setSaveMessage(""); setSaveError(""); }} />
-      </label>
-      <button className={styles.primaryButton} type="button" onClick={() => void savePage()} disabled={saving}>
-        {saving ? "Đang lưu…" : "Lưu trang"}
-      </button>
-      {saveMessage && <p role="status" className={styles.success}>{saveMessage}</p>}
-      {saveError && (
-        <div role="alert" className={styles.error}>
-          <p>{saveError}</p>
-          {saveError.startsWith("Trang đã được cập nhật") && (
-            <button type="button" onClick={() => window.location.reload()}>Tải lại trang</button>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
 
 function PagePrivacyManager({
   bookId,
@@ -571,7 +480,27 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
         <h2 id="opening-page-title">{displayFirstPage?.title ?? "Trang mở đầu"}</h2>
         {pageTextElement(displayFirstPage)?.text && <p className={styles.lede}>{pageTextElement(displayFirstPage)?.text}</p>}
         {book.can_edit && displayFirstPage ? (
-          <SimplePageEditor key={`${displayFirstPage.id}:${displayFirstPage.version}`} bookId={bookId} page={displayFirstPage} onSaved={loadBook} />
+          book.status === "draft" ? (
+            <PhotobookCollaborationEditor
+              key={displayFirstPage.id}
+              bookId={bookId}
+              pageId={displayFirstPage.id}
+              title={displayFirstPage.title}
+              text={pageTextElement(displayFirstPage)?.text ?? ""}
+              role={book.can_manage_page_access ? "Owner" : "Editor"}
+              onSaved={loadBook}
+            />
+          ) : (
+            <PhotobookPublishedDraftEditor
+              bookId={bookId}
+              pageId={displayFirstPage.id}
+              version={displayFirstPage.version}
+              title={displayFirstPage.title}
+              text={pageTextElement(displayFirstPage)?.text ?? ""}
+              elementId={pageTextElement(displayFirstPage)?.id}
+              onSaved={loadBook}
+            />
+          )
         ) : (
           <>
             <p className={styles.help}>Nội dung này được đọc từ ấn bản đã lưu tại thời điểm xuất bản.</p>
