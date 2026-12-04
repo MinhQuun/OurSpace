@@ -13,7 +13,7 @@ labels:
   - durability
   - authorization
 createdAt: '2026-12-04T03:49:06.223Z'
-updatedAt: '2026-12-04T03:59:20.643Z'
+updatedAt: '2026-12-04T03:59:43.755Z'
 timeSpent: 0
 parent: OS-P6KX1A
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -60,5 +60,9 @@ Source checkpoint pushed as `96b3afa` (`feat(m01): issue scoped collaboration ti
 
 
 2026-12-04 second implementation slice: added authenticated same-origin POST `/api/photobooks/{bookId}/pages/{pageId}/collaboration` that uses the edit request budget and returns a `no-store` 10-minute scoped ticket from the service. Added service and HTTP tests for hashing, token generation, authentication, edit-budget use, response headers, and cross-site denial. Focused Vitest passed (2 files/24 tests); lint, typecheck and `git diff --check` passed. This endpoint only issues credentials; browser provider integration and canonical Page writes remain open.
+
+
+
+Source checkpoint `37af4be9abb3e20e4d703b3f92879d826ff5ff97` (`feat(m01): issue authenticated collaboration tickets`) is pushed to `origin/master`; remote SHA matched. The endpoint is in place, but it is not yet called by the browser and does not start/connect to a collaboration service.
 <!-- SECTION:NOTES:END -->
 
