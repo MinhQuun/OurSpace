@@ -305,6 +305,11 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
   const editorContext = await browser.newContext();
   const ownerPage = await ownerContext.newPage();
   const editorPage = await editorContext.newPage();
+  let ownerWebSocket: import("@playwright/test").WebSocketRoute | undefined;
+  await ownerPage.routeWebSocket(() => true, (socket) => {
+    ownerWebSocket = socket;
+    socket.connectToServer();
+  });
   let bookId = "";
 
   try {
@@ -351,6 +356,10 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     ]);
     await expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Initial body");
     await expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Initial body");
+    expect(ownerWebSocket).toBeDefined();
+    await ownerWebSocket!.close({ code: 1001, reason: "test network interruption" });
+    await expect(ownerPage.locator('[data-collaboration-status="offline"]')).toBeVisible();
+    await expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible({ timeout: 15_000 });
 
     await Promise.all([
       ownerPage.getByLabel("Tên trang").fill("Concurrent title"),
