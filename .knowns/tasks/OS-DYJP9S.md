@@ -13,7 +13,7 @@ labels:
   - durability
   - authorization
 createdAt: '2026-12-04T03:49:06.223Z'
-updatedAt: '2026-12-04T03:55:28.965Z'
+updatedAt: '2026-12-04T03:56:15.079Z'
 timeSpent: 0
 parent: OS-P6KX1A
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -52,5 +52,9 @@ Turn the M01 collaboration POC into a real browser editing slice for Photobook P
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-04 first implementation slice: added a ten-minute random Book/Page-scoped WebSocket ticket table and SECURITY DEFINER issue/resolve functions in additive migration 0187; the collaboration server now resolves tickets to the original session hash and rechecks current ACL, and the repository runtime allowlist includes only those two functions. The two-provider PostgreSQL probe now issues scoped tickets and explicitly denies raw session tokens, ticket reuse on another Page, Viewer/Commenter, unauthorized actors, and writes after grant revoke. Focused fresh randomized integration passed 1/1; lint, typecheck, Node syntax checks, Python compilation, and `git diff --check` passed. This is server/POC authentication groundwork only: there is no browser token endpoint or real-time Page editor yet; keep ACs unchecked and task in progress.
+
+
+
+Source checkpoint pushed as `96b3afa` (`feat(m01): issue scoped collaboration tickets`) to origin/master; local and remote SHA matched at `96b3afab18e61edeb1ef544081afdba9d4774056`. The migration, POC authentication refactor, DB regression and runtime allowlist are included. Browser/API issuance and canonical Page materialization remain outstanding.
 <!-- SECTION:NOTES:END -->
 
