@@ -366,7 +366,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     const canonical = (await db.query("SELECT title,content,version FROM m01.pages WHERE id=$1", [pageId])).rows[0];
     expect(canonical.title).toBe("Concurrent title");
     expect(canonical.content.elements).toEqual([{ id: textElement, type: "text", text: "Concurrent body" }]);
-    expect(canonical.version).toBeGreaterThan(1);
+    expect(Number(canonical.version)).toBeGreaterThan(1);
 
     await ownerPage.reload();
     await expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible();
