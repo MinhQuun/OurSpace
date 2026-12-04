@@ -22,6 +22,7 @@ export type PhotobookPage = {
   accessMode?: "inherited" | "private";
   content: { elements: unknown[] };
   version: number;
+  canManage?: boolean;
 };
 export type PhotobookRecoveryPage = Pick<PhotobookPage, "id" | "pageOrder" | "title" | "version" | "accessMode">;
 export type PhotobookDetail = Photobook & {
@@ -29,6 +30,7 @@ export type PhotobookDetail = Photobook & {
   deletedPages: PhotobookRecoveryPage[];
   can_edit: boolean;
   can_manage_pages: boolean;
+  can_manage_page_access: boolean;
 };
 export type PhotobookCreateInput = {
   commandId: string;
@@ -118,6 +120,7 @@ export class PhotobookService {
 
     const manager = await this.db.query<{
       can_manage_pages: boolean;
+      can_manage_page_access: boolean;
       page_access_modes: { id: string; accessMode: "inherited" | "private" }[];
       deleted_pages: { id: string; pageOrder: number; title: string; version: number; accessMode: "inherited" | "private" }[];
     }>(
@@ -131,10 +134,12 @@ export class PhotobookService {
     return {
       ...detail,
       can_manage_pages: state?.can_manage_pages === true,
+      can_manage_page_access: state?.can_manage_page_access === true,
       deletedPages: state?.deleted_pages ?? [],
       pages: detail.pages.map((page) => ({
         ...page,
-        accessMode: pageModes.get(page.id),
+        accessMode: page.accessMode ?? pageModes.get(page.id),
+        canManage: page.canManage === true && pageModes.has(page.id),
       })),
     };
   }
@@ -407,6 +412,55 @@ export class PhotobookService {
     }
   }
 
+  async reorderPages(session: string, bookId: string, input: unknown): Promise<void> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId) || !input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    const pages = value.pages;
+    if (
+      Object.keys(value).some((key) => !["commandId", "expectedBookVersion", "pages"].includes(key)) ||
+      !uuid(value.commandId) ||
+      typeof value.expectedBookVersion !== "string" ||
+      !/^[1-9]\d*$/.test(value.expectedBookVersion) ||
+      !Array.isArray(pages) ||
+      pages.length < 1 ||
+      pages.length > 1000 ||
+      pages.some(
+        (page) =>
+          !page ||
+          typeof page !== "object" ||
+          Array.isArray(page) ||
+          Object.keys(page).some((key) => !["id", "version"].includes(key)) ||
+          !uuid((page as Record<string, unknown>).id) ||
+          !Number.isSafeInteger((page as Record<string, unknown>).version) ||
+          Number((page as Record<string, unknown>).version) < 1,
+      ) ||
+      new Set(pages.map((page) => (page as Record<string, unknown>).id)).size !== pages.length
+    )
+      throw new AuthProviderError("invalid_input");
+
+    try {
+      const result = await this.db.query<{ reorder_photobook_pages: boolean }>(
+        "SELECT app_internal.reorder_photobook_pages($1,$2,$3,$4,$5)",
+        [
+          tokenHash,
+          value.commandId,
+          bookId,
+          value.expectedBookVersion,
+          JSON.stringify(pages),
+        ],
+      );
+      if (!result.rows[0]?.reorder_photobook_pages) throw new AuthProviderError("denied");
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const code = (error as { code?: string }).code;
+      if (code === "22023") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
   async deletePage(session: string, bookId: string, pageId: string, input: unknown): Promise<void> {
     await this.pageRecoveryCommand("delete_photobook_page", session, bookId, pageId, input);
   }

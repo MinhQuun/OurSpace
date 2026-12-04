@@ -29,6 +29,7 @@ function createHandler(options?: {
     updatePageText: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     setPageAccessMode: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     createPage: vi.fn(async () => ({ pageId: "40000000-0000-4000-8000-000000000001" })),
+    reorderPages: vi.fn(async () => undefined),
     deletePage: vi.fn(async () => undefined),
     restorePage: vi.fn(async () => undefined),
   };
@@ -311,6 +312,33 @@ describe("photobook HTTP boundary", () => {
     expect(photobooks.createPage).toHaveBeenCalledTimes(1);
   });
 
+  it("reorders Pages only through the authenticated same-origin edit route", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const input = {
+      commandId: bookId,
+      expectedBookVersion: "4",
+      pages: [{ id: bookId, version: 2 }],
+    };
+    const response = await handler.pagesReorderPOST(
+      request(`/api/photobooks/${bookId}/pages/reorder`, { method: "POST", body: input }),
+      bookId,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ reordered: true });
+    expect(photobooks.reorderPages).toHaveBeenCalledWith("A".repeat(43), bookId, input);
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+
+    const crossSite = await handler.pagesReorderPOST(
+      request(`/api/photobooks/${bookId}/pages/reorder`, {
+        method: "POST",
+        body: input,
+        headers: { origin: "https://example.invalid" },
+      }),
+      bookId,
+    );
+    expect(crossSite.status).toBe(403);
+    expect(photobooks.reorderPages).toHaveBeenCalledTimes(1);
+  });
   it("deletes and restores Pages only through authenticated same-origin edit routes", async () => {
     const { handler, photobooks, budgets } = createHandler();
     const input = { commandId: bookId, expectedBookVersion: "4", expectedPageVersion: 2, confirmed: true };

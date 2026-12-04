@@ -52,7 +52,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
         MEDIA_DECODE_TIMEOUT_SECONDS: "5",
         MEDIA_PREVIEW_MAX_EDGE: "8",
         MEDIA_VIEWER_MAX_EDGE: "64",
-        DATABASE_URL: `postgresql://ourspace_runtime:${readFileSync(".local/runtime-db-password", "utf8").trim()}@127.0.0.1:55432/ourspace`,
+        DATABASE_URL: `postgresql://ourspace_runtime:${readFileSync(".local/runtime-db-password", "utf8").trim()}@127.0.0.1:55432/${process.env.OURSPACE_E2E_DATABASE ?? "ourspace"}`,
       },
       stdio: "inherit",
       windowsHide: true,

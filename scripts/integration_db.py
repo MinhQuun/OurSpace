@@ -3523,7 +3523,7 @@ COMMIT;""",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
             sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='photobook_probe_'+uuid.uuid4().hex
-        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.list_photobooks(text),app_internal.read_photobook(text,uuid),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.set_photobook_publish_grant(text,uuid,uuid,uuid,boolean,bigint,boolean),app_internal.edit_photobook_page_text(text,uuid,uuid,uuid,bigint,uuid,text,text,boolean),app_internal.set_photobook_page_access_mode(text,uuid,uuid,uuid,bigint,text,boolean),app_internal.photobook_page_manager_state(text,uuid),app_internal.create_photobook_page(text,uuid,uuid,bigint,uuid,bigint),app_internal.delete_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.restore_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.can_read_photobook_page(text,uuid,uuid) TO {role};',self.database)
+        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.list_photobooks(text),app_internal.read_photobook(text,uuid),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.set_photobook_publish_grant(text,uuid,uuid,uuid,boolean,bigint,boolean),app_internal.edit_photobook_page_text(text,uuid,uuid,uuid,bigint,uuid,text,text,boolean),app_internal.set_photobook_page_access_mode(text,uuid,uuid,uuid,bigint,text,boolean),app_internal.photobook_page_manager_state(text,uuid),app_internal.create_photobook_page(text,uuid,uuid,bigint,uuid,bigint),app_internal.reorder_photobook_pages(text,uuid,uuid,bigint,jsonb),app_internal.delete_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.restore_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.can_read_photobook_page(text,uuid,uuid) TO {role};',self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         first_command=str(uuid.uuid4())
         def register(command, title='First book', orientation='portrait', token='a'):
@@ -3561,8 +3561,9 @@ COMMIT;""",self.database)
         editor_grant=str(uuid.uuid4())
         sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{editor_grant}','{book}','{a}','{b}','{space}','editor');",self.database)
         editor_page_state=json.loads(sql(f"SET ROLE {role}; SELECT row_to_json(s) FROM app_internal.photobook_page_manager_state(repeat('b',64),'{book}') s;",self.database))
-        self.assertFalse(editor_page_state['can_manage_pages'])
-        self.assertEqual(editor_page_state['page_access_modes'],[])
+        self.assertTrue(editor_page_state['can_manage_pages'])
+        self.assertFalse(editor_page_state['can_manage_page_access'])
+        self.assertEqual(len(editor_page_state['page_access_modes']),1)
         publish_command=str(uuid.uuid4())
         editor_publish_sql=f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('b',64),'{publish_command}','{book}',1,true);"
         with self.assertRaises(subprocess.CalledProcessError):
@@ -3681,6 +3682,35 @@ COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.create_photobook_page(repeat('b',64),'{uuid.uuid4()}','{book}',{book_version},'{page}',{page_version-1});",self.database)
 
+        original_order=json.loads(sql(f"SELECT json_agg(json_build_object('id',p.id,'version',p.version,'title',p.title,'content',p.content,'access_mode',p.access_mode) ORDER BY p.page_order)::text FROM m01.pages p JOIN m10.resources r ON r.id=p.id WHERE p.book_id='{book}' AND r.deleted_at IS NULL;",self.database))
+        reverse_order=[{'id':item['id'],'version':item['version']} for item in reversed(original_order)]
+        order_json=json.dumps(reverse_order,separators=(',',':'))
+        reorder_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.reorder_photobook_pages(repeat('b',64),'{uuid.uuid4()}','{book}',{reorder_version},'{order_json}'::jsonb);",self.database)
+        editor_order=json.loads(sql(f"SELECT json_agg(json_build_object('id',p.id,'version',p.version) ORDER BY p.page_order)::text FROM m01.pages p JOIN m10.resources r ON r.id=p.id WHERE p.book_id='{book}' AND r.deleted_at IS NULL AND (p.access_mode='inherited' OR EXISTS (SELECT 1 FROM m10.resource_grants g JOIN m10.couple_spaces s ON s.id=g.space_id WHERE g.resource_id=p.id AND g.grantee_id='{b}' AND g.role='editor' AND g.revoked_at IS NULL AND s.state='active'));",self.database))
+        hidden_page_order=int(sql(f"SELECT page_order FROM m01.pages WHERE id='{duplicate}';",self.database))
+        editor_reorder_command=str(uuid.uuid4())
+        editor_reorder_sql=f"SET ROLE {role}; SELECT app_internal.reorder_photobook_pages(repeat('b',64),'{editor_reorder_command}','{book}',{reorder_version},'{json.dumps(list(reversed(editor_order)),separators=(',',':'))}'::jsonb);"
+        self.assertEqual(sql(editor_reorder_sql,self.database),'t')
+        self.assertEqual([item['id'] for item in detail(book,'b')['pages']],[item['id'] for item in reversed(editor_order)])
+        self.assertEqual(sql(f"SELECT page_order FROM m01.pages WHERE id='{duplicate}';",self.database),str(hidden_page_order))
+        reorder_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        reorder_command=str(uuid.uuid4())
+        reorder_sql=f"SET ROLE {role}; SELECT app_internal.reorder_photobook_pages(repeat('a',64),'{reorder_command}','{book}',{reorder_version},'{order_json}'::jsonb);"
+        self.assertEqual(sql(reorder_sql,self.database),'t')
+        self.assertEqual(sql(reorder_sql,self.database),'t')
+        reordered=json.loads(sql(f"SELECT json_agg(json_build_object('id',p.id,'version',p.version,'title',p.title,'content',p.content,'access_mode',p.access_mode) ORDER BY p.page_order)::text FROM m01.pages p JOIN m10.resources r ON r.id=p.id WHERE p.book_id='{book}' AND r.deleted_at IS NULL;",self.database))
+        self.assertEqual([item['id'] for item in reordered],[item['id'] for item in reversed(original_order)])
+        self.assertEqual(reordered,[item for item in reversed(original_order)])
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{reorder_command}';",self.database),'1')
+        stale_command=str(uuid.uuid4())
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.reorder_photobook_pages(repeat('a',64),'{stale_command}','{book}',{reorder_version},'{order_json}'::jsonb);",self.database)
+        restore_order=[{'id':item['id'],'version':item['version']} for item in original_order]
+        current_book_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.reorder_photobook_pages(repeat('a',64),'{uuid.uuid4()}','{book}',{current_book_version},'{json.dumps(restore_order,separators=(',',':'))}'::jsonb);",self.database),'t')
+
         editor_add_command=str(uuid.uuid4())
         editor_add_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
         editor_page=sql(f"SET ROLE {role}; SELECT app_internal.create_photobook_page(repeat('b',64),'{editor_add_command}','{book}',{editor_add_version},NULL,NULL);",self.database)
@@ -3711,6 +3741,10 @@ COMMIT;""",self.database)
         manager=json.loads(sql(f"SET ROLE {role}; SELECT row_to_json(s) FROM app_internal.photobook_page_manager_state(repeat('a',64),'{book}') s;",self.database))
         self.assertEqual(manager['deleted_pages'][0]['id'],duplicate)
         self.assertEqual(manager['deleted_pages'][0]['pageOrder'],before_order)
+        active_order=json.loads(sql(f"SELECT json_agg(json_build_object('id',p.id,'version',p.version) ORDER BY p.page_order)::text FROM m01.pages p JOIN m10.resources r ON r.id=p.id WHERE p.book_id='{book}' AND r.deleted_at IS NULL;",self.database))
+        active_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.reorder_photobook_pages(repeat('a',64),'{uuid.uuid4()}','{book}',{active_version},'{json.dumps(list(reversed(active_order)),separators=(',',':'))}'::jsonb);",self.database),'t')
+        self.assertEqual(sql(f"SELECT string_agg(page_order::text,',' ORDER BY page_order) FROM m01.pages p JOIN m10.resources r ON r.id=p.id WHERE p.book_id='{book}' AND r.deleted_at IS NULL;",self.database),'1,2,3,4')
         deleted_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{duplicate}';",self.database))
         deleted_book_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
         restore_command=str(uuid.uuid4())

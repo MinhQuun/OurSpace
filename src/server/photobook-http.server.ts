@@ -62,6 +62,7 @@ export function photobookHttpHandler(deps: {
         | "updatePageText"
         | "setPageAccessMode"
         | "createPage"
+        | "reorderPages"
         | "deletePage"
         | "restorePage"
       >
@@ -243,6 +244,20 @@ export function photobookHttpHandler(deps: {
           await body(request),
         );
         return json(result, 200);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async pagesReorderPOST(request: NextRequest, bookId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.reorderPages)
+          return json({ error: "unavailable" }, 503);
+        await deps.photobooks.reorderPages(access.session, bookId, await body(request));
+        return json({ reordered: true }, 200);
       } catch (error) {
         return failure(error);
       }
