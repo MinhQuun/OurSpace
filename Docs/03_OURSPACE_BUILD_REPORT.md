@@ -3164,3 +3164,8 @@ Updated: 2026-10-29 (Asia/Saigon)
 
 - Closed Knowns task `OS-DCZABP`. Existing focused service/API/PostgreSQL/E2E evidence covers Owner/Editor mutation, Viewer/revoked denial, version/replay behavior, unknown-element preservation, accessible desktop/mobile save feedback, persisted reload, and immutable Published snapshots. The implementation with the REV-0016 text-policy correction is included in source HEAD `77b2ef8`.
 - GitHub Quality run 496 (`47495572501`) passed all 34 steps, including audit/build, full PostgreSQL/runtime/Storage/database, Photobook desktop/mobile, and auth/auth-HTTP.
+
+### Stage 05.5 — M01 Create field policy and whitespace validation — 2026-12-05
+
+- Closed Knowns task `OS-D5C7NP`; all three acceptance criteria are met. Create fields have no unapproved length caps, long values persist unchanged, and whitespace-only title gets accessible inline feedback, prevents POST, and clears after valid input.
+- Fresh disposable PostgreSQL Playwright passed desktop/mobile 2/2 locally. GitHub Quality run 496 (`47495572501`) passed the dedicated Photobook E2E and all 34 workflow steps, including full database/runtime/Storage, audit/build, and auth suites.
