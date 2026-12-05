@@ -62,6 +62,48 @@ export type MediaTrashInput = {
   version: string;
   confirmed: true;
 };
+export type MediaUsageModule = "M01" | "M03" | "M04" | "M05" | "M08" | "M10";
+export type MediaUsageType =
+  | "photobook_page"
+  | "diary_entry"
+  | "place"
+  | "visit"
+  | "date_plan"
+  | "trip"
+  | "activity"
+  | "trip_recap"
+  | "event"
+  | "anniversary"
+  | "moment"
+  | "capsule"
+  | "avatar"
+  | "cover";
+export type MediaUsageLinkInput = {
+  commandId: string;
+  mediaId: string;
+  variantId: string | null;
+  consumerModule: MediaUsageModule;
+  consumerResourceId: string;
+  placementId: string;
+  usageType: MediaUsageType;
+  confirmed: true;
+};
+const mediaUsageModuleByType: Record<MediaUsageType, MediaUsageModule> = {
+  photobook_page: "M01",
+  diary_entry: "M01",
+  place: "M03",
+  visit: "M03",
+  date_plan: "M03",
+  trip: "M04",
+  activity: "M04",
+  trip_recap: "M04",
+  event: "M05",
+  anniversary: "M05",
+  moment: "M08",
+  capsule: "M08",
+  avatar: "M10",
+  cover: "M10",
+};
 const uuid = (value: unknown): value is string =>
   typeof value === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -101,6 +143,85 @@ export class MediaService {
     };
   }
 
+  async linkUsage(session: string, input: MediaUsageLinkInput) {
+    const hash = digest(session);
+    if (
+      !input ||
+      !uuid(input.commandId) ||
+      !uuid(input.mediaId) ||
+      (input.variantId !== null && !uuid(input.variantId)) ||
+      !uuid(input.consumerResourceId) ||
+      !uuid(input.placementId) ||
+      mediaUsageModuleByType[input.usageType] !== input.consumerModule ||
+      input.confirmed !== true
+    )
+      throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<{ id: string }>(
+      "SELECT app_internal.register_media_usage_link($1,$2,$3,$4,$5,$6,$7,$8,$9) AS id",
+      [
+        hash,
+        input.commandId,
+        input.mediaId,
+        input.variantId,
+        input.consumerModule,
+        input.consumerResourceId,
+        input.placementId,
+        input.usageType,
+        input.confirmed,
+      ],
+    );
+    const row = result.rows[0];
+    if (!row?.id) throw new DatabaseUnavailableError("unavailable");
+    return { id: row.id };
+  }
+
+  async usageLinks(session: string, mediaId: string) {
+    if (!uuid(mediaId)) throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<{
+      id: string;
+      media_id: string;
+      variant_id: string | null;
+      consumer_module: MediaUsageModule;
+      consumer_resource_id: string;
+      placement_id: string;
+      usage_type: MediaUsageType;
+      created_at: Date;
+    }>(
+      "SELECT * FROM app_internal.read_media_usage_links($1,$2)",
+      [digest(session), mediaId],
+    );
+    return result.rows.map((row) => ({
+      id: row.id,
+      mediaId: row.media_id,
+      variantId: row.variant_id,
+      consumerModule: row.consumer_module,
+      consumerResourceId: row.consumer_resource_id,
+      placementId: row.placement_id,
+      usageType: row.usage_type,
+      createdAt: row.created_at,
+    }));
+  }
+
+  async revokeUsage(
+    session: string,
+    input: { commandId: string; usageId: string; confirmed: true },
+  ) {
+    const hash = digest(session);
+    if (
+      !input ||
+      !uuid(input.commandId) ||
+      !uuid(input.usageId) ||
+      input.confirmed !== true
+    )
+      throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<{ id: string }>(
+      "SELECT app_internal.revoke_media_usage_link($1,$2,$3,$4) AS id",
+      [hash, input.commandId, input.usageId, input.confirmed],
+    );
+    const row = result.rows[0];
+    if (!row?.id) throw new DatabaseUnavailableError("unavailable");
+    return { id: row.id };
+  }
   async picker(
     session: string,
     input: {
