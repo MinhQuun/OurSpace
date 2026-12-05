@@ -429,6 +429,26 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
       expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
     ]);
 
+    holdClientUpdates = true;
+    await Promise.all([
+      ownerPage.getByLabel("Tên trang").fill("Concurrent title"),
+      editorPage.getByLabel("Nội dung chữ").fill("Concurrent disjoint text"),
+    ]);
+    await expect(ownerPage.getByLabel("Tên trang")).toHaveValue("Concurrent title");
+    await expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent disjoint text");
+    await expect.poll(() => heldClientUpdates.length).toBeGreaterThanOrEqual(2);
+    holdClientUpdates = false;
+    for (const update of heldClientUpdates.splice(0)) update.route.send(update.message);
+    await expect(ownerPage.getByLabel("Tên trang")).toHaveValue("Concurrent title");
+    await expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent disjoint text");
+    await expect(editorPage.getByLabel("Tên trang")).toHaveValue("Concurrent title");
+    await expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent disjoint text");
+    await expect.poll(async () => (await db.query("SELECT title,content->'elements'->0->>'text' AS text FROM m01.pages WHERE id=$1", [pageId])).rows[0]).toMatchObject({ title: "Concurrent title", text: "Concurrent disjoint text" });
+    await Promise.all([
+      expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+      expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+    ]);
+
     holdDurableAcks = true;
     await ownerPage.getByLabel("Tên trang").fill("Earlier pending title");
     await expect.poll(async () => (await db.query("SELECT title FROM m01.pages WHERE id=$1", [pageId])).rows[0]?.title).toBe("Earlier pending title");
