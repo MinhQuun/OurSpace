@@ -3624,6 +3624,48 @@ COMMIT;""",self.database)
         sql(f"SET ROLE {role}; SELECT app_internal.remove_media_from_album(repeat('a',64),gen_random_uuid(),'{second_album}','{media}');",self.database)
 
 
+    def test_m05_canonical_event_timing_acl_and_idempotency(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        partner='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(partner,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        role='calendar_event_probe_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_calendar_event(text,uuid,text,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint),app_internal.list_calendar_events(text,date,date) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        command=str(uuid.uuid4())
+        def register(token='a',command_id=command,title='Anniversary',all_day='true',start_date='2026-02-28',time_zone='NULL',start_local='NULL',start_at='NULL',offset='NULL'):
+            return sql(f"SET ROLE {role}; SELECT app_internal.register_calendar_event(repeat('{token}',64),'{command_id}','{title}','anniversary',NULL,'tentative',{all_day},'{start_date}'::date,NULL,{time_zone},{start_local},{start_at},{offset}::smallint,NULL,NULL,NULL);",self.database)
+        event=register()
+        self.assertEqual(register(),event)
+        with self.assertRaises(subprocess.CalledProcessError): register(token='z',command_id=str(uuid.uuid4()))
+        self.assertEqual(sql(f"SELECT is_all_day::text||'|'||start_date::text||'|'||coalesce(time_zone,'NULL')||'|'||coalesce(start_at::text,'NULL') FROM m05.events WHERE id='{event}';",self.database),'true|2026-02-28|NULL|NULL')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE module='M05' AND command_id='{command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE source_module='M05' AND command_id='{command}';",self.database),'1')
+        with self.assertRaises(subprocess.CalledProcessError): register(title='Changed retry')
+        with self.assertRaises(subprocess.CalledProcessError): register(command_id=str(uuid.uuid4()),all_day='false',time_zone="'Asia/Ho_Chi_Minh'",start_local="'2026-01-15 19:30'::timestamp",start_at="'2026-01-15 12:30:00+00'::timestamptz",offset='360',start_date='2026-01-15')
+        timed=sql(f"SET ROLE {role}; SELECT app_internal.register_calendar_event(repeat('a',64),'{uuid.uuid4()}','Dinner','couple_date',NULL,'confirmed',false,'2026-01-15'::date,NULL,'Asia/Ho_Chi_Minh','2026-01-15 19:30'::timestamp,'2026-01-15 12:30:00+00'::timestamptz,420::smallint,NULL,NULL,NULL);",self.database)
+        self.assertEqual(sql(f"SELECT start_at='2026-01-15 12:30:00+00'::timestamptz AND start_local='2026-01-15 19:30'::timestamp AND start_offset_minutes=420 FROM m05.events WHERE id='{timed}';",self.database),'t')
+        def listing(token='a'):
+            return json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(e),'[]') FROM app_internal.list_calendar_events(repeat('{token}',64),'2026-01-01'::date,'2026-12-31'::date) e;",self.database))
+        self.assertEqual({entry['id'] for entry in listing()},{event,timed})
+        self.assertEqual(listing('b'),[])
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"DELETE FROM m10.resources WHERE id='{event}';",self.database)
+        invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
+        sql(f"""BEGIN;
+INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
+UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{event}','{owner}','{partner}','{space}','viewer');
+COMMIT;""",self.database)
+        self.assertIn(event,{entry['id'] for entry in listing('b')})
+        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+        self.assertEqual(listing('b'),[])
+
     def test_m01_photobook_private_create_list_and_opening_page(self):
         migrate(database=self.database)
         seed(self.database)
