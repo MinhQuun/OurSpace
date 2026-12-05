@@ -60,6 +60,7 @@ def sensitive_filename(path, data):
         safe_defaults = {
             b'MEDIA_EXPORT_WORKER_APP_ORIGIN': b'http://host.docker.internal:3100',
             b'MEDIA_EXPORT_POLL_SECONDS': b'5',
+            b'MEDIA_EXPORT_CLEANUP_BATCH_SIZE': b'100',
             b'PHOTOBOOK_COLLABORATION_WS_URL': b'ws://127.0.0.1:1240',
         }
         for line in data.splitlines():
