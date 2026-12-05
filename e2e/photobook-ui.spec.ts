@@ -314,10 +314,19 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
   const editorPage = await editorContext.newPage();
   let ownerWebSocket: import("@playwright/test").WebSocketRoute | undefined;
   let holdDurableAcks = false;
+  let holdClientUpdates = false;
   const heldDurableAcks: Array<{ route: import("@playwright/test").WebSocketRoute; message: string | Buffer }> = [];
+  const heldClientUpdates: Array<{ route: import("@playwright/test").WebSocketRoute; message: string | Buffer }> = [];
   await ownerPage.routeWebSocket(() => true, (socket) => {
     ownerWebSocket = socket;
     const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      if (holdClientUpdates) {
+        heldClientUpdates.push({ route: server, message });
+        return;
+      }
+      server.send(message);
+    });
     server.onMessage((message) => {
       let durableAck = false;
       if (Buffer.isBuffer(message)) {
@@ -336,6 +345,16 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
         return;
       }
       socket.send(message);
+    });
+  });
+  await editorPage.routeWebSocket(() => true, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      if (holdClientUpdates) {
+        heldClientUpdates.push({ route: server, message });
+        return;
+      }
+      server.send(message);
     });
   });
   let bookId = "";
@@ -388,6 +407,27 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await ownerWebSocket!.close({ code: 1001, reason: "test network interruption" });
     await expect(ownerPage.locator('[data-collaboration-status="offline"]')).toBeVisible();
     await expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible({ timeout: 15_000 });
+
+    holdClientUpdates = true;
+    await Promise.all([
+      ownerPage.getByLabel("Nội dung chữ").fill("Initial bodyO"),
+      editorPage.getByLabel("Nội dung chữ").fill("Initial bodyE"),
+    ]);
+    await expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Initial bodyO");
+    await expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Initial bodyE");
+    await expect.poll(() => heldClientUpdates.length).toBeGreaterThanOrEqual(2);
+    holdClientUpdates = false;
+    for (const update of heldClientUpdates.splice(0)) update.route.send(update.message);
+    await expect.poll(() => ownerPage.getByLabel("Nội dung chữ").inputValue()).toMatch(/^Initial body[EO]{2}$/);
+    const concurrentText = await ownerPage.getByLabel("Nội dung chữ").inputValue();
+    expect(concurrentText).toContain("O");
+    expect(concurrentText).toContain("E");
+    await expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue(concurrentText);
+    await expect.poll(async () => (await db.query("SELECT content->'elements'->0->>'text' AS text FROM m01.pages WHERE id=$1", [pageId])).rows[0]?.text).toBe(concurrentText);
+    await Promise.all([
+      expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+      expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+    ]);
 
     holdDurableAcks = true;
     await ownerPage.getByLabel("Tên trang").fill("Earlier pending title");
