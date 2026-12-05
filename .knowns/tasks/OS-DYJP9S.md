@@ -1,7 +1,7 @@
 ---
 id: OS-DYJP9S
 title: Stage05.11 — M01 realtime browser editor and durable page sync
-status: in-progress
+status: in-review
 priority: high
 labels:
   - stage05
@@ -13,7 +13,7 @@ labels:
   - durability
   - authorization
 createdAt: '2026-12-04T03:49:06.223Z'
-updatedAt: '2026-12-05T06:19:17.789Z'
+updatedAt: '2026-12-05T06:46:41.785Z'
 timeSpent: 0
 parent: OS-P6KX1A
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -41,11 +41,11 @@ Turn the M01 collaboration POC into a real browser editing slice for Photobook P
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The browser obtains only a short-lived, Book/Page-scoped collaboration capability after same-origin authenticated authorization; the raw HttpOnly session token is never returned to JavaScript or logged.
-- [ ] #2 The collaboration provider seeds from existing Page state and syncs title plus text through Yjs; durable accepted edits materialize to the canonical Page record without replacing unrelated elements or losing edits on refresh.
-- [ ] #3 Two independent authenticated browser sessions concurrently edit the same Page. Concurrent text edits converge without lost characters, disjoint title/text edits both persist, and both clients receive the durable acknowledgment only after database persistence.
-- [ ] #4 Presence identifies active authorized sessions with role and page context, and the UI distinguishes connecting, offline/reconnecting, saving, saved, and error. Revocation closes or disables editing before another update can persist; Viewer/Commenter/unshared users cannot read Draft CRDT bytes; Published is read-only.
-- [ ] #5 Desktop and mobile browser regressions pass against a fresh disposable PostgreSQL database and exercise authenticated two-session collaboration, convergence, reload persistence, connection loss/reconnect feedback, revocation, and denial paths.
+- [x] #1 The browser obtains only a short-lived, Book/Page-scoped collaboration capability after same-origin authenticated authorization; the raw HttpOnly session token is never returned to JavaScript or logged.
+- [x] #2 The collaboration provider seeds from existing Page state and syncs title plus text through Yjs; durable accepted edits materialize to the canonical Page record without replacing unrelated elements or losing edits on refresh.
+- [x] #3 Two independent authenticated browser sessions concurrently edit the same Page. Concurrent text edits converge without lost characters, disjoint title/text edits both persist, and both clients receive the durable acknowledgment only after database persistence.
+- [x] #4 Presence identifies active authorized sessions with role and page context, and the UI distinguishes connecting, offline/reconnecting, saving, saved, and error. Revocation closes or disables editing before another update can persist; Viewer/Commenter/unshared users cannot read Draft CRDT bytes; Published is read-only.
+- [x] #5 Desktop and mobile browser regressions pass against a fresh disposable PostgreSQL database and exercise authenticated two-session collaboration, convergence, reload persistence, connection loss/reconnect feedback, revocation, and denial paths.
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -98,5 +98,9 @@ Source checkpoint `37af4be9abb3e20e4d703b3f92879d826ff5ff97` (`feat(m01): issue 
 
 
 2026-12-05 follow-up: added a separate deterministic concurrency window where Owner changes Page title while Editor changes text with client→server frames held until both local edits exist. After release, E2E checks both fields converge in both browser sessions and the canonical PostgreSQL row before both show `saved`. Source commit edfcfa11732162dac3f4339205261ccb98ebe0f6 is pushed to origin/master. Local lint, typecheck, Vitest 27 files/123 tests, requirements 18/18, production build 103 pages and diff check pass. Keep ACs unchecked pending current-HEAD desktop/mobile CI for both text convergence and disjoint-field edits.
+
+
+
+2026-12-05 current-HEAD CI verification: GitHub Quality run 47488325633 (run 493) succeeded for exact HEAD 1211ac037e91d6be7dad7b28be8c2c9a31529f45. Its Photobook Playwright matrix ran 6 cases: 4 passed across desktop/mobile; the two skipped cases were the conditional failure-propagation probe, separately enabled and verified by the workflow guard. The collaboration test covers same-text convergence, concurrent disjoint title/text edits, canonical PostgreSQL persistence, durable ACK, reconnect, reload, presence, and revoke denial. All five task ACs are checked; status moved to in-review. M01 realtime P0 remains incomplete beyond this text-edit slice.
 <!-- SECTION:NOTES:END -->
 
