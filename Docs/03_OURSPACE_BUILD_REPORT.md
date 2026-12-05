@@ -3159,3 +3159,8 @@ Updated: 2026-10-29 (Asia/Saigon)
 
 - Closed Knowns task `OS-MM79TK`; its five acceptance criteria and focused randomized PostgreSQL/authenticated HTTP tests were already satisfied. Source commit `0f010a2d2149223d9357154b174df8f82f59586f` is included in `77b2ef8`; Quality run 496 (`47495572501`) passed all 34 steps, including audit/build, full PostgreSQL/runtime/Storage/database, Photobook desktop/mobile, and auth/auth-HTTP suites.
 - The responsive library/create UI was completed separately under task `OS-RSDNDV`. Stage05 and the overall STAGE 00–15 Goal remain incomplete.
+
+### Stage 05.4 — M01 Simple Editor revalidation — 2026-12-05
+
+- Closed Knowns task `OS-DCZABP`. Existing focused service/API/PostgreSQL/E2E evidence covers Owner/Editor mutation, Viewer/revoked denial, version/replay behavior, unknown-element preservation, accessible desktop/mobile save feedback, persisted reload, and immutable Published snapshots. The implementation with the REV-0016 text-policy correction is included in source HEAD `77b2ef8`.
+- GitHub Quality run 496 (`47495572501`) passed all 34 steps, including audit/build, full PostgreSQL/runtime/Storage/database, Photobook desktop/mobile, and auth/auth-HTTP.

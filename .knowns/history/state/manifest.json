@@ -661,9 +661,9 @@
       "entityType": "task",
       "entityId": "OS-DCZABP",
       "path": "tasks/OS-DCZABP.md",
-      "hash": "7b95c5742f3e61ff118cb99dd70c01a1390058b2e7516d241f57c6e7f4cc2020",
-      "revision": 5,
-      "headHash": "7b95c5742f3e61ff118cb99dd70c01a1390058b2e7516d241f57c6e7f4cc2020"
+      "hash": "d4cd1103d6855edacb473da5d73f002a8246257e4c5fed24083d42e534c2f250",
+      "revision": 6,
+      "headHash": "d4cd1103d6855edacb473da5d73f002a8246257e4c5fed24083d42e534c2f250"
     },
     "task:OS-DTP2X1": {
       "entityType": "task",

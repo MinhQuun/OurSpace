@@ -1,7 +1,7 @@
 ---
 id: OS-DCZABP
 title: 'Stage05.4 — M01 Simple Editor: edit opening Page text'
-status: in-review
+status: done
 priority: high
 labels:
   - stage05
@@ -10,7 +10,8 @@ labels:
   - simple-editor
   - photobook
 createdAt: '2026-12-03T08:34:26.593Z'
-updatedAt: '2026-12-03T09:19:56.264Z'
+updatedAt: '2026-12-05T07:59:09.774Z'
+completedAt: '2026-12-05T07:59:09.774Z'
 timeSpent: 0
 parent: OS-P6KX1A
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -39,5 +40,7 @@ Implementation and unit/HTTP/PostgreSQL evidence on 2026-12-03: added authentica
 Policy correction after rereading REV-0016: removed the unapproved 120/10,000-character limits from the Page editor, service, and migration. The UI does not set maxLength; the title still rejects whitespace-only input, and the existing bounded JSON request handler remains in place. Re-ran lint, typecheck, 109 unit tests, and the fresh PostgreSQL M01 integration; all passed. Responsive E2E remains pending local runner verification/CI.
 
 Final CI verification: Quality gates run 47072652438 completed successfully on 2026-12-03. Its database integration passed and the dedicated Photobook privacy/responsive E2E passed on both desktop and mobile, including Simple Editor edits, persisted reload, unknown-element preservation, post-publish Draft changes, and immutable Viewer snapshot. The no-unapproved-field-length policy correction is included.
+
+Closed after later full CI verification. The no-field-length-policy correction and Simple Editor source are included in verified HEAD 77b2ef8bc6ec9458dc8d41223d777670b47882d1; Quality run 496 (47495572501) passed all 34 steps including full PostgreSQL/runtime/Storage/database, Photobook desktop/mobile E2E, auth/auth-HTTP, lint/typecheck/unit/requirements/build/audit. Prior focused fresh-DB/API and local regressions verified unknown-element preservation, idempotency, ACL/revocation, and immutable Published snapshot.
 <!-- SECTION:NOTES:END -->
 
