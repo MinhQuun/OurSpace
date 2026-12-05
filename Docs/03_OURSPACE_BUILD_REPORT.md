@@ -3143,3 +3143,9 @@ Updated: 2026-10-29 (Asia/Saigon)
 
 - Closed Knowns task `OS-7YZ1H7`: all five acceptance criteria are met. Its exact style commit `6f11c189c8c4e061978fe05e81619a8361acd240` had an earlier Quality run 447 marked cancelled, but later exact HEAD `6cb440dc6e5a9df5c3625f45b7b9f2efe45d8637` retained the same M01 source and passed Quality run 495, including repository history audit, production dependency audit/build, full PostgreSQL/runtime/Storage/database checks, Photobook desktop/mobile E2E, and auth/auth-HTTP suites. The task’s focused fresh-DB, HTTP/service, lint, typecheck, Vitest, requirements, and build checks also passed locally.
 - Stage05.7 responsive Page Manager controls remain an independent in-progress task. Stage05 and the STAGE 00–15 Goal remain incomplete.
+
+### Stage 05.7 — M01 responsive Page privacy controls — 2026-12-05
+
+- Closed Knowns task `OS-MM6X8M`; all four acceptance criteria are met. The Book Owner sees per-Page controls, confirms version-fenced inherited/private changes, and receives authoritative refreshed state; non-owner roles have no mutation control, while stale/forbidden/network failures remain accessible and do not optimistically change the shown state.
+- Desktop/mobile browser tests passed 2/2 locally. GitHub Quality run 496 (`47495572501`) completed successfully on source commit `77b2ef8bc6ec9458dc8d41223d777670b47882d1`; all 34 workflow steps passed, including audit, build, E2E, full PostgreSQL/runtime/Storage/database, Photobook desktop/mobile, auth and auth-HTTP.
+- This task added no new source changes; the UI and tests were already included at the verified source HEAD. Stage05.8.2 (delete/restore Page lifecycle) is the next in-review Stage05 task. Stage05 and the overall STAGE 00–15 Goal remain incomplete.
