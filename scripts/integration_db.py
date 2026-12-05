@@ -3666,6 +3666,43 @@ COMMIT;""",self.database)
         sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
         self.assertEqual(listing('b'),[])
 
+    def test_m01_diary_private_owner_event_date_and_version_conflicts(self):
+        migrate(database=self.database)
+        seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        partner='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(partner,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        role='diary_probe_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.create_diary_entry(text,uuid,date,text,text),app_internal.list_diary_entries(text),app_internal.read_diary_entry(text,uuid),app_internal.update_diary_entry(text,uuid,uuid,bigint,date,text,text),app_internal.publish_diary_entry(text,uuid,uuid,bigint) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        command=str(uuid.uuid4())
+        create=f"SET ROLE {role}; SELECT app_internal.create_diary_entry(repeat('a',64),'{command}','2026-06-18'::date,'Anniversary','A private memory');"
+        entry=sql(create,self.database)
+        self.assertEqual(sql(create,self.database),entry)
+        self.assertEqual(sql(f"SELECT event_date::text||'|'||status||'|'||version::text FROM m01.diary_entries WHERE id='{entry}';",self.database),'2026-06-18|draft|1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE module='M01' AND command_id='{command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE source_module='M01' AND command_id='{command}';",self.database),'1')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_diary_entries(repeat('a',64));",self.database),'1')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_diary_entries(repeat('b',64));",self.database),'0')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_diary_entry(repeat('b',64),'{entry}');",self.database),'0')
+        update_command=str(uuid.uuid4())
+        update=f"SET ROLE {role}; SELECT app_internal.update_diary_entry(repeat('a',64),'{update_command}','{entry}',1,'2026-06-19'::date,'Anniversary','Updated memory');"
+        self.assertEqual(sql(update,self.database),'2')
+        self.assertEqual(sql(update,self.database),'2')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.update_diary_entry(repeat('a',64),'{uuid.uuid4()}','{entry}',1,'2026-06-20'::date,'Stale','Should not overwrite');",self.database)
+        blank=sql(f"SET ROLE {role}; SELECT app_internal.create_diary_entry(repeat('a',64),'{uuid.uuid4()}','2026-06-18'::date,NULL,'');",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.publish_diary_entry(repeat('a',64),'{uuid.uuid4()}','{blank}',1);",self.database)
+        self.assertEqual(sql(f"SELECT status FROM m01.diary_entries WHERE id='{blank}';",self.database),'draft')
+        publish_command=str(uuid.uuid4())
+        published=sql(f"SET ROLE {role}; SELECT app_internal.publish_diary_entry(repeat('a',64),'{publish_command}','{entry}',2);",self.database)
+        self.assertEqual(published,'3')
+        self.assertEqual(sql(f"SELECT status='published' AND published_at IS NOT NULL FROM m01.diary_entries WHERE id='{entry}';",self.database),'t')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.update_diary_entry(repeat('b',64),'{uuid.uuid4()}','{entry}',3,'2026-06-20'::date,'Unauthorized','No');",self.database)
     def test_m01_photobook_private_create_list_and_opening_page(self):
         migrate(database=self.database)
         seed(self.database)

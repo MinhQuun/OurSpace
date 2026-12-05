@@ -1,0 +1,65 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
+
+vi.mock("server-only", () => ({}));
+
+import { DiaryService } from "./diary.service.server";
+
+const token = "A".repeat(43);
+const entryId = "20000000-0000-4000-8000-000000000001";
+const commandId = "10000000-0000-4000-8000-000000000001";
+
+describe("DiaryService", () => {
+  const query = vi.fn();
+  const service = new DiaryService({ query } as never);
+
+  beforeEach(() => query.mockReset());
+
+  it("creates a private diary entry using an active-session digest and Event Date", async () => {
+    query.mockResolvedValue({ rows: [{ id: entryId }] });
+    await expect(
+      service.create(token, {
+        commandId,
+        eventDate: "2026-06-18",
+        title: "  Anniversary  ",
+        body: "A memory",
+      }),
+    ).resolves.toEqual({ id: entryId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.create_diary_entry($1,$2,$3,$4,$5) AS id",
+      [createHash("sha256").update(token).digest("hex"), commandId, "2026-06-18", "Anniversary", "A memory"],
+    );
+  });
+
+  it("rejects invalid Event Dates, oversized bodies and client-owned fields before querying", async () => {
+    await expect(
+      service.create(token, { commandId, eventDate: "2026-02-30", body: "text" }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.create(token, { commandId, eventDate: "2026-06-18", body: "text", ownerId: entryId }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("passes expected versions for update and publish and maps stale writes to conflict", async () => {
+    query.mockResolvedValueOnce({ rows: [{ version: "2" }] });
+    await expect(
+      service.update(token, entryId, {
+        commandId,
+        expectedVersion: 1,
+        eventDate: "2026-06-18",
+        title: null,
+        body: "Edited",
+      }),
+    ).resolves.toEqual({ version: 2 });
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT app_internal.update_diary_entry($1,$2,$3,$4,$5,$6,$7) AS version",
+      [createHash("sha256").update(token).digest("hex"), commandId, entryId, 1, "2026-06-18", null, "Edited"],
+    );
+
+    query.mockRejectedValueOnce({ code: "40001" });
+    await expect(
+      service.publish(token, entryId, { commandId, expectedVersion: 1 }),
+    ).rejects.toMatchObject({ kind: "conflict" });
+  });
+});

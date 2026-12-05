@@ -1,0 +1,159 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import type { createDatabase } from "@/server/database.server";
+import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
+
+export type DiaryEntry = {
+  id: string;
+  event_date: string;
+  title: string | null;
+  body: string;
+  status: "draft" | "published" | "archived" | "trashed";
+  published_at: Date | null;
+  created_at: Date;
+  updated_at: Date;
+  version: number;
+};
+
+const uuid = (value: unknown): value is string =>
+  typeof value === "string" &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+
+function sessionDigest(session: string) {
+  if (
+    !/^[A-Za-z0-9_-]{43}$/.test(session) ||
+    Buffer.from(session, "base64url").toString("base64url") !== session
+  )
+    throw new AuthProviderError("denied");
+  return createHash("sha256").update(session).digest("hex");
+}
+
+function validDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function fail(error: unknown): never {
+  if (error instanceof AuthProviderError) throw error;
+  const code = (error as { code?: string }).code;
+  if (code === "22023") throw new AuthProviderError("invalid_input");
+  if (code === "40001") throw new AuthProviderError("conflict");
+  if (code === "42501") throw new AuthProviderError("denied");
+  throw error;
+}
+
+export class DiaryService {
+  constructor(private readonly db: ReturnType<typeof createDatabase>) {}
+
+  async create(session: string, input: unknown): Promise<{ id: string }> {
+    const tokenHash = sessionDigest(session);
+    if (!input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some(
+        (key) => !["commandId", "eventDate", "title", "body"].includes(key),
+      ) ||
+      !uuid(value.commandId) ||
+      !validDate(value.eventDate) ||
+      (value.title !== undefined && value.title !== null && typeof value.title !== "string") ||
+      (typeof value.title === "string" && value.title.length > 300) ||
+      typeof value.body !== "string" ||
+      value.body.length > 20_000
+    )
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ id: string }>(
+        "SELECT app_internal.create_diary_entry($1,$2,$3,$4,$5) AS id",
+        [tokenHash, value.commandId, value.eventDate, typeof value.title === "string" ? value.title.trim() : value.title ?? null, value.body],
+      );
+      if (!result.rows[0]?.id) throw new AuthProviderError("denied");
+      return { id: result.rows[0].id };
+    } catch (error) {
+      return fail(error);
+    }
+  }
+
+  async list(session: string): Promise<DiaryEntry[]> {
+    const result = await this.db.query<DiaryEntry>(
+      "SELECT * FROM app_internal.list_diary_entries($1)",
+      [sessionDigest(session)],
+    );
+    return result.rows;
+  }
+
+  async detail(session: string, entryId: string): Promise<DiaryEntry | null> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(entryId)) throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<DiaryEntry>(
+      "SELECT * FROM app_internal.read_diary_entry($1,$2)",
+      [tokenHash, entryId],
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async update(
+    session: string,
+    entryId: string,
+    input: unknown,
+  ): Promise<{ version: number }> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(entryId) || !input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some(
+        (key) => !["commandId", "expectedVersion", "eventDate", "title", "body"].includes(key),
+      ) ||
+      !uuid(value.commandId) ||
+      !Number.isSafeInteger(value.expectedVersion) ||
+      Number(value.expectedVersion) < 1 ||
+      !validDate(value.eventDate) ||
+      (value.title !== undefined && value.title !== null && typeof value.title !== "string") ||
+      (typeof value.title === "string" && value.title.length > 300) ||
+      typeof value.body !== "string" ||
+      value.body.length > 20_000
+    )
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ version: string | number }>(
+        "SELECT app_internal.update_diary_entry($1,$2,$3,$4,$5,$6,$7) AS version",
+        [tokenHash, value.commandId, entryId, value.expectedVersion, value.eventDate, typeof value.title === "string" ? value.title.trim() : value.title ?? null, value.body],
+      );
+      if (result.rows[0]?.version === undefined) throw new AuthProviderError("denied");
+      return { version: Number(result.rows[0].version) };
+    } catch (error) {
+      return fail(error);
+    }
+  }
+
+  async publish(
+    session: string,
+    entryId: string,
+    input: unknown,
+  ): Promise<{ version: number }> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(entryId) || !input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some((key) => !["commandId", "expectedVersion"].includes(key)) ||
+      !uuid(value.commandId) ||
+      !Number.isSafeInteger(value.expectedVersion) ||
+      Number(value.expectedVersion) < 1
+    )
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ version: string | number }>(
+        "SELECT app_internal.publish_diary_entry($1,$2,$3,$4) AS version",
+        [tokenHash, value.commandId, entryId, value.expectedVersion],
+      );
+      if (result.rows[0]?.version === undefined) throw new AuthProviderError("denied");
+      return { version: Number(result.rows[0].version) };
+    } catch (error) {
+      return fail(error);
+    }
+  }
+}
