@@ -3149,3 +3149,8 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Closed Knowns task `OS-MM6X8M`; all four acceptance criteria are met. The Book Owner sees per-Page controls, confirms version-fenced inherited/private changes, and receives authoritative refreshed state; non-owner roles have no mutation control, while stale/forbidden/network failures remain accessible and do not optimistically change the shown state.
 - Desktop/mobile browser tests passed 2/2 locally. GitHub Quality run 496 (`47495572501`) completed successfully on source commit `77b2ef8bc6ec9458dc8d41223d777670b47882d1`; all 34 workflow steps passed, including audit, build, E2E, full PostgreSQL/runtime/Storage/database, Photobook desktop/mobile, auth and auth-HTTP.
 - This task added no new source changes; the UI and tests were already included at the verified source HEAD. Stage05.8.2 (delete/restore Page lifecycle) is the next in-review Stage05 task. Stage05 and the overall STAGE 00–15 Goal remain incomplete.
+
+### Stage 05.8.2 — M01 Page delete and restore revalidation — 2026-12-05
+
+- Closed Knowns task `OS-3M2B7E`. Source commit `67cc615d711f95201bab2d73d8d02d78e07729ef` is included in source HEAD `77b2ef8bc6ec9458dc8d41223d777670b47882d1`; Quality run 496 (`47495572501`) passed all 34 steps, including full PostgreSQL/runtime/Storage/database suites and Photobook desktop/mobile E2E. Its focused local regressions already covered owner/editor/denied roles, stale edit conflict, retry, Page ACL filtering, restore, and final-Page invariants.
+- Goal remains active; continue with the next unchecked Stage05 task. No production deployment or schedule was configured.
