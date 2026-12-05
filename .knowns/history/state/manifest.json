@@ -949,9 +949,9 @@
       "entityType": "task",
       "entityId": "OS-MM79TK",
       "path": "tasks/OS-MM79TK.md",
-      "hash": "b66b2f56a0498c99433ba2a5fb4a0aec4c84fa631c7bcd39b88376bdf7981755",
-      "revision": 6,
-      "headHash": "b66b2f56a0498c99433ba2a5fb4a0aec4c84fa631c7bcd39b88376bdf7981755"
+      "hash": "4197604ee6ad0ec2872de8b94b9310376298ebd3c15bfba55b3661e73d2ef48c",
+      "revision": 7,
+      "headHash": "4197604ee6ad0ec2872de8b94b9310376298ebd3c15bfba55b3661e73d2ef48c"
     },
     "task:OS-MS4HKY": {
       "entityType": "task",

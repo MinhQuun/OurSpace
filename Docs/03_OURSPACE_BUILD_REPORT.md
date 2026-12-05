@@ -3154,3 +3154,8 @@ Updated: 2026-10-29 (Asia/Saigon)
 
 - Closed Knowns task `OS-3M2B7E`. Source commit `67cc615d711f95201bab2d73d8d02d78e07729ef` is included in source HEAD `77b2ef8bc6ec9458dc8d41223d777670b47882d1`; Quality run 496 (`47495572501`) passed all 34 steps, including full PostgreSQL/runtime/Storage/database suites and Photobook desktop/mobile E2E. Its focused local regressions already covered owner/editor/denied roles, stale edit conflict, retry, Page ACL filtering, restore, and final-Page invariants.
 - Goal remains active; continue with the next unchecked Stage05 task. No production deployment or schedule was configured.
+
+### Stage 05.1 — M01 private Photobook domain and API revalidation — 2026-12-05
+
+- Closed Knowns task `OS-MM79TK`; its five acceptance criteria and focused randomized PostgreSQL/authenticated HTTP tests were already satisfied. Source commit `0f010a2d2149223d9357154b174df8f82f59586f` is included in `77b2ef8`; Quality run 496 (`47495572501`) passed all 34 steps, including audit/build, full PostgreSQL/runtime/Storage/database, Photobook desktop/mobile, and auth/auth-HTTP suites.
+- The responsive library/create UI was completed separately under task `OS-RSDNDV`. Stage05 and the overall STAGE 00–15 Goal remain incomplete.
