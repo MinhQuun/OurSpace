@@ -12,14 +12,14 @@ type Media = {
   mime_type: string;
   variants: Variant[];
 };
-type ImageElement = { id: string; type: "image"; mediaId: string; variantId: string };
+type ImageElement = { id: string; type: "image"; mediaId: string; variantId: string | null };
 
 export function pageImageElements(elements: unknown[]): ImageElement[] {
   return elements.filter((element): element is ImageElement =>
     !!element && typeof element === "object" && "type" in element &&
     element.type === "image" && "id" in element && typeof element.id === "string" &&
     "mediaId" in element && typeof element.mediaId === "string" &&
-    "variantId" in element && typeof element.variantId === "string",
+    "variantId" in element && (element.variantId === null || typeof element.variantId === "string"),
   );
 }
 
@@ -44,6 +44,7 @@ export default function PhotobookPageMedia({
   const [loaded, setLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [placing, setPlacing] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
   const [unavailable, setUnavailable] = useState<string[]>([]);
 
@@ -114,24 +115,72 @@ export default function PhotobookPageMedia({
     }
   };
 
+  const remove = async (image: ImageElement) => {
+    if (removing || !window.confirm("Gỡ ảnh khỏi trang? Ảnh gốc trong thư viện sẽ được giữ lại.")) return;
+    setRemoving(image.id);
+    setFeedback("");
+    try {
+      const response = await fetch(
+        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/media/${encodeURIComponent(image.id)}`,
+        {
+          method: "DELETE",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            commandId: crypto.randomUUID(),
+            expectedVersion: pageVersion,
+            confirmed: true,
+          }),
+        },
+      );
+      if (!response.ok) {
+        setFeedback(response.status === 409
+          ? "Trang vừa thay đổi ở nơi khác. Tải lại trang trước khi thử lại."
+          : response.status === 403
+            ? "Tài khoản này không còn quyền gỡ ảnh khỏi trang."
+            : "Chưa thể gỡ ảnh. Hãy tải lại trạng thái rồi thử lại.");
+        return;
+      }
+      setFeedback("Đã gỡ ảnh khỏi trang. Ảnh gốc trong thư viện vẫn được giữ.");
+      await onPlaced();
+    } catch {
+      setFeedback("Kết nối bị gián đoạn. Tải lại trạng thái trang trước khi thử lại.");
+    } finally {
+      setRemoving(null);
+    }
+  };
+
   const images = pageImageElements(elements);
   return (
     <section className={styles.section} aria-label="Ảnh trên trang">
       {images.length > 0 && (
         <ul className={styles.pageGrid}>
-          {images.map((image) => (
+          {images.map((image, index) => (
             <li key={image.id}>
               {unavailable.includes(image.id) ? (
                 <p className={styles.unavailable} role="status">Ảnh không còn khả dụng hoặc quyền truy cập đã thay đổi.</p>
               ) : (
                 <Image
-                  src={`/api/media/variants/${encodeURIComponent(image.variantId)}`}
+                  src={image.variantId
+                    ? `/api/media/variants/${encodeURIComponent(image.variantId)}`
+                    : `/api/media/preview/${encodeURIComponent(image.mediaId)}`}
                   alt="Ảnh trong photobook"
                   loading="lazy"
                   fill
                   unoptimized
                   onError={() => setUnavailable((current) => current.includes(image.id) ? current : [...current, image.id])}
                 />
+              )}
+              {canEdit && (
+                <button
+                  className={styles.removeButton}
+                  type="button"
+                  aria-label={`Gỡ ảnh khỏi trang ${index + 1}`}
+                  onClick={() => void remove(image)}
+                  disabled={removing !== null}
+                >
+                  {removing === image.id ? "Đang gỡ…" : "Gỡ ảnh"}
+                </button>
               )}
             </li>
           ))}

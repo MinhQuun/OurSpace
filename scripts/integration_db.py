@@ -4032,8 +4032,11 @@ COMMIT;""",self.database)
         sql("UPDATE m10.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(partner,'b')]:
             sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        outsider=str(uuid.uuid4())
+        sql(f"INSERT INTO m10.accounts(id,state) VALUES ('{outsider}','active');",self.database)
+        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{outsider}',repeat('d',64),now()+interval '1 hour');",self.database)
         role='photobook_page_media_'+uuid.uuid4().hex
-        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.register_media(text,uuid,text,text,text,uuid,bigint,text),app_internal.share_media(text,uuid,uuid,uuid,uuid,text,bigint,boolean),app_internal.place_photobook_page_media(text,uuid,uuid,uuid,bigint,uuid,uuid,uuid,boolean),app_internal.read_photobook(text,uuid),app_internal.read_media_usage_links(text,uuid) TO {role};",self.database)
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.register_media(text,uuid,text,text,text,uuid,bigint,text),app_internal.share_media(text,uuid,uuid,uuid,uuid,text,bigint,boolean),app_internal.place_photobook_page_media(text,uuid,uuid,uuid,bigint,uuid,uuid,uuid,boolean),app_internal.unlink_photobook_page_media(text,uuid,uuid,uuid,bigint,uuid,boolean),app_internal.revoke_media_usage_link_by_consumer(text,uuid,uuid,text,uuid,uuid,boolean),app_internal.read_photobook(text,uuid),app_internal.read_media_usage_links(text,uuid) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Usage link book',NULL,'portrait');",self.database)
         page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
@@ -4075,6 +4078,45 @@ COMMIT;""",self.database)
             sql(f"SET ROLE {role}; SELECT app_internal.place_photobook_page_media(repeat('a',64),'{command}','{book}','{page}',{expected},'{element}','{second_media}',NULL,true);",self.database)
         self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{second_media}';",self.database),'0')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_photobook(repeat('b',64),'{book}');",self.database),'1')
+
+        second_element=str(uuid.uuid4())
+        second_command=str(uuid.uuid4())
+        current_page_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database))
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.place_photobook_page_media(repeat('a',64),'{second_command}','{book}','{page}',{current_page_version},'{second_element}','{media}',NULL,true);",self.database),page)
+        unauthorized_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database))
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.unlink_photobook_page_media(repeat('d',64),'{uuid.uuid4()}','{book}','{page}',{unauthorized_version},'{element}',true);",self.database)
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE consumer_resource_id='{page}' AND revoked_at IS NULL;",self.database),'2')
+        remove_command=str(uuid.uuid4())
+        remove_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database))
+        remove_sql=f"SET ROLE {role}; SELECT app_internal.unlink_photobook_page_media(repeat('a',64),'{remove_command}','{book}','{page}',{remove_version},'{element}',true);"
+        self.assertEqual(sql(remove_sql,self.database),page)
+        self.assertEqual(sql(remove_sql,self.database),page)
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE consumer_resource_id='{page}' AND placement_id='{element}' AND revoked_at IS NOT NULL;",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE consumer_resource_id='{page}' AND placement_id='{second_element}' AND revoked_at IS NULL;",self.database),'1')
+        remaining=json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database))
+        self.assertEqual([item['id'] for item in remaining],[second_element])
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.binary_objects WHERE resource_id='{media}' AND purpose='original';",self.database),'1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.unlink_photobook_page_media(repeat('a',64),'{remove_command}','{book}','{page}',{remove_version},'{second_element}',true);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.unlink_photobook_page_media(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{remove_version},'{second_element}',true);",self.database)
+
+        # Book Editors cannot write a private Page until the Page Editor grant is current.
+        sql(f"UPDATE m01.pages SET access_mode='private' WHERE id='{page}';",self.database)
+        private_page_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database))
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.unlink_photobook_page_media(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',{private_page_version},'{second_element}',true);",self.database)
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{page}','{owner}','{partner}','{space}','editor');",self.database)
+        # A current private-Page Editor can remove the placement after its source is trashed.
+        sql(f"UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
+        trashed_remove_command=str(uuid.uuid4())
+        trashed_remove_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database))
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.unlink_photobook_page_media(repeat('b',64),'{trashed_remove_command}','{book}','{page}',{trashed_remove_version},'{second_element}',true);",self.database),page)
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE consumer_resource_id='{page}' AND placement_id IN ('{element}','{second_element}') AND revoked_at IS NOT NULL;",self.database),'2')
+        self.assertEqual(json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database)),[])
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.binary_objects WHERE resource_id='{media}' AND purpose='original';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id IN ('{remove_command}','{trashed_remove_command}');",self.database),'2')
 
     def test_m01_reorder_supports_more_than_1000_pages(self):
         migrate(database=self.database); seed(self.database)

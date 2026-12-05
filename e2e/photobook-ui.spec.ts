@@ -262,6 +262,17 @@ test("photobook library creates a private book and hides it from another account
       { id: placedElement!.id, type: "image", mediaId, variantId },
       { id: expect.any(String), type: "text", text: "Published text" },
     ]);
+    page.once("dialog", (dialog) => dialog.accept());
+    const unlinkResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/media/${placedElement!.id}`) && response.request().method() === "DELETE",
+    );
+    await page.getByRole("button", { name: "Gỡ ảnh khỏi trang 1" }).click();
+    expect((await unlinkResponse).status()).toBe(200);
+    await expect(page.getByRole("img", { name: "Ảnh trong photobook" })).toHaveCount(0);
+    expect((await db.query("SELECT count(*)::int AS count FROM m02.media_usage_links WHERE id IN (SELECT id FROM m02.media_usage_links WHERE consumer_resource_id=$1 AND placement_id=$2) AND revoked_at IS NOT NULL", [pageId, placedElement!.id])).rows[0].count).toBe(1);
+    expect((await db.query("SELECT count(*)::int AS count FROM app_internal.binary_objects WHERE resource_id=$1 AND purpose='original'", [mediaId])).rows[0].count).toBe(1);
+    await page.reload();
+    await expect(page.getByRole("img", { name: "Ảnh trong photobook" })).toHaveCount(0);
     expect((await db.query("SELECT id FROM m01.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])).rows[0].id).toBe(pageId);
     await page.getByRole("link", { name: "← Thư viện" }).click();
     await expect(page.getByText(title, { exact: true })).toBeVisible();

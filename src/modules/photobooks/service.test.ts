@@ -205,6 +205,22 @@ describe("PhotobookService", () => {
     ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
   });
+  it("validates and stores a Page image unlink command", async () => {
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const elementId = "50000000-0000-4000-8000-000000000001";
+    query.mockResolvedValue({ rows: [{ unlink_photobook_page_media: pageId }] });
+    const input = { commandId, expectedVersion: 3, confirmed: true };
+    await expect(service.removePageMedia(token, bookId, pageId, elementId, input)).resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.unlink_photobook_page_media($1,$2,$3,$4,$5,$6,$7)",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 3, elementId, true],
+    );
+    query.mockReset();
+    await expect(service.removePageMedia(token, bookId, pageId, elementId, { ...input, mediaId: elementId }))
+      .rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it("validates and sends page title/text edits to the versioned command", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";
