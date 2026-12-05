@@ -60,6 +60,12 @@ function sessionDigest(session: string) {
   return createHash("sha256").update(session).digest("hex");
 }
 
+function databaseFailureReason(error: unknown): string | null {
+  if (!error || typeof error !== "object") return null;
+  const reason = (error as { reason?: unknown }).reason;
+  return typeof reason === "string" ? reason : null;
+}
+
 export class PhotobookService {
   constructor(private readonly db: ReturnType<typeof createDatabase>) {}
 
@@ -401,6 +407,14 @@ export class PhotobookService {
       return { pageId };
     } catch (error) {
       if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (reason) {
+        if (reason === "denied") throw new AuthProviderError("denied");
+        if (reason === "conflict") throw new AuthProviderError("conflict");
+        if (reason === "invalid_input")
+          throw new AuthProviderError("invalid_input");
+        throw error;
+      }
       const code = (error as { code?: string }).code;
       if (code === "22023") throw new AuthProviderError("invalid_input");
       if (code === "40001") throw new AuthProviderError("conflict");
@@ -455,9 +469,95 @@ export class PhotobookService {
       return { pageId };
     } catch (error) {
       if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (reason) {
+        if (reason === "denied") throw new AuthProviderError("denied");
+        if (reason === "conflict") throw new AuthProviderError("conflict");
+        if (reason === "invalid_input")
+          throw new AuthProviderError("invalid_input");
+        throw error;
+      }
       const code = (error as { code?: string }).code;
       if (code === "22023") throw new AuthProviderError("invalid_input");
       if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
+  async shareAndPlacePageMedia(
+    session: string,
+    bookId: string,
+    pageId: string,
+    input: unknown,
+  ): Promise<{ pageId: string }> {
+    const tokenHash = sessionDigest(session);
+    if (
+      !uuid(bookId) ||
+      !uuid(pageId) ||
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input)
+    )
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some(
+        (key) =>
+          ![
+            "commandId",
+            "expectedVersion",
+            "elementId",
+            "mediaId",
+            "variantId",
+            "shareMode",
+            "confirmed",
+          ].includes(key),
+      ) ||
+      !uuid(value.commandId) ||
+      !Number.isSafeInteger(value.expectedVersion) ||
+      Number(value.expectedVersion) < 1 ||
+      !uuid(value.elementId) ||
+      !uuid(value.mediaId) ||
+      (value.variantId !== null && !uuid(value.variantId)) ||
+      !["share_existing", "shared_copy"].includes(String(value.shareMode)) ||
+      value.confirmed !== true
+    )
+      throw new AuthProviderError("invalid_input");
+
+    try {
+      const result = await this.db.query<{ share_and_place_photobook_page_media: string }>(
+        "SELECT app_internal.share_and_place_photobook_page_media($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+        [
+          tokenHash,
+          value.commandId,
+          bookId,
+          pageId,
+          value.expectedVersion,
+          value.elementId,
+          value.mediaId,
+          value.variantId,
+          value.shareMode,
+          value.confirmed,
+        ],
+      );
+      if (result.rows[0]?.share_and_place_photobook_page_media !== pageId)
+        throw new AuthProviderError("denied");
+      return { pageId };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (reason) {
+        if (reason === "denied") throw new AuthProviderError("denied");
+        if (reason === "conflict") throw new AuthProviderError("conflict");
+        if (reason === "invalid_input")
+          throw new AuthProviderError("invalid_input");
+        throw error;
+      }
+      const code = (error as { code?: string }).code;
+      if (code === "22023") throw new AuthProviderError("invalid_input");
+      if (code === "40001" || code === "23505")
+        throw new AuthProviderError("conflict");
       if (code === "42501") throw new AuthProviderError("denied");
       throw error;
     }

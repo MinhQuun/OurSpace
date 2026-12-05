@@ -45,6 +45,8 @@ export default function PhotobookPageMedia({
   const [loading, setLoading] = useState(false);
   const [placing, setPlacing] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [shareChoice, setShareChoice] = useState<{ item: Media; variant: Variant } | null>(null);
+  const [pendingShare, setPendingShare] = useState<{ itemId: string; mode: "share_existing" | "shared_copy"; body: { commandId: string; expectedVersion: number; elementId: string; mediaId: string; variantId: string; shareMode: "share_existing" | "shared_copy"; confirmed: true } } | null>(null);
   const [feedback, setFeedback] = useState("");
   const [unavailable, setUnavailable] = useState<string[]>([]);
 
@@ -81,9 +83,11 @@ export default function PhotobookPageMedia({
     if (placing) return;
     setPlacing(item.id);
     setFeedback("");
+    setShareChoice(null);
     try {
       const response = await fetch(
-        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/media`,
+        "/api/photobooks/" + encodeURIComponent(bookId) + "/pages/" +
+          encodeURIComponent(pageId) + "/media",
         {
           method: "POST",
           credentials: "same-origin",
@@ -99,17 +103,82 @@ export default function PhotobookPageMedia({
         },
       );
       if (!response.ok) {
-        setFeedback(response.status === 409
-          ? "Trang vừa thay đổi ở nơi khác. Tải lại trang trước khi thử lại."
-          : response.status === 403
-            ? "Ảnh chưa được chia sẻ với tất cả người đọc của trang. Chia sẻ ảnh rõ ràng trong thư viện rồi thử lại."
+        if (response.status === 403) {
+          setShareChoice({ item, variant });
+          setFeedback("");
+        } else {
+          setFeedback(response.status === 409
+            ? "Trang vừa thay đổi ở nơi khác. Tải lại trang trước khi thử lại."
             : "Chưa thể thêm ảnh. Hãy kiểm tra quyền truy cập và thử lại.");
+        }
         return;
       }
+      setPendingShare(null);
       setFeedback("Đã thêm ảnh vào trang photobook.");
       await onPlaced();
     } catch {
       setFeedback("Kết nối bị gián đoạn. Tải lại trạng thái trang trước khi thử lại.");
+    } finally {
+      setPlacing(null);
+    }
+  };
+
+  const shareAndPlace = async (
+    item: Media,
+    variant: Variant,
+    mode: "share_existing" | "shared_copy",
+    retry = false,
+  ) => {
+    if (placing) return;
+    let attempt = pendingShare;
+    if (!retry || !attempt || attempt.itemId !== item.id || attempt.mode !== mode) {
+      if (pendingShare) return;
+      attempt = {
+        itemId: item.id,
+        mode,
+        body: {
+          commandId: crypto.randomUUID(),
+          expectedVersion: pageVersion,
+          elementId: crypto.randomUUID(),
+          mediaId: item.id,
+          variantId: variant.id,
+          shareMode: mode,
+          confirmed: true,
+        },
+      };
+      setPendingShare(attempt);
+    }
+    setPlacing(item.id);
+    setFeedback("");
+    try {
+      const response = await fetch(
+        "/api/photobooks/" + encodeURIComponent(bookId) + "/pages/" +
+          encodeURIComponent(pageId) + "/media/share",
+        {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(attempt.body),
+        },
+      );
+      if (!response.ok) {
+        setPendingShare(null);
+        setFeedback(response.status === 409
+          ? "Trang hoặc ảnh đã thay đổi. Tải lại trạng thái rồi xác nhận lại lựa chọn."
+          : response.status === 403
+            ? "Tài khoản này không có quyền chia sẻ ảnh vào trang."
+            : "Chưa thể chia sẻ và thêm ảnh. Hãy tải lại trạng thái rồi thử lại.");
+        return;
+      }
+      setPendingShare(null);
+      setShareChoice(null);
+      setFeedback(mode === "shared_copy"
+        ? "Đã tạo bản sao chia sẻ và thêm vào trang; ảnh gốc vẫn riêng tư."
+        : "Đã chia sẻ ảnh gốc với người đọc trang và thêm vào trang.");
+      await onPlaced();
+    } catch {
+      setPendingShare(attempt);
+      setFeedback("Kết nối bị gián đoạn. Thử lại đúng thao tác đã xác nhận để tránh tạo bản sao trùng.");
     } finally {
       setPlacing(null);
     }
@@ -217,10 +286,54 @@ export default function PhotobookPageMedia({
                     <strong>{item.title || "Ảnh chưa đặt tên"}</strong>
                     <span>{item.mime_type}</span>
                     {variant ? (
-                      <button type="button" onClick={() => void place(item, variant)} disabled={placing !== null}>
+                      <button type="button" onClick={() => void place(item, variant)} disabled={placing !== null || pendingShare !== null}>
                         {placing === item.id ? "Đang thêm…" : "Thêm vào trang"}
                       </button>
                     ) : <Link href="/media">Tạo phiên bản ảnh trong thư viện</Link>}
+                    {shareChoice?.item.id === item.id && variant && (
+                      <div className={styles.shareChoice} role="group" aria-label="Quyết định quyền riêng tư cho ảnh">
+                        <strong>Ảnh này chưa được chia sẻ với người đọc trang.</strong>
+                        <p>Chọn rõ cách xử lý. Nếu giữ riêng tư, ảnh sẽ không được chèn vào trang chung.</p>
+                        {pendingShare?.itemId === item.id ? (
+                          <button
+                            type="button"
+                            onClick={() => void shareAndPlace(item, variant, pendingShare.mode, true)}
+                            disabled={placing !== null}
+                          >
+                            Thử lại thao tác đã xác nhận
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void shareAndPlace(item, variant, "share_existing")}
+                              disabled={placing !== null || pendingShare !== null}
+                            >
+                              Chia sẻ ảnh gốc với người đọc trang
+                            </button>
+                            <p>Người đọc cũng có thể xem ảnh gốc ở những nơi khác được chia sẻ.</p>
+                            <button
+                              type="button"
+                              onClick={() => void shareAndPlace(item, variant, "shared_copy")}
+                              disabled={placing !== null || pendingShare !== null}
+                            >
+                              Tạo bản sao chia sẻ
+                            </button>
+                            <p>Bản sao mới dùng ảnh gốc; ảnh gốc của bạn vẫn riêng tư và độc lập.</p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShareChoice(null);
+                                setFeedback("Ảnh vẫn riêng tư; chưa chia sẻ hoặc thêm ảnh này vào trang.");
+                              }}
+                              disabled={pendingShare !== null}
+                            >
+                              Giữ riêng tư
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </li>
               );

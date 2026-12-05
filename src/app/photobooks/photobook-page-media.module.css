@@ -23,4 +23,6 @@
 .mediaInfo button { width: 100%; }
 .mediaInfo a { display: flex; min-height: 44px; align-items: center; color: var(--accent); font-weight: 700; }
 .feedback { color: var(--error-ink); line-height: 1.5; }
+.shareChoice { display: grid; gap: .5rem; padding: .75rem; border: 1px solid #b45309; border-radius: .75rem; background: #fff7ed; }
+.shareChoice p { margin: 0; font-size: .875rem; line-height: 1.45; }
 @media (max-width: 600px) { .picker { padding: .8rem; } .search { grid-template-columns: 1fr; } .search label { grid-column: auto; } .mediaGrid { grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr)); } .mediaPreview,.noPreview { height: 8rem; } }
