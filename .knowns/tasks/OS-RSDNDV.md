@@ -11,7 +11,7 @@ labels:
   - ui
   - mobile
 createdAt: '2026-12-03T04:50:43.716Z'
-updatedAt: '2026-12-04T15:06:07.558Z'
+updatedAt: '2026-12-05T00:37:06.507Z'
 completedAt: '2026-12-04T09:09:01.592Z'
 timeSpent: 1278
 parent: OS-MM79TK
@@ -67,5 +67,7 @@ Fixes for the three findings from reviewer checkpoint 9f96479 were pushed as 123
 
 
 2026-12-04 review follow-up for REV-0020: added a disabled-by-default deliberate Playwright assertion probe and a Quality workflow guard that requires the marker and non-zero Playwright exit. Local execution reached the deliberate assertion and exited 1. The updated workflow still needs a successful CI run before REV-0020 is verified.
+
+2026-12-05: GitHub Quality run 47453909872 passed on commit 5bccf7a. It executed the deliberate failure-propagation probe and the required desktop/mobile Photobook privacy E2E; Findings REV-0020 is now VERIFIED_FIXED.
 <!-- SECTION:NOTES:END -->
 

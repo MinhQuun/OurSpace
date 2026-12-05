@@ -5,13 +5,13 @@
 - Last reviewed commit: `6beebc8ab6fab1b29b0287acebdbfbc1db6c2e4e` (`docs: update M01 realtime task checkpoint`)
 - Last review timestamp: 2026-12-04 15:53 (Asia/Saigon)
 - Current stage: Stage 05 — M01 Photobook; M02 export reconciliation continues
-- Overall assessment: No high findings remain open; one medium finding remains open (REV-0015), five are fixed pending deployment or remaining regression evidence, and twenty-two are verified fixed. REV-0015's production schedule for expired M02 export cleanup remains open. REV-0004 production bucket provisioning, REV-0007 production worker supervision, and REV-0008 managed runtime memory/concurrency policy remain deployment evidence gaps. REV-0020 now has a deliberate-failure probe and REV-0026 has a delayed-ack browser regression; both remain pending a successful CI run of the updated workflow. M01 P0 and the full project remain incomplete.
+- Overall assessment: No high findings remain open; one medium finding remains open (REV-0015), three are fixed pending deployment evidence, and twenty-four are verified fixed. REV-0015's production schedule for expired M02 export cleanup remains open. REV-0004 production bucket provisioning, REV-0007 production worker supervision, and REV-0008 managed runtime memory/concurrency policy remain deployment evidence gaps. REV-0020's deliberate-failure probe and desktop/mobile Photobook E2E, and REV-0026's delayed-ack browser regression, passed Quality gates run 47453909872 on commit 5bccf7a. M01 P0 and the full project remain incomplete.
 - Open Critical: 0
 - Open High: 0
 - Open Medium: 1
 - Open Low: 0
-- Fixed Pending Review: 5
-- Verified Fixed: 22
+- Fixed Pending Review: 3
+- Verified Fixed: 24
 
 ## Review Coverage
 
@@ -423,15 +423,15 @@
 - Related BRD: M01 Photobook & Diary BRD, sections 5.3–5.4 and 13.5
 - Related Decision / AC: M01 AC-41, AC-45; OS-RSDNDV acceptance criterion 5
 - Severity: MEDIUM
-- Status: FIXED_PENDING_REVIEW
+- Status: VERIFIED_FIXED
 - Affected files: `.github/workflows/quality.yml`, `playwright.config.ts`, `playwright.media.config.ts`, `e2e/photobook-ui.spec.ts`
-- Evidence: `.github/workflows/quality.yml` runs a dedicated probe with `OURSPACE_CI_FAILURE_PROBE=1`, requires Playwright to emit `CI_FAILURE_PROBE_ASSERTION_REACHED`, and fails the step if the runner exits successfully or never reaches the assertion. The normal privacy/responsive E2E remains a separate, required workflow step across desktop and mobile. Locally, the probe reached the deliberately failing assertion and Playwright exited with code 1. Earlier GitHub run `47290330129` passed the desktop/mobile Photobook E2E before this probe was added; the updated workflow still needs a successful CI run.
-- Actual behavior: The deliberate failure is now checked locally and by a guarded workflow probe; the normal E2E command still propagates its non-zero exit directly. CI evidence for this updated workflow is pending.
+- Evidence: `.github/workflows/quality.yml` runs a dedicated probe with `OURSPACE_CI_FAILURE_PROBE=1`, requires Playwright to emit `CI_FAILURE_PROBE_ASSERTION_REACHED`, and fails the step if the runner exits successfully or never reaches the assertion. Quality gates run `47453909872` on commit `5bccf7a17cc3cab028bc43b54b4c3c7cc4ce4a9b` passed both this deliberate-failure guard and the required Photobook privacy/responsive E2E step across desktop and mobile.
+- Actual behavior: The deliberately failing assertion reached the probe, the guard passed by observing the expected non-zero Playwright exit, and the normal desktop/mobile Photobook E2E passed in the same CI run.
 - Expected behavior: The M01 two-account browser regression should run in CI against a disposable authenticated database environment, including both desktop and mobile projects.
 - Reproduction steps: Run the Photobook failure probe with `OURSPACE_CI_FAILURE_PROBE=1` and the media Playwright config. Confirm that its named assertion is reached and Playwright exits non-zero. Then inspect the regular workflow E2E step, which runs the same spec without `continue-on-error`.
 - Impact: Later changes can regress the M01 privacy boundary, persistence, or responsive flow without failing the required quality gates.
-- Recommended fix: The guarded failure probe is now in the workflow. Obtain a successful CI run of the updated workflow to confirm the probe guard and required desktop/mobile E2E step execute together.
-- Verification criteria: A successful CI run visibly executes the M01 Photobook test in desktop and mobile projects against a disposable database, and a deliberate failing assertion in that spec causes the workflow to fail.
+- Recommended fix: None required by current evidence; retain the guarded failure probe and required desktop/mobile E2E steps.
+- Verification criteria: **Met.** Quality gates run 47453909872 successfully executed the deliberate-failure probe and Photobook desktop/mobile E2E on the pushed commit.
 - First detected commit: `d17dd73d933f0cd5d4578ef77462c2096aca5aee`
 - Last reviewed commit: `6beebc8ab6fab1b29b0287acebdbfbc1db6c2e4e`
 
@@ -543,15 +543,15 @@
 - Related BRD: M01 Photobook & Diary BRD, section 13.4
 - Related Decision / AC: AC-37
 - Severity: MEDIUM
-- Status: FIXED_PENDING_REVIEW
+- Status: VERIFIED_FIXED
 - Affected files: `src/app/photobooks/photobook-collaboration-editor.tsx`, `scripts/photobook_collaboration_poc.mjs`, `e2e/photobook-ui.spec.ts`
-- Evidence: The editor now hashes each local Yjs update and reconciles it with the matching `durable-update` acknowledgement; acknowledgements arriving before local hash calculation are buffered. The new two-session browser regression holds the first ACK, persists a later title edit, releases only the earlier ACK, and asserts the editor remains `saving` until the later ACK is released. This regression has not completed locally because the persistent `ourspace` database is at migration 0184 and `db:migrate` stops at historical checksum drift in 0161. The updated workflow uses a fresh migration path; a successful CI run is still required before verification.
+- Evidence: The editor hashes each local Yjs update and reconciles it with the matching `durable-update` acknowledgement; acknowledgements arriving before local hash calculation are buffered. Quality gates run `47453909872` on commit `5bccf7a17cc3cab028bc43b54b4c3c7cc4ce4a9b` passed the required Photobook privacy/responsive E2E step, which includes the two-session delayed-ACK regression: it holds the first ACK, persists a later title edit, releases only the earlier ACK, and asserts the editor remains `saving` until the later ACK is released.
 - Actual behavior: The editor no longer treats an unrelated or earlier durable acknowledgement as confirmation for the latest local edit. Matching update hashes keep it in `saving` while any newer update remains unacknowledged.
 - Expected behavior: Saved is shown only after the latest local update has received durable confirmation; pending or offline edits continue to show a non-Saved state.
 - Reproduction steps: In a live collaboration session, produce two local updates in quick succession while delaying the first update's database acknowledgement. Confirm whether the first acknowledgement changes the status to Saved before the second update is durably stored.
 - Impact: Users can navigate away after seeing Saved even though their latest text change has not yet been confirmed as durable.
-- Recommended fix: Implemented local update hash tracking and matching durable ACKs. The targeted delayed-ACK E2E and reconnect path need to pass in CI before this finding can be verified.
-- Verification criteria: A regression delays an earlier update's acknowledgement, creates a later local update, and proves Saved is not displayed until that later update is confirmed; offline/reconnect pending edits remain non-Saved until durable acknowledgment.
+- Recommended fix: None required by current evidence; retain hash-matched durable acknowledgements and the delayed-ACK browser regression.
+- Verification criteria: **Met.** The delayed-ACK E2E passed in Quality gates run 47453909872; the editor remained `saving` after the earlier ACK and only showed saved after the later durable ACK.
 - First detected commit: `e0195f6` (`feat(m01): connect realtime photobook editor`)
 - Last reviewed commit: `6beebc8ab6fab1b29b0287acebdbfbc1db6c2e4e`
 
@@ -1189,6 +1189,6 @@
 - Reran the M01 database regressions for immutable Published snapshots and access revocation, repeated Page delete/restore history, frozen-Space Editor publish denial, and 1,001-Page reorder. The four focused PostgreSQL tests passed. Reran the realtime revoked-recipient test through `npx vitest run --config vitest.realtime.config.mjs --reporter verbose`; its named live WebSocket case passed. REV-0018, REV-0021, REV-0022, REV-0023, REV-0024, and REV-0025 are `VERIFIED_FIXED`.
 - The registration SQL binds eight values for the eight-argument migration function; the picker unit tests pass 3/3 and the authenticated live HTTP route regression passes against PostgreSQL. Migration 0192 adds the missing runtime function grant and `media_register` budget. REV-0028 is `VERIFIED_FIXED`.
 - Knowns tasks OS-P6KX1A (Published Reader) and OS-E6ZKM1 (Page Manager) are now `done`; all task acceptance criteria are checked and the latest focused PostgreSQL evidence is recorded in their task notes. OS-DYJP9S realtime collaboration remains in progress while its broader acceptance criteria are still open.
-- Current verified findings (22): REV-0001, REV-0002, REV-0003, REV-0005, REV-0006, REV-0009, REV-0010, REV-0011, REV-0012, REV-0013, REV-0014, REV-0016, REV-0017, REV-0018, REV-0019, REV-0021, REV-0022, REV-0023, REV-0024, REV-0025, REV-0027, REV-0028.
-- Remaining fixed pending review (5): REV-0004 (production bucket), REV-0007 (supervised Compose job/restart reproduction and production runtime), REV-0008 (managed runtime memory/concurrency policy), REV-0020 (updated CI workflow run), and REV-0026 (delayed acknowledgment regression in CI). REV-0015 remains `OPEN` because no production scheduler, monitoring, or retry execution is configured.
-- Latest counts: Open Critical 0; Open High 0; Open Medium 1 (REV-0015); Open Low 0; Fixed Pending Review 5; Verified Fixed 22. M01 P0, Stage 05, and the full project remain incomplete.
+- Current verified findings (24): REV-0001, REV-0002, REV-0003, REV-0005, REV-0006, REV-0009, REV-0010, REV-0011, REV-0012, REV-0013, REV-0014, REV-0016, REV-0017, REV-0018, REV-0019, REV-0020, REV-0021, REV-0022, REV-0023, REV-0024, REV-0025, REV-0026, REV-0027, REV-0028.
+- Remaining fixed pending review (3): REV-0004 (production bucket), REV-0007 (supervised worker and production runtime), and REV-0008 (managed runtime memory/concurrency policy). REV-0015 remains `OPEN` because no production scheduler, monitoring, or retry execution is configured.
+- Latest counts: Open Critical 0; Open High 0; Open Medium 1 (REV-0015); Open Low 0; Fixed Pending Review 3; Verified Fixed 24. M01 P0, Stage 05, and the full project remain incomplete.

@@ -13,7 +13,7 @@ labels:
   - durability
   - authorization
 createdAt: '2026-12-04T03:49:06.223Z'
-updatedAt: '2026-12-04T15:06:05.243Z'
+updatedAt: '2026-12-05T00:37:08.704Z'
 timeSpent: 0
 parent: OS-P6KX1A
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -88,5 +88,7 @@ Source checkpoint `37af4be9abb3e20e4d703b3f92879d826ff5ff97` (`feat(m01): issue 
 
 
 2026-12-04 review-finding follow-up: the editor reconciles local Yjs update SHA-256 hashes with matching durable-update acknowledgements and buffers acknowledgements that arrive before local hashing completes. Added a two-edit Playwright regression that holds the earlier durable ACK, persists a newer edit, releases the earlier ACK and asserts the editor remains saving until the newest ACK. The regression is wired into the existing desktop/mobile Photobook workflow but could not be verified locally because the persistent ourspace DB is at migration 0184 and db:migrate stops on the existing 0161 checksum drift. `npm run lint` and `npm run typecheck` pass. Keep ACs unchecked and task in progress until the updated CI E2E run completes.
+
+2026-12-05: GitHub Quality run 47453909872 passed on commit 5bccf7a, including the Photobook two-session delayed-ACK regression. Findings REV-0026 is now VERIFIED_FIXED; broader realtime collaboration acceptance criteria keep this task in progress.
 <!-- SECTION:NOTES:END -->
 

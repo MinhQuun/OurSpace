@@ -3094,9 +3094,14 @@ Updated: 2026-10-29 (Asia/Saigon)
 
 - Re-ran `npm test`: 27 files / 123 tests passed; `npm run test:requirements`: 18/18; `npm run lint` and `npm run typecheck` passed.
 - Re-ran the full PostgreSQL suite with Docker Engine access: `npm run test:db` passed 77/77 against randomized test databases. This includes the M02 stale-upload lease/reclaim/orphan-cleanup test for migration 0193. The first full run exposed only a teardown issue in that test; its cleanup now drops the probe role after the per-test database teardown, and the full suite passes.
-- Findings remain 22 `VERIFIED_FIXED`, 5 `FIXED_PENDING_REVIEW`, and 1 `OPEN`. REV-0004/0007/0008 still need target-runtime provisioning and resource evidence; REV-0020/0026 need a successful CI run of the updated workflow; REV-0015 needs a recurring production cleanup schedule plus monitoring/retry verification. No production service was configured or deployed.
+- At this checkpoint Findings recorded 22 `VERIFIED_FIXED`, 5 `FIXED_PENDING_REVIEW`, and 1 `OPEN`. REV-0004/0007/0008 still need target-runtime provisioning and resource evidence; REV-0020/0026 were waiting for CI; REV-0015 needed a recurring production cleanup schedule plus monitoring/retry verification. No production service was configured or deployed.
 
 ## CI recheck after push — 2026-12-05
 
 - Commit `a6374cb` was pushed to `origin/master`. GitHub Quality run `47452887716` passed lint, typecheck, Vitest (123/123), and requirements (18/18), then stopped at `scripts/audit_repository.py`: `.env.example`'s new non-secret `MEDIA_EXPORT_CLEANUP_BATCH_SIZE=100` default was missing from the scanner's exact safe-default list, so later workflow gates were skipped.
 - Added that exact default to the `.env.example` allowlist and expanded its regression fixture. The audit unit tests passed 8/8, requirements passed 18/18, and a fresh full repository scan passed over 2,826 history blobs with no findings. REV-0020 and REV-0026 remain pending until the corrected workflow completes successfully; production-dependent findings remain open/pending as listed above.
+
+## Corrected Quality gates run — 2026-12-05
+
+- Commit `5bccf7a17cc3cab028bc43b54b4c3c7cc4ce4a9b` is on `origin/master`. GitHub Quality run `47453909872` completed successfully. It passed lint, typecheck, Vitest (123/123), requirements (18/18), the repository audit, production dependency audit, build, default E2E, PostgreSQL integration, runtime provisioning, local Storage, the deliberate-failure propagation probe, Photobook desktop/mobile privacy E2E, database tests, and auth/auth-HTTP checks.
+- REV-0020 and REV-0026 are now `VERIFIED_FIXED` based on the successful CI probes and browser regression. Current Findings counts are 24 `VERIFIED_FIXED`, 3 `FIXED_PENDING_REVIEW` (REV-0004/0007/0008), and 1 `OPEN` (REV-0015). No production environment or recurring scheduler was configured.
