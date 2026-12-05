@@ -1,7 +1,7 @@
 ---
 id: OS-DYJP9S
 title: Stage05.11 — M01 realtime browser editor and durable page sync
-status: in-review
+status: done
 priority: high
 labels:
   - stage05
@@ -13,7 +13,8 @@ labels:
   - durability
   - authorization
 createdAt: '2026-12-04T03:49:06.223Z'
-updatedAt: '2026-12-05T06:46:41.785Z'
+updatedAt: '2026-12-05T08:01:10.380Z'
+completedAt: '2026-12-05T08:01:10.380Z'
 timeSpent: 0
 parent: OS-P6KX1A
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -102,5 +103,7 @@ Source checkpoint `37af4be9abb3e20e4d703b3f92879d826ff5ff97` (`feat(m01): issue 
 
 
 2026-12-05 current-HEAD CI verification: GitHub Quality run 47488325633 (run 493) succeeded for exact HEAD 1211ac037e91d6be7dad7b28be8c2c9a31529f45. Its Photobook Playwright matrix ran 6 cases: 4 passed across desktop/mobile; the two skipped cases were the conditional failure-propagation probe, separately enabled and verified by the workflow guard. The collaboration test covers same-text convergence, concurrent disjoint title/text edits, canonical PostgreSQL persistence, durable ACK, reconnect, reload, presence, and revoke denial. All five task ACs are checked; status moved to in-review. M01 realtime P0 remains incomplete beyond this text-edit slice.
+
+Closed this scoped browser text-editor slice after CI. GitHub Quality run 493 (47488325633) passed its exact source HEAD and verified same-text convergence, disjoint title/text edits, database durability, matching durable ACK, reconnect, reload persistence, presence and revocation across desktop/mobile. Later Quality run 496 (47495572501) passed all 34 steps including full DB/runtime/Storage/database, Photobook desktop/mobile, auth and auth-HTTP on source HEAD 77b2ef8, which retains the same realtime source. This closes only the defined text-edit slice; broader M01 realtime requirements and Stage05 remain incomplete.
 <!-- SECTION:NOTES:END -->
 

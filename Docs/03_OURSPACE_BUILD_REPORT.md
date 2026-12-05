@@ -3174,3 +3174,8 @@ Updated: 2026-10-29 (Asia/Saigon)
 
 - Closed Knowns task `OS-8NENJ1` as a local-only proof. Real two-account PostgreSQL/Hocuspocus tests cover concurrent Yjs changes, frame-by-frame authorization, Viewer/Commenter/unauthorized denial, revocation, durable commit-before-acknowledgment, restart/reconnect, and measured propagation latency. This does not claim production readiness or completion of all M01 realtime P0.
 - The POC source is included in verified HEAD `77b2ef8`; GitHub Quality run 496 (`47495572501`) passed all 34 steps, including PostgreSQL/runtime/Storage and Photobook desktop/mobile E2E.
+
+### Stage 05.11 — M01 realtime browser text-edit slice — 2026-12-05
+
+- Closed Knowns task `OS-DYJP9S` for its scoped browser text-editor acceptance only. Quality run 493 (`47488325633`) passed on its exact source HEAD and verified same-text convergence, concurrent title/text edits, canonical PostgreSQL persistence, matching durable acknowledgments, reconnect, reload persistence, presence, revocation, and desktop/mobile browser paths. Later Quality run 496 (`47495572501`) passed all 34 steps on source HEAD `77b2ef8`, which retains the same realtime code.
+- Broader M01 realtime P0 and Stage05 remain incomplete; do not treat this text-edit slice as completion of all collaboration/editor requirements.
