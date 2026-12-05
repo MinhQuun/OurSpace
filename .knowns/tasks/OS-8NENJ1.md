@@ -1,7 +1,7 @@
 ---
 id: OS-8NENJ1
 title: Stage05.9 — M01 realtime collaboration local POC
-status: in-review
+status: done
 priority: high
 labels:
   - stage05
@@ -11,7 +11,8 @@ labels:
   - poc
   - collaboration
 createdAt: '2026-12-04T02:55:02.624Z'
-updatedAt: '2026-12-04T03:32:17.737Z'
+updatedAt: '2026-12-05T08:00:28.390Z'
+completedAt: '2026-12-05T08:00:28.390Z'
 timeSpent: 0
 parent: OS-P6KX1A
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -54,5 +55,7 @@ Run the mandatory Architecture A realtime proof of concept before choosing the e
 Focused PostgreSQL + real Hocuspocus WebSocket probe passes with independent Owner, Editor, Viewer, Commenter, and unauthorized session fixtures. Concurrent Y.Text/object/page-order updates converge; Viewer, Commenter, and unshared active account receive no Draft bytes; each incoming frame is reauthorized; revocation closes the live writer; Yjs updates are stored as binary records with audit/outbox in the same PostgreSQL transaction before acknowledgment and broadcast; server restart reconnect restores committed state; Published state is write-denied. Measured local propagation: 32.11 ms, 2 persisted updates. npm lint, typecheck, Vitest 27 files/119 tests, requirements 18/18, Next.js build 103 pages, Python compilation, node --check, and git diff --check pass. npm audit endpoint could not be reached in this run; prior dependency audit/fix was clean. This is a local architecture POC only; no browser/mobile editor, deployment, or full M01 P0 claim.
 
 Source commit 68f07e0857729dc36eb4a308bd781304817de7fc pushed to origin/master and verified against git ls-remote. Build Report records the test evidence; `npm audit --omit=dev --audit-level=high` could not access registry.npmjs.org during this run, so that check remains unverified.
+
+Closed the local-architecture POC only; this is not production readiness or completion of all M01 realtime P0. Existing real two-account PostgreSQL/Hocuspocus evidence covers concurrent Yjs text/object/page changes, per-frame ACL/revocation, Viewer/Commenter denial, durable PostgreSQL acknowledgment, restart/reconnect, and measured local propagation. Source is included in tested HEAD 77b2ef8; GitHub Quality run 496 (47495572501) passed all 34 steps including full DB/runtime/Storage and Photobook desktop/mobile E2E. Local lint/typecheck/unit/requirements/build checks were previously green.
 <!-- SECTION:NOTES:END -->
 

@@ -3169,3 +3169,8 @@ Updated: 2026-10-29 (Asia/Saigon)
 
 - Closed Knowns task `OS-D5C7NP`; all three acceptance criteria are met. Create fields have no unapproved length caps, long values persist unchanged, and whitespace-only title gets accessible inline feedback, prevents POST, and clears after valid input.
 - Fresh disposable PostgreSQL Playwright passed desktop/mobile 2/2 locally. GitHub Quality run 496 (`47495572501`) passed the dedicated Photobook E2E and all 34 workflow steps, including full database/runtime/Storage, audit/build, and auth suites.
+
+### Stage 05.9 — M01 local realtime architecture POC — 2026-12-05
+
+- Closed Knowns task `OS-8NENJ1` as a local-only proof. Real two-account PostgreSQL/Hocuspocus tests cover concurrent Yjs changes, frame-by-frame authorization, Viewer/Commenter/unauthorized denial, revocation, durable commit-before-acknowledgment, restart/reconnect, and measured propagation latency. This does not claim production readiness or completion of all M01 realtime P0.
+- The POC source is included in verified HEAD `77b2ef8`; GitHub Quality run 496 (`47495572501`) passed all 34 steps, including PostgreSQL/runtime/Storage and Photobook desktop/mobile E2E.
