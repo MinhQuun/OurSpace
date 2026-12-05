@@ -477,9 +477,9 @@
       "entityType": "task",
       "entityId": "OS-9EG960",
       "path": "tasks/OS-9EG960.md",
-      "hash": "2cd0ee81786e758b7f73851f4ebecb35d65be017f8623208fa3ed49dadbc9141",
-      "revision": 3,
-      "headHash": "2cd0ee81786e758b7f73851f4ebecb35d65be017f8623208fa3ed49dadbc9141"
+      "hash": "dc4616d4a23803e36182add1ca32fc948c5516befdcc10fcc983962d66f169bc",
+      "revision": 4,
+      "headHash": "dc4616d4a23803e36182add1ca32fc948c5516befdcc10fcc983962d66f169bc"
     },
     "task:OS-9QDVS2": {
       "entityType": "task",
