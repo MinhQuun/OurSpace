@@ -13,7 +13,7 @@ labels:
   - durability
   - authorization
 createdAt: '2026-12-04T03:49:06.223Z'
-updatedAt: '2026-12-05T06:13:38.455Z'
+updatedAt: '2026-12-05T06:19:17.789Z'
 timeSpent: 0
 parent: OS-P6KX1A
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -94,5 +94,9 @@ Source checkpoint `37af4be9abb3e20e4d703b3f92879d826ff5ff97` (`feat(m01): issue 
 
 
 2026-12-05 fifth implementation slice: extended the two-session browser E2E to hold both clients' outbound WebSocket frames, apply different suffix edits to the same initial text while disconnected from each other, then deliver both Yjs updates to the live collaboration server. Assertions require both suffix characters in the same converged value on both browser inputs and canonical PostgreSQL, plus durable `saved` state on both clients. Source commit e3c6e5950370537ab1970eac5a8ce6012f567f0d is pushed to origin/master. Local lint, typecheck, Vitest 27 files/123 tests, requirements 18/18, production build 103 pages, and diff check pass. The DB-seeded browser test was not run locally because the persistent DB has historical migration checksum drift; wait for CI on this exact source commit. Keep all acceptance criteria unchecked until CI verifies the full reconnect/durable-ack/revocation/desktop-mobile flow.
+
+
+
+2026-12-05 follow-up: added a separate deterministic concurrency window where Owner changes Page title while Editor changes text with client→server frames held until both local edits exist. After release, E2E checks both fields converge in both browser sessions and the canonical PostgreSQL row before both show `saved`. Source commit edfcfa11732162dac3f4339205261ccb98ebe0f6 is pushed to origin/master. Local lint, typecheck, Vitest 27 files/123 tests, requirements 18/18, production build 103 pages and diff check pass. Keep ACs unchecked pending current-HEAD desktop/mobile CI for both text convergence and disjoint-field edits.
 <!-- SECTION:NOTES:END -->
 
