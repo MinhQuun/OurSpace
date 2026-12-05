@@ -495,6 +495,88 @@ COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError): finish()
         with self.assertRaises(subprocess.CalledProcessError): begin()
 
+
+    def test_m02_media_usage_links_are_acl_bound_and_non_cascading(self):
+        migrate(database=self.database)
+        seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        partner='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(partner,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        owner_book=sql(f"SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Owner book',NULL,'portrait');",self.database)
+        partner_book=sql(f"SELECT app_internal.register_photobook(repeat('b',64),'{uuid.uuid4()}','Partner book',NULL,'portrait');",self.database)
+        owner_page=sql(f"SELECT id FROM m01.pages WHERE book_id='{owner_book}';",self.database)
+        partner_page=sql(f"SELECT id FROM m01.pages WHERE book_id='{partner_book}';",self.database)
+        media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Usage source','image/png','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
+        source_binary=sql(f"SELECT id FROM app_internal.binary_objects WHERE resource_id='{media}' AND purpose='original';",self.database)
+        variant=str(uuid.uuid4())
+        sql(f"""INSERT INTO m02.media_variants(id,media_id,source_binary_id,created_by,begin_command_id,expected_media_version,recipe,mime_type,state,byte_size,sha256,ready_at)
+VALUES ('{variant}','{media}','{source_binary}','{owner}','{uuid.uuid4()}',1,'{{}}','image/jpeg','ready',3,repeat('b',64),clock_timestamp());
+INSERT INTO app_internal.binary_objects(id,resource_id,purpose,bucket,object_key,byte_size,sha256)
+VALUES ('{variant}','{media}','variant','media','{uuid.uuid4()}',3,repeat('b',64));""",self.database)
+        invitation,space,grant,book_grant,editor_grant=[str(uuid.uuid4()) for _ in range(5)]
+        role='media_usage_'+uuid.uuid4().hex
+        sql(f"""CREATE ROLE {role} NOLOGIN;
+GRANT USAGE ON SCHEMA app_internal TO {role};
+GRANT EXECUTE ON FUNCTION app_internal.register_media_usage_link(text,uuid,uuid,uuid,text,uuid,uuid,text,boolean),
+app_internal.read_media_usage_links(text,uuid),
+app_internal.revoke_media_usage_link(text,uuid,uuid,boolean) TO {role};""",self.database)
+        self.addCleanup(lambda: sql(f"DROP ROLE {role};"))
+        def link(token,media_id,target,placement,selected_variant='NULL',confirmed='true',command=None):
+            try:
+                return sql(f"""SET ROLE {role};
+SELECT app_internal.register_media_usage_link(repeat('{token}',64),'{command or uuid.uuid4()}','{media_id}',{selected_variant},
+'M01','{target}','{placement}','photobook_page',{confirmed});""",self.database)
+            except subprocess.CalledProcessError: raise
+        def read(token,media_id):
+            return json.loads(sql(f"""SET ROLE {role};
+SELECT coalesce(json_agg(u),'[]') FROM app_internal.read_media_usage_links(repeat('{token}',64),'{media_id}') u;""",self.database))
+        def revoke(token,usage_id,command=None):
+            return sql(f"""SET ROLE {role};
+SELECT app_internal.revoke_media_usage_link(repeat('{token}',64),'{command or uuid.uuid4()}','{usage_id}',true);""",self.database)
+        first_placement,second_placement,partner_placement,editor_placement=[str(uuid.uuid4()) for _ in range(4)]
+        with self.assertRaises(subprocess.CalledProcessError):
+            link('b',media,partner_page,partner_placement)
+        command=str(uuid.uuid4())
+        first=link('a',media,owner_page,first_placement,selected_variant=f"'{variant}'",command=command)
+        self.assertEqual(link('a',media,owner_page,first_placement,selected_variant=f"'{variant}'",command=command),first)
+        self.assertEqual(link('a',media,owner_page,first_placement,selected_variant=f"'{variant}'",command=str(uuid.uuid4())),first)
+        second=link('a',media,owner_page,second_placement)
+        self.assertNotEqual(first,second)
+        self.assertEqual([row['variant_id'] for row in read('a',media)],[variant,None])
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.binary_objects WHERE resource_id='{media}' AND purpose='original';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{media}' AND revoked_at IS NULL;",self.database),'2')
+        self.assertEqual(read('b',media),[])
+        sql(f"""BEGIN;
+INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
+UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES
+('{grant}','{media}','{owner}','{partner}','{space}','viewer'),
+('{book_grant}','{partner_book}','{partner}','{owner}','{space}','viewer');
+COMMIT;""",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            link('a',media,partner_page,editor_placement)
+        sql(f"""UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{book_grant}';
+INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+VALUES ('{editor_grant}','{partner_book}','{partner}','{owner}','{space}','editor');""",self.database)
+        editor_link=link('a',media,partner_page,editor_placement)
+        third=link('b',media,partner_page,partner_placement)
+        self.assertEqual([row['id'] for row in read('b',media)],[editor_link,third])
+        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+        self.assertEqual(read('b',media),[])
+        self.assertEqual(revoke('b',third),third)
+        self.assertEqual(len(read('a',media)),3)
+        self.assertEqual(revoke('a',first),first)
+        self.assertEqual([row['id'] for row in read('a',media)],[second,editor_link])
+        sql(f"UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
+        self.assertEqual(read('a',media),[])
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{media}';",self.database),'4')
+        self.assertEqual(sql(f"SELECT has_table_privilege('{role}','m02.media_usage_links','SELECT')::text;",self.database),'false')
+        self.assertEqual(sql("SELECT has_function_privilege('public','app_internal.register_media_usage_link(text,uuid,uuid,uuid,text,uuid,uuid,text,boolean)','EXECUTE')::text;",self.database),'false')
     def test_media_sharing_copy_identity_and_lifecycle(self):
         migrate(database=self.database)
         seed(self.database)
