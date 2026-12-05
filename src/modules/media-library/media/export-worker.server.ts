@@ -213,6 +213,15 @@ export class MediaExportWorker {
           );
           return result.rows[0]?.can_remove_cancelled_media_export_artifact === true;
         },
+        queueOrphanCleanup: async () => {
+          const result = await this.db.query<{
+            queue_media_export_orphan_cleanup: boolean;
+          }>(
+            "SELECT app_internal.queue_media_export_orphan_cleanup($1,$2) AS queue_media_export_orphan_cleanup",
+            [job.job_id, location.object_key],
+          );
+          return result.rows[0]?.queue_media_export_orphan_cleanup === true;
+        },
         remove: () => this.storage.remove(location),
       });
     } catch {
@@ -238,6 +247,10 @@ export class MediaExportWorker {
             await this.storage.remove(artifact).catch(() => undefined);
             return "failed";
           }
+          await this.db.query(
+            "SELECT app_internal.queue_media_export_orphan_cleanup($1,$2)",
+            [job.job_id, artifact.object_key],
+          );
         }
       } catch {
         return "unknown";
@@ -323,6 +336,16 @@ export class MediaExportWorker {
           checkpointFailed = terminal.rows[0]?.fail_media_export_library_part === true;
         } catch {
           checkpointFailed = false;
+        }
+        if (!checkpointFailed && location) {
+          try {
+            await this.db.query(
+              "SELECT app_internal.queue_media_export_orphan_cleanup($1,$2)",
+              [job.job_id, location.object_key],
+            );
+          } catch {
+            // Keep the object when the database cannot safely enqueue its cleanup.
+          }
         }
         return false;
       }
@@ -424,7 +447,14 @@ export class MediaExportWorker {
           "SELECT app_internal.fail_media_export_job($1,$2) AS fail_media_export_job",
           [job.job_id, job.lease_token],
         );
-        if (failed.rows[0]?.fail_media_export_job && artifact) await this.storage.remove(artifact).catch(() => undefined);
+        if (failed.rows[0]?.fail_media_export_job && artifact) {
+          await this.storage.remove(artifact).catch(() => undefined);
+        } else if (artifact) {
+          await this.db.query(
+            "SELECT app_internal.queue_media_export_orphan_cleanup($1,$2)",
+            [job.job_id, artifact.object_key],
+          );
+        }
         return failed.rows[0]?.fail_media_export_job ? "failed" : "unknown";
       } catch {
         return "unknown";

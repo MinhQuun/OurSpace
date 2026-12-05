@@ -10,7 +10,7 @@ labels:
   - p0
   - authorization
 createdAt: '2026-12-01T23:58:26.811Z'
-updatedAt: '2026-12-03T05:17:50.397Z'
+updatedAt: '2026-12-05T00:12:55.077Z'
 completedAt: '2026-12-03T05:16:54.857Z'
 timeSpent: 105519
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -74,5 +74,13 @@ REV-0010 storage race evidence pushed in 72bdff539f9dc9e85882a4d511248234f5b2c33
 2026-12-02 verification continuation: live PostgreSQL + private Storage + actual worker/artifact HTTP suite `npm run test:m02:artifact-live` passed 1 file/3 tests; media export desktop/mobile E2E passed 4/4 at 390px/1280px; fresh randomized PostgreSQL library (1,005 items/keyset/multipart/ACL), export variant+artifact ACL/expiry, and bounded cleanup/retry tests passed 3/3; lint, typecheck, Vitest 25/95, requirements 17/17, production build all passed. Parent implementation ACs are now checked and status is in-review. Reviewer-owned REV-0004/5/6/7/8/10 and independent review of implementation findings remain open/pending; no Stage04/M02 P0 completion is claimed.
 
 2026-12-03 independent continuation evidence: fresh randomized DB tests for full-library pagination, variant/artifact ACL/expiry, and bounded cleanup passed 3/3; desktop/mobile media export UI passed 4/4 at 390px/1280px; live PostgreSQL + private Storage + worker + authenticated HTTP artifact suite passed 3/3; private Storage integration passed 6/6; targeted cleanup runner tests passed 4/4. Current master Quality gates run also passed lint/typecheck/unit/requirements/history audit/npm audit/build/general E2E/full DB suite/DB runtime/Storage/database/auth-environment/auth tests and was executing the final auth HTTP suite at the time of this note. These are implementation/evidence task completions only; reviewer-owned Docs/04 statuses remain unchanged and must not be claimed closed.
+
+2026-12-04 preparation: Added a portable one-shot Node cleanup runner (`npm run cleanup:media-export`) for expired artifacts and failed library part orphans. Added the six cleanup RPC grants to fresh runtime provisioning and migration 0190 for existing runtime roles. This prepares the job for a managed scheduler, but no production target/credentials/schedule exists and DB/Storage runtime-role behavior has not been exercised; REV-0015 remains OPEN and the task is not complete.
+
+
+
+2026-12-04 REV-0005 verification: migration 0193 and runtime allowlisting now queue uncommitted media-export objects for bounded orphan cleanup when a worker loses its lease after upload. Both standard and library export paths use this fence. Worker/finalization Vitest passed 14/14. A temporary database applied all 194 migrations and verified the 120-second progress renewal, no early second-worker claim, reclaim after expiry with a new lease, stale completion rejection, and orphan cleanup claim/finish. The Docker-backed Python harness could not start because Docker Compose execution was unavailable; the equivalent SQL sequence passed directly on the disposable database. The broader M02 task remains done; REV-0004/0007/0008/0015 deployment/runtime evidence remains separate.
+
+2026-12-05 revalidation: `npm run test:db` passed 77/77, including `test_m02_media_export_stale_upload_is_reclaimed_and_queued_for_cleanup` after correcting role cleanup ordering. This verifies the migration 0193 lease-reclaim/orphan-cleanup path on a fresh randomized PostgreSQL database.
 <!-- SECTION:NOTES:END -->
 

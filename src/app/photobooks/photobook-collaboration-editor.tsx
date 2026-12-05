@@ -65,6 +65,15 @@ export default function PhotobookCollaborationEditor({
     let provider: HocuspocusProvider | undefined;
     let websocket: HocuspocusProviderWebsocket | undefined;
     let saveRefresh: ReturnType<typeof setTimeout> | undefined;
+    let unresolvedLocalUpdates = 0;
+    const pendingUpdateHashes = new Map<string, number>();
+    const pendingAckHashes = new Map<string, number>();
+    const refreshWhenSaved = () => {
+      if (unresolvedLocalUpdates > 0 || pendingUpdateHashes.size > 0) return;
+      setStatus("saved");
+      if (saveRefresh) clearTimeout(saveRefresh);
+      saveRefresh = setTimeout(() => void onSavedRef.current(), 250);
+    };
     const endpoint = collaborationPath(bookId, pageId);
 
     const getTicket = async (): Promise<TicketResponse> => {
@@ -106,8 +115,26 @@ export default function PhotobookCollaborationEditor({
         };
         sharedTitle.observe(syncFields);
         sharedText.observe(syncFields);
-        document.on("update", (_update, origin) => {
-          if (origin !== provider && active) setStatus("saving");
+        document.on("update", (update, origin) => {
+          if (origin === provider || !active) return;
+          unresolvedLocalUpdates += 1;
+          setStatus("saving");
+          if (saveRefresh) clearTimeout(saveRefresh);
+          void crypto.subtle.digest("SHA-256", new Uint8Array(update).buffer).then((digest) => {
+            if (!active) return;
+            unresolvedLocalUpdates -= 1;
+            const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+            const acknowledged = pendingAckHashes.get(hash) ?? 0;
+            if (acknowledged > 0) {
+              if (acknowledged === 1) pendingAckHashes.delete(hash);
+              else pendingAckHashes.set(hash, acknowledged - 1);
+            } else {
+              pendingUpdateHashes.set(hash, (pendingUpdateHashes.get(hash) ?? 0) + 1);
+            }
+            refreshWhenSaved();
+          }).catch(() => {
+            if (active) setStatus("error");
+          });
         });
 
         provider.on("status", ({ status: socketStatus }: { status: string }) => {
@@ -121,7 +148,7 @@ export default function PhotobookCollaborationEditor({
         provider.on("synced", ({ state }: { state: boolean }) => {
           if (active && state) {
             setSynced(true);
-            setStatus((current) => current === "saving" ? current : "saved");
+            if (unresolvedLocalUpdates === 0 && pendingUpdateHashes.size === 0) setStatus("saved");
           }
         });
         provider.on("close", () => {
@@ -139,11 +166,16 @@ export default function PhotobookCollaborationEditor({
         provider.on("stateless", ({ payload }: { payload: string }) => {
           if (!active) return;
           try {
-            const acknowledgement = JSON.parse(payload) as { type?: string };
-            if (acknowledgement.type !== "durable-update") return;
-            setStatus("saved");
-            if (saveRefresh) clearTimeout(saveRefresh);
-            saveRefresh = setTimeout(() => void onSavedRef.current(), 250);
+            const acknowledgement = JSON.parse(payload) as { type?: string; updateHash?: string };
+            if (acknowledgement.type !== "durable-update" || !acknowledgement.updateHash) return;
+            const pending = pendingUpdateHashes.get(acknowledgement.updateHash) ?? 0;
+            if (pending > 0) {
+              if (pending === 1) pendingUpdateHashes.delete(acknowledgement.updateHash);
+              else pendingUpdateHashes.set(acknowledgement.updateHash, pending - 1);
+            } else {
+              pendingAckHashes.set(acknowledgement.updateHash, (pendingAckHashes.get(acknowledgement.updateHash) ?? 0) + 1);
+            }
+            refreshWhenSaved();
           } catch {
             // Other stateless messages are not part of the editor state.
           }

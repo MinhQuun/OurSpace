@@ -7,6 +7,39 @@ import { MediaService } from "./service.server";
 const session = Buffer.alloc(32, 7).toString("base64url");
 
 describe("M02 access-safe media picker projection", () => {
+  it("registers media with the migration's eight-argument function", async () => {
+    const dbQuery = vi.fn(async () => ({
+      rows: [{ id: "10000000-0000-4000-8000-000000000001" }],
+    }));
+    const service = new MediaService({ query: dbQuery } as never);
+    const input = {
+      commandId: "20000000-0000-4000-8000-000000000001",
+      title: "A photo",
+      mimeType: "image/jpeg",
+      bucket: "media",
+      objectKey: "30000000-0000-4000-8000-000000000001",
+      byteSize: 3,
+      sha256: "a".repeat(64),
+    };
+
+    await expect(service.register(session, input)).resolves.toEqual({
+      id: "10000000-0000-4000-8000-000000000001",
+    });
+    expect(dbQuery).toHaveBeenCalledWith(
+      "SELECT app_internal.register_media($1,$2,$3,$4,$5,$6,$7,$8) AS id",
+      [
+        createHash("sha256").update(session).digest("hex"),
+        input.commandId,
+        input.title,
+        input.mimeType,
+        input.bucket,
+        input.objectKey,
+        input.byteSize,
+        input.sha256,
+      ],
+    );
+  });
+
   it("returns only the filtered page and ready variant metadata", async () => {
     const dbQuery = vi.fn(async () => ({
       rows: [

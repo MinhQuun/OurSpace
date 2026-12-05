@@ -40,6 +40,20 @@ jobs:
       - run: npm run test:db
       - run: npm run db:runtime
       - run: python scripts/local_storage.py start
+      - name: Verify Photobook E2E failure propagation
+        env:
+          OURSPACE_CI_FAILURE_PROBE: "1"
+        run: |
+          set +e
+          output=$(npx playwright test --config playwright.media.config.ts e2e/photobook-ui.spec.ts --project=desktop --grep="Photobook CI failure propagation probe" 2>&1)
+          probe_status=$?
+          set -e
+          printf '%s\n' "$output"
+          if [ "$probe_status" -eq 0 ] || ! grep -Fq "CI_FAILURE_PROBE_ASSERTION_REACHED" <<< "$output"; then
+            echo "The Photobook runner did not report the deliberate assertion failure."
+            exit 1
+          fi
+          echo "The Photobook runner returned non-zero for the deliberate assertion."
       - name: Run Photobook privacy and responsive E2E
         run: npx playwright test --config playwright.media.config.ts e2e/photobook-ui.spec.ts
       - run: npm run test:database

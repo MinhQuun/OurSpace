@@ -1,7 +1,7 @@
 ---
 id: OS-RSDNDV
 title: Stage05.2 — M01 responsive Photobook library and create flow
-status: in-review
+status: done
 priority: high
 labels:
   - stage05
@@ -11,7 +11,8 @@ labels:
   - ui
   - mobile
 createdAt: '2026-12-03T04:50:43.716Z'
-updatedAt: '2026-12-03T07:51:41.478Z'
+updatedAt: '2026-12-04T15:06:07.558Z'
+completedAt: '2026-12-04T09:09:01.592Z'
 timeSpent: 1278
 parent: OS-MM79TK
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -60,5 +61,11 @@ Follow-up after full Findings reread: addressing REV-0016 (remove unapproved sil
 Post-review remediation implementation is now present: REV-0016's unapproved maxLength limits are removed, REV-0019 has inline aria-linked whitespace-only title feedback, and REV-0020 has a dedicated Quality workflow step after DB runtime and local Storage initialization. Desktop/mobile E2E passed 2/2 with >120-character title, >2,000-character description persisted exactly (after documented trim), invalid whitespace made zero POSTs, and privacy/overflow assertions still pass. Lint, typecheck, full Vitest 27/104, requirements 17/17, and build passed. Await source commit, then record its SHA and workflow result.
 
 Fixes for the three findings from reviewer checkpoint 9f96479 were pushed as 123e3fb5bac9b27ca6dd0deeb159baeaeaca18f2. Source UI now accepts longer text without an unapproved browser cap and provides accessible whitespace-only title feedback; E2E covers both. Quality workflow invokes that test on desktop/mobile after local DB/runtime/Storage bootstrap. The local matrix passed; GitHub run 47061264380 was in progress at this checkpoint. Findings remain reviewer-owned and were not edited.
+
+2026-12-04 review reconciliation: All five acceptance criteria were already checked. The Photobook E2E directly covers uncapped long title/description persistence, accessible whitespace-only validation with no POST, valid create, privacy, and responsive behavior. GitHub Quality run 47290330129 for b813690 completed successfully, including the Photobook privacy/responsive E2E step; the current checkout also passes Vitest 27/121, requirements 18/18, lint, typecheck, and build. This scoped library/create task is complete; the broader M01 parent remains open for other findings.
+
+
+
+2026-12-04 review follow-up for REV-0020: added a disabled-by-default deliberate Playwright assertion probe and a Quality workflow guard that requires the marker and non-zero Playwright exit. Local execution reached the deliberate assertion and exited 1. The updated workflow still needs a successful CI run before REV-0020 is verified.
 <!-- SECTION:NOTES:END -->
 

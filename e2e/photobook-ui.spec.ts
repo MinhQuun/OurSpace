@@ -1,7 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
 import { Pool } from "pg";
+
+test("Photobook CI failure propagation probe", async () => {
+  test.skip(process.env.OURSPACE_CI_FAILURE_PROBE !== "1");
+  console.info("CI_FAILURE_PROBE_ASSERTION_REACHED");
+  expect("photobook-ci-failure-probe").toBe("this assertion must fail");
+});
 
 test("photobook library creates a private book and hides it from another account", async ({ page, context }) => {
   const db = new Pool({
@@ -306,9 +313,30 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
   const ownerPage = await ownerContext.newPage();
   const editorPage = await editorContext.newPage();
   let ownerWebSocket: import("@playwright/test").WebSocketRoute | undefined;
+  let holdDurableAcks = false;
+  const heldDurableAcks: Array<{ route: import("@playwright/test").WebSocketRoute; message: string | Buffer }> = [];
   await ownerPage.routeWebSocket(() => true, (socket) => {
     ownerWebSocket = socket;
-    socket.connectToServer();
+    const server = socket.connectToServer();
+    server.onMessage((message) => {
+      let durableAck = false;
+      if (Buffer.isBuffer(message)) {
+        try {
+          const decoder = createDecoder(new Uint8Array(message));
+          readVarString(decoder);
+          if (readVarUint(decoder) === 5) {
+            durableAck = (JSON.parse(readVarString(decoder)) as { type?: string }).type === "durable-update";
+          }
+        } catch {
+          // Other Hocuspocus frames pass through unchanged.
+        }
+      }
+      if (holdDurableAcks && durableAck) {
+        heldDurableAcks.push({ route: socket, message });
+        return;
+      }
+      socket.send(message);
+    });
   });
   let bookId = "";
 
@@ -361,25 +389,39 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await expect(ownerPage.locator('[data-collaboration-status="offline"]')).toBeVisible();
     await expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible({ timeout: 15_000 });
 
+    holdDurableAcks = true;
+    await ownerPage.getByLabel("Tên trang").fill("Earlier pending title");
+    await expect.poll(async () => (await db.query("SELECT title FROM m01.pages WHERE id=$1", [pageId])).rows[0]?.title).toBe("Earlier pending title");
+    await expect.poll(() => heldDurableAcks.length).toBeGreaterThanOrEqual(1);
+
+    await ownerPage.getByLabel("Tên trang").fill("Latest pending title");
+    await expect.poll(async () => (await db.query("SELECT title FROM m01.pages WHERE id=$1", [pageId])).rows[0]?.title).toBe("Latest pending title");
+    await expect.poll(() => heldDurableAcks.length).toBeGreaterThanOrEqual(2);
+
+    const [earlierAck] = heldDurableAcks.splice(0, 1);
+    earlierAck.route.send(earlierAck.message);
+    await expect(ownerPage.locator('[data-collaboration-status="saving"]')).toBeVisible();
+    await expect(ownerPage.locator('[data-collaboration-status="saved"]')).toHaveCount(0);
+
+    for (const acknowledgement of heldDurableAcks.splice(0)) acknowledgement.route.send(acknowledgement.message);
+    holdDurableAcks = false;
+    await expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible();
+
+    await editorPage.getByLabel("Nội dung chữ").fill("Concurrent body");
     await Promise.all([
-      ownerPage.getByLabel("Tên trang").fill("Concurrent title"),
-      editorPage.getByLabel("Nội dung chữ").fill("Concurrent body"),
-    ]);
-    await Promise.all([
-      expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
       expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
       expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body"),
-      expect(editorPage.getByLabel("Tên trang")).toHaveValue("Concurrent title"),
+      expect(editorPage.getByLabel("Tên trang")).toHaveValue("Latest pending title"),
     ]);
     await expect(ownerPage.getByLabel("Người đang chỉnh sửa").getByRole("listitem").filter({ hasText: "Editor" })).toBeVisible();
     const canonical = (await db.query("SELECT title,content,version FROM m01.pages WHERE id=$1", [pageId])).rows[0];
-    expect(canonical.title).toBe("Concurrent title");
+    expect(canonical.title).toBe("Latest pending title");
     expect(canonical.content.elements).toEqual([{ id: textElement, type: "text", text: "Concurrent body" }]);
     expect(Number(canonical.version)).toBeGreaterThan(1);
 
     await ownerPage.reload();
     await expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible();
-    await expect(ownerPage.getByLabel("Tên trang")).toHaveValue("Concurrent title");
+    await expect(ownerPage.getByLabel("Tên trang")).toHaveValue("Latest pending title");
     await expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body");
 
     await db.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL", [bookId, editor]);

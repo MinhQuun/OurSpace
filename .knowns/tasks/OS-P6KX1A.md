@@ -1,7 +1,7 @@
 ---
 id: OS-P6KX1A
 title: Stage05.3 — M01 immutable Publish snapshot and role-aware Reader
-status: in-progress
+status: done
 priority: high
 labels:
   - stage05
@@ -12,8 +12,9 @@ labels:
   - authorization
   - review-rev-0018
 createdAt: '2026-12-03T07:56:20.169Z'
-updatedAt: '2026-12-04T03:38:15.185Z'
-timeSpent: 0
+updatedAt: '2026-12-04T14:32:58.971Z'
+completedAt: '2026-12-04T14:22:52.563Z'
+timeSpent: 110160
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
   - D06
@@ -56,5 +57,11 @@ Implement the next M01 P0 vertical slice addressing REV-0018. Add an authenticat
 
 
 2026-12-04 regression follow-up: Extended the fresh PostgreSQL Published Reader integration test to publish a second synthetic Book, grant Commenter access, assert listing and detail contain only its Published snapshot, revoke the grant, and assert list/detail deny access afterward. Focused `MigrationIntegrationTests.test_m01_photobook_private_create_list_and_opening_page` passed (1/1, fresh randomized DB, 40.135s); `npm run lint`, `npm run typecheck`, and `git diff --check` passed. This is regression evidence for AC #2; it does not close REV-0018 or complete Stage 05.
+
+2026-12-04 review-finding remediation: added migration 0189 to keep the Published Page projection stable across Draft delete/restore while preserving current book/Page ACL, and to require active Couple Space authorization for Editor publish-grant changes and publication inserts. The migration is not applied or tested locally; REV-0021 and REV-0023 are marked FIXED_PENDING_REVIEW, not verified. The full Stage05.3 task remains in progress.
+
+
+
+2026-12-04 review-finding verification: all four acceptance criteria remain complete. Fresh PostgreSQL regressions passed for immutable Viewer snapshot stability through Draft Page delete/restore, private Page and Book-level ACL revocation, and the Published Reader integration; the successful Photobook privacy E2E also covers authorized Published reading and denial after revocation. Related Page Manager and realtime work continue as separate child tasks. See Docs/04_OURSPACE_REVIEW_FINDINGS.md latest status reconciliation.
 <!-- SECTION:NOTES:END -->
 

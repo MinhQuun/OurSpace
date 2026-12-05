@@ -27,6 +27,7 @@
     "test:m02:storage-race": "vitest run --config vitest.media-export-storage.config.mjs",
     "test:m02:artifact-live": "vitest run --config vitest.export-artifact-live.config.mjs",
     "worker:media-export": "python scripts/media_export_worker.py",
+    "cleanup:media-export": "node --env-file-if-exists=.env scripts/media_export_cleanup_worker.mjs",
     "auth:start": "python scripts/local_auth.py start",
     "auth:stop": "python scripts/local_auth.py stop",
     "test:auth-env": "python scripts/integration_auth_environment.py",

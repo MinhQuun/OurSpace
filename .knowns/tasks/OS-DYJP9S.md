@@ -13,7 +13,7 @@ labels:
   - durability
   - authorization
 createdAt: '2026-12-04T03:49:06.223Z'
-updatedAt: '2026-12-04T07:52:48.918Z'
+updatedAt: '2026-12-04T15:06:05.243Z'
 timeSpent: 0
 parent: OS-P6KX1A
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -82,5 +82,11 @@ Source checkpoint `37af4be9abb3e20e4d703b3f92879d826ff5ff97` (`feat(m01): issue 
 
 
 2026-12-04 fourth implementation slice: added a desktop/mobile E2E transport regression using Playwright routeWebSocket. The Owner session connects to the real CI Hocuspocus server, the test closes that live WebSocket with a network interruption, asserts the accessible offline/reconnecting state, and waits for automatic reconnect and durable `saved` status before continuing two-session sync/revoke assertions. Commit 10269a10bf24b850861247fcf34298a7f531838f is pushed to origin/master; local lint, typecheck, Vitest 27 files/121 tests, requirements 18/18, production build 103 pages and diff check pass. Local DB E2E is unavailable because Docker Engine is missing; GitHub run 47292729554 is pending. Keep all ACs unchecked pending desktop/mobile CI and criterion-by-criterion verification.
+
+2026-12-04 review-finding remediation: collaboration `beforeHandleMessage` now reauthorizes all connected recipients and closes revoked/expired sessions before the current update is broadcast; the browser editor tracks local Yjs update SHA-256 hashes and reports Saved only after matching durable acknowledgements. TypeScript diagnostics are clear. No DB/browser regression was run, and the remaining task acceptance criteria stay unchecked.
+
+
+
+2026-12-04 review-finding follow-up: the editor reconciles local Yjs update SHA-256 hashes with matching durable-update acknowledgements and buffers acknowledgements that arrive before local hashing completes. Added a two-edit Playwright regression that holds the earlier durable ACK, persists a newer edit, releases the earlier ACK and asserts the editor remains saving until the newest ACK. The regression is wired into the existing desktop/mobile Photobook workflow but could not be verified locally because the persistent ourspace DB is at migration 0184 and db:migrate stops on the existing 0161 checksum drift. `npm run lint` and `npm run typecheck` pass. Keep ACs unchecked and task in progress until the updated CI E2E run completes.
 <!-- SECTION:NOTES:END -->
 

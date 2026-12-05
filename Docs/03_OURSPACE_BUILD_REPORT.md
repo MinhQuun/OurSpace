@@ -1,4 +1,4 @@
-﻿# Our Space — Build Report
+# Our Space — Build Report
 
 Updated: 2026-12-03 (Asia/Saigon). This report records implementation evidence, not product acceptance.
 
@@ -3056,3 +3056,42 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Added a browser regression that forwards the Owner's real collaboration WebSocket to the live CI server, closes the established socket with a network-interruption code, asserts the accessible offline/reconnecting state, then waits for the same editor to reconnect and return to `saved` before further edits. The existing test continues with two-session convergence, durability, and revoke denial on both desktop and mobile projects.
 - Source commit `10269a10bf24b850861247fcf34298a7f531838f` (`test(m01): verify realtime reconnect after socket loss`) is pushed to `origin/master`; remote SHA matched. Local lint, typecheck, Vitest (27 files / 121 tests), requirements (18/18), production build (103 pages), and `git diff --check` passed. The focused DB-seeded E2E cannot run on this workstation because Docker Desktop's Linux engine pipe is unavailable; GitHub run `47292729554` is pending and must execute the new desktop/mobile assertion.
 - Task `OS-DYJP9S` remains in progress with all ACs unchecked until run `47292729554` passes and its remaining criteria are reconciled. M01 realtime, Stage 05, and the overall Goal remain incomplete. No secret or unrelated file was included.
+
+### Deployment preparation — M02 export cleanup runner — 2026-12-04
+
+- Added a portable one-shot Node runner for expired export artifact and failed library-part cleanup, exposed as `npm run cleanup:media-export`. It uses the runtime database role, the private Storage server token, bounded claims (1–1000 rows), idempotent handling for missing objects, lease release on Storage errors, and aggregate-only logs. For local loopback Storage only, it can sign a short-lived service token from the ignored `.local/storage-jwt-secret`; remote Storage requires a deployment-provided token. No secrets or platform-specific credentials are stored in the repository.
+- Added cleanup RPC grants to fresh runtime provisioning and migration `0190_m02_export_cleanup_runner_permissions.sql` for an existing runtime role. Added `MEDIA_EXPORT_CLEANUP_BATCH_SIZE` to `.env.example`.
+- Static checks passed: Node syntax check, `package.json` JSON parse, and `git diff --check`. No tests, database migration, Storage call, production schedule, or deployment were run. This workstation has no selected production target or runtime credentials to configure.
+- REV-0015 remains `OPEN`; the portable command is prepared, but scheduling, runtime-role database/Storage verification, monitoring, and retry evidence remain outstanding. Open Medium: 1; Fixed Pending Review: 19; Verified Fixed: 6.
+
+### Current review-fix verification — 2026-12-04
+
+- Current checkout passed `npm test` (27 files / 121 tests), `npm run test:requirements` (18/18), `npm run lint`, `npm run typecheck`, and `npm run build` (103 generated pages).
+- GitHub Quality run `47290330129` for `b813690bcc5d9ac452b1d42a75051918a0c3c8ee` completed successfully, including the M02 PostgreSQL suite and Photobook privacy/responsive E2E. Those checks cover failed library-part cleanup and committed-object retention (REV-0017), plus uncapped long-text create and whitespace-only title feedback (REV-0016/0019); all three are recorded as `VERIFIED_FIXED` in Findings.
+- Quality run `47292729554` for `10269a10bf24b850861247fcf34298a7f531838f` was cancelled. At that earlier checkpoint local Docker was unavailable. It was started later for PostgreSQL verification; production scheduling and browser E2E evidence remain separate requirements.
+
+### Trash and media registration review fixes — 2026-12-04
+
+- Added migration `0191_trash_media_bulk_purge.sql`. Expired media Trash rows are excluded from bulk permanent purge so the existing M02 dependency-review trigger cannot abort unrelated supported cleanup. Fixed the legacy registration service call to pass eight placeholders for the eight arguments defined by migration 0086.
+- Added regressions: the live migration test expired both an album and media Trash row, then confirmed the same purge request removes the album while preserving the media Trash row/resource for dependency review; the media registration unit test asserts the exact eight-argument SQL and eight bind values.
+- Verification passed: `npm run test:db` (74/74 tests before migration 0191), then `python scripts/integration_db.py MigrationIntegrationTests.test_album_trash_source_lifecycle` (1/1 against migration 0191), `npx vitest run --config vitest.config.mjs src/modules/media-library/media/picker.test.ts` (1 file / 3 tests), and `git diff --check`.
+- REV-0027 is now `VERIFIED_FIXED`; REV-0028 is `FIXED_PENDING_REVIEW` until the authenticated HTTP route is exercised end to end. Findings counts: Open Medium 1 (REV-0015), Fixed Pending Review 17, Verified Fixed 10. REV-0015 still needs a real recurring production schedule, monitoring, and retry verification; no production deployment was performed.
+
+### Latest review-finding verification — 2026-12-04
+
+- Final checkout validation passed after the latest code and regression changes: `npm test` (27 files / 122 tests), `npm run test:requirements` (18/18), `npm run lint`, `npm run typecheck`, and `npm run build` (103 pages). `git diff --check` reports no whitespace errors.
+- The ignored local `.env` includes the loopback Storage URL and cleanup batch size. The local Storage server token is intentionally blank because the runner derives a short-lived token for loopback Storage; production Storage requires a separately injected token.
+- Additional focused PostgreSQL regressions passed for Published snapshot stability and revocation, repeated Page recovery, Editor publishing after Couple Space freeze, and reorder of 1,001 Pages. The named live WebSocket revoked-recipient regression also passed.
+- `npm run test:m02:artifact-live` passed 3/3 with real PostgreSQL, private Storage, worker, and HTTP; this includes ambiguous completion response loss/retry, ACL revocation during Storage verification, and cancellation/completion race outcomes. `npm run test:m02:storage-race` passed 2/2, `npm run test:storage` passed 6/6, the artifact HTTP/service focused tests passed 6/6, and the maximum-size RSS scenarios passed 2/2.
+- The media registration unit regression passes 3/3 and asserts the eight-argument SQL/bind contract. It remains pending an authenticated HTTP route regression.
+- Knowns tasks OS-P6KX1A (Published Reader) and OS-E6ZKM1 (Page Manager) are now `done` after confirming their checked acceptance criteria against the latest focused PostgreSQL regressions. OS-DYJP9S realtime collaboration remains in progress because its broader acceptance criteria are not all complete.
+- Fresh `npm run test:db` passed 76/76 after migration 0192. This migration adds the least-privilege runtime grant and the missing `media_register` request-budget policy. The authenticated live POST regression returns 200 and verifies the media row persists in PostgreSQL; REV-0028 is now `VERIFIED_FIXED`.
+- Findings now record 21 `VERIFIED_FIXED`, 6 `FIXED_PENDING_REVIEW`, and 1 `OPEN` (REV-0015). Production scheduler/runtime evidence remains outstanding; no production deployment or schedule was configured.
+- REV-0020 now includes a conditional Playwright assertion probe and a CI guard that checks for the probe marker plus a non-zero runner exit. The local probe reached the assertion and exited 1. REV-0026 now tracks pending local Yjs update hashes against matching durable acknowledgements, with a two-update browser regression that withholds the earlier ACK. `npm run lint`, `npm run typecheck`, and `git diff --check` passed after these changes. The full Photobook E2E could not be verified against this local persistent database: it is at migration 0184 and the normal migration runner refuses the historical 0161 checksum drift. The updated review statuses remain 21 verified, 6 pending, and 1 open until a successful CI run of the updated workflow.
+- REV-0005 is now `VERIFIED_FIXED`. Migration 0193 and runtime provisioning add a bounded orphan-cleanup path for uncommitted uploads after lease loss. Worker/finalization tests passed 14/14. A temporary database applied all 194 migrations and verified lease renewal, wait-before-reclaim, reclaim with a new lease after expiry, stale completion denial, and cleanup claim/finish. On 2026-12-05, the full Docker-backed Python migration suite passed 77/77, including the stale-upload regression. Current review counts: 22 verified, 5 pending, 1 open.
+
+## Current revalidation — 2026-12-05
+
+- Re-ran `npm test`: 27 files / 123 tests passed; `npm run test:requirements`: 18/18; `npm run lint` and `npm run typecheck` passed.
+- Re-ran the full PostgreSQL suite with Docker Engine access: `npm run test:db` passed 77/77 against randomized test databases. This includes the M02 stale-upload lease/reclaim/orphan-cleanup test for migration 0193. The first full run exposed only a teardown issue in that test; its cleanup now drops the probe role after the per-test database teardown, and the full suite passes.
+- Findings remain 22 `VERIFIED_FIXED`, 5 `FIXED_PENDING_REVIEW`, and 1 `OPEN`. REV-0004/0007/0008 still need target-runtime provisioning and resource evidence; REV-0020/0026 need a successful CI run of the updated workflow; REV-0015 needs a recurring production cleanup schedule plus monitoring/retry verification. No production service was configured or deployed.

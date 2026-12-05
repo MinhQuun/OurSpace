@@ -99,10 +99,26 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
         client.release();
       }
     },
-    async beforeHandleMessage({ context, documentName, update, connection }) {
+    async beforeHandleMessage({ context, document: sharedDocument, documentName, update, connection }) {
       const { bookId, pageId } = parseDocumentName(documentName);
       const sessionHash = context.sessionHash;
       await authorizeSession(sessionHash, bookId, pageId);
+      const recipients = sharedDocument.getConnections();
+      const recipientAccess = await Promise.all(recipients.map(async (recipient) => {
+        const recipientSession = recipient.context.sessionHash;
+        if (typeof recipientSession !== "string") return { recipient, authorized: false };
+        try {
+          await authorizeSession(recipientSession, bookId, pageId);
+          return { recipient, authorized: true };
+        } catch {
+          return { recipient, authorized: false };
+        }
+      }));
+      for (const { recipient, authorized } of recipientAccess) {
+        if (!authorized) {
+          recipient.close({ code: 4403, reason: "Photobook collaboration access revoked." });
+        }
+      }
       const decoder = createDecoder(update);
       if (readVarString(decoder) !== documentName || readVarUint(decoder) !== 0) return;
       const syncType = readVarUint(decoder);

@@ -452,7 +452,6 @@ export class PhotobookService {
       !/^[1-9]\d*$/.test(value.expectedBookVersion) ||
       !Array.isArray(pages) ||
       pages.length < 1 ||
-      pages.length > 1000 ||
       pages.some(
         (page) =>
           !page ||

@@ -1,7 +1,7 @@
 ---
 id: OS-E6ZKM1
 title: Stage05.8 — M01 Page Manager structure operations
-status: in-review
+status: done
 priority: high
 labels:
   - stage05
@@ -11,7 +11,8 @@ labels:
   - page-manager
   - mobile
 createdAt: '2026-12-03T10:06:39.438Z'
-updatedAt: '2026-12-04T02:50:16.009Z'
+updatedAt: '2026-12-04T14:22:55.438Z'
+completedAt: '2026-12-04T14:22:55.438Z'
 timeSpent: 0
 parent: OS-P6KX1A
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -47,5 +48,11 @@ Implement remaining M01 P0 Page Manager operations from approved BRD PB-05: add 
 Role scope corrected after reading approved M01 BRD sections 9.1–9.3: Owner can manage all Pages; Editor can mutate only within current Page/Book grants. Page-specific overrides take precedence except Owner. PB-05 requires a recovery path when deleting a Page another person is editing; no additional retention period is assumed.
 
 Implemented add/duplicate (prior slice), delete/restore, and Owner/authorized Editor reorder in migration 0185. Verified with Vitest 119 tests, lint, typecheck, requirements 18/18, production build, fresh PostgreSQL integration 1/1, desktop/mobile E2E 2/2, changed-file secret scan, and git diff check. Source commit d8da504 and report checkpoint 82077c3 were pushed to origin/master; remote ref verified at 82077c33663010c3b18ba75711e2da7f30ce5c90. Existing local ourspace DB checksum drift remains unchanged; validation used disposable fresh databases.
+
+2026-12-04 review-finding remediation: removed the 1,000-Page guard from the service and source migration, with migration 0189 also removing the guard from already-migrated databases. Existing authorization, identity, uniqueness, and version checks remain. No >1,000-Page DB regression was run; REV-0024 remains FIXED_PENDING_REVIEW.
+
+
+
+2026-12-04 review-finding verification: all four acceptance criteria are complete. Focused fresh PostgreSQL regressions passed for two delete/restore cycles with separate recovery/audit history, Published snapshot stability and ACL revocation, frozen-Space Editor publish denial, and reorder of 1,001 Pages with dense positions. The earlier 0185 migration checksum is preserved; migration 0189 applies the forward fix. See Docs/04_OURSPACE_REVIEW_FINDINGS.md latest status reconciliation.
 <!-- SECTION:NOTES:END -->
 

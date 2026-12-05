@@ -393,7 +393,7 @@ export class MediaService {
     )
       throw new AuthProviderError("invalid_input");
     const result = await this.db.query<{ id: string }>(
-      "SELECT app_internal.register_media($1,$2,$3,$4,$5,$6,$7,$8,$9) AS id",
+      "SELECT app_internal.register_media($1,$2,$3,$4,$5,$6,$7,$8) AS id",
       [
         hash,
         input.commandId,
