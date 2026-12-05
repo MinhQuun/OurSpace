@@ -1,7 +1,7 @@
 ---
 id: OS-90CAT6
 title: Stage04 review fix — prevent orphaned M02 library export parts
-status: in-review
+status: done
 priority: high
 labels:
   - stage04
@@ -10,7 +10,8 @@ labels:
   - export
   - storage-cleanup
 createdAt: '2026-12-03T14:05:08.732Z'
-updatedAt: '2026-12-03T14:14:55.994Z'
+updatedAt: '2026-12-05T06:54:31.217Z'
+completedAt: '2026-12-05T06:54:07.010Z'
 timeSpent: 0
 spec: Docs/04_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -40,5 +41,7 @@ Resolve REV-0017: if a library-part Storage upload succeeds but SQL checkpoint c
 
 <!-- SECTION:NOTES:BEGIN -->
 Implemented additive migration 0183 with durable orphan-part cleanup candidates, exact object-reference guards, leased claim/finish cleanup functions, and a persistent last_lease_token fence. Worker now terminalizes an active library export only when its last lease matches and leaves failed/cancelled unreferenced part objects queued for cleanup; cleanup_media_exports handles deletion and retry/release. Added worker lost-response and revoked-authorization tests, operator cleanup retry tests, and a fresh PostgreSQL integration that revokes a shared media download grant after job claim/upload point, verifies the library checkpoint is rejected and job becomes failed with a queued orphan, confirms committed/cancelled paths are fenced, then claims/finishes cleanup. Local verification: npm run lint/typecheck/build, npm test 27 files/115 tests, requirements 18/18, Python compile, focused fresh PostgreSQL migration integration 1/1 all pass. CI pending after push.
+
+2026-12-05 CI verification: the current-head Quality workflow run 493 succeeded on 1211ac037e91d6be7dad7b28be8c2c9a31529f45, including full PostgreSQL/runtime/Storage/database and authenticated HTTP checks. The task's two acceptance criteria were already checked, and its fresh PostgreSQL/Storage regression and worker tests are present at this head. Marked done based on current-head CI evidence; this closes the Stage04 task queue item. Reviewer-owned REV-0017 status remains controlled by Docs/04 and is not changed here.
 <!-- SECTION:NOTES:END -->
 
