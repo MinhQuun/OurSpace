@@ -1,0 +1,23 @@
+.section { display: grid; gap: 1rem; margin: 1.25rem 0; }
+.pageGrid,.mediaGrid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap: .8rem; margin: 0; padding: 0; list-style: none; }
+.pageGrid li { position: relative; min-height: 13rem; max-height: 28rem; aspect-ratio: 4 / 3; }
+.pageGrid img { object-fit: contain; background: #f5f2f3; border-radius: .65rem; }
+.unavailable,.help { color: var(--muted); font-size: .9rem; line-height: 1.6; }
+.picker { padding: 1rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--surface); }
+.picker summary { min-height: 44px; display: flex; align-items: center; color: var(--accent); font-weight: 700; cursor: pointer; }
+.picker summary:focus-visible,.search input:focus-visible,.search button:focus-visible,.mediaInfo button:focus-visible,.mediaInfo a:focus-visible,.picker > button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.help { margin: .5rem 0 1rem; }
+.search { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .5rem; align-items: center; margin-bottom: 1rem; }
+.search label { grid-column: 1 / -1; font-weight: 700; }
+.search input { min-width: 0; min-height: 44px; border: 1px solid var(--line-strong); border-radius: .5rem; padding: .65rem .8rem; background: var(--surface); color: var(--ink); font: inherit; }
+.search button,.mediaInfo button,.picker > button { min-height: 44px; border: 0; border-radius: .5rem; padding: .6rem .9rem; background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 700; cursor: pointer; }
+.search button:disabled,.mediaInfo button:disabled,.picker > button:disabled { opacity: .6; cursor: wait; }
+.mediaCard { display: grid; min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: .6rem; }
+.mediaPreview,.noPreview { position: relative; display: grid; width: 100%; height: 10rem; place-items: center; background: #f5f2f3; color: var(--muted); }
+.mediaPreview img { object-fit: cover; }
+.mediaInfo { display: grid; gap: .45rem; padding: .7rem; overflow-wrap: anywhere; }
+.mediaInfo span { color: var(--muted); font-size: .8rem; }
+.mediaInfo button { width: 100%; }
+.mediaInfo a { display: flex; min-height: 44px; align-items: center; color: var(--accent); font-weight: 700; }
+.feedback { color: var(--error-ink); line-height: 1.5; }
+@media (max-width: 600px) { .picker { padding: .8rem; } .search { grid-template-columns: 1fr; } .search label { grid-column: auto; } .mediaGrid { grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr)); } .mediaPreview,.noPreview { height: 8rem; } }

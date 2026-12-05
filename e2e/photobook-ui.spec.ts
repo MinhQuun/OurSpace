@@ -91,7 +91,42 @@ test("photobook library creates a private book and hides it from another account
     await expect(page.getByRole("button", { name: "Đặt riêng tư cho trang 1" })).toBeVisible();
     const legacyElementId = randomUUID();
     await db.query("UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2::text,'type','sticker','emoji','🌙'))) WHERE id=$1", [pageId, legacyElementId]);
+    const mediaCommandId = randomUUID();
+    const mediaId = (await db.query(
+      "SELECT app_internal.register_media($1,$2,'Picker sample','image/png','media',$3,3,$4) AS id",
+      [createHash("sha256").update(token).digest("hex"), mediaCommandId, randomUUID(), "a".repeat(64)],
+    )).rows[0].id as string;
+    const sourceBinaryId = (await db.query("SELECT id FROM app_internal.binary_objects WHERE resource_id=$1 AND purpose='original'", [mediaId])).rows[0].id as string;
+    const variantId = randomUUID();
+    await db.query(
+      `INSERT INTO m02.media_variants(id,media_id,source_binary_id,created_by,begin_command_id,expected_media_version,recipe,mime_type,state,byte_size,sha256,ready_at)
+       VALUES ($1,$2,$3,$4,$5,1,'{}','image/png','ready',68,$6,clock_timestamp())`,
+      [variantId, mediaId, sourceBinaryId, owner, randomUUID(), "b".repeat(64)],
+    );
+    await db.query(
+      `INSERT INTO app_internal.binary_objects(id,resource_id,purpose,bucket,object_key,byte_size,sha256)
+       VALUES ($1,$2,'variant','media',$3,68,$4)`,
+      [variantId, mediaId, randomUUID(), "b".repeat(64)],
+    );
+    await page.route(`**/api/media/variants/${variantId}`, (route) =>
+      route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Wl8AAAAASUVORK5CYII=", "base64") }),
+    );
     await page.reload();
+    await page.getByText("Thêm ảnh từ thư viện", { exact: true }).click();
+    await expect(page.getByText("Picker sample", { exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator("html")).toHaveJSProperty("scrollWidth", await page.locator("html").evaluate((node) => node.clientWidth));
+    const placeMediaResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/media`) && response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Thêm vào trang", exact: true }).click();
+    expect((await placeMediaResponse).status()).toBe(201);
+    await expect(page.getByRole("img", { name: "Ảnh trong photobook" })).toBeVisible();
+    const placedContent = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;mediaId?:string}>;
+    const placedElement = placedContent.find((element) => element.mediaId === mediaId);
+    expect(placedElement).toBeDefined();
+    expect((await db.query("SELECT count(*)::int AS count FROM m02.media_usage_links WHERE consumer_resource_id=$1 AND placement_id=$2 AND media_id=$3 AND revoked_at IS NULL", [pageId, placedElement!.id, mediaId])).rows[0].count).toBe(1);
+    await page.setViewportSize({ width: 1280, height: 900 });
     const blankPageResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages`) && response.request().method() === "POST",
     );
@@ -224,6 +259,7 @@ test("photobook library creates a private book and hides it from another account
     expect(editedPage.rows[0].title).toBe("Edited cover");
     expect(editedPage.rows[0].content.elements).toEqual([
       { id: legacyElementId, type: "sticker", emoji: "🌙" },
+      { id: placedElement!.id, type: "image", mediaId, variantId },
       { id: expect.any(String), type: "text", text: "Published text" },
     ]);
     expect((await db.query("SELECT id FROM m01.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])).rows[0].id).toBe(pageId);

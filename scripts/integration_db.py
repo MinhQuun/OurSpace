@@ -4016,6 +4016,66 @@ COMMIT;""",self.database)
             sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_publish_grant(repeat('a',64),'{uuid.uuid4()}','{book}','{b}',false,{current_disconnect_book_version},true);",self.database)
         private_book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Owner private book',NULL,'portrait');",self.database)
         self.assertTrue(sql(f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('a',64),'{uuid.uuid4()}','{private_book}',1,true);",self.database))
+    def test_m01_photobook_page_media_atomic_usage_link_and_explicit_share(self):
+        migrate(database=self.database)
+        seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        partner='10000000-0000-4000-8000-000000000002'
+        invitation,space=[str(uuid.uuid4()) for _ in range(2)]
+        sql(f"""BEGIN;
+INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
+UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+COMMIT;""",self.database)
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(partner,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        role='photobook_page_media_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.register_media(text,uuid,text,text,text,uuid,bigint,text),app_internal.share_media(text,uuid,uuid,uuid,uuid,text,bigint,boolean),app_internal.place_photobook_page_media(text,uuid,uuid,uuid,bigint,uuid,uuid,uuid,boolean),app_internal.read_photobook(text,uuid),app_internal.read_media_usage_links(text,uuid) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Usage link book',NULL,'portrait');",self.database)
+        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        editor_grant=str(uuid.uuid4())
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{editor_grant}','{book}','{owner}','{partner}','{space}','editor');",self.database)
+        media=sql(f"SET ROLE {role}; SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Private image','image/jpeg','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
+        element=str(uuid.uuid4())
+        command=str(uuid.uuid4())
+        expected=int(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database))
+        place=f"SET ROLE {role}; SELECT app_internal.place_photobook_page_media(repeat('a',64),'{command}','{book}','{page}',{expected},'{element}','{media}',NULL,true);"
+        # An inherited/shared Page cannot silently expose a private source to its Editor.
+        with self.assertRaises(subprocess.CalledProcessError): sql(place,self.database)
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{media}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.pages WHERE id='{page}' AND content->'elements' @> '[{{\"id\":\"{element}\",\"type\":\"image\"}}]'::jsonb;",self.database),'0')
+        self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{media}');",self.database),'f')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.place_photobook_page_media(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',{expected},'{uuid.uuid4()}','{media}',NULL,true);",self.database)
+        media_version=int(sql(f"SELECT version FROM m10.resources WHERE id='{media}';",self.database))
+        share_command=str(uuid.uuid4())
+        share=f"SET ROLE {role}; SELECT app_internal.share_media(repeat('a',64),'{share_command}','{media}','{partner}','{space}','share_existing',{media_version},true);"
+        self.assertEqual(sql(share,self.database),media)
+        self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{media}');",self.database),'t')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.place_photobook_page_media(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{expected},'{uuid.uuid4()}','{media}','{uuid.uuid4()}',true);",self.database)
+        self.assertEqual(sql(place,self.database),page)
+        self.assertEqual(sql(place,self.database),page)
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{media}' AND revoked_at IS NULL;",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.binary_objects WHERE resource_id='{media}' AND purpose='original';",self.database),'1')
+        elements=json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database))
+        self.assertEqual(elements,[{'id':element,'type':'image','mediaId':media,'variantId':None}])
+        usage=json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(row_to_json(u)),'[]'::json) FROM app_internal.read_media_usage_links(repeat('a',64),'{media}') u;",self.database))
+        self.assertEqual(len(usage),1)
+        self.assertEqual(usage[0]['consumer_resource_id'],page)
+        self.assertEqual(usage[0]['placement_id'],element)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.place_photobook_page_media(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{expected},'{uuid.uuid4()}','{media}',NULL,true);",self.database)
+        second_media=sql(f"SET ROLE {role}; SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Other image','image/jpeg','media','{uuid.uuid4()}',3,repeat('b',64));",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.place_photobook_page_media(repeat('a',64),'{command}','{book}','{page}',{expected},'{element}','{second_media}',NULL,true);",self.database)
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{second_media}';",self.database),'0')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_photobook(repeat('b',64),'{book}');",self.database),'1')
+
     def test_m01_reorder_supports_more_than_1000_pages(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'

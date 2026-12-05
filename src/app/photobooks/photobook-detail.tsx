@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import styles from "./photobook-library.module.css";
 import PhotobookCollaborationEditor from "./photobook-collaboration-editor";
 import PhotobookPublishedDraftEditor from "./photobook-published-draft-editor";
+import PhotobookPageMedia from "./photobook-page-media";
 
 type TextElement = { id: string; type: "text"; text: string };
 type BookDetail = { id: string; title: string; description: string | null; orientation: "portrait" | "landscape"; status: string; version: string; can_edit: boolean; can_manage_pages: boolean; can_manage_page_access: boolean; pages: { id: string; pageOrder: number; title: string; version: number; accessMode?: "inherited" | "private"; canManage?: boolean; content: { elements: unknown[] } }[]; deletedPages: { id: string; pageOrder: number; title: string; version: number; accessMode: "inherited" | "private" }[] };
@@ -507,6 +508,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
             <p className={styles.meta}>{displayFirstPage?.content.elements.length ?? 0} thành phần</p>
           </>
         )}
+        {displayFirstPage && <PhotobookPageMedia bookId={bookId} pageId={displayFirstPage.id} pageVersion={displayFirstPage.version} elements={displayFirstPage.content.elements} canEdit={book.can_edit && book.status === "draft"} onPlaced={loadBook} />}
         <p className={styles.meta}>ID trang {displayFirstPage?.id ?? "đang cập nhật"}</p>
       </section>
       {book.can_manage_page_access && (

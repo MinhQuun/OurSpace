@@ -29,6 +29,7 @@ function createHandler(options?: {
     detail: vi.fn(async () => ({ id: bookId, pages: [{ id: "page-1" }] })),
     setPublishGrant: vi.fn(async () => undefined),
     updatePageText: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
+    placePageMedia: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     setPageAccessMode: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     createPage: vi.fn(async () => ({ pageId: "40000000-0000-4000-8000-000000000001" })),
     reorderPages: vi.fn(async () => undefined),
@@ -265,6 +266,38 @@ describe("photobook HTTP boundary", () => {
     expect(unsafeEndpoint.photobooks.issueCollaborationTicket).not.toHaveBeenCalled();
   });
 
+  it("authenticates and rate-limits Page media placement commands", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const input = {
+      commandId: bookId,
+      expectedVersion: 2,
+      elementId: "50000000-0000-4000-8000-000000000001",
+      mediaId: "60000000-0000-4000-8000-000000000001",
+      variantId: null,
+      confirmed: true,
+    };
+    const response = await handler.pageMediaPOST(
+      request(`/api/photobooks/${bookId}/pages/${pageId}/media`, {
+        method: "POST",
+        body: input,
+      }),
+      bookId,
+      pageId,
+    );
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ pageId });
+    expect(photobooks.placePageMedia).toHaveBeenCalledWith(
+      "A".repeat(43),
+      bookId,
+      pageId,
+      input,
+    );
+    expect(budgets.consumeRequest).toHaveBeenCalledWith(
+      "A".repeat(43),
+      "photobook_edit",
+    );
+  });
   it("uses the edit budget and authenticates Page text mutation", async () => {
     const { handler, photobooks, budgets } = createHandler();
     const pageId = "40000000-0000-4000-8000-000000000001";

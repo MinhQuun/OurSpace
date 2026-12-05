@@ -39,6 +39,14 @@ export type PhotobookCreateInput = {
   orientation: "portrait" | "landscape";
 };
 
+export type PhotobookPageMediaInput = {
+  commandId: string;
+  expectedVersion: number;
+  elementId: string;
+  mediaId: string;
+  variantId: string | null;
+  confirmed: true;
+};
 const uuid = (value: unknown): value is string =>
   typeof value === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -335,6 +343,71 @@ export class PhotobookService {
     }
   }
 
+  async placePageMedia(
+    session: string,
+    bookId: string,
+    pageId: string,
+    input: unknown,
+  ): Promise<{ pageId: string }> {
+    const tokenHash = sessionDigest(session);
+    if (
+      !uuid(bookId) ||
+      !uuid(pageId) ||
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input)
+    )
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some(
+        (key) =>
+          ![
+            "commandId",
+            "expectedVersion",
+            "elementId",
+            "mediaId",
+            "variantId",
+            "confirmed",
+          ].includes(key),
+      ) ||
+      !uuid(value.commandId) ||
+      !Number.isSafeInteger(value.expectedVersion) ||
+      Number(value.expectedVersion) < 1 ||
+      !uuid(value.elementId) ||
+      !uuid(value.mediaId) ||
+      (value.variantId !== null && !uuid(value.variantId)) ||
+      value.confirmed !== true
+    )
+      throw new AuthProviderError("invalid_input");
+
+    try {
+      const result = await this.db.query<{ place_photobook_page_media: string }>(
+        "SELECT app_internal.place_photobook_page_media($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+        [
+          tokenHash,
+          value.commandId,
+          bookId,
+          pageId,
+          value.expectedVersion,
+          value.elementId,
+          value.mediaId,
+          value.variantId,
+          value.confirmed,
+        ],
+      );
+      if (result.rows[0]?.place_photobook_page_media !== pageId)
+        throw new AuthProviderError("denied");
+      return { pageId };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const code = (error as { code?: string }).code;
+      if (code === "22023") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
   async setPageAccessMode(
     session: string,
     bookId: string,
