@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import { DatabaseUnavailableError } from "@/server/database.server";
 import type { createDatabase } from "@/server/database.server";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
 
@@ -35,8 +36,30 @@ function validDate(value: unknown): value is string {
   return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value;
 }
 
+type DiaryDatabaseRow = Omit<DiaryEntry, "event_date" | "version"> & {
+  event_date: string | Date;
+  version: number | string;
+};
+
+function normalizeDiaryEntry(row: DiaryDatabaseRow): DiaryEntry {
+  const eventDate =
+    row.event_date instanceof Date
+      ? [
+          row.event_date.getFullYear(),
+          String(row.event_date.getMonth() + 1).padStart(2, "0"),
+          String(row.event_date.getDate()).padStart(2, "0"),
+        ].join("-")
+      : String(row.event_date).slice(0, 10);
+  return { ...row, event_date: eventDate, version: Number(row.version) };
+}
+
 function fail(error: unknown): never {
   if (error instanceof AuthProviderError) throw error;
+  if (
+    error instanceof DatabaseUnavailableError &&
+    ["conflict", "denied", "invalid_input"].includes(error.reason)
+  )
+    throw new AuthProviderError(error.reason as "conflict" | "denied" | "invalid_input");
   const code = (error as { code?: string }).code;
   if (code === "22023") throw new AuthProviderError("invalid_input");
   if (code === "40001") throw new AuthProviderError("conflict");
@@ -77,21 +100,21 @@ export class DiaryService {
   }
 
   async list(session: string): Promise<DiaryEntry[]> {
-    const result = await this.db.query<DiaryEntry>(
-      "SELECT * FROM app_internal.list_diary_entries($1)",
+    const result = await this.db.query<DiaryDatabaseRow>(
+      "SELECT id,event_date::text AS event_date,title,body,status,published_at,created_at,updated_at,version FROM app_internal.list_diary_entries($1)",
       [sessionDigest(session)],
     );
-    return result.rows;
+    return result.rows.map(normalizeDiaryEntry);
   }
 
   async detail(session: string, entryId: string): Promise<DiaryEntry | null> {
     const tokenHash = sessionDigest(session);
     if (!uuid(entryId)) throw new AuthProviderError("invalid_input");
-    const result = await this.db.query<DiaryEntry>(
-      "SELECT * FROM app_internal.read_diary_entry($1,$2)",
+    const result = await this.db.query<DiaryDatabaseRow>(
+      "SELECT id,event_date::text AS event_date,title,body,status,published_at,created_at,updated_at,version FROM app_internal.read_diary_entry($1,$2)",
       [tokenHash, entryId],
     );
-    return result.rows[0] ?? null;
+    return result.rows[0] ? normalizeDiaryEntry(result.rows[0]) : null;
   }
 
   async update(

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 vi.mock("server-only", () => ({}));
 
 import { DiaryService } from "./diary.service.server";
+import { DatabaseUnavailableError } from "@/server/database.server";
 
 const token = "A".repeat(43);
 const entryId = "20000000-0000-4000-8000-000000000001";
@@ -29,6 +30,24 @@ describe("DiaryService", () => {
       "SELECT app_internal.create_diary_entry($1,$2,$3,$4,$5) AS id",
       [createHash("sha256").update(token).digest("hex"), commandId, "2026-06-18", "Anniversary", "A memory"],
     );
+  });
+
+
+  it("converts PostgreSQL DATE values to calendar-date strings", async () => {
+    query.mockResolvedValue({ rows: [{
+      id: entryId,
+      event_date: new Date(2020, 1, 14, 0, 0, 0),
+      title: null,
+      body: "An old memory",
+      status: "draft",
+      published_at: null,
+      created_at: new Date("2026-12-06T00:00:00.000Z"),
+      updated_at: new Date("2026-12-06T00:00:00.000Z"),
+      version: "1",
+    }] });
+    await expect(service.list(token)).resolves.toMatchObject([
+      { id: entryId, event_date: "2020-02-14", version: 1 },
+    ]);
   });
 
   it("rejects invalid Event Dates, oversized bodies and client-owned fields before querying", async () => {
@@ -60,6 +79,16 @@ describe("DiaryService", () => {
     query.mockRejectedValueOnce({ code: "40001" });
     await expect(
       service.publish(token, entryId, { commandId, expectedVersion: 1 }),
+    ).rejects.toMatchObject({ kind: "conflict" });
+
+    query.mockRejectedValueOnce(new DatabaseUnavailableError("conflict"));
+    await expect(
+      service.update(token, entryId, {
+        commandId,
+        expectedVersion: 1,
+        eventDate: "2026-06-18",
+        body: "Edited",
+      }),
     ).rejects.toMatchObject({ kind: "conflict" });
   });
 });

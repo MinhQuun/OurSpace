@@ -56,6 +56,8 @@ jobs:
           echo "The Photobook runner returned non-zero for the deliberate assertion."
       - name: Run Photobook privacy and responsive E2E
         run: npx playwright test --config playwright.media.config.ts e2e/photobook-ui.spec.ts
+      - name: Run Diary privacy and conflict-safe responsive E2E
+        run: npx playwright test --config playwright.media.config.ts e2e/diary-ui.spec.ts
       - run: npm run test:database
       - run: npm run auth:start
       - run: npm run test:auth-env
