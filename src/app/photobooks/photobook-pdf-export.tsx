@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import styles from "./photobook-pdf-export.module.css";
 
 type PdfImage = {
@@ -68,6 +68,9 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
   const [failedImages, setFailedImages] = useState<string[]>([]);
   const [preparing, setPreparing] = useState(false);
   const [prepared, setPrepared] = useState(false);
+  const [layoutMeasured, setLayoutMeasured] = useState(false);
+  const [overflowPages, setOverflowPages] = useState<number[]>([]);
+  const [lowResolutionImageCount, setLowResolutionImageCount] = useState(0);
   const [message, setMessage] = useState("");
   const pages = useMemo(
     () => [...book.pages].sort((left, right) => left.pageOrder - right.pageOrder),
@@ -79,12 +82,44 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
   const unsupportedCount = pages.reduce((count, page) => count + page.content.elements
     .filter((element) => !isPdfElement(element)).length, 0);
   const allImagesLoaded = images.length === loadedImages.length;
-  const ready = !preparing && prepared && allImagesLoaded && failedImages.length === 0 && unsupportedCount === 0;
+  const ready = !preparing && prepared && layoutMeasured && allImagesLoaded && failedImages.length === 0 &&
+    unsupportedCount === 0 && overflowPages.length === 0;
+
+  useEffect(() => {
+    if (!prepared || !allImagesLoaded || failedImages.length > 0 || layoutMeasured) return;
+    const frame = window.requestAnimationFrame(() => {
+      const pageNodes = Array.from(document.querySelectorAll<HTMLElement>("[data-pdf-page]"));
+      const lowResolution = Array.from(document.querySelectorAll<HTMLImageElement>("[data-pdf-image]"))
+        .filter((image) => image.naturalWidth < 1200 || image.naturalHeight < 900).length;
+      const measuredNodes = pageNodes.map((page) => {
+        const clone = page.cloneNode(true) as HTMLElement;
+        clone.classList.add(styles.measurePage);
+        clone.dataset.orientation = book.orientation;
+        clone.setAttribute("aria-hidden", "true");
+        document.body.append(clone);
+        return clone;
+      });
+      const overflowing = measuredNodes.flatMap((page, index) => {
+        const childHeight = Array.from(page.children).reduce((total, child) =>
+          total + child.getBoundingClientRect().height, 0);
+        return page.scrollHeight > page.clientHeight + 2 || page.scrollWidth > page.clientWidth + 2 ||
+          childHeight > page.clientHeight + 2 ? [index + 1] : [];
+      });
+      for (const page of measuredNodes) page.remove();
+      setOverflowPages(overflowing);
+      setLowResolutionImageCount(lowResolution);
+      setLayoutMeasured(true);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [allImagesLoaded, book.orientation, failedImages.length, layoutMeasured, prepared]);
 
   const prepare = async () => {
     if (preparing) return;
     setPreparing(true);
     setPrepared(false);
+    setLayoutMeasured(false);
+    setOverflowPages([]);
+    setLowResolutionImageCount(0);
     setMessage("");
     try {
       const response = await fetch(`/api/photobooks/${encodeURIComponent(book.id)}`, {
@@ -175,14 +210,15 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
   };
 
   return (
-    <section className={styles.export} data-pdf-export aria-labelledby="photobook-pdf-heading">
+    <section className={styles.export} data-pdf-export data-layout-measured={layoutMeasured} data-overflow-pages={overflowPages.join(",")} aria-labelledby="photobook-pdf-heading">
       <div className={styles.controls}>
         <h2 id="photobook-pdf-heading">Lưu photobook thành PDF</h2>
         <p>
           Xuất {book.status === "draft" ? "bản nháp hiện tại bạn được phép sửa" : "ấn bản đã xuất bản bạn được phép đọc"}
           {" "}theo đúng thứ tự trang và khổ {book.orientation === "portrait" ? "dọc" : "ngang"}.
         </p>
-        {images.length > 0 && <p role="note">Ảnh độ phân giải thấp có thể kém sắc nét khi in. Hãy kiểm tra nội dung tràn khung trong bản xem trước trước khi lưu.</p>}
+        {layoutMeasured && lowResolutionImageCount > 0 && <p className={styles.warning} role="note">Đo được {lowResolutionImageCount} ảnh có kích thước nguồn dưới 1200 × 900 px; ảnh có thể kém sắc nét khi in khổ A4.</p>}
+        {layoutMeasured && overflowPages.length > 0 && <p className={styles.warning} role="alert">Nội dung tràn khỏi vùng in trên trang {overflowPages.join(", ")}. Hãy rút gọn nội dung trước khi lưu để tránh mất phần bị cắt.</p>}
         <p role="note">PDF đã tải xuống là bản sao bên ngoài Our Space và không thể thu hồi khi quyền bị thay đổi.</p>
         {unsupportedCount > 0 && <p className={styles.warning} role="alert">Có {unsupportedCount} thành phần chưa được hỗ trợ trong bản xuất. PDF đang bị khóa để tránh âm thầm làm mất nội dung.</p>}
         {failedImages.length > 0 && <p className={styles.warning} role="alert">Không tải được {failedImages.length} ảnh theo quyền hiện tại. Kiểm tra kết nối/quyền rồi chuẩn bị lại; chưa có PDF nào được tạo.</p>}
@@ -224,6 +260,7 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
                   <Image
                     src={pdfSource(raw, attempt)}
                     alt={`Ảnh ${elementIndex + 1} trên trang ${pageIndex + 1}`}
+                    data-pdf-image={`${page.id}:${raw.id}`}
                     width={1200}
                     height={900}
                     unoptimized
