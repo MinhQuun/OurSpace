@@ -6,6 +6,7 @@ import styles from "./photobook-library.module.css";
 import PhotobookCollaborationEditor from "./photobook-collaboration-editor";
 import PhotobookPublishedDraftEditor from "./photobook-published-draft-editor";
 import PhotobookPageMedia from "./photobook-page-media";
+import PhotobookPdfExport from "./photobook-pdf-export";
 
 type TextElement = { id: string; type: "text"; text: string };
 type BookDetail = { id: string; title: string; description: string | null; orientation: "portrait" | "landscape"; status: string; version: string; can_edit: boolean; can_manage_pages: boolean; can_manage_page_access: boolean; pages: { id: string; pageOrder: number; title: string; version: number; accessMode?: "inherited" | "private"; canManage?: boolean; content: { elements: unknown[] } }[]; deletedPages: { id: string; pageOrder: number; title: string; version: number; accessMode: "inherited" | "private" }[] };
@@ -517,6 +518,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
       {book.can_edit && (
         <PageStructureManager bookId={bookId} bookVersion={book.version} pages={book.pages} deletedPages={book.deletedPages} onChanged={loadBook} />
       )}
+      <PhotobookPdfExport key={`${book.id}:${book.version}:${JSON.stringify(book.pages)}`} book={book} />
     </div>
   );
 }

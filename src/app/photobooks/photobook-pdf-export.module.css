@@ -1,0 +1,227 @@
+.export {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1.5rem;
+}
+
+.controls {
+  border: 1px solid #d9cfc6;
+  border-radius: 1.25rem;
+  background: #fffdfb;
+  padding: 1.25rem;
+}
+
+.controls h2 {
+  margin: 0 0 0.5rem;
+}
+
+.controls p {
+  max-width: 70ch;
+  line-height: 1.55;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.actions button {
+  min-height: 44px;
+  border: 0;
+  border-radius: 0.8rem;
+  background: #593b34;
+  color: #fff;
+  padding: 0.7rem 1rem;
+  font: inherit;
+  font-weight: 700;
+}
+
+.actions button:focus-visible {
+  outline: 3px solid #d07149;
+  outline-offset: 3px;
+}
+
+.actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.warning {
+  border-left: 4px solid #a94c22;
+  background: #fff1e9;
+  padding: 0.75rem;
+}
+
+.feedback {
+  color: #315d46;
+}
+
+.document {
+  display: grid;
+  gap: 1rem;
+  justify-items: center;
+}
+
+.page {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  width: min(100%, 680px);
+  min-height: 880px;
+  border: 1px solid #ddd2ca;
+  border-radius: 0.5rem;
+  background: #fff;
+  padding: 2rem;
+  color: #302622;
+  box-shadow: 0 8px 26px #3026221c;
+}
+
+.document[data-orientation="landscape"] .page {
+  width: min(100%, 900px);
+  min-height: 620px;
+}
+
+.pageHeader p {
+  margin: 0 0 0.5rem;
+  color: #74635a;
+  font-size: 0.85rem;
+}
+
+.pageTitle {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+
+.sticker {
+  align-self: flex-start;
+  font-size: 2.5rem;
+  line-height: 1;
+  print-color-adjust: exact;
+}
+
+.image {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  margin: 0;
+  min-height: 12rem;
+}
+
+.image img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.page footer {
+  margin-top: auto;
+  text-align: center;
+  color: #74635a;
+  font-size: 0.8rem;
+}
+
+@media (max-width: 600px) {
+  .controls {
+    padding: 1rem;
+  }
+
+  .actions button {
+    width: 100%;
+  }
+
+  .page {
+    min-height: 68vh;
+    padding: 1.25rem;
+  }
+}
+
+@media print {
+  :global(html),
+  :global(body) {
+    width: 100%;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+
+  .printAncestor {
+    display: contents !important;
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+  }
+
+  .printHidden {
+    display: none !important;
+  }
+
+  :global(body *) {
+    visibility: hidden !important;
+  }
+
+  .document,
+  .document * {
+    visibility: visible !important;
+  }
+
+  .export {
+    display: block;
+    margin: 0;
+  }
+
+  .controls {
+    display: none !important;
+  }
+
+  .document {
+    position: static;
+    top: auto;
+    left: auto;
+    display: block;
+    width: 100%;
+  }
+
+  .page,
+  .document[data-orientation="landscape"] .page {
+    width: auto;
+    min-height: 0;
+    height: 267mm;
+    overflow: hidden;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+  }
+
+  .document .page + .page {
+    break-before: page;
+    page-break-before: always;
+  }
+
+  .document[data-orientation="landscape"] .page {
+    height: 180mm;
+  }
+
+  .page.lastPage {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}
