@@ -1,7 +1,7 @@
 ---
 id: OS-JQ7BGK
 title: Stage05.17 — M01 permission-filtered Photobook PDF export
-status: in-progress
+status: done
 priority: high
 labels:
   - stage05
@@ -13,8 +13,9 @@ labels:
   - mobile
   - e2e
 createdAt: '2026-12-06T04:43:02.740Z'
-updatedAt: '2026-12-06T06:01:41.423Z'
-timeSpent: 0
+updatedAt: '2026-12-06T06:21:12.373Z'
+completedAt: '2026-12-06T06:21:07.955Z'
+timeSpent: 5822
 parent: OS-P6KX1A
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -35,10 +36,10 @@ Implement a real export path based on the approved PB-13 PDF requirements: choos
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Only the authenticated actor-scoped Book projection is used: Owners/Editors may export their readable Draft; Viewer/Commenter receives Published only. Direct unauthorized Book access returns no document content or metadata.
-- [ ] #2 The export renders Pages in stable authorized order, applies Book portrait/landscape dimensions, includes supported text and readable media through protected M02 endpoints, and omits private/unavailable Page or media data after current permission checks.
-- [ ] #3 Before export, the UI identifies unresolved/unavailable media and layout/quality warnings, explains that downloaded PDFs cannot be revoked, and reports load/export failure without presenting a partial artifact as successful; retry is possible.
-- [ ] #4 Desktop and mobile browser coverage exercises generated PDF page count/order/orientation and private Page/media exclusion for independently authenticated actors, plus stale/revoked access and failure/retry behavior.
+- [x] #1 Only the authenticated actor-scoped Book projection is used: Owners/Editors may export their readable Draft; Viewer/Commenter receives Published only. Direct unauthorized Book access returns no document content or metadata.
+- [x] #2 The export renders Pages in stable authorized order, applies Book portrait/landscape dimensions, includes supported text and readable media through protected M02 endpoints, and omits private/unavailable Page or media data after current permission checks.
+- [x] #3 Before export, the UI identifies unresolved/unavailable media and layout/quality warnings, explains that downloaded PDFs cannot be revoked, and reports load/export failure without presenting a partial artifact as successful; retry is possible.
+- [x] #4 Desktop and mobile browser coverage exercises generated PDF page count/order/orientation and private Page/media exclusion for independently authenticated actors, plus stale/revoked access and failure/retry behavior.
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -51,5 +52,9 @@ Pushed implementation/test checkpoint commit 9121660d05d650976702676cc1dd8effcf2
 
 
 2026-12-06 follow-up checkpoint: Added test coverage for an Editor/Viewer encountering a private M02 media element, explicit media grant, and media access remaining blocked until grant; retained revocation-before-print coverage. Implemented print-area clone measurement using A4 inner dimensions; measured low-resolution source images (<1200x900) and overflow warning, with overflow blocking print. Validation: lint, typecheck, build (107 static pages), Vitest 33 files/156 tests, requirements 18/18 passed. Browser acceptance remains unverified: local existing DB migration aborts on checksum drift at 0161; after applying the current manager function solely for diagnosis the M02 placement route returned 503; fresh DB E2E session fixture remained unauthenticated. Do not check any AC or mark done. Code checkpoint 3d5d7438d93da115f169a9308c32c2b5cec6ec88 pushed to origin/master; report update follows as separate commit.
+
+
+
+2026-12-06 completion evidence: fixed PDF preview images so permission-verified preparation switches them to eager loading, and constrained rendered images to their page slot; layout measurement retains the actual flex page layout. On a fresh migrated local DB with `db:seed` and `db:runtime`, the full photobook creation/export E2E passed desktop and mobile (2/2). It exercised authenticated actor projection, private Page exclusion, private media denial for Editor/Viewer until explicit grant, measured long-content overflow and low-resolution warning, retry after image failure, actual PDF bytes/page count/order/orientation, and Book grant revocation between prepare and print. Checks passed: `npm run lint`, `npm run typecheck`, `npm run build` (107 static pages), `npm test` (33 files/156 tests), `npm run test:requirements` (18/18), `git diff --check`. Commit ccf8fa037ee89924d93439cfe4406a3a4ec94076 pushed to origin/master and confirmed through GitHub API. The old default DB still has a migration-checksum mismatch; the passing E2E used a separate clean local DB, which was temporary and removed after the run. This closes Stage05.17 only; Stage05 and the STAGE 00–15 Goal remain in progress.
 <!-- SECTION:NOTES:END -->
 
