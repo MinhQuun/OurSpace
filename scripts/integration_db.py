@@ -3764,7 +3764,7 @@ COMMIT;""",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
             sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='photobook_probe_'+uuid.uuid4().hex
-        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.list_photobooks(text),app_internal.read_photobook(text,uuid),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.set_photobook_publish_grant(text,uuid,uuid,uuid,boolean,bigint,boolean),app_internal.edit_photobook_page_text(text,uuid,uuid,uuid,bigint,uuid,text,text,boolean),app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean),app_internal.set_photobook_page_access_mode(text,uuid,uuid,uuid,bigint,text,boolean),app_internal.photobook_page_manager_state(text,uuid),app_internal.create_photobook_page(text,uuid,uuid,bigint,uuid,bigint),app_internal.reorder_photobook_pages(text,uuid,uuid,bigint,jsonb),app_internal.delete_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.restore_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.can_read_photobook_page(text,uuid,uuid) TO {role};',self.database)
+        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.list_photobooks(text),app_internal.read_photobook(text,uuid),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.set_photobook_publish_grant(text,uuid,uuid,uuid,boolean,bigint,boolean),app_internal.edit_photobook_page_text(text,uuid,uuid,uuid,bigint,uuid,text,text,boolean),app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean),app_internal.update_photobook_page_element_transform(text,uuid,uuid,uuid,bigint,uuid,numeric,text,boolean),app_internal.set_photobook_page_access_mode(text,uuid,uuid,uuid,bigint,text,boolean),app_internal.photobook_page_manager_state(text,uuid),app_internal.create_photobook_page(text,uuid,uuid,bigint,uuid,bigint),app_internal.reorder_photobook_pages(text,uuid,uuid,bigint,jsonb),app_internal.delete_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.restore_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.can_read_photobook_page(text,uuid,uuid) TO {role};',self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         first_command=str(uuid.uuid4())
         def register(command, title='First book', orientation='portrait', token='a'):
@@ -4086,12 +4086,28 @@ COMMIT;""",self.database)
         self.assertEqual(after_elements[1],before_elements[1])
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{layout_command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{layout_command}';",self.database),'1')
+        transform_command=str(uuid.uuid4())
+        transform_sql=f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_transform(repeat('a',64),'{transform_command}','{book}','{page}',{layout_version+1},'{layout_element}',-45,'front',true);"
+        self.assertEqual(sql(transform_sql,self.database),page)
+        self.assertEqual(sql(transform_sql,self.database),page)
+        transformed_elements=json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database))
+        self.assertEqual(transformed_elements[0],before_elements[1])
+        self.assertEqual(transformed_elements[1],{**before_elements[0],'rotation':-45,'layout':layout})
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{transform_command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{transform_command}';",self.database),'1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_transform(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{layout_version+1},'{layout_element}',10,'back',true);",self.database)
         sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{page_editor_grant}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',{layout_version+1},'{layout_element}','{{\"x\":0.2,\"y\":0.3,\"width\":0.6,\"height\":0.4}}'::jsonb,true);",self.database)
-        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),str(layout_version+1))
+            sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',{layout_version+2},'{layout_element}','{{\"x\":0.2,\"y\":0.3,\"width\":0.6,\"height\":0.4}}'::jsonb,true);",self.database)
+        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),str(layout_version+2))
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{layout_version},'{layout_element}','{{\"x\":0.1,\"y\":0.2,\"width\":0.5,\"height\":0.3}}'::jsonb,true);",self.database)
+        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{second}';",self.database),'published')
+        published_page_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{last_page}';",self.database))
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_transform(repeat('a',64),'{uuid.uuid4()}','{second}','{last_page}',{published_page_version},'{uuid.uuid4()}',15,'none',true);",self.database)
+        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{last_page}';",self.database),str(published_page_version))
 
 
     def test_m01_diary_photobook_snapshot_is_independent_and_owner_scoped(self):

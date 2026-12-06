@@ -76,6 +76,7 @@ export function photobookHttpHandler(deps: {
         | "setPublishGrant"
         | "updatePageText"
         | "updatePageLayout"
+        | "updatePageTransform"
         | "placePageMedia"
         | "shareAndPlacePageMedia"
         | "removePageMedia"
@@ -314,6 +315,31 @@ export function photobookHttpHandler(deps: {
         if (!deps.photobooks.updatePageLayout)
           return json({ error: "unavailable" }, 503);
         const result = await deps.photobooks.updatePageLayout(
+          access.session,
+          bookId,
+          pageId,
+          { ...(await body(request) as object), elementId },
+        );
+        return json(result, 200);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+
+    async pageTransformPATCH(
+      request: NextRequest,
+      bookId: string,
+      pageId: string,
+      elementId: string,
+    ) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.updatePageTransform)
+          return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.updatePageTransform(
           access.session,
           bookId,
           pageId,

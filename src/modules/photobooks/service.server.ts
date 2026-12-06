@@ -426,6 +426,71 @@ export class PhotobookService {
     }
   }
 
+  async updatePageTransform(
+    session: string,
+    bookId: string,
+    pageId: string,
+    input: unknown,
+  ): Promise<{ pageId: string }> {
+    const tokenHash = sessionDigest(session);
+    if (
+      !uuid(bookId) ||
+      !uuid(pageId) ||
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input)
+    )
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some(
+        (key) =>
+          !["commandId", "expectedVersion", "elementId", "rotation", "layerAction", "confirmed"].includes(key),
+      ) ||
+      !uuid(value.commandId) ||
+      !Number.isSafeInteger(value.expectedVersion) ||
+      Number(value.expectedVersion) < 1 ||
+      !uuid(value.elementId) ||
+      typeof value.rotation !== "number" ||
+      !Number.isFinite(value.rotation) ||
+      value.rotation < -180 ||
+      value.rotation > 180 ||
+      !["none", "front", "back", "forward", "backward"].includes(String(value.layerAction)) ||
+      value.confirmed !== true
+    )
+      throw new AuthProviderError("invalid_input");
+
+    try {
+      const result = await this.db.query<{
+        update_photobook_page_element_transform: string;
+      }>(
+        "SELECT app_internal.update_photobook_page_element_transform($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+        [
+          tokenHash,
+          value.commandId,
+          bookId,
+          pageId,
+          value.expectedVersion,
+          value.elementId,
+          value.rotation,
+          value.layerAction,
+          value.confirmed,
+        ],
+      );
+      if (result.rows[0]?.update_photobook_page_element_transform !== pageId)
+        throw new AuthProviderError("denied");
+      return { pageId };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const code = (error as { code?: string }).code;
+      if (code === "22023" || code === "22003")
+        throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
   async placePageMedia(
     session: string,
     bookId: string,

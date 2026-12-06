@@ -175,7 +175,31 @@ test("photobook library creates a private book and hides it from another account
     await page.mouse.down();
     await page.mouse.move(handleBox!.x + handleBox!.width / 2 + 16, handleBox!.y + handleBox!.height / 2 + 12, { steps: 3 });
     await page.mouse.up();
+    const resizedRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
     expect((await resizedResponse).status()).toBe(200);
+    await resizedRefresh;
+    await layoutElement.click();
+    await page.getByLabel("Góc xoay (°)").fill("90");
+    const rotatedResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/transform`) && response.request().method() === "PATCH",
+    );
+    const rotatedRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Lưu xoay" }).click();
+    expect((await rotatedResponse).status()).toBe(200);
+    await rotatedRefresh;
+    const rotatedElements = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;rotation?:number}>;
+    expect(rotatedElements.find((element) => element.id === placedElement!.id)?.rotation).toBe(90);
+    await layoutElement.click();
+    const layeredResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/transform`) && response.request().method() === "PATCH",
+    );
+    const layeredRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Đưa ra sau cùng" }).click();
+    expect((await layeredResponse).status()).toBe(200);
+    await layeredRefresh;
+    const orderedElements = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;rotation?:number}>;
+    expect(orderedElements.map((element) => element.id)).toEqual([placedElement!.id, legacyElementId]);
+    expect(orderedElements[0].rotation).toBe(90);
     expect((await db.query("SELECT count(*)::int AS count FROM m02.media_usage_links WHERE consumer_resource_id=$1 AND placement_id=$2 AND media_id=$3 AND revoked_at IS NULL", [pageId, placedElement!.id, mediaId])).rows[0].count).toBe(1);
     await page.setViewportSize({ width: 1280, height: 900 });
     const blankPageResponse = page.waitForResponse((response) =>
@@ -338,8 +362,8 @@ test("photobook library creates a private book and hides it from another account
     const editedPage = await db.query("SELECT title,content FROM m01.pages WHERE id=$1", [pageId]);
     expect(editedPage.rows[0].title).toBe("Edited cover");
     expect(editedPage.rows[0].content.elements).toEqual([
+      { id: placedElement!.id, type: "image", mediaId, variantId, rotation: 90, layout: expect.objectContaining({ x: expect.any(Number), y: expect.any(Number), width: expect.any(Number), height: expect.any(Number) }) },
       { id: legacyElementId, type: "sticker", emoji: "🌙" },
-      { id: placedElement!.id, type: "image", mediaId, variantId, layout: expect.objectContaining({ x: expect.any(Number), y: expect.any(Number), width: expect.any(Number), height: expect.any(Number) }) },
       { id: expect.any(String), type: "text", text: "Published text" },
     ]);
 
