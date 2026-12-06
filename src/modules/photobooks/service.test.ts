@@ -310,6 +310,22 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it("validates and sends lock/visibility states to the versioned command", async () => {
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const elementId = "50000000-0000-4000-8000-000000000001";
+    query.mockResolvedValue({ rows: [{ set_photobook_page_element_state: pageId }] });
+    const input = { commandId, expectedVersion: 4, elementId, hidden: true, locked: true, confirmed: true };
+    await expect(service.updatePageElementState(token, bookId, pageId, input)).resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.set_photobook_page_element_state($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 4, elementId, true, true, true],
+    );
+    query.mockReset();
+    await expect(service.updatePageElementState(token, bookId, pageId, { ...input, hidden: "yes" }))
+      .rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it("sets only inherited or private Page access through the confirmed owner command", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     query.mockResolvedValue({

@@ -14,6 +14,8 @@ type LayoutElement = {
   layout?: Layout;
   rotation: number;
   layerOrder: number;
+  hidden: boolean;
+  locked: boolean;
   fallback: Layout;
 };
 type Command = {
@@ -28,6 +30,14 @@ type TransformCommand = {
   elementId: string;
   rotation: number;
   layerAction: "none" | "front" | "back" | "forward" | "backward";
+  confirmed: true;
+};
+type ElementStateCommand = {
+  commandId: string;
+  expectedVersion: number;
+  elementId: string;
+  hidden: boolean;
+  locked: boolean;
   confirmed: true;
 };
 type PointerDrag = {
@@ -76,6 +86,8 @@ function getElements(elements: unknown[]): LayoutElement[] {
       layout,
       rotation: typeof value.rotation === "number" && Number.isFinite(value.rotation) && value.rotation >= -180 && value.rotation <= 180 ? value.rotation : 0,
       layerOrder: index,
+      hidden: value.hidden === true,
+      locked: value.locked === true,
       fallback,
     }];
   });
@@ -109,6 +121,7 @@ export default function PhotobookAdvancedLayoutEditor({
   const latestLayouts = useRef<Record<string, Layout>>({});
   const pendingRequest = useRef<Command | null>(null);
   const pendingTransformRequest = useRef<TransformCommand | null>(null);
+  const pendingStateRequest = useRef<ElementStateCommand | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [layouts, setLayouts] = useState<Record<string, Layout>>({});
   const [rotations, setRotations] = useState<Record<string, number>>({});
@@ -116,8 +129,11 @@ export default function PhotobookAdvancedLayoutEditor({
   const [saving, setSaving] = useState(false);
   const [transformPending, setTransformPending] = useState(false);
   const [transformSaving, setTransformSaving] = useState(false);
+  const [statePending, setStatePending] = useState(false);
+  const [stateSaving, setStateSaving] = useState(false);
   const [feedback, setFeedback] = useState("");
   const canvasElements = getElements(elements);
+  const visibleElements = canvasElements.filter((element) => !element.hidden);
   const selected = canvasElements.find((element) => element.id === selectedId);
   const selectedLayout = selected
     ? layouts[selected.id] ?? selected.layout ?? selected.fallback
@@ -246,12 +262,68 @@ export default function PhotobookAdvancedLayoutEditor({
     }
   };
 
+  const submitElementState = async (
+    element: LayoutElement,
+    hidden: boolean,
+    locked: boolean,
+    retry = false,
+  ) => {
+    if (saving || transformSaving || stateSaving || (!retry && (pending || transformPending || statePending))) return;
+    const command = retry ? pendingStateRequest.current : {
+      commandId: crypto.randomUUID(),
+      expectedVersion: pageVersion,
+      elementId: element.id,
+      hidden,
+      locked,
+      confirmed: true as const,
+    };
+    if (!command) return;
+    if (!retry) pendingStateRequest.current = command;
+    setStateSaving(true);
+    setFeedback("");
+    try {
+      const response = await fetch(
+        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(command.elementId)}/state`,
+        {
+          method: "PATCH",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(command),
+        },
+      );
+      if (!response.ok) {
+        if (response.status === 409 || response.status === 403 || response.status === 404 || response.status === 400) {
+          pendingStateRequest.current = null;
+          setStatePending(false);
+          setFeedback(response.status === 409
+            ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi đổi khóa hoặc ẩn lớp."
+            : response.status === 403 || response.status === 404
+              ? "Quyền sửa trang đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục."
+              : "Không thể cập nhật trạng thái lớp.");
+        } else {
+          setStatePending(true);
+          setFeedback("Chưa xác nhận được thao tác. Thử lại đúng lệnh để kiểm tra trạng thái.");
+        }
+        return;
+      }
+      pendingStateRequest.current = null;
+      setStatePending(false);
+      setFeedback("Đã lưu trạng thái khóa và hiển thị của lớp.");
+      await onSaved();
+    } catch {
+      setStatePending(true);
+      setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh khóa/hiện lớp.");
+    } finally {
+      setStateSaving(false);
+    }
+  };
+
   const startPointer = (
     event: React.PointerEvent<HTMLElement>,
     element: LayoutElement,
     mode: PointerDrag["mode"],
   ) => {
-    if (saving || pending || transformSaving || transformPending || event.button !== 0) return;
+    if (saving || pending || transformSaving || transformPending || stateSaving || statePending || element.locked || event.button !== 0) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const layout = layouts[element.id] ?? element.layout ?? element.fallback;
@@ -332,7 +404,7 @@ export default function PhotobookAdvancedLayoutEditor({
           if (pointerDrag.current?.pointerId === event.pointerId) pointerDrag.current = null;
         }}
       >
-        {canvasElements.map((element) => {
+        {visibleElements.map((element) => {
           const layout = layouts[element.id] ?? element.layout ?? element.fallback;
           const active = selectedId === element.id;
           return (
@@ -383,8 +455,43 @@ export default function PhotobookAdvancedLayoutEditor({
           );
         })}
       </div>
+      <div className={styles.layers} role="group" aria-label="Các lớp trên trang">
+        <h3>Các lớp trên trang</h3>
+        {[...canvasElements].reverse().map((element) => (
+          <div className={styles.layerRow} key={element.id}>
+            <button
+              type="button"
+              aria-pressed={selectedId === element.id}
+              onClick={() => setSelectedId(element.id)}
+              disabled={saving || transformSaving || stateSaving || statePending}
+            >
+              {element.type === "text" ? (element.text || "Văn bản") : "Ảnh"}
+              {element.hidden ? " · Đang ẩn" : ""}
+              {element.locked ? " · Đã khóa" : ""}
+            </button>
+            <div className={styles.layerActions}>
+              <button
+                type="button"
+                aria-label={element.hidden ? "Hiện lớp" : "Ẩn lớp"}
+                onClick={() => void submitElementState(element, !element.hidden, element.locked)}
+                disabled={saving || transformSaving || stateSaving || statePending || pending || transformPending}
+              >
+                {element.hidden ? "Hiện" : "Ẩn"}
+              </button>
+              <button
+                type="button"
+                aria-label={element.locked ? "Mở khóa lớp" : "Khóa lớp"}
+                onClick={() => void submitElementState(element, element.hidden, !element.locked)}
+                disabled={saving || transformSaving || stateSaving || statePending || pending || transformPending}
+              >
+                {element.locked ? "Mở khóa" : "Khóa"}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
       {selected && selectedLayout && (
-        <fieldset className={styles.controls} disabled={saving || pending || transformSaving || transformPending}>
+        <fieldset className={styles.controls} disabled={saving || pending || transformSaving || transformPending || stateSaving || statePending || selected.locked}>
           <legend>{selected.type === "text" ? "Vị trí và kích thước chữ" : "Vị trí và kích thước ảnh"}</legend>
           {(["x", "y", "width", "height"] as const).map((field) => (
             <label key={field}>
@@ -409,7 +516,7 @@ export default function PhotobookAdvancedLayoutEditor({
         </fieldset>
       )}
       {selected && selectedRotation !== null && (
-        <fieldset className={styles.controls} disabled={saving || pending || transformSaving || transformPending}>
+        <fieldset className={styles.controls} disabled={saving || pending || transformSaving || transformPending || stateSaving || statePending || selected.locked}>
           <legend>Góc xoay và thứ tự lớp</legend>
           <label>
             Góc xoay (°)
@@ -446,6 +553,11 @@ export default function PhotobookAdvancedLayoutEditor({
       {transformPending && selected && (
         <button type="button" onClick={() => void submitTransform(selected, pendingTransformRequest.current?.rotation ?? selectedRotation ?? selected.rotation, "none", true)} disabled={saving || transformSaving}>
           Thử lại lần lưu xoay/lớp
+        </button>
+      )}
+      {statePending && selected && (
+        <button type="button" onClick={() => void submitElementState(selected, pendingStateRequest.current?.hidden ?? selected.hidden, pendingStateRequest.current?.locked ?? selected.locked, true)} disabled={saving || transformSaving || stateSaving}>
+          Thử lại lần lưu khóa/hiển thị
         </button>
       )}
       {feedback && <p role="status" className={styles.feedback}>{feedback}</p>}

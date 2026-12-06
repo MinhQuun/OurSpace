@@ -77,9 +77,11 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
     [book.pages],
   );
   const images = useMemo(() => pages.flatMap((page) => page.content.elements
+    .filter((element) => !(element && typeof element === "object" && "hidden" in element && element.hidden === true))
     .filter((element): element is PdfImage => isPdfElement(element) && element.type === "image")
     .map((image) => ({ key: `${page.id}:${image.id}`, image }))), [pages]);
   const unsupportedCount = pages.reduce((count, page) => count + page.content.elements
+    .filter((element) => !(element && typeof element === "object" && "hidden" in element && element.hidden === true))
     .filter((element) => !isPdfElement(element)).length, 0);
   const allImagesLoaded = images.length === loadedImages.length;
   const ready = !preparing && prepared && layoutMeasured && allImagesLoaded && failedImages.length === 0 &&
@@ -247,6 +249,7 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
               <p className={styles.pageTitle}>{page.title}</p>
             </header>
             {page.content.elements.map((raw, elementIndex) => {
+              if (raw && typeof raw === "object" && "hidden" in raw && raw.hidden === true) return null;
               if (!isPdfElement(raw)) return null;
               if (raw.type === "text") {
                 return <p className={styles.text} key={raw.id}>{raw.text}</p>;

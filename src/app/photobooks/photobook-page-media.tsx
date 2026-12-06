@@ -17,7 +17,7 @@ type ImageElement = { id: string; type: "image"; mediaId: string; variantId: str
 export function pageImageElements(elements: unknown[]): ImageElement[] {
   return elements.filter((element): element is ImageElement =>
     !!element && typeof element === "object" && "type" in element &&
-    element.type === "image" && "id" in element && typeof element.id === "string" &&
+    element.type === "image" && (!("hidden" in element) || element.hidden !== true) && "id" in element && typeof element.id === "string" &&
     "mediaId" in element && typeof element.mediaId === "string" &&
     "variantId" in element && (element.variantId === null || typeof element.variantId === "string"),
   );

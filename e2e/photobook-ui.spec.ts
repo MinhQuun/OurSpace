@@ -200,6 +200,49 @@ test("photobook library creates a private book and hides it from another account
     const orderedElements = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;rotation?:number}>;
     expect(orderedElements.map((element) => element.id)).toEqual([placedElement!.id, legacyElementId]);
     expect(orderedElements[0].rotation).toBe(90);
+    const layerList = page.getByRole("group", { name: "Các lớp trên trang" });
+    const hiddenResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/state`) && response.request().method() === "PATCH",
+    );
+    const hiddenRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await layerList.getByRole("button", { name: "Ẩn lớp" }).click();
+    expect((await hiddenResponse).status()).toBe(200);
+    await hiddenRefresh;
+    await expect(page.locator(`[data-element-id="${placedElement!.id}"]`)).toHaveCount(0);
+    let layerState = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;hidden?:boolean;locked?:boolean}>;
+    expect(layerState.find((element) => element.id === placedElement!.id)?.hidden).toBe(true);
+    const hiddenLayer = layerList.getByRole("button", { name: /Ảnh · Đang ẩn/ });
+    await hiddenLayer.click();
+    const lockedResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/state`) && response.request().method() === "PATCH",
+    );
+    const lockedRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await layerList.getByRole("button", { name: "Khóa lớp" }).click();
+    expect((await lockedResponse).status()).toBe(200);
+    await lockedRefresh;
+    await page.reload();
+    const lockedLayer = layerList.getByRole("button", { name: /Ảnh · Đang ẩn · Đã khóa/ });
+    await expect(lockedLayer).toBeVisible();
+    await lockedLayer.click();
+    await expect(page.getByLabel("X (%)")).toBeDisabled();
+    layerState = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;hidden?:boolean;locked?:boolean}>;
+    expect(layerState.find((element) => element.id === placedElement!.id)).toMatchObject({ hidden: true, locked: true });
+    const shownResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/state`) && response.request().method() === "PATCH",
+    );
+    const shownRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await layerList.getByRole("button", { name: "Hiện lớp" }).click();
+    expect((await shownResponse).status()).toBe(200);
+    await shownRefresh;
+    const unlockedResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/state`) && response.request().method() === "PATCH",
+    );
+    const unlockedRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await layerList.getByRole("button", { name: "Mở khóa lớp" }).click();
+    expect((await unlockedResponse).status()).toBe(200);
+    await unlockedRefresh;
+    layerState = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;hidden?:boolean;locked?:boolean}>;
+    expect(layerState.find((element) => element.id === placedElement!.id)).toMatchObject({ hidden: false, locked: false });
     expect((await db.query("SELECT count(*)::int AS count FROM m02.media_usage_links WHERE consumer_resource_id=$1 AND placement_id=$2 AND media_id=$3 AND revoked_at IS NULL", [pageId, placedElement!.id, mediaId])).rows[0].count).toBe(1);
     await page.setViewportSize({ width: 1280, height: 900 });
     const blankPageResponse = page.waitForResponse((response) =>
@@ -362,7 +405,7 @@ test("photobook library creates a private book and hides it from another account
     const editedPage = await db.query("SELECT title,content FROM m01.pages WHERE id=$1", [pageId]);
     expect(editedPage.rows[0].title).toBe("Edited cover");
     expect(editedPage.rows[0].content.elements).toEqual([
-      { id: placedElement!.id, type: "image", mediaId, variantId, rotation: 90, layout: expect.objectContaining({ x: expect.any(Number), y: expect.any(Number), width: expect.any(Number), height: expect.any(Number) }) },
+      { id: placedElement!.id, type: "image", mediaId, variantId, rotation: 90, hidden: false, locked: false, layout: expect.objectContaining({ x: expect.any(Number), y: expect.any(Number), width: expect.any(Number), height: expect.any(Number) }) },
       { id: legacyElementId, type: "sticker", emoji: "🌙" },
       { id: expect.any(String), type: "text", text: "Published text" },
     ]);

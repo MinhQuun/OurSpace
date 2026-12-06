@@ -16,7 +16,7 @@ type RecoveryPage = Pick<EditablePage, "id" | "pageOrder" | "title" | "version" 
 
 function pageTextElement(page: EditablePage | undefined): TextElement | undefined {
   return page?.content.elements.find((element): element is TextElement =>
-    !!element && typeof element === "object" && "type" in element && element.type === "text" &&
+    !!element && typeof element === "object" && (!("hidden" in element) || element.hidden !== true) && "type" in element && element.type === "text" &&
     "id" in element && typeof element.id === "string" && "text" in element && typeof element.text === "string",
   );
 }
