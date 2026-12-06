@@ -389,6 +389,13 @@ test("photobook library creates a private book and hides it from another account
     await context.addCookies([{ name: "ourspace_session", value: `${session}:${token}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
     await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
     page.once("dialog", (dialog) => dialog.accept());
+    const privateReaderPageResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${duplicatePageId}/access`) && response.request().method() === "PATCH",
+    );
+    await page.getByRole("button", { name: "Đặt riêng tư cho trang 3" }).click();
+    expect((await privateReaderPageResponse).status()).toBe(200);
+    await expect(page.getByRole("button", { name: "Xuất bản", exact: true })).toBeEnabled();
+    page.once("dialog", (dialog) => dialog.accept());
     const publishResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/publish`) && response.request().method() === "POST",
     );
@@ -417,11 +424,24 @@ test("photobook library creates a private book and hides it from another account
     await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
     await expect(page.getByRole("heading", { name: "Edited cover", exact: true })).toBeVisible();
     await expect(page.getByRole("region", { name: "Edited cover" }).getByText("Published text", { exact: true })).toBeVisible();
+    const readerNavigation = page.getByRole("navigation", { name: "Điều hướng trang đã xuất bản" });
+    await expect(readerNavigation).toBeVisible();
+    await expect(readerNavigation.getByRole("button")).toHaveCount(2);
+    await expect(readerNavigation.getByRole("button", { name: "Trang 3: Page 1", exact: true })).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await readerNavigation.getByRole("button", { name: "Trang 2: Page mới", exact: true }).click();
+    await expect(readerNavigation.getByText("Trang 2 / 2", { exact: true })).toBeVisible();
+    await expect(readerNavigation.getByRole("button", { name: "Trang 2: Page mới", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("heading", { name: "Page mới", exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Page mới" }).getByText("PDF page 2 marker", { exact: false })).toBeVisible();
+    await expect(page.getByText("Draft-only change", { exact: true })).toHaveCount(0);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await readerNavigation.getByRole("button", { name: "Trang 1: Edited cover", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Edited cover" }).getByText("Published text", { exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Quyền riêng tư từng trang" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /privat.*trang/i })).toHaveCount(0);
     await page.getByRole("button", { name: "Kiểm tra và chuẩn bị PDF" }).click();
-    await expect(page.getByRole("alert").getByText(/Không tải được .* ảnh/)).toBeVisible();
-    await expect(page.getByRole("button", { name: "In / lưu PDF" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "In / lưu PDF" })).toBeEnabled({ timeout: 15_000 });
     await db.query(
       "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
       [randomUUID(), mediaId, owner, other, spaceId],

@@ -24,10 +24,12 @@ function PagePrivacyManager({
   bookId,
   pages,
   onChanged,
+  onBusyChange,
 }: {
   bookId: string;
   pages: EditablePage[];
   onChanged: () => Promise<void>;
+  onBusyChange: (busy: boolean) => void;
 }) {
   const [busyPageId, setBusyPageId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
@@ -41,6 +43,7 @@ function PagePrivacyManager({
     if (busyPageId || !window.confirm(confirmation)) return;
 
     setBusyPageId(page.id);
+    onBusyChange(true);
     setFeedback("");
     try {
       const response = await fetch(
@@ -73,6 +76,7 @@ function PagePrivacyManager({
       setFeedback("Kết nối bị gián đoạn. Tải lại trạng thái trước khi thử lại.");
     } finally {
       setBusyPageId(null);
+      onBusyChange(false);
     }
   };
 
@@ -377,6 +381,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
   const [publishing, setPublishing] = useState(false);
+  const [changingPageAccess, setChangingPageAccess] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
@@ -484,13 +489,35 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           🔒 {book.status === "published" ? "Bản đã xuất bản" : "Riêng tư · Bản nháp"} · {book.orientation === "portrait" ? "Khổ dọc" : "Khổ ngang"}
         </p>
         {book.status === "draft" && (
-          <button type="button" onClick={publish} disabled={publishing}>
+          <button type="button" onClick={publish} disabled={publishing || changingPageAccess}>
             {publishing ? "Đang xuất bản…" : "Xuất bản"}
           </button>
         )}
         {message && <p role="status">{message}</p>}
         {error && <p role="alert">{error}</p>}
       </header>
+      {!book.can_edit && book.status === "published" && book.pages.length > 1 && (
+        <nav className={styles.readerNav} aria-label="Điều hướng trang đã xuất bản">
+          <p aria-live="polite">
+            Trang {displayPage?.pageOrder ?? 1} / {book.pages.length}
+          </p>
+          <ol>
+            {book.pages.map((page) => (
+              <li key={page.id}>
+                <button
+                  type="button"
+                  aria-label={`Trang ${page.pageOrder}: ${page.title}`}
+                  aria-current={displayPage?.id === page.id ? "page" : undefined}
+                  onClick={() => setSelectedPageId(page.id)}
+                >
+                  <span>Trang {page.pageOrder}</span>
+                  <strong>{page.title}</strong>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </nav>
+      )}
       <section className={styles.createCard} aria-labelledby="opening-page-title">
         <p className={styles.kicker}>TRANG {displayPage?.pageOrder ?? 1}</p>
         <h2 id="opening-page-title">{displayPage?.title ?? "Trang mở đầu"}</h2>
@@ -527,7 +554,12 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
         <p className={styles.meta}>ID trang {displayPage?.id ?? "đang cập nhật"}</p>
       </section>
       {book.can_manage_page_access && (
-        <PagePrivacyManager bookId={bookId} pages={book.pages} onChanged={loadBook} />
+        <PagePrivacyManager
+          bookId={bookId}
+          pages={book.pages}
+          onChanged={loadBook}
+          onBusyChange={setChangingPageAccess}
+        />
       )}
       {book.can_edit && (
         <PageStructureManager

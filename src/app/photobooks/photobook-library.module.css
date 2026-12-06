@@ -47,6 +47,14 @@
 .success { background: var(--success-bg); }
 .error { background: var(--error-bg); color: var(--error-ink); }
 .inlineButton { min-height: 40px; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.readerNav { display: grid; gap: .5rem; margin: 0 0 1rem; }
+.readerNav > p { margin: 0; color: var(--muted); font-size: .9rem; font-weight: 700; }
+.readerNav ol { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap: .55rem; margin: 0; padding: 0; list-style: none; }
+.readerNav button { display: grid; width: 100%; min-height: 3.25rem; gap: .2rem; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: .55rem; background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.readerNav button span { color: var(--muted); font-size: .78rem; }
+.readerNav button strong { overflow-wrap: anywhere; font-size: .88rem; }
+.readerNav button[aria-current="page"] { border-color: var(--accent); background: var(--success-bg); }
+.readerNav button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .pageAccessList { display: grid; gap: .75rem; margin: 1rem 0 0; padding: 0; list-style: none; }
 .pageAccessItem { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .9rem 1rem; border: 1px solid var(--line); border-radius: .7rem; }
 .pageAccessInfo { display: grid; gap: .25rem; min-width: 0; overflow-wrap: anywhere; }
