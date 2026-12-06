@@ -15,8 +15,30 @@ export function parseDocumentName(documentName) {
   return { bookId: match[1], pageId: match[2] };
 }
 
+function seedDocument(document, pageId, baseline) {
+  const stableClientId = Number.parseInt(pageId.replaceAll("-", "").slice(-8), 16) >>> 0;
+  document.clientID = stableClientId || 1;
+  document.getText("page-title").insert(0, baseline.base_title);
+  document.getText("page-text").insert(0, baseline.base_text);
+  return document;
+}
+
+async function loadDocumentState(client, tokenHash, bookId, pageId) {
+  const baseline = await client.query(
+    "SELECT * FROM app_internal.read_photobook_collaboration_document($1,$2,$3)",
+    [tokenHash, bookId, pageId],
+  );
+  const stored = await client.query(
+    "SELECT revision, update_bytes FROM app_internal.read_photobook_collaboration_updates($1,$2,$3)",
+    [tokenHash, bookId, pageId],
+  );
+  const document = seedDocument(new Y.Doc(), pageId, baseline.rows[0]);
+  for (const row of stored.rows) Y.applyUpdate(document, row.update_bytes);
+  return { document, baseline: baseline.rows[0] };
+}
+
 export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1" }) {
-  const authorize = async (token, bookId, pageId, requireWrite = false) => {
+  const authorizeTicket = async (token, bookId, pageId) => {
     if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
       throw new Error("Authentication required.");
     }
@@ -26,10 +48,22 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
       [ticketHash, bookId, pageId],
     );
     const access = result.rows[0];
-    if (!access?.can_read || (requireWrite && !access.can_write)) {
+    if (!access?.can_read || !access.can_write) {
       throw new Error("Photobook collaboration access denied.");
     }
-    return { tokenHash: access.session_hash, actorId: access.actor_id };
+    return { sessionHash: access.session_hash, actorId: access.actor_id };
+  };
+
+  const authorizeSession = async (sessionHash, bookId, pageId) => {
+    const result = await pool.query(
+      "SELECT * FROM app_internal.photobook_collaboration_access($1,$2,$3)",
+      [sessionHash, bookId, pageId],
+    );
+    const access = result.rows[0];
+    if (!access?.can_read || !access.can_write) {
+      throw new Error("Photobook collaboration access denied.");
+    }
+    return access;
   };
 
   const server = new Server({
@@ -41,24 +75,50 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
     unloadImmediately: true,
     async onAuthenticate({ documentName, token }) {
       const { bookId, pageId } = parseDocumentName(documentName);
-      const access = await authorize(token, bookId, pageId, true);
-      return { ...access, sessionToken: token, bookId, pageId };
+      const access = await authorizeTicket(token, bookId, pageId);
+      return { ...access, bookId, pageId };
     },
     async onLoadDocument({ context, documentName }) {
       const { bookId, pageId } = parseDocumentName(documentName);
-      const { tokenHash } = await authorize(context.sessionToken ?? context.token, bookId, pageId, true);
-      const stored = await pool.query(
-        "SELECT revision, update_bytes FROM app_internal.read_photobook_collaboration_updates($1,$2,$3)",
-        [tokenHash, bookId, pageId],
-      );
-      const document = new Y.Doc();
-      for (const row of stored.rows) Y.applyUpdate(document, row.update_bytes);
-      return document;
+      const sessionHash = context.sessionHash;
+      await authorizeSession(sessionHash, bookId, pageId);
+      const client = await pool.connect();
+      let document;
+      let keepDocument = false;
+      try {
+        await client.query("BEGIN");
+        ({ document } = await loadDocumentState(client, sessionHash, bookId, pageId));
+        await client.query("COMMIT");
+        keepDocument = true;
+        return document;
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        if (!keepDocument) document?.destroy();
+        client.release();
+      }
     },
-    async beforeHandleMessage({ context, documentName, update, connection }) {
+    async beforeHandleMessage({ context, document: sharedDocument, documentName, update, connection }) {
       const { bookId, pageId } = parseDocumentName(documentName);
-      const sessionToken = context.sessionToken ?? context.token;
-      const { tokenHash } = await authorize(sessionToken, bookId, pageId, true);
+      const sessionHash = context.sessionHash;
+      await authorizeSession(sessionHash, bookId, pageId);
+      const recipients = sharedDocument.getConnections();
+      const recipientAccess = await Promise.all(recipients.map(async (recipient) => {
+        const recipientSession = recipient.context.sessionHash;
+        if (typeof recipientSession !== "string") return { recipient, authorized: false };
+        try {
+          await authorizeSession(recipientSession, bookId, pageId);
+          return { recipient, authorized: true };
+        } catch {
+          return { recipient, authorized: false };
+        }
+      }));
+      for (const { recipient, authorized } of recipientAccess) {
+        if (!authorized) {
+          recipient.close({ code: 4403, reason: "Photobook collaboration access revoked." });
+        }
+      }
       const decoder = createDecoder(update);
       if (readVarString(decoder) !== documentName || readVarUint(decoder) !== 0) return;
       const syncType = readVarUint(decoder);
@@ -70,10 +130,27 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
         throw new Error("Collaboration update exceeds the local POC transport bound.");
       }
       const updateHash = createHash("sha256").update(yUpdate).digest("hex");
-      const saved = await pool.query(
-        "SELECT * FROM app_internal.store_photobook_collaboration_update($1,$2,$3,$4,$5)",
-        [tokenHash, bookId, pageId, updateHash, Buffer.from(yUpdate)],
-      );
+      const client = await pool.connect();
+      let saved;
+      let document;
+      try {
+        await client.query("BEGIN");
+        ({ document } = await loadDocumentState(client, sessionHash, bookId, pageId));
+        Y.applyUpdate(document, yUpdate);
+        const title = document.getText("page-title").toString();
+        const text = document.getText("page-text").toString();
+        saved = await client.query(
+          "SELECT * FROM app_internal.apply_photobook_collaboration_update($1,$2,$3,$4,$5,$6,$7)",
+          [sessionHash, bookId, pageId, updateHash, Buffer.from(yUpdate), title, text],
+        );
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      } finally {
+        document?.destroy();
+        client.release();
+      }
       // Hocuspocus applies and broadcasts the update only after this awaited hook returns.
       // The message confirms DB durability; it is not a general-purpose production save UI.
       connection.sendStateless(
@@ -93,10 +170,11 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required for the local POC.");
   const port = Number(process.env.PHOTOBOOK_COLLAB_POC_PORT ?? "1240");
+  const address = process.env.PHOTOBOOK_COLLAB_POC_ADDRESS ?? "127.0.0.1";
   const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 8 });
-  const server = createCollaborationServer({ pool, port });
+  const server = createCollaborationServer({ pool, port, address });
   await server.listen();
-  process.stdout.write(`Photobook collaboration POC listening on 127.0.0.1:${port}\n`);
+  process.stdout.write(`Photobook collaboration POC listening on ${address}:${port}\n`);
   const shutdown = async () => {
     await server.destroy();
     await pool.end();

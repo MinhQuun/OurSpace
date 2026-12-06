@@ -1,7 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
 import { Pool } from "pg";
+
+test("Photobook CI failure propagation probe", async () => {
+  test.skip(process.env.OURSPACE_CI_FAILURE_PROBE !== "1");
+  console.info("CI_FAILURE_PROBE_ASSERTION_REACHED");
+  expect("photobook-ci-failure-probe").toBe("this assertion must fail");
+});
 
 test("photobook library creates a private book and hides it from another account", async ({ page, context }) => {
   const db = new Pool({
@@ -84,7 +91,42 @@ test("photobook library creates a private book and hides it from another account
     await expect(page.getByRole("button", { name: "Đặt riêng tư cho trang 1" })).toBeVisible();
     const legacyElementId = randomUUID();
     await db.query("UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2::text,'type','sticker','emoji','🌙'))) WHERE id=$1", [pageId, legacyElementId]);
+    const mediaCommandId = randomUUID();
+    const mediaId = (await db.query(
+      "SELECT app_internal.register_media($1,$2,'Picker sample','image/png','media',$3,3,$4) AS id",
+      [createHash("sha256").update(token).digest("hex"), mediaCommandId, randomUUID(), "a".repeat(64)],
+    )).rows[0].id as string;
+    const sourceBinaryId = (await db.query("SELECT id FROM app_internal.binary_objects WHERE resource_id=$1 AND purpose='original'", [mediaId])).rows[0].id as string;
+    const variantId = randomUUID();
+    await db.query(
+      `INSERT INTO m02.media_variants(id,media_id,source_binary_id,created_by,begin_command_id,expected_media_version,recipe,mime_type,state,byte_size,sha256,ready_at)
+       VALUES ($1,$2,$3,$4,$5,1,'{}','image/png','ready',68,$6,clock_timestamp())`,
+      [variantId, mediaId, sourceBinaryId, owner, randomUUID(), "b".repeat(64)],
+    );
+    await db.query(
+      `INSERT INTO app_internal.binary_objects(id,resource_id,purpose,bucket,object_key,byte_size,sha256)
+       VALUES ($1,$2,'variant','media',$3,68,$4)`,
+      [variantId, mediaId, randomUUID(), "b".repeat(64)],
+    );
+    await page.route(`**/api/media/variants/${variantId}`, (route) =>
+      route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Wl8AAAAASUVORK5CYII=", "base64") }),
+    );
     await page.reload();
+    await page.getByText("Thêm ảnh từ thư viện", { exact: true }).click();
+    await expect(page.getByText("Picker sample", { exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator("html")).toHaveJSProperty("scrollWidth", await page.locator("html").evaluate((node) => node.clientWidth));
+    const placeMediaResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/media`) && response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Thêm vào trang", exact: true }).click();
+    expect((await placeMediaResponse).status()).toBe(201);
+    await expect(page.getByRole("img", { name: "Ảnh trong photobook" })).toBeVisible();
+    const placedContent = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;mediaId?:string}>;
+    const placedElement = placedContent.find((element) => element.mediaId === mediaId);
+    expect(placedElement).toBeDefined();
+    expect((await db.query("SELECT count(*)::int AS count FROM m02.media_usage_links WHERE consumer_resource_id=$1 AND placement_id=$2 AND media_id=$3 AND revoked_at IS NULL", [pageId, placedElement!.id, mediaId])).rows[0].count).toBe(1);
+    await page.setViewportSize({ width: 1280, height: 900 });
     const blankPageResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages`) && response.request().method() === "POST",
     );
@@ -207,20 +249,30 @@ test("photobook library creates a private book and hides it from another account
     await expect(page.getByRole("heading", { name: "Quyền riêng tư từng trang" }).locator("xpath=../..").getByRole("listitem").filter({ hasText: "Trang 1: Page 1" }).getByText("Kế thừa quyền photobook", { exact: true })).toBeVisible();
     await page.reload();
     await expect(page.getByRole("heading", { name: "Page 1", exact: true })).toBeVisible();
+    await expect(page.locator('[data-collaboration-status="saved"]')).toBeVisible();
     await page.getByLabel("Tên trang").fill("Edited cover");
     await page.getByLabel("Nội dung chữ").fill("Published text");
-    const firstEdit = page.waitForResponse((response) =>
-      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}`) && response.request().method() === "PATCH",
-    );
-    await page.getByRole("button", { name: "Lưu trang", exact: true }).click();
-    expect((await firstEdit).status()).toBe(200);
+    await expect(page.locator('[data-collaboration-status="saved"]')).toBeVisible();
+    await expect.poll(async () => (await db.query("SELECT title FROM m01.pages WHERE id=$1", [pageId])).rows[0]?.title).toBe("Edited cover");
     await expect(page.getByRole("heading", { name: "Edited cover", exact: true })).toBeVisible();
     const editedPage = await db.query("SELECT title,content FROM m01.pages WHERE id=$1", [pageId]);
     expect(editedPage.rows[0].title).toBe("Edited cover");
     expect(editedPage.rows[0].content.elements).toEqual([
       { id: legacyElementId, type: "sticker", emoji: "🌙" },
+      { id: placedElement!.id, type: "image", mediaId, variantId },
       { id: expect.any(String), type: "text", text: "Published text" },
     ]);
+    page.once("dialog", (dialog) => dialog.accept());
+    const unlinkResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/media/${placedElement!.id}`) && response.request().method() === "DELETE",
+    );
+    await page.getByRole("button", { name: "Gỡ ảnh khỏi trang 1" }).click();
+    expect((await unlinkResponse).status()).toBe(200);
+    await expect(page.getByRole("img", { name: "Ảnh trong photobook" })).toHaveCount(0);
+    expect((await db.query("SELECT count(*)::int AS count FROM m02.media_usage_links WHERE id IN (SELECT id FROM m02.media_usage_links WHERE consumer_resource_id=$1 AND placement_id=$2) AND revoked_at IS NOT NULL", [pageId, placedElement!.id])).rows[0].count).toBe(1);
+    expect((await db.query("SELECT count(*)::int AS count FROM app_internal.binary_objects WHERE resource_id=$1 AND purpose='original'", [mediaId])).rows[0].count).toBe(1);
+    await page.reload();
+    await expect(page.getByRole("img", { name: "Ảnh trong photobook" })).toHaveCount(0);
     expect((await db.query("SELECT id FROM m01.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])).rows[0].id).toBe(pageId);
     await page.getByRole("link", { name: "← Thư viện" }).click();
     await expect(page.getByText(title, { exact: true })).toBeVisible();
@@ -252,8 +304,9 @@ test("photobook library creates a private book and hides it from another account
     const secondEdit = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}`) && response.request().method() === "PATCH",
     );
-    await page.getByRole("button", { name: "Lưu trang", exact: true }).click();
+    await page.getByRole("button", { name: "Tạo bản nháp để lưu", exact: true }).click();
     expect((await secondEdit).status()).toBe(200);
+    await expect(page.locator('[data-collaboration-status="saved"]')).toBeVisible();
     await expect(page.getByRole("heading", { name: "Draft-only change", exact: true })).toBeVisible();
     expect((await db.query("SELECT status FROM m01.photobooks WHERE id=$1", [bookId])).rows[0].status).toBe("draft");
     await context.addCookies([{ name: "ourspace_session", value: `${otherSession}:${otherToken}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
@@ -281,6 +334,426 @@ test("photobook library creates a private book and hides it from another account
   } finally {
     if (bookId) await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1", [bookId]);
     await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id IN ($1,$2)", [session, otherSession]);
+    await db.end();
+  }
+});
+
+test("Photobook media picker requires explicit privacy choices and honors revocation", async ({ page, context, browser }) => {
+  const db = new Pool({
+    host: "127.0.0.1",
+    port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner",
+    password: readFileSync(".local/db-password", "utf8").trim(),
+    max: 1,
+  });
+  const owner = randomUUID();
+  const partner = randomUUID();
+  const sessions = [randomUUID(), randomUUID()];
+  const tokens = [randomBytes(32).toString("base64url"), randomBytes(32).toString("base64url")];
+  const hashes = tokens.map((value) => createHash("sha256").update(value).digest("hex"));
+  const invitation = randomUUID();
+  const spaceId = randomUUID();
+  const partnerContext = await browser.newContext();
+  const partnerPage = await partnerContext.newPage();
+  let bookId = "";
+  const mediaIds: string[] = [];
+  try {
+    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')", [owner, partner]);
+    await db.query(
+      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
+      [sessions[0], owner, hashes[0], sessions[1], partner, hashes[1]],
+    );
+    await db.query("BEGIN");
+    try {
+      await db.query(
+        "INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+        [invitation, owner, createHash("sha256").update(randomBytes(32)).digest("hex")],
+      );
+      await db.query(
+        "UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+        [invitation, partner],
+      );
+      await db.query(
+        "UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+        [invitation],
+      );
+      await db.query("INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)", [spaceId, invitation]);
+      await db.query(
+        "INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
+        [spaceId, owner, partner],
+      );
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK");
+      throw error;
+    }
+    bookId = (
+      await db.query(
+        "SELECT app_internal.register_photobook($1,$2,'Explicit media choices',NULL,'portrait') AS id",
+        [hashes[0], randomUUID()],
+      )
+    ).rows[0].id as string;
+    const pageId = (
+      await db.query("SELECT id FROM m01.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])
+    ).rows[0].id as string;
+    await db.query(
+      "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
+      [randomUUID(), bookId, owner, partner, spaceId],
+    );
+
+    const makeMedia = async (title: string, digest: string) => {
+      const mediaId = (
+        await db.query(
+          "SELECT app_internal.register_media($1,$2,$3,'image/png','media',$4,3,$5) AS id",
+          [hashes[0], randomUUID(), title, randomUUID(), digest.repeat(64)],
+        )
+      ).rows[0].id as string;
+      mediaIds.push(mediaId);
+      const sourceBinary = (
+        await db.query(
+          "SELECT id FROM app_internal.binary_objects WHERE resource_id=$1 AND purpose='original'",
+          [mediaId],
+        )
+      ).rows[0].id as string;
+      const variantId = randomUUID();
+      await db.query(
+        `INSERT INTO m02.media_variants(id,media_id,source_binary_id,created_by,begin_command_id,expected_media_version,recipe,mime_type,state,byte_size,sha256,ready_at)
+         VALUES ($1,$2,$3,$4,$5,1,'{}','image/png','ready',68,$6,clock_timestamp())`,
+        [variantId, mediaId, sourceBinary, owner, randomUUID(), digest.repeat(64)],
+      );
+      await db.query(
+        `INSERT INTO app_internal.binary_objects(id,resource_id,purpose,bucket,object_key,byte_size,sha256)
+         VALUES ($1,$2,'variant','media',$3,68,$4)`,
+        [variantId, mediaId, randomUUID(), digest.repeat(64)],
+      );
+      return { id: mediaId, variantId, title };
+    };
+    const existing = await makeMedia("Explicit share existing", "a");
+    const copySource = await makeMedia("Explicit shared copy", "c");
+    await context.addCookies([
+      { name: "ourspace_session", value: `${sessions[0]}:${tokens[0]}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" },
+    ]);
+    await partnerContext.addCookies([
+      { name: "ourspace_session", value: `${sessions[1]}:${tokens[1]}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" },
+    ]);
+    await page.route("**/api/media/variants/*", (route) =>
+      route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Wl8AAAAASUVORK5CYII=", "base64") }),
+    );
+    await page.goto(`/photobooks/${bookId}`);
+    await page.getByText("Thêm ảnh từ thư viện", { exact: true }).click();
+    const existingCard = page.getByRole("listitem").filter({ hasText: existing.title });
+    await expect(existingCard).toBeVisible();
+    const directPlace = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/media`) && response.request().method() === "POST",
+    );
+    await existingCard.getByRole("button", { name: "Thêm vào trang" }).click();
+    expect((await directPlace).status()).toBe(403);
+    const choice = page.getByRole("group", { name: "Quyết định quyền riêng tư cho ảnh" });
+    await expect(choice).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await choice.getByRole("button", { name: "Giữ riêng tư", exact: true }).click();
+    await expect(page.getByText("Ảnh vẫn riêng tư; chưa chia sẻ hoặc thêm ảnh này vào trang.", { exact: true })).toBeVisible();
+    expect((await db.query("SELECT app_internal.can_read_resource($1,$2) AS can_read", [hashes[1], existing.id])).rows[0].can_read).toBe(false);
+    expect((await db.query("SELECT count(*)::int AS count FROM m02.media_usage_links WHERE media_id=$1 AND revoked_at IS NULL", [existing.id])).rows[0].count).toBe(0);
+
+    const retryChoice = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/media`) && response.request().method() === "POST",
+    );
+    await existingCard.getByRole("button", { name: "Thêm vào trang" }).click();
+    expect((await retryChoice).status()).toBe(403);
+    const shareExisting = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/media/share`) && response.request().method() === "POST",
+    );
+    await page.getByRole("group", { name: "Quyết định quyền riêng tư cho ảnh" })
+      .getByRole("button", { name: "Chia sẻ ảnh gốc với người đọc trang", exact: true }).click();
+    expect((await shareExisting).status()).toBe(201);
+    expect((await db.query("SELECT app_internal.can_read_resource($1,$2) AS can_read", [hashes[1], existing.id])).rows[0].can_read).toBe(true);
+
+    await page.reload();
+    await page.getByText("Thêm ảnh từ thư viện", { exact: true }).click();
+    const copyCard = page.getByRole("listitem").filter({ hasText: copySource.title });
+    await expect(copyCard).toBeVisible();
+    const copyPrompt = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/media`) && response.request().method() === "POST",
+    );
+    await copyCard.getByRole("button", { name: "Thêm vào trang" }).click();
+    expect((await copyPrompt).status()).toBe(403);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("group", { name: "Quyết định quyền riêng tư cho ảnh" })
+      .getByRole("button", { name: "Tạo bản sao chia sẻ", exact: true }).click();
+    await expect(page.getByText("Đã tạo bản sao chia sẻ và thêm vào trang; ảnh gốc vẫn riêng tư.", { exact: true })).toBeVisible();
+    await expect(page.locator("html")).toHaveJSProperty("scrollWidth", await page.locator("html").evaluate((node) => node.clientWidth));
+    const elements = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{ id: string; mediaId: string; variantId: string | null }>;
+    const copyElement = elements.find((element) => element.mediaId !== existing.id && element.mediaId !== copySource.id);
+    expect(copyElement).toBeDefined();
+    expect(copyElement?.variantId).toBeNull();
+    const copyId = copyElement!.mediaId;
+    expect((await db.query("SELECT source_media_id FROM m02.media_copy_sources WHERE copy_id=$1", [copyId])).rows[0].source_media_id).toBe(copySource.id);
+    expect((await db.query("SELECT app_internal.can_read_resource($1,$2) AS can_read", [hashes[1], copySource.id])).rows[0].can_read).toBe(false);
+    expect((await db.query("SELECT app_internal.can_read_resource($1,$2) AS can_read", [hashes[1], copyId])).rows[0].can_read).toBe(true);
+
+    page.once("dialog", (dialog) => dialog.accept());
+    const publishResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/publish`) && response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Xuất bản", exact: true }).click();
+    expect((await publishResponse).status()).toBe(201);
+
+    await partnerPage.route("**/api/media/variants/*", (route) =>
+      route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Wl8AAAAASUVORK5CYII=", "base64") }),
+    );
+    await partnerPage.route(`**/api/media/preview/${copyId}`, (route) =>
+      route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Wl8AAAAASUVORK5CYII=", "base64") }),
+    );
+    await partnerPage.goto(`/photobooks/${bookId}`);
+    await expect(partnerPage.getByRole("heading", { name: "Explicit media choices" })).toBeVisible();
+    await expect(partnerPage.getByRole("img", { name: "Ảnh trong photobook" })).toHaveCount(2);
+    const partnerMedia = await partnerPage.evaluate(async () => {
+      const response = await fetch("/api/media/picker", { cache: "no-store" });
+      return response.ok ? (await response.json() as { media: Array<{ id: string }> }).media.map((item) => item.id) : [];
+    });
+    expect(partnerMedia).toContain(existing.id);
+    expect(partnerMedia).toContain(copyId);
+    expect(partnerMedia).not.toContain(copySource.id);
+
+    const partnerPageVersion = Number((await db.query("SELECT version FROM m01.pages WHERE id=$1", [pageId])).rows[0].version);
+    const unauthorizedShareStatus = await partnerPage.evaluate(async (input) => {
+      const response = await fetch(`/api/photobooks/${input.bookId}/pages/${input.pageId}/media/share`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          commandId: crypto.randomUUID(),
+          expectedVersion: input.expectedVersion,
+          elementId: input.elementId,
+          mediaId: input.mediaId,
+          variantId: input.variantId,
+          shareMode: "share_existing",
+          confirmed: true,
+        }),
+      });
+      return response.status;
+    }, { bookId, pageId, expectedVersion: partnerPageVersion, elementId: randomUUID(), mediaId: existing.id, variantId: existing.variantId });
+    expect(unauthorizedShareStatus).toBe(403);
+    await partnerPage.unroute("**/api/media/variants/*");
+    await db.query(
+      "UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=$2 AND revoked_at IS NULL",
+      [existing.id, partner],
+    );
+    await partnerPage.reload();
+    await expect(partnerPage.getByText("Ảnh không còn khả dụng hoặc quyền truy cập đã thay đổi.", { exact: true })).toBeVisible();
+    expect((await db.query("SELECT app_internal.can_read_resource($1,$2) AS can_read", [hashes[1], existing.id])).rows[0].can_read).toBe(false);
+  } finally {
+    await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [sessions]);
+    if (bookId) await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1", [bookId]);
+    if (mediaIds.length) await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [mediaIds]);
+    await partnerContext.close();
+    await db.end();
+  }
+});
+
+test("two authorized Photobook sessions sync durable edits and stop after revoke", async ({ browser }) => {
+  const db = new Pool({
+    host: "127.0.0.1",
+    port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner",
+    password: readFileSync(".local/db-password", "utf8").trim(),
+    max: 2,
+  });
+  const owner = randomUUID();
+  const editor = randomUUID();
+  const ownerSession = randomUUID();
+  const editorSession = randomUUID();
+  const ownerToken = randomBytes(32).toString("base64url");
+  const editorToken = randomBytes(32).toString("base64url");
+  const ownerSessionHash = createHash("sha256").update(ownerToken).digest("hex");
+  const editorSessionHash = createHash("sha256").update(editorToken).digest("hex");
+  const ownerContext = await browser.newContext();
+  const editorContext = await browser.newContext();
+  const ownerPage = await ownerContext.newPage();
+  const editorPage = await editorContext.newPage();
+  let ownerWebSocket: import("@playwright/test").WebSocketRoute | undefined;
+  let holdDurableAcks = false;
+  let holdClientUpdates = false;
+  const heldDurableAcks: Array<{ route: import("@playwright/test").WebSocketRoute; message: string | Buffer }> = [];
+  const heldClientUpdates: Array<{ route: import("@playwright/test").WebSocketRoute; message: string | Buffer }> = [];
+  await ownerPage.routeWebSocket(() => true, (socket) => {
+    ownerWebSocket = socket;
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      if (holdClientUpdates) {
+        heldClientUpdates.push({ route: server, message });
+        return;
+      }
+      server.send(message);
+    });
+    server.onMessage((message) => {
+      let durableAck = false;
+      if (Buffer.isBuffer(message)) {
+        try {
+          const decoder = createDecoder(new Uint8Array(message));
+          readVarString(decoder);
+          if (readVarUint(decoder) === 5) {
+            durableAck = (JSON.parse(readVarString(decoder)) as { type?: string }).type === "durable-update";
+          }
+        } catch {
+          // Other Hocuspocus frames pass through unchanged.
+        }
+      }
+      if (holdDurableAcks && durableAck) {
+        heldDurableAcks.push({ route: socket, message });
+        return;
+      }
+      socket.send(message);
+    });
+  });
+  await editorPage.routeWebSocket(() => true, (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((message) => {
+      if (holdClientUpdates) {
+        heldClientUpdates.push({ route: server, message });
+        return;
+      }
+      server.send(message);
+    });
+  });
+  let bookId = "";
+
+  try {
+    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')", [owner, editor]);
+    await db.query(
+      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
+      [ownerSession, owner, ownerSessionHash, editorSession, editor, editorSessionHash],
+    );
+    const invitation = randomUUID();
+    const spaceId = randomUUID();
+    await db.query("BEGIN");
+    try {
+      await db.query("INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, owner, createHash("sha256").update(randomBytes(32)).digest("hex")]);
+      await db.query("UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, editor]);
+      await db.query("UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+      await db.query("INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)", [spaceId, invitation]);
+      await db.query("INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [spaceId, owner, editor]);
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK");
+      throw error;
+    }
+    bookId = (await db.query(
+      "SELECT app_internal.register_photobook($1,$2,'Realtime E2E',NULL,'portrait') AS id",
+      [ownerSessionHash, randomUUID()],
+    )).rows[0].id as string;
+    const pageId = (await db.query("SELECT id FROM m01.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])).rows[0].id as string;
+    const textElement = randomUUID();
+    await db.query("UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2::text,'type','text','text','Initial body'))) WHERE id=$1", [pageId, textElement]);
+    await db.query(
+      "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",
+      [randomUUID(), bookId, owner, editor, spaceId],
+    );
+
+    await ownerContext.addCookies([{ name: "ourspace_session", value: `${ownerSession}:${ownerToken}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
+    await editorContext.addCookies([{ name: "ourspace_session", value: `${editorSession}:${editorToken}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
+    await Promise.all([
+      ownerPage.goto(`/photobooks/${encodeURIComponent(bookId)}`),
+      editorPage.goto(`/photobooks/${encodeURIComponent(bookId)}`),
+    ]);
+    await Promise.all([
+      expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+      expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+    ]);
+    await expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Initial body");
+    await expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Initial body");
+    expect(ownerWebSocket).toBeDefined();
+    await ownerWebSocket!.close({ code: 1001, reason: "test network interruption" });
+    await expect(ownerPage.locator('[data-collaboration-status="offline"]')).toBeVisible();
+    await expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible({ timeout: 15_000 });
+
+    holdClientUpdates = true;
+    await Promise.all([
+      ownerPage.getByLabel("Nội dung chữ").fill("Initial bodyO"),
+      editorPage.getByLabel("Nội dung chữ").fill("Initial bodyE"),
+    ]);
+    await expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Initial bodyO");
+    await expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Initial bodyE");
+    await expect.poll(() => heldClientUpdates.length).toBeGreaterThanOrEqual(2);
+    holdClientUpdates = false;
+    for (const update of heldClientUpdates.splice(0)) update.route.send(update.message);
+    await expect.poll(() => ownerPage.getByLabel("Nội dung chữ").inputValue()).toMatch(/^Initial body[EO]{2}$/);
+    const concurrentText = await ownerPage.getByLabel("Nội dung chữ").inputValue();
+    expect(concurrentText).toContain("O");
+    expect(concurrentText).toContain("E");
+    await expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue(concurrentText);
+    await expect.poll(async () => (await db.query("SELECT content->'elements'->0->>'text' AS text FROM m01.pages WHERE id=$1", [pageId])).rows[0]?.text).toBe(concurrentText);
+    await Promise.all([
+      expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+      expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+    ]);
+
+    holdClientUpdates = true;
+    await Promise.all([
+      ownerPage.getByLabel("Tên trang").fill("Concurrent title"),
+      editorPage.getByLabel("Nội dung chữ").fill("Concurrent disjoint text"),
+    ]);
+    await expect(ownerPage.getByLabel("Tên trang")).toHaveValue("Concurrent title");
+    await expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent disjoint text");
+    await expect.poll(() => heldClientUpdates.length).toBeGreaterThanOrEqual(2);
+    holdClientUpdates = false;
+    for (const update of heldClientUpdates.splice(0)) update.route.send(update.message);
+    await expect(ownerPage.getByLabel("Tên trang")).toHaveValue("Concurrent title");
+    await expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent disjoint text");
+    await expect(editorPage.getByLabel("Tên trang")).toHaveValue("Concurrent title");
+    await expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent disjoint text");
+    await expect.poll(async () => (await db.query("SELECT title,content->'elements'->0->>'text' AS text FROM m01.pages WHERE id=$1", [pageId])).rows[0]).toMatchObject({ title: "Concurrent title", text: "Concurrent disjoint text" });
+    await Promise.all([
+      expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+      expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+    ]);
+
+    holdDurableAcks = true;
+    await ownerPage.getByLabel("Tên trang").fill("Earlier pending title");
+    await expect.poll(async () => (await db.query("SELECT title FROM m01.pages WHERE id=$1", [pageId])).rows[0]?.title).toBe("Earlier pending title");
+    await expect.poll(() => heldDurableAcks.length).toBeGreaterThanOrEqual(1);
+
+    await ownerPage.getByLabel("Tên trang").fill("Latest pending title");
+    await expect.poll(async () => (await db.query("SELECT title FROM m01.pages WHERE id=$1", [pageId])).rows[0]?.title).toBe("Latest pending title");
+    await expect.poll(() => heldDurableAcks.length).toBeGreaterThanOrEqual(2);
+
+    const [earlierAck] = heldDurableAcks.splice(0, 1);
+    earlierAck.route.send(earlierAck.message);
+    await expect(ownerPage.locator('[data-collaboration-status="saving"]')).toBeVisible();
+    await expect(ownerPage.locator('[data-collaboration-status="saved"]')).toHaveCount(0);
+
+    for (const acknowledgement of heldDurableAcks.splice(0)) acknowledgement.route.send(acknowledgement.message);
+    holdDurableAcks = false;
+    await expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible();
+
+    await editorPage.getByLabel("Nội dung chữ").fill("Concurrent body");
+    await Promise.all([
+      expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+      expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body"),
+      expect(editorPage.getByLabel("Tên trang")).toHaveValue("Latest pending title"),
+    ]);
+    await expect(ownerPage.getByLabel("Người đang chỉnh sửa").getByRole("listitem").filter({ hasText: "Editor" })).toBeVisible();
+    const canonical = (await db.query("SELECT title,content,version FROM m01.pages WHERE id=$1", [pageId])).rows[0];
+    expect(canonical.title).toBe("Latest pending title");
+    expect(canonical.content.elements).toEqual([{ id: textElement, type: "text", text: "Concurrent body" }]);
+    expect(Number(canonical.version)).toBeGreaterThan(1);
+
+    await ownerPage.reload();
+    await expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible();
+    await expect(ownerPage.getByLabel("Tên trang")).toHaveValue("Latest pending title");
+    await expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body");
+
+    await db.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL", [bookId, editor]);
+    await editorPage.getByLabel("Nội dung chữ").fill("Must not persist after revoke");
+    await expect(editorPage.locator('[data-collaboration-status="error"], [data-collaboration-status="offline"]')).toBeVisible();
+    await expect.poll(async () => (await db.query("SELECT content->'elements'->0->>'text' AS text FROM m01.pages WHERE id=$1", [pageId])).rows[0]?.text).toBe("Concurrent body");
+  } finally {
+    if (bookId) await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1", [bookId]);
+    await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id IN ($1,$2)", [ownerSession, editorSession]);
+    await Promise.all([ownerContext.close(), editorContext.close()]);
     await db.end();
   }
 });

@@ -1,0 +1,245 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import type { createDatabase } from "@/server/database.server";
+import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
+import { InvalidCalendarTimeError, resolveLocalDateTime } from "./time";
+
+export type CalendarEvent = {
+  id: string;
+  title: string;
+  category: string;
+  description: string | null;
+  status: string;
+  is_all_day: boolean;
+  start_date: string;
+  end_date: string | null;
+  time_zone: string | null;
+  start_local: Date | null;
+  start_at: Date | null;
+  start_offset_minutes: number | null;
+  end_local: Date | null;
+  end_at: Date | null;
+  end_offset_minutes: number | null;
+  created_at: Date;
+  updated_at: Date;
+  version: string;
+};
+
+const uuid = (value: unknown): value is string =>
+  typeof value === "string" &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    value,
+  );
+
+function sessionDigest(session: string) {
+  if (
+    !/^[A-Za-z0-9_-]{43}$/.test(session) ||
+    Buffer.from(session, "base64url").toString("base64url") !== session
+  )
+    throw new AuthProviderError("denied");
+  return createHash("sha256").update(session).digest("hex");
+}
+
+function validDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value))
+    return false;
+  if (Number(value.slice(0, 4)) < 1) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return date.toISOString().slice(0, 10) === value;
+}
+
+function object(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function onlyKeys(value: Record<string, unknown>, keys: string[]) {
+  return Object.keys(value).every((key) => keys.includes(key));
+}
+
+function mapCalendarError(error: unknown): never {
+  if (error instanceof AuthProviderError) throw error;
+  if (error instanceof InvalidCalendarTimeError)
+    throw new AuthProviderError("invalid_input");
+  const code = (error as { code?: string } | null)?.code;
+  if (code === "22023") throw new AuthProviderError("invalid_input");
+  if (code === "42501") throw new AuthProviderError("denied");
+  if (code === "23505") throw new AuthProviderError("conflict");
+  throw error;
+}
+
+export class CoupleCalendarService {
+  constructor(private readonly db: ReturnType<typeof createDatabase>) {}
+
+  async create(session: string, input: unknown): Promise<{ id: string }> {
+    const tokenHash = sessionDigest(session);
+    if (
+      !object(input) ||
+      !onlyKeys(input, [
+        "commandId",
+        "title",
+        "category",
+        "description",
+        "status",
+        "timing",
+      ]) ||
+      !uuid(input.commandId) ||
+      typeof input.title !== "string" ||
+      !input.title.trim() ||
+      ![
+        "couple_date",
+        "anniversary",
+        "birthday",
+        "trip",
+        "personal",
+        "appointment",
+        "custom",
+      ].includes(input.category as string) ||
+      (input.description !== undefined &&
+        input.description !== null &&
+        typeof input.description !== "string") ||
+      (input.status !== undefined &&
+        !["tentative", "confirmed", "completed", "cancelled"].includes(
+          input.status as string,
+        )) ||
+      !object(input.timing)
+    )
+      throw new AuthProviderError("invalid_input");
+
+    const timing = input.timing;
+    let parameters: [
+      boolean,
+      string,
+      string | null,
+      string | null,
+      string | null,
+      string | null,
+      number | null,
+      string | null,
+      string | null,
+      number | null,
+    ];
+
+    if (timing.kind === "all_day") {
+      if (
+        !onlyKeys(timing, ["kind", "startDate", "endDate"]) ||
+        !validDate(timing.startDate) ||
+        (timing.endDate !== undefined &&
+          (!validDate(timing.endDate) || timing.endDate < timing.startDate))
+      )
+        throw new AuthProviderError("invalid_input");
+      parameters = [
+        true,
+        timing.startDate,
+        timing.endDate ?? null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+      ];
+    } else if (timing.kind === "timed") {
+      if (
+        !onlyKeys(timing, [
+          "kind",
+          "startLocal",
+          "endLocal",
+          "timeZone",
+          "startOffsetMinutes",
+          "endOffsetMinutes",
+        ]) ||
+        typeof timing.startLocal !== "string" ||
+        typeof timing.timeZone !== "string" ||
+        (timing.endOffsetMinutes !== undefined &&
+          timing.endLocal === undefined) ||
+        (timing.endLocal !== undefined &&
+          typeof timing.endLocal !== "string") ||
+        (timing.startOffsetMinutes !== undefined &&
+          typeof timing.startOffsetMinutes !== "number") ||
+        (timing.endOffsetMinutes !== undefined &&
+          typeof timing.endOffsetMinutes !== "number")
+      )
+        throw new AuthProviderError("invalid_input");
+
+      try {
+        const start = resolveLocalDateTime(
+          timing.startLocal,
+          timing.timeZone,
+          timing.startOffsetMinutes,
+        );
+        const end =
+          timing.endLocal === undefined
+            ? null
+            : resolveLocalDateTime(
+                timing.endLocal,
+                timing.timeZone,
+                timing.endOffsetMinutes,
+              );
+        if (end && Date.parse(end.instant) <= Date.parse(start.instant))
+          throw new InvalidCalendarTimeError();
+        parameters = [
+          false,
+          start.local.slice(0, 10),
+          null,
+          timing.timeZone,
+          start.local,
+          start.instant,
+          start.offsetMinutes,
+          end?.local ?? null,
+          end?.instant ?? null,
+          end?.offsetMinutes ?? null,
+        ];
+      } catch {
+        throw new AuthProviderError("invalid_input");
+      }
+    } else {
+      throw new AuthProviderError("invalid_input");
+    }
+
+    try {
+      const result = await this.db.query<{ id: string }>(
+        `SELECT app_internal.register_calendar_event(
+          $1,$2,$3,$4,$5,$6,$7,$8::date,$9::date,$10,
+          $11::timestamp without time zone,$12::timestamptz,$13::smallint,
+          $14::timestamp without time zone,$15::timestamptz,$16::smallint
+        ) AS id`,
+        [
+          tokenHash,
+          input.commandId,
+          input.title.trim(),
+          input.category,
+          input.description ?? null,
+          input.status ?? "tentative",
+          ...parameters,
+        ],
+      );
+      if (!result.rows[0]?.id) throw new AuthProviderError("denied");
+      return { id: result.rows[0].id };
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
+  async list(session: string, from: string, through: string) {
+    const tokenHash = sessionDigest(session);
+    if (
+      !validDate(from) ||
+      !validDate(through) ||
+      through < from ||
+      Date.parse(`${through}T00:00:00Z`) -
+        Date.parse(`${from}T00:00:00Z`) >
+        366 * 24 * 60 * 60 * 1000
+    )
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<CalendarEvent>(
+        "SELECT * FROM app_internal.list_calendar_events($1,$2::date,$3::date)",
+        [tokenHash, from, through],
+      );
+      return result.rows;
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+}

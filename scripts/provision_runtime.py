@@ -5,7 +5,9 @@ import secrets
 from local_db import ROOT, sql
 
 
-def provision():
+def provision(database='ourspace'):
+    if not re.fullmatch(r'ourspace(?:_[a-z0-9]+)*', database):
+        raise ValueError('Invalid local database name')
     path = ROOT / '.local/runtime-db-password'
     path.parent.mkdir(exist_ok=True)
     if not path.exists():
@@ -21,7 +23,7 @@ END IF;
 END $$;""")
     # Secret is passed on stdin, never printed or included in process arguments.
     sql(f"ALTER ROLE ourspace_runtime PASSWORD '{password}';")
-    sql('GRANT CONNECT ON DATABASE ourspace TO ourspace_runtime;')
+    sql(f'GRANT CONNECT ON DATABASE {database} TO ourspace_runtime;')
     sql('''GRANT USAGE ON SCHEMA app_internal TO ourspace_runtime;
 GRANT EXECUTE ON FUNCTION app_internal.session_actor(text),
     app_internal.revoke_session(text, uuid),
@@ -98,6 +100,11 @@ app_internal.list_albums(text),
 app_internal.register_photobook(text,uuid,text,text,text),
 app_internal.list_photobooks(text),
 app_internal.read_photobook(text,uuid),
+app_internal.create_diary_entry(text,uuid,date,text,text),
+app_internal.list_diary_entries(text),
+app_internal.read_diary_entry(text,uuid),
+app_internal.update_diary_entry(text,uuid,uuid,bigint,date,text,text),
+app_internal.publish_diary_entry(text,uuid,uuid,bigint),
     app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),
     app_internal.set_photobook_publish_grant(text,uuid,uuid,uuid,boolean,bigint,boolean),
     app_internal.edit_photobook_page_text(text,uuid,uuid,uuid,bigint,uuid,text,text,boolean),
@@ -110,6 +117,8 @@ app_internal.read_photobook(text,uuid),
     app_internal.photobook_collaboration_access(text,uuid,uuid),
     app_internal.issue_photobook_collaboration_ticket(text,uuid,uuid,text),
     app_internal.resolve_photobook_collaboration_ticket(text,uuid,uuid),
+    app_internal.read_photobook_collaboration_document(text,uuid,uuid),
+    app_internal.apply_photobook_collaboration_update(text,uuid,uuid,text,bytea,text,text),
     app_internal.read_photobook_collaboration_updates(text,uuid,uuid),
     app_internal.store_photobook_collaboration_update(text,uuid,uuid,text,bytea),
     app_internal.can_read_photobook_page(text,uuid,uuid),
@@ -145,6 +154,7 @@ app_internal.finalize_media_variant(text,uuid,uuid,bigint,text),
 app_internal.list_media_variants(text,uuid),
 app_internal.resolve_media_variant(text,uuid),
 app_internal.read_media_detail(text,uuid),
+app_internal.register_media(text,uuid,text,text,text,uuid,bigint,text),
 app_internal.media_can_download_original(text,uuid),
 app_internal.resolve_media_original_download(text,uuid),
 app_internal.create_media_export_request(text,uuid,text,uuid,uuid[],jsonb),
@@ -153,6 +163,12 @@ app_internal.cancel_media_export_request(text,uuid),
 app_internal.list_media_export_requests(text),
 app_internal.list_media_export_progress(text),
 app_internal.claim_media_export_job(integer),
+app_internal.claim_expired_media_export_artifacts(integer),
+app_internal.finish_expired_media_export_artifact_cleanup(uuid,integer,uuid),
+app_internal.release_expired_media_export_artifact_cleanup(uuid,integer,uuid),
+app_internal.claim_media_export_orphan_cleanup(integer),
+app_internal.release_media_export_orphan_cleanup(uuid,uuid,uuid),
+app_internal.finish_media_export_orphan_cleanup(uuid,uuid,uuid),
 app_internal.resolve_media_export_source(uuid,uuid,uuid),
 app_internal.list_media_export_snapshot_page(uuid,uuid,bigint,integer),
 app_internal.complete_media_export_library_part(uuid,uuid,integer,uuid,bigint,text,uuid[],uuid[],bigint,timestamptz),
@@ -163,6 +179,7 @@ app_internal.fail_media_export_library_part(uuid,uuid,uuid),
 app_internal.read_media_export_artifact(text,uuid),
 app_internal.read_media_export_artifact_part(text,uuid,integer),
 app_internal.can_remove_cancelled_media_export_artifact(uuid,uuid),
+app_internal.queue_media_export_orphan_cleanup(uuid,uuid),
 app_internal.media_storage_dashboard(text),
 app_internal.list_media_picker_variants(text,uuid[]),
 app_internal.read_media_original_name(text,uuid),
@@ -182,7 +199,7 @@ app_internal.list_export_jobs(text),
     app_internal.list_backup_jobs(text),
     app_internal.create_backup_job(text,uuid,text),
     app_internal.list_restore_jobs(text),
-    app_internal.create_restore_job(text,uuid,text,uuid) TO ourspace_runtime;''')
+    app_internal.create_restore_job(text,uuid,text,uuid) TO ourspace_runtime;''', database)
     # Support both deployed profile command signatures during the avatar migration.
     # Resolve only this fixed allowlist; never grant all schema functions.
     sql("""DO $$ DECLARE signature text; target regprocedure; BEGIN
@@ -195,7 +212,7 @@ app_internal.list_export_jobs(text),
           EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO ourspace_runtime', target);
         END IF;
       END LOOP;
-    END $$;""")
+    END $$;""", database)
     # Local evaluation defaults only; production thresholds require separate review.
     # Independent action windows keep inspection spam from exhausting revocation.
     sql("""INSERT INTO app_internal.pairing_request_policies(action,max_requests,window_seconds)
@@ -211,10 +228,10 @@ VALUES ('create',10,60),('inspect',30,60),('list',60,60),
 ('trash_list',60,60),('trash_restore',20,60),('trash_purge',20,60),('trash_purge_expired',30,60),
 ('export_account_create',10,60),('export_account_download',30,60),
 ('media_share',20,60),('media_album_create',20,60),('media_album_list',60,60),('media_album_add',30,60),('media_album_remove',30,60),('media_album_update',30,60),
-('media_preview',120,60),('media_variant_save',20,60),('media_variant_list',120,60),('media_variant_read',60,60),('media_variant_source_dimensions',30,60),('media_original_download',20,60),('media_storage_dashboard',60,60),('media_picker_list',120,60),('media_album_export_metadata',60,60),('media_export_request',10,60),('media_export_list',60,60),('media_list',120,60),('media_upload_reuse',30,60),('media_upload_cancel',30,60),('media_upload_begin',30,60),('media_upload_status',120,60),('media_upload_bytes',30,60),
+('media_preview',120,60),('media_variant_save',20,60),('media_variant_list',120,60),('media_variant_read',60,60),('media_variant_source_dimensions',30,60),('media_original_download',20,60),('media_storage_dashboard',60,60),('media_picker_list',120,60),('media_album_export_metadata',60,60),('media_export_request',10,60),('media_export_list',60,60),('media_register',30,60),('media_list',120,60),('media_upload_reuse',30,60),('media_upload_cancel',30,60),('media_upload_begin',30,60),('media_upload_status',120,60),('media_upload_bytes',30,60),
 ('export_jobs_create',20,60),('export_jobs_list',60,60),
 ('backup_jobs_create',20,60),('backup_jobs_list',60,60),('restore_jobs_create',20,60),('restore_jobs_list',60,60)
-ON CONFLICT(action) DO NOTHING;""")
+ON CONFLICT(action) DO NOTHING;""", database)
     print('Local runtime login provisioned; explicit auth functions only, no table grants.')
 
 

@@ -163,6 +163,8 @@ try {
 
   const ownerText = owner.document.getText("page-title");
   const editorText = editor.document.getText("page-title");
+  const ownerBody = owner.document.getText("page-text");
+  const editorBody = editor.document.getText("page-text");
   const ownerObjects = owner.document.getMap("objects");
   const editorObjects = editor.document.getMap("objects");
   const ownerPages = owner.document.getArray("book-pages");
@@ -170,23 +172,27 @@ try {
   const started = performance.now();
   owner.document.transact(() => {
     ownerText.insert(0, "Owner");
+    ownerBody.insert(0, "Owner body ");
     ownerObjects.set("owner-object", { type: "sticker", emoji: "🌙" });
     ownerPages.insert(0, [{ id: "owner-page", order: 1 }]);
   }, "owner-local");
   editor.document.transact(() => {
     editorText.insert(0, "Editor");
+    editorBody.insert(0, "Editor body ");
     editorObjects.set("editor-object", { type: "text", value: "kept" });
     editorPages.insert(0, [{ id: "editor-page", order: 1 }]);
   }, "editor-local");
   const [ownerSaved, editorSaved] = await Promise.all([ownerAcks.wait(1), editorAcks.wait(1)]);
   await waitUntil(
     () => ownerText.toString() === editorText.toString()
+      && ownerBody.toString() === editorBody.toString()
       && ownerObjects.has("editor-object") && editorObjects.has("owner-object")
       && ownerPages.length === 2 && editorPages.length === 2,
     "The two clients did not converge on the concurrent Yjs changes.",
   );
   const propagationMs = performance.now() - started;
   assert.equal(ownerText.toString(), editorText.toString());
+  assert.equal(ownerBody.toString(), editorBody.toString());
   assert.deepEqual([...ownerObjects.keys()].sort(), ["editor-object", "owner-object"]);
   assert.deepEqual([...editorObjects.keys()].sort(), ["editor-object", "owner-object"]);
   assert.deepEqual(editorPages.toJSON().sort((a, b) => a.id.localeCompare(b.id)), ownerPages.toJSON().sort((a, b) => a.id.localeCompare(b.id)));
@@ -200,6 +206,7 @@ try {
   );
   assert.equal(storedBeforeRestart.rows[0].count, 2);
   const expectedText = ownerText.toString();
+  const expectedBody = ownerBody.toString();
 
   for (const provider of providers.splice(0)) provider.destroy();
   for (const websocket of websockets.splice(0)) websocket.destroy();
@@ -211,6 +218,7 @@ try {
   const reconnected = makeProvider(editorTicket);
   await connect(reconnected, server.webSocketURL);
   assert.equal(reconnected.document.getText("page-title").toString(), expectedText);
+  assert.equal(reconnected.document.getText("page-text").toString(), expectedBody);
   assert.deepEqual([...reconnected.document.getMap("objects").keys()].sort(), ["editor-object", "owner-object"]);
   assert.deepEqual(reconnected.document.getArray("book-pages").toJSON().sort((a, b) => a.id.localeCompare(b.id)), [
     { id: "editor-page", order: 1 },
@@ -236,6 +244,18 @@ try {
     [BOOK_ID, PAGE_ID],
   )).rows[0].count);
   assert.equal(afterDeniedUpdate, beforeDeniedUpdate);
+  const canonical = await pool.query(
+    "SELECT p.title,p.content FROM m01.pages p WHERE p.id=$1 AND p.book_id=$2",
+    [PAGE_ID, BOOK_ID],
+  );
+  assert.equal(canonical.rows[0].title, expectedText);
+  const elements = canonical.rows[0].content.elements;
+  assert.equal(elements.find((element) => element.type === "sticker")?.emoji, "🌙");
+  assert.equal(elements.find((element) => element.type === "text")?.text, expectedBody);
+  assert.equal(Number((await pool.query(
+    "SELECT version FROM m01.pages WHERE id=$1",
+    [PAGE_ID],
+  )).rows[0].version), 3);
 
   process.stdout.write(JSON.stringify({
     result: "passed",

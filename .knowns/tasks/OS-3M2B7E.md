@@ -1,7 +1,7 @@
 ---
 id: OS-3M2B7E
 title: Stage05.8.2 — delete and restore Photobook Pages safely
-status: in-review
+status: done
 priority: high
 labels:
   - stage05
@@ -12,7 +12,8 @@ labels:
   - recovery
   - delete
 createdAt: '2026-12-03T14:21:41.664Z'
-updatedAt: '2026-12-03T14:57:37.189Z'
+updatedAt: '2026-12-05T07:57:27.814Z'
+completedAt: '2026-12-05T07:57:27.814Z'
 timeSpent: 0
 parent: OS-E6ZKM1
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -46,5 +47,7 @@ Implement a confirmed, idempotent, version-fenced M01 Page delete and restore fl
 
 <!-- SECTION:NOTES:BEGIN -->
 Implementation pushed as 67cc615d711f95201bab2d73d8d02d78e07729ef. Local verification: lint, typecheck, 27 Vitest files/117 tests, requirements 18/18, production build 41 pages, targeted M01 PostgreSQL integration 1/1, full PostgreSQL integration 73/73, Photobook desktop/mobile E2E 2/2. Quality gates run 47132308267 is in progress; keep status in-review until CI completes.
+
+Closed after later exact-source CI verification. Implementation commit 67cc615d711f95201bab2d73d8d02d78e07729ef is included in later tested HEAD 77b2ef8bc6ec9458dc8d41223d777670b47882d1. GitHub Quality run 496 (47495572501) passed all 34 steps, including full PostgreSQL suite, runtime/Storage/database suites, standard and Photobook desktop/mobile E2E, auth/auth-HTTP, lint, typecheck, unit, requirements, audit and build. The task's focused API/DB, Vitest, lint/typecheck, requirements/build, and responsive browser tests were already green locally.
 <!-- SECTION:NOTES:END -->
 

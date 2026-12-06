@@ -1,4 +1,6 @@
 import { loadEnvConfig } from "@next/env";
+import { NextRequest } from "next/server";
+import { POST as registerMedia } from "../src/app/api/media/register/route";
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Pool } from "pg";
@@ -8,6 +10,8 @@ import { MediaExportArtifactService } from "../src/modules/media-library/media/e
 import { AuthProvider } from "../src/modules/account-platform/auth/provider.server";
 import { SessionService } from "../src/modules/account-platform/auth/session.server";
 import { PairingService } from "../src/modules/account-platform/pairing/service.server";
+import { MediaService } from "../src/modules/media-library/media/service.server";
+import { mediaExportHandler } from "../src/server/media-export-http.server";
 import { mediaExportArtifactHandler } from "../src/server/media-export-artifact-http.server";
 import { mediaExportWorkerRuntime } from "../src/server/media-export-worker-runtime.server";
 import { createDatabase } from "../src/server/database.server";
@@ -94,6 +98,7 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
     const mediaCommandIds = Array.from({ length: 6 }, () => randomUUID());
     const exportCommandId = randomUUID();
     const grantIds = Array.from({ length: 5 }, () => randomUUID());
+    const expiryGrantIds = Array.from({ length: 5 }, () => randomUUID());
     const mediaIds: string[] = [];
     const sourceBytes = Array.from({ length: 6 }, (_, index) =>
       Buffer.alloc(index < 5 ? 800 * 1024 : 32, index + 1),
@@ -254,6 +259,37 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
         expect(denied.status).toBe(404);
         expect(await denied.json()).toEqual({ error: "not_found" });
       }
+
+      await ownerPool.query(
+        "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role,can_download) SELECT grant_id,media_id,$3,$4,$5,'viewer',true FROM unnest($1::uuid[],$2::uuid[]) AS grants(grant_id,media_id)",
+        [expiryGrantIds, mediaIds.slice(0, 5), ownerId, partnerId, spaceId],
+      );
+      await ownerPool.query(
+        "UPDATE m02.media_export_artifacts SET expires_at=clock_timestamp()-interval '1 second' WHERE job_id=$1",
+        [jobId],
+      );
+      const progressHandler = mediaExportHandler({
+        origin: appOrigin,
+        maxBodyBytes: 16_384,
+        sessions,
+        budgets: pairing,
+        media: new MediaService(runtimeDb),
+      });
+      const listing = await progressHandler(new Request(`${appOrigin}/api/media/export`, {
+        headers: {
+          Cookie: `ourspace_session=${partnerSessionId}:${partnerToken}`,
+          Origin: appOrigin,
+          "Sec-Fetch-Site": "same-origin",
+        },
+      }));
+      expect(listing.status).toBe(200);
+      const listedJobs = (await listing.json() as { jobs: Array<{ id: string; status: string }> }).jobs;
+      expect(listedJobs.find((job) => job.id === jobId)?.status).toBe("expired");
+      for (const part of parts.rows) {
+        const expired = await createHandler(storage)(request(part.part_number), jobId!);
+        expect(expired.status).toBe(404);
+        expect(await expired.json()).toEqual({ error: "not_found" });
+      }
     } finally {
       await ownerPool.query("ROLLBACK").catch(() => undefined);
       await Promise.all([...artifactLocations, ...sources].map((location) => storage.remove(location).catch(() => undefined)));
@@ -264,6 +300,7 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
         await ownerPool.query("DELETE FROM m02.media_export_jobs WHERE id=$1", [jobId]).catch(() => undefined);
       }
       await ownerPool.query("DELETE FROM m10.resource_grants WHERE id=ANY($1::uuid[])", [grantIds]).catch(() => undefined);
+      await ownerPool.query("DELETE FROM m10.resource_grants WHERE id=ANY($1::uuid[])", [expiryGrantIds]).catch(() => undefined);
       await ownerPool.query("DELETE FROM m02.media_album WHERE media_id=ANY($1::uuid[])", [mediaIds]).catch(() => undefined);
       if (albumId) await ownerPool.query("DELETE FROM m02.album WHERE id=$1", [albumId]).catch(() => undefined);
       await ownerPool.query("DELETE FROM app_internal.binary_objects WHERE resource_id=ANY($1::uuid[])", [mediaIds]).catch(() => undefined);
@@ -364,11 +401,27 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
           },
           remove: storage.remove.bind(storage),
         };
+        let lostCompletionResponse = false;
+        const workerDb = {
+          query: async (statement: string, values?: unknown[]) => {
+            const result = await runtimeDb.query(statement, values);
+            if (
+              !cancelAfterUpload &&
+              !lostCompletionResponse &&
+              statement.includes("complete_media_export_job")
+            ) {
+              lostCompletionResponse = true;
+              throw new Error("completion committed but response was lost");
+            }
+            return result;
+          },
+        };
         const result = await new MediaExportWorker(
-          runtimeDb,
+          workerDb as never,
           workerStorage as never,
           1024 * 1024,
         ).processNext();
+        expect(lostCompletionResponse).toBe(!cancelAfterUpload);
 
         const job = await ownerPool.query<{ status: string; exported_count: string; skipped_count: string }>(
           "SELECT status,exported_count::text,skipped_count::text FROM m02.media_export_jobs WHERE id=$1",
@@ -495,4 +548,60 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
       }
     }
   });
+  it("registers media through the authenticated HTTP route against live PostgreSQL", async () => {
+    const accountId = randomUUID();
+    const sessionId = randomUUID();
+    const token = randomBytes(32).toString("base64url");
+    const commandId = randomUUID();
+    const objectKey = randomUUID();
+    let mediaId: string | undefined;
+
+    try {
+      await ownerPool.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [accountId]);
+      await ownerPool.query(
+        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,clock_timestamp()+interval '1 hour')",
+        [sessionId, accountId, digest(token)],
+      );
+      const input = {
+        commandId,
+        title: "HTTP registration regression",
+        mimeType: "image/png",
+        bucket: "media",
+        objectKey,
+        byteSize: 128,
+        sha256: "a".repeat(64),
+      };
+      const response = await registerMedia(new NextRequest(`${appOrigin}/api/media/register`, {
+        method: "POST",
+        headers: {
+          Origin: appOrigin,
+          "Sec-Fetch-Site": "same-origin",
+          Cookie: `ourspace_session=${sessionId}:${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(input),
+      }));
+      const responseBody = await response.json() as { error?: string; id?: string };
+      expect(response.status, JSON.stringify(responseBody)).toBe(200);
+      const result = responseBody as { id: string };
+      expect(result.id).toMatch(/^[0-9a-f-]{36}$/);
+      mediaId = result.id;
+      const stored = await ownerPool.query<{ title: string; byte_size: string }>(
+        "SELECT title,byte_size::text FROM app_internal.read_media_detail($1,$2)",
+        [digest(token), mediaId],
+      );
+      expect(stored.rows[0]).toMatchObject({ title: "HTTP registration regression", byte_size: "128" });
+    } finally {
+      if (mediaId) {
+        await ownerPool.query("DELETE FROM app_internal.binary_objects WHERE resource_id=$1", [mediaId]).catch(() => undefined);
+        await ownerPool.query("DELETE FROM m02.media WHERE id=$1", [mediaId]).catch(() => undefined);
+        await ownerPool.query("DELETE FROM m10.resources WHERE id=$1", [mediaId]).catch(() => undefined);
+      }
+      await ownerPool.query("DELETE FROM m10.sessions WHERE id=$1", [sessionId]).catch(() => undefined);
+      await ownerPool.query("DELETE FROM app_internal.outbox WHERE actor_id=$1", [accountId]).catch(() => undefined);
+      await ownerPool.query("DELETE FROM app_internal.audit_events WHERE actor_id=$1", [accountId]).catch(() => undefined);
+      await ownerPool.query("DELETE FROM app_internal.command_receipts WHERE actor_id=$1", [accountId]).catch(() => undefined);
+      await ownerPool.query("DELETE FROM m10.accounts WHERE id=$1", [accountId]).catch(() => undefined);
+    }
+  }, 30_000);
 });

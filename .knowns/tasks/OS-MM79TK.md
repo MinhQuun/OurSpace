@@ -1,7 +1,7 @@
 ---
 id: OS-MM79TK
 title: Stage05.1 — M01 private Photobook domain and API
-status: in-review
+status: done
 priority: high
 labels:
   - stage05
@@ -10,7 +10,8 @@ labels:
   - photobook
   - privacy
 createdAt: '2026-12-03T04:47:52.365Z'
-updatedAt: '2026-12-03T05:07:39.778Z'
+updatedAt: '2026-12-05T07:58:28.881Z'
+completedAt: '2026-12-05T07:58:28.881Z'
 timeSpent: 1173
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -55,5 +56,7 @@ Task narrowed to the server-side Book/Page domain and authenticated API slice so
 
 
 Implementation pushed as 0f010a2d2149223d9357154b174df8f82f59586f (`feat(m01): add private photobook creation API`). Verification passed: focused service/HTTP tests 9/9; full Vitest 27 files / 104 tests; lint; typecheck; requirements 17/17; Python compile; fresh randomized PostgreSQL integration `MigrationIntegrationTests.test_m01_photobook_private_create_list_and_opening_page` 1/1 using local Docker/PostgreSQL; production build (Next.js 16.4.6, 40 static pages); `git diff --cached --check` and scoped staged secret scan. Docker required elevated access to the local engine; no production services were used. Task is in review; next dependent slice is responsive M01 library/create UI OS-RSDNDV. Online `npm audit` endpoint was unreachable; installed top-level `ws` is 8.23.1, and CI screenshot's identified patched version is present.
+
+Closed using existing focused fresh-DB/API evidence and later successful exact-source CI. Source commit 0f010a2d2149223d9357154b174df8f82f59586f is included in 77b2ef8, whose GitHub Quality run 496 (47495572501) passed all 34 workflow steps, including build, full DB/runtime/Storage/database, Photobook desktop/mobile, auth and auth-HTTP. No source changes were required.
 <!-- SECTION:NOTES:END -->
 

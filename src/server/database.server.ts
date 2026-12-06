@@ -78,7 +78,7 @@ export function createDatabase(connectionString: string) {
       throw new DatabaseUnavailableError(
         code === "42501"
           ? "denied"
-          : code === "23505"
+          : code === "23505" || code === "40001"
             ? "conflict"
             : code === "22023"
               ? "invalid_input"

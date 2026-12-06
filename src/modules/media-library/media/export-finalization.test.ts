@@ -45,4 +45,22 @@ describe("finalizeMediaExport", () => {
     );
     expect(remove).toHaveBeenCalledOnce();
   });
+
+  it("queues a stale upload for fenced orphan cleanup when a newer worker owns the lease", async () => {
+    const complete = vi.fn(async () => false);
+    const fail = vi.fn(async () => false);
+    const removeCancelledOrphan = vi.fn(async () => false);
+    const queueOrphanCleanup = vi.fn(async () => true);
+    const remove = vi.fn(async () => undefined);
+
+    await expect(finalizeMediaExport({
+      complete,
+      fail,
+      removeCancelledOrphan,
+      queueOrphanCleanup,
+      remove,
+    })).resolves.toBe("unknown");
+    expect(queueOrphanCleanup).toHaveBeenCalledOnce();
+    expect(remove).not.toHaveBeenCalled();
+  });
 });

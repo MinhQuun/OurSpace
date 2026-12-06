@@ -15,6 +15,20 @@ const json = (value: unknown, status = 200) =>
     },
   });
 
+function collaborationEndpoint(value: string | undefined): string | null {
+  if (!value) return null;
+  try {
+    const endpoint = new URL(value);
+    if (
+      (endpoint.protocol !== "ws:" && endpoint.protocol !== "wss:") ||
+      endpoint.username || endpoint.password || endpoint.search || endpoint.hash
+    ) return null;
+    return endpoint.toString();
+  } catch {
+    return null;
+  }
+}
+
 async function body(request: NextRequest): Promise<unknown> {
   if (
     request.headers.get("content-type")?.split(";")[0].trim() !==
@@ -51,6 +65,7 @@ async function body(request: NextRequest): Promise<unknown> {
 
 export function photobookHttpHandler(deps: {
   origin: string;
+  collaborationWebSocketUrl?: string;
   sessions: Pick<SessionService, "actor">;
   budgets: Pick<PairingService, "consumeRequest">;
   photobooks: Pick<PhotobookService, "create" | "list" | "detail"> &
@@ -60,11 +75,15 @@ export function photobookHttpHandler(deps: {
         | "publish"
         | "setPublishGrant"
         | "updatePageText"
+        | "placePageMedia"
+        | "shareAndPlacePageMedia"
+        | "removePageMedia"
         | "setPageAccessMode"
         | "createPage"
         | "reorderPages"
         | "deletePage"
         | "restorePage"
+        | "issueCollaborationTicket"
       >
     >;
 }) {
@@ -206,6 +225,59 @@ export function photobookHttpHandler(deps: {
         return failure(error);
       }
     },
+    async pageMediaPOST(request: NextRequest, bookId: string, pageId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.placePageMedia) return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.placePageMedia(
+          access.session,
+          bookId,
+          pageId,
+          await body(request),
+        );
+        return json(result, 201);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+
+    async pageMediaSharePOST(request: NextRequest, bookId: string, pageId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.shareAndPlacePageMedia) return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.shareAndPlacePageMedia(
+          access.session,
+          bookId,
+          pageId,
+          await body(request),
+        );
+        return json(result, 201);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async pageMediaDELETE(request: NextRequest, bookId: string, pageId: string, elementId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.removePageMedia) return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.removePageMedia(
+          access.session,
+          bookId,
+          pageId,
+          elementId,
+          await body(request),
+        );
+        return json(result);
+      } catch (error) {
+        return failure(error);
+      }
+    },
     async pageTextPATCH(request: NextRequest, bookId: string, pageId: string) {
       try {
         const access = await authorize(request, true, false, true);
@@ -221,6 +293,30 @@ export function photobookHttpHandler(deps: {
           await body(request),
         );
         return json(result, 200);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async collaborationTicketPOST(
+      request: NextRequest,
+      bookId: string,
+      pageId: string,
+    ) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.issueCollaborationTicket)
+          return json({ error: "unavailable" }, 503);
+        const websocketUrl = collaborationEndpoint(deps.collaborationWebSocketUrl);
+        if (!websocketUrl) return json({ error: "unavailable" }, 503);
+        const ticket = await deps.photobooks.issueCollaborationTicket(
+          access.session,
+          bookId,
+          pageId,
+        );
+        return json({ ...ticket, websocketUrl }, 201);
       } catch (error) {
         return failure(error);
       }

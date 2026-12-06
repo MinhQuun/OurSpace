@@ -9,6 +9,8 @@ const bookId = "20000000-0000-4000-8000-000000000001";
 function createHandler(options?: {
   authenticated?: boolean;
   allowed?: boolean;
+  collaborationWebSocketUrl?: string;
+  omitCollaborationWebSocketUrl?: boolean;
 }) {
   const sessions = {
     actor: vi.fn(async () =>
@@ -27,15 +29,21 @@ function createHandler(options?: {
     detail: vi.fn(async () => ({ id: bookId, pages: [{ id: "page-1" }] })),
     setPublishGrant: vi.fn(async () => undefined),
     updatePageText: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
+    placePageMedia: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
+    removePageMedia: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     setPageAccessMode: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     createPage: vi.fn(async () => ({ pageId: "40000000-0000-4000-8000-000000000001" })),
     reorderPages: vi.fn(async () => undefined),
     deletePage: vi.fn(async () => undefined),
     restorePage: vi.fn(async () => undefined),
+    issueCollaborationTicket: vi.fn(async () => ({ token: "A".repeat(43), expiresAt: "2026-12-04T04:00:00.000Z" })),
   };
   return {
     handler: photobookHttpHandler({
       origin,
+      collaborationWebSocketUrl: options?.omitCollaborationWebSocketUrl
+        ? undefined
+        : options?.collaborationWebSocketUrl ?? "wss://collaboration.example/ws",
       sessions: sessions as never,
       budgets: budgets as never,
       photobooks: photobooks as never,
@@ -209,7 +217,107 @@ describe("photobook HTTP boundary", () => {
     expect(denied.status).toBe(429);
     expect(limited.photobooks.setPublishGrant).not.toHaveBeenCalled();
   });
+  it("issues a scoped collaboration ticket only after authenticated same-origin authorization", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const pageId = "40000000-0000-4000-8000-000000000002";
+    const response = await handler.collaborationTicketPOST(
+      request(`/api/photobooks/${bookId}/pages/${pageId}/collaboration`, { method: "POST" }),
+      bookId,
+      pageId,
+    );
+    expect(response.status).toBe(201);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const payload = await response.json();
+    expect(payload).toEqual({
+      token: "A".repeat(43),
+      expiresAt: "2026-12-04T04:00:00.000Z",
+      websocketUrl: "wss://collaboration.example/ws",
+    });
+    expect(photobooks.issueCollaborationTicket).toHaveBeenCalledWith("A".repeat(43), bookId, pageId);
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
 
+    const crossSite = createHandler();
+    const denied = await crossSite.handler.collaborationTicketPOST(
+      request(`/api/photobooks/${bookId}/pages/${pageId}/collaboration`, {
+        method: "POST",
+        headers: { origin: "https://outside.example", "sec-fetch-site": "cross-site" },
+      }),
+      bookId,
+      pageId,
+    );
+    expect(denied.status).toBe(403);
+    expect(crossSite.photobooks.issueCollaborationTicket).not.toHaveBeenCalled();
+
+    const unavailable = createHandler({ omitCollaborationWebSocketUrl: true });
+    const missingEndpoint = await unavailable.handler.collaborationTicketPOST(
+      request(`/api/photobooks/${bookId}/pages/${pageId}/collaboration`, { method: "POST" }),
+      bookId,
+      pageId,
+    );
+    expect(missingEndpoint.status).toBe(503);
+    expect(unavailable.photobooks.issueCollaborationTicket).not.toHaveBeenCalled();
+
+    const unsafeEndpoint = createHandler({ collaborationWebSocketUrl: "http://collaboration.example?token=secret" });
+    const invalidEndpoint = await unsafeEndpoint.handler.collaborationTicketPOST(
+      request(`/api/photobooks/${bookId}/pages/${pageId}/collaboration`, { method: "POST" }),
+      bookId,
+      pageId,
+    );
+    expect(invalidEndpoint.status).toBe(503);
+    expect(unsafeEndpoint.photobooks.issueCollaborationTicket).not.toHaveBeenCalled();
+  });
+
+  it("authenticates and rate-limits Page media placement commands", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const input = {
+      commandId: bookId,
+      expectedVersion: 2,
+      elementId: "50000000-0000-4000-8000-000000000001",
+      mediaId: "60000000-0000-4000-8000-000000000001",
+      variantId: null,
+      confirmed: true,
+    };
+    const response = await handler.pageMediaPOST(
+      request(`/api/photobooks/${bookId}/pages/${pageId}/media`, {
+        method: "POST",
+        body: input,
+      }),
+      bookId,
+      pageId,
+    );
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ pageId });
+    expect(photobooks.placePageMedia).toHaveBeenCalledWith(
+      "A".repeat(43),
+      bookId,
+      pageId,
+      input,
+    );
+    expect(budgets.consumeRequest).toHaveBeenCalledWith(
+      "A".repeat(43),
+      "photobook_edit",
+    );
+  });
+  it("authenticates and rate-limits Page media unlink commands", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const elementId = "50000000-0000-4000-8000-000000000001";
+    const input = { commandId: bookId, expectedVersion: 3, confirmed: true };
+    const response = await handler.pageMediaDELETE(
+      request(`/api/photobooks/${bookId}/pages/${pageId}/media/${elementId}`, {
+        method: "DELETE",
+        body: input,
+      }),
+      bookId,
+      pageId,
+      elementId,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ pageId });
+    expect(photobooks.removePageMedia).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, elementId, input);
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+  });
   it("uses the edit budget and authenticates Page text mutation", async () => {
     const { handler, photobooks, budgets } = createHandler();
     const pageId = "40000000-0000-4000-8000-000000000001";

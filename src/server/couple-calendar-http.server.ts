@@ -1,0 +1,141 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
+import type { PairingService } from "@/modules/account-platform/pairing/service.server";
+import type { SessionService } from "@/modules/account-platform/auth/session.server";
+import type { CoupleCalendarService } from "@/modules/couple-calendar/service.server";
+
+const json = (
+  value: unknown,
+  status = 200,
+  retryAfter?: number,
+): NextResponse => {
+  const headers = new Headers({
+    "Cache-Control": "no-store",
+    Vary: "Cookie",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+  });
+  if (retryAfter !== undefined) headers.set("Retry-After", String(retryAfter));
+  return NextResponse.json(value, { status, headers }) as NextResponse;
+};
+
+async function body(request: NextRequest) {
+  if (
+    request.headers.get("content-type")?.split(";")[0].trim() !==
+    "application/json"
+  )
+    throw new AuthProviderError("invalid_input");
+  const reader = request.body?.getReader();
+  if (!reader) throw new AuthProviderError("invalid_input");
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) break;
+      size += part.value.byteLength;
+      if (size > 24_000) {
+        await reader.cancel();
+        throw new Error("request too large");
+      }
+      chunks.push(part.value);
+    }
+    const value: unknown = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)),
+    );
+    if (!value || typeof value !== "object" || Array.isArray(value))
+      throw new Error("request must be an object");
+    return value;
+  } catch {
+    throw new AuthProviderError("invalid_input");
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export function coupleCalendarHttpHandler(deps: {
+  origin: string;
+  sessions: Pick<SessionService, "actor">;
+  budgets: Pick<PairingService, "consumeRequest">;
+  calendar: Pick<CoupleCalendarService, "create" | "list">;
+}) {
+  async function authorize(request: NextRequest, write: boolean) {
+    const origin = request.headers.get("origin");
+    if (
+      request.headers.get("sec-fetch-site") === "cross-site" ||
+      (write
+        ? origin !== deps.origin
+        : origin !== null && origin !== deps.origin)
+    )
+      return { response: json({ error: "forbidden" }, 403) } as const;
+    const match = /^[0-9a-f-]{36}:([A-Za-z0-9_-]{43})$/.exec(
+      request.cookies.get("ourspace_session")?.value ?? "",
+    );
+    if (!match || !(await deps.sessions.actor(match[1])))
+      return { response: json({ error: "unauthenticated" }, 401) } as const;
+    const budget = await deps.budgets.consumeRequest(
+      match[1],
+      write ? "calendar_event_create" : "calendar_event_read",
+    );
+    if (!budget.allowed)
+      return {
+        response: json({ error: "rate_limited" }, 429, budget.retry_after),
+      } as const;
+    return { session: match[1] } as const;
+  }
+
+  function failure(error: unknown) {
+    const reason =
+      error instanceof AuthProviderError ? error.kind : "unavailable";
+    return json(
+      { error: reason },
+      reason === "invalid_input"
+        ? 400
+        : reason === "denied"
+          ? 403
+          : reason === "conflict"
+            ? 409
+            : 503,
+    );
+  }
+
+  return {
+    async GET(request: NextRequest): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, false);
+        if ("response" in access) return access.response!;
+        const params = request.nextUrl.searchParams;
+        if (
+          params.size !== 2 ||
+          !params.has("from") ||
+          !params.has("through") ||
+          params.getAll("from").length !== 1 ||
+          params.getAll("through").length !== 1
+        )
+          return json({ error: "invalid_input" }, 400);
+        return json({
+          events: await deps.calendar.list(
+            access.session,
+            params.get("from")!,
+            params.get("through")!,
+          ),
+        });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async POST(request: NextRequest): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, true);
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json(
+          { event: await deps.calendar.create(access.session, await body(request)) },
+          201,
+        );
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  };
+}

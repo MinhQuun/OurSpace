@@ -1,0 +1,19 @@
+import { NextRequest } from "next/server";
+import { authRuntime } from "@/server/auth-runtime.server";
+import { photobookHttpHandler } from "@/server/photobook-http.server";
+
+export const runtime = "nodejs";
+
+export async function DELETE(
+  request: NextRequest,
+  context: { params: Promise<{ bookId: string; pageId: string; elementId: string }> },
+) {
+  const { bookId, pageId, elementId } = await context.params;
+  const auth = authRuntime();
+  return photobookHttpHandler({
+    origin: auth.origin,
+    sessions: auth.sessions,
+    budgets: auth.pairing,
+    photobooks: auth.photobook,
+  }).pageMediaDELETE(request, bookId, pageId, elementId);
+}

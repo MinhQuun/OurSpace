@@ -1,7 +1,7 @@
 ---
 id: OS-D5C7NP
 title: 'Stage05.5 — M01 Create form: approved text policy and whitespace feedback'
-status: in-review
+status: done
 priority: high
 labels:
   - stage05
@@ -10,7 +10,8 @@ labels:
   - photobook
   - validation
 createdAt: '2026-12-03T09:01:33.011Z'
-updatedAt: '2026-12-04T03:47:01.926Z'
+updatedAt: '2026-12-05T07:59:45.086Z'
+completedAt: '2026-12-05T07:59:45.086Z'
 timeSpent: 0
 parent: OS-P6KX1A
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -60,5 +61,7 @@ Final CI verification: Quality gates run 47072652438 completed successfully. Ded
 
 
 2026-12-04 independent browser verification: `e2e/photobook-ui.spec.ts` passed on a freshly migrated, seeded, randomized disposable PostgreSQL database after provisioning the documented runtime allowlist. Desktop and Pixel 7 projects both passed (2/2, 8.1s); the test asserts whitespace-only input shows accessible feedback and sends zero POSTs, then accepts and persists long title/description values. The existing local `ourspace` DB could not run pending migrations due its previously recorded legacy migration-checksum drift, so it was left untouched. Reviewer-owned REV-0019/REV-0020 statuses were not changed.
+
+Closed after exact-source CI. Current Create UI has no unapproved maxLength; whitespace-only input announces accessible feedback and sends no request; valid input clears the error, and long title/description persist unchanged on desktop and mobile. Local disposable PostgreSQL Playwright passed 2/2. These checks are covered at verified source HEAD 77b2ef8 by GitHub Quality run 496 (47495572501), which passed all 34 workflow steps including the dedicated Photobook desktop/mobile E2E, full DB/runtime/Storage/database, audit/build and auth suites.
 <!-- SECTION:NOTES:END -->
 

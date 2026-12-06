@@ -1,0 +1,134 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
+import { CoupleCalendarService } from "./service.server";
+
+const eventId = "20000000-0000-4000-8000-000000000001";
+const commandId = "30000000-0000-4000-8000-000000000001";
+
+function setup() {
+  const query = vi.fn(async (sql: string, values: unknown[] = []) => {
+    void sql;
+    void values;
+    return { rows: [{ id: eventId }] };
+  });
+  const service = new CoupleCalendarService({ query } as never);
+  return { query, service };
+}
+
+describe("M05 canonical Event service", () => {
+  let query: ReturnType<typeof setup>["query"];
+  let service: CoupleCalendarService;
+
+  beforeEach(() => {
+    ({ query, service } = setup());
+  });
+
+  it("creates an all-day event with a date-only contract and idempotency key", async () => {
+    const result = await service.create("A".repeat(43), {
+      commandId,
+      title: "  Our anniversary  ",
+      category: "anniversary",
+      timing: { kind: "all_day", startDate: "2026-02-28" },
+    });
+    expect(result).toEqual({ id: eventId });
+    expect(query).toHaveBeenCalledOnce();
+    const [sql, values] = query.mock.calls[0]!;
+    expect(sql).toContain("app_internal.register_calendar_event");
+    expect(values).toEqual([
+      expect.stringMatching(/^[0-9a-f]{64}$/),
+      commandId,
+      "Our anniversary",
+      "anniversary",
+      null,
+      "tentative",
+      true,
+      "2026-02-28",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it("stores chosen timezone offsets and does not invent an end time", async () => {
+    await service.create("A".repeat(43), {
+      commandId,
+      title: "Dinner",
+      category: "couple_date",
+      timing: {
+        kind: "timed",
+        startLocal: "2025-11-02T01:30",
+        timeZone: "America/New_York",
+        startOffsetMinutes: -300,
+      },
+    });
+    const values = query.mock.calls[0]![1]!;
+    expect(values[6]).toBe(false);
+    expect(values[7]).toBe("2025-11-02");
+    expect(values[9]).toBe("America/New_York");
+    expect(values[10]).toBe("2025-11-02T01:30:00");
+    expect(values[11]).toBe("2025-11-02T06:30:00.000Z");
+    expect(values[12]).toBe(-300);
+    expect(values.slice(13)).toEqual([null, null, null]);
+  });
+
+  it("rejects DST gaps, invalid timing, and extra fields before database access", async () => {
+    const invalid = [
+      {
+        commandId,
+        title: "Gap",
+        category: "personal",
+        timing: {
+          kind: "timed",
+          startLocal: "2025-03-09T02:30",
+          timeZone: "America/New_York",
+        },
+      },
+      {
+        commandId,
+        title: "Missing day",
+        category: "personal",
+        timing: { kind: "all_day", startDate: "2026-02-30" },
+      },
+      {
+        commandId,
+        title: "Unapproved field",
+        category: "personal",
+        timing: { kind: "all_day", startDate: "2026-02-28" },
+        visibility: "shared",
+      },
+      {
+        commandId,
+        title: "Offset without end",
+        category: "personal",
+        timing: {
+          kind: "timed",
+          startLocal: "2026-03-01T09:00",
+          timeZone: "UTC",
+          endOffsetMinutes: 0,
+        },
+      },
+    ];
+    for (const value of invalid)
+      await expect(service.create("A".repeat(43), value)).rejects.toBeInstanceOf(
+        AuthProviderError,
+      );
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("bounds range reads and validates calendar dates", async () => {
+    await service.list("A".repeat(43), "2026-01-01", "2026-01-31");
+    expect(query).toHaveBeenCalledWith(
+      "SELECT * FROM app_internal.list_calendar_events($1,$2::date,$3::date)",
+      [expect.stringMatching(/^[0-9a-f]{64}$/), "2026-01-01", "2026-01-31"],
+    );
+    await expect(
+      service.list("A".repeat(43), "2026-02-30", "2026-03-01"),
+    ).rejects.toBeInstanceOf(AuthProviderError);
+  });
+});
