@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Pool } from "pg";
+import sharp from "sharp";
 
 test("private Diary Timeline uses Event Date and prevents silent overwrites", async ({ browser, page, context }) => {
   const db = new Pool({
@@ -153,6 +154,99 @@ test("private Diary Timeline uses Event Date and prevents silent overwrites", as
     }
     await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [sessionIds]);
     await secondContext.close();
+    await partnerContext.close();
+    await db.end();
+  }
+});
+
+
+test("Diary picker attaches private M02 media and supports media-only publish", async ({ browser, page, context }) => {
+  test.setTimeout(60000);
+  const db = new Pool({ host: "127.0.0.1", port: 55432, database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace", user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1 });
+  const owner = randomUUID(), partner = randomUUID(), session = randomUUID(), partnerSession = randomUUID();
+  const token = randomBytes(32).toString("base64url"), partnerToken = randomBytes(32).toString("base64url");
+  const hash = createHash("sha256").update(token).digest("hex"), partnerHash = createHash("sha256").update(partnerToken).digest("hex");
+  let entryId: string | null = null, textEntry: string | null = null, mediaId: string | null = null;
+  const partnerContext = await browser.newContext();
+  const partnerPage = await partnerContext.newPage();
+  try {
+    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')", [owner, partner]);
+    await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')", [session, owner, hash, partnerSession, partner, partnerHash]);
+    const headers = { Origin: "http://127.0.0.1:3103", Cookie: "ourspace_session=" + session + ":" + token };
+    const image = await sharp({ create: { width: 12, height: 9, channels: 3, background: "#c98482" } }).png().toBuffer();
+    const begin = await context.request.post("/api/media/upload", { headers, data: { commandId: randomUUID(), title: "Diary gallery fixture", originalName: "diary-gallery.png", mimeType: "image/png", byteSize: image.length, sha256: createHash("sha256").update(image).digest("hex") } });
+    expect(begin.status()).toBe(200);
+    const uploaded = await context.request.put("/api/media/upload?uploadId=" + (await begin.json()).uploadId, { headers: { ...headers, "Content-Type": "application/octet-stream" }, data: image });
+    expect(uploaded.status()).toBe(200);
+    mediaId = (await uploaded.json()).mediaId as string;
+    await context.addCookies([{ name: "ourspace_session", value: session + ":" + token, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
+
+    await page.goto("/diary");
+    await page.getByRole("button", { name: "Viết bài mới" }).click();
+    await page.getByLabel("Ngày sự kiện").fill("2024-02-29");
+    await page.getByLabel("Tiêu đề").fill("Kỷ niệm chỉ bằng một bức ảnh");
+    const create = page.waitForResponse((r) => r.url().endsWith("/api/diary") && r.request().method() === "POST");
+    await page.getByRole("button", { name: "Lưu bản nháp" }).click();
+    const created = await create;
+    expect(created.status()).toBe(201);
+    entryId = (await created.json()).id as string;
+    const pickerResponse = page.waitForResponse((response) => response.url().includes("/api/media/picker"), { timeout: 12000 });
+    if (!(await page.getByText("Chọn ảnh từ thư viện", { exact: true }).evaluate((node) => (node.parentElement as HTMLDetailsElement).open))) await page.getByText("Chọn ảnh từ thư viện", { exact: true }).click();
+    const pickerResult = await pickerResponse;
+    expect(pickerResult.status()).toBe(200);
+    const card = page.getByRole("listitem").filter({ hasText: "Diary gallery fixture" }).last();
+    const attach = page.waitForResponse((r) => r.url().endsWith("/api/diary/" + entryId + "/media") && r.request().method() === "POST");
+    await card.getByRole("button", { name: "Đính kèm ảnh" }).click();
+    expect((await attach).status()).toBe(201);
+    await expect(page.getByRole("button", { name: "Xuất bản" })).toBeEnabled();
+    expect((await db.query("SELECT version::int FROM m01.diary_entries WHERE id=$1", [entryId])).rows[0].version).toBe(2);
+    const publish = page.waitForResponse((r) => r.url().endsWith("/api/diary/" + entryId + "/publish") && r.request().method() === "POST");
+    await page.getByRole("button", { name: "Xuất bản" }).click();
+    expect((await publish).status()).toBe(200);
+    expect((await db.query("SELECT status FROM m01.diary_entries WHERE id=$1", [entryId])).rows[0].status).toBe("published");
+    await partnerContext.addCookies([{ name: "ourspace_session", value: partnerSession + ":" + partnerToken, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
+    await partnerPage.goto("/diary");
+    expect(await partnerPage.evaluate(async (id) => (await fetch("/api/diary/" + id + "/media", { cache: "no-store" })).json(), entryId)).toMatchObject({ media: [] });
+    await expect(partnerPage.getByText("Kỷ niệm chỉ bằng một bức ảnh", { exact: true })).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Viết bài mới" }).click();
+    await page.getByLabel("Ngày sự kiện").fill("2024-03-01");
+    await page.getByLabel("Tiêu đề").fill("Bài có chữ và ảnh");
+    await page.getByLabel("Câu chuyện").fill("Ảnh gốc vẫn phải còn sau khi bỏ liên kết.");
+    const secondCreate = page.waitForResponse((r) => r.url().endsWith("/api/diary") && r.request().method() === "POST");
+    await page.getByRole("button", { name: "Lưu bản nháp" }).click();
+    const second = await secondCreate;
+    expect(second.status()).toBe(201);
+    textEntry = (await second.json()).id as string;
+    if (!(await page.getByText("Chọn ảnh từ thư viện", { exact: true }).evaluate((node) => (node.parentElement as HTMLDetailsElement).open))) await page.getByText("Chọn ảnh từ thư viện", { exact: true }).click();
+    await page.getByLabel("Tìm trong thư viện").fill("Diary gallery fixture");
+    await page.getByRole("button", { name: "Tìm ảnh", exact: true }).click();
+    const secondCard = page.getByRole("listitem").filter({ hasText: "Diary gallery fixture" }).last();
+    await db.query("UPDATE m01.diary_entries SET version=version+1 WHERE id=$1", [textEntry]);
+    const staleAttach = page.waitForResponse((r) => r.url().endsWith("/api/diary/" + textEntry + "/media") && r.request().method() === "POST");
+    await secondCard.getByRole("button", { name: "Đính kèm ảnh" }).click();
+    expect((await staleAttach).status()).toBe(409);
+    await expect(page.getByLabel("Câu chuyện")).toHaveValue("Ảnh gốc vẫn phải còn sau khi bỏ liên kết.");
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "Tải phiên bản mới từ máy chủ" }).click();
+    const secondAttach = page.waitForResponse((r) => r.url().endsWith("/api/diary/" + textEntry + "/media") && r.request().method() === "POST");
+    await secondCard.getByRole("button", { name: "Đính kèm ảnh" }).click();
+    expect((await secondAttach).status()).toBe(201);
+    page.once("dialog", (dialog) => dialog.accept());
+    const unlink = page.waitForResponse((r) => r.url().endsWith("/api/diary/" + textEntry + "/media") && r.request().method() === "DELETE");
+    await page.getByRole("button", { name: "Gỡ ảnh", exact: true }).last().click();
+    expect((await unlink).status()).toBe(200);
+    expect((await db.query("SELECT count(*)::int AS n FROM m02.media WHERE id=$1", [mediaId])).rows[0].n).toBe(1);
+    expect((await db.query("SELECT count(*)::int AS n FROM app_internal.binary_objects WHERE resource_id=$1 AND purpose='original'", [mediaId])).rows[0].n).toBe(1);
+    expect((await db.query("SELECT count(*)::int AS n FROM m02.media_usage_links WHERE consumer_resource_id=$1 AND revoked_at IS NULL", [textEntry])).rows[0].n).toBe(0);
+    await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1", [mediaId]);
+    await page.getByLabel("Tìm trong thư viện").fill("Diary gallery fixture");
+    await page.getByRole("button", { name: "Tìm ảnh", exact: true }).click();
+    await expect(page.getByRole("listitem").filter({ hasText: "Diary gallery fixture" })).toHaveCount(0);
+  } finally {
+    const resources = [entryId, textEntry, mediaId].filter((id): id is string => Boolean(id));
+    if (resources.length) await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND deleted_at IS NULL", [resources]);
+    await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [[session, partnerSession]]);
     await partnerContext.close();
     await db.end();
   }

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import styles from "./diary-timeline.module.css";
 
@@ -15,6 +16,10 @@ type DiaryEntry = {
   updated_at: string;
   version: number;
 };
+
+type DiaryMediaLink = { id: string; media_id: string; variant_id: string | null; media_title: string; mime_type: string };
+type PickerVariant = { id: string; mimeType: string };
+type PickerMedia = { id: string; title: string; mimeType: string; variants: PickerVariant[] };
 
 type Draft = {
   eventDate: string;
@@ -68,11 +73,46 @@ export default function DiaryTimeline() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [mediaLinks, setMediaLinks] = useState<DiaryMediaLink[]>([]);
+  const [mediaEntryId, setMediaEntryId] = useState<string | null>(null);
+  const [media, setMedia] = useState<PickerMedia[]>([]);
+  const [mediaQuery, setMediaQuery] = useState("");
+  const [mediaCursor, setMediaCursor] = useState<string | null>(null);
+  const [mediaLoaded, setMediaLoaded] = useState(false);
+  const [mediaLoading, setMediaLoading] = useState(false);
+  const [mediaBusy, setMediaBusy] = useState(false);
+  const [mediaError, setMediaError] = useState("");
+  const [unavailableMedia, setUnavailableMedia] = useState<string[]>([]);
+  const mediaRetry = useRef<{ key: string; commandId: string }>({ key: "", commandId: "" });
+  const unlinkRetry = useRef<{ key: string; commandId: string }>({ key: "", commandId: "" });
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [conflict, setConflict] = useState(false);
   const createRetry = useRef<RetryCommand>({ key: "", commandId: "" });
   const updateRetry = useRef<RetryCommand>({ key: "", commandId: "" });
+
+  async function loadDiaryMedia(entryId: string) {
+    try {
+      const response = await fetch(`/api/diary/${encodeURIComponent(entryId)}/media`, {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        setMediaLinks([]);
+        setMediaError(response.status === 403
+          ? "Quyền đọc ảnh đã thay đổi. Hãy tải lại nhật ký."
+          : "Chưa thể tải ảnh đính kèm của nhật ký.");
+        return;
+      }
+      const data = await response.json() as { media?: DiaryMediaLink[] };
+      setMediaLinks(Array.isArray(data.media) ? data.media : []);
+      setMediaEntryId(entryId);
+      setMediaError("");
+    } catch {
+      setMediaLinks([]);
+      setMediaError("Kết nối bị gián đoạn khi tải ảnh đính kèm.");
+    }
+  }
 
   const refresh = useCallback(async (preferId?: string) => {
     setLoading(true);
@@ -96,6 +136,7 @@ export default function DiaryTimeline() {
       const selected = rows.find((entry) => entry.id === nextId);
       setSelectedId(selected?.id ?? null);
       if (selected) {
+        await loadDiaryMedia(selected.id);
         setDraft({
           eventDate: selected.event_date.slice(0, 10),
           title: selected.title ?? "",
@@ -133,6 +174,7 @@ export default function DiaryTimeline() {
         const first = rows[0];
         if (first) {
           setSelectedId(first.id);
+          void loadDiaryMedia(first.id);
           setDraft({
             eventDate: first.event_date.slice(0, 10),
             title: first.title ?? "",
@@ -167,6 +209,7 @@ export default function DiaryTimeline() {
     if (entry.id === selectedId) return;
     if (dirty && !window.confirm("Bỏ các thay đổi chưa lưu và mở bài nhật ký khác?")) return;
     setSelectedId(entry.id);
+    void loadDiaryMedia(entry.id);
     setDraft({
       eventDate: entry.event_date.slice(0, 10),
       title: entry.title ?? "",
@@ -264,8 +307,8 @@ export default function DiaryTimeline() {
   }
 
   async function publishEntry() {
-    if (!draft.body.trim()) {
-      setError("Thêm nội dung chữ trước khi xuất bản nhật ký.");
+    if (!draft.body.trim() && currentMediaLinks.length === 0) {
+      setError("Thêm nội dung chữ hoặc ảnh từ thư viện trước khi xuất bản nhật ký.");
       return;
     }
     const saved = dirty
@@ -327,6 +370,7 @@ export default function DiaryTimeline() {
       const data: { entry: DiaryEntry } = await response.json();
       const entry = data.entry;
       setEntries((current) => current.map((item) => item.id === entry.id ? entry : item));
+      await loadDiaryMedia(entry.id);
       setDraft({
         eventDate: entry.event_date.slice(0, 10),
         title: entry.title ?? "",
@@ -345,6 +389,137 @@ export default function DiaryTimeline() {
   }
 
   const selected = entries.find((entry) => entry.id === selectedId);
+  const currentMediaLinks = mediaEntryId === selectedId ? mediaLinks : [];
+
+  async function loadPicker(next = false) {
+    if (mediaLoading) return;
+    setMediaLoading(true);
+    setMediaError("");
+    try {
+      const params = new URLSearchParams();
+      if (mediaQuery.trim()) params.set("q", mediaQuery.trim());
+      if (next && mediaCursor) params.set("after", mediaCursor);
+      const response = await fetch(`/api/media/picker?${params}`, {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        setMediaError(response.status === 401 || response.status === 403
+          ? "Phiên đăng nhập hoặc quyền đọc thư viện đã thay đổi."
+          : "Chưa thể tải thư viện ảnh. Hãy thử lại.");
+        return;
+      }
+      const data = await response.json() as { media?: PickerMedia[]; nextCursor?: string | null };
+      setMedia((current) => next ? [...current, ...(data.media ?? [])] : data.media ?? []);
+      setMediaCursor(data.nextCursor ?? null);
+      setMediaLoaded(true);
+    } catch {
+      setMediaError("Kết nối bị gián đoạn khi tải thư viện ảnh.");
+    } finally {
+      setMediaLoading(false);
+    }
+  }
+
+  async function attachDiaryMedia(item: PickerMedia, variant: PickerVariant | null) {
+    if (mediaBusy) return;
+    let entryId = selectedId;
+    let version = draft.version;
+    if (!entryId || dirty) {
+      const saved = await persistDraft();
+      if (!saved) return;
+      entryId = saved.id;
+      version = saved.version;
+    }
+    if (!entryId || !version) return;
+    const key = JSON.stringify({ entryId, version, mediaId: item.id, variantId: variant?.id ?? null });
+    if (mediaRetry.current.key !== key) mediaRetry.current = { key, commandId: crypto.randomUUID() };
+    setMediaBusy(true);
+    setMediaError("");
+    try {
+      const response = await fetch(`/api/diary/${encodeURIComponent(entryId)}/media`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          commandId: mediaRetry.current.commandId,
+          expectedVersion: version,
+          mediaId: item.id,
+          variantId: variant?.id ?? null,
+        }),
+      });
+      if (!response.ok) {
+        if (response.status === 409) {
+          setConflict(true);
+          setError("Nhật ký đã thay đổi ở phiên khác. Bản bạn đang nhập vẫn được giữ nguyên.");
+        } else {
+          setMediaError(response.status === 403
+            ? "Bạn không còn quyền đọc ảnh này."
+            : "Chưa thể đính kèm ảnh. Hãy thử lại.");
+        }
+        return;
+      }
+      const result = await response.json() as { version: number };
+      mediaRetry.current = { key: "", commandId: "" };
+      setSelectedId(entryId);
+      setDraft((current) => ({ ...current, version: result.version, status: current.status }));
+      setEntries((current) => current.map((entry) => entry.id === entryId ? { ...entry, version: result.version } : entry));
+      await loadDiaryMedia(entryId);
+      setMediaError("Đã đính kèm ảnh vào nhật ký.");
+    } catch {
+      setMediaError("Kết nối gián đoạn. Thử lại cùng thao tác để gửi lệnh an toàn.");
+    } finally {
+      setMediaBusy(false);
+    }
+  }
+
+  async function unlinkDiaryMedia(link: DiaryMediaLink) {
+    if (!selectedId || !draft.version || mediaBusy) return;
+    if (!window.confirm("Gỡ ảnh khỏi bài nhật ký? Ảnh và tệp gốc trong thư viện sẽ được giữ lại.")) return;
+    const entryId = selectedId;
+    let version = draft.version;
+    if (dirty) {
+      const saved = await persistDraft();
+      if (!saved) return;
+      version = saved.version;
+    }
+    const key = JSON.stringify({ entryId, version, usageId: link.id });
+    if (unlinkRetry.current.key !== key) unlinkRetry.current = { key, commandId: crypto.randomUUID() };
+    setMediaBusy(true);
+    setMediaError("");
+    try {
+      const response = await fetch(`/api/diary/${encodeURIComponent(entryId)}/media`, {
+        method: "DELETE",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          commandId: unlinkRetry.current.commandId,
+          expectedVersion: version,
+          usageId: link.id,
+        }),
+      });
+      if (!response.ok) {
+        if (response.status === 409) {
+          setConflict(true);
+          setError("Nhật ký đã thay đổi ở phiên khác. Bản bạn đang nhập vẫn được giữ nguyên.");
+        } else {
+          setMediaError(response.status === 403
+            ? "Bạn không còn quyền gỡ ảnh khỏi nhật ký."
+            : "Chưa thể gỡ ảnh. Hãy tải lại trạng thái rồi thử lại.");
+        }
+        return;
+      }
+      const result = await response.json() as { version: number };
+      unlinkRetry.current = { key: "", commandId: "" };
+      setDraft((current) => ({ ...current, version: result.version }));
+      setEntries((current) => current.map((entry) => entry.id === entryId ? { ...entry, version: result.version } : entry));
+      await loadDiaryMedia(entryId);
+      setMediaError("Đã gỡ liên kết; ảnh gốc vẫn ở thư viện.");
+    } catch {
+      setMediaError("Kết nối gián đoạn. Tải lại trạng thái nhật ký trước khi thử lại.");
+    } finally {
+      setMediaBusy(false);
+    }
+  }
 
   return (
     <div className={styles.shell}>
@@ -446,7 +621,7 @@ export default function DiaryTimeline() {
               />
             </label>
             <label className={styles.field} htmlFor="diary-body">
-              Câu chuyện <span className={styles.optional}>(bắt buộc để xuất bản)</span>
+              Câu chuyện <span className={styles.optional}>(có thể xuất bản cùng ảnh)</span>
               <textarea
                 id="diary-body"
                 rows={12}
@@ -458,6 +633,87 @@ export default function DiaryTimeline() {
               <small>{draft.body.length.toLocaleString("vi-VN")} / 20.000 ký tự</small>
             </label>
 
+            <section className={styles.mediaSection} aria-label="Ảnh trong nhật ký">
+              <div className={styles.mediaHeading}>
+                <div>
+                  <h3>Ảnh đính kèm</h3>
+                  <p>Ảnh vẫn được bảo vệ theo quyền truy cập hiện tại của thư viện.</p>
+                </div>
+              </div>
+              {selectedId && currentMediaLinks.length > 0 && (
+                <ul className={styles.diaryMediaGrid}>
+                  {currentMediaLinks.map((link) => {
+                    const unavailable = unavailableMedia.includes(link.id);
+                    const src = link.variant_id
+                      ? `/api/media/variants/${encodeURIComponent(link.variant_id)}`
+                      : `/api/media/preview/${encodeURIComponent(link.media_id)}`;
+                    return (
+                      <li key={link.id}>
+                        {unavailable ? (
+                          <p role="status">Ảnh không còn khả dụng hoặc quyền đọc đã thay đổi.</p>
+                        ) : (
+                          <Image
+                            src={src}
+                            alt={link.media_title || "Ảnh trong nhật ký"}
+                            fill
+                            unoptimized
+                            loading="lazy"
+                            onError={() => setUnavailableMedia((current) => current.includes(link.id) ? current : [...current, link.id])}
+                          />
+                        )}
+                        {selected?.status === "published" && !draft.body.trim() && currentMediaLinks.length === 1 ? (
+                          <span className={styles.keepMedia}>Ảnh cần thiết để giữ bài đã xuất bản</span>
+                        ) : (
+                          <button type="button" onClick={() => void unlinkDiaryMedia(link)} disabled={mediaBusy || conflict}>
+                            {mediaBusy ? "Đang gỡ…" : "Gỡ ảnh"}
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {mediaError && <p className={mediaError.startsWith("Đã ") ? styles.success : styles.mediaError} role="status">{mediaError}</p>}
+              {selectedId ? (
+                <details className={styles.mediaPicker} onToggle={(event) => {
+                  if (event.currentTarget.open && !mediaLoaded && !mediaLoading) void loadPicker();
+                }}>
+                  <summary>Chọn ảnh từ thư viện</summary>
+                  <p>Chỉ ảnh bạn hiện có quyền đọc mới xuất hiện. Đính kèm không tạo bản sao; gỡ ảnh chỉ bỏ liên kết khỏi nhật ký.</p>
+                  <div className={styles.mediaSearch}>
+                    <label htmlFor="diary-media-search">Tìm trong thư viện</label>
+                    <input id="diary-media-search" value={mediaQuery} maxLength={120} onChange={(event) => setMediaQuery(event.target.value)} />
+                    <button type="button" onClick={() => { setMediaCursor(null); setMedia([]); void loadPicker(); }} disabled={mediaLoading} aria-busy={mediaLoading}>Tìm ảnh</button>
+                  </div>
+                  {mediaLoaded && media.length === 0 && <p>Không có ảnh phù hợp.</p>}
+                  <ul className={styles.pickerGrid}>
+                    {media.map((item) => {
+                      const variant = item.variants.find((candidate) => candidate.mimeType.startsWith("image/")) ?? null;
+                      const isImage = item.mimeType.startsWith("image/");
+                      return (
+                        <li key={item.id}>
+                          {isImage ? (
+                            <div className={styles.pickerPreview}>
+                              <Image src={variant
+                                ? `/api/media/variants/${encodeURIComponent(variant.id)}`
+                                : `/api/media/preview/${encodeURIComponent(item.id)}`}
+                                alt="" fill unoptimized loading="lazy" />
+                            </div>
+                          ) : <div className={styles.pickerPreview}>Định dạng không hỗ trợ đính kèm</div>}
+                          <strong>{item.title || "Ảnh chưa đặt tên"}</strong>
+                          <small>{item.mimeType}</small>
+                          <button type="button" onClick={() => isImage && void attachDiaryMedia(item, variant)} disabled={!isImage || mediaBusy || conflict}>
+                            {mediaBusy ? "Đang đính kèm…" : "Đính kèm ảnh"}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {mediaCursor && <button type="button" onClick={() => void loadPicker(true)} disabled={mediaLoading}>{mediaLoading ? "Đang tải…" : "Tải thêm ảnh"}</button>}
+                </details>
+              ) : <p>Lưu bản nháp trước để đính kèm ảnh từ thư viện.</p>}
+            </section>
+
             <div className={styles.formFooter}>
               <p className={styles.privacyNote}>🔒 Chỉ bạn có thể đọc bài này.</p>
               <div className={styles.actions}>
@@ -468,7 +724,7 @@ export default function DiaryTimeline() {
                   <button
                     className={styles.publishButton}
                     type="button"
-                    disabled={saving || publishing || conflict || !draft.body.trim()}
+                    disabled={saving || publishing || conflict || (!draft.body.trim() && currentMediaLinks.length === 0)}
                     onClick={() => void publishEntry()}
                   >
                     {publishing ? "Đang xuất bản…" : "Xuất bản"}

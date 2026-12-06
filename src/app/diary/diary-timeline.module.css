@@ -51,5 +51,26 @@
 .error p { margin: 0; }
 .error button { min-height: 44px; margin-top: .35rem; border: 0; padding: .3rem 0; background: transparent; color: inherit; font: inherit; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .success { background: var(--success-bg); }
+.mediaSection { display: grid; gap: .8rem; margin-top: 1.2rem; padding-top: 1.2rem; border-top: 1px solid var(--line); }
+.mediaHeading h3 { margin: 0; font: 400 1.25rem Georgia,serif; }
+.mediaHeading p,.mediaPicker > p { margin: .35rem 0 0; color: var(--muted); font-size: .86rem; line-height: 1.5; }
+.diaryMediaGrid,.pickerGrid { display: grid; grid-template-columns: repeat(auto-fill,minmax(9rem,1fr)); gap: .7rem; margin: 0; padding: 0; list-style: none; }
+.diaryMediaGrid li,.pickerGrid li { position: relative; min-width: 0; min-height: 9rem; overflow: hidden; border: 1px solid var(--line); border-radius: .7rem; background: var(--surface); }
+.diaryMediaGrid li img { object-fit: cover; }
+.diaryMediaGrid li > button,.keepMedia { position: absolute; right: .4rem; bottom: .4rem; left: .4rem; z-index: 1; min-height: 40px; display: grid; place-items: center; border: 0; border-radius: .4rem; padding: .35rem; background: #161212d9; color: white; font: inherit; font-size: .82rem; font-weight: 750; cursor: pointer; }
+.keepMedia { background: #161212a8; cursor: default; text-align: center; }
+.mediaPicker { display: grid; gap: .65rem; border: 1px solid var(--line); border-radius: .65rem; padding: .7rem; }
+.mediaPicker summary { min-height: 44px; display: flex; align-items: center; color: var(--accent); font-weight: 750; cursor: pointer; }
+.mediaSearch { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .4rem; align-items: end; }
+.mediaSearch label { grid-column: 1 / -1; font-size: .86rem; font-weight: 700; }
+.mediaSearch input { width: 100%; min-height: 44px; min-width: 0; border: 1px solid var(--line-strong); border-radius: .45rem; padding: .5rem .65rem; background: var(--surface); color: var(--ink); font: inherit; }
+.mediaSearch button,.pickerGrid button,.mediaPicker > button { min-height: 44px; border: 1px solid var(--line-strong); border-radius: .45rem; padding: .45rem .7rem; background: var(--surface); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
+.pickerGrid li { display: grid; align-content: start; gap: .35rem; padding: .5rem; }
+.pickerPreview { position: relative; min-height: 7rem; overflow: hidden; border-radius: .4rem; background: color-mix(in srgb,var(--surface) 85%,var(--line)); }
+.pickerPreview img { object-fit: cover; }
+.pickerGrid strong,.pickerGrid small { overflow-wrap: anywhere; }
+.pickerGrid small { color: var(--muted); }
+.pickerGrid button { width: 100%; margin-top: auto; }
+.mediaError { margin: 0; color: var(--error-ink); }
 @media (max-width: 760px) { .page { padding: 1rem 1rem 3rem; } .heroRow { align-items: flex-start; flex-direction: column; } .workspace { grid-template-columns: minmax(0,1fr); } .entryList { max-height: 24rem; } .timelineHeading { align-items: flex-start; flex-direction: column; } .newButton { width: 100%; } .actions { display: grid; grid-template-columns: 1fr; } .saveButton,.publishButton { width: 100%; } }
 @media (max-width: 400px) { .timeline,.editor { padding: 1rem .85rem; } .editorHeading { align-items: flex-start; flex-direction: column; } .navLinks { flex-wrap: wrap; } }
