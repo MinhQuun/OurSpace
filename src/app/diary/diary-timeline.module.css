@@ -35,6 +35,8 @@
 .field { display: grid; min-width: 0; gap: .45rem; font-weight: 700; }
 .field input,.field textarea { width: 100%; min-width: 0; border: 1px solid var(--line-strong); border-radius: .55rem; padding: .75rem .85rem; background: var(--surface); color: var(--ink); font: inherit; }
 .field input { min-height: 48px; }
+.field input[type="checkbox"] { width: 1.2rem; min-height: 1.2rem; padding: 0; accent-color: var(--accent); }
+.field select { width: 100%; min-height: 48px; border: 1px solid var(--line-strong); border-radius: .55rem; padding: .7rem .85rem; background: var(--surface); color: var(--ink); font: inherit; }
 .field textarea { resize: vertical; line-height: 1.65; }
 .field small { color: var(--muted); font-size: .82rem; font-weight: 400; line-height: 1.5; }
 .optional { color: var(--muted); font-size: .86rem; font-weight: 400; }

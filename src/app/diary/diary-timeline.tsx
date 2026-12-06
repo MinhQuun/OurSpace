@@ -21,6 +21,10 @@ type DiaryMediaLink = { id: string; media_id: string; variant_id: string | null;
 type PickerVariant = { id: string; mimeType: string };
 type PickerMedia = { id: string; title: string; mimeType: string; variants: PickerVariant[] };
 
+type SnapshotBook = { id: string; title: string; status: string; version: string };
+type SnapshotPage = { id: string; pageOrder: number; title: string; version: number; accessMode?: "inherited" | "private"; canManage?: boolean };
+type SnapshotBookDetail = { id: string; title: string; status: string; version: string; can_edit: boolean; pages: SnapshotPage[] };
+
 type Draft = {
   eventDate: string;
   title: string;
@@ -90,6 +94,19 @@ export default function DiaryTimeline() {
   const [conflict, setConflict] = useState(false);
   const createRetry = useRef<RetryCommand>({ key: "", commandId: "" });
   const updateRetry = useRef<RetryCommand>({ key: "", commandId: "" });
+  const [snapshotTarget, setSnapshotTarget] = useState<{ bookId: string; pageId: string } | null>(null);
+
+  const [snapshotOpen, setSnapshotOpen] = useState(false);
+  const [snapshotBooks, setSnapshotBooks] = useState<SnapshotBook[]>([]);
+  const [snapshotBookId, setSnapshotBookId] = useState("");
+  const [snapshotBook, setSnapshotBook] = useState<SnapshotBookDetail | null>(null);
+  const [snapshotPageId, setSnapshotPageId] = useState("");
+  const [snapshotMediaIds, setSnapshotMediaIds] = useState<string[]>([]);
+  const [snapshotConfirmed, setSnapshotConfirmed] = useState(false);
+  const [snapshotLoading, setSnapshotLoading] = useState(false);
+  const [snapshotBusy, setSnapshotBusy] = useState(false);
+  const [snapshotMessage, setSnapshotMessage] = useState("");
+  const snapshotRetry = useRef<RetryCommand>({ key: "", commandId: "" });
 
   async function loadDiaryMedia(entryId: string) {
     try {
@@ -209,6 +226,10 @@ export default function DiaryTimeline() {
     if (entry.id === selectedId) return;
     if (dirty && !window.confirm("Bỏ các thay đổi chưa lưu và mở bài nhật ký khác?")) return;
     setSelectedId(entry.id);
+    setSnapshotOpen(false);
+    setSnapshotConfirmed(false);
+    setSnapshotMediaIds([]);
+    setSnapshotTarget(null);
     void loadDiaryMedia(entry.id);
     setDraft({
       eventDate: entry.event_date.slice(0, 10),
@@ -390,6 +411,106 @@ export default function DiaryTimeline() {
 
   const selected = entries.find((entry) => entry.id === selectedId);
   const currentMediaLinks = mediaEntryId === selectedId ? mediaLinks : [];
+
+  async function loadSnapshotBooks() {
+    setSnapshotLoading(true);
+    setSnapshotMessage("");
+    try {
+      const response = await fetch("/api/photobooks", { cache: "no-store", credentials: "same-origin" });
+      if (!response.ok) throw new Error("books");
+      const data = await response.json() as { books?: SnapshotBook[] };
+      setSnapshotBooks(Array.isArray(data.books) ? data.books : []);
+      setSnapshotBookId("");
+      setSnapshotBook(null);
+      setSnapshotPageId("");
+      setSnapshotTarget(null);
+      setSnapshotConfirmed(false);
+      setSnapshotMediaIds([]);
+      setSnapshotOpen(true);
+    } catch {
+      setSnapshotMessage("Chưa thể tải danh sách photobook. Hãy thử tải lại.");
+    } finally {
+      setSnapshotLoading(false);
+    }
+  }
+
+  async function loadSnapshotBook(bookId: string) {
+    setSnapshotBookId(bookId);
+    setSnapshotBook(null);
+    setSnapshotPageId("");
+    setSnapshotTarget(null);
+    setSnapshotConfirmed(false);
+    setSnapshotMessage("");
+    if (!bookId) return;
+    setSnapshotLoading(true);
+    try {
+      const response = await fetch(`/api/photobooks/${encodeURIComponent(bookId)}`, { cache: "no-store", credentials: "same-origin" });
+      if (!response.ok) throw new Error("book");
+      const data = await response.json() as { book?: SnapshotBookDetail };
+      const book = data.book;
+      if (!book?.can_edit) {
+        setSnapshotMessage("Photobook này không cho phép chỉnh sửa từ tài khoản hiện tại.");
+        return;
+      }
+      const editablePages = book.pages.filter((page) => page.canManage === true);
+      setSnapshotBook({ ...book, pages: editablePages });
+      setSnapshotPageId(editablePages[0]?.id ?? "");
+      if (editablePages.length === 0) setSnapshotMessage("Không có trang mà tài khoản này được phép chỉnh sửa.");
+    } catch {
+      setSnapshotMessage("Chưa thể tải các trang có quyền chỉnh sửa của photobook.");
+    } finally {
+      setSnapshotLoading(false);
+    }
+  }
+
+  async function createDiarySnapshot() {
+    if (!selected || dirty || conflict || !snapshotBook || !snapshotPageId || !snapshotConfirmed || snapshotBusy) return;
+    const page = snapshotBook.pages.find((item) => item.id === snapshotPageId);
+    if (!page) return;
+    const mediaUsageIds = snapshotMediaIds.filter((id) => currentMediaLinks.some((item) => item.id === id)).sort();
+    const key = [selected.id, selected.version, snapshotBook.id, page.id, page.version, ...mediaUsageIds].join(":");
+    const commandId = snapshotRetry.current.key === key ? snapshotRetry.current.commandId : crypto.randomUUID();
+    snapshotRetry.current = { key, commandId };
+    setSnapshotBusy(true);
+    setSnapshotMessage("");
+    try {
+      const response = await fetch(`/api/diary/${encodeURIComponent(selected.id)}/snapshot`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          commandId,
+          expectedEntryVersion: selected.version,
+          bookId: snapshotBook.id,
+          pageId: page.id,
+          expectedPageVersion: page.version,
+          mediaUsageIds,
+          confirmedSharedSnapshot: true,
+        }),
+      });
+      if (!response.ok) {
+        setSnapshotMessage(response.status === 409
+          ? "Nhật ký hoặc trang đã thay đổi. Tải lại cả hai trước khi chèn snapshot."
+          : response.status === 403
+            ? "Không thể chèn snapshot: kiểm tra quyền sửa trang và quyền đọc các ảnh đã chọn."
+            : "Chưa thể chèn snapshot. Nội dung nhật ký và trang vẫn được giữ nguyên.");
+        return;
+      }
+      const result = await response.json() as { snapshotId: string; pageVersion: number };
+      setSnapshotTarget({ bookId: snapshotBook.id, pageId: page.id });
+      setSnapshotMessage(`Đã chèn bản sao độc lập vào trang (phiên bản ${result.pageVersion}). Nhật ký gốc vẫn riêng tư.`);
+      setSnapshotBook((current) => current ? {
+        ...current,
+        pages: current.pages.map((item) => item.id === page.id ? { ...item, version: result.pageVersion } : item),
+      } : current);
+      snapshotRetry.current = { key: "", commandId: "" };
+      setSnapshotConfirmed(false);
+    } catch {
+      setSnapshotMessage("Kết nối bị gián đoạn. Thử lại bằng cùng yêu cầu để xác nhận trạng thái đã lưu.");
+    } finally {
+      setSnapshotBusy(false);
+    }
+  }
 
   async function loadPicker(next = false) {
     if (mediaLoading) return;
@@ -733,6 +854,80 @@ export default function DiaryTimeline() {
               </div>
             </div>
           </form>
+
+          {selected && (
+            <section className={styles.mediaSection} aria-labelledby="diary-snapshot-title">
+              <div className={styles.mediaHeading}>
+                <div>
+                  <h3 id="diary-snapshot-title">Đưa nhật ký vào photobook</h3>
+                  <p>Chèn bản sao độc lập. Sửa hoặc xóa nhật ký gốc sẽ không làm đổi nội dung trong sách.</p>
+                </div>
+              </div>
+              {!snapshotOpen ? (
+                <button type="button" onClick={() => void loadSnapshotBooks()} disabled={snapshotLoading || dirty || conflict}>
+                  {snapshotLoading ? "Đang tải photobook…" : "Thêm vào photobook"}
+                </button>
+              ) : (
+                <div className={styles.mediaPicker}>
+                  {dirty && <p role="alert">Lưu thay đổi nhật ký trước khi tạo snapshot để không bỏ sót nội dung mới.</p>}
+                  <label className={styles.field} htmlFor="diary-snapshot-book">
+                    Photobook
+                    <select id="diary-snapshot-book" value={snapshotBookId} onChange={(event) => void loadSnapshotBook(event.target.value)} disabled={snapshotLoading || snapshotBusy}>
+                      <option value="">Chọn photobook</option>
+                      {snapshotBooks.map((book) => <option key={book.id} value={book.id}>{book.title} · {book.status}</option>)}
+                    </select>
+                  </label>
+                  {snapshotBook && (
+                    <>
+                      <label className={styles.field} htmlFor="diary-snapshot-page">
+                        Trang có quyền chỉnh sửa
+                        <select id="diary-snapshot-page" value={snapshotPageId} onChange={(event) => { setSnapshotPageId(event.target.value); setSnapshotTarget(null); setSnapshotConfirmed(false); }} disabled={snapshotBusy}>
+                          {snapshotBook.pages.map((page) => (
+                            <option key={page.id} value={page.id}>Trang {page.pageOrder}: {page.title || "Chưa đặt tên"}{page.accessMode === "private" ? " · Riêng tư" : ""}</option>
+                          ))}
+                        </select>
+                      </label>
+                      {currentMediaLinks.length > 0 && (
+                        <fieldset className={styles.orientation}>
+                          <legend>Ảnh sẽ được chèn cùng snapshot (tùy chọn)</legend>
+                          {currentMediaLinks.map((link) => (
+                            <label key={link.id}>
+                              <input
+                                type="checkbox"
+                                checked={snapshotMediaIds.includes(link.id)}
+                                onChange={(event) => { setSnapshotMediaIds((current) => event.target.checked
+                                  ? [...new Set([...current, link.id])]
+                                  : current.filter((id) => id !== link.id)); setSnapshotConfirmed(false); }}
+                                disabled={snapshotBusy}
+                              />
+                              {link.media_title || "Ảnh không tên"}
+                            </label>
+                          ))}
+                          <p>Ảnh chỉ được chèn nếu người đọc trang đích hiện cũng có quyền đọc ảnh trong M02.</p>
+                        </fieldset>
+                      )}
+                      <label className={styles.field}>
+                        <span>
+                          <input type="checkbox" checked={snapshotConfirmed} onChange={(event) => setSnapshotConfirmed(event.target.checked)} disabled={snapshotBusy} />
+                          {" "}Tôi xác nhận chỉ bản sao đã chọn có thể được nhìn thấy theo quyền trang/photobook; nhật ký gốc và quyền riêng tư của nó không thay đổi.
+                        </span>
+                      </label>
+                      <button type="button" onClick={() => void createDiarySnapshot()} disabled={snapshotBusy || snapshotLoading || dirty || conflict || !snapshotPageId || !snapshotConfirmed}>
+                        {snapshotBusy ? "Đang chèn snapshot…" : "Xác nhận chèn bản sao"}
+                      </button>
+                    </>
+                  )}
+                  {snapshotLoading && <p role="status">Đang tải các photobook có thể chỉnh sửa…</p>}
+                  {snapshotMessage && <p role="status">{snapshotMessage}</p>}
+                  {snapshotTarget && (
+                    <Link href={`/photobooks/${encodeURIComponent(snapshotTarget.bookId)}`}>
+                      Mở photobook đã nhận snapshot
+                    </Link>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
 
           {error && (
             <div className={styles.error} role="alert">

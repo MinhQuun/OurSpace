@@ -230,4 +230,68 @@ export class DiaryService {
       return { version: Number(result.rows[0].version) };
     } catch (error) { return fail(error); }
   }
+
+  async createPhotobookSnapshot(
+    session: string,
+    entryId: string,
+    input: unknown,
+  ): Promise<{ snapshotId: string; pageVersion: number }> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(entryId) || !input || typeof input !== "object" || Array.isArray(input)) {
+      throw new AuthProviderError("invalid_input");
+    }
+    const value = input as Record<string, unknown>;
+    const allowed = [
+      "commandId",
+      "expectedEntryVersion",
+      "bookId",
+      "pageId",
+      "expectedPageVersion",
+      "mediaUsageIds",
+      "confirmedSharedSnapshot",
+    ];
+    if (
+      Object.keys(value).some((key) => !allowed.includes(key)) ||
+      !uuid(value.commandId) ||
+      !Number.isSafeInteger(value.expectedEntryVersion) ||
+      Number(value.expectedEntryVersion) < 1 ||
+      !uuid(value.bookId) ||
+      !uuid(value.pageId) ||
+      !Number.isSafeInteger(value.expectedPageVersion) ||
+      Number(value.expectedPageVersion) < 1 ||
+      !Array.isArray(value.mediaUsageIds) ||
+      value.mediaUsageIds.length > 30 ||
+      !value.mediaUsageIds.every(uuid) ||
+      new Set(value.mediaUsageIds).size !== value.mediaUsageIds.length ||
+      value.confirmedSharedSnapshot !== true
+    ) {
+      throw new AuthProviderError("invalid_input");
+    }
+    try {
+      const result = await this.db.query<{
+        snapshot_id: string;
+        page_version: string | number;
+      }>(
+        "SELECT snapshot_id,page_version FROM app_internal.create_diary_photobook_snapshot($1,$2,$3,$4,$5,$6,$7,$8::uuid[],$9)",
+        [
+          tokenHash,
+          value.commandId,
+          entryId,
+          value.expectedEntryVersion,
+          value.bookId,
+          value.pageId,
+          value.expectedPageVersion,
+          value.mediaUsageIds,
+          value.confirmedSharedSnapshot,
+        ],
+      );
+      const row = result.rows[0];
+      if (!row?.snapshot_id || row.page_version === undefined) {
+        throw new AuthProviderError("denied");
+      }
+      return { snapshotId: row.snapshot_id, pageVersion: Number(row.page_version) };
+    } catch (error) {
+      return fail(error);
+    }
+  }
 }

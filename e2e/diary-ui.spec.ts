@@ -175,7 +175,8 @@ test("Diary picker attaches private M02 media and supports media-only publish", 
     const headers = { Origin: "http://127.0.0.1:3103", Cookie: "ourspace_session=" + session + ":" + token };
     const image = await sharp({ create: { width: 12, height: 9, channels: 3, background: "#c98482" } }).png().toBuffer();
     const begin = await context.request.post("/api/media/upload", { headers, data: { commandId: randomUUID(), title: "Diary gallery fixture", originalName: "diary-gallery.png", mimeType: "image/png", byteSize: image.length, sha256: createHash("sha256").update(image).digest("hex") } });
-    expect(begin.status()).toBe(200);
+    const beginBody = await begin.text();
+    expect(begin.status(), beginBody).toBe(200);
     const uploaded = await context.request.put("/api/media/upload?uploadId=" + (await begin.json()).uploadId, { headers: { ...headers, "Content-Type": "application/octet-stream" }, data: image });
     expect(uploaded.status()).toBe(200);
     mediaId = (await uploaded.json()).mediaId as string;
@@ -208,6 +209,68 @@ test("Diary picker attaches private M02 media and supports media-only publish", 
     await partnerPage.goto("/diary");
     expect(await partnerPage.evaluate(async (id) => (await fetch("/api/diary/" + id + "/media", { cache: "no-store" })).json(), entryId)).toMatchObject({ media: [] });
     await expect(partnerPage.getByText("Kỷ niệm chỉ bằng một bức ảnh", { exact: true })).toHaveCount(0);
+
+    const invitation = randomUUID();
+    const space = randomUUID();
+    const pairingTx = await db.connect();
+    try {
+      await pairingTx.query("BEGIN");
+      await pairingTx.query("INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, owner, createHash("sha256").update(randomBytes(32)).digest("hex")]);
+      await pairingTx.query("UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, partner]);
+      await pairingTx.query("UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+      await pairingTx.query("INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
+      await pairingTx.query("INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, owner, partner]);
+      await pairingTx.query("COMMIT");
+    } catch (error) {
+      await pairingTx.query("ROLLBACK");
+      throw error;
+    } finally {
+      pairingTx.release();
+    }
+    const bookResponse = await context.request.post("/api/photobooks", { headers, data: { commandId: randomUUID(), title: "Snapshot destination", orientation: "portrait" } });
+    expect(bookResponse.status()).toBe(201);
+    const bookId = (await bookResponse.json()).id as string;
+    const bookDetails = await context.request.get("/api/photobooks/" + bookId, { headers });
+    expect(bookDetails.status()).toBe(200);
+    const book = (await bookDetails.json()).book as { version: string; pages: { id: string; version: number }[] };
+    const pageId = book.pages[0].id;
+    await db.query(
+      "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor'),($6,$7,$3,$4,$5,'viewer')",
+      [randomUUID(), bookId, owner, partner, space, randomUUID(), mediaId],
+    );
+    await page.getByRole("button", { name: "Thêm vào photobook" }).click();
+    await page.locator("#diary-snapshot-book").selectOption(bookId);
+    await page.locator("#diary-snapshot-page").selectOption(pageId);
+    await page.getByLabel("Diary gallery fixture").check();
+    const snapshotConfirm = page.getByLabel(/Tôi xác nhận chỉ bản sao đã chọn/);
+    const snapshotButton = page.getByRole("button", { name: "Xác nhận chèn bản sao" });
+    await expect(snapshotButton).toBeDisabled();
+    await snapshotConfirm.check();
+    await page.getByLabel("Diary gallery fixture").uncheck();
+    await expect(snapshotButton).toBeDisabled();
+    await page.getByLabel("Diary gallery fixture").check();
+    await snapshotConfirm.check();
+    const snapshotResponse = page.waitForResponse((r) => r.url().endsWith("/api/diary/" + entryId + "/snapshot") && r.request().method() === "POST");
+    await snapshotButton.click();
+    expect((await snapshotResponse).status()).toBe(201);
+    await expect(page.getByText(/Đã chèn bản sao độc lập/)).toBeVisible();
+    const storedSnapshot = await db.query(
+      "SELECT p.version::int AS page_version,p.content->'elements' AS elements FROM m01.pages p WHERE p.id=$1",
+      [pageId],
+    );
+    const originalSnapshotElements = storedSnapshot.rows[0].elements as { type: string; text?: string; mediaId?: string }[];
+    expect(originalSnapshotElements.some((element) => element.type === "text" && element.text?.includes("Kỷ niệm chỉ bằng một bức ảnh"))).toBe(true);
+    expect(originalSnapshotElements.some((element) => element.type === "image" && element.mediaId === mediaId)).toBe(true);
+    expect((await db.query("SELECT count(*)::int AS n FROM m01.diary_snapshot_provenance WHERE page_id=$1 AND source_entry_id=$2", [pageId, entryId])).rows[0].n).toBe(1);
+    expect((await db.query("SELECT count(*)::int AS n FROM m02.media_usage_links WHERE consumer_resource_id=$1 AND revoked_at IS NULL", [pageId])).rows[0].n).toBe(1);
+    await db.query("UPDATE m01.diary_entries SET title='Changed source title',body='Changed source body',version=version+1 WHERE id=$1", [entryId]);
+    await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1", [entryId]);
+    const partnerBook = await partnerContext.request.get("/api/photobooks/" + bookId, { headers: { Origin: "http://127.0.0.1:3103", Cookie: "ourspace_session=" + partnerSession + ":" + partnerToken } });
+    expect(partnerBook.status()).toBe(200);
+    const partnerSnapshot = (await partnerBook.json()).book.pages[0].content.elements as { type: string; text?: string }[];
+    expect(partnerSnapshot.some((element) => element.type === "text" && element.text?.includes("Kỷ niệm chỉ bằng một bức ảnh"))).toBe(true);
+    const privateDiary = await partnerContext.request.get("/api/diary/" + entryId, { headers: { Origin: "http://127.0.0.1:3103", Cookie: "ourspace_session=" + partnerSession + ":" + partnerToken } });
+    expect(privateDiary.status()).toBe(404);
 
     await page.getByRole("button", { name: "Viết bài mới" }).click();
     await page.getByLabel("Ngày sự kiện").fill("2024-03-01");

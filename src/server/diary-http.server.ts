@@ -50,7 +50,7 @@ export function diaryHttpHandler(deps: {
   origin: string;
   sessions: Pick<SessionService, "actor">;
   budgets: Pick<PairingService, "consumeRequest">;
-  diary: Pick<DiaryService, "create" | "list" | "detail" | "update" | "publish" | "mediaLinks" | "attachMedia" | "unlinkMedia">;
+  diary: Pick<DiaryService, "create" | "list" | "detail" | "update" | "publish" | "mediaLinks" | "attachMedia" | "unlinkMedia" | "createPhotobookSnapshot">;
 }) {
   type Access =
     | { kind: "denied"; response: NextResponse }
@@ -165,6 +165,20 @@ export function diaryHttpHandler(deps: {
         if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
         return json(await deps.diary.unlinkMedia(access.session, entryId, await body(request)));
       } catch (error) { return failure(error); }
+    },
+
+    async snapshotPOST(request: NextRequest, entryId: string) {
+      try {
+        const access = await authorize(request, "diary_entry_edit", true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json(
+          await deps.diary.createPhotobookSnapshot(access.session, entryId, await body(request)),
+          201,
+        );
+      } catch (error) {
+        return failure(error);
+      }
     },
   };
 }
