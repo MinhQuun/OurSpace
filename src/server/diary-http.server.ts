@@ -50,7 +50,7 @@ export function diaryHttpHandler(deps: {
   origin: string;
   sessions: Pick<SessionService, "actor">;
   budgets: Pick<PairingService, "consumeRequest">;
-  diary: Pick<DiaryService, "create" | "list" | "detail" | "update" | "publish">;
+  diary: Pick<DiaryService, "create" | "list" | "detail" | "update" | "publish" | "mediaLinks" | "attachMedia" | "unlinkMedia">;
 }) {
   type Access =
     | { kind: "denied"; response: NextResponse }
@@ -140,6 +140,31 @@ export function diaryHttpHandler(deps: {
       } catch (error) {
         return failure(error);
       }
+    },
+
+    async mediaGET(request: NextRequest, entryId: string) {
+      try {
+        const access = await authorize(request, "diary_entry_read", false);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json({ media: await deps.diary.mediaLinks(access.session, entryId) });
+      } catch (error) { return failure(error); }
+    },
+    async mediaPOST(request: NextRequest, entryId: string) {
+      try {
+        const access = await authorize(request, "diary_entry_edit", true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json(await deps.diary.attachMedia(access.session, entryId, await body(request)), 201);
+      } catch (error) { return failure(error); }
+    },
+    async mediaDELETE(request: NextRequest, entryId: string) {
+      try {
+        const access = await authorize(request, "diary_entry_edit", true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json(await deps.diary.unlinkMedia(access.session, entryId, await body(request)));
+      } catch (error) { return failure(error); }
     },
   };
 }

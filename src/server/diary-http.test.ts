@@ -5,6 +5,7 @@ import { diaryHttpHandler } from "./diary-http.server";
 const session = "10000000-0000-4000-8000-000000000001:" + "A".repeat(43);
 const origin = "http://127.0.0.1:3100";
 const entryId = "20000000-0000-4000-8000-000000000001";
+const commandId = "10000000-0000-4000-8000-000000000001";
 
 function makeHandler(options?: { authenticated?: boolean; allowed?: boolean }) {
   const sessions = {
@@ -29,6 +30,9 @@ function makeHandler(options?: { authenticated?: boolean; allowed?: boolean }) {
     detail: vi.fn(async () => null),
     update: vi.fn(async () => ({ version: 2 })),
     publish: vi.fn(async () => ({ version: 2 })),
+    mediaLinks: vi.fn(async () => []),
+    attachMedia: vi.fn(async () => ({ usageId: commandId, version: 2 })),
+    unlinkMedia: vi.fn(async () => ({ version: 3 })),
   };
   return {
     handler: diaryHttpHandler({ origin, sessions: sessions as never, budgets: budgets as never, diary: diary as never }),
@@ -89,5 +93,30 @@ describe("Diary HTTP boundary", () => {
       commandId: "10000000-0000-4000-8000-000000000001",
       expectedVersion: 1,
     });
+  });
+
+  it("authenticates and budgets Diary media reads and writes", async () => {
+    const { handler, diary, budgets } = makeHandler();
+    const unauthenticated = makeHandler({ authenticated: false });
+    const deniedRead = await unauthenticated.handler.mediaGET(
+      new NextRequest("http://127.0.0.1:3100/api/diary/" + entryId + "/media"), entryId,
+    );
+    expect(deniedRead.status).toBe(401);
+    expect(unauthenticated.diary.mediaLinks).not.toHaveBeenCalled();
+
+    const read = await handler.mediaGET(request("/api/diary/" + entryId + "/media"), entryId);
+    expect(read.status).toBe(200);
+    expect(diary.mediaLinks).toHaveBeenCalledWith("A".repeat(43), entryId);
+    expect(budgets.consumeRequest).toHaveBeenLastCalledWith("A".repeat(43), "diary_entry_read");
+
+    const write = await handler.mediaPOST(request("/api/diary/" + entryId + "/media", {
+      method: "POST",
+      body: { commandId, expectedVersion: 1, mediaId: entryId, variantId: null },
+    }), entryId);
+    expect(write.status).toBe(201);
+    expect(diary.attachMedia).toHaveBeenCalledWith("A".repeat(43), entryId, {
+      commandId, expectedVersion: 1, mediaId: entryId, variantId: null,
+    });
+    expect(budgets.consumeRequest).toHaveBeenLastCalledWith("A".repeat(43), "diary_entry_edit");
   });
 });

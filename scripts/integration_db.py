@@ -3703,6 +3703,50 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT status='published' AND published_at IS NOT NULL FROM m01.diary_entries WHERE id='{entry}';",self.database),'t')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.update_diary_entry(repeat('b',64),'{uuid.uuid4()}','{entry}',3,'2026-06-20'::date,'Unauthorized','No');",self.database)
+    def test_m01_diary_media_links_publish_and_unlink(self):
+        migrate(database=self.database)
+        seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        partner='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(partner,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Diary source','image/png','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
+        role='diary_media_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.create_diary_entry(text,uuid,date,text,text),app_internal.publish_diary_entry(text,uuid,uuid,bigint),app_internal.attach_diary_media(text,uuid,uuid,bigint,uuid,uuid),app_internal.unlink_diary_media(text,uuid,uuid,bigint,uuid),app_internal.read_diary_media_usage_links(text,uuid) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        def create(body=''):
+            return sql(f"SET ROLE {role}; SELECT app_internal.create_diary_entry(repeat('a',64),'{uuid.uuid4()}','2026-06-18'::date,NULL,'{body}');",self.database)
+        def attach(token,entry,version,command,media_id=media):
+            return sql(f"SET ROLE {role}; SELECT usage_id::text||'|'||version::text FROM app_internal.attach_diary_media(repeat('{token}',64),'{command}','{entry}',{version},'{media_id}',NULL);",self.database)
+        def links(token,entry):
+            return json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(x),'[]'::json) FROM app_internal.read_diary_media_usage_links(repeat('{token}',64),'{entry}') x;",self.database))
+        draft=create()
+        attach_command=str(uuid.uuid4())
+        attached=attach('a',draft,1,attach_command)
+        usage,version=attached.split('|')
+        self.assertEqual((usage,version),tuple(attach('a',draft,1,attach_command).split('|')))
+        self.assertEqual(links('a',draft)[0]['media_id'],media)
+        self.assertEqual(links('b',draft),[])
+        with self.assertRaises(subprocess.CalledProcessError): attach('b',draft,2,str(uuid.uuid4()))
+        with self.assertRaises(subprocess.CalledProcessError): attach('a',draft,1,attach_command,uuid.uuid4())
+        unlink_command=str(uuid.uuid4())
+        unlink=f"SET ROLE {role}; SELECT app_internal.unlink_diary_media(repeat('a',64),'{unlink_command}','{draft}',2,'{usage}');"
+        self.assertEqual(sql(unlink,self.database),'3')
+        self.assertEqual(sql(unlink,self.database),'3')
+        self.assertEqual(links('a',draft),[])
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.binary_objects WHERE resource_id='{media}' AND purpose='original';",self.database),'1')
+        media_only=create()
+        attach('a',media_only,1,str(uuid.uuid4()))
+        published=sql(f"SET ROLE {role}; SELECT app_internal.publish_diary_entry(repeat('a',64),'{uuid.uuid4()}','{media_only}',2);",self.database)
+        self.assertEqual(published,'3')
+        self.assertEqual(sql(f"SELECT status='published' AND length(btrim(body))=0 FROM m01.diary_entries WHERE id='{media_only}';",self.database),'t')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.unlink_diary_media(repeat('a',64),'{uuid.uuid4()}','{media_only}',3,'{links('a',media_only)[0]['id']}');",self.database)
+        sql(f"UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
+        self.assertEqual(links('a',media_only),[])
+
     def test_m01_photobook_private_create_list_and_opening_page(self):
         migrate(database=self.database)
         seed(self.database)
