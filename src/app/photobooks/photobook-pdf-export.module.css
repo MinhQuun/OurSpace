@@ -116,6 +116,8 @@
 }
 
 .image img {
+  width: auto;
+  height: 100%;
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
@@ -130,7 +132,6 @@
 
 .measurePage {
   position: fixed !important;
-  display: block !important;
   top: 0 !important;
   left: -10000px !important;
   width: 186mm !important;

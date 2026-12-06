@@ -260,6 +260,7 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
                   <Image
                     src={pdfSource(raw, attempt)}
                     alt={`Ảnh ${elementIndex + 1} trên trang ${pageIndex + 1}`}
+                    loading={prepared ? "eager" : "lazy"}
                     data-pdf-image={`${page.id}:${raw.id}`}
                     width={1200}
                     height={900}

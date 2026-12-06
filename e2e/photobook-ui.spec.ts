@@ -325,6 +325,7 @@ test("photobook library creates a private book and hides it from another account
     await expect(page.getByRole("alert").getByText(/Không tải được .* ảnh/)).toBeVisible();
     await expect(page.getByRole("button", { name: "In / lưu PDF" })).toBeDisabled();
     await page.getByRole("button", { name: "Kiểm tra và chuẩn bị PDF" }).click();
+    await expect(page.locator("[data-pdf-export]")).toHaveAttribute("data-layout-measured", "true");
     await expect(page.getByRole("button", { name: "In / lưu PDF" })).toBeEnabled({ timeout: 15_000 });
     await page.evaluate(() => {
       window.print = () => { document.body.dataset.printInvoked = "true"; };
