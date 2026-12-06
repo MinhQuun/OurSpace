@@ -121,12 +121,16 @@ function PageStructureManager({
   bookVersion,
   pages,
   deletedPages,
+  selectedPageId,
+  onSelectPage,
   onChanged,
 }: {
   bookId: string;
   bookVersion: string;
   pages: EditablePage[];
   deletedPages: BookDetail["deletedPages"];
+  selectedPageId: string | null;
+  onSelectPage: (pageId: string) => void;
   onChanged: () => Promise<void>;
 }) {
   const [busy, setBusy] = useState(false);
@@ -287,6 +291,15 @@ function PageStructureManager({
               <strong>Trang {page.pageOrder}: {page.title}</strong>
               <span>{page.accessMode === "private" ? "Riêng tư" : "Kế thừa quyền photobook"}</span>
             </div>
+            <button
+              className={styles.inlineButton}
+              type="button"
+              aria-label={`Mở trang ${page.pageOrder} trong trình sửa`}
+              aria-pressed={selectedPageId === page.id}
+              onClick={() => onSelectPage(page.id)}
+            >
+              {selectedPageId === page.id ? "Đang mở" : "Mở trang"}
+            </button>
             {page.canManage && <>
             <button
               className={styles.inlineButton}
@@ -361,6 +374,7 @@ function PageStructureManager({
 
 export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const [book, setBook] = useState<BookDetail | null>(null);
+  const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
   const [publishing, setPublishing] = useState(false);
   const [message, setMessage] = useState("");
@@ -458,7 +472,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   if (state === "missing") return <section className={styles.empty} role="status"><h1>Không tìm thấy photobook</h1><p>Photobook không tồn tại hoặc tài khoản này không có quyền xem.</p><Link href="/photobooks">Quay lại thư viện</Link></section>;
   if (state === "error" || !book) return <section className={styles.empty} role="alert"><h1>Chưa thể mở photobook</h1><p>Hãy kiểm tra kết nối rồi thử lại.</p><Link href="/photobooks">Quay lại thư viện</Link></section>;
 
-  const displayFirstPage = book.pages[0];
+  const displayPage = book.pages.find((page) => page.id === selectedPageId) ?? book.pages[0];
 
   return (
     <div className={styles.shell}>
@@ -478,45 +492,53 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
         {error && <p role="alert">{error}</p>}
       </header>
       <section className={styles.createCard} aria-labelledby="opening-page-title">
-        <p className={styles.kicker}>TRANG {displayFirstPage?.pageOrder ?? 1}</p>
-        <h2 id="opening-page-title">{displayFirstPage?.title ?? "Trang mở đầu"}</h2>
-        {pageTextElement(displayFirstPage)?.text && <p className={styles.lede}>{pageTextElement(displayFirstPage)?.text}</p>}
-        {book.can_edit && displayFirstPage ? (
+        <p className={styles.kicker}>TRANG {displayPage?.pageOrder ?? 1}</p>
+        <h2 id="opening-page-title">{displayPage?.title ?? "Trang mở đầu"}</h2>
+        {pageTextElement(displayPage)?.text && <p className={styles.lede}>{pageTextElement(displayPage)?.text}</p>}
+        {book.can_edit && displayPage ? (
           book.status === "draft" ? (
             <PhotobookCollaborationEditor
-              key={displayFirstPage.id}
+              key={displayPage.id}
               bookId={bookId}
-              pageId={displayFirstPage.id}
-              title={displayFirstPage.title}
-              text={pageTextElement(displayFirstPage)?.text ?? ""}
+              pageId={displayPage.id}
+              title={displayPage.title}
+              text={pageTextElement(displayPage)?.text ?? ""}
               role={book.can_manage_page_access ? "Owner" : "Editor"}
               onSaved={loadBook}
             />
           ) : (
             <PhotobookPublishedDraftEditor
               bookId={bookId}
-              pageId={displayFirstPage.id}
-              version={displayFirstPage.version}
-              title={displayFirstPage.title}
-              text={pageTextElement(displayFirstPage)?.text ?? ""}
-              elementId={pageTextElement(displayFirstPage)?.id}
+              pageId={displayPage.id}
+              version={displayPage.version}
+              title={displayPage.title}
+              text={pageTextElement(displayPage)?.text ?? ""}
+              elementId={pageTextElement(displayPage)?.id}
               onSaved={loadBook}
             />
           )
         ) : (
           <>
             <p className={styles.help}>Nội dung này được đọc từ ấn bản đã lưu tại thời điểm xuất bản.</p>
-            <p className={styles.meta}>{displayFirstPage?.content.elements.length ?? 0} thành phần</p>
+            <p className={styles.meta}>{displayPage?.content.elements.length ?? 0} thành phần</p>
           </>
         )}
-        {displayFirstPage && <PhotobookPageMedia bookId={bookId} pageId={displayFirstPage.id} pageVersion={displayFirstPage.version} elements={displayFirstPage.content.elements} canEdit={book.can_edit && book.status === "draft"} onPlaced={loadBook} />}
-        <p className={styles.meta}>ID trang {displayFirstPage?.id ?? "đang cập nhật"}</p>
+        {displayPage && <PhotobookPageMedia bookId={bookId} pageId={displayPage.id} pageVersion={displayPage.version} elements={displayPage.content.elements} canEdit={book.can_edit && book.status === "draft"} onPlaced={loadBook} />}
+        <p className={styles.meta}>ID trang {displayPage?.id ?? "đang cập nhật"}</p>
       </section>
       {book.can_manage_page_access && (
         <PagePrivacyManager bookId={bookId} pages={book.pages} onChanged={loadBook} />
       )}
       {book.can_edit && (
-        <PageStructureManager bookId={bookId} bookVersion={book.version} pages={book.pages} deletedPages={book.deletedPages} onChanged={loadBook} />
+        <PageStructureManager
+          bookId={bookId}
+          bookVersion={book.version}
+          pages={book.pages}
+          deletedPages={book.deletedPages}
+          selectedPageId={displayPage?.id ?? null}
+          onSelectPage={setSelectedPageId}
+          onChanged={loadBook}
+        />
       )}
       <PhotobookPdfExport key={`${book.id}:${book.version}:${JSON.stringify(book.pages)}`} book={book} />
     </div>
