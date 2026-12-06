@@ -273,6 +273,25 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it("validates and sends element layouts to the versioned command", async () => {
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const elementId = "50000000-0000-4000-8000-000000000001";
+    const layout = { x: 0.1, y: 0.2, width: 0.5, height: 0.3 };
+    query.mockResolvedValue({ rows: [{ update_photobook_page_element_layout: pageId }] });
+    await expect(service.updatePageLayout(token, bookId, pageId, {
+      commandId, expectedVersion: 2, elementId, layout, confirmed: true,
+    })).resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.update_photobook_page_element_layout($1,$2,$3,$4,$5,$6,$7::jsonb,$8)",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 2, elementId, JSON.stringify(layout), true],
+    );
+    query.mockReset();
+    await expect(service.updatePageLayout(token, bookId, pageId, {
+      commandId, expectedVersion: 2, elementId, layout: { ...layout, width: 3 }, confirmed: true,
+    })).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it("sets only inherited or private Page access through the confirmed owner command", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     query.mockResolvedValue({

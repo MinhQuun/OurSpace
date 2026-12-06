@@ -29,6 +29,7 @@ function createHandler(options?: {
     detail: vi.fn(async () => ({ id: bookId, pages: [{ id: "page-1" }] })),
     setPublishGrant: vi.fn(async () => undefined),
     updatePageText: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
+    updatePageLayout: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     placePageMedia: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     removePageMedia: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     setPageAccessMode: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
@@ -355,6 +356,33 @@ describe("photobook HTTP boundary", () => {
       "A".repeat(43),
       "photobook_edit",
     );
+  });
+
+  it("authenticates and rate-limits Page element layout mutations", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const elementId = "50000000-0000-4000-8000-000000000001";
+    const input = {
+      commandId: bookId,
+      expectedVersion: 2,
+      layout: { x: 0.1, y: 0.2, width: 0.5, height: 0.3 },
+      confirmed: true,
+    };
+    const response = await handler.pageLayoutPATCH(
+      request(`/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}/layout`, {
+        method: "PATCH",
+        body: input,
+      }),
+      bookId,
+      pageId,
+      elementId,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ pageId });
+    expect(photobooks.updatePageLayout).toHaveBeenCalledWith(
+      "A".repeat(43), bookId, pageId, { ...input, elementId },
+    );
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
   });
 
   it("uses the edit budget and authenticates Page access override mutations", async () => {

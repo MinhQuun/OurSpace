@@ -1,0 +1,65 @@
+.section {
+  display: grid;
+  gap: 0.85rem;
+  margin-block: 1.5rem;
+}
+
+.section h2,
+.section p { margin: 0; }
+
+.help,
+.feedback { color: var(--muted-foreground, #596579); font-size: 0.9rem; }
+
+.canvas {
+  position: relative;
+  width: min(100%, 42rem);
+  aspect-ratio: 0.707 / 1;
+  margin-inline: auto;
+  overflow: hidden;
+  border: 1px solid #c9d2dc;
+  border-radius: 0.6rem;
+  background: #fffdf8;
+  box-shadow: 0 8px 24px rgb(20 35 52 / 10%);
+  touch-action: none;
+}
+
+.landscape { aspect-ratio: 1 / 0.707; }
+
+.element {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  overflow: visible;
+  border: 1px dashed transparent;
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+
+.element img { object-fit: contain; }
+.selected { border-color: #1f64a5; outline: 2px solid rgb(31 100 165 / 22%); }
+.textElement { width: 100%; max-height: 100%; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.resizeHandle {
+  position: absolute;
+  right: -0.55rem;
+  bottom: -0.55rem;
+  width: 1.25rem;
+  height: 1.25rem;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: #1f64a5;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.controls { display: flex; flex-wrap: wrap; gap: 0.75rem; border: 1px solid #d8dee6; border-radius: 0.5rem; padding: 0.75rem; }
+.controls label { display: grid; gap: 0.25rem; min-width: 5.5rem; }
+.controls input { width: 6rem; min-height: 2.5rem; }
+.section button { min-height: 2.75rem; padding: 0.45rem 0.8rem; }
+
+@media (max-width: 40rem) {
+  .canvas { width: 100%; }
+  .controls { gap: 0.5rem; }
+  .controls label { min-width: calc(50% - 0.5rem); }
+}

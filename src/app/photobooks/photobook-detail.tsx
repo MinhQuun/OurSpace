@@ -7,6 +7,7 @@ import PhotobookCollaborationEditor from "./photobook-collaboration-editor";
 import PhotobookPublishedDraftEditor from "./photobook-published-draft-editor";
 import PhotobookPageMedia from "./photobook-page-media";
 import PhotobookPdfExport from "./photobook-pdf-export";
+import PhotobookAdvancedLayoutEditor from "./photobook-advanced-layout-editor";
 
 type TextElement = { id: string; type: "text"; text: string };
 type BookDetail = { id: string; title: string; description: string | null; orientation: "portrait" | "landscape"; status: string; version: string; can_edit: boolean; can_manage_pages: boolean; can_manage_page_access: boolean; pages: { id: string; pageOrder: number; title: string; version: number; accessMode?: "inherited" | "private"; canManage?: boolean; content: { elements: unknown[] } }[]; deletedPages: { id: string; pageOrder: number; title: string; version: number; accessMode: "inherited" | "private" }[] };
@@ -524,15 +525,26 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
         {pageTextElement(displayPage)?.text && <p className={styles.lede}>{pageTextElement(displayPage)?.text}</p>}
         {book.can_edit && displayPage ? (
           book.status === "draft" ? (
-            <PhotobookCollaborationEditor
-              key={displayPage.id}
-              bookId={bookId}
-              pageId={displayPage.id}
-              title={displayPage.title}
-              text={pageTextElement(displayPage)?.text ?? ""}
-              role={book.can_manage_page_access ? "Owner" : "Editor"}
-              onSaved={loadBook}
-            />
+            <>
+              <PhotobookCollaborationEditor
+                key={displayPage.id}
+                bookId={bookId}
+                pageId={displayPage.id}
+                title={displayPage.title}
+                text={pageTextElement(displayPage)?.text ?? ""}
+                role={book.can_manage_page_access ? "Owner" : "Editor"}
+                onSaved={loadBook}
+              />
+              <PhotobookAdvancedLayoutEditor
+                key={`${displayPage.id}:${displayPage.version}`}
+                bookId={bookId}
+                pageId={displayPage.id}
+                pageVersion={displayPage.version}
+                orientation={book.orientation}
+                elements={displayPage.content.elements}
+                onSaved={loadBook}
+              />
+            </>
           ) : (
             <PhotobookPublishedDraftEditor
               bookId={bookId}

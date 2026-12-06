@@ -134,6 +134,48 @@ test("photobook library creates a private book and hides it from another account
     const placedContent = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;mediaId?:string}>;
     const placedElement = placedContent.find((element) => element.mediaId === mediaId);
     expect(placedElement).toBeDefined();
+    await expect(page.getByRole("heading", { name: "Bố cục nâng cao" })).toBeVisible();
+    await page.locator(`[data-element-id="${placedElement!.id}"]`).click();
+    await page.getByLabel("X (%)").fill("15");
+    const layoutResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/layout`) && response.request().method() === "PATCH",
+    );
+    const bookRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Lưu bố cục" }).click();
+    expect((await layoutResponse).status()).toBe(200);
+    await bookRefresh;
+    const savedLayout = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;layout?:{x:number}}>;
+    expect(savedLayout.find((element) => element.id === placedElement!.id)?.layout?.x).toBe(0.15);
+    const layoutElement = page.locator(`[data-element-id="${placedElement!.id}"]`);
+    await layoutElement.click();
+    await expect(page.getByLabel("X (%)")).toBeVisible();
+    const elementBox = await layoutElement.boundingBox();
+    expect(elementBox).not.toBeNull();
+    const movedResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/layout`) && response.request().method() === "PATCH",
+    );
+    const movedRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.mouse.move(elementBox!.x + elementBox!.width / 2, elementBox!.y + elementBox!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(elementBox!.x + elementBox!.width / 2 + 20, elementBox!.y + elementBox!.height / 2 + 8, { steps: 3 });
+    await page.mouse.up();
+    expect((await movedResponse).status()).toBe(200);
+    await movedRefresh;
+    await expect.poll(async () => {
+      const rows = await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId]);
+      return (rows.rows[0].elements as Array<{id:string;layout?:{x:number}}>).find((element) => element.id === placedElement!.id)?.layout?.x ?? 0;
+    }).toBeGreaterThan(0.15);
+    await layoutElement.click();
+    const handleBox = await page.getByRole("button", { name: "Đổi kích thước phần tử đã chọn" }).boundingBox();
+    expect(handleBox).not.toBeNull();
+    const resizedResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/layout`) && response.request().method() === "PATCH",
+    );
+    await page.mouse.move(handleBox!.x + handleBox!.width / 2, handleBox!.y + handleBox!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(handleBox!.x + handleBox!.width / 2 + 16, handleBox!.y + handleBox!.height / 2 + 12, { steps: 3 });
+    await page.mouse.up();
+    expect((await resizedResponse).status()).toBe(200);
     expect((await db.query("SELECT count(*)::int AS count FROM m02.media_usage_links WHERE consumer_resource_id=$1 AND placement_id=$2 AND media_id=$3 AND revoked_at IS NULL", [pageId, placedElement!.id, mediaId])).rows[0].count).toBe(1);
     await page.setViewportSize({ width: 1280, height: 900 });
     const blankPageResponse = page.waitForResponse((response) =>
@@ -297,7 +339,7 @@ test("photobook library creates a private book and hides it from another account
     expect(editedPage.rows[0].title).toBe("Edited cover");
     expect(editedPage.rows[0].content.elements).toEqual([
       { id: legacyElementId, type: "sticker", emoji: "🌙" },
-      { id: placedElement!.id, type: "image", mediaId, variantId },
+      { id: placedElement!.id, type: "image", mediaId, variantId, layout: expect.objectContaining({ x: expect.any(Number), y: expect.any(Number), width: expect.any(Number), height: expect.any(Number) }) },
       { id: expect.any(String), type: "text", text: "Published text" },
     ]);
 
@@ -402,6 +444,7 @@ test("photobook library creates a private book and hides it from another account
     await page.getByRole("button", { name: "Xuất bản", exact: true }).click();
     expect((await publishResponse).status()).toBe(201);
     await expect(page.getByText("PUBLISHED READER", { exact: false })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Bố cục nâng cao" })).toHaveCount(0);
     await page.getByLabel("Tên trang").fill("Draft-only change");
     await page.getByLabel("Nội dung chữ").fill("Draft text only");
     const secondEdit = page.waitForResponse((response) =>

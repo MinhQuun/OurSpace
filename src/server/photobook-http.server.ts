@@ -75,6 +75,7 @@ export function photobookHttpHandler(deps: {
         | "publish"
         | "setPublishGrant"
         | "updatePageText"
+        | "updatePageLayout"
         | "placePageMedia"
         | "shareAndPlacePageMedia"
         | "removePageMedia"
@@ -291,6 +292,32 @@ export function photobookHttpHandler(deps: {
           bookId,
           pageId,
           await body(request),
+        );
+        return json(result, 200);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+
+
+    async pageLayoutPATCH(
+      request: NextRequest,
+      bookId: string,
+      pageId: string,
+      elementId: string,
+    ) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.updatePageLayout)
+          return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.updatePageLayout(
+          access.session,
+          bookId,
+          pageId,
+          { ...(await body(request) as object), elementId },
         );
         return json(result, 200);
       } catch (error) {
