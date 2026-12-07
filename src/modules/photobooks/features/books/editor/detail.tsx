@@ -536,7 +536,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           book.status === "draft" ? (
             <>
               <PhotobookCollaborationEditor
-                key={displayPage.id}
+                key={`${displayPage.id}:collaboration`}
                 bookId={bookId}
                 pageId={displayPage.id}
                 title={displayPage.title}
@@ -545,7 +545,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                 onSaved={loadBook}
               />
               <PhotobookAdvancedLayoutEditor
-                key={displayPage.id}
+                key={`${displayPage.id}:layout`}
                 bookId={bookId}
                 pageId={displayPage.id}
                 pageVersion={displayPage.version}

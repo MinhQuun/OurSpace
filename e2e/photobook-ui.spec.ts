@@ -288,18 +288,20 @@ test("photobook library creates a private book and hides it from another account
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("button", { name: "Mở trang 2 trong trình sửa" }).click();
     await expect(page.getByRole("heading", { name: "Page mới", exact: true })).toBeVisible();
-    await expect(page.getByLabel("Tên trang")).toHaveValue("Page mới");
-    await expect(page.getByRole("list", { name: "Người đang chỉnh sửa" })).toContainText(blankPageId.slice(0, 8));
+    const selectedEditor = page.getByRole("region", { name: "Simple Editor" });
+    await expect(selectedEditor).toHaveCount(1);
+    await expect(selectedEditor.getByLabel("Tên trang")).toHaveValue("Page mới");
+    await expect(selectedEditor.getByRole("list", { name: "Người đang chỉnh sửa" })).toContainText(blankPageId.slice(0, 8));
     await expect(page.getByRole("button", { name: "Mở trang 2 trong trình sửa" })).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator('[data-collaboration-status="saved"]')).toBeVisible();
-    await page.getByLabel("Nội dung chữ").fill("Nội dung của trang thứ hai");
+    await selectedEditor.getByLabel("Nội dung chữ").fill("Nội dung của trang thứ hai");
     await expect.poll(async () => {
       const elements = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [blankPageId])).rows[0].elements as Array<{ type: string; text?: string }>;
       return elements.some((element) => element.type === "text" && element.text === "Nội dung của trang thứ hai");
     }).toBe(true);
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.getByRole("button", { name: "Mở trang 1 trong trình sửa" }).click();
-    await expect(page.getByLabel("Tên trang")).toHaveValue("Page 1");
+    await expect(page.getByRole("region", { name: "Simple Editor" }).getByLabel("Tên trang")).toHaveValue("Page 1");
     const duplicateResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages`) && response.request().method() === "POST",
     );
