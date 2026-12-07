@@ -3381,3 +3381,8 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Verification passed: `npm run lint`, `npm run typecheck`, targeted Vitest (3 files / 12 tests), requirements (18/18), production build (108 generated pages/routes), desktop/mobile Playwright (2/2), `git diff --check`, and staged secret-pattern scan (0 findings).
 - Source commit `d935848a9977cd17cbb09b7312c178dff2731c12` and DST-overlap E2E commit `9ecb8db` were pushed to `origin/master`; the GitHub commit API confirmed the source SHA. Stage 06.3 closes only the scoped create flow (`P0-M05-02`); Week/Day/Agenda, details/RSVP and remaining M05 P0 families remain open. Stage 06 and the full STAGE 00–15 Goal remain in progress.
 - Stage 04 remains `IN_PROGRESS`: M02 implementation is recorded complete, while reviewer-owned `REV-0015` production recurring-schedule and monitor/retry evidence is still absent. No production service or schedule was configured.
+
+### Stage 05 — Photobook canvas locator regression — 2026-12-07
+
+- Scoped Photobook element selectors to `[data-element-type][data-element-id]` so E2E canvas actions do not also match the Advanced Editor layer row. Lint, typecheck, `git diff --check`, and staged secret-pattern scan passed (0 findings). Commit `8be66e2` was pushed to `origin/master`.
+- The targeted desktop/mobile Photobook test now proceeds past the duplicate canvas/layer locator and confirms the sticker canvas element. It still fails later in both projects when selecting the newly created blank Page: the Page 2 Simple Editor is disabled and reports “Quyền chỉnh sửa đã thay đổi hoặc phiên đăng nhập đã hết hạn.” The full Photobook UI suite therefore remains unverified; investigate Page 2 editor/collaboration authorization separately. No Stage 05 completion is claimed.
