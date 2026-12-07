@@ -417,6 +417,13 @@ export class PhotobookService {
       return { pageId };
     } catch (error) {
       if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (reason) {
+        if (reason === "denied") throw new AuthProviderError("denied");
+        if (reason === "conflict") throw new AuthProviderError("conflict");
+        if (reason === "invalid_input") throw new AuthProviderError("invalid_input");
+        throw error;
+      }
       const code = (error as { code?: string }).code;
       if (code === "22023" || code === "22003")
         throw new AuthProviderError("invalid_input");
@@ -455,7 +462,10 @@ export class PhotobookService {
       !Number.isFinite(value.rotation) ||
       value.rotation < -180 ||
       value.rotation > 180 ||
-      !["none", "front", "back", "forward", "backward"].includes(String(value.layerAction)) ||
+      !(typeof value.layerAction === "string" && (
+        ["none", "front", "back", "forward", "backward"].includes(value.layerAction) ||
+        /^set:\d{1,5}$/.test(value.layerAction)
+      )) ||
       value.confirmed !== true
     )
       throw new AuthProviderError("invalid_input");
@@ -482,6 +492,13 @@ export class PhotobookService {
       return { pageId };
     } catch (error) {
       if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (reason) {
+        if (reason === "denied") throw new AuthProviderError("denied");
+        if (reason === "conflict") throw new AuthProviderError("conflict");
+        if (reason === "invalid_input") throw new AuthProviderError("invalid_input");
+        throw error;
+      }
       const code = (error as { code?: string }).code;
       if (code === "22023" || code === "22003")
         throw new AuthProviderError("invalid_input");
@@ -515,6 +532,13 @@ export class PhotobookService {
       return { pageId };
     } catch (error) {
       if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (reason) {
+        if (reason === "denied") throw new AuthProviderError("denied");
+        if (reason === "conflict") throw new AuthProviderError("conflict");
+        if (reason === "invalid_input") throw new AuthProviderError("invalid_input");
+        throw error;
+      }
       const code = (error as { code?: string }).code;
       if (code === "22023" || code === "22003") throw new AuthProviderError("invalid_input");
       if (code === "40001") throw new AuthProviderError("conflict");

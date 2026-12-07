@@ -298,6 +298,7 @@ describe("PhotobookService", () => {
     query.mockResolvedValue({ rows: [{ update_photobook_page_element_transform: pageId }] });
     const input = { commandId, expectedVersion: 3, elementId, rotation: -45, layerAction: "front", confirmed: true };
     await expect(service.updatePageTransform(token, bookId, pageId, input)).resolves.toEqual({ pageId });
+    await expect(service.updatePageTransform(token, bookId, pageId, { ...input, layerAction: "set:2" })).resolves.toEqual({ pageId });
     expect(query).toHaveBeenCalledWith(
       "SELECT app_internal.update_photobook_page_element_transform($1,$2,$3,$4,$5,$6,$7,$8,$9)",
       [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 3, elementId, -45, "front", true],
@@ -306,6 +307,8 @@ describe("PhotobookService", () => {
     await expect(service.updatePageTransform(token, bookId, pageId, { ...input, rotation: 181 }))
       .rejects.toMatchObject({ kind: "invalid_input" });
     await expect(service.updatePageTransform(token, bookId, pageId, { ...input, layerAction: "delete" }))
+      .rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(service.updatePageTransform(token, bookId, pageId, { ...input, layerAction: "set:-1" }))
       .rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
   });

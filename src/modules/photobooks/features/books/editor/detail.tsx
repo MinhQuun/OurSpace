@@ -545,7 +545,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                 onSaved={loadBook}
               />
               <PhotobookAdvancedLayoutEditor
-                key={`${displayPage.id}:${displayPage.version}`}
+                key={displayPage.id}
                 bookId={bookId}
                 pageId={displayPage.id}
                 pageVersion={displayPage.version}

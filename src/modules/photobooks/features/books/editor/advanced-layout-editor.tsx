@@ -3,8 +3,9 @@
 import Image from "next/image";
 import { useRef, useState } from "react";
 import styles from "./advanced-layout-editor.module.css";
+import { matchesCanvasHistoryTarget, type CanvasHistoryEntry, type CanvasLayout, type CanvasSnapshot } from "./canvas-history";
 
-type Layout = { x: number; y: number; width: number; height: number };
+type Layout = CanvasLayout;
 type LayoutElement = {
   id: string;
   type: "text" | "image" | "sticker";
@@ -40,6 +41,7 @@ type StickerCommand = {
 type Command = {
   commandId: string;
   expectedVersion: number;
+  elementId: string;
   layout: Layout;
   confirmed: true;
 };
@@ -48,7 +50,7 @@ type TransformCommand = {
   expectedVersion: number;
   elementId: string;
   rotation: number;
-  layerAction: "none" | "front" | "back" | "forward" | "backward";
+  layerAction: "none" | "front" | "back" | "forward" | "backward" | `set:${number}`;
   confirmed: true;
 };
 type ElementStateCommand = {
@@ -124,6 +126,44 @@ function validLayout(layout: Layout) {
     layout.height >= 0.02 && layout.height <= 2;
 }
 
+async function readCurrentPageVersion(bookId: string, pageId: string): Promise<number | null> {
+  try {
+    const response = await fetch(`/api/photobooks/${encodeURIComponent(bookId)}`, {
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+    if (!response.ok) return null;
+    const result = await response.json() as {
+      book?: { pages?: Array<{ id?: unknown; version?: unknown }> };
+    };
+    const page = result.book?.pages?.find((candidate) => candidate.id === pageId);
+    return page && typeof page.version === "number" ? page.version : null;
+  } catch {
+    return null;
+  }
+}
+
+function snapshotElement(element: LayoutElement): CanvasSnapshot {
+  return {
+    layout: element.layout ?? element.fallback,
+    rotation: element.rotation,
+    layerOrder: element.layerOrder,
+    hidden: element.hidden,
+    locked: element.locked,
+  };
+}
+
+function orderAfterAction(elements: LayoutElement[], elementId: string, action: TransformCommand["layerAction"]) {
+  const oldOrder = elements.find((element) => element.id === elementId)?.layerOrder ?? 0;
+  const maximum = Math.max(0, elements.length - 1);
+  if (action.startsWith("set:")) return Math.max(0, Math.min(maximum, Number(action.slice(4))));
+  if (action === "front") return maximum;
+  if (action === "back") return 0;
+  if (action === "forward") return Math.min(maximum, oldOrder + 1);
+  if (action === "backward") return Math.max(0, oldOrder - 1);
+  return oldOrder;
+}
+
 export default function PhotobookAdvancedLayoutEditor({
   bookId,
   pageId,
@@ -146,6 +186,11 @@ export default function PhotobookAdvancedLayoutEditor({
   const pendingTransformRequest = useRef<TransformCommand | null>(null);
   const pendingStateRequest = useRef<ElementStateCommand | null>(null);
   const pendingStickerRequest = useRef<StickerCommand | null>(null);
+  const pendingLayoutHistory = useRef<CanvasHistoryEntry | null>(null);
+  const pendingTransformHistory = useRef<CanvasHistoryEntry | null>(null);
+  const pendingStateHistory = useRef<CanvasHistoryEntry | null>(null);
+  const undoHistory = useRef<CanvasHistoryEntry[]>([]);
+  const redoHistory = useRef<CanvasHistoryEntry[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [layouts, setLayouts] = useState<Record<string, Layout>>({});
   const [rotations, setRotations] = useState<Record<string, number>>({});
@@ -157,6 +202,7 @@ export default function PhotobookAdvancedLayoutEditor({
   const [stateSaving, setStateSaving] = useState(false);
   const [stickerSaving, setStickerSaving] = useState(false);
   const [stickerPending, setStickerPending] = useState(false);
+  const [historyAvailability, setHistoryAvailability] = useState({ canUndo: false, canRedo: false });
   const [feedback, setFeedback] = useState("");
   const canvasElements = getElements(elements);
   const visibleElements = canvasElements.filter((element) => !element.hidden);
@@ -168,56 +214,106 @@ export default function PhotobookAdvancedLayoutEditor({
     ? rotations[selected.id] ?? selected.rotation
     : null;
 
-  const submitLayout = async (element: LayoutElement, layout: Layout, retry = false) => {
-    if (saving || pending || transformSaving || transformPending) return;
+  const syncHistoryAvailability = () => setHistoryAvailability({
+    canUndo: undoHistory.current.length > 0,
+    canRedo: redoHistory.current.length > 0,
+  });
+  const recordHistory = (entry: CanvasHistoryEntry) => {
+    undoHistory.current = [...undoHistory.current, entry].slice(-100);
+    redoHistory.current = [];
+    syncHistoryAvailability();
+  };
+
+  const submitLayout = async (
+    element: LayoutElement,
+    layout: Layout,
+    retry = false,
+    expectedVersion = pageVersion,
+    trackHistory = true,
+  ): Promise<boolean> => {
+    if (saving || pending || transformSaving || transformPending) return false;
     const command = retry
       ? pendingRequest.current
       : {
           commandId: crypto.randomUUID(),
-          expectedVersion: pageVersion,
+          expectedVersion,
+          elementId: element.id,
           layout,
           confirmed: true as const,
         };
-    if (!command) return;
+    if (!command) return false;
     if (!retry) pendingRequest.current = command;
+    if (!retry && trackHistory) {
+      const before = snapshotElement(element);
+      pendingLayoutHistory.current = {
+        elementId: element.id,
+        kind: "layout",
+        before,
+        after: { ...before, layout },
+      };
+    }
     setSaving(true);
     setFeedback("");
     try {
+      let requestCommand = command;
+      if (!retry && trackHistory) {
+        const currentVersion = await readCurrentPageVersion(bookId, pageId);
+        if (currentVersion === null) {
+          pendingRequest.current = null;
+          pendingLayoutHistory.current = null;
+          setFeedback("Không thể kiểm tra phiên bản trang mới nhất trước khi lưu.");
+          return false;
+        }
+        requestCommand = { ...command, expectedVersion: currentVersion };
+        pendingRequest.current = requestCommand;
+      }
       const response = await fetch(
         `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(element.id)}/layout`,
         {
           method: "PATCH",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(command),
+          body: JSON.stringify(requestCommand),
         },
       );
       if (!response.ok) {
         if (response.status === 409) {
           pendingRequest.current = null;
+          pendingLayoutHistory.current = null;
           setPending(false);
           setFeedback("Trang đã được thay đổi ở nơi khác. Tải lại trước khi lưu bố cục này.");
         } else if (response.status === 403 || response.status === 404) {
           pendingRequest.current = null;
+          pendingLayoutHistory.current = null;
           setPending(false);
           setFeedback("Quyền sửa trang đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục.");
         } else if (response.status === 400) {
           pendingRequest.current = null;
+          pendingLayoutHistory.current = null;
           setPending(false);
           setFeedback("Bố cục không hợp lệ. Hãy chỉnh lại vị trí hoặc kích thước.");
         } else {
           setPending(true);
           setFeedback("Chưa xác nhận được lần lưu. Thử lại đúng thao tác đã gửi để kiểm tra trạng thái.");
         }
-        return;
+        return false;
       }
       pendingRequest.current = null;
       setPending(false);
       setFeedback("Đã lưu bố cục.");
       await onSaved();
+      if (trackHistory && pendingLayoutHistory.current) recordHistory(pendingLayoutHistory.current);
+      pendingLayoutHistory.current = null;
+      setLayouts((current) => {
+        const next = { ...current };
+        delete next[element.id];
+        return next;
+      });
+      return true;
     } catch {
       setPending(true);
       setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng thao tác đã gửi.");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -228,61 +324,96 @@ export default function PhotobookAdvancedLayoutEditor({
     rotation: number,
     layerAction: TransformCommand["layerAction"],
     retry = false,
-  ) => {
+    expectedVersion = pageVersion,
+    trackHistory = true,
+  ): Promise<boolean> => {
     if (
       saving || transformSaving ||
       ((!retry) && (pending || transformPending))
-    ) return;
+    ) return false;
     const command = retry
       ? pendingTransformRequest.current
       : {
           commandId: crypto.randomUUID(),
-          expectedVersion: pageVersion,
+          expectedVersion,
           elementId: element.id,
           rotation,
           layerAction,
           confirmed: true as const,
         };
-    if (!command) return;
+    if (!command) return false;
     if (!retry) pendingTransformRequest.current = command;
+    if (!retry && trackHistory) {
+      const before = snapshotElement(element);
+      pendingTransformHistory.current = {
+        elementId: element.id,
+        kind: "transform",
+        before,
+        after: { ...before, rotation, layerOrder: orderAfterAction(canvasElements, element.id, layerAction) },
+      };
+    }
     setTransformSaving(true);
     setFeedback("");
     try {
+      let requestCommand = command;
+      if (!retry && trackHistory) {
+        const currentVersion = await readCurrentPageVersion(bookId, pageId);
+        if (currentVersion === null) {
+          pendingTransformRequest.current = null;
+          pendingTransformHistory.current = null;
+          setFeedback("Không thể kiểm tra phiên bản trang mới nhất trước khi lưu.");
+          return false;
+        }
+        requestCommand = { ...command, expectedVersion: currentVersion };
+        pendingTransformRequest.current = requestCommand;
+      }
       const response = await fetch(
         `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(command.elementId)}/transform`,
         {
           method: "PATCH",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(command),
+          body: JSON.stringify(requestCommand),
         },
       );
       if (!response.ok) {
         if (response.status === 409) {
           pendingTransformRequest.current = null;
+          pendingTransformHistory.current = null;
           setTransformPending(false);
           setFeedback("Trang đã được thay đổi ở nơi khác. Tải lại trước khi lưu xoay hoặc thứ tự lớp.");
         } else if (response.status === 403 || response.status === 404) {
           pendingTransformRequest.current = null;
+          pendingTransformHistory.current = null;
           setTransformPending(false);
           setFeedback("Quyền sửa trang đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục.");
         } else if (response.status === 400) {
           pendingTransformRequest.current = null;
+          pendingTransformHistory.current = null;
           setTransformPending(false);
           setFeedback("Góc xoay hoặc thao tác lớp không hợp lệ.");
         } else {
           setTransformPending(true);
           setFeedback("Chưa xác nhận được thao tác. Thử lại đúng lệnh để kiểm tra trạng thái.");
         }
-        return;
+        return false;
       }
       pendingTransformRequest.current = null;
       setTransformPending(false);
       setFeedback("Đã lưu xoay và thứ tự lớp.");
       await onSaved();
+      if (trackHistory && pendingTransformHistory.current) recordHistory(pendingTransformHistory.current);
+      pendingTransformHistory.current = null;
+      setRotations((current) => {
+        const next = { ...current };
+        delete next[element.id];
+        return next;
+      });
+      return true;
     } catch {
       setTransformPending(true);
       setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh xoay/thứ tự lớp.");
+      return false;
     } finally {
       setTransformSaving(false);
     }
@@ -293,33 +424,57 @@ export default function PhotobookAdvancedLayoutEditor({
     hidden: boolean,
     locked: boolean,
     retry = false,
-  ) => {
-    if (saving || transformSaving || stateSaving || (!retry && (pending || transformPending || statePending))) return;
+    expectedVersion = pageVersion,
+    trackHistory = true,
+  ): Promise<boolean> => {
+    if (saving || transformSaving || stateSaving || (!retry && (pending || transformPending || statePending))) return false;
     const command = retry ? pendingStateRequest.current : {
       commandId: crypto.randomUUID(),
-      expectedVersion: pageVersion,
+      expectedVersion,
       elementId: element.id,
       hidden,
       locked,
       confirmed: true as const,
     };
-    if (!command) return;
+    if (!command) return false;
     if (!retry) pendingStateRequest.current = command;
+    if (!retry && trackHistory) {
+      const before = snapshotElement(element);
+      pendingStateHistory.current = {
+        elementId: element.id,
+        kind: "state",
+        before,
+        after: { ...before, hidden, locked },
+      };
+    }
     setStateSaving(true);
     setFeedback("");
     try {
+      let requestCommand = command;
+      if (!retry && trackHistory) {
+        const currentVersion = await readCurrentPageVersion(bookId, pageId);
+        if (currentVersion === null) {
+          pendingStateRequest.current = null;
+          pendingStateHistory.current = null;
+          setFeedback("Không thể kiểm tra phiên bản trang mới nhất trước khi lưu.");
+          return false;
+        }
+        requestCommand = { ...command, expectedVersion: currentVersion };
+        pendingStateRequest.current = requestCommand;
+      }
       const response = await fetch(
         `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(command.elementId)}/state`,
         {
           method: "PATCH",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(command),
+          body: JSON.stringify(requestCommand),
         },
       );
       if (!response.ok) {
         if (response.status === 409 || response.status === 403 || response.status === 404 || response.status === 400) {
           pendingStateRequest.current = null;
+          pendingStateHistory.current = null;
           setStatePending(false);
           setFeedback(response.status === 409
             ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi đổi khóa hoặc ẩn lớp."
@@ -330,17 +485,122 @@ export default function PhotobookAdvancedLayoutEditor({
           setStatePending(true);
           setFeedback("Chưa xác nhận được thao tác. Thử lại đúng lệnh để kiểm tra trạng thái.");
         }
-        return;
+        return false;
       }
       pendingStateRequest.current = null;
       setStatePending(false);
       setFeedback("Đã lưu trạng thái khóa và hiển thị của lớp.");
       await onSaved();
+      if (trackHistory && pendingStateHistory.current) recordHistory(pendingStateHistory.current);
+      pendingStateHistory.current = null;
+      return true;
     } catch {
       setStatePending(true);
       setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh khóa/hiện lớp.");
+      return false;
     } finally {
       setStateSaving(false);
+    }
+  };
+
+  const applyHistory = async (direction: "undo" | "redo") => {
+    if (saving || pending || transformSaving || transformPending || stateSaving || statePending || stickerSaving || stickerPending) return;
+    const source = direction === "undo" ? undoHistory.current : redoHistory.current;
+    const entry = source.at(-1);
+    if (!entry) return;
+    setSaving(true);
+    setFeedback("");
+    try {
+      const currentResponse = await fetch(`/api/photobooks/${encodeURIComponent(bookId)}`, {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (!currentResponse.ok) {
+        setFeedback(currentResponse.status === 403 || currentResponse.status === 404
+          ? "Quyền sửa trang đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục."
+          : "Không thể kiểm tra trạng thái mới nhất của trang.");
+        return;
+      }
+      const result = await currentResponse.json() as {
+        book?: {
+          pages?: Array<{
+            id?: unknown;
+            version?: unknown;
+            content?: { elements?: unknown };
+          }>;
+        };
+      };
+      const page = result.book?.pages?.find((candidate) => candidate.id === pageId);
+      const currentValues = page?.content?.elements;
+      if (!page || typeof page.version !== "number" || !Array.isArray(currentValues)) {
+        setFeedback("Không thể đọc trang hiện tại để hoàn tác an toàn.");
+        return;
+      }
+      const currentElement = getElements(currentValues).find((element) => element.id === entry.elementId);
+      if (!currentElement) {
+        setFeedback("Lớp đã bị xóa ở nơi khác; thao tác lịch sử này không còn áp dụng được.");
+        source.pop();
+        syncHistoryAvailability();
+        await onSaved();
+        return;
+      }
+      const currentSnapshot = snapshotElement(currentElement);
+      if (!matchesCanvasHistoryTarget(currentSnapshot, entry, direction)) {
+        setFeedback("Lớp đã được thay đổi ở nơi khác. Không thể áp dụng lịch sử cũ một cách an toàn.");
+        source.pop();
+        syncHistoryAvailability();
+        await onSaved();
+        setLayouts({});
+        setRotations({});
+        return;
+      }
+      const target = direction === "undo" ? entry.before : entry.after;
+      const command = {
+        commandId: crypto.randomUUID(),
+        expectedVersion: page.version,
+        confirmed: true,
+      };
+      const endpoint = entry.kind === "layout"
+        ? `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(entry.elementId)}/layout`
+        : entry.kind === "transform"
+          ? `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(entry.elementId)}/transform`
+          : `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(entry.elementId)}/state`;
+      const body = entry.kind === "layout"
+        ? { ...command, layout: target.layout }
+        : entry.kind === "transform"
+          ? { ...command, rotation: target.rotation, layerAction: `set:${target.layerOrder}` }
+          : { ...command, hidden: target.hidden, locked: target.locked };
+      const response = await fetch(endpoint, {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        if (response.status === 409) {
+          await onSaved();
+          setLayouts({});
+          setRotations({});
+          setFeedback("Trang vừa thay đổi trong lúc hoàn tác. Đã tải lại; hãy kiểm tra lớp rồi thử lại.");
+        } else {
+          setFeedback(response.status === 403 || response.status === 404
+            ? "Quyền sửa trang đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục."
+            : "Không thể lưu thao tác hoàn tác. Lịch sử vẫn được giữ để thử lại.");
+        }
+        return;
+      }
+      await onSaved();
+      setLayouts((current) => ({ ...current, [entry.elementId]: target.layout }));
+      setRotations((current) => ({ ...current, [entry.elementId]: target.rotation }));
+      source.pop();
+      if (direction === "undo") redoHistory.current = [...redoHistory.current, entry].slice(-100);
+      else undoHistory.current = [...undoHistory.current, entry].slice(-100);
+      syncHistoryAvailability();
+      setFeedback(direction === "undo" ? "Đã hoàn tác thay đổi Canvas." : "Đã làm lại thay đổi Canvas.");
+    } catch {
+      setFeedback("Không thể kết nối để kiểm tra hoặc lưu lịch sử Canvas.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -469,6 +729,24 @@ export default function PhotobookAdvancedLayoutEditor({
       <p className={styles.help}>
         Chọn chữ, ảnh hoặc sticker để di chuyển bằng cách kéo. Kéo nút ở góc để đổi kích thước; vị trí có thể tràn khỏi mép trang.
       </p>
+      <div className={styles.historyActions} role="group" aria-label="Lịch sử Canvas">
+        <button
+          type="button"
+          aria-label="Hoàn tác Canvas"
+          onClick={() => void applyHistory("undo")}
+          disabled={!historyAvailability.canUndo || saving || pending || transformSaving || transformPending || stateSaving || statePending || stickerSaving || stickerPending}
+        >
+          Hoàn tác
+        </button>
+        <button
+          type="button"
+          aria-label="Làm lại Canvas"
+          onClick={() => void applyHistory("redo")}
+          disabled={!historyAvailability.canRedo || saving || pending || transformSaving || transformPending || stateSaving || statePending || stickerSaving || stickerPending}
+        >
+          Làm lại
+        </button>
+      </div>
       <div className={styles.stickerLibrary} role="group" aria-label="Thư viện sticker cơ bản">
         <h3>Sticker cơ bản</h3>
         <div className={styles.stickerChoices}>
@@ -561,6 +839,7 @@ export default function PhotobookAdvancedLayoutEditor({
             key={element.id}
             role="group"
             aria-label={`Lớp ${element.type === "text" ? "văn bản" : element.type === "sticker" ? "sticker" : "Ảnh"}`}
+            data-element-id={element.id}
           >
             <button
               type="button"
