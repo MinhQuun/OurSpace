@@ -83,9 +83,11 @@ Quy tắc bắt buộc:
 | M09 — Couple Interaction | `src/modules/couple-interaction/` |
 | M10 — Personalization, Accounts & Settings; gồm dịch vụ nền tảng dùng chung hiện có | `src/modules/account-platform/` |
 
-Các tên trong bảng là quy ước cho toàn bộ M01–M10; hiện chỉ tạo thư mục cho phân hệ đã có code, không tạo thư mục rỗng. Khi triển khai phân hệ mới, dùng đúng tên trong bảng, không tạo `src/modules/m03`, `m04` hoặc thư mục chỉ có số. Dùng alias TypeScript `@/` (đã ánh xạ tới `src/`) cho import qua các thư mục cấp cao hoặc qua ranh giới module, ví dụ `@/server/auth-runtime.server` và `@/modules/photobooks/service.server`. Không viết import tương đối có từ ba cấp `../` trở lên. Giữ nguyên cấu trúc `src/app` do Next.js dùng các thư mục này để xác định URL; rút ngắn import thay vì di chuyển route.
+Các tên trong bảng là quy ước cho toàn bộ M01–M10; hiện chỉ tạo thư mục cho phân hệ đã có code, không tạo thư mục rỗng. Khi triển khai phân hệ mới, dùng đúng tên trong bảng, không tạo `src/modules/m03`, `m04` hoặc thư mục chỉ có số. Dùng alias TypeScript `@/` (đã ánh xạ tới `src/`) cho import qua các thư mục cấp cao hoặc qua ranh giới module, ví dụ `@/server/account-platform/auth-runtime.server` và `@/modules/photobooks/service.server`. Không viết import tương đối có từ ba cấp `../` trở lên. Giữ nguyên cấu trúc `src/app` do Next.js dùng các thư mục này để xác định URL; rút ngắn import thay vì di chuyển route.
 
-Quy tắc chi tiết và cấu hình VS Code/Prettier nằm trong `Docs/05_OURSPACE_CODE_RULES.md`. Bật format-on-save; không dồn nhiều câu lệnh hoặc cả hàm lên một dòng. Chỉ format các tệp thuộc lát cắt đang sửa.
+Quy tắc chi tiết và cấu hình VS Code/Prettier nằm trong `Docs/05_OURSPACE_CODE_RULES.md`. Quy tắc áp dụng cả `.css`/`.module.css`/SCSS: format-on-save, 2 dấu cách, selector và khai báo tách dòng; không dồn nhiều câu lệnh hoặc cả hàm lên một dòng. Chỉ format các tệp thuộc lát cắt đang sửa.
+
+Khi tổ chức source, tham khảo mô hình `core / features / layout / shared` của QLVB và cách nhóm trách nhiệm ở API .NET, nhưng thích nghi với Next.js: `src/app` giữ route entrypoints và URL; UI/logic/CSS Module nằm gần feature trong `src/modules`; primitive liên module nằm trong `src/domain`; HTTP/runtime adapters nhóm theo domain trong `src/server`. Giữ tên nghiệp vụ source bằng tiếng Anh theo bảng M01–M10 trong code rules, không tạo thư mục rỗng.
 
 Trong `src/app/api`, dùng tên thư mục tĩnh cho từng thao tác có URL cố định; không tạo route tổng quát `[action]`. Chỉ giữ thư mục `[param]` cho giá trị tài nguyên thật sự cần lấy từ URL (ví dụ `[mediaId]`, `[bookId]`), đặt tên tham số theo đúng nghiệp vụ và giữ nguyên API contract hiện hành.
 

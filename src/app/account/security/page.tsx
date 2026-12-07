@@ -1,5 +1,5 @@
 import Link from "next/link";
-import MfaSettings from "./settings";
+import MfaSettings from "@/modules/account-platform/features/account/security/settings";
 
 export default function SecurityPage() {
   return (

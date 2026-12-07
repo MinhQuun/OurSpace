@@ -1,6 +1,6 @@
 import Link from "next/link";
-import DiaryTimeline from "./diary-timeline";
-import styles from "./diary-timeline.module.css";
+import DiaryTimeline from "@/modules/photobooks/features/diary/diary-timeline";
+import styles from "@/modules/photobooks/features/diary/diary-timeline.module.css";
 
 export default function DiaryPage() {
   return (

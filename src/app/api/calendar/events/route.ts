@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
-import { authRuntime } from "@/server/auth-runtime.server";
-import { coupleCalendarHttpHandler } from "@/server/couple-calendar-http.server";
+import { authRuntime } from "@/server/account-platform/auth-runtime.server";
+import { coupleCalendarHttpHandler } from "@/server/couple-calendar/couple-calendar-http.server";
 
 export const runtime = "nodejs";
 

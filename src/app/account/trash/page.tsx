@@ -1,4 +1,4 @@
-import TrashPanel from "./trash-panel";
+import TrashPanel from "@/modules/account-platform/features/account/trash/trash-panel";
 
 export default function TrashPage() {
   return (

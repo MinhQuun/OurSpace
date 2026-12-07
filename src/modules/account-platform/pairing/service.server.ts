@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import type { createDatabase } from "@/server/database.server";
+import type { createDatabase } from "@/server/shared/database.server";
 
 export class PairingError extends Error {
   constructor(public readonly kind: "invalid_input" | "denied") {

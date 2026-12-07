@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 import { afterAll, expect, test } from "vitest";
 import { AuthProvider } from "../src/modules/account-platform/auth/provider.server";
-import { createDatabase } from "../src/server/database.server";
+import { createDatabase } from "../src/server/shared/database.server";
 import { SessionService } from "../src/modules/account-platform/auth/session.server";
 import { localTotp } from "./local-totp";
 import { RecoveryService } from "../src/modules/account-platform/auth/recovery.server";

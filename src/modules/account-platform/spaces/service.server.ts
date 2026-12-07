@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import type { createDatabase } from "@/server/database.server";
+import type { createDatabase } from "@/server/shared/database.server";
 import { AuthProvider, AuthProviderError } from "../auth/provider.server";
 import { SessionService, type SecondFactor } from "../auth/session.server";
 export type SpaceStatus = {

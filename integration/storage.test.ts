@@ -1,5 +1,5 @@
 import { MediaPreviewService } from "../src/modules/media-library/media/preview.server";
-import { mediaUploadHandler } from "../src/server/media-upload-http.server";
+import { mediaUploadHandler } from "../src/server/media-library/media-upload-http.server";
 import sharp from "sharp";
 import { MediaUploadService } from "../src/modules/media-library/media/upload.server";
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
@@ -8,19 +8,19 @@ import { expect, test } from "vitest";
 import { Pool } from "pg";
 import { createServer, type Server } from "node:http";
 import { once } from "node:events";
-import { binaryDownloadHandler } from "../src/server/binary-http.server";
+import { binaryDownloadHandler } from "../src/server/shared/binary-http.server";
 import { SessionService } from "../src/modules/account-platform/auth/session.server";
 import { AuthProvider } from "../src/modules/account-platform/auth/provider.server";
 import { PairingService } from "../src/modules/account-platform/pairing/service.server";
-import { createDatabase } from "../src/server/database.server";
-import { BinaryDownloadService } from "../src/server/binary-download.server";
+import { createDatabase } from "../src/server/shared/database.server";
+import { BinaryDownloadService } from "../src/server/shared/binary-download.server";
 import { MediaOriginalDownloadService } from "../src/modules/media-library/media/original-download.server";
 import { PermissionService } from "../src/modules/account-platform/permissions/service.server";
 import {
   PrivateStorage,
   StorageObjectUnavailableError,
   StorageUnavailableError,
-} from "../src/server/private-storage.server";
+} from "../src/server/shared/private-storage.server";
 
 const base = "http://127.0.0.1:55435";
 function credential(role = "service_role") {

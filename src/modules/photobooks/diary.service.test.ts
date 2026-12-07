@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 vi.mock("server-only", () => ({}));
 
 import { DiaryService } from "./diary.service.server";
-import { DatabaseUnavailableError } from "@/server/database.server";
+import { DatabaseUnavailableError } from "@/server/shared/database.server";
 
 const token = "A".repeat(43);
 const entryId = "20000000-0000-4000-8000-000000000001";

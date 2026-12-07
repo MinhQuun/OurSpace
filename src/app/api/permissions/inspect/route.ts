@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authRuntime } from "@/server/auth-runtime.server";
+import { authRuntime } from "@/server/account-platform/auth-runtime.server";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
 export const runtime = "nodejs";
 const json = (value: unknown, status = 200) =>

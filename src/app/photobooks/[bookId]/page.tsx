@@ -1,6 +1,6 @@
 import Link from "next/link";
-import PhotobookDetail from "../photobook-detail";
-import styles from "../photobook-library.module.css";
+import PhotobookDetail from "@/modules/photobooks/features/books/photobook-detail";
+import styles from "@/modules/photobooks/features/books/photobook-library.module.css";
 
 export default async function PhotobookPage({ params }: { params: Promise<{ bookId: string }> }) {
   const { bookId } = await params;

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authRuntime } from "@/server/auth-runtime.server";
+import { authRuntime } from "@/server/account-platform/auth-runtime.server";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
-import { DatabaseUnavailableError } from "@/server/database.server";
+import { DatabaseUnavailableError } from "@/server/shared/database.server";
 import type { ProfileUpdate } from "@/modules/account-platform/profile/service.server";
 export const runtime = "nodejs";
 const json = (value: unknown, status = 200) =>

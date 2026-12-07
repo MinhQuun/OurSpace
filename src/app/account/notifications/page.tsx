@@ -1,4 +1,4 @@
-import NotificationsPanel from "./notifications-panel";
+import NotificationsPanel from "@/modules/account-platform/features/account/notifications/notifications-panel";
 
 export default function NotificationsPage() {
   return (

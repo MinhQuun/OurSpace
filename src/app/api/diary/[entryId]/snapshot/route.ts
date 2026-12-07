@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
-import { authRuntime } from "@/server/auth-runtime.server";
-import { diaryHttpHandler } from "@/server/diary-http.server";
+import { authRuntime } from "@/server/account-platform/auth-runtime.server";
+import { diaryHttpHandler } from "@/server/photobooks/diary-http.server";
 
 export const runtime = "nodejs";
 type Context = { params: Promise<{ entryId: string }> };

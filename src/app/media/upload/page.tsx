@@ -1,5 +1,5 @@
 import Link from "next/link";
-import UploadQueue from "./upload-queue";
+import UploadQueue from "@/modules/media-library/features/media/upload/upload-queue";
 export default function UploadPage() {
   return (
     <main className="account-page">

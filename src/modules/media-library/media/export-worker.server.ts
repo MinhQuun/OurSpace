@@ -1,8 +1,8 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import type { createDatabase } from "@/server/database.server";
-import { StorageObjectUnavailableError } from "@/server/private-storage.server";
-import type { BinaryLocation, PrivateStorage } from "@/server/private-storage.server";
+import type { createDatabase } from "@/server/shared/database.server";
+import { StorageObjectUnavailableError } from "@/server/shared/private-storage.server";
+import type { BinaryLocation, PrivateStorage } from "@/server/shared/private-storage.server";
 import { finalizeMediaExport } from "./export-finalization";
 import { createStoredZipStream, inspectStoredZipSource, type ZipStreamSource } from "./zip-archive";
 

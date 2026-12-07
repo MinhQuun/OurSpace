@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { expect, test, vi } from "vitest";
-import type { createDatabase } from "@/server/database.server";
-import type { PrivateStorage } from "@/server/private-storage.server";
+import type { createDatabase } from "@/server/shared/database.server";
+import type { PrivateStorage } from "@/server/shared/private-storage.server";
 import { MediaUploadService } from "./upload.server";
 
 vi.mock("server-only", () => ({}));

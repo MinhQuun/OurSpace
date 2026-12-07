@@ -11,11 +11,11 @@ import { AuthProvider } from "../src/modules/account-platform/auth/provider.serv
 import { SessionService } from "../src/modules/account-platform/auth/session.server";
 import { PairingService } from "../src/modules/account-platform/pairing/service.server";
 import { MediaService } from "../src/modules/media-library/media/service.server";
-import { mediaExportHandler } from "../src/server/media-export-http.server";
-import { mediaExportArtifactHandler } from "../src/server/media-export-artifact-http.server";
-import { mediaExportWorkerRuntime } from "../src/server/media-export-worker-runtime.server";
-import { createDatabase } from "../src/server/database.server";
-import { PrivateStorage, type BinaryLocation } from "../src/server/private-storage.server";
+import { mediaExportHandler } from "../src/server/media-library/media-export-http.server";
+import { mediaExportArtifactHandler } from "../src/server/media-library/media-export-artifact-http.server";
+import { mediaExportWorkerRuntime } from "../src/server/media-library/media-export-worker-runtime.server";
+import { createDatabase } from "../src/server/shared/database.server";
+import { PrivateStorage, type BinaryLocation } from "../src/server/shared/private-storage.server";
 
 loadEnvConfig(process.cwd());
 

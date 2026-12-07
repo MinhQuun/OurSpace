@@ -1,5 +1,5 @@
 import Link from "next/link";
-import PermissionPanel from "../permission-panel";
+import PermissionPanel from "@/modules/account-platform/features/account/permissions/permission-panel";
 export default async function PermissionPage({
   params,
 }: {

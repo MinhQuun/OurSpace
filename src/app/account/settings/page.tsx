@@ -1,5 +1,5 @@
 import Link from "next/link";
-import PreferencesPanel from "./preferences-panel";
+import PreferencesPanel from "@/modules/account-platform/features/account/settings/preferences-panel";
 
 export default function SettingsPage() {
   return (

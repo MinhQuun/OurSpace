@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
-import { authRuntime } from "@/server/auth-runtime.server";
-import { mediaUsageHttpHandler } from "@/server/media-usage-http.server";
+import { authRuntime } from "@/server/account-platform/auth-runtime.server";
+import { mediaUsageHttpHandler } from "@/server/media-library/media-usage-http.server";
 
 export const runtime = "nodejs";
 

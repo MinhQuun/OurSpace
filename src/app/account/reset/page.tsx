@@ -1,5 +1,5 @@
 import Link from "next/link";
-import ResetForm from "./reset-form";
+import ResetForm from "@/modules/account-platform/features/account/reset/reset-form";
 export default function ResetPage() {
   return (
     <main className="account-page">

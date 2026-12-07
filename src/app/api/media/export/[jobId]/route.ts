@@ -1,4 +1,4 @@
-import { mediaExportArtifactRuntime } from "@/server/media-export-artifact-runtime.server";
+import { mediaExportArtifactRuntime } from "@/server/media-library/media-export-artifact-runtime.server";
 
 export const runtime = "nodejs";
 export async function GET(

@@ -6,12 +6,12 @@ import { readFileSync } from "node:fs";
 import { afterAll, expect, test } from "vitest";
 import sharp from "sharp";
 import { MediaVariantService } from "../src/modules/media-library/media/variant.server";
-import { PrivateStorage } from "../src/server/private-storage.server";
+import { PrivateStorage } from "../src/server/shared/private-storage.server";
 import { localStorageToken } from "../e2e/support/local-storage";
 import {
   createDatabase,
   DatabaseUnavailableError,
-} from "../src/server/database.server";
+} from "../src/server/shared/database.server";
 
 const password = readFileSync(".local/runtime-db-password", "utf8").trim();
 const db = createDatabase(

@@ -1,5 +1,5 @@
-import { authRuntime } from "@/server/auth-runtime.server";
-import { diaryHttpHandler } from "@/server/diary-http.server";
+import { authRuntime } from "@/server/account-platform/auth-runtime.server";
+import { diaryHttpHandler } from "@/server/photobooks/diary-http.server";
 import type { NextRequest } from "next/server";
 
 export const runtime = "nodejs";

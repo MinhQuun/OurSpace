@@ -1,8 +1,8 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import type { createDatabase } from "@/server/database.server";
-import { BinaryDownloadService } from "@/server/binary-download.server";
-import type { PrivateStorage } from "@/server/private-storage.server";
+import type { createDatabase } from "@/server/shared/database.server";
+import { BinaryDownloadService } from "@/server/shared/binary-download.server";
+import type { PrivateStorage } from "@/server/shared/private-storage.server";
 
 type Original = { binary_id: string; original_name: string | null };
 

@@ -12,6 +12,14 @@ Tài liệu này quy định cách trình bày code, đặt tên thư mục theo
 - Chỉ format các file thuộc phần việc đang sửa; không format lại cả thư mục không liên quan trong một thay đổi nhỏ.
 - Nếu formatter không có hoặc tạo ra xung đột với code hiện tại, giữ code dễ đọc và ghi rõ giới hạn; không tự áp dụng một phép format hàng loạt chưa được kiểm chứng.
 
+### Quy tắc riêng cho CSS/SCSS
+
+- Áp dụng cho `.css`, `.module.css`, `.scss` và `.module.scss`. Dùng Prettier khi lưu trong VS Code; thụt lề 2 dấu cách theo `.editorconfig`.
+- Mỗi selector có block riêng; khi nhóm selector dài, xuống dòng để mỗi selector dễ đọc. Mỗi khai báo CSS đặt trên một dòng, không nén nhiều khai báo vào một dòng.
+- Chừa một dòng trống giữa các nhóm rule hoặc `@media` không liên quan; giữ các khai báo liên quan gần nhau. Không bắt buộc sắp xếp thuộc tính theo alphabet hay thêm plugin sắp xếp.
+- Đặt CSS Module cạnh feature/component sử dụng nó. Chỉ giữ reset, design tokens và quy tắc thật sự toàn ứng dụng trong `src/app/globals.css`.
+- Khi chuyển component sang module sở hữu nghiệp vụ, chuyển CSS Module cùng component và cập nhật import; không đổi class hoặc giao diện chỉ vì đổi vị trí file.
+
 ## 2. Đặt tên thư mục theo nghiệp vụ
 
 Các mã `M01`–`M10` là mã truy vết phân hệ trong BRD, yêu cầu, task và database. Mã này hữu ích khi đối chiếu tài liệu nhưng không mô tả trách nhiệm của thư mục source. Tên thư mục phải nói rõ nghiệp vụ để người đọc hiểu được đường dẫn mà không cần tra bảng mã.
@@ -29,7 +37,7 @@ Các mã `M01`–`M10` là mã truy vết phân hệ trong BRD, yêu cầu, task
 | M09 | Couple Interaction | Bình luận, cảm xúc và tương tác trên nội dung được phép | `src/modules/couple-interaction/` |
 | M10 | Personalization, Accounts & Settings | Tài khoản, hồ sơ, cài đặt và dịch vụ nền tảng dùng chung | `src/modules/account-platform/` |
 
-Hiện code đã có các thư mục `photobooks`, `media-library` và `account-platform`. Các thư mục còn lại là quy ước cho lúc triển khai; không tạo thư mục rỗng chỉ để đủ danh sách. Khi bắt đầu một phân hệ, tạo thư mục theo bảng trên và đặt các thư mục con theo domain thật sự cần thiết.
+Hiện code đã có các thư mục `photobooks`, `media-library`, `couple-calendar` và `account-platform`. Các thư mục còn lại là quy ước cho lúc triển khai; không tạo thư mục rỗng chỉ để đủ danh sách. Khi bắt đầu một phân hệ, tạo thư mục theo bảng trên và đặt các thư mục con theo domain thật sự cần thiết.
 
 Giữ mã `Mxx` trong tài liệu yêu cầu, nhãn task, schema database và tên migration nếu chúng cần truy vết hoặc đã là một phần của hợp đồng hiện hành. Không đổi các mã này chỉ vì đổi tên thư mục source.
 
@@ -40,10 +48,34 @@ Giữ mã `Mxx` trong tài liệu yêu cầu, nhãn task, schema database và t�
 - Tránh lặp lại tên thư mục cha trong tên con, trừ khi tên con cần thiết khi đọc độc lập.
 - Không dùng tên chỉ có số, chữ viết tắt khó hiểu hoặc tên chung chung như `misc`, `common2`, `new-folder`.
 
+### Tham khảo cách tổ chức từ QLVB
+
+Project mẫu `D:/MinhQuun/HUIT/Work/QLVB` dùng `FE-EOffice/src/app/core`, `features`, `layout`, `shared` để tách nền tảng, feature, vỏ giao diện và phần tái sử dụng. Bên API .NET, `QLVanBanAPI` tách `Controllers`, `Business`, `Services`, `Model`, `Filters`, `Consumers` và một số nhóm theo nghiệp vụ. Những phần này cho thấy lợi ích của việc đặt code gần feature sở hữu và đặt tên theo trách nhiệm.
+
+OurSpace chỉ tiếp nhận các nguyên tắc áp dụng được; không sao chép cấu trúc .NET hoặc tên thư mục tiếng Việt vào ứng dụng Next.js. Cây thư mục đích:
+
+```text
+src/
+  app/                         # Next.js page/layout/route entrypoints, giữ nguyên URL
+  modules/
+    <business-domain>/
+      <feature>/                # UI, CSS Module, logic, kiểu và test của feature
+  domain/                       # primitive nghiệp vụ dùng chung giữa các module
+  server/
+    <business-domain>/          # HTTP/runtime adapters nhóm theo module sở hữu
+    shared/                     # hạ tầng chỉ dùng chung thật sự
+```
+
+- Page và API route trong `src/app` làm entrypoint mỏng, gọi feature/module tương ứng. Không di chuyển hoặc đổi tên route theo cách làm đổi URL Next.js.
+- Trong `src/modules/<business-domain>`, đặt các file gần feature chịu trách nhiệm; tạo thư mục con như `library`, `editor`, `upload` hoặc `permissions` khi có một nhóm code thực sự cần gom. Không tạo sẵn `components`, `services`, `types` rỗng cho mọi feature.
+- UI dùng chung toàn ứng dụng thuộc layout hoặc shared UI phù hợp; code chỉ được nhiều feature trong cùng module dùng thì nằm trong module đó. Không biến `shared` thành nơi chứa code chưa xác định chủ sở hữu.
+- Chia sẻ giữa module phải qua primitive/hợp đồng rõ trong `src/domain` hoặc adapter được sở hữu trong `src/server`; tránh gom nghiệp vụ mọi module vào một thư mục `Business`, `Services` hay `Models` toàn cục.
+- Giữ `M01`–`M10` làm mã truy vết trong tài liệu và task; tên thư mục source vẫn dùng tiếng Anh theo bảng module ở trên.
+
 ### Quy tắc đặt tên route API
 
 - Với thao tác API có đường dẫn cố định, đặt tên thư mục route theo đúng thao tác, ví dụ `src/app/api/auth/login/route.ts` và `src/app/api/backup/backups_create/route.ts`. Không gom nhiều thao tác cố định vào thư mục động chung như `[action]`.
-- Đặt phần xử lý dùng chung trong thư mục riêng tư của App Router, ví dụ `src/app/api/auth/_handlers/route.ts`; route tĩnh chỉ chuyển tiếp request và gắn action tương ứng.
+- Đặt HTTP handler dùng chung trong `src/server/<business-domain>/`; route tĩnh trong `src/app/api` chỉ chuyển tiếp request và gắn action tương ứng.
 - Giữ đoạn động dạng `[param]` khi URL thực sự nhận một giá trị tài nguyên, ví dụ `[mediaId]`, `[bookId]` hoặc `[pageId]`. Tên tham số phải mô tả dữ liệu, không dùng `[id]` chung chung nếu đã biết loại tài nguyên.
 - Không đổi URL API công khai chỉ để bỏ cú pháp ngoặc vuông; cấu trúc `src/app` quyết định URL. Hãy giữ nguyên URL và chỉ làm tên thư mục source rõ hơn khi có thể.
 
@@ -65,7 +97,7 @@ import { PhotobookService } from "@/modules/photobooks/service.server";
 ## 4. Giữ ranh giới phân hệ
 
 - Đặt nghiệp vụ và thao tác dữ liệu do phân hệ sở hữu trong thư mục của phân hệ đó.
-- File `src/app/**/route.ts` nên làm lớp nối mỏng cho Next.js. Đặt HTTP handler và runtime adapter dùng chung trong `src/server/`.
+- File `src/app/**/page.tsx` và `route.ts` làm entrypoint mỏng cho Next.js; UI và nghiệp vụ đặt trong feature/module sở hữu. Đặt HTTP handler và runtime adapter dùng chung trong `src/server/<business-domain>/`; chỉ giữ hạ tầng dùng chung thật sự trong `src/server/shared/`.
 - Một phân hệ không tự ghi trực tiếp dữ liệu do phân hệ khác sở hữu. Hãy gọi service của phân hệ sở hữu dữ liệu hoặc dùng hợp đồng liên phân hệ đã xác định.
 - Đặt primitive dùng chung về quyền truy cập trong `src/domain/`; không sao chép logic quyền vào từng route.
 - Giữ đúng quy ước App Router của Next.js. Trước khi thay đổi cấu trúc route hoặc API của framework, đọc hướng dẫn của phiên bản Next.js đang cài tại `node_modules/next/dist/docs/`.

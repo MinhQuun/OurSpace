@@ -1,7 +1,7 @@
 import { createHmac, createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { MediaExportWorker } from "../src/modules/media-library/media/export-worker.server";
-import { PrivateStorage, StorageObjectUnavailableError, type BinaryLocation } from "../src/server/private-storage.server";
+import { PrivateStorage, StorageObjectUnavailableError, type BinaryLocation } from "../src/server/shared/private-storage.server";
 import { expect, test } from "vitest";
 
 const storageBase = "http://127.0.0.1:55435";

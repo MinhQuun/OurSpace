@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { StorageObjectUnavailableError, StorageUnavailableError } from "@/server/private-storage.server";
-import { PrivateStorage } from "@/server/private-storage.server";
+import { StorageObjectUnavailableError, StorageUnavailableError } from "@/server/shared/private-storage.server";
+import { PrivateStorage } from "@/server/shared/private-storage.server";
 import { MediaExportWorker } from "./export-worker.server";
 
 async function collectStream(stream: ReadableStream<Uint8Array>): Promise<Buffer> {

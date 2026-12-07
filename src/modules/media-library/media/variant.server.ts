@@ -2,9 +2,9 @@ import "server-only";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
-import { DatabaseUnavailableError } from "@/server/database.server";
-import type { createDatabase } from "@/server/database.server";
-import type { PrivateStorage } from "@/server/private-storage.server";
+import { DatabaseUnavailableError } from "@/server/shared/database.server";
+import type { createDatabase } from "@/server/shared/database.server";
+import type { PrivateStorage } from "@/server/shared/private-storage.server";
 import { InvalidMediaError, validateImage, type ImageLimits } from "./validate-image";
 import { parseImageEditRecipe, renderImageVariant } from "./image-variant";
 

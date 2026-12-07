@@ -3,7 +3,7 @@ import { MediaExportWorker } from "../src/modules/media-library/media/export-wor
 import { createHmac, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { freemem } from "node:os";
-import { PrivateStorage, type BinaryLocation } from "../src/server/private-storage.server";
+import { PrivateStorage, type BinaryLocation } from "../src/server/shared/private-storage.server";
 import { expect, test } from "vitest";
 
 const storageBase = "http://127.0.0.1:55435";

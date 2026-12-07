@@ -1,8 +1,8 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
-import type { createDatabase } from "@/server/database.server";
-import type { PrivateStorage } from "@/server/private-storage.server";
+import type { createDatabase } from "@/server/shared/database.server";
+import type { PrivateStorage } from "@/server/shared/private-storage.server";
 import { validateImage, type ImageLimits } from "./validate-image";
 type Source = {
   media_id: string;
