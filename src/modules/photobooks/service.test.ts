@@ -527,6 +527,26 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it("validates and sends a version-fenced Page background set and reset", async () => {
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    query.mockResolvedValue({ rows: [{ set_photobook_page_background: pageId }] });
+    const input = { commandId, expectedVersion: 5, color: "#aabbcc", confirmed: true };
+    await expect(service.setPageBackground(token, bookId, pageId, input)).resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.set_photobook_page_background($1,$2,$3,$4,$5,$6,$7)",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 5, "#aabbcc", true],
+    );
+    query.mockClear();
+    await expect(service.setPageBackground(token, bookId, pageId, { ...input, commandId: "50000000-0000-4000-8000-000000000001", color: null })).resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.set_photobook_page_background($1,$2,$3,$4,$5,$6,$7)",
+      [createHash("sha256").update(token).digest("hex"), "50000000-0000-4000-8000-000000000001", bookId, pageId, 5, null, true],
+    );
+    query.mockReset();
+    await expect(service.setPageBackground(token, bookId, pageId, { ...input, color: "url(secret)" })).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it("validates canvas text edits and sends the selected element to PostgreSQL", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";

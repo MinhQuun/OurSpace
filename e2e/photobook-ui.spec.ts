@@ -377,12 +377,33 @@ test("photobook library creates a private book and hides it from another account
     await typographyRefresh;
     const styledElement = (await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, textElementId])).rows[0].value;
     expect(styledElement).toMatchObject({ ...editedTextElement, typography: { fontFamily: "Georgia", fontSize: 26, color: "#336699", textAlign: "center" } });
+    const backgroundInput = page.getByLabel("Chọn màu nền trang");
+    await backgroundInput.fill("#e6f0ff");
+    const backgroundResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/background`) && response.request().method() === "PATCH");
+    const backgroundRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Lưu nền trang" }).click();
+    expect((await backgroundResponse).status()).toBe(200);
+    await backgroundRefresh;
+    expect((await db.query("SELECT content->'background' AS background FROM m01.pages WHERE id=$1", [pageId])).rows[0].background).toEqual({ type: "background", color: "#E6F0FF" });
+    const resetBackgroundResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/background`) && response.request().method() === "PATCH");
+    const resetBackgroundRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Xóa nền tùy chỉnh" }).click();
+    expect((await resetBackgroundResponse).status()).toBe(200);
+    await resetBackgroundRefresh;
+    expect((await db.query("SELECT content ? 'background' AS has_background FROM m01.pages WHERE id=$1", [pageId])).rows[0].has_background).toBe(false);
+    await backgroundInput.fill("#e6f0ff");
+    const finalBackgroundResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/background`) && response.request().method() === "PATCH");
+    const finalBackgroundRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Lưu nền trang" }).click();
+    expect((await finalBackgroundResponse).status()).toBe(200);
+    await finalBackgroundRefresh;
     await page.reload();
     await expect(page.getByText("Ngày đầu tiên cùng nhau ở Đà Lạt", { exact: true }).first()).toBeVisible();
     const canvasText = page.locator(`[data-element-type="text"][data-element-id="${textElementId}"] span`);
     await expect(canvasText).toHaveCSS("font-size", "26px");
     await expect(canvasText).toHaveCSS("color", "rgb(51, 102, 153)");
     await expect(canvasText).toHaveCSS("text-align", "center");
+    await expect(page.locator("[aria-label='Canvas bố cục trang']")).toHaveCSS("background-color", "rgb(230, 240, 255)");
     await page.setViewportSize({ width: 1280, height: 900 });
     const blankPageResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages`) && response.request().method() === "POST",
@@ -561,13 +582,14 @@ test("photobook library creates a private book and hides it from another account
       [bookId],
     );
     for (const fixturePage of pdfFixturePages.rows) {
-      const elements = (fixturePage.content as { elements: Array<Record<string, unknown>> }).elements;
+      const pageContent = fixturePage.content as { elements: Array<Record<string, unknown>>; background?: { type: "background"; color: string } };
+      const elements = pageContent.elements;
       const printableElements = fixturePage.id === blankPageId
         ? [{ id: randomUUID(), type: "text", text: `PDF page ${fixturePage.page_order} marker ${"long content ".repeat(2_000)}` }]
         : elements;
       await db.query(
         "UPDATE m01.pages SET content=$2::jsonb,version=version+1 WHERE id=$1",
-        [fixturePage.id, JSON.stringify({ elements: printableElements })],
+        [fixturePage.id, JSON.stringify({ ...pageContent, elements: printableElements })],
       );
     }
     await page.reload();
@@ -704,10 +726,12 @@ test("photobook library creates a private book and hides it from another account
     await page.setViewportSize({ width: 1280, height: 900 });
     await readerNavigation.getByRole("button", { name: "Trang 1: Edited cover", exact: true }).click();
     await expect(page.getByRole("region", { name: "Edited cover" }).getByText("Published text", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Edited cover" })).toHaveCSS("background-color", "rgb(230, 240, 255)");
     await expect(page.getByRole("heading", { name: "Quyền riêng tư từng trang" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /privat.*trang/i })).toHaveCount(0);
     await page.getByRole("button", { name: "Kiểm tra và chuẩn bị PDF" }).click();
     await expect(page.getByRole("button", { name: "In / lưu PDF" })).toBeEnabled({ timeout: 15_000 });
+    await expect(page.locator("[data-pdf-page]").first()).toHaveCSS("background-color", "rgb(230, 240, 255)");
     const pdfCaption = page.locator("[data-pdf-page]").first().getByText("Ngày đầu tiên cùng nhau ở Đà Lạt", { exact: true });
     await expect(pdfCaption).toHaveCSS("font-size", "26px");
     await expect(pdfCaption).toHaveCSS("text-align", "center");

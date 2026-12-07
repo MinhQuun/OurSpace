@@ -103,6 +103,7 @@ type ShapeStyleCommand = {
   confirmed: true;
 };
 type PendingShapeStyle = { elementId: string; command: ShapeStyleCommand };
+type BackgroundCommand = { commandId: string; expectedVersion: number; color: string | null; confirmed: true };
 type Command = {
   commandId: string;
   expectedVersion: number;
@@ -291,6 +292,7 @@ export default function PhotobookAdvancedLayoutEditor({
   bookId,
   pageId,
   pageVersion,
+  backgroundColor,
   orientation,
   elements,
   onSaved,
@@ -298,6 +300,7 @@ export default function PhotobookAdvancedLayoutEditor({
   bookId: string;
   pageId: string;
   pageVersion: number;
+  backgroundColor: string | null;
   orientation: "portrait" | "landscape";
   elements: unknown[];
   onSaved: () => Promise<void>;
@@ -314,6 +317,7 @@ export default function PhotobookAdvancedLayoutEditor({
   const pendingTypographyRequest = useRef<PendingTypographyEdit | null>(null);
   const pendingShapeRequest = useRef<PendingShapeCommand | null>(null);
   const pendingShapeStyleRequest = useRef<PendingShapeStyle | null>(null);
+  const pendingBackgroundRequest = useRef<BackgroundCommand | null>(null);
   const pendingLayoutHistory = useRef<CanvasHistoryEntry | null>(null);
   const pendingTransformHistory = useRef<CanvasHistoryEntry | null>(null);
   const pendingStateHistory = useRef<CanvasHistoryEntry | null>(null);
@@ -342,6 +346,12 @@ export default function PhotobookAdvancedLayoutEditor({
   const [shapeStyleSaving, setShapeStyleSaving] = useState(false);
   const [shapeStylePending, setShapeStylePending] = useState(false);
   const [shapeStyleDrafts, setShapeStyleDrafts] = useState<Record<string, ShapeStyle>>({});
+  const [backgroundSaving, setBackgroundSaving] = useState(false);
+  const [backgroundPending, setBackgroundPending] = useState(false);
+  const [backgroundSelection, setBackgroundSelection] = useState<{ version: number; color: string } | null>(null);
+  const backgroundDraft = backgroundSelection?.version === pageVersion
+    ? backgroundSelection.color
+    : backgroundColor ?? "#fffdf8";
   const [newShapeStyle, setNewShapeStyle] = useState<ShapeStyle>({
     fillColor: "#F4C7D9",
     borderColor: "#7C3F5C",
@@ -1132,6 +1142,44 @@ export default function PhotobookAdvancedLayoutEditor({
     }
   };
 
+  const submitBackground = async (color: string | null, retry = false) => {
+    if (backgroundSaving || (!retry && backgroundPending)) return;
+    const command = retry
+      ? pendingBackgroundRequest.current
+      : { commandId: crypto.randomUUID(), expectedVersion: pageVersion, color, confirmed: true as const };
+    if (!command) return;
+    if (!retry) pendingBackgroundRequest.current = command;
+    setBackgroundSaving(true);
+    setFeedback("");
+    try {
+      const response = await fetch(
+        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/background`,
+        { method: "PATCH", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) },
+      );
+      if (!response.ok) {
+        if ([400, 403, 404, 409].includes(response.status)) {
+          pendingBackgroundRequest.current = null;
+          setBackgroundPending(false);
+          setFeedback(response.status === 409 ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi lưu nền." : "Không thể lưu nền với quyền hoặc giá trị hiện tại.");
+        } else {
+          setBackgroundPending(true);
+          setFeedback("Chưa xác nhận được lần lưu nền. Thử lại đúng thao tác đã gửi.");
+        }
+        return;
+      }
+      pendingBackgroundRequest.current = null;
+      setBackgroundPending(false);
+      setBackgroundSelection({ version: pageVersion + 1, color: command.color ?? "#fffdf8" });
+      setFeedback(command.color ? "Đã lưu nền trang." : "Đã xóa nền tùy chỉnh.");
+      await onSaved();
+    } catch {
+      setBackgroundPending(true);
+      setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh lưu nền.");
+    } finally {
+      setBackgroundSaving(false);
+    }
+  };
+
   const submitTextEdit = async (retry = false) => {
     if (
       !retry &&
@@ -1571,10 +1619,25 @@ export default function PhotobookAdvancedLayoutEditor({
           {textElementSaving ? "Đang thêm văn bản…" : "Thêm văn bản"}
         </button>
       </div>
+      <div className={styles.stickerLibrary} role="group" aria-label="Nền trang">
+        <label>
+          Màu nền trang
+          <input type="color" value={backgroundDraft} aria-label="Chọn màu nền trang" disabled={backgroundSaving}
+            onChange={(event) => setBackgroundSelection({ version: pageVersion, color: event.target.value.toUpperCase() })} />
+        </label>
+        <button type="button" onClick={() => void submitBackground(backgroundDraft)} disabled={backgroundSaving || backgroundPending}>
+          {backgroundSaving ? "Đang lưu nền…" : "Lưu nền trang"}
+        </button>
+        <button type="button" onClick={() => void submitBackground(null)} disabled={backgroundSaving || backgroundPending || !backgroundColor}>
+          Xóa nền tùy chỉnh
+        </button>
+        {backgroundPending && <button type="button" onClick={() => void submitBackground(null, true)} disabled={backgroundSaving}>Thử lại lệnh lưu nền</button>}
+      </div>
       <div
         ref={canvasRef}
         className={`${styles.canvas} ${orientation === "landscape" ? styles.landscape : styles.portrait}`}
         aria-label="Canvas bố cục trang"
+        style={{ backgroundColor: backgroundDraft }}
         onPointerMove={movePointer}
         onPointerUp={finishPointer}
         onPointerCancel={(event) => {

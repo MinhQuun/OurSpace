@@ -20,7 +20,7 @@ type PdfPage = {
   id: string;
   pageOrder: number;
   title: string;
-  content: { elements: unknown[] };
+  content: { elements: unknown[]; background?: { type: "background"; color: string } };
 };
 type PdfBook = {
   id: string;
@@ -254,7 +254,7 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
       >
         <style>{`@page { size: A4 ${book.orientation}; margin: 12mm; }`}</style>
         {pages.map((page, pageIndex) => (
-          <article className={`${styles.page} ${pageIndex === pages.length - 1 ? styles.lastPage : ""}`} data-pdf-page={pageIndex + 1} aria-label={`Trang ${pageIndex + 1}: ${page.title}`} key={page.id}>
+          <article className={`${styles.page} ${pageIndex === pages.length - 1 ? styles.lastPage : ""}`} style={page.content.background ? { backgroundColor: page.content.background.color } : undefined} data-pdf-page={pageIndex + 1} aria-label={`Trang ${pageIndex + 1}: ${page.title}`} key={page.id}>
             <header className={styles.pageHeader}>
               <p>{book.title}</p>
               <p className={styles.pageTitle}>{page.title}</p>

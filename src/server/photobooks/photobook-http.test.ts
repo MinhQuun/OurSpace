@@ -34,6 +34,7 @@ function createHandler(options?: {
     addPageTextElement: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     addPageShape: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     setPageShapeStyle: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
+    setPageBackground: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     editPageCanvasText: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     editPageCanvasTypography: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     placePageMedia: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
@@ -528,6 +529,21 @@ describe("photobook HTTP boundary", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ pageId });
     expect(photobooks.setPageShapeStyle).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, elementId, input);
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+  });
+
+  it("authenticates and rate-limits solid Page background updates", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const input = { commandId: bookId, expectedVersion: 4, color: "#fefaf2", confirmed: true };
+    const response = await handler.pageBackgroundPATCH(
+      request(`/api/photobooks/${bookId}/pages/${pageId}/background`, { method: "PATCH", body: input }),
+      bookId,
+      pageId,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ pageId });
+    expect(photobooks.setPageBackground).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, input);
     expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
   });
 

@@ -3906,6 +3906,38 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),'3')
         self.assertEqual(sql(f"SELECT jsonb_array_length(pages->0->'content'->'elements') FROM m01.photobook_publications WHERE id='{publication}';",self.database),'0')
         self.assertEqual(sql(f"SELECT content->'elements'->0->>'text' FROM m01.pages WHERE id='{page}';",self.database),'Protected text')
+    def test_m01_photobook_page_background_command_is_versioned_and_private(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        outsider='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(outsider,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        role='photobook_background_probe_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.set_photobook_page_background(text,uuid,uuid,uuid,bigint,text,boolean) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Background book',NULL,'portrait');",self.database)
+        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        media=str(uuid.uuid4())
+        sql(f"UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{media}','type','sticker','emoji','❤️'))) WHERE id='{page}';",self.database)
+        command=str(uuid.uuid4())
+        set_sql=f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background(repeat('a',64),'{command}','{book}','{page}',1,'#fefaf2',true);"
+        self.assertEqual(sql(set_sql,self.database),page)
+        self.assertEqual(sql(set_sql,self.database),page)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background(repeat('a',64),'{command}','{book}','{page}',1,'#fff000',true);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',2,'#fff000',true);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',1,'#fff000',true);",self.database)
+        self.assertEqual(sql(f"SELECT version::text||':'||(content->'background'->>'color')||':'||(content->'elements'->0->>'emoji') FROM m01.pages WHERE id='{page}';",self.database),'2:#FEFAF2:❤️')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{command}' AND action='photobook.page.background';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}';",self.database),'1')
+        reset=str(uuid.uuid4())
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background(repeat('a',64),'{reset}','{book}','{page}',2,NULL,true);",self.database),page)
+        self.assertEqual(sql(f"SELECT version::text||':'||(content ? 'background')||':'||(content->'elements'->0->>'emoji') FROM m01.pages WHERE id='{page}';",self.database),'3:false:❤️')
+
     def test_m01_photobook_private_create_list_and_opening_page(self):
         migrate(database=self.database)
         seed(self.database)

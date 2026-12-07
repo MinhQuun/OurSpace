@@ -83,6 +83,7 @@ export function photobookHttpHandler(deps: {
         | "addPageTextElement"
         | "addPageShape"
         | "setPageShapeStyle"
+        | "setPageBackground"
         | "editPageCanvasText"
         | "editPageCanvasTypography"
         | "placePageMedia"
@@ -403,6 +404,18 @@ export function photobookHttpHandler(deps: {
         if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
         if (!deps.photobooks.setPageShapeStyle) return json({ error: "unavailable" }, 503);
         const result = await deps.photobooks.setPageShapeStyle(access.session, bookId, pageId, elementId, await body(request));
+        return json(result);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async pageBackgroundPATCH(request: NextRequest, bookId: string, pageId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.setPageBackground) return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.setPageBackground(access.session, bookId, pageId, await body(request));
         return json(result);
       } catch (error) {
         return failure(error);

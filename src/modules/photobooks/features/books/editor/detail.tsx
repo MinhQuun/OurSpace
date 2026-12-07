@@ -13,7 +13,7 @@ import { photobookTypographyStyle } from "../typography";
 type TextElement = { id: string; type: "text"; text: string; role?: "body" | "canvas"; typography?: unknown };
 type StickerElement = { id: string; type: "sticker"; emoji: string };
 type ShapeElement = { id: string; type: "shape"; shape: "rectangle" | "ellipse"; fillColor: string; borderColor: string; borderWidth: number; opacity: number; rotation?: number; layout?: { x: number; y: number; width: number; height: number } };
-type BookDetail = { id: string; title: string; description: string | null; orientation: "portrait" | "landscape"; status: string; version: string; can_edit: boolean; can_manage_pages: boolean; can_manage_page_access: boolean; pages: { id: string; pageOrder: number; title: string; version: number; accessMode?: "inherited" | "private"; canManage?: boolean; content: { elements: unknown[] } }[]; deletedPages: { id: string; pageOrder: number; title: string; version: number; accessMode: "inherited" | "private" }[] };
+type BookDetail = { id: string; title: string; description: string | null; orientation: "portrait" | "landscape"; status: string; version: string; can_edit: boolean; can_manage_pages: boolean; can_manage_page_access: boolean; pages: { id: string; pageOrder: number; title: string; version: number; accessMode?: "inherited" | "private"; canManage?: boolean; content: { elements: unknown[]; background?: { type: "background"; color: string } } }[]; deletedPages: { id: string; pageOrder: number; title: string; version: number; accessMode: "inherited" | "private" }[] };
 type EditablePage = BookDetail["pages"][number];
 type RecoveryPage = Pick<EditablePage, "id" | "pageOrder" | "title" | "version" | "accessMode">;
 
@@ -554,7 +554,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           </ol>
         </nav>
       )}
-      <section className={styles.createCard} aria-labelledby="opening-page-title">
+      <section className={styles.createCard} style={displayPage?.content.background ? { backgroundColor: displayPage.content.background.color } : undefined} aria-labelledby="opening-page-title">
         <p className={styles.kicker}>TRANG {displayPage?.pageOrder ?? 1}</p>
         <h2 id="opening-page-title">{displayPage?.title ?? "Trang mở đầu"}</h2>
         {pageTextElement(displayPage)?.text && <p className={styles.lede}>{pageTextElement(displayPage)?.text}</p>}
@@ -575,6 +575,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                 bookId={bookId}
                 pageId={displayPage.id}
                 pageVersion={displayPage.version}
+                backgroundColor={displayPage.content.background?.color ?? null}
                 orientation={book.orientation}
                 elements={displayPage.content.elements}
                 onSaved={loadBook}

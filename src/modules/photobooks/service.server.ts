@@ -789,6 +789,39 @@ export class PhotobookService {
     }
   }
 
+  async setPageBackground(
+    session: string,
+    bookId: string,
+    pageId: string,
+    input: unknown,
+  ): Promise<{ pageId: string }> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId) || !uuid(pageId) || !input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some((key) => !["commandId", "expectedVersion", "color", "confirmed"].includes(key)) ||
+      !uuid(value.commandId) || !Number.isSafeInteger(value.expectedVersion) || Number(value.expectedVersion) < 1 ||
+      !(value.color === null || (typeof value.color === "string" && /^#[0-9a-fA-F]{6}$/.test(value.color))) ||
+      value.confirmed !== true
+    ) throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ set_photobook_page_background: string }>(
+        "SELECT app_internal.set_photobook_page_background($1,$2,$3,$4,$5,$6,$7)",
+        [tokenHash, value.commandId, bookId, pageId, value.expectedVersion, value.color, value.confirmed],
+      );
+      if (result.rows[0]?.set_photobook_page_background !== pageId) throw new AuthProviderError("denied");
+      return { pageId };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const code = (error as { code?: string }).code;
+      if (code === "22023" || code === "22003") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
   async editPageCanvasText(
     session: string,
     bookId: string,
