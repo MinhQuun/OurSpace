@@ -1277,9 +1277,9 @@
       "entityType": "task",
       "entityId": "OS-SCD80Y",
       "path": "tasks/OS-SCD80Y.md",
-      "hash": "df7b4376faa69310859bedd667998fd9f7af91a1646baab84a5ea08a534a5823",
-      "revision": 2,
-      "headHash": "df7b4376faa69310859bedd667998fd9f7af91a1646baab84a5ea08a534a5823"
+      "hash": "763b3698decb9a3d9653f6e739815f5dcb413a51d094c18c7ba233a6a45fa07d",
+      "revision": 4,
+      "headHash": "763b3698decb9a3d9653f6e739815f5dcb413a51d094c18c7ba233a6a45fa07d"
     },
     "task:OS-SNNZ29": {
       "entityType": "task",
