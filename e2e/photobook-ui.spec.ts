@@ -209,11 +209,12 @@ test("photobook library creates a private book and hides it from another account
     expect(orderedElements.map((element) => element.id)).toEqual([placedElement!.id, legacyElementId]);
     expect(orderedElements[0].rotation).toBe(90);
     const layerList = page.getByRole("group", { name: "Các lớp trên trang" });
+    const imageLayer = layerList.getByRole("group", { name: "Lớp Ảnh" });
     const hiddenResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/state`) && response.request().method() === "PATCH",
     );
     const hiddenRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
-    await layerList.getByRole("button", { name: "Ẩn lớp" }).click();
+    await imageLayer.getByRole("button", { name: "Ẩn lớp" }).click();
     expect((await hiddenResponse).status()).toBe(200);
     await hiddenRefresh;
     await expect(page.locator(`[data-element-id="${placedElement!.id}"]`)).toHaveCount(0);
@@ -225,7 +226,7 @@ test("photobook library creates a private book and hides it from another account
       response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/state`) && response.request().method() === "PATCH",
     );
     const lockedRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
-    await layerList.getByRole("button", { name: "Khóa lớp" }).click();
+    await imageLayer.getByRole("button", { name: "Khóa lớp" }).click();
     expect((await lockedResponse).status()).toBe(200);
     await lockedRefresh;
     await page.reload();
@@ -239,14 +240,14 @@ test("photobook library creates a private book and hides it from another account
       response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/state`) && response.request().method() === "PATCH",
     );
     const shownRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
-    await layerList.getByRole("button", { name: "Hiện lớp" }).click();
+    await imageLayer.getByRole("button", { name: "Hiện lớp" }).click();
     expect((await shownResponse).status()).toBe(200);
     await shownRefresh;
     const unlockedResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/state`) && response.request().method() === "PATCH",
     );
     const unlockedRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
-    await layerList.getByRole("button", { name: "Mở khóa lớp" }).click();
+    await imageLayer.getByRole("button", { name: "Mở khóa lớp" }).click();
     expect((await unlockedResponse).status()).toBe(200);
     await unlockedRefresh;
     layerState = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;hidden?:boolean;locked?:boolean}>;

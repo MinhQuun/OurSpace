@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import styles from "./export-jobs.module.css";
+import styles from "./jobs.module.css";
 
 type Job = {
   id: string;

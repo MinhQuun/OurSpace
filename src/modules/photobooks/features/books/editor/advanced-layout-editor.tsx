@@ -556,7 +556,12 @@ export default function PhotobookAdvancedLayoutEditor({
       <div className={styles.layers} role="group" aria-label="Các lớp trên trang">
         <h3>Các lớp trên trang</h3>
         {[...canvasElements].reverse().map((element) => (
-          <div className={styles.layerRow} key={element.id}>
+          <div
+            className={styles.layerRow}
+            key={element.id}
+            role="group"
+            aria-label={`Lớp ${element.type === "text" ? "văn bản" : element.type === "sticker" ? "sticker" : "Ảnh"}`}
+          >
             <button
               type="button"
               aria-pressed={selectedId === element.id}
