@@ -48,6 +48,13 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
       httpOnly: true,
       sameSite: "Lax",
     }]);
+    await secondContext.addCookies([{
+      name: "ourspace_session",
+      value: `${sessions[1]}:${tokens[1]}`,
+      url: "http://127.0.0.1:3103",
+      httpOnly: true,
+      sameSite: "Lax",
+    }]);
 
     await page.goto("/calendar");
     await expect(page.getByRole("heading", { name: "Lịch của chúng mình" })).toBeVisible();
@@ -73,6 +80,103 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await expect(page.getByText("2 sự kiện có quyền xem", { exact: true })).toBeVisible();
     await expect(page.getByText("Cả ngày", { exact: true })).toBeVisible();
     await expect(page.getByText("18:30", { exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: "Tạo sự kiện ngày này" }).click();
+    await expect(page.getByLabel("Ngày bắt đầu")).toHaveValue("2028-02-29");
+    await page.getByRole("button", { name: "Lưu sự kiện riêng tư" }).click();
+    await expect(page.getByText("Nhập tiêu đề sự kiện.")).toBeVisible();
+    const retryTitle = "Private event saved once";
+    await page.getByLabel(/Tiêu đề/).fill(retryTitle);
+
+    let hideFirstAcknowledgement = true;
+    let acceptedEventId = "";
+    await page.route("**/api/calendar/events**", async (route) => {
+      if (route.request().method() !== "POST" || !hideFirstAcknowledgement) {
+        await route.continue();
+        return;
+      }
+      hideFirstAcknowledgement = false;
+      const response = await route.fetch();
+      const result = await response.json() as { event: { id: string } };
+      acceptedEventId = result.event.id;
+      privateEventIds.push(acceptedEventId);
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "unavailable" }),
+      });
+    });
+    await page.getByRole("button", { name: "Lưu sự kiện riêng tư" }).click();
+    await expect(page.getByText(/Chưa xác nhận lưu được/)).toBeVisible();
+    const retryResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith("/api/calendar/events") &&
+      response.request().method() === "POST" &&
+      response.status() === 201,
+    );
+    await page.getByRole("button", { name: "Lưu sự kiện riêng tư" }).click();
+    const retryResponse = await retryResponsePromise;
+    const retryResult = await retryResponse.json() as { event: { id: string } };
+    expect(retryResult.event.id).toBe(acceptedEventId);
+    await expect(page.getByRole("list").getByText(retryTitle, { exact: true })).toBeVisible();
+    await page.unroute("**/api/calendar/events**");
+
+    const partnerRead = await secondContext.request.get(
+      "http://127.0.0.1:3103/api/calendar/events?from=2028-01-31&through=2028-03-12",
+    );
+    expect(partnerRead.status()).toBe(200);
+    const partnerEvents = await partnerRead.json() as { events?: Array<{ title: string }> };
+    expect(partnerEvents.events?.map((event) => event.title)).not.toContain(retryTitle);
+    const duplicateCount = await db.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM m05.events WHERE owner_id=$1 AND title=$2",
+      [owners[0], retryTitle],
+    );
+    expect(duplicateCount.rows[0].count).toBe("1");
+    await expect(page.getByText("3 sự kiện có quyền xem", { exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: "Tạo sự kiện ngày này" }).click();
+    await page.getByRole("radio", { name: "Sự kiện có giờ" }).check();
+    await page.getByLabel(/Tiêu đề/).fill("Timed event in Paris");
+    await page.getByLabel("Múi giờ IANA").fill("Europe/Paris");
+    await page.getByLabel("Bắt đầu").fill("2028-02-29T18:30");
+    const timedCreatePromise = page.waitForResponse((response) =>
+      response.url().endsWith("/api/calendar/events") &&
+      response.request().method() === "POST" &&
+      response.status() === 201,
+    );
+    await page.getByRole("button", { name: "Lưu sự kiện riêng tư" }).click();
+    const timedCreate = await timedCreatePromise;
+    const timedResult = await timedCreate.json() as { event: { id: string } };
+    privateEventIds.push(timedResult.event.id);
+    await expect(page.getByText("Timed event in Paris", { exact: true })).toBeVisible();
+    const timedRecord = await db.query<{ start_date: string; time_zone: string; start_local: string; start_offset_minutes: number }>(
+      "SELECT start_date::text,time_zone,start_local::text,start_offset_minutes FROM m05.events WHERE id=$1",
+      [timedResult.event.id],
+    );
+    expect(timedRecord.rows[0]).toMatchObject({
+      start_date: "2028-02-29",
+      time_zone: "Europe/Paris",
+      start_offset_minutes: 60,
+    });
+    expect(timedRecord.rows[0].start_local).toContain("2028-02-29 18:30");
+    await expect(page.getByText("4 sự kiện có quyền xem", { exact: true })).toBeVisible();
+    await expect(page.getByText("18:30", { exact: true })).toHaveCount(2);
+
+    await page.getByRole("button", { name: "Tạo sự kiện ngày này" }).click();
+    await page.getByRole("radio", { name: "Sự kiện có giờ" }).check();
+    await page.getByLabel(/Tiêu đề/).fill("Invalid DST gap must not save");
+    await page.getByLabel("Múi giờ IANA").fill("America/New_York");
+    await page.getByLabel("Bắt đầu").fill("2025-03-09T02:30");
+    await page.getByRole("button", { name: "Lưu sự kiện riêng tư" }).click();
+    await expect(page.getByText("Giờ bắt đầu này không tồn tại do đổi giờ mùa hè. Chọn giờ khác.")).toBeVisible();
+    await expect(page.getByLabel("Bắt đầu")).toHaveValue("2025-03-09T02:30");
+    const invalidDstCount = await db.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM m05.events WHERE owner_id=$1 AND title=$2",
+      [owners[0], "Invalid DST gap must not save"],
+    );
+    expect(invalidDstCount.rows[0].count).toBe("0");
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "Bỏ qua" }).click();
+    await expect(page.getByLabel(/Tiêu đề/)).toHaveCount(0);
 
     const todayKey = await page.evaluate(() => {
       const today = new Date();

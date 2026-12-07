@@ -8,6 +8,7 @@ import {
   eventCoversDate,
   monthGridDates,
 } from "./calendar-dates";
+import EventCreateForm from "./event-create-form";
 import styles from "./month-view.module.css";
 
 type CalendarEvent = {
@@ -70,6 +71,7 @@ export default function MonthView() {
   const [loadedRequest, setLoadedRequest] = useState("");
   const [retryCount, setRetryCount] = useState(0);
   const [error, setError] = useState("");
+  const [createOpen, setCreateOpen] = useState(false);
 
   const dates = useMemo(
     () => monthGridDates(month.getFullYear(), month.getMonth()),
@@ -266,7 +268,19 @@ export default function MonthView() {
               <p className={styles.kicker}>NGÀY ĐANG CHỌN</p>
               <h3 id="selected-date-title">{formatDayLabel(selectedDate)}</h3>
             </div>
-            <span>{error ? "" : `${selectedEvents.length} sự kiện có quyền xem`}</span>
+            <div className={styles.agendaActions}>
+              <span>{error ? "" : `${selectedEvents.length} sự kiện có quyền xem`}</span>
+              <button
+                className={styles.createButton}
+                type="button"
+                aria-expanded={createOpen}
+                aria-controls="calendar-create-event-form"
+                disabled={error.startsWith("Đăng nhập") || error.startsWith("Bạn không có quyền")}
+                onClick={() => setCreateOpen((open) => !open)}
+              >
+                {createOpen ? "Đóng biểu mẫu" : "Tạo sự kiện ngày này"}
+              </button>
+            </div>
           </div>
           {loading ? (
             <p className={styles.empty} role="status">Đang tải lịch…</p>
@@ -286,6 +300,19 @@ export default function MonthView() {
             </ul>
           )}
         </section>
+        {createOpen && (
+          <div id="calendar-create-event-form">
+            <EventCreateForm
+              defaultDate={selectedDate}
+              onCancel={() => setCreateOpen(false)}
+              onCreated={() => {
+                setCreateOpen(false);
+                setError("");
+                setRetryCount((count) => count + 1);
+              }}
+            />
+          </div>
+        )}
       </section>
     </div>
   );

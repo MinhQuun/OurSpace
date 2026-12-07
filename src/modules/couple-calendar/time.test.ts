@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   InvalidCalendarTimeError,
+  possibleOffsetMinutes,
   resolveLocalDateTime,
 } from "./time";
 
@@ -32,6 +33,16 @@ describe("M05 local date-time resolution", () => {
       resolveLocalDateTime("2025-11-02T01:30", "America/New_York", -300)
         .instant,
     ).toBe("2025-11-02T06:30:00.000Z");
+  });
+
+  it("offers no offset for a DST gap and both ordered offsets for an overlap", () => {
+    expect(possibleOffsetMinutes("2025-03-09T02:30", "America/New_York")).toEqual([]);
+    expect(
+      possibleOffsetMinutes("2025-11-02T01:30", "America/New_York"),
+    ).toEqual([-240, -300]);
+    expect(possibleOffsetMinutes("2026-01-15T19:30", "Asia/Ho_Chi_Minh")).toEqual([
+      420,
+    ]);
   });
 
   it("rejects invalid calendar dates and time zones", () => {
