@@ -78,6 +78,7 @@ function SignedInHome({
           <Link href="/account/couple">Hồ sơ chung</Link>
           <Link href="/photobooks">Photobook</Link>
           <Link href="/diary">Nhật ký</Link>
+          <Link href="/calendar">Lịch của chúng mình</Link>
         </div>
       </section>
       <aside role="status">

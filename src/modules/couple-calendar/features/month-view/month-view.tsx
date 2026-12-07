@@ -1,0 +1,292 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import {
+  dateFromKey,
+  dateKey,
+  eventCoversDate,
+  monthGridDates,
+} from "./calendar-dates";
+import styles from "./month-view.module.css";
+
+type CalendarEvent = {
+  id: string;
+  title: string;
+  category: string;
+  status: string;
+  is_all_day: boolean;
+  start_date: string;
+  end_date: string | null;
+  time_zone: string | null;
+  start_at: string | null;
+  start_local: string | null;
+  end_at: string | null;
+  end_local: string | null;
+};
+
+const weekdayLabels = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
+
+function formatMonth(date: Date) {
+  return new Intl.DateTimeFormat("vi-VN", {
+    month: "long",
+    year: "numeric",
+  }).format(date);
+}
+
+function formatDayLabel(value: string) {
+  const date = dateFromKey(value);
+  return date
+    ? new Intl.DateTimeFormat("vi-VN", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      }).format(date)
+    : value;
+}
+
+function eventTime(event: CalendarEvent): string {
+  if (event.is_all_day) return "Cả ngày";
+  if (!event.start_at) return "Giờ chưa xác định";
+  try {
+    return new Intl.DateTimeFormat("vi-VN", {
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: event.time_zone ?? undefined,
+    }).format(new Date(event.start_at));
+  } catch {
+    return "Giờ địa phương";
+  }
+}
+
+export default function MonthView() {
+  const today = useMemo(() => new Date(), []);
+  const [month, setMonth] = useState(
+    () => new Date(today.getFullYear(), today.getMonth(), 1),
+  );
+  const [selectedDate, setSelectedDate] = useState(() => dateKey(today));
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [loadedRequest, setLoadedRequest] = useState("");
+  const [retryCount, setRetryCount] = useState(0);
+  const [error, setError] = useState("");
+
+  const dates = useMemo(
+    () => monthGridDates(month.getFullYear(), month.getMonth()),
+    [month],
+  );
+  const from = dateKey(dates[0]);
+  const through = dateKey(dates[dates.length - 1]);
+  const requestKey = `${from}:${through}:${retryCount}`;
+  const loading = loadedRequest !== requestKey;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`/api/calendar/events?from=${from}&through=${through}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          const message = response.status === 401
+            ? "Đăng nhập để xem lịch của bạn."
+            : response.status === 403
+              ? "Bạn không có quyền xem lịch này."
+              : "Không thể tải lịch. Hãy thử lại.";
+          setEvents([]);
+          setError(message);
+          return null;
+        }
+        return await response.json() as unknown;
+      })
+      .then((data) => {
+        if (data === null) return;
+        if (
+          !data ||
+          typeof data !== "object" ||
+          !Array.isArray((data as { events?: unknown }).events)
+        ) {
+          setEvents([]);
+          setError("Phản hồi lịch không hợp lệ. Hãy thử tải lại.");
+          return;
+        }
+        setEvents((data as { events: CalendarEvent[] }).events);
+        setError("");
+      })
+      .catch((cause: unknown) => {
+        if (cause instanceof DOMException && cause.name === "AbortError") return;
+        setEvents([]);
+        setError("Không thể tải lịch. Hãy thử lại.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoadedRequest(requestKey);
+      });
+    return () => controller.abort();
+  }, [from, through, requestKey]);
+
+  const selectedEvents = useMemo(
+    () => loading ? [] : events.filter((event) => eventCoversDate(event, selectedDate)),
+    [events, loading, selectedDate],
+  );
+
+  function changeMonth(amount: number) {
+    const nextMonth = new Date(month.getFullYear(), month.getMonth() + amount, 1);
+    setError("");
+    setMonth(nextMonth);
+    setSelectedDate(dateKey(new Date(nextMonth.getFullYear(), nextMonth.getMonth(), 1)));
+  }
+
+  function goToDate(value: string) {
+    const date = dateFromKey(value);
+    if (!date) return;
+    if (date.getMonth() !== month.getMonth() || date.getFullYear() !== month.getFullYear()) {
+      setError("");
+    }
+    setMonth(new Date(date.getFullYear(), date.getMonth(), 1));
+    setSelectedDate(value);
+  }
+
+  function selectDate(value: string) {
+    const date = dateFromKey(value);
+    if (!date) return;
+    if (date.getMonth() !== month.getMonth() || date.getFullYear() !== month.getFullYear()) {
+      setError("");
+      setMonth(new Date(date.getFullYear(), date.getMonth(), 1));
+    }
+    setSelectedDate(value);
+  }
+
+  return (
+    <div className={styles.shell}>
+      <header className={styles.hero}>
+        <p className={styles.eyebrow}>OUR SPACE · M05</p>
+        <div className={styles.heroRow}>
+          <div>
+            <h1 id="calendar-title">Lịch của chúng mình</h1>
+            <p className={styles.lede}>
+              Lịch chỉ hiển thị sự kiện tài khoản của bạn có quyền xem.
+            </p>
+          </div>
+          <span className={styles.privacy}>
+            <span aria-hidden="true">🔒</span> Riêng tư theo quyền
+          </span>
+        </div>
+        <nav className={styles.navLinks} aria-label="Điều hướng Our Space">
+          <Link href="/">Trang chủ</Link>
+          <Link href="/diary">Nhật ký</Link>
+          <Link href="/photobooks">Photobook</Link>
+        </nav>
+      </header>
+
+      <section className={styles.calendar} aria-labelledby="calendar-title" aria-busy={loading}>
+        <div className={styles.toolbar}>
+          <div className={styles.monthTitle}>
+            <h2 aria-live="polite">{formatMonth(month)}</h2>
+            <div className={styles.monthActions}>
+              <button type="button" onClick={() => changeMonth(-1)} aria-label="Tháng trước">
+                ‹
+              </button>
+              <button type="button" onClick={() => changeMonth(1)} aria-label="Tháng sau">
+                ›
+              </button>
+              <button type="button" onClick={() => goToDate(dateKey(new Date()))}>
+                Hôm nay
+              </button>
+            </div>
+          </div>
+          <label className={styles.jump} htmlFor="calendar-jump-date">
+            Đến ngày
+            <input
+              id="calendar-jump-date"
+              type="date"
+              value={selectedDate}
+              onChange={(event) => goToDate(event.target.value)}
+            />
+          </label>
+        </div>
+
+        {error && (
+          <div className={styles.error} role="alert">
+            <p>{error}</p>
+            <button type="button" onClick={() => {
+              setError("");
+              setRetryCount((count) => count + 1);
+            }}>
+              Thử lại
+            </button>
+          </div>
+        )}
+
+        <div className={styles.grid} role="grid" aria-label="Lịch theo tháng">
+          {weekdayLabels.map((label) => (
+            <div className={styles.weekday} role="columnheader" key={label}>
+              {label}
+            </div>
+          ))}
+          {dates.map((date) => {
+            const key = dateKey(date);
+            const dayEvents = loading || error
+              ? []
+              : events.filter((event) => eventCoversDate(event, key));
+            const inMonth = date.getMonth() === month.getMonth();
+            const isToday = key === dateKey(new Date());
+            const isSelected = key === selectedDate;
+            return (
+              <button
+                className={[
+                  styles.day,
+                  inMonth ? "" : styles.outsideMonth,
+                  isToday ? styles.today : "",
+                  isSelected ? styles.selected : "",
+                ].filter(Boolean).join(" ")}
+                type="button"
+                role="gridcell"
+                aria-selected={isSelected}
+                aria-label={`${formatDayLabel(key)}${dayEvents.length ? `, ${dayEvents.length} sự kiện có quyền xem` : ", không có sự kiện hiển thị"}`}
+                key={key}
+                onClick={() => selectDate(key)}
+              >
+                <span className={styles.dayNumber}>{date.getDate()}</span>
+                {dayEvents.length > 0 && <span className={styles.eventCount}>{dayEvents.length}</span>}
+                <span className={styles.eventLabels}>
+                  {dayEvents.slice(0, 2).map((event) => (
+                    <span className={styles.eventLabel} key={event.id} title={event.title}>
+                      {event.title}
+                    </span>
+                  ))}
+                  {dayEvents.length > 2 && <span className={styles.moreEvents}>+ {dayEvents.length - 2} nữa</span>}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <section className={styles.dayAgenda} aria-labelledby="selected-date-title" aria-live="polite">
+          <div className={styles.agendaHeading}>
+            <div>
+              <p className={styles.kicker}>NGÀY ĐANG CHỌN</p>
+              <h3 id="selected-date-title">{formatDayLabel(selectedDate)}</h3>
+            </div>
+            <span>{error ? "" : `${selectedEvents.length} sự kiện có quyền xem`}</span>
+          </div>
+          {loading ? (
+            <p className={styles.empty} role="status">Đang tải lịch…</p>
+          ) : error ? null : selectedEvents.length === 0 ? (
+            <p className={styles.empty}>Không có sự kiện nào được phép hiển thị trong ngày này.</p>
+          ) : (
+            <ul className={styles.eventList}>
+              {selectedEvents.map((event) => (
+                <li key={event.id}>
+                  <time>{eventTime(event)}</time>
+                  <div>
+                    <strong>{event.title}</strong>
+                    <span>{event.status === "cancelled" ? "Đã hủy" : event.category}</span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </section>
+    </div>
+  );
+}
