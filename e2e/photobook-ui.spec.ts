@@ -290,13 +290,26 @@ test("photobook library creates a private book and hides it from another account
       [pageId],
     )).rows[0].id as string;
     await expect(page.locator(`[data-element-type][data-element-id="${textElementId}"]`)).toBeVisible();
-    expect((await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, textElementId])).rows[0].value).toMatchObject({
+    const originalTextElement = (await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, textElementId])).rows[0].value;
+    expect(originalTextElement).toMatchObject({
       id: textElementId,
       type: "text",
       text: "Ngày đầu tiên cùng nhau",
       rotation: 0,
       layout: { x: 0.12, y: 0.18, width: 0.76, height: 0.2 },
     });
+    await page.getByLabel("Nội dung lớp văn bản").fill("Ngày đầu tiên cùng nhau ở Đà Lạt");
+    const editTextResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${textElementId}/text`) && response.request().method() === "PATCH",
+    );
+    const editTextRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Lưu văn bản" }).click();
+    expect((await editTextResponse).status()).toBe(200);
+    await editTextRefresh;
+    const editedTextElement = (await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, textElementId])).rows[0].value;
+    expect(editedTextElement).toMatchObject({ ...originalTextElement, text: "Ngày đầu tiên cùng nhau ở Đà Lạt" });
+    await page.reload();
+    await expect(page.getByText("Ngày đầu tiên cùng nhau ở Đà Lạt", { exact: true }).first()).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 900 });
     const blankPageResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages`) && response.request().method() === "POST",
@@ -463,7 +476,7 @@ test("photobook library creates a private book and hides it from another account
       { id: placedElement!.id, type: "image", mediaId, variantId, rotation: 90, hidden: false, locked: false, layout: expect.objectContaining({ x: expect.any(Number), y: expect.any(Number), width: expect.any(Number), height: expect.any(Number) }) },
       { id: legacyElementId, type: "sticker", emoji: "🌙" },
       { id: stickerId, type: "sticker", emoji: "❤️", rotation: 0, layout: { x: 0.43, y: 0.38, width: 0.14, height: 0.14 } },
-      { id: textElementId, type: "text", text: "Ngày đầu tiên cùng nhau", role: "canvas", rotation: 0, layout: { x: 0.12, y: 0.18, width: 0.76, height: 0.2 } },
+      { id: textElementId, type: "text", text: "Ngày đầu tiên cùng nhau ở Đà Lạt", role: "canvas", rotation: 0, layout: { x: 0.12, y: 0.18, width: 0.76, height: 0.2 } },
       { id: expect.any(String), type: "text", text: "Published text", role: "body" },
     ]);
 
@@ -592,7 +605,7 @@ test("photobook library creates a private book and hides it from another account
     await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
     await expect(page.getByRole("heading", { name: "Edited cover", exact: true })).toBeVisible();
     await expect(page.getByRole("region", { name: "Edited cover" }).getByText("Published text", { exact: true })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Edited cover" }).getByText("Ngày đầu tiên cùng nhau", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Edited cover" }).getByText("Ngày đầu tiên cùng nhau ở Đà Lạt", { exact: true })).toBeVisible();
     await expect(page.getByRole("region", { name: "Edited cover" }).getByRole("img", { name: "Sticker ❤️" })).toBeVisible();
     const readerNavigation = page.getByRole("navigation", { name: "Điều hướng trang đã xuất bản" });
     await expect(readerNavigation).toBeVisible();

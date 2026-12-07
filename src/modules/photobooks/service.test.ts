@@ -363,6 +363,22 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it("validates canvas text edits and sends the selected element to PostgreSQL", async () => {
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const elementId = "50000000-0000-4000-8000-000000000001";
+    query.mockResolvedValue({ rows: [{ edit_photobook_canvas_text: pageId }] });
+    const input = { commandId, expectedVersion: 3, text: "Our first journey", confirmed: true };
+    await expect(service.editPageCanvasText(token, bookId, pageId, elementId, input)).resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.edit_photobook_canvas_text($1,$2,$3,$4,$5,$6,$7,$8)",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 3, elementId, "Our first journey", true],
+    );
+    query.mockReset();
+    await expect(service.editPageCanvasText(token, bookId, pageId, elementId, { ...input, extra: true }))
+      .rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it("sets only inherited or private Page access through the confirmed owner command", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     query.mockResolvedValue({

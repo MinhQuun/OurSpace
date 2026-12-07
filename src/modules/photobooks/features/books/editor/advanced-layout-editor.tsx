@@ -45,6 +45,13 @@ type TextElementCommand = {
   text: string;
   confirmed: true;
 };
+type TextEditCommand = {
+  commandId: string;
+  expectedVersion: number;
+  text: string;
+  confirmed: true;
+};
+type PendingTextEdit = { elementId: string; command: TextEditCommand };
 type Command = {
   commandId: string;
   expectedVersion: number;
@@ -194,6 +201,7 @@ export default function PhotobookAdvancedLayoutEditor({
   const pendingStateRequest = useRef<ElementStateCommand | null>(null);
   const pendingStickerRequest = useRef<StickerCommand | null>(null);
   const pendingTextElementRequest = useRef<TextElementCommand | null>(null);
+  const pendingTextEditRequest = useRef<PendingTextEdit | null>(null);
   const pendingLayoutHistory = useRef<CanvasHistoryEntry | null>(null);
   const pendingTransformHistory = useRef<CanvasHistoryEntry | null>(null);
   const pendingStateHistory = useRef<CanvasHistoryEntry | null>(null);
@@ -212,6 +220,9 @@ export default function PhotobookAdvancedLayoutEditor({
   const [stickerPending, setStickerPending] = useState(false);
   const [textElementSaving, setTextElementSaving] = useState(false);
   const [textElementPending, setTextElementPending] = useState(false);
+  const [textEditSaving, setTextEditSaving] = useState(false);
+  const [textEditPending, setTextEditPending] = useState(false);
+  const [textDrafts, setTextDrafts] = useState<Record<string, string>>({});
   const [newText, setNewText] = useState("Văn bản mới");
   const [historyAvailability, setHistoryAvailability] = useState({ canUndo: false, canRedo: false });
   const [feedback, setFeedback] = useState("");
@@ -224,6 +235,9 @@ export default function PhotobookAdvancedLayoutEditor({
   const selectedRotation = selected
     ? rotations[selected.id] ?? selected.rotation
     : null;
+  const selectedTextDraft = selected?.type === "text"
+    ? textDrafts[selected.id] ?? selected.text ?? ""
+    : "";
 
   const syncHistoryAvailability = () => setHistoryAvailability({
     canUndo: undoHistory.current.length > 0,
@@ -242,7 +256,7 @@ export default function PhotobookAdvancedLayoutEditor({
     expectedVersion = pageVersion,
     trackHistory = true,
   ): Promise<boolean> => {
-    if (saving || pending || transformSaving || transformPending) return false;
+    if (saving || pending || transformSaving || transformPending || textEditSaving || textEditPending) return false;
     const command = retry
       ? pendingRequest.current
       : {
@@ -438,7 +452,7 @@ export default function PhotobookAdvancedLayoutEditor({
     expectedVersion = pageVersion,
     trackHistory = true,
   ): Promise<boolean> => {
-    if (saving || transformSaving || stateSaving || (!retry && (pending || transformPending || statePending))) return false;
+    if (saving || transformSaving || stateSaving || textEditSaving || (!retry && (pending || transformPending || statePending || textEditPending))) return false;
     const command = retry ? pendingStateRequest.current : {
       commandId: crypto.randomUUID(),
       expectedVersion,
@@ -515,7 +529,7 @@ export default function PhotobookAdvancedLayoutEditor({
   };
 
   const applyHistory = async (direction: "undo" | "redo") => {
-    if (saving || pending || transformSaving || transformPending || stateSaving || statePending || stickerSaving || stickerPending || textElementSaving || textElementPending) return;
+    if (saving || pending || transformSaving || transformPending || stateSaving || statePending || stickerSaving || stickerPending || textElementSaving || textElementPending || textEditSaving || textEditPending) return;
     const source = direction === "undo" ? undoHistory.current : redoHistory.current;
     const entry = source.at(-1);
     if (!entry) return;
@@ -616,7 +630,7 @@ export default function PhotobookAdvancedLayoutEditor({
   };
 
   const submitSticker = async (emoji: string, retry = false) => {
-    if (saving || transformSaving || stateSaving || stickerSaving || textElementSaving || (!retry && (pending || transformPending || statePending || stickerPending || textElementPending))) return;
+    if (saving || transformSaving || stateSaving || stickerSaving || textElementSaving || textEditSaving || (!retry && (pending || transformPending || statePending || stickerPending || textElementPending || textEditPending))) return;
     const command = retry ? pendingStickerRequest.current : {
       commandId: crypto.randomUUID(),
       expectedVersion: pageVersion,
@@ -667,7 +681,7 @@ export default function PhotobookAdvancedLayoutEditor({
   };
 
   const submitTextElement = async (retry = false) => {
-    if (saving || transformSaving || stateSaving || stickerSaving || textElementSaving || (!retry && (pending || transformPending || statePending || stickerPending || textElementPending))) return;
+    if (saving || transformSaving || stateSaving || stickerSaving || textElementSaving || textEditSaving || (!retry && (pending || transformPending || statePending || stickerPending || textElementPending || textEditPending))) return;
     const command = retry ? pendingTextElementRequest.current : {
       commandId: crypto.randomUUID(),
       expectedVersion: pageVersion,
@@ -717,12 +731,69 @@ export default function PhotobookAdvancedLayoutEditor({
     }
   };
 
+  const submitTextEdit = async (retry = false) => {
+    if (!retry && (selected?.type !== "text" || selected.locked || selectedTextDraft === selected.text)) return;
+    if (saving || transformSaving || stateSaving || stickerSaving || textElementSaving || textEditSaving ||
+      (!retry && (pending || transformPending || statePending || stickerPending || textElementPending || textEditPending))) return;
+    const elementId = retry ? pendingTextEditRequest.current?.elementId : selected?.id;
+    const command = retry ? pendingTextEditRequest.current?.command : selected ? {
+      commandId: crypto.randomUUID(),
+      expectedVersion: pageVersion,
+      text: selectedTextDraft,
+      confirmed: true as const,
+    } : null;
+    if (!elementId || !command) return;
+    if (!retry) pendingTextEditRequest.current = { elementId, command };
+    setTextEditSaving(true);
+    setFeedback("");
+    try {
+      const response = await fetch(
+        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(elementId)}/text`,
+        {
+          method: "PATCH",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(command),
+        },
+      );
+      if (!response.ok) {
+        if (response.status === 409 || response.status === 403 || response.status === 404 || response.status === 400) {
+          pendingTextEditRequest.current = null;
+          setTextEditPending(false);
+          setFeedback(response.status === 409
+            ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi lưu văn bản."
+            : response.status === 403 || response.status === 404
+              ? "Quyền sửa trang đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục."
+              : "Không thể lưu văn bản này.");
+        } else {
+          setTextEditPending(true);
+          setFeedback("Chưa xác nhận được lần lưu văn bản. Thử lại đúng thao tác đã gửi để kiểm tra trạng thái.");
+        }
+        return;
+      }
+      pendingTextEditRequest.current = null;
+      setTextEditPending(false);
+      setTextDrafts((current) => {
+        const remaining = { ...current };
+        delete remaining[elementId];
+        return remaining;
+      });
+      setFeedback("Đã lưu văn bản.");
+      await onSaved();
+    } catch {
+      setTextEditPending(true);
+      setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh lưu văn bản.");
+    } finally {
+      setTextEditSaving(false);
+    }
+  };
+
   const startPointer = (
     event: React.PointerEvent<HTMLElement>,
     element: LayoutElement,
     mode: PointerDrag["mode"],
   ) => {
-    if (saving || pending || transformSaving || transformPending || stateSaving || statePending || element.locked || event.button !== 0) return;
+    if (saving || pending || transformSaving || transformPending || stateSaving || statePending || textEditSaving || textEditPending || element.locked || event.button !== 0) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const layout = layouts[element.id] ?? element.layout ?? element.fallback;
@@ -796,7 +867,7 @@ export default function PhotobookAdvancedLayoutEditor({
           type="button"
           aria-label="Hoàn tác Canvas"
           onClick={() => void applyHistory("undo")}
-          disabled={!historyAvailability.canUndo || saving || pending || transformSaving || transformPending || stateSaving || statePending || stickerSaving || stickerPending || textElementSaving || textElementPending}
+          disabled={!historyAvailability.canUndo || saving || pending || transformSaving || transformPending || stateSaving || statePending || stickerSaving || stickerPending || textElementSaving || textElementPending || textEditSaving || textEditPending}
         >
           Hoàn tác
         </button>
@@ -804,7 +875,7 @@ export default function PhotobookAdvancedLayoutEditor({
           type="button"
           aria-label="Làm lại Canvas"
           onClick={() => void applyHistory("redo")}
-          disabled={!historyAvailability.canRedo || saving || pending || transformSaving || transformPending || stateSaving || statePending || stickerSaving || stickerPending || textElementSaving || textElementPending}
+          disabled={!historyAvailability.canRedo || saving || pending || transformSaving || transformPending || stateSaving || statePending || stickerSaving || stickerPending || textElementSaving || textElementPending || textEditSaving || textEditPending}
         >
           Làm lại
         </button>
@@ -818,7 +889,7 @@ export default function PhotobookAdvancedLayoutEditor({
               key={sticker.emoji}
               aria-label={`Thêm sticker ${sticker.label}`}
               onClick={() => void submitSticker(sticker.emoji)}
-              disabled={saving || transformSaving || stateSaving || stickerSaving || textElementSaving || pending || transformPending || statePending || stickerPending || textElementPending}
+              disabled={saving || transformSaving || stateSaving || stickerSaving || textElementSaving || textEditSaving || pending || transformPending || statePending || stickerPending || textElementPending || textEditPending}
             >
               <span aria-hidden="true">{sticker.emoji}</span>
               <span>{sticker.label}</span>
@@ -829,12 +900,12 @@ export default function PhotobookAdvancedLayoutEditor({
       <div className={styles.stickerLibrary} role="group" aria-label="Thêm văn bản tự do">
         <label>
           Nội dung văn bản mới
-          <textarea value={newText} onChange={(event) => setNewText(event.target.value)} disabled={textElementSaving || textElementPending} />
+          <textarea value={newText} onChange={(event) => setNewText(event.target.value)} disabled={textElementSaving || textElementPending || textEditSaving || textEditPending} />
         </label>
         <button
           type="button"
           onClick={() => void submitTextElement()}
-          disabled={saving || transformSaving || stateSaving || stickerSaving || textElementSaving || pending || transformPending || statePending || stickerPending || textElementPending}
+          disabled={saving || transformSaving || stateSaving || stickerSaving || textElementSaving || textEditSaving || pending || transformPending || statePending || stickerPending || textElementPending || textEditPending}
         >
           {textElementSaving ? "Đang thêm văn bản…" : "Thêm văn bản"}
         </button>
@@ -951,8 +1022,28 @@ export default function PhotobookAdvancedLayoutEditor({
           </div>
         ))}
       </div>
+      {selected?.type === "text" && (
+        <fieldset className={styles.controls} disabled={saving || transformSaving || stateSaving || textEditSaving || textEditPending || selected.locked}>
+          <legend>Chỉnh sửa nội dung văn bản</legend>
+          <label>
+            Nội dung lớp văn bản
+            <textarea
+              rows={4}
+              value={selectedTextDraft}
+              onChange={(event) => setTextDrafts((current) => ({ ...current, [selected.id]: event.target.value }))}
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => void submitTextEdit()}
+            disabled={selectedTextDraft === (selected.text ?? "") || pending || transformPending || statePending || stickerPending || textElementPending}
+          >
+            {textEditSaving ? "Đang lưu văn bản…" : "Lưu văn bản"}
+          </button>
+        </fieldset>
+      )}
       {selected && selectedLayout && (
-        <fieldset className={styles.controls} disabled={saving || pending || transformSaving || transformPending || stateSaving || statePending || selected.locked}>
+        <fieldset className={styles.controls} disabled={saving || pending || transformSaving || transformPending || stateSaving || statePending || textEditSaving || textEditPending || selected.locked}>
           <legend>{selected.type === "text"
             ? "Vị trí và kích thước chữ"
             : selected.type === "sticker"
@@ -981,7 +1072,7 @@ export default function PhotobookAdvancedLayoutEditor({
         </fieldset>
       )}
       {selected && selectedRotation !== null && (
-        <fieldset className={styles.controls} disabled={saving || pending || transformSaving || transformPending || stateSaving || statePending || selected.locked}>
+        <fieldset className={styles.controls} disabled={saving || pending || transformSaving || transformPending || stateSaving || statePending || textEditSaving || textEditPending || selected.locked}>
           <legend>Góc xoay và thứ tự lớp</legend>
           <label>
             Góc xoay (°)
@@ -1033,6 +1124,11 @@ export default function PhotobookAdvancedLayoutEditor({
       {textElementPending && (
         <button type="button" onClick={() => void submitTextElement(true)} disabled={textElementSaving}>
           Thử lại lần thêm văn bản
+        </button>
+      )}
+      {textEditPending && (
+        <button type="button" onClick={() => void submitTextEdit(true)} disabled={textEditSaving}>
+          Thử lại lần lưu văn bản
         </button>
       )}
       {feedback && <p role="status" className={styles.feedback}>{feedback}</p>}

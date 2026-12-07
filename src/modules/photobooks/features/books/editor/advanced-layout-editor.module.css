@@ -171,6 +171,13 @@
   width: 6rem;
   min-height: 2.5rem;
 }
+.controls textarea {
+  width: min(100%, 32rem);
+  min-height: 6rem;
+  padding: 0.6rem;
+  font: inherit;
+  resize: vertical;
+}
 .section button {
   min-height: 2.75rem;
   padding: 0.45rem 0.8rem;

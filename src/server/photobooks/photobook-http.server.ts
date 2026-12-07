@@ -80,6 +80,7 @@ export function photobookHttpHandler(deps: {
         | "updatePageElementState"
         | "addPageSticker"
         | "addPageTextElement"
+        | "editPageCanvasText"
         | "placePageMedia"
         | "shareAndPlacePageMedia"
         | "removePageMedia"
@@ -394,6 +395,18 @@ export function photobookHttpHandler(deps: {
         if (!deps.photobooks.addPageTextElement) return json({ error: "unavailable" }, 503);
         const result = await deps.photobooks.addPageTextElement(access.session, bookId, pageId, await body(request));
         return json(result, 201);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async pageCanvasTextPATCH(request: NextRequest, bookId: string, pageId: string, elementId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.editPageCanvasText) return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.editPageCanvasText(access.session, bookId, pageId, elementId, await body(request));
+        return json(result);
       } catch (error) {
         return failure(error);
       }
