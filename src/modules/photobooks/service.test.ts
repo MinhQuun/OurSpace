@@ -547,6 +547,29 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it("validates canvas delete and restore commands before calling PostgreSQL", async () => {
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const elementId = "50000000-0000-4000-8000-000000000001";
+    query.mockResolvedValue({ rows: [{ delete_photobook_canvas_element: pageId }] });
+    const deletion = { commandId, expectedVersion: 7, confirmed: true };
+    await expect(service.deletePageCanvasElement(token, bookId, pageId, elementId, deletion)).resolves.toEqual({ pageId, commandId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.delete_photobook_canvas_element($1,$2,$3,$4,$5,$6,$7)",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 7, elementId, true],
+    );
+    query.mockReset();
+    await expect(service.deletePageCanvasElement(token, bookId, pageId, elementId, { ...deletion, extra: true })).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+    const deleteCommandId = "60000000-0000-4000-8000-000000000001";
+    query.mockResolvedValue({ rows: [{ restore_photobook_canvas_element: pageId }] });
+    const restoration = { commandId: "70000000-0000-4000-8000-000000000001", expectedVersion: 8, deleteCommandId, confirmed: true };
+    await expect(service.restorePageCanvasElement(token, bookId, pageId, restoration)).resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.restore_photobook_canvas_element($1,$2,$3,$4,$5,$6,$7)",
+      [createHash("sha256").update(token).digest("hex"), restoration.commandId, bookId, pageId, 8, deleteCommandId, true],
+    );
+  });
+
   it("validates canvas text edits and sends the selected element to PostgreSQL", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";

@@ -78,6 +78,8 @@ export function photobookHttpHandler(deps: {
         | "updatePageText"
         | "updatePageLayout"
         | "updatePageTransform"
+        | "deletePageCanvasElement"
+        | "restorePageCanvasElement"
         | "updatePageElementState"
         | "addPageSticker"
         | "addPageTextElement"
@@ -319,6 +321,29 @@ export function photobookHttpHandler(deps: {
           elementId,
         });
         return json(result, 200);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async pageCanvasElementDELETE(request: NextRequest, bookId: string, pageId: string, elementId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.deletePageCanvasElement) return json({ error: "unavailable" }, 503);
+        return json(await deps.photobooks.deletePageCanvasElement(access.session, bookId, pageId, elementId, await body(request)));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+
+    async pageCanvasElementRestorePOST(request: NextRequest, bookId: string, pageId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.restorePageCanvasElement) return json({ error: "unavailable" }, 503);
+        return json(await deps.photobooks.restorePageCanvasElement(access.session, bookId, pageId, await body(request)));
       } catch (error) {
         return failure(error);
       }

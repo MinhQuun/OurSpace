@@ -493,6 +493,51 @@ export class PhotobookService {
       throw error;
     }
   }
+  async deletePageCanvasElement(session: string, bookId: string, pageId: string, elementId: string, input: unknown): Promise<{ pageId: string; commandId: string }> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId) || !uuid(pageId) || !uuid(elementId) || !input || typeof input !== "object" || Array.isArray(input)) throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (Object.keys(value).some((key) => !["commandId", "expectedVersion", "confirmed"].includes(key)) || !uuid(value.commandId) || !Number.isSafeInteger(value.expectedVersion) || Number(value.expectedVersion) < 1 || value.confirmed !== true) throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ delete_photobook_canvas_element: string }>("SELECT app_internal.delete_photobook_canvas_element($1,$2,$3,$4,$5,$6,$7)", [tokenHash, value.commandId, bookId, pageId, value.expectedVersion, elementId, value.confirmed]);
+      if (result.rows[0]?.delete_photobook_canvas_element !== pageId) throw new AuthProviderError("denied");
+      return { pageId, commandId: value.commandId as string };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (reason === "denied") throw new AuthProviderError("denied");
+      if (reason === "conflict") throw new AuthProviderError("conflict");
+      if (reason === "invalid_input") throw new AuthProviderError("invalid_input");
+      const code = (error as { code?: string }).code;
+      if (code === "22023" || code === "22003") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
+  async restorePageCanvasElement(session: string, bookId: string, pageId: string, input: unknown): Promise<{ pageId: string }> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId) || !uuid(pageId) || !input || typeof input !== "object" || Array.isArray(input)) throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (Object.keys(value).some((key) => !["commandId", "expectedVersion", "deleteCommandId", "confirmed"].includes(key)) || !uuid(value.commandId) || !uuid(value.deleteCommandId) || !Number.isSafeInteger(value.expectedVersion) || Number(value.expectedVersion) < 1 || value.confirmed !== true) throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ restore_photobook_canvas_element: string }>("SELECT app_internal.restore_photobook_canvas_element($1,$2,$3,$4,$5,$6,$7)", [tokenHash, value.commandId, bookId, pageId, value.expectedVersion, value.deleteCommandId, value.confirmed]);
+      if (result.rows[0]?.restore_photobook_canvas_element !== pageId) throw new AuthProviderError("denied");
+      return { pageId };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (reason === "denied") throw new AuthProviderError("denied");
+      if (reason === "conflict") throw new AuthProviderError("conflict");
+      if (reason === "invalid_input") throw new AuthProviderError("invalid_input");
+      const code = (error as { code?: string }).code;
+      if (code === "22023" || code === "22003") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
   async updatePageElementState(
     session: string,
     bookId: string,

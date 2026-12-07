@@ -8,13 +8,15 @@ export type CanvasSnapshot = {
   locked: boolean;
 };
 
-export type CanvasHistoryKind = "layout" | "transform" | "state";
+export type CanvasHistoryKind = "layout" | "transform" | "state" | "delete";
 
 export type CanvasHistoryEntry = {
   elementId: string;
   kind: CanvasHistoryKind;
   before: CanvasSnapshot;
   after: CanvasSnapshot;
+  elementPayload?: unknown;
+  deleteCommandId?: string;
 };
 
 export function matchesCanvasHistoryTarget(
@@ -32,5 +34,6 @@ export function matchesCanvasHistoryTarget(
   if (entry.kind === "transform") {
     return current.rotation === expected.rotation && current.layerOrder === expected.layerOrder;
   }
+  if (entry.kind === "delete") return false;
   return current.hidden === expected.hidden && current.locked === expected.locked;
 }

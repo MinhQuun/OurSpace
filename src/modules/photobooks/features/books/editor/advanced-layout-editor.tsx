@@ -399,6 +399,40 @@ export default function PhotobookAdvancedLayoutEditor({
     syncHistoryAvailability();
   };
 
+  const deleteCanvasElement = async (element: LayoutElement) => {
+    if (saving || element.locked || element.type === "image") return;
+    const rawElement = elements.find((value) => isElement(value) && value.id === element.id);
+    if (!isElement(rawElement) || (element.type === "text" && rawElement.role !== "canvas") ||
+      (element.type === "shape" && rawElement.role !== "canvas") ||
+      (element.type === "sticker" && rawElement.role !== undefined && rawElement.role !== "canvas")) {
+      setFeedback("Chỉ có thể xóa lớp Canvas hợp lệ.");
+      return;
+    }
+    setSaving(true);
+    setFeedback("");
+    const commandId = crypto.randomUUID();
+    try {
+      const response = await fetch(`/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(element.id)}`, {
+        method: "DELETE", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ commandId, expectedVersion: pageVersion, confirmed: true }),
+      });
+      if (!response.ok) {
+        setFeedback(response.status === 409 ? "Trang vừa thay đổi. Đã giữ nguyên lớp; hãy tải lại rồi thử lại." : "Không thể xóa lớp Canvas.");
+        if (response.status === 409) await onSaved();
+        return;
+      }
+      const snapshot = snapshotElement(element);
+      recordHistory({ elementId: element.id, kind: "delete", before: snapshot, after: snapshot, elementPayload: rawElement, deleteCommandId: commandId });
+      setSelectedId(null);
+      await onSaved();
+      setFeedback("Đã xóa lớp Canvas. Có thể hoàn tác trong phiên này.");
+    } catch {
+      setFeedback("Không thể kết nối để xóa lớp Canvas.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const submitLayout = async (
     element: LayoutElement,
     layout: Layout,
@@ -755,6 +789,44 @@ export default function PhotobookAdvancedLayoutEditor({
       const currentValues = page?.content?.elements;
       if (!page || typeof page.version !== "number" || !Array.isArray(currentValues)) {
         setFeedback("Không thể đọc trang hiện tại để hoàn tác an toàn.");
+        return;
+      }
+      if (entry.kind === "delete") {
+        const currentRaw = currentValues.find((value) => isElement(value) && value.id === entry.elementId);
+        if (direction === "undo" ? currentRaw !== undefined : currentRaw === undefined || JSON.stringify(currentRaw) !== JSON.stringify(entry.elementPayload)) {
+          setFeedback("Lớp đã thay đổi ở nơi khác. Không thể áp dụng lịch sử cũ một cách an toàn.");
+          return;
+        }
+        const commandId = crypto.randomUUID();
+        const endpoint = direction === "undo"
+          ? `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/restore`
+          : `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(entry.elementId)}`;
+        const response = await fetch(endpoint, {
+          method: direction === "undo" ? "POST" : "DELETE", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(direction === "undo"
+            ? { commandId, expectedVersion: page.version, deleteCommandId: entry.deleteCommandId, confirmed: true }
+            : { commandId, expectedVersion: page.version, confirmed: true }),
+        });
+        if (!response.ok) {
+          if (response.status === 409) await onSaved();
+          setFeedback(response.status === 409 ? "Trang vừa thay đổi trong lúc hoàn tác. Đã tải lại; lịch sử được giữ." : "Không thể lưu thao tác hoàn tác. Lịch sử vẫn được giữ để thử lại.");
+          return;
+        }
+        if (direction === "redo") {
+          const receipt = (await response.json()) as { commandId?: unknown };
+          if (typeof receipt.commandId !== "string") {
+            setFeedback("Không xác minh được lệnh xóa mới để hoàn tác an toàn.");
+            return;
+          }
+          entry.deleteCommandId = receipt.commandId;
+        }
+        await onSaved();
+        source.pop();
+        if (direction === "undo") redoHistory.current = [...redoHistory.current, entry].slice(-100);
+        else undoHistory.current = [...undoHistory.current, entry].slice(-100);
+        syncHistoryAvailability();
+        setFeedback(direction === "undo" ? "Đã khôi phục lớp Canvas." : "Đã làm lại thao tác xóa.");
         return;
       }
       const currentElement = getElements(currentValues).find(
@@ -1752,6 +1824,16 @@ export default function PhotobookAdvancedLayoutEditor({
               {element.locked ? " · Đã khóa" : ""}
             </button>
             <div className={styles.layerActions}>
+              {element.type !== "image" && (
+                <button
+                  type="button"
+                  aria-label="Xóa lớp Canvas"
+                  onClick={() => void deleteCanvasElement(element)}
+                  disabled={saving || element.locked || (element.type === "text" && elements.some((value) => isElement(value) && value.id === element.id && value.role !== "canvas"))}
+                >
+                  Xóa
+                </button>
+              )}
               <button
                 type="button"
                 aria-label={element.hidden ? "Hiện lớp" : "Ẩn lớp"}

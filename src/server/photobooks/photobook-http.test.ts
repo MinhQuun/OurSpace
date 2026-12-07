@@ -30,6 +30,8 @@ function createHandler(options?: {
     updatePageLayout: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     updatePageTransform: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     updatePageElementState: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
+    deletePageCanvasElement: vi.fn(async (_session, _bookId, pageId, _elementId, input) => ({ pageId, commandId: input.commandId })),
+    restorePageCanvasElement: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     addPageSticker: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     addPageTextElement: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     addPageShape: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
@@ -545,6 +547,29 @@ describe("photobook HTTP boundary", () => {
     expect(await response.json()).toEqual({ pageId });
     expect(photobooks.setPageBackground).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, input);
     expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+  });
+
+  it("authenticates and rate-limits canvas layer deletion and restoration", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const elementId = "50000000-0000-4000-8000-000000000001";
+    const deletion = { commandId: "60000000-0000-4000-8000-000000000001", expectedVersion: 4, confirmed: true };
+    const response = await handler.pageCanvasElementDELETE(
+      request(`/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}`, { method: "DELETE", body: deletion }),
+      bookId, pageId, elementId,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ pageId, commandId: deletion.commandId });
+    expect(photobooks.deletePageCanvasElement).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, elementId, deletion);
+    const restoration = { commandId: "70000000-0000-4000-8000-000000000001", expectedVersion: 5, deleteCommandId: deletion.commandId, confirmed: true };
+    const restored = await handler.pageCanvasElementRestorePOST(
+      request(`/api/photobooks/${bookId}/pages/${pageId}/elements/restore`, { method: "POST", body: restoration }),
+      bookId, pageId,
+    );
+    expect(restored.status).toBe(200);
+    expect(await restored.json()).toEqual({ pageId });
+    expect(photobooks.restorePageCanvasElement).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, restoration);
+    expect(budgets.consumeRequest).toHaveBeenCalledTimes(2);
   });
 
   it("authenticates and rate-limits freeform Page text edits", async () => {

@@ -397,6 +397,40 @@ test("photobook library creates a private book and hides it from another account
     await page.getByRole("button", { name: "Lưu nền trang" }).click();
     expect((await finalBackgroundResponse).status()).toBe(200);
     await finalBackgroundRefresh;
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const elementId of [textElementId, stickerId, rectangleId]) {
+      const before = (await db.query(
+        "SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2",
+        [pageId, elementId],
+      )).rows[0].value;
+      const row = page.getByLabel("Các lớp trên trang").locator(`[data-element-id="${elementId}"]`);
+      await row.locator("button[aria-pressed]").click();
+      const deleteResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}`) && response.request().method() === "DELETE");
+      const deleteRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+      await row.getByRole("button", { name: "Xóa lớp Canvas" }).click();
+      expect((await deleteResponse).status()).toBe(200);
+      await deleteRefresh;
+      expect((await db.query("SELECT count(*)::int AS count FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, elementId])).rows[0].count).toBe(0);
+      const undoResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/restore`) && response.request().method() === "POST");
+      const undoRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+      await page.getByRole("button", { name: "Hoàn tác Canvas" }).click();
+      expect((await undoResponse).status()).toBe(200);
+      await undoRefresh;
+      expect((await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, elementId])).rows[0].value).toEqual(before);
+      const redoResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}`) && response.request().method() === "DELETE");
+      const redoRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+      await page.getByRole("button", { name: "Làm lại Canvas" }).click();
+      expect((await redoResponse).status()).toBe(200);
+      await redoRefresh;
+      expect((await db.query("SELECT count(*)::int AS count FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, elementId])).rows[0].count).toBe(0);
+      const finalUndo = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/restore`) && response.request().method() === "POST");
+      const finalRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+      await page.getByRole("button", { name: "Hoàn tác Canvas" }).click();
+      expect((await finalUndo).status()).toBe(200);
+      await finalRefresh;
+      expect((await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, elementId])).rows[0].value).toEqual(before);
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
     await page.reload();
     await expect(page.getByText("Ngày đầu tiên cùng nhau ở Đà Lạt", { exact: true }).first()).toBeVisible();
     const canvasText = page.locator(`[data-element-type="text"][data-element-id="${textElementId}"] span`);
