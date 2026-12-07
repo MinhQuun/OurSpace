@@ -41,7 +41,11 @@ export default function MediaExportJobs({
   const [message, setMessage] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [variantItems, setVariantItems] = useState<
-    Array<{ id: string; title: string; variants: Array<{ id: string; mimeType: string; byteSize: number }> }>
+    Array<{
+      id: string;
+      title: string;
+      variants: Array<{ id: string; mimeType: string; byteSize: number }>;
+    }>
   >([]);
   const [variantChoices, setVariantChoices] = useState<Record<string, string>>({});
   const [variantsLoading, setVariantsLoading] = useState(false);
@@ -80,7 +84,11 @@ export default function MediaExportJobs({
     setVariantsLoading(true);
     setError("");
     try {
-      const pages: Array<{ id: string; title: string; variants: Array<{ id: string; mimeType: string; byteSize: number }> }> = [];
+      const pages: Array<{
+        id: string;
+        title: string;
+        variants: Array<{ id: string; mimeType: string; byteSize: number }>;
+      }> = [];
       if (albumId) {
         let after: string | null = null;
         for (let page = 0; page < 20; page++) {
@@ -92,14 +100,20 @@ export default function MediaExportJobs({
           });
           if (!response.ok) throw new Error();
           const data = (await response.json()) as {
-            media: Array<{ id: string; title: string; variants?: Array<{ id: string; mimeType: string; byteSize: number }> }>;
+            media: Array<{
+              id: string;
+              title: string;
+              variants?: Array<{ id: string; mimeType: string; byteSize: number }>;
+            }>;
             nextCursor: string | null;
           };
-          pages.push(...data.media.map((item) => ({
-            id: item.id,
-            title: item.title,
-            variants: item.variants ?? [],
-          })));
+          pages.push(
+            ...data.media.map((item) => ({
+              id: item.id,
+              title: item.title,
+              variants: item.variants ?? [],
+            })),
+          );
           after = data.nextCursor;
           if (!after) break;
           if (page === 19) throw new Error();
@@ -113,13 +127,19 @@ export default function MediaExportJobs({
         });
         if (!response.ok) throw new Error();
         const data = (await response.json()) as {
-          variantOptions: Array<{ mediaId: string; title: string; variants: Array<{ id: string; mimeType: string; byteSize: number }> }>;
+          variantOptions: Array<{
+            mediaId: string;
+            title: string;
+            variants: Array<{ id: string; mimeType: string; byteSize: number }>;
+          }>;
         };
-        pages.push(...data.variantOptions.map((item) => ({
-          id: item.mediaId,
-          title: item.title,
-          variants: item.variants,
-        })));
+        pages.push(
+          ...data.variantOptions.map((item) => ({
+            id: item.mediaId,
+            title: item.title,
+            variants: item.variants,
+          })),
+        );
       }
       setVariantItems(pages);
       setVariantsOpen(true);
@@ -136,12 +156,20 @@ export default function MediaExportJobs({
     setError("");
     setMessage("");
     try {
-      const choices = Object.entries(variantChoices).map(([mediaId, variantId]) => ({ mediaId, variantId }));
+      const choices = Object.entries(variantChoices).map(([mediaId, variantId]) => ({
+        mediaId,
+        variantId,
+      }));
       const body = library
         ? { commandId: crypto.randomUUID(), scope: "library" }
         : albumId
           ? { commandId: crypto.randomUUID(), scope: "album", albumId, variantChoices: choices }
-          : { commandId: crypto.randomUUID(), scope: "selection", mediaIds, variantChoices: choices };
+          : {
+              commandId: crypto.randomUUID(),
+              scope: "selection",
+              mediaIds,
+              variantChoices: choices,
+            };
       const response = await fetch("/api/media/export", {
         method: "POST",
         credentials: "same-origin",
@@ -187,20 +215,33 @@ export default function MediaExportJobs({
           <button
             type="button"
             disabled={variantsLoading || busy}
-            onClick={() => variantsOpen ? setVariantsOpen(false) : void loadVariantChoices()}
+            onClick={() => (variantsOpen ? setVariantsOpen(false) : void loadVariantChoices())}
           >
-            {variantsLoading ? "Đang tải phiên bản…" : variantsOpen ? "Ẩn lựa chọn phiên bản" : "Chọn phiên bản xuất"}
+            {variantsLoading
+              ? "Đang tải phiên bản…"
+              : variantsOpen
+                ? "Ẩn lựa chọn phiên bản"
+                : "Chọn phiên bản xuất"}
           </button>
         )}
         <button type="button" disabled={!canCreate || busy} onClick={() => void createExport()}>
-          {busy ? "Đang gửi…" : library ? "Xuất toàn bộ thư viện" : albumId ? "Tạo gói ZIP album" : "Tạo gói ZIP media đã chọn"}
+          {busy
+            ? "Đang gửi…"
+            : library
+              ? "Xuất toàn bộ thư viện"
+              : albumId
+                ? "Tạo gói ZIP album"
+                : "Tạo gói ZIP media đã chọn"}
         </button>
         {!albumId && mediaIds && mediaIds.length > 100 && (
-          <span role="note">Mỗi gói chọn tối đa 100 media. Album có thể xuất tối đa 1.000 mục.</span>
+          <span role="note">
+            Mỗi gói chọn tối đa 100 media. Album có thể xuất tối đa 1.000 mục.
+          </span>
         )}
         {library && (
           <span role="note">
-            Thư viện lớn được chia thành nhiều gói ZIP. Mỗi gói có thể tải trong 24 giờ sau khi hoàn tất.
+            Thư viện lớn được chia thành nhiều gói ZIP. Mỗi gói có thể tải trong 24 giờ sau khi hoàn
+            tất.
           </span>
         )}
       </div>
@@ -213,12 +254,14 @@ export default function MediaExportJobs({
               <select
                 aria-label={`Phiên bản xuất cho ${item.title || item.id}`}
                 value={variantChoices[item.id] ?? ""}
-                onChange={(event) => setVariantChoices((current) => {
-                  const next = { ...current };
-                  if (event.target.value) next[item.id] = event.target.value;
-                  else delete next[item.id];
-                  return next;
-                })}
+                onChange={(event) =>
+                  setVariantChoices((current) => {
+                    const next = { ...current };
+                    if (event.target.value) next[item.id] = event.target.value;
+                    else delete next[item.id];
+                    return next;
+                  })
+                }
               >
                 <option value="">Bản gốc</option>
                 {item.variants.map((variant) => (
@@ -229,7 +272,9 @@ export default function MediaExportJobs({
               </select>
             </label>
           ))}
-          {variantItems.length === 0 && <p role="status">Không có media được phép tải trong mục này.</p>}
+          {variantItems.length === 0 && (
+            <p role="status">Không có media được phép tải trong mục này.</p>
+          )}
         </div>
       )}
       {message && <p role="status">{message}</p>}
@@ -238,8 +283,17 @@ export default function MediaExportJobs({
         <ul className={styles.jobs} aria-label="Các gói xuất gần đây">
           {jobs.slice(0, 5).map((job) => (
             <li key={job.id}>
-              <span>{job.scope === "library" ? "Toàn bộ thư viện" : job.scope === "album" ? "Album" : "Media đã chọn"}: {labels[job.status]}</span>
-              <span>{job.exported_count}/{job.item_count} đã đóng gói · {job.skipped_count} bỏ qua</span>
+              <span>
+                {job.scope === "library"
+                  ? "Toàn bộ thư viện"
+                  : job.scope === "album"
+                    ? "Album"
+                    : "Media đã chọn"}
+                : {labels[job.status]}
+              </span>
+              <span>
+                {job.exported_count}/{job.item_count} đã đóng gói · {job.skipped_count} bỏ qua
+              </span>
               {(job.status === "queued" || job.status === "processing") && (
                 <button
                   type="button"
@@ -249,13 +303,18 @@ export default function MediaExportJobs({
                   {cancelling === job.id ? "Đang hủy…" : "Hủy gói xuất"}
                 </button>
               )}
-              {job.status === "completed" && (
-                (job.parts ?? []).filter((part) => new Date(part.expiresAt).getTime() > Date.now()).map((part) => (
-                  <a key={part.partNumber} href={`/api/media/export/${job.id}${part.partNumber ? `?part=${part.partNumber}` : ""}`} download>
-                    {job.scope === "library" ? `Tải gói ZIP ${part.partNumber}` : "Tải gói ZIP"}
-                  </a>
-                ))
-              )}
+              {job.status === "completed" &&
+                (job.parts ?? [])
+                  .filter((part) => new Date(part.expiresAt).getTime() > Date.now())
+                  .map((part) => (
+                    <a
+                      key={part.partNumber}
+                      href={`/api/media/export/${job.id}${part.partNumber ? `?part=${part.partNumber}` : ""}`}
+                      download
+                    >
+                      {job.scope === "library" ? `Tải gói ZIP ${part.partNumber}` : "Tải gói ZIP"}
+                    </a>
+                  ))}
             </li>
           ))}
         </ul>

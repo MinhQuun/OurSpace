@@ -100,9 +100,7 @@ export default function ProfilePanel({ onExpired }: { onExpired: () => void }) {
       }
       if (response.status === 409) {
         setError(true);
-        setMessage(
-          "Hồ sơ đã thay đổi. Đã tải bản mới; hãy kiểm tra trước khi lưu lại.",
-        );
+        setMessage("Hồ sơ đã thay đổi. Đã tải bản mới; hãy kiểm tra trước khi lưu lại.");
         await fetchProfile();
         return;
       }
@@ -160,28 +158,15 @@ export default function ProfilePanel({ onExpired }: { onExpired: () => void }) {
         </label>
         <label className="field">
           <span>Biệt danh</span>
-          <input
-            name="nickname"
-            defaultValue={profile.nickname ?? ""}
-            maxLength={120}
-          />
+          <input name="nickname" defaultValue={profile.nickname ?? ""} maxLength={120} />
         </label>
         <label className="field">
           <span>Ngày sinh</span>
-          <input
-            type="date"
-            name="birthday"
-            defaultValue={profile.birthday ?? ""}
-          />
+          <input type="date" name="birthday" defaultValue={profile.birthday ?? ""} />
         </label>
         <label className="field">
           <span>Giới thiệu</span>
-          <textarea
-            name="bio"
-            defaultValue={profile.bio ?? ""}
-            maxLength={4000}
-            rows={4}
-          />
+          <textarea name="bio" defaultValue={profile.bio ?? ""} maxLength={4000} rows={4} />
         </label>
         <button className="button primary" type="submit" disabled={busy}>
           {busy ? "Đang lưu..." : "Lưu hồ sơ"}

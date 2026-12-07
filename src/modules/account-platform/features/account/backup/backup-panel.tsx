@@ -40,13 +40,11 @@ const formatDate = (value: string | null) =>
 export default function BackupPanel() {
   const [backups, setBackups] = useState<BackupJob[]>([]);
   const [restores, setRestores] = useState<BackupJob[]>([]);
-  const [createScope, setCreateScope] = useState<
-    "personal" | "shared" | "full_system"
-  >("personal");
+  const [createScope, setCreateScope] = useState<"personal" | "shared" | "full_system">("personal");
   const [restoreSource, setRestoreSource] = useState<string | null>(null);
-  const [restoreScope, setRestoreScope] = useState<
-    "personal" | "shared" | "full_system"
-  >("personal");
+  const [restoreScope, setRestoreScope] = useState<"personal" | "shared" | "full_system">(
+    "personal",
+  );
   const [busy, setBusy] = useState(false);
   const [expired, setExpired] = useState(false);
   const [message, setMessage] = useState("");
@@ -103,8 +101,7 @@ export default function BackupPanel() {
     setFailed(false);
     try {
       const response = await fetch(
-        "/api/backup/" +
-          (kind === "backup" ? "backups_create" : "restores_create"),
+        "/api/backup/" + (kind === "backup" ? "backups_create" : "restores_create"),
         {
           method: "POST",
           headers: {
@@ -138,9 +135,7 @@ export default function BackupPanel() {
         return;
       }
       if (!response.ok) throw new Error();
-      setMessage(
-        kind === "backup" ? "Đã tạo bản sao lưu." : "Đã tạo yêu cầu phục hồi.",
-      );
+      setMessage(kind === "backup" ? "Đã tạo bản sao lưu." : "Đã tạo yêu cầu phục hồi.");
       load();
     } catch {
       setFailed(true);
@@ -154,11 +149,10 @@ export default function BackupPanel() {
     <section className="account-card" aria-busy={busy}>
       <h1>Sao lưu &amp; phục hồi</h1>
       <p className="intro">
-        Sao lưu bảo toàn định danh, liên kết, quyền và trạng thái nghiệp vụ.
-        Phục hồi kiểm tra tính nhất quán xuyên phân hệ và không tạo bản ghi
-        trùng. Không thể bỏ qua khóa thời gian hoặc quyền đã bị thu hồi; phục
-        hồi toàn hệ thống không cho một tài khoản đơn phương ghi đè dữ liệu của
-        cả hai.
+        Sao lưu bảo toàn định danh, liên kết, quyền và trạng thái nghiệp vụ. Phục hồi kiểm tra tính
+        nhất quán xuyên phân hệ và không tạo bản ghi trùng. Không thể bỏ qua khóa thời gian hoặc
+        quyền đã bị thu hồi; phục hồi toàn hệ thống không cho một tài khoản đơn phương ghi đè dữ
+        liệu của cả hai.
       </p>
       {message && (
         <p
@@ -188,12 +182,7 @@ export default function BackupPanel() {
                   <select
                     value={createScope}
                     onChange={(event) =>
-                      setCreateScope(
-                        event.target.value as
-                          | "personal"
-                          | "shared"
-                          | "full_system",
-                      )
+                      setCreateScope(event.target.value as "personal" | "shared" | "full_system")
                     }
                   >
                     <option value="personal">Cá nhân</option>
@@ -204,11 +193,7 @@ export default function BackupPanel() {
                 <p className="field-help">
                   Với chưa có phân hệ dữ liệu triển khai, gói sao lưu trống.
                 </p>
-                <button
-                  className="button primary"
-                  type="submit"
-                  disabled={busyBackup}
-                >
+                <button className="button primary" type="submit" disabled={busyBackup}>
                   {busyBackup ? "Đang tạo…" : "Tạo sao lưu"}
                 </button>
               </fieldset>
@@ -230,12 +215,7 @@ export default function BackupPanel() {
                   <select
                     value={restoreScope}
                     onChange={(event) =>
-                      setRestoreScope(
-                        event.target.value as
-                          | "personal"
-                          | "shared"
-                          | "full_system",
-                      )
+                      setRestoreScope(event.target.value as "personal" | "shared" | "full_system")
                     }
                   >
                     <option value="personal">Cá nhân</option>
@@ -247,9 +227,7 @@ export default function BackupPanel() {
                   Bản sao lưu nguồn
                   <select
                     value={restoreSource ?? ""}
-                    onChange={(event) =>
-                      setRestoreSource(event.target.value || null)
-                    }
+                    onChange={(event) => setRestoreSource(event.target.value || null)}
                   >
                     <option value="">-- Chọn bản sao lưu --</option>
                     {backups.map((b) =>
@@ -262,8 +240,7 @@ export default function BackupPanel() {
                   </select>
                 </label>
                 <p className="field-help">
-                  Chỉ có thể phục hồi từ bản sao lưu đã hoàn tất và thuộc tài
-                  khoản bạn.
+                  Chỉ có thể phục hồi từ bản sao lưu đã hoàn tất và thuộc tài khoản bạn.
                 </p>
                 <button
                   className="button primary"
@@ -283,12 +260,7 @@ export default function BackupPanel() {
               flexWrap: "wrap",
             }}
           >
-            <button
-              type="button"
-              className="button"
-              disabled={busyBackup}
-              onClick={() => load()}
-            >
+            <button type="button" className="button" disabled={busyBackup} onClick={() => load()}>
               Tải lại
             </button>
           </div>
@@ -332,8 +304,7 @@ export default function BackupPanel() {
                       </span>
                     </div>
                     <div style={{ fontSize: "0.875rem", opacity: 0.7 }}>
-                      {formatDate(job.created_at)} • xong{" "}
-                      {formatDate(job.completed_at)}
+                      {formatDate(job.created_at)} • xong {formatDate(job.completed_at)}
                     </div>
                     {job.result_ref && (
                       <p
@@ -391,8 +362,7 @@ export default function BackupPanel() {
                       </span>
                     </div>
                     <div style={{ fontSize: "0.875rem", opacity: 0.7 }}>
-                      {formatDate(job.created_at)} • xong{" "}
-                      {formatDate(job.completed_at)}
+                      {formatDate(job.created_at)} • xong {formatDate(job.completed_at)}
                     </div>
                     {job.result_ref && (
                       <p

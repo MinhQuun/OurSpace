@@ -26,8 +26,7 @@ export default function ExportPanel() {
         if (!controller.signal.aborted) setJobs(data.jobs);
       })
       .catch(() => {
-        if (!controller.signal.aborted)
-          setMessage("Không thể tải lịch sử xuất.");
+        if (!controller.signal.aborted) setMessage("Không thể tải lịch sử xuất.");
       });
     return () => controller.abort();
   }, []);
@@ -61,8 +60,7 @@ export default function ExportPanel() {
         artifact.current = data.artifactId;
       }
       const response = await fetch(
-        "/api/export/account_download?artifactId=" +
-          encodeURIComponent(artifact.current!),
+        "/api/export/account_download?artifactId=" + encodeURIComponent(artifact.current!),
         { cache: "no-store" },
       );
       if (response.status === 401) {
@@ -106,13 +104,11 @@ export default function ExportPanel() {
       <h1>Xuất dữ liệu</h1>
       <h2>Hồ sơ và thiết lập cá nhân</h2>
       <p>
-        Tệp JSON gồm tên hiển thị, biệt danh, ngày sinh, giới thiệu và thiết lập
-        giao diện của bạn. Không gồm ảnh, nội dung các phân hệ hoặc dữ liệu
-        Partner.
+        Tệp JSON gồm tên hiển thị, biệt danh, ngày sinh, giới thiệu và thiết lập giao diện của bạn.
+        Không gồm ảnh, nội dung các phân hệ hoặc dữ liệu Partner.
       </p>
       <p>
-        Bản xuất có thể tải trong một giờ kể từ khi tạo. Mỗi lần tải cần phiên
-        đăng nhập hợp lệ.
+        Bản xuất có thể tải trong một giờ kể từ khi tạo. Mỗi lần tải cần phiên đăng nhập hợp lệ.
       </p>
       {message && (
         <p role="status" className="form-message">

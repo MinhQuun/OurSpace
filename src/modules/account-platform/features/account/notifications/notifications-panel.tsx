@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-} from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 
 type NotificationItem = {
@@ -147,9 +141,7 @@ export default function NotificationsPanel() {
       if (response.ok) {
         setNotifications((items) =>
           items.map((item) =>
-            item.id === id
-              ? { ...item, read_at: new Date().toISOString() }
-              : item,
+            item.id === id ? { ...item, read_at: new Date().toISOString() } : item,
           ),
         );
         void loadCount();
@@ -287,9 +279,7 @@ export default function NotificationsPanel() {
   return (
     <section className="account-card" aria-busy={busy}>
       <h1>Thông báo</h1>
-      <p className="intro">
-        Trung tâm thông báo trong ứng dụng, cài đặt theo loại và Quiet Hours.
-      </p>
+      <p className="intro">Trung tâm thông báo trong ứng dụng, cài đặt theo loại và Quiet Hours.</p>
       {message && (
         <p
           className={failed ? "form-message form-error" : "form-message"}
@@ -380,12 +370,8 @@ export default function NotificationsPanel() {
                         }}
                       >
                         <div>
-                          <strong>
-                            {item.title_key || item.notification_type}
-                          </strong>
-                          {item.is_essential && (
-                            <span> • Bảo mật thiết yếu</span>
-                          )}
+                          <strong>{item.title_key || item.notification_type}</strong>
+                          {item.is_essential && <span> • Bảo mật thiết yếu</span>}
                           {!item.read_at && <span> • Chưa đọc</span>}
                           <p style={{ margin: "0.25rem 0 0 0", opacity: 0.8 }}>
                             {item.body_key || "Không có nội dung xem trước."}
@@ -442,28 +428,22 @@ export default function NotificationsPanel() {
             </>
           )}
           {tab === "preferences" && draft && (
-            <form
-              className="account-form"
-              onSubmit={savePrefs}
-              style={{ marginTop: "1rem" }}
-            >
+            <form className="account-form" onSubmit={savePrefs} style={{ marginTop: "1rem" }}>
               <fieldset disabled={busy || conflict}>
                 <legend className="sr-only">Tùy chọn thông báo</legend>
                 <label className="field">
                   Nhận thông báo
                   <select
                     value={draft.enabled ? "on" : "off"}
-                    onChange={(event) =>
-                      updatePref({ enabled: event.target.value === "on" })
-                    }
+                    onChange={(event) => updatePref({ enabled: event.target.value === "on" })}
                   >
                     <option value="on">Bật</option>
                     <option value="off">Tắt</option>
                   </select>
                 </label>
                 <p className="field-help">
-                  Thông báo bảo mật thiết yếu có chính sách riêng và không bị vô
-                  hiệu hóa thiếu an toàn.
+                  Thông báo bảo mật thiết yếu có chính sách riêng và không bị vô hiệu hóa thiếu an
+                  toàn.
                 </p>
                 <fieldset
                   style={{
@@ -490,8 +470,7 @@ export default function NotificationsPanel() {
                   <div
                     style={{
                       display: "grid",
-                      gridTemplateColumns:
-                        "repeat(auto-fit, minmax(200px, 1fr))",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
                       gap: "0.75rem",
                     }}
                   >
@@ -501,9 +480,7 @@ export default function NotificationsPanel() {
                         type="time"
                         value={formatTime(draft.quiet_start_minutes)}
                         onChange={(event) => {
-                          const [h, m] = event.target.value
-                            .split(":")
-                            .map(Number);
+                          const [h, m] = event.target.value.split(":").map(Number);
                           updatePref({ quiet_start_minutes: h * 60 + m });
                         }}
                       />
@@ -514,17 +491,14 @@ export default function NotificationsPanel() {
                         type="time"
                         value={formatTime(draft.quiet_end_minutes)}
                         onChange={(event) => {
-                          const [h, m] = event.target.value
-                            .split(":")
-                            .map(Number);
+                          const [h, m] = event.target.value.split(":").map(Number);
                           updatePref({ quiet_end_minutes: h * 60 + m });
                         }}
                       />
                     </label>
                   </div>
                   <p className="field-help">
-                    Quiet Hours chỉ điều chỉnh việc thông báo, không tự hoãn
-                    trạng thái nghiệp vụ.
+                    Quiet Hours chỉ điều chỉnh việc thông báo, không tự hoãn trạng thái nghiệp vụ.
                   </p>
                 </fieldset>
                 <fieldset
@@ -556,11 +530,7 @@ export default function NotificationsPanel() {
                 </fieldset>
               </fieldset>
               <div className="preference-actions">
-                <button
-                  className="button primary"
-                  type="submit"
-                  disabled={busy || conflict}
-                >
+                <button className="button primary" type="submit" disabled={busy || conflict}>
                   {busy ? "Đang lưu…" : "Lưu tùy chọn"}
                 </button>
                 <button

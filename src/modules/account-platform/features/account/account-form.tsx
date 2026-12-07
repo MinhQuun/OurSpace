@@ -7,9 +7,7 @@ import { sessionChangedEvent } from "../preference-runtime";
 
 export default function AccountForm() {
   const [mode, setMode] = useState<"login" | "signup">("login");
-  const [state, setState] = useState<"loading" | "guest" | "signed-in">(
-    "loading",
-  );
+  const [state, setState] = useState<"loading" | "guest" | "signed-in">("loading");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
@@ -61,18 +59,14 @@ export default function AccountForm() {
           ...(mode === "login" && mfaRequired
             ? { secondFactor: { method: factorMethod, code: data.get("code") } }
             : {}),
-          ...(mode === "signup"
-            ? { displayName: data.get("displayName") }
-            : {}),
+          ...(mode === "signup" ? { displayName: data.get("displayName") } : {}),
         }),
       });
       if (!response.ok) {
         const result = await response.json().catch(() => ({}));
         if (response.status === 401 && result.error === "mfa_required") {
           setMfaRequired(true);
-          setMessage(
-            "Nhập mã từ ứng dụng xác thực hoặc dùng một mã khôi phục chưa sử dụng.",
-          );
+          setMessage("Nhập mã từ ứng dụng xác thực hoặc dùng một mã khôi phục chưa sử dụng.");
           return;
         }
         setFailed(true);
@@ -90,9 +84,7 @@ export default function AccountForm() {
       setFactorMethod("totp");
       if (mode === "signup") {
         setMode("login");
-        setMessage(
-          "Hãy kiểm tra hộp thư và xác minh email trước khi đăng nhập.",
-        );
+        setMessage("Hãy kiểm tra hộp thư và xác minh email trước khi đăng nhập.");
       } else {
         setState("signed-in");
         setMessage("Đăng nhập thành công.");
@@ -134,9 +126,7 @@ export default function AccountForm() {
             ? "Tạo tài khoản"
             : "Đăng nhập"}
       </h1>
-      <p className="intro">
-        Một tài khoản riêng, một không gian chung khi cả hai sẵn sàng.
-      </p>
+      <p className="intro">Một tài khoản riêng, một không gian chung khi cả hai sẵn sàng.</p>
       {message && (
         <p
           className={failed ? "form-message form-error" : "form-message"}
@@ -163,32 +153,19 @@ export default function AccountForm() {
               {mode === "signup" && (
                 <label>
                   Tên hiển thị
-                  <input
-                    name="displayName"
-                    autoComplete="name"
-                    required
-                    maxLength={120}
-                  />
+                  <input name="displayName" autoComplete="name" required maxLength={120} />
                 </label>
               )}
               <label>
                 Email
-                <input
-                  name="email"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  maxLength={254}
-                />
+                <input name="email" type="email" autoComplete="email" required maxLength={254} />
               </label>
               <label>
                 Mật khẩu
                 <input
                   name="password"
                   type="password"
-                  autoComplete={
-                    mode === "signup" ? "new-password" : "current-password"
-                  }
+                  autoComplete={mode === "signup" ? "new-password" : "current-password"}
                   required
                   minLength={12}
                   maxLength={1024}
@@ -201,26 +178,17 @@ export default function AccountForm() {
               {mode === "login" && mfaRequired && (
                 <>
                   <p className="field-help" id="factor-help">
-                    Mã khôi phục chỉ dùng được một lần. Không chia sẻ mã với
-                    người khác.
+                    Mã khôi phục chỉ dùng được một lần. Không chia sẻ mã với người khác.
                   </p>
                   <button
                     type="button"
                     className="text-button"
-                    onClick={() =>
-                      setFactorMethod(
-                        factorMethod === "totp" ? "recovery" : "totp",
-                      )
-                    }
+                    onClick={() => setFactorMethod(factorMethod === "totp" ? "recovery" : "totp")}
                   >
-                    {factorMethod === "totp"
-                      ? "Dùng mã khôi phục"
-                      : "Dùng ứng dụng xác thực"}
+                    {factorMethod === "totp" ? "Dùng mã khôi phục" : "Dùng ứng dụng xác thực"}
                   </button>
                   <label>
-                    {factorMethod === "totp"
-                      ? "Mã xác thực 6 chữ số"
-                      : "Mã khôi phục"}
+                    {factorMethod === "totp" ? "Mã xác thực 6 chữ số" : "Mã khôi phục"}
                     <input
                       key={factorMethod}
                       name="code"
@@ -239,11 +207,7 @@ export default function AccountForm() {
                 </>
               )}
               <button type="submit">
-                {busy
-                  ? "Đang xử lý…"
-                  : mode === "signup"
-                    ? "Tạo tài khoản"
-                    : "Đăng nhập"}
+                {busy ? "Đang xử lý…" : mode === "signup" ? "Tạo tài khoản" : "Đăng nhập"}
               </button>
             </fieldset>
           </form>
@@ -259,15 +223,12 @@ export default function AccountForm() {
               setFailed(false);
             }}
           >
-            {mode === "login"
-              ? "Chưa có tài khoản? Đăng ký"
-              : "Đã có tài khoản? Đăng nhập"}
+            {mode === "login" ? "Chưa có tài khoản? Đăng ký" : "Đã có tài khoản? Đăng nhập"}
           </button>
         </>
       )}
       <p className="field-help">
-        Bản thử nghiệm đang được hoàn thiện. Ghép đôi và các tính năng không
-        gian chung chưa mở.
+        Bản thử nghiệm đang được hoàn thiện. Ghép đôi và các tính năng không gian chung chưa mở.
       </p>
     </section>
   );

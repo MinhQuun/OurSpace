@@ -99,11 +99,7 @@ export default function SessionPanel({ onExpired }: { onExpired: () => void }) {
       }
       if (!response.ok) throw new Error();
       await refresh();
-      setMessage(
-        session
-          ? "Đã cập nhật phiên được chọn."
-          : "Đã đăng xuất các phiên khác.",
-      );
+      setMessage(session ? "Đã cập nhật phiên được chọn." : "Đã đăng xuất các phiên khác.");
     } catch {
       setError(true);
       setMessage("Chưa thể cập nhật phiên. Vui lòng thử lại.");
@@ -119,16 +115,10 @@ export default function SessionPanel({ onExpired }: { onExpired: () => void }) {
       aria-busy={busy || loading}
     >
       <h2 id="sessions-heading">Phiên đăng nhập</h2>
-      <p className="field-help">
-        Chỉ tài khoản của bạn có thể xem và thu hồi các phiên này.
-      </p>
+      <p className="field-help">Chỉ tài khoản của bạn có thể xem và thu hồi các phiên này.</p>
       {message && <p role={error ? "alert" : "status"}>{message}</p>}
       <div className="session-actions">
-        <button
-          type="button"
-          disabled={busy || loading}
-          onClick={() => action()}
-        >
+        <button type="button" disabled={busy || loading} onClick={() => action()}>
           Đăng xuất các phiên khác
         </button>
         <button
@@ -163,35 +153,19 @@ export default function SessionPanel({ onExpired }: { onExpired: () => void }) {
                 : "Đang hoạt động";
             return (
               <li key={item.id}>
-                <strong>
-                  {item.is_current ? "Phiên hiện tại" : `Phiên ${index + 1}`}
-                </strong>
+                <strong>{item.is_current ? "Phiên hiện tại" : `Phiên ${index + 1}`}</strong>
                 <p>{state}</p>
                 <p className="field-help">
                   Hoạt động gần nhất:{" "}
-                  <time dateTime={item.last_seen}>
-                    {formatDateTime(item.last_seen)}
-                  </time>
+                  <time dateTime={item.last_seen}>{formatDateTime(item.last_seen)}</time>
                   <br />
-                  Bắt đầu:{" "}
-                  <time dateTime={item.created_at}>
-                    {formatDateTime(item.created_at)}
-                  </time>
+                  Bắt đầu: <time dateTime={item.created_at}>{formatDateTime(item.created_at)}</time>
                   <br />
-                  Hết hạn:{" "}
-                  <time dateTime={item.expires_at}>
-                    {formatDateTime(item.expires_at)}
-                  </time>
+                  Hết hạn: <time dateTime={item.expires_at}>{formatDateTime(item.expires_at)}</time>
                 </p>
                 {state === "Đang hoạt động" && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => action(item)}
-                  >
-                    {item.is_current
-                      ? "Thu hồi phiên hiện tại"
-                      : "Thu hồi phiên này"}
+                  <button type="button" disabled={busy} onClick={() => action(item)}>
+                    {item.is_current ? "Thu hồi phiên hiện tại" : "Thu hồi phiên này"}
                   </button>
                 )}
               </li>

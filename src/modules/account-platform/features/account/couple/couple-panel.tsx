@@ -186,11 +186,7 @@ export default function CouplePanel() {
               </select>
             </label>
           )}
-          <button
-            className="button"
-            disabled={busy}
-            onClick={() => void refresh(selected)}
-          >
+          <button className="button" disabled={busy} onClick={() => void refresh(selected)}>
             Tải lại hồ sơ chung
           </button>
           {message && <p role="status">{message}</p>}
@@ -233,24 +229,18 @@ export default function CouplePanel() {
                     />
                   </label>
                   <p>
-                    Để trống để bỏ tên đã đặt. Cả hai thành viên đều thấy thay
-                    đổi này. Màu nhấn chỉ đổi giao diện chung, không ghi đè cài
-                    đặt cá nhân của từng người.
+                    Để trống để bỏ tên đã đặt. Cả hai thành viên đều thấy thay đổi này. Màu nhấn chỉ
+                    đổi giao diện chung, không ghi đè cài đặt cá nhân của từng người.
                   </p>
                   <button
                     className="button button-primary"
-                    disabled={
-                      busy || conflict || Array.from(title.trim()).length > 120
-                    }
+                    disabled={busy || conflict || Array.from(title.trim()).length > 120}
                   >
                     Lưu hồ sơ chung
                   </button>
                 </form>
               ) : (
-                <p>
-                  Liên kết đã đóng băng. Tên chung:{" "}
-                  {profile.title ?? "Chưa đặt tên"}
-                </p>
+                <p>Liên kết đã đóng băng. Tên chung: {profile.title ?? "Chưa đặt tên"}</p>
               )}
               <h2>Lịch sử chỉnh sửa</h2>
               {revisions.length === 0 && <p>Chưa có chỉnh sửa.</p>}
@@ -266,19 +256,14 @@ export default function CouplePanel() {
                       />
                     )}{" "}
                     <p>
-                      Phiên bản {row.version} ·{" "}
-                      {formatDateTime(row.recorded_at)}
+                      Phiên bản {row.version} · {formatDateTime(row.recorded_at)}
                     </p>
                     <p>Thành viên: {row.actor_id}</p>
                   </li>
                 ))}
               </ol>
               {more && (
-                <button
-                  className="button"
-                  disabled={busy}
-                  onClick={() => void older()}
-                >
+                <button className="button" disabled={busy} onClick={() => void older()}>
                   Xem lịch sử cũ hơn
                 </button>
               )}

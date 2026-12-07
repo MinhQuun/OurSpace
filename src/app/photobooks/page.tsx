@@ -5,7 +5,9 @@ import styles from "@/modules/photobooks/features/books/photobook-shared.module.
 export default function PhotobooksPage() {
   return (
     <main className={styles.page}>
-      <Link className={styles.backLink} href="/">← Trang chủ</Link>
+      <Link className={styles.backLink} href="/">
+        ← Trang chủ
+      </Link>
       <PhotobookLibrary />
     </main>
   );
