@@ -13,9 +13,7 @@ function createHandler(options?: {
   omitCollaborationWebSocketUrl?: boolean;
 }) {
   const sessions = {
-    actor: vi.fn(async () =>
-      options?.authenticated === false ? null : "actor",
-    ),
+    actor: vi.fn(async () => (options?.authenticated === false ? null : "actor")),
   };
   const budgets = {
     consumeRequest: vi.fn(async () => ({
@@ -34,6 +32,8 @@ function createHandler(options?: {
     updatePageElementState: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     addPageSticker: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     addPageTextElement: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
+    addPageShape: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
+    setPageShapeStyle: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     editPageCanvasText: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     editPageCanvasTypography: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     placePageMedia: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
@@ -43,14 +43,17 @@ function createHandler(options?: {
     reorderPages: vi.fn(async () => undefined),
     deletePage: vi.fn(async () => undefined),
     restorePage: vi.fn(async () => undefined),
-    issueCollaborationTicket: vi.fn(async () => ({ token: "A".repeat(43), expiresAt: "2026-12-04T04:00:00.000Z" })),
+    issueCollaborationTicket: vi.fn(async () => ({
+      token: "A".repeat(43),
+      expiresAt: "2026-12-04T04:00:00.000Z",
+    })),
   };
   return {
     handler: photobookHttpHandler({
       origin,
       collaborationWebSocketUrl: options?.omitCollaborationWebSocketUrl
         ? undefined
-        : options?.collaborationWebSocketUrl ?? "wss://collaboration.example/ws",
+        : (options?.collaborationWebSocketUrl ?? "wss://collaboration.example/ws"),
       sessions: sessions as never,
       budgets: budgets as never,
       photobooks: photobooks as never,
@@ -67,8 +70,7 @@ function request(
 ) {
   const headers = new Headers(options.headers);
   if (options.body !== undefined) {
-    if (!headers.has("content-type"))
-      headers.set("content-type", "application/json");
+    if (!headers.has("content-type")) headers.set("content-type", "application/json");
   }
   if (!headers.has("origin")) headers.set("origin", origin);
   headers.set("cookie", `ourspace_session=${session}`);
@@ -82,9 +84,7 @@ function request(
 describe("photobook HTTP boundary", () => {
   it("rejects unauthenticated requests before reading the private library", async () => {
     const { handler, photobooks } = createHandler({ authenticated: false });
-    const response = await handler.GET(
-      new NextRequest("http://127.0.0.1:3100/api/photobooks"),
-    );
+    const response = await handler.GET(new NextRequest("http://127.0.0.1:3100/api/photobooks"));
     expect(response.status).toBe(401);
     expect(photobooks.list).not.toHaveBeenCalled();
   });
@@ -118,10 +118,7 @@ describe("photobook HTTP boundary", () => {
     expect(list.headers.get("cache-control")).toBe("no-store");
     expect(await list.json()).toEqual({ books: [{ id: bookId }] });
 
-    const detail = await handler.detailGET(
-      request(`/api/photobooks/${bookId}`),
-      bookId,
-    );
+    const detail = await handler.detailGET(request(`/api/photobooks/${bookId}`), bookId);
     expect(detail.status).toBe(200);
     expect(await detail.json()).toEqual({
       book: { id: bookId, pages: [{ id: "page-1" }] },
@@ -139,10 +136,7 @@ describe("photobook HTTP boundary", () => {
     expect(wrongOrigin.status).toBe(403);
 
     photobooks.detail.mockResolvedValueOnce(null as never);
-    const hidden = await handler.detailGET(
-      request(`/api/photobooks/${bookId}`),
-      bookId,
-    );
+    const hidden = await handler.detailGET(request(`/api/photobooks/${bookId}`), bookId);
     expect(hidden.status).toBe(404);
     expect(await hidden.json()).toEqual({ error: "not_found" });
   });
@@ -202,10 +196,7 @@ describe("photobook HTTP boundary", () => {
       confirmed: true,
       bookId,
     });
-    expect(budgets.consumeRequest).toHaveBeenCalledWith(
-      "A".repeat(43),
-      "photobook_publish",
-    );
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_publish");
 
     const limited = createHandler({ allowed: false });
     const denied = await limited.handler.publishGrantPOST(
@@ -240,7 +231,11 @@ describe("photobook HTTP boundary", () => {
       expiresAt: "2026-12-04T04:00:00.000Z",
       websocketUrl: "wss://collaboration.example/ws",
     });
-    expect(photobooks.issueCollaborationTicket).toHaveBeenCalledWith("A".repeat(43), bookId, pageId);
+    expect(photobooks.issueCollaborationTicket).toHaveBeenCalledWith(
+      "A".repeat(43),
+      bookId,
+      pageId,
+    );
     expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
 
     const crossSite = createHandler();
@@ -264,7 +259,9 @@ describe("photobook HTTP boundary", () => {
     expect(missingEndpoint.status).toBe(503);
     expect(unavailable.photobooks.issueCollaborationTicket).not.toHaveBeenCalled();
 
-    const unsafeEndpoint = createHandler({ collaborationWebSocketUrl: "http://collaboration.example?token=secret" });
+    const unsafeEndpoint = createHandler({
+      collaborationWebSocketUrl: "http://collaboration.example?token=secret",
+    });
     const invalidEndpoint = await unsafeEndpoint.handler.collaborationTicketPOST(
       request(`/api/photobooks/${bookId}/pages/${pageId}/collaboration`, { method: "POST" }),
       bookId,
@@ -295,16 +292,8 @@ describe("photobook HTTP boundary", () => {
     );
     expect(response.status).toBe(201);
     expect(await response.json()).toEqual({ pageId });
-    expect(photobooks.placePageMedia).toHaveBeenCalledWith(
-      "A".repeat(43),
-      bookId,
-      pageId,
-      input,
-    );
-    expect(budgets.consumeRequest).toHaveBeenCalledWith(
-      "A".repeat(43),
-      "photobook_edit",
-    );
+    expect(photobooks.placePageMedia).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, input);
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
   });
   it("authenticates and rate-limits Page media unlink commands", async () => {
     const { handler, photobooks, budgets } = createHandler();
@@ -322,7 +311,13 @@ describe("photobook HTTP boundary", () => {
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ pageId });
-    expect(photobooks.removePageMedia).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, elementId, input);
+    expect(photobooks.removePageMedia).toHaveBeenCalledWith(
+      "A".repeat(43),
+      bookId,
+      pageId,
+      elementId,
+      input,
+    );
     expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
   });
   it("uses the edit budget and authenticates Page text mutation", async () => {
@@ -345,23 +340,15 @@ describe("photobook HTTP boundary", () => {
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ pageId });
-    expect(photobooks.updatePageText).toHaveBeenCalledWith(
-      "A".repeat(43),
-      bookId,
-      pageId,
-      {
-        commandId: bookId,
-        expectedVersion: 2,
-        elementId: "50000000-0000-4000-8000-000000000001",
-        title: "Opening",
-        text: "First trip",
-        confirmed: true,
-      },
-    );
-    expect(budgets.consumeRequest).toHaveBeenCalledWith(
-      "A".repeat(43),
-      "photobook_edit",
-    );
+    expect(photobooks.updatePageText).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, {
+      commandId: bookId,
+      expectedVersion: 2,
+      elementId: "50000000-0000-4000-8000-000000000001",
+      title: "Opening",
+      text: "First trip",
+      confirmed: true,
+    });
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
   });
 
   it("authenticates and rate-limits Page element layout mutations", async () => {
@@ -385,9 +372,10 @@ describe("photobook HTTP boundary", () => {
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ pageId });
-    expect(photobooks.updatePageLayout).toHaveBeenCalledWith(
-      "A".repeat(43), bookId, pageId, { ...input, elementId },
-    );
+    expect(photobooks.updatePageLayout).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, {
+      ...input,
+      elementId,
+    });
     expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
   });
 
@@ -395,16 +383,28 @@ describe("photobook HTTP boundary", () => {
     const { handler, photobooks, budgets } = createHandler();
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";
-    const input = { commandId: bookId, expectedVersion: 4, rotation: 30, layerAction: "forward", confirmed: true };
+    const input = {
+      commandId: bookId,
+      expectedVersion: 4,
+      rotation: 30,
+      layerAction: "forward",
+      confirmed: true,
+    };
     const response = await handler.pageTransformPATCH(
-      request(`/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}/transform`, { method: "PATCH", body: input }),
+      request(`/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}/transform`, {
+        method: "PATCH",
+        body: input,
+      }),
       bookId,
       pageId,
       elementId,
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ pageId });
-    expect(photobooks.updatePageTransform).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, { ...input, elementId });
+    expect(photobooks.updatePageTransform).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, {
+      ...input,
+      elementId,
+    });
     expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
   });
 
@@ -412,16 +412,28 @@ describe("photobook HTTP boundary", () => {
     const { handler, photobooks, budgets } = createHandler();
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";
-    const input = { commandId: bookId, expectedVersion: 4, hidden: true, locked: true, confirmed: true };
+    const input = {
+      commandId: bookId,
+      expectedVersion: 4,
+      hidden: true,
+      locked: true,
+      confirmed: true,
+    };
     const response = await handler.pageElementStatePATCH(
-      request(`/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}/state`, { method: "PATCH", body: input }),
+      request(`/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}/state`, {
+        method: "PATCH",
+        body: input,
+      }),
       bookId,
       pageId,
       elementId,
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ pageId });
-    expect(photobooks.updatePageElementState).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, { ...input, elementId });
+    expect(photobooks.updatePageElementState).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, {
+      ...input,
+      elementId,
+    });
     expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
   });
 
@@ -429,9 +441,18 @@ describe("photobook HTTP boundary", () => {
     const { handler, photobooks, budgets } = createHandler();
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";
-    const input = { commandId: bookId, expectedVersion: 4, elementId, emoji: "❤️", confirmed: true };
+    const input = {
+      commandId: bookId,
+      expectedVersion: 4,
+      elementId,
+      emoji: "❤️",
+      confirmed: true,
+    };
     const response = await handler.pageStickerPOST(
-      request(`/api/photobooks/${bookId}/pages/${pageId}/stickers`, { method: "POST", body: input }),
+      request(`/api/photobooks/${bookId}/pages/${pageId}/stickers`, {
+        method: "POST",
+        body: input,
+      }),
       bookId,
       pageId,
     );
@@ -444,15 +465,69 @@ describe("photobook HTTP boundary", () => {
   it("authenticates and rate-limits freeform Page text element creation", async () => {
     const { handler, photobooks, budgets } = createHandler();
     const pageId = "40000000-0000-4000-8000-000000000001";
-    const input = { commandId: bookId, expectedVersion: 4, elementId: "50000000-0000-4000-8000-000000000001", text: "Our first trip", confirmed: true };
+    const input = {
+      commandId: bookId,
+      expectedVersion: 4,
+      elementId: "50000000-0000-4000-8000-000000000001",
+      text: "Our first trip",
+      confirmed: true,
+    };
     const response = await handler.pageTextElementPOST(
-      request(`/api/photobooks/${bookId}/pages/${pageId}/text-elements`, { method: "POST", body: input }),
+      request(`/api/photobooks/${bookId}/pages/${pageId}/text-elements`, {
+        method: "POST",
+        body: input,
+      }),
       bookId,
       pageId,
     );
     expect(response.status).toBe(201);
     expect(await response.json()).toEqual({ pageId });
-    expect(photobooks.addPageTextElement).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, input);
+    expect(photobooks.addPageTextElement).toHaveBeenCalledWith(
+      "A".repeat(43),
+      bookId,
+      pageId,
+      input,
+    );
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+  });
+
+  it("authenticates and rate-limits basic Page shape creation", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const input = {
+      commandId: bookId,
+      expectedVersion: 4,
+      elementId: "50000000-0000-4000-8000-000000000001",
+      shape: "rectangle",
+      fillColor: "#aabbcc",
+      borderColor: "#112233",
+      borderWidth: 2,
+      opacity: 0.8,
+      confirmed: true,
+    };
+    const response = await handler.pageShapePOST(
+      request(`/api/photobooks/${bookId}/pages/${pageId}/shapes`, { method: "POST", body: input }),
+      bookId,
+      pageId,
+    );
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ pageId });
+    expect(photobooks.addPageShape).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, input);
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+  });
+
+  it("authenticates and rate-limits updates to a selected Page shape", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const elementId = "50000000-0000-4000-8000-000000000001";
+    const input = { commandId: bookId, expectedVersion: 4, fillColor: "#010203", borderColor: "#aabbcc", borderWidth: 2, opacity: 0.6, confirmed: true };
+    const response = await handler.pageShapeStylePATCH(
+      request(`/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}/style`, { method: "PATCH", body: input }),
+      bookId, pageId, elementId,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ pageId });
+    expect(photobooks.setPageShapeStyle).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, elementId, input);
     expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
   });
 
@@ -460,16 +535,30 @@ describe("photobook HTTP boundary", () => {
     const { handler, photobooks, budgets } = createHandler();
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";
-    const input = { commandId: bookId, expectedVersion: 4, text: "Our first journey", confirmed: true };
+    const input = {
+      commandId: bookId,
+      expectedVersion: 4,
+      text: "Our first journey",
+      confirmed: true,
+    };
     const response = await handler.pageCanvasTextPATCH(
-      request(`/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}/text`, { method: "PATCH", body: input }),
+      request(`/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}/text`, {
+        method: "PATCH",
+        body: input,
+      }),
       bookId,
       pageId,
       elementId,
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ pageId });
-    expect(photobooks.editPageCanvasText).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, elementId, input);
+    expect(photobooks.editPageCanvasText).toHaveBeenCalledWith(
+      "A".repeat(43),
+      bookId,
+      pageId,
+      elementId,
+      input,
+    );
     expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
   });
 
@@ -477,14 +566,33 @@ describe("photobook HTTP boundary", () => {
     const { handler, photobooks, budgets } = createHandler();
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";
-    const input = { commandId: bookId, expectedVersion: 4, fontFamily: "Georgia", fontSize: 24, color: "#AABBCC", textAlign: "center", confirmed: true };
+    const input = {
+      commandId: bookId,
+      expectedVersion: 4,
+      fontFamily: "Georgia",
+      fontSize: 24,
+      color: "#AABBCC",
+      textAlign: "center",
+      confirmed: true,
+    };
     const response = await handler.pageCanvasTypographyPATCH(
-      request(`/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}/typography`, { method: "PATCH", body: input }),
-      bookId, pageId, elementId,
+      request(`/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}/typography`, {
+        method: "PATCH",
+        body: input,
+      }),
+      bookId,
+      pageId,
+      elementId,
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ pageId });
-    expect(photobooks.editPageCanvasTypography).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, elementId, input);
+    expect(photobooks.editPageCanvasTypography).toHaveBeenCalledWith(
+      "A".repeat(43),
+      bookId,
+      pageId,
+      elementId,
+      input,
+    );
     expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
   });
 
@@ -513,10 +621,7 @@ describe("photobook HTTP boundary", () => {
       pageId,
       input,
     );
-    expect(budgets.consumeRequest).toHaveBeenCalledWith(
-      "A".repeat(43),
-      "photobook_edit",
-    );
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
 
     const limited = createHandler({ allowed: false });
     const denied = await limited.handler.pageAccessPATCH(
@@ -544,7 +649,11 @@ describe("photobook HTTP boundary", () => {
     expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
 
     const crossSite = await handler.pagesPOST(
-      request(`/api/photobooks/${bookId}/pages`, { method: "POST", body: input, headers: { origin: "https://example.invalid" } }),
+      request(`/api/photobooks/${bookId}/pages`, {
+        method: "POST",
+        body: input,
+        headers: { origin: "https://example.invalid" },
+      }),
       bookId,
     );
     expect(crossSite.status).toBe(403);
@@ -580,14 +689,27 @@ describe("photobook HTTP boundary", () => {
   });
   it("deletes and restores Pages only through authenticated same-origin edit routes", async () => {
     const { handler, photobooks, budgets } = createHandler();
-    const input = { commandId: bookId, expectedBookVersion: "4", expectedPageVersion: 2, confirmed: true };
-    const removed = await handler.pageDELETE(request(`/api/photobooks/${bookId}/pages/${bookId}`, { method: "DELETE", body: input }), bookId, bookId);
+    const input = {
+      commandId: bookId,
+      expectedBookVersion: "4",
+      expectedPageVersion: 2,
+      confirmed: true,
+    };
+    const removed = await handler.pageDELETE(
+      request(`/api/photobooks/${bookId}/pages/${bookId}`, { method: "DELETE", body: input }),
+      bookId,
+      bookId,
+    );
     expect(removed.status).toBe(200);
     expect(await removed.json()).toEqual({ deleted: true });
     expect(photobooks.deletePage).toHaveBeenCalledWith("A".repeat(43), bookId, bookId, input);
     expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
 
-    const restored = await handler.pageRestorePOST(request(`/api/photobooks/${bookId}/pages/${bookId}/restore`, { method: "POST", body: input }), bookId, bookId);
+    const restored = await handler.pageRestorePOST(
+      request(`/api/photobooks/${bookId}/pages/${bookId}/restore`, { method: "POST", body: input }),
+      bookId,
+      bookId,
+    );
     expect(restored.status).toBe(200);
     expect(await restored.json()).toEqual({ restored: true });
     expect(photobooks.restorePage).toHaveBeenCalledWith("A".repeat(43), bookId, bookId, input);

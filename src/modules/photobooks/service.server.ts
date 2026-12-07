@@ -24,7 +24,10 @@ export type PhotobookPage = {
   version: number;
   canManage?: boolean;
 };
-export type PhotobookRecoveryPage = Pick<PhotobookPage, "id" | "pageOrder" | "title" | "version" | "accessMode">;
+export type PhotobookRecoveryPage = Pick<
+  PhotobookPage,
+  "id" | "pageOrder" | "title" | "version" | "accessMode"
+>;
 export type PhotobookDetail = Photobook & {
   pages: PhotobookPage[];
   deletedPages: PhotobookRecoveryPage[];
@@ -76,8 +79,7 @@ export class PhotobookService {
     const value = input as Record<string, unknown>;
     if (
       Object.keys(value).some(
-        (key) =>
-          !["commandId", "title", "description", "orientation"].includes(key),
+        (key) => !["commandId", "title", "description", "orientation"].includes(key),
       ) ||
       !uuid(value.commandId) ||
       typeof value.title !== "string" ||
@@ -119,10 +121,7 @@ export class PhotobookService {
     return result.rows;
   }
 
-  async detail(
-    session: string,
-    bookId: string,
-  ): Promise<PhotobookDetail | null> {
+  async detail(session: string, bookId: string): Promise<PhotobookDetail | null> {
     const tokenHash = sessionDigest(session);
     if (!uuid(bookId)) throw new AuthProviderError("invalid_input");
     const result = await this.db.query<PhotobookDetail>(
@@ -136,11 +135,14 @@ export class PhotobookService {
       can_manage_pages: boolean;
       can_manage_page_access: boolean;
       page_access_modes: { id: string; accessMode: "inherited" | "private" }[];
-      deleted_pages: { id: string; pageOrder: number; title: string; version: number; accessMode: "inherited" | "private" }[];
-    }>(
-      "SELECT * FROM app_internal.photobook_page_manager_state($1,$2)",
-      [tokenHash, bookId],
-    );
+      deleted_pages: {
+        id: string;
+        pageOrder: number;
+        title: string;
+        version: number;
+        accessMode: "inherited" | "private";
+      }[];
+    }>("SELECT * FROM app_internal.photobook_page_manager_state($1,$2)", [tokenHash, bookId]);
     const state = manager.rows[0];
     const pageModes = new Map(
       (state?.page_access_modes ?? []).map((page) => [page.id, page.accessMode]),
@@ -164,18 +166,11 @@ export class PhotobookService {
     input: unknown,
   ): Promise<{ publicationId: string }> {
     const tokenHash = sessionDigest(session);
-    if (
-      !uuid(bookId) ||
-      !input ||
-      typeof input !== "object" ||
-      Array.isArray(input)
-    )
+    if (!uuid(bookId) || !input || typeof input !== "object" || Array.isArray(input))
       throw new AuthProviderError("invalid_input");
     const value = input as Record<string, unknown>;
     if (
-      Object.keys(value).some(
-        (key) => !["commandId", "version", "confirmed"].includes(key),
-      ) ||
+      Object.keys(value).some((key) => !["commandId", "version", "confirmed"].includes(key)) ||
       !uuid(value.commandId) ||
       !Number.isSafeInteger(value.version) ||
       Number(value.version) < 1 ||
@@ -188,14 +183,12 @@ export class PhotobookService {
         "SELECT app_internal.publish_photobook($1,$2,$3,$4,$5) AS publication_id",
         [tokenHash, value.commandId, bookId, value.version, value.confirmed],
       );
-      if (!result.rows[0]?.publication_id)
-        throw new AuthProviderError("denied");
+      if (!result.rows[0]?.publication_id) throw new AuthProviderError("denied");
       return { publicationId: result.rows[0].publication_id };
     } catch (error) {
       if (error instanceof AuthProviderError) throw error;
       const code = (error as { code?: string }).code;
-      if (code === "22023" || code === "40001")
-        throw new AuthProviderError("invalid_input");
+      if (code === "22023" || code === "40001") throw new AuthProviderError("invalid_input");
       if (code === "42501") throw new AuthProviderError("denied");
       throw error;
     }
@@ -209,14 +202,7 @@ export class PhotobookService {
     if (
       Object.keys(value).some(
         (key) =>
-          ![
-            "commandId",
-            "bookId",
-            "granteeId",
-            "canPublish",
-            "version",
-            "confirmed",
-          ].includes(key),
+          !["commandId", "bookId", "granteeId", "canPublish", "version", "confirmed"].includes(key),
       ) ||
       !uuid(value.commandId) ||
       !uuid(value.bookId) ||
@@ -231,18 +217,15 @@ export class PhotobookService {
     try {
       const result = await this.db.query<{
         set_photobook_publish_grant: boolean;
-      }>(
-        "SELECT app_internal.set_photobook_publish_grant($1,$2,$3,$4,$5,$6,$7)",
-        [
-          tokenHash,
-          value.commandId,
-          value.bookId,
-          value.granteeId,
-          value.canPublish,
-          value.version,
-          value.confirmed,
-        ],
-      );
+      }>("SELECT app_internal.set_photobook_publish_grant($1,$2,$3,$4,$5,$6,$7)", [
+        tokenHash,
+        value.commandId,
+        value.bookId,
+        value.granteeId,
+        value.canPublish,
+        value.version,
+        value.confirmed,
+      ]);
       if (result.rows[0]?.set_photobook_publish_grant !== true)
         throw new AuthProviderError("denied");
     } catch (error) {
@@ -261,8 +244,7 @@ export class PhotobookService {
     pageId: string,
   ): Promise<{ token: string; expiresAt: string }> {
     const sessionHash = sessionDigest(session);
-    if (!uuid(bookId) || !uuid(pageId))
-      throw new AuthProviderError("invalid_input");
+    if (!uuid(bookId) || !uuid(pageId)) throw new AuthProviderError("invalid_input");
     const token = randomBytes(32).toString("base64url");
     const ticketHash = createHash("sha256").update(token).digest("hex");
     try {
@@ -301,14 +283,9 @@ export class PhotobookService {
     if (
       Object.keys(value).some(
         (key) =>
-          ![
-            "commandId",
-            "expectedVersion",
-            "elementId",
-            "title",
-            "text",
-            "confirmed",
-          ].includes(key),
+          !["commandId", "expectedVersion", "elementId", "title", "text", "confirmed"].includes(
+            key,
+          ),
       ) ||
       !uuid(value.commandId) ||
       !Number.isSafeInteger(value.expectedVersion) ||
@@ -349,7 +326,6 @@ export class PhotobookService {
     }
   }
 
-
   async updatePageLayout(
     session: string,
     bookId: string,
@@ -389,10 +365,14 @@ export class PhotobookService {
       ![layout.x, layout.y, layout.width, layout.height].every(
         (coordinate) => typeof coordinate === "number" && Number.isFinite(coordinate),
       ) ||
-      Number(layout.x) < -1 || Number(layout.x) > 2 ||
-      Number(layout.y) < -1 || Number(layout.y) > 2 ||
-      Number(layout.width) < 0.02 || Number(layout.width) > 2 ||
-      Number(layout.height) < 0.02 || Number(layout.height) > 2
+      Number(layout.x) < -1 ||
+      Number(layout.x) > 2 ||
+      Number(layout.y) < -1 ||
+      Number(layout.y) > 2 ||
+      Number(layout.width) < 0.02 ||
+      Number(layout.width) > 2 ||
+      Number(layout.height) < 0.02 ||
+      Number(layout.height) > 2
     )
       throw new AuthProviderError("invalid_input");
 
@@ -425,8 +405,7 @@ export class PhotobookService {
         throw error;
       }
       const code = (error as { code?: string }).code;
-      if (code === "22023" || code === "22003")
-        throw new AuthProviderError("invalid_input");
+      if (code === "22023" || code === "22003") throw new AuthProviderError("invalid_input");
       if (code === "40001") throw new AuthProviderError("conflict");
       if (code === "42501") throw new AuthProviderError("denied");
       throw error;
@@ -452,7 +431,14 @@ export class PhotobookService {
     if (
       Object.keys(value).some(
         (key) =>
-          !["commandId", "expectedVersion", "elementId", "rotation", "layerAction", "confirmed"].includes(key),
+          ![
+            "commandId",
+            "expectedVersion",
+            "elementId",
+            "rotation",
+            "layerAction",
+            "confirmed",
+          ].includes(key),
       ) ||
       !uuid(value.commandId) ||
       !Number.isSafeInteger(value.expectedVersion) ||
@@ -462,10 +448,11 @@ export class PhotobookService {
       !Number.isFinite(value.rotation) ||
       value.rotation < -180 ||
       value.rotation > 180 ||
-      !(typeof value.layerAction === "string" && (
-        ["none", "front", "back", "forward", "backward"].includes(value.layerAction) ||
-        /^set:\d{1,5}$/.test(value.layerAction)
-      )) ||
+      !(
+        typeof value.layerAction === "string" &&
+        (["none", "front", "back", "forward", "backward"].includes(value.layerAction) ||
+          /^set:\d{1,5}$/.test(value.layerAction))
+      ) ||
       value.confirmed !== true
     )
       throw new AuthProviderError("invalid_input");
@@ -500,8 +487,7 @@ export class PhotobookService {
         throw error;
       }
       const code = (error as { code?: string }).code;
-      if (code === "22023" || code === "22003")
-        throw new AuthProviderError("invalid_input");
+      if (code === "22023" || code === "22003") throw new AuthProviderError("invalid_input");
       if (code === "40001") throw new AuthProviderError("conflict");
       if (code === "42501") throw new AuthProviderError("denied");
       throw error;
@@ -514,21 +500,48 @@ export class PhotobookService {
     input: unknown,
   ): Promise<{ pageId: string }> {
     const tokenHash = sessionDigest(session);
-    if (!uuid(bookId) || !uuid(pageId) || !input || typeof input !== "object" || Array.isArray(input))
+    if (
+      !uuid(bookId) ||
+      !uuid(pageId) ||
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input)
+    )
       throw new AuthProviderError("invalid_input");
     const value = input as Record<string, unknown>;
     if (
-      Object.keys(value).some((key) => !["commandId", "expectedVersion", "elementId", "hidden", "locked", "confirmed"].includes(key)) ||
-      !uuid(value.commandId) || !Number.isSafeInteger(value.expectedVersion) || Number(value.expectedVersion) < 1 ||
-      !uuid(value.elementId) || typeof value.hidden !== "boolean" || typeof value.locked !== "boolean" ||
+      Object.keys(value).some(
+        (key) =>
+          !["commandId", "expectedVersion", "elementId", "hidden", "locked", "confirmed"].includes(
+            key,
+          ),
+      ) ||
+      !uuid(value.commandId) ||
+      !Number.isSafeInteger(value.expectedVersion) ||
+      Number(value.expectedVersion) < 1 ||
+      !uuid(value.elementId) ||
+      typeof value.hidden !== "boolean" ||
+      typeof value.locked !== "boolean" ||
       value.confirmed !== true
-    ) throw new AuthProviderError("invalid_input");
+    )
+      throw new AuthProviderError("invalid_input");
     try {
       const result = await this.db.query<{ set_photobook_page_element_state: string }>(
         "SELECT app_internal.set_photobook_page_element_state($1,$2,$3,$4,$5,$6,$7,$8,$9)",
-        [tokenHash, value.commandId, bookId, pageId, value.expectedVersion, value.elementId, value.hidden, value.locked, value.confirmed],
+        [
+          tokenHash,
+          value.commandId,
+          bookId,
+          pageId,
+          value.expectedVersion,
+          value.elementId,
+          value.hidden,
+          value.locked,
+          value.confirmed,
+        ],
       );
-      if (result.rows[0]?.set_photobook_page_element_state !== pageId) throw new AuthProviderError("denied");
+      if (result.rows[0]?.set_photobook_page_element_state !== pageId)
+        throw new AuthProviderError("denied");
       return { pageId };
     } catch (error) {
       if (error instanceof AuthProviderError) throw error;
@@ -547,7 +560,6 @@ export class PhotobookService {
     }
   }
 
-
   async addPageSticker(
     session: string,
     bookId: string,
@@ -555,22 +567,44 @@ export class PhotobookService {
     input: unknown,
   ): Promise<{ pageId: string }> {
     const tokenHash = sessionDigest(session);
-    if (!uuid(bookId) || !uuid(pageId) || !input || typeof input !== "object" || Array.isArray(input))
+    if (
+      !uuid(bookId) ||
+      !uuid(pageId) ||
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input)
+    )
       throw new AuthProviderError("invalid_input");
     const value = input as Record<string, unknown>;
     if (
-      Object.keys(value).some((key) => !["commandId", "expectedVersion", "elementId", "emoji", "confirmed"].includes(key)) ||
-      !uuid(value.commandId) || !Number.isSafeInteger(value.expectedVersion) || Number(value.expectedVersion) < 1 ||
-      !uuid(value.elementId) || typeof value.emoji !== "string" ||
+      Object.keys(value).some(
+        (key) => !["commandId", "expectedVersion", "elementId", "emoji", "confirmed"].includes(key),
+      ) ||
+      !uuid(value.commandId) ||
+      !Number.isSafeInteger(value.expectedVersion) ||
+      Number(value.expectedVersion) < 1 ||
+      !uuid(value.elementId) ||
+      typeof value.emoji !== "string" ||
       !["❤️", "✨", "🌸", "🌙", "☀️", "🎈", "🌿", "⭐"].includes(value.emoji) ||
       value.confirmed !== true
-    ) throw new AuthProviderError("invalid_input");
+    )
+      throw new AuthProviderError("invalid_input");
     try {
       const result = await this.db.query<{ add_photobook_page_sticker: string }>(
         "SELECT app_internal.add_photobook_page_sticker($1,$2,$3,$4,$5,$6,$7,$8)",
-        [tokenHash, value.commandId, bookId, pageId, value.expectedVersion, value.elementId, value.emoji, value.confirmed],
+        [
+          tokenHash,
+          value.commandId,
+          bookId,
+          pageId,
+          value.expectedVersion,
+          value.elementId,
+          value.emoji,
+          value.confirmed,
+        ],
       );
-      if (result.rows[0]?.add_photobook_page_sticker !== pageId) throw new AuthProviderError("denied");
+      if (result.rows[0]?.add_photobook_page_sticker !== pageId)
+        throw new AuthProviderError("denied");
       return { pageId };
     } catch (error) {
       if (error instanceof AuthProviderError) throw error;
@@ -589,20 +623,161 @@ export class PhotobookService {
     input: unknown,
   ): Promise<{ pageId: string }> {
     const tokenHash = sessionDigest(session);
-    if (!uuid(bookId) || !uuid(pageId) || !input || typeof input !== "object" || Array.isArray(input))
+    if (
+      !uuid(bookId) ||
+      !uuid(pageId) ||
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input)
+    )
       throw new AuthProviderError("invalid_input");
     const value = input as Record<string, unknown>;
     if (
-      Object.keys(value).some((key) => !["commandId", "expectedVersion", "elementId", "text", "confirmed"].includes(key)) ||
-      !uuid(value.commandId) || !Number.isSafeInteger(value.expectedVersion) || Number(value.expectedVersion) < 1 ||
-      !uuid(value.elementId) || typeof value.text !== "string" || value.confirmed !== true
-    ) throw new AuthProviderError("invalid_input");
+      Object.keys(value).some(
+        (key) => !["commandId", "expectedVersion", "elementId", "text", "confirmed"].includes(key),
+      ) ||
+      !uuid(value.commandId) ||
+      !Number.isSafeInteger(value.expectedVersion) ||
+      Number(value.expectedVersion) < 1 ||
+      !uuid(value.elementId) ||
+      typeof value.text !== "string" ||
+      value.confirmed !== true
+    )
+      throw new AuthProviderError("invalid_input");
     try {
       const result = await this.db.query<{ add_photobook_page_text_element: string }>(
         "SELECT app_internal.add_photobook_page_text_element($1,$2,$3,$4,$5,$6,$7,$8)",
-        [tokenHash, value.commandId, bookId, pageId, value.expectedVersion, value.elementId, value.text, value.confirmed],
+        [
+          tokenHash,
+          value.commandId,
+          bookId,
+          pageId,
+          value.expectedVersion,
+          value.elementId,
+          value.text,
+          value.confirmed,
+        ],
       );
-      if (result.rows[0]?.add_photobook_page_text_element !== pageId) throw new AuthProviderError("denied");
+      if (result.rows[0]?.add_photobook_page_text_element !== pageId)
+        throw new AuthProviderError("denied");
+      return { pageId };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const code = (error as { code?: string }).code;
+      if (code === "22023" || code === "22003") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
+  async addPageShape(
+    session: string,
+    bookId: string,
+    pageId: string,
+    input: unknown,
+  ): Promise<{ pageId: string }> {
+    const tokenHash = sessionDigest(session);
+    if (
+      !uuid(bookId) ||
+      !uuid(pageId) ||
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input)
+    )
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some(
+        (key) =>
+          ![
+            "commandId",
+            "expectedVersion",
+            "elementId",
+            "shape",
+            "fillColor",
+            "borderColor",
+            "borderWidth",
+            "opacity",
+            "confirmed",
+          ].includes(key),
+      ) ||
+      !uuid(value.commandId) ||
+      !Number.isSafeInteger(value.expectedVersion) ||
+      Number(value.expectedVersion) < 1 ||
+      !uuid(value.elementId) ||
+      !["rectangle", "ellipse"].includes(String(value.shape)) ||
+      typeof value.fillColor !== "string" ||
+      !/^#[0-9a-fA-F]{6}$/.test(value.fillColor) ||
+      typeof value.borderColor !== "string" ||
+      !/^#[0-9a-fA-F]{6}$/.test(value.borderColor) ||
+      !Number.isInteger(value.borderWidth) ||
+      Number(value.borderWidth) < 0 ||
+      Number(value.borderWidth) > 24 ||
+      typeof value.opacity !== "number" ||
+      !Number.isFinite(value.opacity) ||
+      value.opacity < 0 ||
+      value.opacity > 1 ||
+      value.confirmed !== true
+    )
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ add_photobook_canvas_shape: string }>(
+        "SELECT app_internal.add_photobook_canvas_shape($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+        [
+          tokenHash,
+          value.commandId,
+          bookId,
+          pageId,
+          value.expectedVersion,
+          value.elementId,
+          value.shape,
+          value.fillColor,
+          value.borderColor,
+          value.borderWidth,
+          value.opacity,
+          value.confirmed,
+        ],
+      );
+      if (result.rows[0]?.add_photobook_canvas_shape !== pageId)
+        throw new AuthProviderError("denied");
+      return { pageId };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const code = (error as { code?: string }).code;
+      if (code === "22023" || code === "22003") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
+  async setPageShapeStyle(
+    session: string,
+    bookId: string,
+    pageId: string,
+    elementId: string,
+    input: unknown,
+  ): Promise<{ pageId: string }> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId) || !uuid(pageId) || !uuid(elementId) || !input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some((key) => !["commandId", "expectedVersion", "fillColor", "borderColor", "borderWidth", "opacity", "confirmed"].includes(key)) ||
+      !uuid(value.commandId) || !Number.isSafeInteger(value.expectedVersion) || Number(value.expectedVersion) < 1 ||
+      typeof value.fillColor !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value.fillColor) ||
+      typeof value.borderColor !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value.borderColor) ||
+      !Number.isInteger(value.borderWidth) || Number(value.borderWidth) < 0 || Number(value.borderWidth) > 24 ||
+      typeof value.opacity !== "number" || !Number.isFinite(value.opacity) || value.opacity < 0 || value.opacity > 1 ||
+      value.confirmed !== true
+    ) throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ set_photobook_canvas_shape_style: string }>(
+        "SELECT app_internal.set_photobook_canvas_shape_style($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+        [tokenHash, value.commandId, bookId, pageId, value.expectedVersion, elementId, value.fillColor, value.borderColor, value.borderWidth, value.opacity, value.confirmed],
+      );
+      if (result.rows[0]?.set_photobook_canvas_shape_style !== pageId) throw new AuthProviderError("denied");
       return { pageId };
     } catch (error) {
       if (error instanceof AuthProviderError) throw error;
@@ -622,20 +797,43 @@ export class PhotobookService {
     input: unknown,
   ): Promise<{ pageId: string }> {
     const tokenHash = sessionDigest(session);
-    if (!uuid(bookId) || !uuid(pageId) || !uuid(elementId) || !input || typeof input !== "object" || Array.isArray(input))
+    if (
+      !uuid(bookId) ||
+      !uuid(pageId) ||
+      !uuid(elementId) ||
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input)
+    )
       throw new AuthProviderError("invalid_input");
     const value = input as Record<string, unknown>;
     if (
-      Object.keys(value).some((key) => !["commandId", "expectedVersion", "text", "confirmed"].includes(key)) ||
-      !uuid(value.commandId) || !Number.isSafeInteger(value.expectedVersion) || Number(value.expectedVersion) < 1 ||
-      typeof value.text !== "string" || value.confirmed !== true
-    ) throw new AuthProviderError("invalid_input");
+      Object.keys(value).some(
+        (key) => !["commandId", "expectedVersion", "text", "confirmed"].includes(key),
+      ) ||
+      !uuid(value.commandId) ||
+      !Number.isSafeInteger(value.expectedVersion) ||
+      Number(value.expectedVersion) < 1 ||
+      typeof value.text !== "string" ||
+      value.confirmed !== true
+    )
+      throw new AuthProviderError("invalid_input");
     try {
       const result = await this.db.query<{ edit_photobook_canvas_text: string }>(
         "SELECT app_internal.edit_photobook_canvas_text($1,$2,$3,$4,$5,$6,$7,$8)",
-        [tokenHash, value.commandId, bookId, pageId, value.expectedVersion, elementId, value.text, value.confirmed],
+        [
+          tokenHash,
+          value.commandId,
+          bookId,
+          pageId,
+          value.expectedVersion,
+          elementId,
+          value.text,
+          value.confirmed,
+        ],
       );
-      if (result.rows[0]?.edit_photobook_canvas_text !== pageId) throw new AuthProviderError("denied");
+      if (result.rows[0]?.edit_photobook_canvas_text !== pageId)
+        throw new AuthProviderError("denied");
       return { pageId };
     } catch (error) {
       if (error instanceof AuthProviderError) throw error;
@@ -655,24 +853,63 @@ export class PhotobookService {
     input: unknown,
   ): Promise<{ pageId: string }> {
     const tokenHash = sessionDigest(session);
-    if (!uuid(bookId) || !uuid(pageId) || !uuid(elementId) || !input || typeof input !== "object" || Array.isArray(input))
+    if (
+      !uuid(bookId) ||
+      !uuid(pageId) ||
+      !uuid(elementId) ||
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input)
+    )
       throw new AuthProviderError("invalid_input");
     const value = input as Record<string, unknown>;
     const families = ["Arial", "Georgia", "Trebuchet MS", "Courier New"];
     if (
-      Object.keys(value).some((key) => !["commandId", "expectedVersion", "fontFamily", "fontSize", "color", "textAlign", "confirmed"].includes(key)) ||
-      !uuid(value.commandId) || !Number.isSafeInteger(value.expectedVersion) || Number(value.expectedVersion) < 1 ||
-      typeof value.fontFamily !== "string" || !families.includes(value.fontFamily) ||
-      !Number.isInteger(value.fontSize) || Number(value.fontSize) < 8 || Number(value.fontSize) > 96 ||
-      typeof value.color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value.color) ||
-      !["left", "center", "right", "justify"].includes(String(value.textAlign)) || value.confirmed !== true
-    ) throw new AuthProviderError("invalid_input");
+      Object.keys(value).some(
+        (key) =>
+          ![
+            "commandId",
+            "expectedVersion",
+            "fontFamily",
+            "fontSize",
+            "color",
+            "textAlign",
+            "confirmed",
+          ].includes(key),
+      ) ||
+      !uuid(value.commandId) ||
+      !Number.isSafeInteger(value.expectedVersion) ||
+      Number(value.expectedVersion) < 1 ||
+      typeof value.fontFamily !== "string" ||
+      !families.includes(value.fontFamily) ||
+      !Number.isInteger(value.fontSize) ||
+      Number(value.fontSize) < 8 ||
+      Number(value.fontSize) > 96 ||
+      typeof value.color !== "string" ||
+      !/^#[0-9a-fA-F]{6}$/.test(value.color) ||
+      !["left", "center", "right", "justify"].includes(String(value.textAlign)) ||
+      value.confirmed !== true
+    )
+      throw new AuthProviderError("invalid_input");
     try {
       const result = await this.db.query<{ edit_photobook_canvas_typography: string }>(
         "SELECT app_internal.edit_photobook_canvas_typography($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
-        [tokenHash, value.commandId, bookId, pageId, value.expectedVersion, elementId, value.fontFamily, value.fontSize, value.color, value.textAlign, value.confirmed],
+        [
+          tokenHash,
+          value.commandId,
+          bookId,
+          pageId,
+          value.expectedVersion,
+          elementId,
+          value.fontFamily,
+          value.fontSize,
+          value.color,
+          value.textAlign,
+          value.confirmed,
+        ],
       );
-      if (result.rows[0]?.edit_photobook_canvas_typography !== pageId) throw new AuthProviderError("denied");
+      if (result.rows[0]?.edit_photobook_canvas_typography !== pageId)
+        throw new AuthProviderError("denied");
       return { pageId };
     } catch (error) {
       if (error instanceof AuthProviderError) throw error;
@@ -746,8 +983,7 @@ export class PhotobookService {
       if (reason) {
         if (reason === "denied") throw new AuthProviderError("denied");
         if (reason === "conflict") throw new AuthProviderError("conflict");
-        if (reason === "invalid_input")
-          throw new AuthProviderError("invalid_input");
+        if (reason === "invalid_input") throw new AuthProviderError("invalid_input");
         throw error;
       }
       const code = (error as { code?: string }).code;
@@ -808,8 +1044,7 @@ export class PhotobookService {
       if (reason) {
         if (reason === "denied") throw new AuthProviderError("denied");
         if (reason === "conflict") throw new AuthProviderError("conflict");
-        if (reason === "invalid_input")
-          throw new AuthProviderError("invalid_input");
+        if (reason === "invalid_input") throw new AuthProviderError("invalid_input");
         throw error;
       }
       const code = (error as { code?: string }).code;
@@ -885,14 +1120,12 @@ export class PhotobookService {
       if (reason) {
         if (reason === "denied") throw new AuthProviderError("denied");
         if (reason === "conflict") throw new AuthProviderError("conflict");
-        if (reason === "invalid_input")
-          throw new AuthProviderError("invalid_input");
+        if (reason === "invalid_input") throw new AuthProviderError("invalid_input");
         throw error;
       }
       const code = (error as { code?: string }).code;
       if (code === "22023") throw new AuthProviderError("invalid_input");
-      if (code === "40001" || code === "23505")
-        throw new AuthProviderError("conflict");
+      if (code === "40001" || code === "23505") throw new AuthProviderError("conflict");
       if (code === "42501") throw new AuthProviderError("denied");
       throw error;
     }
@@ -915,10 +1148,7 @@ export class PhotobookService {
     const value = input as Record<string, unknown>;
     if (
       Object.keys(value).some(
-        (key) =>
-          !["commandId", "expectedVersion", "accessMode", "confirmed"].includes(
-            key,
-          ),
+        (key) => !["commandId", "expectedVersion", "accessMode", "confirmed"].includes(key),
       ) ||
       !uuid(value.commandId) ||
       !Number.isSafeInteger(value.expectedVersion) ||
@@ -931,18 +1161,15 @@ export class PhotobookService {
     try {
       const result = await this.db.query<{
         set_photobook_page_access_mode: string;
-      }>(
-        "SELECT app_internal.set_photobook_page_access_mode($1,$2,$3,$4,$5,$6,$7)",
-        [
-          tokenHash,
-          value.commandId,
-          bookId,
-          pageId,
-          value.expectedVersion,
-          value.accessMode,
-          value.confirmed,
-        ],
-      );
+      }>("SELECT app_internal.set_photobook_page_access_mode($1,$2,$3,$4,$5,$6,$7)", [
+        tokenHash,
+        value.commandId,
+        bookId,
+        pageId,
+        value.expectedVersion,
+        value.accessMode,
+        value.confirmed,
+      ]);
       if (result.rows[0]?.set_photobook_page_access_mode !== pageId)
         throw new AuthProviderError("denied");
       return { pageId };
@@ -956,22 +1183,26 @@ export class PhotobookService {
     }
   }
 
-  async createPage(
-    session: string,
-    bookId: string,
-    input: unknown,
-  ): Promise<{ pageId: string }> {
+  async createPage(session: string, bookId: string, input: unknown): Promise<{ pageId: string }> {
     const tokenHash = sessionDigest(session);
     if (!uuid(bookId) || !input || typeof input !== "object" || Array.isArray(input))
       throw new AuthProviderError("invalid_input");
     const value = input as Record<string, unknown>;
     const hasSource = value.sourcePageId !== undefined;
     if (
-      Object.keys(value).some((key) => !["commandId", "expectedBookVersion", "sourcePageId", "expectedPageVersion"].includes(key)) ||
+      Object.keys(value).some(
+        (key) =>
+          !["commandId", "expectedBookVersion", "sourcePageId", "expectedPageVersion"].includes(
+            key,
+          ),
+      ) ||
       !uuid(value.commandId) ||
       typeof value.expectedBookVersion !== "string" ||
       !/^[1-9]\d*$/.test(value.expectedBookVersion) ||
-      (hasSource && (!uuid(value.sourcePageId) || !Number.isSafeInteger(value.expectedPageVersion) || Number(value.expectedPageVersion) < 1)) ||
+      (hasSource &&
+        (!uuid(value.sourcePageId) ||
+          !Number.isSafeInteger(value.expectedPageVersion) ||
+          Number(value.expectedPageVersion) < 1)) ||
       (!hasSource && value.expectedPageVersion !== undefined)
     )
       throw new AuthProviderError("invalid_input");
@@ -1008,7 +1239,9 @@ export class PhotobookService {
     const value = input as Record<string, unknown>;
     const pages = value.pages;
     if (
-      Object.keys(value).some((key) => !["commandId", "expectedBookVersion", "pages"].includes(key)) ||
+      Object.keys(value).some(
+        (key) => !["commandId", "expectedBookVersion", "pages"].includes(key),
+      ) ||
       !uuid(value.commandId) ||
       typeof value.expectedBookVersion !== "string" ||
       !/^[1-9]\d*$/.test(value.expectedBookVersion) ||
@@ -1031,13 +1264,7 @@ export class PhotobookService {
     try {
       const result = await this.db.query<{ reorder_photobook_pages: boolean }>(
         "SELECT app_internal.reorder_photobook_pages($1,$2,$3,$4,$5)",
-        [
-          tokenHash,
-          value.commandId,
-          bookId,
-          value.expectedBookVersion,
-          JSON.stringify(pages),
-        ],
+        [tokenHash, value.commandId, bookId, value.expectedBookVersion, JSON.stringify(pages)],
       );
       if (!result.rows[0]?.reorder_photobook_pages) throw new AuthProviderError("denied");
     } catch (error) {
@@ -1053,7 +1280,12 @@ export class PhotobookService {
     await this.pageRecoveryCommand("delete_photobook_page", session, bookId, pageId, input);
   }
 
-  async restorePage(session: string, bookId: string, pageId: string, input: unknown): Promise<void> {
+  async restorePage(
+    session: string,
+    bookId: string,
+    pageId: string,
+    input: unknown,
+  ): Promise<void> {
     await this.pageRecoveryCommand("restore_photobook_page", session, bookId, pageId, input);
   }
 
@@ -1065,18 +1297,40 @@ export class PhotobookService {
     input: unknown,
   ): Promise<void> {
     const tokenHash = sessionDigest(session);
-    if (!uuid(bookId) || !uuid(pageId) || !input || typeof input !== "object" || Array.isArray(input))
+    if (
+      !uuid(bookId) ||
+      !uuid(pageId) ||
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input)
+    )
       throw new AuthProviderError("invalid_input");
     const value = input as Record<string, unknown>;
-    if (Object.keys(value).some((key) => !["commandId", "expectedBookVersion", "expectedPageVersion", "confirmed"].includes(key)) ||
-      !uuid(value.commandId) || typeof value.expectedBookVersion !== "string" ||
-      !/^[1-9]\d*$/.test(value.expectedBookVersion) || !Number.isSafeInteger(value.expectedPageVersion) ||
-      Number(value.expectedPageVersion) < 1 || value.confirmed !== true)
+    if (
+      Object.keys(value).some(
+        (key) =>
+          !["commandId", "expectedBookVersion", "expectedPageVersion", "confirmed"].includes(key),
+      ) ||
+      !uuid(value.commandId) ||
+      typeof value.expectedBookVersion !== "string" ||
+      !/^[1-9]\d*$/.test(value.expectedBookVersion) ||
+      !Number.isSafeInteger(value.expectedPageVersion) ||
+      Number(value.expectedPageVersion) < 1 ||
+      value.confirmed !== true
+    )
       throw new AuthProviderError("invalid_input");
     try {
       const result = await this.db.query<Record<string, string>>(
         `SELECT app_internal.${functionName}($1,$2,$3,$4,$5,$6,$7) AS page_id`,
-        [tokenHash, value.commandId, bookId, pageId, value.expectedBookVersion, value.expectedPageVersion, value.confirmed],
+        [
+          tokenHash,
+          value.commandId,
+          bookId,
+          pageId,
+          value.expectedBookVersion,
+          value.expectedPageVersion,
+          value.confirmed,
+        ],
       );
       if (!result.rows[0]?.page_id) throw new AuthProviderError("denied");
     } catch (error) {

@@ -12,6 +12,7 @@ import { photobookTypographyStyle } from "../typography";
 
 type TextElement = { id: string; type: "text"; text: string; role?: "body" | "canvas"; typography?: unknown };
 type StickerElement = { id: string; type: "sticker"; emoji: string };
+type ShapeElement = { id: string; type: "shape"; shape: "rectangle" | "ellipse"; fillColor: string; borderColor: string; borderWidth: number; opacity: number; rotation?: number; layout?: { x: number; y: number; width: number; height: number } };
 type BookDetail = { id: string; title: string; description: string | null; orientation: "portrait" | "landscape"; status: string; version: string; can_edit: boolean; can_manage_pages: boolean; can_manage_page_access: boolean; pages: { id: string; pageOrder: number; title: string; version: number; accessMode?: "inherited" | "private"; canManage?: boolean; content: { elements: unknown[] } }[]; deletedPages: { id: string; pageOrder: number; title: string; version: number; accessMode: "inherited" | "private" }[] };
 type EditablePage = BookDetail["pages"][number];
 type RecoveryPage = Pick<EditablePage, "id" | "pageOrder" | "title" | "version" | "accessMode">;
@@ -39,6 +40,20 @@ function pageStickerElements(page: EditablePage | undefined): StickerElement[] {
     "type" in element && element.type === "sticker" && "id" in element && typeof element.id === "string" &&
     "emoji" in element && typeof element.emoji === "string",
   );
+}
+
+function pageCanvasShapeElements(page: EditablePage | undefined): ShapeElement[] {
+  return (page?.content.elements ?? []).filter((element): element is ShapeElement => {
+    if (!element || typeof element !== "object" || !("id" in element) || typeof element.id !== "string" ||
+      !("type" in element) || element.type !== "shape" || !("shape" in element) ||
+      (element.shape !== "rectangle" && element.shape !== "ellipse") || !("fillColor" in element) ||
+      typeof element.fillColor !== "string" || !/^#[0-9a-fA-F]{6}$/.test(element.fillColor) ||
+      !("borderColor" in element) || typeof element.borderColor !== "string" || !/^#[0-9a-fA-F]{6}$/.test(element.borderColor) ||
+      !("borderWidth" in element) || typeof element.borderWidth !== "number" || element.borderWidth < 0 || element.borderWidth > 24 ||
+      !("opacity" in element) || typeof element.opacity !== "number" || element.opacity < 0 || element.opacity > 1 ||
+      ("hidden" in element && element.hidden === true)) return false;
+    return true;
+  });
 }
 
 function PagePrivacyManager({
@@ -590,6 +605,19 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
             {pageCanvasTextElements(displayPage).map((element) => (
               <p className={styles.lede} style={photobookTypographyStyle(element.typography)} key={element.id}>{element.text}</p>
             ))}
+            {pageCanvasShapeElements(displayPage).length > 0 && (
+              <div className={styles.readerCanvas} role="img" aria-label="Các hình trên trang photobook">
+                {pageCanvasShapeElements(displayPage).map((shape) => {
+                  const layout = shape.layout ?? { x: 0.4, y: 0.4, width: 0.2, height: 0.2 };
+                  return <span key={shape.id} data-element-type="shape" data-element-id={shape.id} style={{
+                    left: `${layout.x * 100}%`, top: `${layout.y * 100}%`, width: `${layout.width * 100}%`, height: `${layout.height * 100}%`,
+                    backgroundColor: shape.fillColor, border: `${shape.borderWidth}px solid ${shape.borderColor}`,
+                    borderRadius: shape.shape === "ellipse" ? "50%" : "0.15rem", opacity: shape.opacity,
+                    transform: `rotate(${shape.rotation ?? 0}deg)`,
+                  }} />;
+                })}
+              </div>
+            )}
           </>
         )}
         {displayPage && <PhotobookPageMedia bookId={bookId} pageId={displayPage.id} pageVersion={displayPage.version} elements={displayPage.content.elements} canEdit={book.can_edit && book.status === "draft"} onPlaced={loadBook} />}
