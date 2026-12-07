@@ -5,7 +5,7 @@ import { ProfileService } from "../src/modules/account-platform/profile/service.
 import { readFileSync } from "node:fs";
 import { afterAll, expect, test } from "vitest";
 import sharp from "sharp";
-import { MediaVariantService } from "../src/modules/media-library/media/variant.server";
+import { MediaVariantService } from "../src/modules/media-library/media/delivery/variant.server";
 import { PrivateStorage } from "../src/server/shared/private-storage.server";
 import { localStorageToken } from "../e2e/support/local-storage";
 import {

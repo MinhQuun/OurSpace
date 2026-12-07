@@ -1,4 +1,4 @@
-import { uploadRuntime } from "@/server/media-library/media-upload-runtime.server";
+import { uploadRuntime } from "@/server/media-library/uploads/media-upload-runtime.server";
 export const runtime = "nodejs";
 async function handle(request: Request) {
   try {

@@ -1,4 +1,4 @@
-import { mediaExportHandler } from "@/server/media-library/media-export-http.server";
+import { mediaExportHandler } from "@/server/media-library/exports/media-export-http.server";
 import { authRuntime } from "@/server/account-platform/auth-runtime.server";
 
 export const runtime = "nodejs";

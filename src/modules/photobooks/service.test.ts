@@ -326,6 +326,24 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it("validates and stores only a built-in photobook sticker", async () => {
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const elementId = "50000000-0000-4000-8000-000000000001";
+    query.mockResolvedValue({ rows: [{ add_photobook_page_sticker: pageId }] });
+    await expect(service.addPageSticker(token, bookId, pageId, {
+      commandId, expectedVersion: 3, elementId, emoji: "❤️", confirmed: true,
+    })).resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.add_photobook_page_sticker($1,$2,$3,$4,$5,$6,$7,$8)",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 3, elementId, "❤️", true],
+    );
+    query.mockReset();
+    await expect(service.addPageSticker(token, bookId, pageId, {
+      commandId, expectedVersion: 3, elementId, emoji: "<script>", confirmed: true,
+    })).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it("sets only inherited or private Page access through the confirmed owner command", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     query.mockResolvedValue({

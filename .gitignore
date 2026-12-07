@@ -43,6 +43,8 @@ playwright-report/
 backups/
 dumps/
 uploads/
+!src/modules/media-library/media/uploads/
+!src/server/media-library/uploads/
 
 # -----------------------------------------------------------------------------
 # 07. Archives & Media

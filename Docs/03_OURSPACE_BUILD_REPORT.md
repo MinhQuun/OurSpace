@@ -3333,3 +3333,11 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Cập nhật import trong source, integration tests, hướng dẫn code, goal runbook và `Docs/STORAGE_LOCAL.md`. Thêm quy tắc format CSS/SCSS vào `Docs/05_OURSPACE_CODE_RULES.md` và định hướng cây thư mục dựa trên QLVB.
 - Kiểm tra: `npm run lint`, `npm run typecheck`, `git diff --check` đều đạt; 62 wrapper API được kiểm kê, không còn `_handlers`/`_shared` dưới `src/app/api`, không còn import source trỏ đến các đường dẫn server trước khi nhóm. Không chạy test suite theo phạm vi đã chốt.
 - Bản nháp M01 Stage05.23 đã được checkpoint trong Git stash trước khi di chuyển; sau khi hoàn tất cấu trúc, cần khôi phục lại để tiếp tục độc lập.
+### Tổ chức source theo feature trên toàn dự án — 2026-12-07
+
+- Bổ sung vào Code Rules ngưỡng rà soát khoảng 10 file trực tiếp cho mọi `src/modules/<domain>` và `src/server/<domain>`. Đây là ngưỡng rà soát, không phải yêu cầu tách; chỉ chia khi có các nhóm trách nhiệm rõ, giữ nguyên nhóm nghiệp vụ thống nhất và không tạo thư mục rỗng.
+- Chia Photobooks thành `library`, `editor`, `page-media` và `pdf-export`; tên file rút gọn theo feature. CSS Module dùng chung đổi tên thành `photobook-shared.module.css`; CSS riêng đi cùng component.
+- Chia Media Library UI thành `gallery`, `albums`, `viewer`, `exports` và giữ `upload`, `storage`. Chia dịch vụ media thành `exports`, `images`, `uploads`, `delivery`, để `service.server.ts` cùng các kiểm thử của service tổng hợp ở thư mục gốc. Chia server adapters thành `exports`, `uploads`, `delivery`.
+- Cập nhật import trong App Router, route API, module, scripts và integration tests. URL page/API và hành vi nghiệp vụ không đổi. Giữ nguyên `account-platform/auth` vì các file ở đó cùng trách nhiệm.
+- Kiểm tra đạt: `npm run lint`, `npm run typecheck` và `git diff --check`. Rà source không còn import tới các đường dẫn cũ; các route/page entrypoint giữ nguyên vị trí và URL, chỉ đổi import. Không thêm hoặc chạy test suite.
+- Checkpoint M01 Stage05.23 đã được khôi phục vào working tree sau khi di chuyển; các thay đổi tính năng vẫn tách riêng và chưa commit.

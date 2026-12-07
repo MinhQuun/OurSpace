@@ -1,4 +1,4 @@
-import { mediaExportCancelHandler } from "@/server/media-library/media-export-cancel-http.server";
+import { mediaExportCancelHandler } from "@/server/media-library/exports/media-export-cancel-http.server";
 import { authRuntime } from "@/server/account-platform/auth-runtime.server";
 
 export const runtime = "nodejs";

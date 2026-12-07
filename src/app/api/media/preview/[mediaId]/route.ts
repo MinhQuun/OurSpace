@@ -1,4 +1,4 @@
-import { previewRuntime } from "@/server/media-library/media-preview-runtime.server";
+import { previewRuntime } from "@/server/media-library/delivery/media-preview-runtime.server";
 export const runtime = "nodejs";
 export async function GET(
   request: Request,

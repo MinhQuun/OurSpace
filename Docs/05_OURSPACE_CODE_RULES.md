@@ -45,6 +45,9 @@ Giữ mã `Mxx` trong tài liệu yêu cầu, nhãn task, schema database và t�
 
 - Dùng chữ thường và dấu gạch nối cho tên ghép, ví dụ `media-library`, `travel-planner`.
 - Chỉ tạo thư mục con khi nó phân biệt được một domain hoặc nhóm trách nhiệm rõ ràng. Ví dụ `media-library/media/` và `media-library/albums/`.
+- Áp dụng quy tắc chia feature cho mọi phân hệ và cả `src/server/<business-domain>/`: khi một thư mục có khoảng 10 file trực tiếp trở lên, rà soát xem chúng thuộc các nhóm nghiệp vụ riêng hay không. Đây là ngưỡng rà soát, không phải yêu cầu tự động tách.
+- Nếu có các nhóm rõ ràng, tạo thư mục con theo feature như `library`, `editor`, `uploads`, `exports` hoặc `delivery`. Đặt component, CSS Module, kiểu dữ liệu, service và test cạnh nhóm sở hữu chúng; cập nhật tất cả import khi di chuyển.
+- Nếu các file cùng phục vụ một trách nhiệm, giữ chúng cùng nhau dù số lượng lớn. Không chia chỉ để đạt số file thấp, không tạo cây thư mục sâu chỉ có một file và không tạo thư mục rỗng.
 - Tránh lặp lại tên thư mục cha trong tên con, trừ khi tên con cần thiết khi đọc độc lập.
 - Không dùng tên chỉ có số, chữ viết tắt khó hiểu hoặc tên chung chung như `misc`, `common2`, `new-folder`.
 
@@ -67,7 +70,7 @@ src/
 ```
 
 - Page và API route trong `src/app` làm entrypoint mỏng, gọi feature/module tương ứng. Không di chuyển hoặc đổi tên route theo cách làm đổi URL Next.js.
-- Trong `src/modules/<business-domain>`, đặt các file gần feature chịu trách nhiệm; tạo thư mục con như `library`, `editor`, `upload` hoặc `permissions` khi có một nhóm code thực sự cần gom. Không tạo sẵn `components`, `services`, `types` rỗng cho mọi feature.
+- Trong `src/modules/<business-domain>` và `src/server/<business-domain>`, đặt các file gần feature chịu trách nhiệm và áp dụng ngưỡng rà soát cùng quy tắc nhóm ở phần **Quy tắc đặt tên thư mục con**. Không tạo sẵn `components`, `services`, `types` rỗng cho mọi feature.
 - UI dùng chung toàn ứng dụng thuộc layout hoặc shared UI phù hợp; code chỉ được nhiều feature trong cùng module dùng thì nằm trong module đó. Không biến `shared` thành nơi chứa code chưa xác định chủ sở hữu.
 - Chia sẻ giữa module phải qua primitive/hợp đồng rõ trong `src/domain` hoặc adapter được sở hữu trong `src/server`; tránh gom nghiệp vụ mọi module vào một thư mục `Business`, `Services` hay `Models` toàn cục.
 - Giữ `M01`–`M10` làm mã truy vết trong tài liệu và task; tên thư mục source vẫn dùng tiếng Anh theo bảng module ở trên.
@@ -90,7 +93,7 @@ src/
 Ví dụ:
 
 ```ts
-import { authRuntime } from "@/server/auth-runtime.server";
+import { authRuntime } from "@/server/account-platform/auth-runtime.server";
 import { PhotobookService } from "@/modules/photobooks/service.server";
 ```
 

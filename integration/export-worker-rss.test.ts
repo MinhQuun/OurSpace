@@ -1,5 +1,5 @@
-import { MediaExportArtifactService } from "../src/modules/media-library/media/export-artifact.server";
-import { MediaExportWorker } from "../src/modules/media-library/media/export-worker.server";
+import { MediaExportArtifactService } from "../src/modules/media-library/media/exports/export-artifact.server";
+import { MediaExportWorker } from "../src/modules/media-library/media/exports/export-worker.server";
 import { createHmac, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { freemem } from "node:os";

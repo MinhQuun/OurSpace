@@ -78,6 +78,7 @@ export function photobookHttpHandler(deps: {
         | "updatePageLayout"
         | "updatePageTransform"
         | "updatePageElementState"
+        | "addPageSticker"
         | "placePageMedia"
         | "shareAndPlacePageMedia"
         | "removePageMedia"
@@ -366,6 +367,20 @@ export function photobookHttpHandler(deps: {
           access.session, bookId, pageId, { ...(await body(request) as object), elementId },
         );
         return json(result, 200);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+
+
+    async pageStickerPOST(request: NextRequest, bookId: string, pageId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.addPageSticker) return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.addPageSticker(access.session, bookId, pageId, await body(request));
+        return json(result, 201);
       } catch (error) {
         return failure(error);
       }

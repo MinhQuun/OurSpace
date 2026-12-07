@@ -1,5 +1,5 @@
 import Link from "next/link";
-import Gallery from "@/modules/media-library/features/media/gallery";
+import Gallery from "@/modules/media-library/features/media/gallery/gallery";
 
 export default function MediaPage() {
   return (
