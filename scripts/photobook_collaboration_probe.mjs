@@ -8,8 +8,8 @@ import * as Y from "yjs";
 
 import { createCollaborationServer } from "./photobook_collaboration_poc.mjs";
 
-const { DATABASE_URL, BOOK_ID, PAGE_ID, OWNER_TOKEN, EDITOR_TOKEN } = process.env;
-if (!DATABASE_URL || !BOOK_ID || !PAGE_ID || !OWNER_TOKEN || !EDITOR_TOKEN) {
+const { DATABASE_URL, BOOK_ID, PAGE_ID, OWNER_TOKEN, EDITOR_TOKEN, COLLABORATION_TEXT_ELEMENT_ID } = process.env;
+if (!DATABASE_URL || !BOOK_ID || !PAGE_ID || !OWNER_TOKEN || !EDITOR_TOKEN || !COLLABORATION_TEXT_ELEMENT_ID) {
   throw new Error("The disposable two-account collaboration fixture is incomplete.");
 }
 
@@ -251,11 +251,11 @@ try {
   assert.equal(canonical.rows[0].title, expectedText);
   const elements = canonical.rows[0].content.elements;
   assert.equal(elements.find((element) => element.type === "sticker")?.emoji, "🌙");
-  assert.equal(elements.find((element) => element.type === "text")?.text, expectedBody);
+  assert.equal(elements.find((element) => element.id === COLLABORATION_TEXT_ELEMENT_ID)?.text, expectedBody);
   assert.equal(Number((await pool.query(
     "SELECT version FROM m01.pages WHERE id=$1",
     [PAGE_ID],
-  )).rows[0].version), 3);
+  )).rows[0].version), 4);
 
   process.stdout.write(JSON.stringify({
     result: "passed",

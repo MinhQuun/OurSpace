@@ -9,16 +9,26 @@ import PhotobookPageMedia from "../page-media/page-media";
 import PhotobookPdfExport from "../pdf-export/pdf-export";
 import PhotobookAdvancedLayoutEditor from "./advanced-layout-editor";
 
-type TextElement = { id: string; type: "text"; text: string };
+type TextElement = { id: string; type: "text"; text: string; role?: "body" | "canvas" };
 type StickerElement = { id: string; type: "sticker"; emoji: string };
 type BookDetail = { id: string; title: string; description: string | null; orientation: "portrait" | "landscape"; status: string; version: string; can_edit: boolean; can_manage_pages: boolean; can_manage_page_access: boolean; pages: { id: string; pageOrder: number; title: string; version: number; accessMode?: "inherited" | "private"; canManage?: boolean; content: { elements: unknown[] } }[]; deletedPages: { id: string; pageOrder: number; title: string; version: number; accessMode: "inherited" | "private" }[] };
 type EditablePage = BookDetail["pages"][number];
 type RecoveryPage = Pick<EditablePage, "id" | "pageOrder" | "title" | "version" | "accessMode">;
 
 function pageTextElement(page: EditablePage | undefined): TextElement | undefined {
-  return page?.content.elements.find((element): element is TextElement =>
-    !!element && typeof element === "object" && (!("hidden" in element) || element.hidden !== true) && "type" in element && element.type === "text" &&
+  const textElements = (page?.content.elements ?? []).filter((element): element is TextElement =>
+    !!element && typeof element === "object" && (! ("hidden" in element) || element.hidden !== true) && "type" in element && element.type === "text" &&
     "id" in element && typeof element.id === "string" && "text" in element && typeof element.text === "string",
+  );
+  return textElements.find((element) => element.role === "body") ??
+    textElements.find((element) => element.role !== "canvas");
+}
+
+function pageCanvasTextElements(page: EditablePage | undefined): TextElement[] {
+  return (page?.content.elements ?? []).filter((element): element is TextElement =>
+    !!element && typeof element === "object" && (! ("hidden" in element) || element.hidden !== true) && "type" in element && element.type === "text" &&
+    "role" in element && element.role === "canvas" && "id" in element && typeof element.id === "string" &&
+    "text" in element && typeof element.text === "string",
   );
 }
 
@@ -576,6 +586,9 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                 ))}
               </div>
             )}
+            {pageCanvasTextElements(displayPage).map((element) => (
+              <p className={styles.lede} key={element.id}>{element.text}</p>
+            ))}
           </>
         )}
         {displayPage && <PhotobookPageMedia bookId={bookId} pageId={displayPage.id} pageVersion={displayPage.version} elements={displayPage.content.elements} canEdit={book.can_edit && book.status === "draft"} onPlaced={loadBook} />}

@@ -33,6 +33,7 @@ function createHandler(options?: {
     updatePageTransform: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     updatePageElementState: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     addPageSticker: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
+    addPageTextElement: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     placePageMedia: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     removePageMedia: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     setPageAccessMode: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
@@ -435,6 +436,21 @@ describe("photobook HTTP boundary", () => {
     expect(response.status).toBe(201);
     expect(await response.json()).toEqual({ pageId });
     expect(photobooks.addPageSticker).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, input);
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+  });
+
+  it("authenticates and rate-limits freeform Page text element creation", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const input = { commandId: bookId, expectedVersion: 4, elementId: "50000000-0000-4000-8000-000000000001", text: "Our first trip", confirmed: true };
+    const response = await handler.pageTextElementPOST(
+      request(`/api/photobooks/${bookId}/pages/${pageId}/text-elements`, { method: "POST", body: input }),
+      bookId,
+      pageId,
+    );
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ pageId });
+    expect(photobooks.addPageTextElement).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, input);
     expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
   });
 

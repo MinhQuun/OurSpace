@@ -27,6 +27,7 @@ test("photobook library creates a private book and hides it from another account
   const otherToken = randomBytes(32).toString("base64url");
   let bookId = "";
   let stickerId = "";
+  let textElementId = "";
   let failPdfVariantOnce = false;
   let allowOtherActorMedia = false;
   try {
@@ -276,6 +277,26 @@ test("photobook library creates a private book and hides it from another account
     });
     await expect(page.locator(`[data-element-type][data-element-id="${stickerId}"]`)).toBeVisible();
     expect((await db.query("SELECT count(*)::int AS count FROM m02.media_usage_links WHERE consumer_resource_id=$1 AND placement_id=$2 AND media_id=$3 AND revoked_at IS NULL", [pageId, placedElement!.id, mediaId])).rows[0].count).toBe(1);
+    await page.getByLabel("Nội dung văn bản mới").fill("Ngày đầu tiên cùng nhau");
+    const textElementResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/text-elements`) && response.request().method() === "POST",
+    );
+    const textElementRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Thêm văn bản" }).click();
+    expect((await textElementResponse).status()).toBe(201);
+    await textElementRefresh;
+    textElementId = (await db.query(
+      "SELECT value->>'id' AS id FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'type'='text' AND value->>'text'='Ngày đầu tiên cùng nhau'",
+      [pageId],
+    )).rows[0].id as string;
+    await expect(page.locator(`[data-element-type][data-element-id="${textElementId}"]`)).toBeVisible();
+    expect((await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, textElementId])).rows[0].value).toMatchObject({
+      id: textElementId,
+      type: "text",
+      text: "Ngày đầu tiên cùng nhau",
+      rotation: 0,
+      layout: { x: 0.12, y: 0.18, width: 0.76, height: 0.2 },
+    });
     await page.setViewportSize({ width: 1280, height: 900 });
     const blankPageResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages`) && response.request().method() === "POST",
@@ -442,7 +463,8 @@ test("photobook library creates a private book and hides it from another account
       { id: placedElement!.id, type: "image", mediaId, variantId, rotation: 90, hidden: false, locked: false, layout: expect.objectContaining({ x: expect.any(Number), y: expect.any(Number), width: expect.any(Number), height: expect.any(Number) }) },
       { id: legacyElementId, type: "sticker", emoji: "🌙" },
       { id: stickerId, type: "sticker", emoji: "❤️", rotation: 0, layout: { x: 0.43, y: 0.38, width: 0.14, height: 0.14 } },
-      { id: expect.any(String), type: "text", text: "Published text" },
+      { id: textElementId, type: "text", text: "Ngày đầu tiên cùng nhau", role: "canvas", rotation: 0, layout: { x: 0.12, y: 0.18, width: 0.76, height: 0.2 } },
+      { id: expect.any(String), type: "text", text: "Published text", role: "body" },
     ]);
 
     await db.query("UPDATE m01.photobooks SET title='PDF Test Book',description=NULL WHERE id=$1", [bookId]);
@@ -570,6 +592,7 @@ test("photobook library creates a private book and hides it from another account
     await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
     await expect(page.getByRole("heading", { name: "Edited cover", exact: true })).toBeVisible();
     await expect(page.getByRole("region", { name: "Edited cover" }).getByText("Published text", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Edited cover" }).getByText("Ngày đầu tiên cùng nhau", { exact: true })).toBeVisible();
     await expect(page.getByRole("region", { name: "Edited cover" }).getByRole("img", { name: "Sticker ❤️" })).toBeVisible();
     const readerNavigation = page.getByRole("navigation", { name: "Điều hướng trang đã xuất bản" });
     await expect(readerNavigation).toBeVisible();

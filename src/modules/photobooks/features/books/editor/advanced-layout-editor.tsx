@@ -38,6 +38,13 @@ type StickerCommand = {
   emoji: string;
   confirmed: true;
 };
+type TextElementCommand = {
+  commandId: string;
+  expectedVersion: number;
+  elementId: string;
+  text: string;
+  confirmed: true;
+};
 type Command = {
   commandId: string;
   expectedVersion: number;
@@ -186,6 +193,7 @@ export default function PhotobookAdvancedLayoutEditor({
   const pendingTransformRequest = useRef<TransformCommand | null>(null);
   const pendingStateRequest = useRef<ElementStateCommand | null>(null);
   const pendingStickerRequest = useRef<StickerCommand | null>(null);
+  const pendingTextElementRequest = useRef<TextElementCommand | null>(null);
   const pendingLayoutHistory = useRef<CanvasHistoryEntry | null>(null);
   const pendingTransformHistory = useRef<CanvasHistoryEntry | null>(null);
   const pendingStateHistory = useRef<CanvasHistoryEntry | null>(null);
@@ -202,6 +210,9 @@ export default function PhotobookAdvancedLayoutEditor({
   const [stateSaving, setStateSaving] = useState(false);
   const [stickerSaving, setStickerSaving] = useState(false);
   const [stickerPending, setStickerPending] = useState(false);
+  const [textElementSaving, setTextElementSaving] = useState(false);
+  const [textElementPending, setTextElementPending] = useState(false);
+  const [newText, setNewText] = useState("Văn bản mới");
   const [historyAvailability, setHistoryAvailability] = useState({ canUndo: false, canRedo: false });
   const [feedback, setFeedback] = useState("");
   const canvasElements = getElements(elements);
@@ -504,7 +515,7 @@ export default function PhotobookAdvancedLayoutEditor({
   };
 
   const applyHistory = async (direction: "undo" | "redo") => {
-    if (saving || pending || transformSaving || transformPending || stateSaving || statePending || stickerSaving || stickerPending) return;
+    if (saving || pending || transformSaving || transformPending || stateSaving || statePending || stickerSaving || stickerPending || textElementSaving || textElementPending) return;
     const source = direction === "undo" ? undoHistory.current : redoHistory.current;
     const entry = source.at(-1);
     if (!entry) return;
@@ -605,7 +616,7 @@ export default function PhotobookAdvancedLayoutEditor({
   };
 
   const submitSticker = async (emoji: string, retry = false) => {
-    if (saving || transformSaving || stateSaving || stickerSaving || (!retry && (pending || transformPending || statePending || stickerPending))) return;
+    if (saving || transformSaving || stateSaving || stickerSaving || textElementSaving || (!retry && (pending || transformPending || statePending || stickerPending || textElementPending))) return;
     const command = retry ? pendingStickerRequest.current : {
       commandId: crypto.randomUUID(),
       expectedVersion: pageVersion,
@@ -652,6 +663,57 @@ export default function PhotobookAdvancedLayoutEditor({
       setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh thêm sticker.");
     } finally {
       setStickerSaving(false);
+    }
+  };
+
+  const submitTextElement = async (retry = false) => {
+    if (saving || transformSaving || stateSaving || stickerSaving || textElementSaving || (!retry && (pending || transformPending || statePending || stickerPending || textElementPending))) return;
+    const command = retry ? pendingTextElementRequest.current : {
+      commandId: crypto.randomUUID(),
+      expectedVersion: pageVersion,
+      elementId: crypto.randomUUID(),
+      text: newText,
+      confirmed: true as const,
+    };
+    if (!command) return;
+    if (!retry) pendingTextElementRequest.current = command;
+    setTextElementSaving(true);
+    setFeedback("");
+    try {
+      const response = await fetch(
+        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/text-elements`,
+        {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(command),
+        },
+      );
+      if (!response.ok) {
+        if (response.status === 409 || response.status === 403 || response.status === 404 || response.status === 400) {
+          pendingTextElementRequest.current = null;
+          setTextElementPending(false);
+          setFeedback(response.status === 409
+            ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi thêm văn bản."
+            : response.status === 403 || response.status === 404
+              ? "Quyền sửa trang đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục."
+              : "Không thể thêm văn bản này.");
+        } else {
+          setTextElementPending(true);
+          setFeedback("Chưa xác nhận được lần thêm văn bản. Thử lại đúng thao tác đã gửi để kiểm tra trạng thái.");
+        }
+        return;
+      }
+      pendingTextElementRequest.current = null;
+      setTextElementPending(false);
+      setSelectedId(command.elementId);
+      setFeedback("Đã thêm văn bản vào trang.");
+      await onSaved();
+    } catch {
+      setTextElementPending(true);
+      setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh thêm văn bản.");
+    } finally {
+      setTextElementSaving(false);
     }
   };
 
@@ -734,7 +796,7 @@ export default function PhotobookAdvancedLayoutEditor({
           type="button"
           aria-label="Hoàn tác Canvas"
           onClick={() => void applyHistory("undo")}
-          disabled={!historyAvailability.canUndo || saving || pending || transformSaving || transformPending || stateSaving || statePending || stickerSaving || stickerPending}
+          disabled={!historyAvailability.canUndo || saving || pending || transformSaving || transformPending || stateSaving || statePending || stickerSaving || stickerPending || textElementSaving || textElementPending}
         >
           Hoàn tác
         </button>
@@ -742,7 +804,7 @@ export default function PhotobookAdvancedLayoutEditor({
           type="button"
           aria-label="Làm lại Canvas"
           onClick={() => void applyHistory("redo")}
-          disabled={!historyAvailability.canRedo || saving || pending || transformSaving || transformPending || stateSaving || statePending || stickerSaving || stickerPending}
+          disabled={!historyAvailability.canRedo || saving || pending || transformSaving || transformPending || stateSaving || statePending || stickerSaving || stickerPending || textElementSaving || textElementPending}
         >
           Làm lại
         </button>
@@ -756,13 +818,26 @@ export default function PhotobookAdvancedLayoutEditor({
               key={sticker.emoji}
               aria-label={`Thêm sticker ${sticker.label}`}
               onClick={() => void submitSticker(sticker.emoji)}
-              disabled={saving || transformSaving || stateSaving || stickerSaving || pending || transformPending || statePending || stickerPending}
+              disabled={saving || transformSaving || stateSaving || stickerSaving || textElementSaving || pending || transformPending || statePending || stickerPending || textElementPending}
             >
               <span aria-hidden="true">{sticker.emoji}</span>
               <span>{sticker.label}</span>
             </button>
           ))}
         </div>
+      </div>
+      <div className={styles.stickerLibrary} role="group" aria-label="Thêm văn bản tự do">
+        <label>
+          Nội dung văn bản mới
+          <textarea value={newText} onChange={(event) => setNewText(event.target.value)} disabled={textElementSaving || textElementPending} />
+        </label>
+        <button
+          type="button"
+          onClick={() => void submitTextElement()}
+          disabled={saving || transformSaving || stateSaving || stickerSaving || textElementSaving || pending || transformPending || statePending || stickerPending || textElementPending}
+        >
+          {textElementSaving ? "Đang thêm văn bản…" : "Thêm văn bản"}
+        </button>
       </div>
       <div
         ref={canvasRef}
@@ -953,6 +1028,11 @@ export default function PhotobookAdvancedLayoutEditor({
       {stickerPending && (
         <button type="button" onClick={() => void submitSticker(pendingStickerRequest.current?.emoji ?? "", true)} disabled={stickerSaving}>
           Thử lại lần thêm sticker
+        </button>
+      )}
+      {textElementPending && (
+        <button type="button" onClick={() => void submitTextElement(true)} disabled={textElementSaving}>
+          Thử lại lần thêm văn bản
         </button>
       )}
       {feedback && <p role="status" className={styles.feedback}>{feedback}</p>}
