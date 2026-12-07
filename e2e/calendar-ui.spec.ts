@@ -161,6 +161,39 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await expect(page.getByText("4 sự kiện có quyền xem", { exact: true })).toBeVisible();
     await expect(page.getByText("18:30", { exact: true })).toHaveCount(2);
 
+    await page.getByLabel("Đến ngày").fill("2028-11-01");
+    await expect(page.getByRole("heading", { name: "tháng 11 năm 2028" })).toBeVisible();
+    await page.getByRole("gridcell", { name: /Chủ Nhật, 5 tháng 11, 2028/i }).click();
+    await page.getByRole("button", { name: "Tạo sự kiện ngày này" }).click();
+    await page.getByRole("radio", { name: "Sự kiện có giờ" }).check();
+    await page.getByLabel(/Tiêu đề/).fill("Repeated hour requires an offset");
+    await page.getByLabel("Múi giờ IANA").fill("America/New_York");
+    await page.getByLabel("Bắt đầu").fill("2028-11-05T01:30");
+    await page.getByRole("button", { name: "Lưu sự kiện riêng tư" }).click();
+    await expect(page.getByText(/Chọn độ lệch UTC cho lần xuất hiện/)).toBeVisible();
+    const repeatedHourBeforeChoice = await db.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM m05.events WHERE owner_id=$1 AND title=$2",
+      [owners[0], "Repeated hour requires an offset"],
+    );
+    expect(repeatedHourBeforeChoice.rows[0].count).toBe("0");
+    await page.getByRole("radio", { name: /UTC−04:00 · lần 1/ }).check();
+    const repeatedHourCreatePromise = page.waitForResponse((response) =>
+      response.url().endsWith("/api/calendar/events") &&
+      response.request().method() === "POST" &&
+      response.status() === 201,
+    );
+    await page.getByRole("button", { name: "Lưu sự kiện riêng tư" }).click();
+    const repeatedHourCreate = await repeatedHourCreatePromise;
+    const repeatedHourResult = await repeatedHourCreate.json() as { event: { id: string } };
+    privateEventIds.push(repeatedHourResult.event.id);
+    const repeatedHourRecord = await db.query<{ start_offset_minutes: number }>(
+      "SELECT start_offset_minutes FROM m05.events WHERE id=$1",
+      [repeatedHourResult.event.id],
+    );
+    expect(repeatedHourRecord.rows[0].start_offset_minutes).toBe(-240);
+    await expect(page.getByRole("list").getByText("Repeated hour requires an offset", { exact: true })).toBeVisible();
+    await expect(page.getByText("1 sự kiện có quyền xem", { exact: true })).toBeVisible();
+
     await page.getByRole("button", { name: "Tạo sự kiện ngày này" }).click();
     await page.getByRole("radio", { name: "Sự kiện có giờ" }).check();
     await page.getByLabel(/Tiêu đề/).fill("Invalid DST gap must not save");
