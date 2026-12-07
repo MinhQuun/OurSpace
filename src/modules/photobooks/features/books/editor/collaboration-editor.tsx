@@ -5,6 +5,7 @@ import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/pro
 import * as Y from "yjs";
 
 import styles from "../photobook-shared.module.css";
+import { createPageUndoManager, PAGE_EDIT_ORIGIN } from "./collaboration-undo";
 
 type TicketResponse = { token: string; expiresAt: string; websocketUrl: string };
 type EditorStatus = "connecting" | "offline" | "saving" | "saved" | "error";
@@ -28,7 +29,7 @@ function replaceText(sharedText: Y.Text, value: string) {
   sharedText.doc?.transact(() => {
     if (removed > 0) sharedText.delete(prefix, removed);
     if (inserted) sharedText.insert(prefix, inserted);
-  });
+  }, PAGE_EDIT_ORIGIN);
 }
 
 export default function PhotobookCollaborationEditor({
@@ -52,8 +53,11 @@ export default function PhotobookCollaborationEditor({
   const [synced, setSynced] = useState(false);
   const [collaborators, setCollaborators] = useState<string[]>([]);
   const [message, setMessage] = useState("");
+  const [historyMessage, setHistoryMessage] = useState("");
+  const [history, setHistory] = useState({ canUndo: false, canRedo: false });
   const onSavedRef = useRef(onSaved);
   const documentRef = useRef<Y.Doc | null>(null);
+  const undoManagerRef = useRef<Y.UndoManager | null>(null);
 
   useEffect(() => {
     onSavedRef.current = onSaved;
@@ -64,6 +68,7 @@ export default function PhotobookCollaborationEditor({
     let document: Y.Doc | undefined;
     let provider: HocuspocusProvider | undefined;
     let websocket: HocuspocusProviderWebsocket | undefined;
+    let undoManager: Y.UndoManager | undefined;
     let saveRefresh: ReturnType<typeof setTimeout> | undefined;
     let unresolvedLocalUpdates = 0;
     const pendingUpdateHashes = new Map<string, number>();
@@ -109,6 +114,13 @@ export default function PhotobookCollaborationEditor({
 
         const sharedTitle = document.getText("page-title");
         const sharedText = document.getText("page-text");
+        undoManager = createPageUndoManager(sharedTitle, sharedText);
+        undoManagerRef.current = undoManager;
+        const syncHistory = () => setHistory({ canUndo: undoManager?.canUndo() ?? false, canRedo: undoManager?.canRedo() ?? false });
+        undoManager.on("stack-item-added", syncHistory);
+        undoManager.on("stack-item-popped", syncHistory);
+        undoManager.on("stack-cleared", syncHistory);
+        setHistory({ canUndo: false, canRedo: false });
         const syncFields = () => {
           setPageTitle(sharedTitle.toString());
           setPageText(sharedText.toString());
@@ -209,10 +221,36 @@ export default function PhotobookCollaborationEditor({
       if (saveRefresh) clearTimeout(saveRefresh);
       provider?.destroy();
       websocket?.destroy();
+      undoManager?.destroy();
+      if (undoManagerRef.current === undoManager) undoManagerRef.current = null;
+      setHistory({ canUndo: false, canRedo: false });
       document?.destroy();
       documentRef.current = null;
     };
   }, [bookId, pageId, role]);
+
+  const applyHistoryAction = (action: "undo" | "redo") => {
+    const manager = undoManagerRef.current;
+    const document = documentRef.current;
+    if (!manager || !document) return;
+    const title = document.getText("page-title");
+    const text = document.getText("page-text");
+    const beforeTitle = title.toString();
+    const beforeText = text.toString();
+    manager.stopCapturing();
+    const result = action === "undo" ? manager.undo() : manager.redo();
+    const changed = beforeTitle !== title.toString() || beforeText !== text.toString();
+    if (!result || !changed) {
+      setHistoryMessage(action === "undo"
+        ? "Người cộng tác đã thay đổi đoạn này; không thể hoàn tác an toàn."
+        : "Không thể làm lại thay đổi này an toàn sau chỉnh sửa cộng tác.");
+      if (result && action === "undo") manager.clear(false, true);
+      if (result && action === "redo") manager.clear(true, false);
+    } else {
+      setHistoryMessage("");
+    }
+    setHistory({ canUndo: manager.canUndo(), canRedo: manager.canRedo() });
+  };
 
   const statusLabel = status === "connecting" ? "Đang kết nối"
     : status === "offline" ? "Ngoại tuyến · Đang kết nối lại"
@@ -229,11 +267,33 @@ export default function PhotobookCollaborationEditor({
         <p>{role} · Trang {pageId.slice(0, 8)}</p>
         {collaborators.map((collaborator, index) => <p role="listitem" key={`${collaborator}-${index}`}>{collaborator}</p>)}
       </div>
+      <div className={styles.historyActions} role="group" aria-label="Lịch sử chỉnh sửa">
+        <button
+          type="button"
+          className={styles.inlineButton}
+          aria-label="Hoàn tác"
+          disabled={!synced || status === "error" || !history.canUndo}
+          onClick={() => applyHistoryAction("undo")}
+        >
+          Hoàn tác
+        </button>
+        <button
+          type="button"
+          className={styles.inlineButton}
+          aria-label="Làm lại"
+          disabled={!synced || status === "error" || !history.canRedo}
+          onClick={() => applyHistoryAction("redo")}
+        >
+          Làm lại
+        </button>
+      </div>
+      {historyMessage && <p role="status">{historyMessage}</p>}
       <label className={styles.field}>
         Tên trang
         <input
           value={pageTitle}
           disabled={!synced || status === "error"}
+          onBlur={() => undoManagerRef.current?.stopCapturing()}
           onChange={(event) => {
             const sharedTitle = documentRef.current?.getText("page-title");
             if (sharedTitle) replaceText(sharedTitle, event.target.value);
@@ -246,6 +306,7 @@ export default function PhotobookCollaborationEditor({
           rows={5}
           value={pageText}
           disabled={!synced || status === "error"}
+          onBlur={() => undoManagerRef.current?.stopCapturing()}
           onChange={(event) => {
             const sharedText = documentRef.current?.getText("page-text");
             if (sharedText) replaceText(sharedText, event.target.value);

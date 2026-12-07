@@ -1026,15 +1026,46 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     expect(canonical.content.elements).toEqual([{ id: textElement, type: "text", text: "Concurrent body" }]);
     expect(Number(canonical.version)).toBeGreaterThan(1);
 
+    await ownerPage.getByLabel("Nội dung chữ").fill("Concurrent body A");
+    await expect.poll(async () => (await db.query("SELECT content->'elements'->0->>'text' AS text FROM m01.pages WHERE id=$1", [pageId])).rows[0]?.text).toBe("Concurrent body A");
+    await editorPage.getByLabel("Nội dung chữ").fill("Concurrent body A B");
+    await Promise.all([
+      expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body A B"),
+      expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+      expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+    ]);
+
+    await ownerPage.getByRole("button", { name: "Hoàn tác" }).click();
+    await Promise.all([
+      expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body B"),
+      expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body B"),
+    ]);
+    await expect.poll(async () => (await db.query("SELECT content->'elements'->0->>'text' AS text FROM m01.pages WHERE id=$1", [pageId])).rows[0]?.text).toBe("Concurrent body B");
+    await Promise.all([
+      expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+      expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+    ]);
+
+    await ownerPage.getByRole("button", { name: "Làm lại" }).click();
+    await Promise.all([
+      expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body A B"),
+      expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body A B"),
+    ]);
+    await expect.poll(async () => (await db.query("SELECT content->'elements'->0->>'text' AS text FROM m01.pages WHERE id=$1", [pageId])).rows[0]?.text).toBe("Concurrent body A B");
+    await Promise.all([
+      expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+      expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+    ]);
+
     await ownerPage.reload();
     await expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible();
     await expect(ownerPage.getByLabel("Tên trang")).toHaveValue("Latest pending title");
-    await expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body");
+    await expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body A B");
 
     await db.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL", [bookId, editor]);
     await editorPage.getByLabel("Nội dung chữ").fill("Must not persist after revoke");
     await expect(editorPage.locator('[data-collaboration-status="error"], [data-collaboration-status="offline"]')).toBeVisible();
-    await expect.poll(async () => (await db.query("SELECT content->'elements'->0->>'text' AS text FROM m01.pages WHERE id=$1", [pageId])).rows[0]?.text).toBe("Concurrent body");
+    await expect.poll(async () => (await db.query("SELECT content->'elements'->0->>'text' AS text FROM m01.pages WHERE id=$1", [pageId])).rows[0]?.text).toBe("Concurrent body A B");
   } finally {
     if (bookId) await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1", [bookId]);
     await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id IN ($1,$2)", [ownerSession, editorSession]);

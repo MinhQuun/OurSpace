@@ -305,6 +305,15 @@
   text-decoration: underline;
   cursor: pointer;
 }
+.historyActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+.historyActions button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
 .readerNav {
   display: grid;
   gap: 0.5rem;
