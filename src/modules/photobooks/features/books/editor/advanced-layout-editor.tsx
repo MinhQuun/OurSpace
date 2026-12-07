@@ -4,12 +4,14 @@ import Image from "next/image";
 import { useRef, useState } from "react";
 import styles from "./advanced-layout-editor.module.css";
 import { matchesCanvasHistoryTarget, type CanvasHistoryEntry, type CanvasLayout, type CanvasSnapshot } from "./canvas-history";
+import { DEFAULT_PHOTOBOOK_TYPOGRAPHY, PHOTOBOOK_FONT_FAMILIES, parsePhotobookTypography, type PhotobookTypography } from "../typography";
 
 type Layout = CanvasLayout;
 type LayoutElement = {
   id: string;
   type: "text" | "image" | "sticker";
   text?: string;
+  typography: PhotobookTypography;
   emoji?: string;
   mediaId?: string;
   variantId?: string | null;
@@ -52,6 +54,16 @@ type TextEditCommand = {
   confirmed: true;
 };
 type PendingTextEdit = { elementId: string; command: TextEditCommand };
+type TypographyCommand = {
+  commandId: string;
+  expectedVersion: number;
+  fontFamily: PhotobookTypography["fontFamily"];
+  fontSize: number;
+  color: string;
+  textAlign: PhotobookTypography["textAlign"];
+  confirmed: true;
+};
+type PendingTypographyEdit = { elementId: string; command: TypographyCommand };
 type Command = {
   commandId: string;
   expectedVersion: number;
@@ -119,6 +131,7 @@ function getElements(elements: unknown[]): LayoutElement[] {
       id: value.id,
       type: value.type,
       text: typeof value.text === "string" ? value.text : undefined,
+      typography: parsePhotobookTypography(value.typography),
       emoji: typeof value.emoji === "string" ? value.emoji : undefined,
       mediaId: typeof value.mediaId === "string" ? value.mediaId : undefined,
       variantId: typeof value.variantId === "string" ? value.variantId : null,
@@ -202,6 +215,7 @@ export default function PhotobookAdvancedLayoutEditor({
   const pendingStickerRequest = useRef<StickerCommand | null>(null);
   const pendingTextElementRequest = useRef<TextElementCommand | null>(null);
   const pendingTextEditRequest = useRef<PendingTextEdit | null>(null);
+  const pendingTypographyRequest = useRef<PendingTypographyEdit | null>(null);
   const pendingLayoutHistory = useRef<CanvasHistoryEntry | null>(null);
   const pendingTransformHistory = useRef<CanvasHistoryEntry | null>(null);
   const pendingStateHistory = useRef<CanvasHistoryEntry | null>(null);
@@ -222,6 +236,9 @@ export default function PhotobookAdvancedLayoutEditor({
   const [textElementPending, setTextElementPending] = useState(false);
   const [textEditSaving, setTextEditSaving] = useState(false);
   const [textEditPending, setTextEditPending] = useState(false);
+  const [typographySaving, setTypographySaving] = useState(false);
+  const [typographyPending, setTypographyPending] = useState(false);
+  const [typographyDrafts, setTypographyDrafts] = useState<Record<string, PhotobookTypography>>({});
   const [textDrafts, setTextDrafts] = useState<Record<string, string>>({});
   const [newText, setNewText] = useState("Văn bản mới");
   const [historyAvailability, setHistoryAvailability] = useState({ canUndo: false, canRedo: false });
@@ -238,6 +255,9 @@ export default function PhotobookAdvancedLayoutEditor({
   const selectedTextDraft = selected?.type === "text"
     ? textDrafts[selected.id] ?? selected.text ?? ""
     : "";
+  const selectedTypography = selected?.type === "text"
+    ? typographyDrafts[selected.id] ?? selected.typography ?? DEFAULT_PHOTOBOOK_TYPOGRAPHY
+    : DEFAULT_PHOTOBOOK_TYPOGRAPHY;
 
   const syncHistoryAvailability = () => setHistoryAvailability({
     canUndo: undoHistory.current.length > 0,
@@ -788,6 +808,63 @@ export default function PhotobookAdvancedLayoutEditor({
     }
   };
 
+  const submitTypographyEdit = async (retry = false) => {
+    if (!retry && (selected?.type !== "text" || selected.locked || JSON.stringify(selectedTypography) === JSON.stringify(selected.typography))) return;
+    if (saving || transformSaving || stateSaving || textEditSaving || typographySaving ||
+      (!retry && (pending || transformPending || statePending || textEditPending || typographyPending))) return;
+    const elementId = retry ? pendingTypographyRequest.current?.elementId : selected?.id;
+    const command = retry ? pendingTypographyRequest.current?.command : selected ? {
+      commandId: crypto.randomUUID(),
+      expectedVersion: pageVersion,
+      ...selectedTypography,
+      confirmed: true as const,
+    } : null;
+    if (!elementId || !command) return;
+    if (!retry) pendingTypographyRequest.current = { elementId, command };
+    setTypographySaving(true);
+    setFeedback("");
+    try {
+      const response = await fetch(
+        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(elementId)}/typography`,
+        {
+          method: "PATCH",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(command),
+        },
+      );
+      if (!response.ok) {
+        if ([400, 403, 404, 409].includes(response.status)) {
+          pendingTypographyRequest.current = null;
+          setTypographyPending(false);
+          setFeedback(response.status === 409
+            ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi lưu kiểu chữ."
+            : response.status === 400
+              ? "Kiểu chữ không hợp lệ. Hãy chọn lại các giá trị được hỗ trợ."
+              : "Quyền sửa trang đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục.");
+        } else {
+          setTypographyPending(true);
+          setFeedback("Chưa xác nhận được lần lưu kiểu chữ. Thử lại đúng thao tác đã gửi.");
+        }
+        return;
+      }
+      pendingTypographyRequest.current = null;
+      setTypographyPending(false);
+      setTypographyDrafts((current) => {
+        const next = { ...current };
+        delete next[elementId];
+        return next;
+      });
+      setFeedback("Đã lưu kiểu chữ.");
+      await onSaved();
+    } catch {
+      setTypographyPending(true);
+      setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh lưu kiểu chữ.");
+    } finally {
+      setTypographySaving(false);
+    }
+  };
+
   const startPointer = (
     event: React.PointerEvent<HTMLElement>,
     element: LayoutElement,
@@ -947,7 +1024,7 @@ export default function PhotobookAdvancedLayoutEditor({
               onPointerDown={(event) => startPointer(event, element, "move")}
             >
               {element.type === "text" ? (
-                <span className={styles.textElement}>{element.text}</span>
+                <span className={styles.textElement} style={typographyDrafts[element.id] ?? element.typography}>{element.text}</span>
               ) : element.type === "sticker" ? (
                 <span className={styles.sticker} role="img" aria-label={`Sticker ${element.emoji}`}>{element.emoji}</span>
               ) : (
@@ -1042,6 +1119,34 @@ export default function PhotobookAdvancedLayoutEditor({
           </button>
         </fieldset>
       )}
+      {selected?.type === "text" && (
+        <fieldset className={styles.controls} disabled={saving || transformSaving || stateSaving || textEditSaving || typographySaving || typographyPending || selected.locked}>
+          <legend>Kiểu chữ</legend>
+          <label>
+            Phông chữ
+            <select value={selectedTypography.fontFamily} onChange={(event) => setTypographyDrafts((current) => ({ ...current, [selected.id]: { ...selectedTypography, fontFamily: event.target.value as PhotobookTypography["fontFamily"] } }))}>
+              {PHOTOBOOK_FONT_FAMILIES.map((family) => <option value={family} key={family}>{family}</option>)}
+            </select>
+          </label>
+          <label>
+            Cỡ chữ (px)
+            <input type="number" min={8} max={96} step={1} value={selectedTypography.fontSize} onChange={(event) => setTypographyDrafts((current) => ({ ...current, [selected.id]: { ...selectedTypography, fontSize: Number(event.target.value) } }))} />
+          </label>
+          <label>
+            Màu chữ
+            <input type="color" value={selectedTypography.color} onChange={(event) => setTypographyDrafts((current) => ({ ...current, [selected.id]: { ...selectedTypography, color: event.target.value } }))} />
+          </label>
+          <label>
+            Căn lề
+            <select value={selectedTypography.textAlign} onChange={(event) => setTypographyDrafts((current) => ({ ...current, [selected.id]: { ...selectedTypography, textAlign: event.target.value as PhotobookTypography["textAlign"] } }))}>
+              <option value="left">Trái</option><option value="center">Giữa</option><option value="right">Phải</option><option value="justify">Đều</option>
+            </select>
+          </label>
+          <button type="button" onClick={() => void submitTypographyEdit()} disabled={JSON.stringify(selectedTypography) === JSON.stringify(selected.typography) || pending || transformPending || statePending || textEditPending}>
+            {typographySaving ? "Đang lưu kiểu chữ…" : "Lưu kiểu chữ"}
+          </button>
+        </fieldset>
+      )}
       {selected && selectedLayout && (
         <fieldset className={styles.controls} disabled={saving || pending || transformSaving || transformPending || stateSaving || statePending || textEditSaving || textEditPending || selected.locked}>
           <legend>{selected.type === "text"
@@ -1130,6 +1235,9 @@ export default function PhotobookAdvancedLayoutEditor({
         <button type="button" onClick={() => void submitTextEdit(true)} disabled={textEditSaving}>
           Thử lại lần lưu văn bản
         </button>
+      )}
+      {typographyPending && selected && (
+        <button type="button" onClick={() => void submitTypographyEdit(true)} disabled={typographySaving}>Thử lại lần lưu kiểu chữ</button>
       )}
       {feedback && <p role="status" className={styles.feedback}>{feedback}</p>}
     </section>

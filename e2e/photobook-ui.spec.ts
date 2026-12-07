@@ -308,8 +308,27 @@ test("photobook library creates a private book and hides it from another account
     await editTextRefresh;
     const editedTextElement = (await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, textElementId])).rows[0].value;
     expect(editedTextElement).toMatchObject({ ...originalTextElement, text: "Ngày đầu tiên cùng nhau ở Đà Lạt" });
+    const textLayer = page.getByLabel("Các lớp trên trang").locator(`[data-element-id="${textElementId}"]`);
+    await textLayer.getByRole("button", { name: "Ngày đầu tiên cùng nhau ở Đà Lạt" }).click();
+    await page.getByLabel("Phông chữ").selectOption("Georgia");
+    await page.getByLabel("Cỡ chữ (px)").fill("26");
+    await page.getByLabel("Màu chữ").fill("#336699");
+    await page.getByLabel("Căn lề").selectOption("center");
+    const typographyResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${textElementId}/typography`) && response.request().method() === "PATCH",
+    );
+    const typographyRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Lưu kiểu chữ" }).click();
+    expect((await typographyResponse).status()).toBe(200);
+    await typographyRefresh;
+    const styledElement = (await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, textElementId])).rows[0].value;
+    expect(styledElement).toMatchObject({ ...editedTextElement, typography: { fontFamily: "Georgia", fontSize: 26, color: "#336699", textAlign: "center" } });
     await page.reload();
     await expect(page.getByText("Ngày đầu tiên cùng nhau ở Đà Lạt", { exact: true }).first()).toBeVisible();
+    const canvasText = page.locator(`[data-element-type="text"][data-element-id="${textElementId}"] span`);
+    await expect(canvasText).toHaveCSS("font-size", "26px");
+    await expect(canvasText).toHaveCSS("color", "rgb(51, 102, 153)");
+    await expect(canvasText).toHaveCSS("text-align", "center");
     await page.setViewportSize({ width: 1280, height: 900 });
     const blankPageResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages`) && response.request().method() === "POST",
@@ -476,7 +495,7 @@ test("photobook library creates a private book and hides it from another account
       { id: placedElement!.id, type: "image", mediaId, variantId, rotation: 90, hidden: false, locked: false, layout: expect.objectContaining({ x: expect.any(Number), y: expect.any(Number), width: expect.any(Number), height: expect.any(Number) }) },
       { id: legacyElementId, type: "sticker", emoji: "🌙" },
       { id: stickerId, type: "sticker", emoji: "❤️", rotation: 0, layout: { x: 0.43, y: 0.38, width: 0.14, height: 0.14 } },
-      { id: textElementId, type: "text", text: "Ngày đầu tiên cùng nhau ở Đà Lạt", role: "canvas", rotation: 0, layout: { x: 0.12, y: 0.18, width: 0.76, height: 0.2 } },
+      { id: textElementId, type: "text", text: "Ngày đầu tiên cùng nhau ở Đà Lạt", role: "canvas", rotation: 0, layout: { x: 0.12, y: 0.18, width: 0.76, height: 0.2 }, typography: { fontFamily: "Georgia", fontSize: 26, color: "#336699", textAlign: "center" } },
       { id: expect.any(String), type: "text", text: "Published text", role: "body" },
     ]);
 
@@ -606,6 +625,10 @@ test("photobook library creates a private book and hides it from another account
     await expect(page.getByRole("heading", { name: "Edited cover", exact: true })).toBeVisible();
     await expect(page.getByRole("region", { name: "Edited cover" }).getByText("Published text", { exact: true })).toBeVisible();
     await expect(page.getByRole("region", { name: "Edited cover" }).getByText("Ngày đầu tiên cùng nhau ở Đà Lạt", { exact: true })).toBeVisible();
+    const readerCaption = page.getByRole("region", { name: "Edited cover" }).getByText("Ngày đầu tiên cùng nhau ở Đà Lạt", { exact: true });
+    await expect(readerCaption).toHaveCSS("font-family", /Georgia/i);
+    await expect(readerCaption).toHaveCSS("font-size", "26px");
+    await expect(readerCaption).toHaveCSS("text-align", "center");
     await expect(page.getByRole("region", { name: "Edited cover" }).getByRole("img", { name: "Sticker ❤️" })).toBeVisible();
     const readerNavigation = page.getByRole("navigation", { name: "Điều hướng trang đã xuất bản" });
     await expect(readerNavigation).toBeVisible();
@@ -625,6 +648,9 @@ test("photobook library creates a private book and hides it from another account
     await expect(page.getByRole("button", { name: /privat.*trang/i })).toHaveCount(0);
     await page.getByRole("button", { name: "Kiểm tra và chuẩn bị PDF" }).click();
     await expect(page.getByRole("button", { name: "In / lưu PDF" })).toBeEnabled({ timeout: 15_000 });
+    const pdfCaption = page.locator("[data-pdf-page]").first().getByText("Ngày đầu tiên cùng nhau ở Đà Lạt", { exact: true });
+    await expect(pdfCaption).toHaveCSS("font-size", "26px");
+    await expect(pdfCaption).toHaveCSS("text-align", "center");
     await db.query(
       "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
       [randomUUID(), mediaId, owner, other, spaceId],

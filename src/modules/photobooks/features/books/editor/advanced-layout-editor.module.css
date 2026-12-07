@@ -171,6 +171,10 @@
   width: 6rem;
   min-height: 2.5rem;
 }
+.controls select {
+  min-width: 8rem;
+  min-height: 2.5rem;
+}
 .controls textarea {
   width: min(100%, 32rem);
   min-height: 6rem;

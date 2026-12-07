@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import styles from "./pdf-export.module.css";
+import { photobookTypographyStyle } from "../typography";
 
 type PdfImage = {
   id: string;
@@ -11,7 +12,7 @@ type PdfImage = {
   variantId: string | null;
 };
 
-type PdfText = { id: string; type: "text"; text: string };
+type PdfText = { id: string; type: "text"; text: string; typography?: unknown };
 type PdfSticker = { id: string; type: "sticker"; emoji: string };
 type PdfElement = PdfImage | PdfText | PdfSticker;
 type PdfPage = {
@@ -252,7 +253,7 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
               if (raw && typeof raw === "object" && "hidden" in raw && raw.hidden === true) return null;
               if (!isPdfElement(raw)) return null;
               if (raw.type === "text") {
-                return <p className={styles.text} key={raw.id}>{raw.text}</p>;
+                return <p className={styles.text} style={photobookTypographyStyle(raw.typography)} key={raw.id}>{raw.text}</p>;
               }
               if (raw.type === "sticker") {
                 return <span className={styles.sticker} role="img" aria-label={`Sticker ${raw.emoji}`} key={raw.id}>{raw.emoji}</span>;

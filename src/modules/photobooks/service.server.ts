@@ -647,6 +647,43 @@ export class PhotobookService {
     }
   }
 
+  async editPageCanvasTypography(
+    session: string,
+    bookId: string,
+    pageId: string,
+    elementId: string,
+    input: unknown,
+  ): Promise<{ pageId: string }> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId) || !uuid(pageId) || !uuid(elementId) || !input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    const families = ["Arial", "Georgia", "Trebuchet MS", "Courier New"];
+    if (
+      Object.keys(value).some((key) => !["commandId", "expectedVersion", "fontFamily", "fontSize", "color", "textAlign", "confirmed"].includes(key)) ||
+      !uuid(value.commandId) || !Number.isSafeInteger(value.expectedVersion) || Number(value.expectedVersion) < 1 ||
+      typeof value.fontFamily !== "string" || !families.includes(value.fontFamily) ||
+      !Number.isInteger(value.fontSize) || Number(value.fontSize) < 8 || Number(value.fontSize) > 96 ||
+      typeof value.color !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value.color) ||
+      !["left", "center", "right", "justify"].includes(String(value.textAlign)) || value.confirmed !== true
+    ) throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ edit_photobook_canvas_typography: string }>(
+        "SELECT app_internal.edit_photobook_canvas_typography($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+        [tokenHash, value.commandId, bookId, pageId, value.expectedVersion, elementId, value.fontFamily, value.fontSize, value.color, value.textAlign, value.confirmed],
+      );
+      if (result.rows[0]?.edit_photobook_canvas_typography !== pageId) throw new AuthProviderError("denied");
+      return { pageId };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const code = (error as { code?: string }).code;
+      if (code === "22023" || code === "22003") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
   async placePageMedia(
     session: string,
     bookId: string,

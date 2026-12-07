@@ -8,8 +8,9 @@ import PhotobookPublishedDraftEditor from "./published-draft-editor";
 import PhotobookPageMedia from "../page-media/page-media";
 import PhotobookPdfExport from "../pdf-export/pdf-export";
 import PhotobookAdvancedLayoutEditor from "./advanced-layout-editor";
+import { photobookTypographyStyle } from "../typography";
 
-type TextElement = { id: string; type: "text"; text: string; role?: "body" | "canvas" };
+type TextElement = { id: string; type: "text"; text: string; role?: "body" | "canvas"; typography?: unknown };
 type StickerElement = { id: string; type: "sticker"; emoji: string };
 type BookDetail = { id: string; title: string; description: string | null; orientation: "portrait" | "landscape"; status: string; version: string; can_edit: boolean; can_manage_pages: boolean; can_manage_page_access: boolean; pages: { id: string; pageOrder: number; title: string; version: number; accessMode?: "inherited" | "private"; canManage?: boolean; content: { elements: unknown[] } }[]; deletedPages: { id: string; pageOrder: number; title: string; version: number; accessMode: "inherited" | "private" }[] };
 type EditablePage = BookDetail["pages"][number];
@@ -587,7 +588,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
               </div>
             )}
             {pageCanvasTextElements(displayPage).map((element) => (
-              <p className={styles.lede} key={element.id}>{element.text}</p>
+              <p className={styles.lede} style={photobookTypographyStyle(element.typography)} key={element.id}>{element.text}</p>
             ))}
           </>
         )}
