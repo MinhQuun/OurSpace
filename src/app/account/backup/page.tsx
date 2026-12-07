@@ -1,4 +1,4 @@
-import BackupPanel from "./backup-panel";
+import BackupPanel from "@/modules/account-platform/features/account/backup/backup-panel";
 
 export default function BackupPage() {
   return (

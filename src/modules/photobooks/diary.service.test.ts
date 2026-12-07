@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 vi.mock("server-only", () => ({}));
 
 import { DiaryService } from "./diary.service.server";
-import { DatabaseUnavailableError } from "@/server/database.server";
+import { DatabaseUnavailableError } from "@/server/shared/database.server";
 
 const token = "A".repeat(43);
 const entryId = "20000000-0000-4000-8000-000000000001";
@@ -90,5 +90,36 @@ describe("DiaryService", () => {
         body: "Edited",
       }),
     ).rejects.toMatchObject({ kind: "conflict" });
+  });
+
+  it("reads, attaches and unlinks Diary media using owner-scoped versioned commands", async () => {
+    const mediaLink = {
+      id: commandId, media_id: entryId, variant_id: null, media_title: "Trip photo",
+      mime_type: "image/jpeg", byte_size: 42, created_at: new Date("2026-12-06T00:00:00Z"),
+    };
+    query.mockResolvedValueOnce({ rows: [mediaLink] });
+    await expect(service.mediaLinks(token, entryId)).resolves.toEqual([mediaLink]);
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT id,media_id,variant_id,media_title,mime_type,byte_size,created_at FROM app_internal.read_diary_media_usage_links($1,$2)",
+      [createHash("sha256").update(token).digest("hex"), entryId],
+    );
+
+    query.mockResolvedValueOnce({ rows: [{ usage_id: commandId, version: "2" }] });
+    await expect(service.attachMedia(token, entryId, {
+      commandId, expectedVersion: 1, mediaId: entryId, variantId: null,
+    })).resolves.toEqual({ usageId: commandId, version: 2 });
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT usage_id,version FROM app_internal.attach_diary_media($1,$2,$3,$4,$5,$6)",
+      [createHash("sha256").update(token).digest("hex"), commandId, entryId, 1, entryId, null],
+    );
+
+    query.mockRejectedValueOnce({ code: "40001" });
+    await expect(service.unlinkMedia(token, entryId, {
+      commandId, expectedVersion: 2, usageId: commandId,
+    })).rejects.toMatchObject({ kind: "conflict" });
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT app_internal.unlink_diary_media($1,$2,$3,$4,$5) AS version",
+      [createHash("sha256").update(token).digest("hex"), commandId, entryId, 2, commandId],
+    );
   });
 });

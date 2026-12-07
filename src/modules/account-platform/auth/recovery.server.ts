@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import type { createDatabase } from "@/server/database.server";
+import type { createDatabase } from "@/server/shared/database.server";
 import { AuthProvider, AuthProviderError } from "./provider.server";
 import type { SecondFactor } from "./session.server";
 

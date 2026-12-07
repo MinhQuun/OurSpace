@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import PreferenceRuntime from "./preference-runtime";
+import PreferenceRuntime from "@/modules/account-platform/features/preference-runtime";
 import "./globals.css";
 
 export const metadata: Metadata = {

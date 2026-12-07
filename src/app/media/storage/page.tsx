@@ -1,5 +1,5 @@
 import Link from "next/link";
-import StorageDashboard from "./storage-dashboard";
+import StorageDashboard from "@/modules/media-library/features/media/storage/storage-dashboard";
 
 export default function MediaStoragePage() {
   return (

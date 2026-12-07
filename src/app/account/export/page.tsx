@@ -1,4 +1,4 @@
-import ExportPanel from "./export-panel";
+import ExportPanel from "@/modules/account-platform/features/account/export/export-panel";
 
 export default function ExportPage() {
   return (

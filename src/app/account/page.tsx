@@ -1,4 +1,4 @@
-import AccountForm from "./account-form";
+import AccountForm from "@/modules/account-platform/features/account/account-form";
 import Link from "next/link";
 
 export default function AccountPage() {

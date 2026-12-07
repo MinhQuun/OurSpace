@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { DatabaseUnavailableError } from "@/server/database.server";
-import type { createDatabase } from "@/server/database.server";
+import { DatabaseUnavailableError } from "@/server/shared/database.server";
+import type { createDatabase } from "@/server/shared/database.server";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
 
 export type DiaryEntry = {
@@ -67,6 +67,15 @@ function fail(error: unknown): never {
   throw error;
 }
 
+type DiaryMediaLink = {
+  id: string;
+  media_id: string;
+  variant_id: string | null;
+  media_title: string;
+  mime_type: string;
+  byte_size: string | number;
+  created_at: Date;
+};
 export class DiaryService {
   constructor(private readonly db: ReturnType<typeof createDatabase>) {}
 
@@ -175,6 +184,112 @@ export class DiaryService {
       );
       if (result.rows[0]?.version === undefined) throw new AuthProviderError("denied");
       return { version: Number(result.rows[0].version) };
+    } catch (error) {
+      return fail(error);
+    }
+  }
+
+
+  async mediaLinks(session: string, entryId: string): Promise<DiaryMediaLink[]> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(entryId)) throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<DiaryMediaLink>(
+      "SELECT id,media_id,variant_id,media_title,mime_type,byte_size,created_at FROM app_internal.read_diary_media_usage_links($1,$2)",
+      [tokenHash, entryId],
+    );
+    return result.rows;
+  }
+
+  async attachMedia(session: string, entryId: string, input: unknown): Promise<{ usageId: string; version: number }> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(entryId) || !input || typeof input !== "object" || Array.isArray(input)) throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (Object.keys(value).some((key) => !["commandId", "expectedVersion", "mediaId", "variantId"].includes(key)) || !uuid(value.commandId) || !Number.isSafeInteger(value.expectedVersion) || Number(value.expectedVersion) < 1 || !uuid(value.mediaId) || (value.variantId !== null && value.variantId !== undefined && !uuid(value.variantId))) throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ usage_id: string; version: string | number }>(
+        "SELECT usage_id,version FROM app_internal.attach_diary_media($1,$2,$3,$4,$5,$6)",
+        [tokenHash, value.commandId, entryId, value.expectedVersion, value.mediaId, value.variantId ?? null],
+      );
+      const row = result.rows[0];
+      if (!row?.usage_id || row.version === undefined) throw new AuthProviderError("denied");
+      return { usageId: row.usage_id, version: Number(row.version) };
+    } catch (error) { return fail(error); }
+  }
+
+  async unlinkMedia(session: string, entryId: string, input: unknown): Promise<{ version: number }> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(entryId) || !input || typeof input !== "object" || Array.isArray(input)) throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (Object.keys(value).some((key) => !["commandId", "expectedVersion", "usageId"].includes(key)) || !uuid(value.commandId) || !Number.isSafeInteger(value.expectedVersion) || Number(value.expectedVersion) < 1 || !uuid(value.usageId)) throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ version: string | number }>(
+        "SELECT app_internal.unlink_diary_media($1,$2,$3,$4,$5) AS version",
+        [tokenHash, value.commandId, entryId, value.expectedVersion, value.usageId],
+      );
+      if (result.rows[0]?.version === undefined) throw new AuthProviderError("denied");
+      return { version: Number(result.rows[0].version) };
+    } catch (error) { return fail(error); }
+  }
+
+  async createPhotobookSnapshot(
+    session: string,
+    entryId: string,
+    input: unknown,
+  ): Promise<{ snapshotId: string; pageVersion: number }> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(entryId) || !input || typeof input !== "object" || Array.isArray(input)) {
+      throw new AuthProviderError("invalid_input");
+    }
+    const value = input as Record<string, unknown>;
+    const allowed = [
+      "commandId",
+      "expectedEntryVersion",
+      "bookId",
+      "pageId",
+      "expectedPageVersion",
+      "mediaUsageIds",
+      "confirmedSharedSnapshot",
+    ];
+    if (
+      Object.keys(value).some((key) => !allowed.includes(key)) ||
+      !uuid(value.commandId) ||
+      !Number.isSafeInteger(value.expectedEntryVersion) ||
+      Number(value.expectedEntryVersion) < 1 ||
+      !uuid(value.bookId) ||
+      !uuid(value.pageId) ||
+      !Number.isSafeInteger(value.expectedPageVersion) ||
+      Number(value.expectedPageVersion) < 1 ||
+      !Array.isArray(value.mediaUsageIds) ||
+      value.mediaUsageIds.length > 30 ||
+      !value.mediaUsageIds.every(uuid) ||
+      new Set(value.mediaUsageIds).size !== value.mediaUsageIds.length ||
+      value.confirmedSharedSnapshot !== true
+    ) {
+      throw new AuthProviderError("invalid_input");
+    }
+    try {
+      const result = await this.db.query<{
+        snapshot_id: string;
+        page_version: string | number;
+      }>(
+        "SELECT snapshot_id,page_version FROM app_internal.create_diary_photobook_snapshot($1,$2,$3,$4,$5,$6,$7,$8::uuid[],$9)",
+        [
+          tokenHash,
+          value.commandId,
+          entryId,
+          value.expectedEntryVersion,
+          value.bookId,
+          value.pageId,
+          value.expectedPageVersion,
+          value.mediaUsageIds,
+          value.confirmedSharedSnapshot,
+        ],
+      );
+      const row = result.rows[0];
+      if (!row?.snapshot_id || row.page_version === undefined) {
+        throw new AuthProviderError("denied");
+      }
+      return { snapshotId: row.snapshot_id, pageVersion: Number(row.page_version) };
     } catch (error) {
       return fail(error);
     }

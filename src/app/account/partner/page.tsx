@@ -1,5 +1,5 @@
 import Link from "next/link";
-import PartnerPanel from "./partner-panel";
+import PartnerPanel from "@/modules/account-platform/features/account/partner/partner-panel";
 export default function PartnerPage() {
   return (
     <main className="account-page">

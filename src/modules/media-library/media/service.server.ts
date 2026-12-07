@@ -1,8 +1,8 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import type { createDatabase } from "@/server/database.server";
+import type { createDatabase } from "@/server/shared/database.server";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
-import { DatabaseUnavailableError } from "@/server/database.server";
+import { DatabaseUnavailableError } from "@/server/shared/database.server";
 
 export type MediaItem = {
   id: string;

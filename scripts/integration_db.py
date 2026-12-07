@@ -3703,6 +3703,126 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT status='published' AND published_at IS NOT NULL FROM m01.diary_entries WHERE id='{entry}';",self.database),'t')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.update_diary_entry(repeat('b',64),'{uuid.uuid4()}','{entry}',3,'2026-06-20'::date,'Unauthorized','No');",self.database)
+    def test_m01_diary_media_links_publish_and_unlink(self):
+        migrate(database=self.database)
+        seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        partner='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(partner,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Diary source','image/png','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
+        role='diary_media_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.create_diary_entry(text,uuid,date,text,text),app_internal.publish_diary_entry(text,uuid,uuid,bigint),app_internal.attach_diary_media(text,uuid,uuid,bigint,uuid,uuid),app_internal.unlink_diary_media(text,uuid,uuid,bigint,uuid),app_internal.read_diary_media_usage_links(text,uuid) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        def create(body=''):
+            return sql(f"SET ROLE {role}; SELECT app_internal.create_diary_entry(repeat('a',64),'{uuid.uuid4()}','2026-06-18'::date,NULL,'{body}');",self.database)
+        def attach(token,entry,version,command,media_id=media):
+            return sql(f"SET ROLE {role}; SELECT usage_id::text||'|'||version::text FROM app_internal.attach_diary_media(repeat('{token}',64),'{command}','{entry}',{version},'{media_id}',NULL);",self.database)
+        def links(token,entry):
+            return json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(x),'[]'::json) FROM app_internal.read_diary_media_usage_links(repeat('{token}',64),'{entry}') x;",self.database))
+        draft=create()
+        attach_command=str(uuid.uuid4())
+        attached=attach('a',draft,1,attach_command)
+        usage,version=attached.split('|')
+        self.assertEqual((usage,version),tuple(attach('a',draft,1,attach_command).split('|')))
+        self.assertEqual(links('a',draft)[0]['media_id'],media)
+        self.assertEqual(links('b',draft),[])
+        with self.assertRaises(subprocess.CalledProcessError): attach('b',draft,2,str(uuid.uuid4()))
+        with self.assertRaises(subprocess.CalledProcessError): attach('a',draft,1,attach_command,uuid.uuid4())
+        unlink_command=str(uuid.uuid4())
+        unlink=f"SET ROLE {role}; SELECT app_internal.unlink_diary_media(repeat('a',64),'{unlink_command}','{draft}',2,'{usage}');"
+        self.assertEqual(sql(unlink,self.database),'3')
+        self.assertEqual(sql(unlink,self.database),'3')
+        self.assertEqual(links('a',draft),[])
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.binary_objects WHERE resource_id='{media}' AND purpose='original';",self.database),'1')
+        media_only=create()
+        attach('a',media_only,1,str(uuid.uuid4()))
+        published=sql(f"SET ROLE {role}; SELECT app_internal.publish_diary_entry(repeat('a',64),'{uuid.uuid4()}','{media_only}',2);",self.database)
+        self.assertEqual(published,'3')
+        self.assertEqual(sql(f"SELECT status='published' AND length(btrim(body))=0 FROM m01.diary_entries WHERE id='{media_only}';",self.database),'t')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.unlink_diary_media(repeat('a',64),'{uuid.uuid4()}','{media_only}',3,'{links('a',media_only)[0]['id']}');",self.database)
+        sql(f"UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
+        self.assertEqual(links('a',media_only),[])
+
+    def test_m01_photobook_sticker_library_command_and_snapshot(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        outsider='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(outsider,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        role='photobook_sticker_probe_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.add_photobook_page_sticker(text,uuid,uuid,uuid,bigint,uuid,text,boolean),app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean),app_internal.update_photobook_page_element_transform(text,uuid,uuid,uuid,bigint,uuid,numeric,text,boolean),app_internal.set_photobook_page_element_state(text,uuid,uuid,uuid,bigint,uuid,boolean,boolean,boolean),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Sticker book',NULL,'portrait');",self.database)
+        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        image_id=str(uuid.uuid4())
+        media_id=str(uuid.uuid4())
+        sql(f"UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{image_id}','type','image','mediaId','{media_id}','variantId',NULL))) WHERE id='{page}';",self.database)
+        command=str(uuid.uuid4())
+        sticker=str(uuid.uuid4())
+        add=f"SET ROLE {role}; SELECT app_internal.add_photobook_page_sticker(repeat('a',64),'{command}','{book}','{page}',1,'{sticker}','❤️',true);"
+        self.assertEqual(sql(add,self.database),page)
+        self.assertEqual(sql(add,self.database),page)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.add_photobook_page_sticker(repeat('a',64),'{command}','{book}','{page}',1,'{sticker}','✨',true);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.add_photobook_page_sticker(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',2,'{uuid.uuid4()}','⭐',true);",self.database)
+        self.assertEqual(sql(f"SELECT version::text||':'||jsonb_array_length(content->'elements')::text||':'||(content->'elements'->0->>'mediaId') FROM m01.pages WHERE id='{page}';",self.database),f"2:2:{media_id}")
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}';",self.database),'1')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',2,'{sticker}','{{\"x\":0.3,\"y\":0.4,\"width\":0.2,\"height\":0.2}}'::jsonb,true);",self.database),page)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_transform(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',3,'{sticker}',30,'front',true);",self.database),page)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_element_state(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',4,'{sticker}',false,true,true);",self.database),page)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',5,'{sticker}','{{\"x\":0.31,\"y\":0.4,\"width\":0.2,\"height\":0.2}}'::jsonb,true);",self.database)
+        current_book_version=sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database)
+        publication=sql(f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('a',64),'{uuid.uuid4()}','{book}',{current_book_version},true);",self.database)
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_publications publication CROSS JOIN LATERAL jsonb_array_elements(publication.pages->0->'content'->'elements') element(value) WHERE publication.id='{publication}' AND value->>'id'='{sticker}' AND value->>'emoji'='❤️' AND value->>'rotation'='30';",self.database),'1')
+
+    def test_m01_photobook_element_layer_state_lock_and_hidden_snapshot(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{owner}',repeat('a',64),now()+interval '1 hour');",self.database)
+        role='photobook_layer_probe_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.set_photobook_page_element_state(text,uuid,uuid,uuid,bigint,uuid,boolean,boolean,boolean),app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean),app_internal.edit_photobook_page_text(text,uuid,uuid,uuid,bigint,uuid,text,text,boolean),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Layer states',NULL,'portrait');",self.database)
+        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        element=str(uuid.uuid4())
+        sql(f"UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{element}','type','text','text','Protected text'))) WHERE id='{page}';",self.database)
+        command=str(uuid.uuid4())
+        lock_sql=f"SET ROLE {role}; SELECT app_internal.set_photobook_page_element_state(repeat('a',64),'{command}','{book}','{page}',1,'{element}',true,true,true);"
+        self.assertEqual(sql(lock_sql,self.database),page)
+        self.assertEqual(sql(lock_sql,self.database),page)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_element_state(repeat('a',64),'{command}','{book}','{page}',1,'{element}',false,true,true);",self.database)
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT version::text||':'||(content->'elements'->0->>'locked')||':'||(content->'elements'->0->>'hidden') FROM m01.pages WHERE id='{page}';",self.database),"2:true:true")
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',2,'{element}','{{\"x\":0.2,\"y\":0.2,\"width\":0.4,\"height\":0.3}}'::jsonb,true);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.edit_photobook_page_text(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',2,'{element}','Title','Changed while locked',true);",self.database)
+        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),'2')
+        unlock=str(uuid.uuid4())
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_element_state(repeat('a',64),'{unlock}','{book}','{page}',2,'{element}',true,false,true);",self.database),page)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_element_state(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',2,'{element}',false,false,true);",self.database)
+        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),'3')
+        current_book_version=sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database)
+        publication=sql(f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('a',64),'{uuid.uuid4()}','{book}',{current_book_version},true);",self.database)
+        self.assertTrue(publication)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_element_state(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',3,'{element}',false,false,true);",self.database)
+        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),'3')
+        self.assertEqual(sql(f"SELECT jsonb_array_length(pages->0->'content'->'elements') FROM m01.photobook_publications WHERE id='{publication}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT content->'elements'->0->>'text' FROM m01.pages WHERE id='{page}';",self.database),'Protected text')
     def test_m01_photobook_private_create_list_and_opening_page(self):
         migrate(database=self.database)
         seed(self.database)
@@ -3720,7 +3840,7 @@ COMMIT;""",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
             sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='photobook_probe_'+uuid.uuid4().hex
-        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.list_photobooks(text),app_internal.read_photobook(text,uuid),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.set_photobook_publish_grant(text,uuid,uuid,uuid,boolean,bigint,boolean),app_internal.edit_photobook_page_text(text,uuid,uuid,uuid,bigint,uuid,text,text,boolean),app_internal.set_photobook_page_access_mode(text,uuid,uuid,uuid,bigint,text,boolean),app_internal.photobook_page_manager_state(text,uuid),app_internal.create_photobook_page(text,uuid,uuid,bigint,uuid,bigint),app_internal.reorder_photobook_pages(text,uuid,uuid,bigint,jsonb),app_internal.delete_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.restore_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.can_read_photobook_page(text,uuid,uuid) TO {role};',self.database)
+        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.list_photobooks(text),app_internal.read_photobook(text,uuid),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.set_photobook_publish_grant(text,uuid,uuid,uuid,boolean,bigint,boolean),app_internal.edit_photobook_page_text(text,uuid,uuid,uuid,bigint,uuid,text,text,boolean),app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean),app_internal.update_photobook_page_element_transform(text,uuid,uuid,uuid,bigint,uuid,numeric,text,boolean),app_internal.set_photobook_page_access_mode(text,uuid,uuid,uuid,bigint,text,boolean),app_internal.photobook_page_manager_state(text,uuid),app_internal.create_photobook_page(text,uuid,uuid,bigint,uuid,bigint),app_internal.reorder_photobook_pages(text,uuid,uuid,bigint,jsonb),app_internal.delete_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.restore_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.can_read_photobook_page(text,uuid,uuid) TO {role};',self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         first_command=str(uuid.uuid4())
         def register(command, title='First book', orientation='portrait', token='a'):
@@ -3906,7 +4026,8 @@ COMMIT;""",self.database)
         private_command=str(uuid.uuid4())
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_access_mode(repeat('a',64),'{private_command}','{book}','{page}',{page_version},'private',true);",self.database),page)
         page_version+=1
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{page}','{a}','{b}','{space}','editor');",self.database)
+        page_editor_grant=str(uuid.uuid4())
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{page_editor_grant}','{page}','{a}','{b}','{space}','editor');",self.database)
         book_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
         duplicate_command=str(uuid.uuid4())
         duplicate_sql=f"SET ROLE {role}; SELECT app_internal.create_photobook_page(repeat('b',64),'{duplicate_command}','{book}',{book_version},'{page}',{page_version});"
@@ -4022,6 +4143,92 @@ COMMIT;""",self.database)
             sql(f"SET ROLE {role}; SELECT app_internal.delete_photobook_page(repeat('a',64),'{uuid.uuid4()}','{second}','{last_page}',{only_version},{only_page_version},true);",self.database)
         self.assertEqual(sql(f"SELECT deleted_at IS NULL FROM m10.resources WHERE id='{last_page}';",self.database),'t')
 
+        layout_element=str(uuid.uuid4())
+        image_element=str(uuid.uuid4())
+        image_media=str(uuid.uuid4())
+        before_elements=[
+            {'id':layout_element,'type':'text','text':'layout test'},
+            {'id':image_element,'type':'image','mediaId':image_media,'variantId':None,'caption':'keep'},
+        ]
+        sql(f"UPDATE m01.pages SET content='{json.dumps({'elements':before_elements})}'::jsonb WHERE id='{page}';",self.database)
+        layout_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database))
+        layout_command=str(uuid.uuid4())
+        layout={'x':0.12,'y':0.23,'width':0.54,'height':0.32}
+        layout_call=f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout(repeat('a',64),'{layout_command}','{book}','{page}',{layout_version},'{layout_element}','{json.dumps(layout)}'::jsonb,true);"
+        self.assertEqual(sql(layout_call,self.database),page)
+        self.assertEqual(sql(layout_call,self.database),page)
+        after_elements=json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database))
+        self.assertEqual(after_elements[0],{**before_elements[0],'layout':layout})
+        self.assertEqual(after_elements[1],before_elements[1])
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{layout_command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{layout_command}';",self.database),'1')
+        transform_command=str(uuid.uuid4())
+        transform_sql=f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_transform(repeat('a',64),'{transform_command}','{book}','{page}',{layout_version+1},'{layout_element}',-45,'front',true);"
+        self.assertEqual(sql(transform_sql,self.database),page)
+        self.assertEqual(sql(transform_sql,self.database),page)
+        transformed_elements=json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database))
+        self.assertEqual(transformed_elements[0],before_elements[1])
+        self.assertEqual(transformed_elements[1],{**before_elements[0],'rotation':-45,'layout':layout})
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{transform_command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{transform_command}';",self.database),'1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_transform(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{layout_version+1},'{layout_element}',10,'back',true);",self.database)
+        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{page_editor_grant}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',{layout_version+2},'{layout_element}','{{\"x\":0.2,\"y\":0.3,\"width\":0.6,\"height\":0.4}}'::jsonb,true);",self.database)
+        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),str(layout_version+2))
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{layout_version},'{layout_element}','{{\"x\":0.1,\"y\":0.2,\"width\":0.5,\"height\":0.3}}'::jsonb,true);",self.database)
+        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{second}';",self.database),'published')
+        published_page_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{last_page}';",self.database))
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_transform(repeat('a',64),'{uuid.uuid4()}','{second}','{last_page}',{published_page_version},'{uuid.uuid4()}',15,'none',true);",self.database)
+        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{last_page}';",self.database),str(published_page_version))
+
+
+    def test_m01_diary_photobook_snapshot_is_independent_and_owner_scoped(self):
+        migrate(database=self.database)
+        seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        partner='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(partner,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        role='diary_snapshot_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.create_diary_entry(text,uuid,date,text,text),app_internal.register_photobook(text,uuid,text,text,text),app_internal.create_diary_photobook_snapshot(text,uuid,uuid,bigint,uuid,uuid,bigint,uuid[],boolean),app_internal.read_diary_entry(text,uuid) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        entry=sql(f"SET ROLE {role}; SELECT app_internal.create_diary_entry(repeat('a',64),'{uuid.uuid4()}','2024-05-06','Private source title','Original story');",self.database)
+        book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Snapshot destination',NULL,'portrait');",self.database)
+        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        page_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database))
+        command=str(uuid.uuid4())
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT * FROM app_internal.create_diary_photobook_snapshot(repeat('a',64),'{command}','{entry}',1,'{book}','{page}',{page_version},ARRAY[]::uuid[],false);",self.database)
+        denied=sql(f"SET ROLE {role}; SELECT id FROM app_internal.read_diary_entry(repeat('b',64),'{entry}');",self.database)
+        self.assertEqual(denied,'')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT * FROM app_internal.create_diary_photobook_snapshot(repeat('b',64),'{uuid.uuid4()}','{entry}',1,'{book}','{page}',{page_version},ARRAY[]::uuid[],true);",self.database)
+        partner_entry=sql(f"SET ROLE {role}; SELECT app_internal.create_diary_entry(repeat('b',64),'{uuid.uuid4()}','2024-05-07','Partner source','Partner story');",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT * FROM app_internal.create_diary_photobook_snapshot(repeat('b',64),'{uuid.uuid4()}','{partner_entry}',1,'{book}','{page}',{page_version},ARRAY[]::uuid[],true);",self.database)
+        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),str(page_version))
+        snapshot=sql(f"SET ROLE {role}; SELECT snapshot_id::text||'|'||page_version FROM app_internal.create_diary_photobook_snapshot(repeat('a',64),'{command}','{entry}',1,'{book}','{page}',{page_version},ARRAY[]::uuid[],true);",self.database)
+        snapshot_id,updated_page_version=snapshot.split('|')
+        self.assertEqual(updated_page_version,str(page_version+1))
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{command}' AND action='diary.snapshot.create';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.diary_snapshot_provenance WHERE id='{snapshot_id}' AND source_entry_id='{entry}';",self.database),'1')
+        original=json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database))
+        self.assertEqual(len(original),1)
+        self.assertIn('Private source title',original[0]['text'])
+        self.assertIn('Original story',original[0]['text'])
+        sql(f"UPDATE m01.pages SET content=jsonb_set(content,'{{elements,0,text}}',to_jsonb((content->'elements'->0->>'text')||E'\\nEdited in Page')) WHERE id='{page}';",self.database)
+        self.assertEqual(sql(f"SELECT body FROM m01.diary_entries WHERE id='{entry}';",self.database),'Original story')
+        edited_snapshot=json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database))
+        self.assertIn('Edited in Page',edited_snapshot[0]['text'])
+        sql(f"UPDATE m01.diary_entries SET body='Changed after snapshot',version=version+1 WHERE id='{entry}'; UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{entry}'; DELETE FROM m01.diary_entries WHERE id='{entry}';",self.database)
+        self.assertEqual(json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database)),edited_snapshot)
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.diary_snapshot_provenance WHERE id='{snapshot_id}' AND source_entry_id IS NULL;",self.database),'1')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT snapshot_id::text||'|'||page_version FROM app_internal.create_diary_photobook_snapshot(repeat('a',64),'{command}','{entry}',1,'{book}','{page}',{page_version},ARRAY[]::uuid[],true);",self.database),f"{snapshot_id}|{updated_page_version}")
     def test_m01_editor_cannot_publish_after_disconnect(self):
         migrate(database=self.database); seed(self.database)
         a='10000000-0000-4000-8000-000000000001'

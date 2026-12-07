@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
-import { authRuntime } from "@/server/auth-runtime.server";
-import { DatabaseUnavailableError } from "@/server/database.server";
+import { authRuntime } from "@/server/account-platform/auth-runtime.server";
+import { DatabaseUnavailableError } from "@/server/shared/database.server";
 
 export const runtime = "nodejs";
 
