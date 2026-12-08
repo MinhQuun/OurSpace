@@ -1870,6 +1870,24 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await expect(ownerPage.getByRole("status").filter({ hasText: "Lớp đã được thay đổi ở nơi khác" })).toBeVisible();
     await expect.poll(async () => (await db.query("SELECT element->'layout'->>'y' AS y FROM m01.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2", [pageId, textElement])).rows[0]?.y).toBe("0.5");
 
+    await ownerPage.getByLabel("Góc xoay (°)").fill("20");
+    await editorPage.getByLabel("Góc xoay (°)").fill("30");
+    await editorPage.getByRole("button", { name: "Lưu xoay" }).click();
+    await expect.poll(async () => (await db.query("SELECT value->>'rotation' AS rotation FROM m01.pages, jsonb_array_elements(content->'elements') value WHERE m01.pages.id = "+String.fromCharCode(36)+"1 AND value->>'id' = "+String.fromCharCode(36)+"2", [pageId, textElement])).rows[0]?.rotation).toBe("30");
+    await ownerPage.getByRole("button", { name: "Lưu xoay" }).click();
+    await expect(ownerPage.getByRole("status").filter({ hasText: "Bản chỉnh sửa xoay được giữ" })).toBeVisible();
+    await expect(ownerPage.getByLabel("Góc xoay (°)")).toHaveValue("20");
+    await ownerPage.getByLabel("Góc xoay (°)").fill("0");
+    await expect(ownerPage.getByLabel("Góc xoay (°)")).toHaveValue("30");
+
+    await ownerPage.getByLabel("Góc xoay (°)").fill("40");
+    const editorSameLayer = editorPage.getByLabel("Các lớp trên trang").locator('[data-element-id="' + textElement + '"]');
+    await editorSameLayer.getByRole("button", { name: "Ẩn lớp" }).click();
+    await expect.poll(async () => (await db.query("SELECT value->>'hidden' AS hidden FROM m01.pages, jsonb_array_elements(content->'elements') value WHERE m01.pages.id = "+String.fromCharCode(36)+"1 AND value->>'id' = "+String.fromCharCode(36)+"2", [pageId, textElement])).rows[0]?.hidden).toBe("true");
+    await ownerCanvasLayer.getByRole("button", { name: "Ẩn lớp" }).click();
+    await expect(ownerPage.getByRole("status").filter({ hasText: "Trạng thái lớp đã thay đổi ở nơi khác" })).toBeVisible();
+    await expect(ownerPage.getByLabel("Góc xoay (°)")).toHaveValue("40");
+
     await ownerPage.reload();
     await expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible();
     await expect(ownerPage.getByLabel("Tên trang")).toHaveValue("Latest pending title");
