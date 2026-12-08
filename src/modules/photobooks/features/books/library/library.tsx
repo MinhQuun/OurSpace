@@ -13,11 +13,16 @@ type Book = {
   status: "draft" | "published" | "archived" | "trashed";
   created_at: string;
   updated_at: string;
+  version: string;
   opening_page_id: string | null;
+  can_manage_lifecycle: boolean;
 };
+type LibraryFilter = "all" | "mine" | "shared" | "draft" | "published" | "archived";
 
 function errorMessage(status: number) {
   if (status === 401) return "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để xem photobook.";
+  if (status === 403) return "Bạn không có quyền thay đổi vòng đời photobook này.";
+  if (status === 409) return "Photobook vừa được cập nhật ở nơi khác. Thư viện đã được làm mới; hãy thử lại.";
   if (status === 429) return "Bạn thao tác hơi nhanh. Hãy đợi một chút rồi thử lại.";
   return "Chưa thể hoàn tất yêu cầu. Vui lòng thử lại.";
 }
@@ -32,7 +37,10 @@ export default function PhotobookLibrary() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [filter, setFilter] = useState<LibraryFilter>("all");
+  const [lifecycleBookId, setLifecycleBookId] = useState("");
   const retry = useRef({ payload: "", commandId: "" });
+  const lifecycleRetries = useRef(new Map<string, { payload: string; commandId: string }>());
   const router = useRouter();
 
   const refresh = useCallback(async () => {
@@ -100,6 +108,54 @@ export default function PhotobookLibrary() {
     }
   }
 
+  async function changeLifecycle(book: Book, action: "archive" | "restore_archive") {
+    const restoring = action === "restore_archive";
+    const confirmation = restoring
+      ? `Khôi phục “${book.title}” khỏi mục Đã lưu trữ? Sách sẽ trở lại thư viện.`
+      : `Lưu trữ “${book.title}”? Bạn có thể khôi phục sách sau trong mục Đã lưu trữ.`;
+    if (!window.confirm(confirmation) || lifecycleBookId) return;
+
+    const key = `${book.id}:${action}`;
+    const payload = JSON.stringify({ expectedVersion: book.version, action, confirmed: true });
+    let command = lifecycleRetries.current.get(key);
+    if (!command || command.payload !== payload) {
+      command = { payload, commandId: crypto.randomUUID() };
+      lifecycleRetries.current.set(key, command);
+    }
+
+    setLifecycleBookId(book.id);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/photobooks/${encodeURIComponent(book.id)}/lifecycle`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...JSON.parse(command.payload), commandId: command.commandId }),
+      });
+      if (!response.ok) {
+        if (response.status === 409) lifecycleRetries.current.delete(key);
+        setError(errorMessage(response.status));
+        if (response.status === 409) await refresh();
+        return;
+      }
+      lifecycleRetries.current.delete(key);
+      setMessage(restoring ? "Photobook đã được khôi phục khỏi mục Đã lưu trữ." : "Photobook đã được lưu trữ.");
+      await refresh();
+    } catch {
+      setError("Không kết nối được. Bạn có thể thử lại an toàn với cùng mã lệnh.");
+    } finally {
+      setLifecycleBookId("");
+    }
+  }
+
+  const visibleBooks = books.filter((book) => {
+    if (filter === "mine") return book.can_manage_lifecycle;
+    if (filter === "shared") return !book.can_manage_lifecycle;
+    if (filter === "draft" || filter === "published" || filter === "archived") return book.status === filter;
+    return true;
+  });
+
   return (
     <div className={styles.shell}>
       <header className={styles.hero}>
@@ -137,17 +193,38 @@ export default function PhotobookLibrary() {
       </section>
 
       <section className={styles.library} aria-labelledby="library-title" aria-busy={loading}>
-        <div className={styles.libraryHeading}><div><p className={styles.kicker}>NHỮNG CUỐN SÁCH CỦA BẠN</p><h2 id="library-title">Thư viện</h2></div><span className={styles.count}>{loading ? "…" : books.length}</span></div>
-        {loading ? <p className={styles.empty} role="status">Đang tải thư viện…</p> : books.length === 0 ? (
-          <div className={styles.empty}><span aria-hidden="true">✳</span><h3>Cuốn sách đầu tiên đang chờ bạn</h3><p>Tạo photobook để bắt đầu lưu giữ những kỷ niệm.</p></div>
+        <div className={styles.libraryHeading}><div><p className={styles.kicker}>NHỮNG CUỐN SÁCH CỦA BẠN</p><h2 id="library-title">Thư viện</h2></div><span className={styles.count}>{loading ? "…" : visibleBooks.length}</span></div>
+        <div className={styles.libraryFilters} role="group" aria-label="Lọc photobook">
+          {([
+            ["all", "Tất cả"],
+            ["mine", "Sách của tôi"],
+            ["shared", "Được chia sẻ với tôi"],
+            ["draft", "Bản nháp"],
+            ["published", "Đã xuất bản"],
+            ["archived", "Đã lưu trữ"],
+          ] as const).map(([value, label]) => (
+            <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>
+              {label}{value === "archived" ? ` (${books.filter((book) => book.status === value).length})` : ""}
+            </button>
+          ))}
+        </div>
+        {loading ? <p className={styles.empty} role="status">Đang tải thư viện…</p> : visibleBooks.length === 0 ? (
+          <div className={styles.empty}><span aria-hidden="true">✳</span><h3>{filter === "archived" ? "Chưa có photobook được lưu trữ" : "Chưa có photobook trong mục này"}</h3><p>{filter === "all" || filter === "mine" ? "Tạo photobook để bắt đầu lưu giữ những kỷ niệm." : "Những cuốn sách phù hợp sẽ xuất hiện ở đây."}</p></div>
         ) : (
           <ul className={styles.bookGrid}>
-            {books.map((book) => <li className={styles.bookCard} key={book.id}>
+            {visibleBooks.map((book) => <li className={styles.bookCard} key={book.id}>
               <div className={`${styles.cover} ${book.orientation === "landscape" ? styles.landscape : ""}`} aria-hidden="true"><span>OUR SPACE</span><i>✳</i></div>
               <div className={styles.bookInfo}><div className={styles.titleRow}><h3>{book.title}</h3><span className={styles.status}>{book.status === "draft" ? "Bản nháp" : book.status === "published" ? "Đã xuất bản" : book.status === "archived" ? "Đã lưu trữ" : "Đã chuyển thùng rác"}</span></div>
                 {book.description && <p className={styles.description}>{book.description}</p>}
                 <p className={styles.meta}>{book.orientation === "portrait" ? "Khổ dọc" : "Khổ ngang"} · {new Date(book.updated_at).toLocaleDateString("vi-VN")}</p>
                 <Link className={styles.openLink} href={`/photobooks/${encodeURIComponent(book.id)}`}>Mở photobook <span aria-hidden="true">→</span></Link>
+                {book.can_manage_lifecycle && <div className={styles.lifecycleActions}>
+                  {book.status === "archived" ? (
+                    <button type="button" disabled={lifecycleBookId === book.id || Boolean(lifecycleBookId)} onClick={() => void changeLifecycle(book, "restore_archive")}>{lifecycleBookId === book.id ? "Đang khôi phục…" : "Khôi phục"}</button>
+                  ) : book.status === "draft" || book.status === "published" ? (
+                    <button type="button" disabled={lifecycleBookId === book.id || Boolean(lifecycleBookId)} onClick={() => void changeLifecycle(book, "archive")}>{lifecycleBookId === book.id ? "Đang lưu trữ…" : "Lưu trữ"}</button>
+                  ) : null}
+                </div>}
               </div>
             </li>)}
           </ul>

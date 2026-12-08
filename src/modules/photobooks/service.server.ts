@@ -15,7 +15,10 @@ export type Photobook = {
   version: string;
 };
 
-export type PhotobookSummary = Photobook & { opening_page_id: string | null };
+export type PhotobookSummary = Photobook & {
+  opening_page_id: string | null;
+  can_manage_lifecycle: boolean;
+};
 export type PhotobookPage = {
   id: string;
   pageOrder: number;
@@ -116,7 +119,7 @@ export class PhotobookService {
 
   async list(session: string): Promise<PhotobookSummary[]> {
     const result = await this.db.query<PhotobookSummary>(
-      "SELECT * FROM app_internal.list_photobooks($1)",
+      "SELECT * FROM app_internal.list_photobook_library($1)",
       [sessionDigest(session)],
     );
     return result.rows;

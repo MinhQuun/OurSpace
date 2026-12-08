@@ -10,6 +10,73 @@ test("Photobook CI failure propagation probe", async () => {
   expect("photobook-ci-failure-probe").toBe("this assertion must fail");
 });
 
+test("Photobook owner can archive and restore a book from the library", async ({ page, context }) => {
+  const db = new Pool({
+    host: "127.0.0.1",
+    port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner",
+    password: readFileSync(".local/db-password", "utf8").trim(),
+    max: 1,
+  });
+  const owner = randomUUID();
+  const session = randomUUID();
+  const token = randomBytes(32).toString("base64url");
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  let bookId = "";
+  try {
+    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [owner]);
+    await db.query(
+      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+      [session, owner, tokenHash],
+    );
+    bookId = (await db.query(
+      "SELECT app_internal.register_photobook($1,$2,'Archive from library',NULL,'portrait') AS id",
+      [tokenHash, randomUUID()],
+    )).rows[0].id as string;
+    await context.addCookies([{
+      name: "ourspace_session",
+      value: `${session}:${token}`,
+      url: "http://127.0.0.1:3103",
+      httpOnly: true,
+      sameSite: "Lax",
+    }]);
+
+    await page.goto("/photobooks");
+    const library = page.getByRole("region", { name: "Thư viện" });
+    await expect(library.getByText("Archive from library", { exact: true })).toBeVisible();
+    page.once("dialog", (dialog) => dialog.accept());
+    const archived = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/lifecycle`) && response.request().method() === "POST",
+    );
+    await library.getByRole("button", { name: "Lưu trữ", exact: true }).click();
+    expect((await archived).status()).toBe(200);
+    await expect(page.getByRole("status").getByText("Photobook đã được lưu trữ.")).toBeVisible();
+    await expect(library.getByText("Archive from library", { exact: true })).toBeVisible();
+    await expect(library.getByRole("button", { name: "Lưu trữ", exact: true })).toHaveCount(0);
+
+    await page.getByRole("button", { name: /^Đã lưu trữ/ }).click();
+    await expect(library.getByText("Archive from library", { exact: true })).toBeVisible();
+    page.once("dialog", (dialog) => dialog.accept());
+    const restored = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/lifecycle`) && response.request().method() === "POST",
+    );
+    await library.getByRole("button", { name: "Khôi phục", exact: true }).click();
+    expect((await restored).status()).toBe(200);
+    await expect(page.getByRole("status").getByText("Photobook đã được khôi phục khỏi mục Đã lưu trữ.")).toBeVisible();
+    await expect(library.getByText("Archive from library", { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Sách của tôi", exact: true }).click();
+    await expect(library.getByText("Archive from library", { exact: true })).toBeVisible();
+    const authorization = await page.request.get("/api/photobooks");
+    const listed = await authorization.json() as { books: Array<{ id: string; can_manage_lifecycle: boolean }> };
+    expect(listed.books.find((book) => book.id === bookId)?.can_manage_lifecycle).toBe(true);
+  } finally {
+    if (bookId) await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1", [bookId]);
+    await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1", [session]);
+    await db.end();
+  }
+});
+
 test("photobook library creates a private book and hides it from another account", async ({ page, context }) => {
   const db = new Pool({
     host: "127.0.0.1",

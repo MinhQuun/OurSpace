@@ -172,6 +172,41 @@
   border-radius: 50%;
   color: var(--muted);
 }
+.libraryFilters,
+.lifecycleActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.libraryFilters {
+  margin: 0 0 1rem;
+}
+.libraryFilters button,
+.lifecycleActions button {
+  min-height: 44px;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.55rem;
+  padding: 0.55rem 0.85rem;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.libraryFilters button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--success-bg);
+}
+.libraryFilters button:focus-visible,
+.lifecycleActions button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.libraryFilters button:disabled,
+.lifecycleActions button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
 .bookGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
@@ -277,6 +312,9 @@
   font-weight: 700;
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
+}
+.lifecycleActions {
+  margin-top: 0.55rem;
 }
 .empty {
   padding: 2rem;
