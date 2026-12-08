@@ -158,6 +158,18 @@ try {
   assert.equal(rolledBackEvent, false);
   await pool.query("UPDATE m01.pages SET version=version+1 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
   await Promise.all([ownerPageChanged, editorPageChanged]);
+  const listener = await pool.query("SELECT pid FROM pg_stat_activity WHERE application_name=$1 AND datname=current_database()", ["ourspace_photobook_page_listener"]);
+  assert.equal(listener.rows.length, 1);
+  const resynced = waitFor(owner.provider, "stateless", ({ payload }) => JSON.parse(payload).type === "page-changed", 8_000);
+  await pool.query("SELECT pg_terminate_backend($1)", [listener.rows[0].pid]);
+  await pool.query("UPDATE m01.pages SET version=version+1 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
+  await resynced;
+  const replacementListener = await pool.query("SELECT pid FROM pg_stat_activity WHERE application_name=$1 AND datname=current_database()", ["ourspace_photobook_page_listener"]);
+  assert.equal(replacementListener.rows.length, 1);
+  assert.notEqual(replacementListener.rows[0].pid, listener.rows[0].pid);
+  const afterReconnect = waitFor(editor.provider, "stateless", ({ payload }) => JSON.parse(payload).type === "page-changed", 8_000);
+  await pool.query("UPDATE m01.pages SET version=version+1 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
+  await afterReconnect;
   const deniedSessions = [
     { token: OWNER_TOKEN, name: documentName },
     {
@@ -230,6 +242,8 @@ try {
   for (const websocket of websockets.splice(0)) websocket.destroy();
   for (const document of docs.splice(0)) document.destroy();
   await server.destroy();
+  const remainingListeners = await pool.query("SELECT count(*)::int AS count FROM pg_stat_activity WHERE application_name=$1 AND datname=current_database()", ["ourspace_photobook_page_listener"]);
+  assert.equal(remainingListeners.rows[0].count, 0);
 
   server = createCollaborationServer({ pool, port: 0 });
   await server.listen();
@@ -279,7 +293,7 @@ try {
   assert.equal(Number((await pool.query(
     "SELECT version FROM m01.pages WHERE id=$1",
     [PAGE_ID],
-  )).rows[0].version), 6);
+  )).rows[0].version), 8);
 
   process.stdout.write(JSON.stringify({
     result: "passed",

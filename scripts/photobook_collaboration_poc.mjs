@@ -141,6 +141,7 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
         releaseListener(client, new Error("Photobook Page notification connection ended."));
         scheduleListenerReconnect();
       });
+      await client.query("SET application_name = 'ourspace_photobook_page_listener'");
       await client.query("LISTEN photobook_page_changed");
       // Notifications are not retained while LISTEN is disconnected. Revalidate each
       // active room and ask its authorized sessions to fetch the current Page.
@@ -272,6 +273,7 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
       listenerClient = undefined;
       try {
         await client.query("UNLISTEN photobook_page_changed");
+        await client.query("RESET application_name");
       } finally {
         releaseListener(client);
       }
