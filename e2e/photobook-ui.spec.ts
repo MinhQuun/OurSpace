@@ -858,6 +858,10 @@ test("photobook library creates a private book and hides it from another account
     await expect(pdfPages.nth(0).getByRole("img", { name: "Sticker 🌙" })).toBeVisible();
     await expect(pdfPages.nth(0).getByRole("img", { name: "Sticker ❤️" })).toBeVisible();
     await expect(pdfPages.nth(0).locator(`[data-pdf-shape="${rectangleId}"]`)).toHaveCSS("background-color", "rgb(204, 51, 68)");
+    await expect(pdfPages.nth(0).locator(`[data-pdf-element="${rectangleId}"]`)).toHaveAttribute("style", /left: 40%;.*rotate\(15deg\)/);
+    const pdfCanvas = pdfPages.nth(0).locator("[data-pdf-canvas]");
+    const pdfCanvasBox = await pdfCanvas.boundingBox();
+    expect(pdfCanvasBox!.width / pdfCanvasBox!.height).toBeCloseTo(1 / 0.707, 2);
     await expect(pdfPages.nth(0).locator(`[data-pdf-shape="${ellipseId}"]`)).toHaveCSS("border-radius", "50%");
     await expect(pdfPages.nth(2).getByRole("img", { name: "Sticker 🌙" })).toBeVisible();
     await page.getByRole("button", { name: "Kiểm tra và chuẩn bị PDF" }).click();
@@ -869,6 +873,20 @@ test("photobook library creates a private book and hides it from another account
       "UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2::text,'type','text','text',$3::text))),version=version+1 WHERE id=$1",
       [blankPageId, randomUUID(), "PDF page 2 marker"],
     );
+    await page.reload();
+    await page.getByRole("button", { name: "Kiểm tra và chuẩn bị PDF" }).click();
+    await expect(page.locator("[data-pdf-export]")).toHaveAttribute("data-overflow-pages", "1,3");
+    await expect(page.getByRole("button", { name: "In / lưu PDF" })).toBeDisabled();
+    // Earlier drag/resize coverage intentionally leaves the rotated image outside
+    // the page. Bring it inside before exercising successful export.
+    for (const fixturePage of pdfFixturePages.rows.filter((item) => item.id !== blankPageId)) {
+      const printable = fixturePage.content as { elements: Array<Record<string, unknown>> };
+      await db.query(
+        "UPDATE m01.pages SET content=jsonb_set(content,'{elements}',$2::jsonb),version=version+1 WHERE id=$1",
+        [fixturePage.id, JSON.stringify(printable.elements.map((element) => element.type === "image"
+          ? { ...element, layout: { x: 0.35, y: 0.35, width: 0.3, height: 0.3 } } : element))],
+      );
+    }
     await page.reload();
     failPdfVariantOnce = true;
     await page.getByRole("button", { name: "Kiểm tra và chuẩn bị PDF" }).click();

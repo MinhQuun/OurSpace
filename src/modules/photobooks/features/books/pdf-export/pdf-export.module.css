@@ -95,51 +95,64 @@
   font-size: 1.5rem;
 }
 
-.text {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  line-height: 1.65;
-}
-
-.sticker {
-  align-self: flex-start;
-  font-size: 2.5rem;
-  line-height: 1;
-  print-color-adjust: exact;
-}
-
-.shapeCanvas {
-  position: absolute;
-  inset: 4.5rem 2rem;
-  z-index: 1;
+.canvasFrame {
+  position: relative;
+  width: 100%;
+  height: calc(var(--canvas-height) * var(--screen-scale));
+  flex: none;
   overflow: hidden;
-  pointer-events: none;
-  print-color-adjust: exact;
 }
-
-.shapeCanvas > span {
+.layoutCanvas {
+  position: absolute;
+  width: 800px;
+  transform: scale(var(--screen-scale));
+  transform-origin: top left;
+  isolation: isolate;
+}
+.layoutElement {
   position: absolute;
   box-sizing: border-box;
+  transform-origin: center;
+}
+.layoutText {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.layoutSticker {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  font-size: 48px;
+}
+.layoutShape {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border-style: solid;
   print-color-adjust: exact;
 }
-
-.image {
+.layoutImage {
   position: relative;
-  display: grid;
-  flex: 1;
-  place-items: center;
-  margin: 0;
-  min-height: 12rem;
-  overflow: hidden;
-  border-radius: 0.35rem;
-}
-
-.image img {
-  width: auto;
+  width: 100%;
   height: 100%;
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
+  overflow: hidden;
+}
+.measurePage .canvasFrame {
+  height: calc(var(--canvas-height) * var(--print-scale));
+}
+.measurePage .layoutCanvas {
+  transform: scale(var(--print-scale));
+}
+.measurePage .pageHeader,
+.measurePage footer {
+  display: none;
 }
 
 .page footer {
@@ -185,6 +198,17 @@
 }
 
 @media print {
+  .canvasFrame {
+    height: calc(var(--canvas-height) * var(--print-scale));
+  }
+  .layoutCanvas {
+    transform: scale(var(--print-scale));
+  }
+  .pageHeader,
+  .page footer {
+    display: none;
+  }
+
   :global(html),
   :global(body) {
     width: 100%;

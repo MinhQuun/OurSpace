@@ -1,9 +1,9 @@
 "use client";
 
-import Image from "next/image";
+import PdfCanvas from "./pdf-canvas";
 import { useEffect, useMemo, useState } from "react";
 import styles from "./pdf-export.module.css";
-import { parsePhotobookImageCrop, photobookImageCropStyle, photobookTypographyStyle, type PhotobookImageCrop } from "../typography";
+import type { PhotobookImageCrop } from "../typography";
 
 type PdfImage = {
   id: string;
@@ -44,13 +44,6 @@ function isPdfElement(value: unknown): value is PdfElement {
     "opacity" in value && typeof value.opacity === "number" && value.opacity >= 0 && value.opacity <= 1;
   return value.type === "image" && "mediaId" in value && typeof value.mediaId === "string" &&
     "variantId" in value && (value.variantId === null || typeof value.variantId === "string");
-}
-
-function pdfSource(image: PdfImage, attempt: number) {
-  const path = image.variantId
-    ? `/api/media/variants/${encodeURIComponent(image.variantId)}`
-    : `/api/media/preview/${encodeURIComponent(image.mediaId)}`;
-  return attempt > 0 ? `${path}?pdfAttempt=${attempt}` : path;
 }
 
 function samePrintableProjection(left: PdfBook, right: PdfBook) {
@@ -116,7 +109,17 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
             ? total
             : total + child.getBoundingClientRect().height;
         }, 0);
-        return page.scrollHeight > page.clientHeight + 2 || page.scrollWidth > page.clientWidth + 2 ||
+        const textOverflow = Array.from(page.querySelectorAll<HTMLElement>("[data-pdf-text]"))
+          .some((text) => text.scrollHeight > text.clientHeight + 2 || text.scrollWidth > text.clientWidth + 2);
+        const canvas = page.querySelector<HTMLElement>("[data-pdf-canvas]");
+        const canvasBounds = canvas?.getBoundingClientRect();
+        const layerOverflow = canvasBounds && Array.from(page.querySelectorAll<HTMLElement>("[data-pdf-element]"))
+          .some((element) => {
+            const bounds = element.getBoundingClientRect();
+            return bounds.left < canvasBounds.left - 2 || bounds.top < canvasBounds.top - 2 ||
+              bounds.right > canvasBounds.right + 2 || bounds.bottom > canvasBounds.bottom + 2;
+          });
+        return textOverflow || layerOverflow || page.scrollHeight > page.clientHeight + 2 || page.scrollWidth > page.clientWidth + 2 ||
           childHeight > page.clientHeight + 2 ? [index + 1] : [];
       });
       for (const page of measuredNodes) page.remove();
@@ -260,47 +263,11 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
               <p>{book.title}</p>
               <p className={styles.pageTitle}>{page.title}</p>
             </header>
-            {page.content.elements.map((raw, elementIndex) => {
-              if (raw && typeof raw === "object" && "hidden" in raw && raw.hidden === true) return null;
-              if (!isPdfElement(raw)) return null;
-              if (raw.type === "text") {
-                return <p className={styles.text} style={photobookTypographyStyle(raw.typography)} key={raw.id}>{raw.text}</p>;
-              }
-              if (raw.type === "sticker") {
-                return <span className={styles.sticker} role="img" aria-label={`Sticker ${raw.emoji}`} key={raw.id}>{raw.emoji}</span>;
-              }
-              if (raw.type === "shape") return null;
-              const key = `${page.id}:${raw.id}`;
-              return (
-                <figure className={styles.image} key={raw.id}>
-                  <Image
-                    src={pdfSource(raw, attempt)}
-                    alt={`Ảnh ${elementIndex + 1} trên trang ${pageIndex + 1}`}
-                    loading={prepared ? "eager" : "lazy"}
-                    data-pdf-image={`${page.id}:${raw.id}`}
-                    width={1200}
-                    height={900}
-                    unoptimized
-                    style={photobookImageCropStyle(parsePhotobookImageCrop(raw.crop))}
-                    onLoad={() => setLoadedImages((current) => current.includes(key) ? current : [...current, key])}
-                    onError={() => setFailedImages((current) => current.includes(key) ? current : [...current, key])}
-                  />
-                </figure>
-              );
-            })}
-            {page.content.elements.filter((value): value is PdfShape => isPdfElement(value) && value.type === "shape" && !("hidden" in value && value.hidden === true)).length > 0 && (
-              <div className={styles.shapeCanvas} aria-label="Hình trên trang PDF">
-                {page.content.elements.filter((value): value is PdfShape => isPdfElement(value) && value.type === "shape" && !("hidden" in value && value.hidden === true)).map((shape) => {
-                  const layout = shape.layout ?? { x: 0.4, y: 0.4, width: 0.2, height: 0.2 };
-                  return <span key={shape.id} data-pdf-shape={shape.id} style={{
-                    left: `${layout.x * 100}%`, top: `${layout.y * 100}%`, width: `${layout.width * 100}%`, height: `${layout.height * 100}%`,
-                    backgroundColor: shape.fillColor, border: `${shape.borderWidth}px solid ${shape.borderColor}`,
-                    borderRadius: shape.shape === "ellipse" ? "50%" : "0.15rem", opacity: shape.opacity,
-                    transform: `rotate(${shape.rotation ?? 0}deg)`,
-                  }} />;
-                })}
-              </div>
-            )}
+            <PdfCanvas pageId={page.id} elements={page.content.elements}
+              orientation={book.orientation} attempt={attempt} prepared={prepared}
+              onLoad={(key) => setLoadedImages((current) => current.includes(key) ? current : [...current, key])}
+              onError={(key) => setFailedImages((current) => current.includes(key) ? current : [...current, key])}
+            />
             <footer>{pageIndex + 1} / {pages.length}</footer>
           </article>
         ))}
