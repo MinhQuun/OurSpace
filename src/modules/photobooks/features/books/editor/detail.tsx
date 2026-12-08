@@ -521,6 +521,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const [book, setBook] = useState<BookDetail | null>(null);
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
+  const readerTouch = useRef<{ x: number; y: number } | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [changingPageAccess, setChangingPageAccess] = useState(false);
   const [message, setMessage] = useState("");
@@ -619,6 +620,12 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   if (state === "error" || !book) return <section className={styles.empty} role="alert"><h1>Chưa thể mở photobook</h1><p>Hãy kiểm tra kết nối rồi thử lại.</p><Link href="/photobooks">Quay lại thư viện</Link></section>;
 
   const displayPage = book.pages.find((page) => page.id === selectedPageId) ?? book.pages[0];
+  const isReader = !book.can_edit && book.status === "published";
+  const readerIndex = book.pages.findIndex((page) => page.id === displayPage?.id);
+  const turnReaderPage = (direction: -1 | 1) => {
+    const nextPage = book.pages[readerIndex + direction];
+    if (isReader && nextPage) setSelectedPageId(nextPage.id);
+  };
 
   return (
     <div className={styles.shell}>
@@ -642,6 +649,10 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           <p aria-live="polite">
             Trang {displayPage?.pageOrder ?? 1} / {book.pages.length}
           </p>
+          <div className={styles.historyActions}>
+            <button type="button" onClick={() => turnReaderPage(-1)} disabled={readerIndex <= 0}>Trang trước</button>
+            <button type="button" onClick={() => turnReaderPage(1)} disabled={readerIndex >= book.pages.length - 1}>Trang tiếp</button>
+          </div>
           <ol>
             {book.pages.map((page) => (
               <li key={page.id}>
@@ -659,7 +670,39 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           </ol>
         </nav>
       )}
-      <section className={styles.createCard} style={displayPage?.content.background ? { backgroundColor: displayPage.content.background.color } : undefined} aria-labelledby="opening-page-title">
+      <section
+        className={styles.createCard}
+        style={{ backgroundColor: displayPage?.content.background?.color, touchAction: isReader ? "pan-y pinch-zoom" : undefined }}
+        aria-labelledby="opening-page-title"
+        tabIndex={isReader ? 0 : undefined}
+        onKeyDown={(event) => {
+          if (!isReader || event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+            event.preventDefault();
+            turnReaderPage(event.key === "ArrowLeft" ? -1 : 1);
+          }
+        }}
+        onTouchStart={(event) => {
+          readerTouch.current = null;
+          if (!isReader || event.touches.length !== 1 ||
+            (event.target instanceof Element && event.target.closest("button, a, input, textarea, select, [contenteditable]"))) return;
+          const touch = event.touches[0];
+          readerTouch.current = { x: touch.clientX, y: touch.clientY };
+        }}
+        onTouchMove={(event) => {
+          if (event.touches.length !== 1) readerTouch.current = null;
+        }}
+        onTouchCancel={() => { readerTouch.current = null; }}
+        onTouchEnd={(event) => {
+          const start = readerTouch.current;
+          readerTouch.current = null;
+          if (!start || event.touches.length !== 0 || event.changedTouches.length !== 1) return;
+          const touch = event.changedTouches[0];
+          const dx = touch.clientX - start.x;
+          const dy = touch.clientY - start.y;
+          if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 2) turnReaderPage(dx < 0 ? 1 : -1);
+        }}
+      >
         <p className={styles.kicker}>TRANG {displayPage?.pageOrder ?? 1}</p>
         <h2 id="opening-page-title">{displayPage?.title ?? "Trang mở đầu"}</h2>
         {pageTextElement(displayPage)?.text && <p className={styles.lede}>{pageTextElement(displayPage)?.text}</p>}
