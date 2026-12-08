@@ -2,13 +2,13 @@
 
 ## Review Overview
 
-- Last reviewed commit: `3d78de4ddf83764ba601a4bb684e68b4ee917093` (`fix: bound HEIC decoding and resource grant updates`)
-- Last review timestamp: 2026-12-08 17:17 (Asia/Saigon)
+- Last reviewed commit: `1768f4e18ebd7d1946acdf1a61e9840d2e6bf3af` (`docs: record publish guard verification`)
+- Last review timestamp: 2026-12-08 21:58 (Asia/Saigon)
 - Current stage: Stage 05 — M01 Photobook; M02 export reconciliation continues
-- Overall assessment: No code findings remain open. Four findings are fixed pending production evidence; twenty-eight are verified fixed. REV-0015 has an hourly GitHub Actions cleanup workflow prepared and disabled by default; production secrets, schedule activation, and live monitoring/retry evidence remain outstanding. REV-0004 production bucket provisioning, REV-0007 production worker supervision, and REV-0008 managed runtime memory/concurrency policy also remain deployment evidence gaps. REV-0029's audience ACL, REV-0030's Diary pagination, REV-0031's current-Page template preview/replacement/recovery, and REV-0032's bounded HEIC processing were verified with code and regression coverage. M01 P0 and the full project remain incomplete.
+- Overall assessment: One Medium finding remains open: switching Pages can discard an unsaved Advanced Editor canvas draft. Four findings are fixed pending production evidence; twenty-eight are verified fixed. REV-0015 has an hourly GitHub Actions cleanup workflow prepared and disabled by default; production secrets, schedule activation, and live monitoring/retry evidence remain outstanding. REV-0004 production bucket provisioning, REV-0007 production worker supervision, and REV-0008 managed runtime memory/concurrency policy also remain deployment evidence gaps. REV-0029's audience ACL, REV-0030's Diary pagination, REV-0031's current-Page template preview/replacement/recovery, and REV-0032's bounded HEIC processing were verified with code and regression coverage. M01 P0 and the full project remain incomplete.
 - Open Critical: 0
 - Open High: 0
-- Open Medium: 0
+- Open Medium: 1 (REV-0033)
 - Open Low: 0
 - Fixed Pending Review: 4
 - Verified Fixed: 28
@@ -17,7 +17,7 @@
 
 - REV-0032 is `VERIFIED_FIXED`: HEIC decoding, pixel display, and PNG conversion now run in a dedicated Node worker thread. The caller enforces one deadline including decoder-queue wait and terminates the worker when the deadline expires, so synchronous WASM work cannot block the application event loop past the configured limit.
 - Added stalled-worker regressions that assert timeout rejection, worker termination, and conversion to `InvalidMediaError`. The focused HEIC suite passed 7/7 including successful decode of the real fixture; `npm run typecheck`, targeted ESLint, and `npm run build` passed.
-- Current finding counts: Open Critical 0; Open High 0; Open Medium 0; Open Low 0; Fixed Pending Review 4 (REV-0004, REV-0007, REV-0008, REV-0015); Verified Fixed 28.
+- Current finding counts: Open Critical 0; Open High 0; Open Medium 1 (REV-0033); Open Low 0; Fixed Pending Review 4 (REV-0004, REV-0007, REV-0008, REV-0015); Verified Fixed 28.
 - Production evidence for the four pending findings is still outstanding; no production deployment or production credentials were available in this workspace.
 
 ## CI/CD Recheck — 2026-12-08
@@ -1334,4 +1334,79 @@
 - Recommended fix: None required for this finding. Keep the worker isolation, hard deadline, worker-termination regression, and existing byte/pixel-limit checks.
 - Verification criteria: **Met.** The timeout regression verifies a stalled decoder worker is terminated and the caller rejects at the configured deadline; validation maps decoder failures to `InvalidMediaError`. The real HEIC fixture continues to decode, and byte/pixel bounds remain covered.
 - First detected commit: `3c336a7451d236db62ef5ef47cbe287e44434911` (`feat(m02): support HEIC media uploads and previews`)
-- Last reviewed commit: `dc68bcd4713b48cdfed46cc8930d9b1b4419791f`
+- Last reviewed commit: `1768f4e18ebd7d1946acdf1a61e9840d2e6bf3af`
+
+## Incremental Review — 2026-12-08 (`dc68bcd..1768f4e`)
+
+- Workspace: `D:\MinhQuun\Tmp\OurSpace`; branch `master`; start status clean. `REVIEW_BASE=dc68bcd4713b48cdfed46cc8930d9b1b4419791f`; `REVIEW_HEAD=1768f4e18ebd7d1946acdf1a61e9840d2e6bf3af`.
+- Commit coverage: all 48 commits in the range were reviewed in chronological order; zero merge commits. Cumulative diff: 59 paths, 3,147 insertions, 405 deletions. Reviewed changes include the HEIC worker timeout and active-grant migration fix; Published Reader navigation, canvas layout, PDF rendering/overflow checks, zoom/fullscreen, page flip/spread/thumbnails; migration diagnostics; committed Page and Page-list invalidations; listener reconnect, recipient ACL rechecks and private-page behavior; concurrent canvas layout/transform/state conflicts and retry idempotency; unsaved-text preservation, throttle recovery, and Publish/unload guards. Read the linked M01 acceptance requirements, changed Knowns task notes and relevant Build Report checkpoints. No test, E2E, database, or deployment claim was accepted without checking source/test coverage.
+- Full commit hash ledger in chronological order:
+  - `3d78de4ddf83764ba601a4bb684e68b4ee917093`
+  - `052ffea83e18c2cbf40082fdefc8e86ef6ed3bdd`
+  - `d216bac7571f9c164e9b743607921dd28f3a6c08`
+  - `4d4211a01765898c85148da25ff6d7a3d0aa7998`
+  - `52ca8e331b72b83df77dba109002dd9a7af3199a`
+  - `14bc04129598570ead70972eb538e4c1d8447844`
+  - `7186f179a8bedfc8d26893b3ddca37a2c598e2ac`
+  - `0e160524069cba34955c04f7337126b5fc09f78d`
+  - `d6baa9abe0490f052472cf5dd5a855d164456ca3`
+  - `39f895a567c2d05de3889e4c8cd8913e16d0b5d0`
+  - `649507d75cddcb49a4fa4032a4c73e51029c6bae`
+  - `54fc76885f96f17527157cb22608a1e9c35be8f1`
+  - `b302e77275093b565cf9ab453a112abcc2ff6639`
+  - `f4ef7f9aebde1f146e46678905f248769a75f384`
+  - `8911360b7642a1adbdede1642cbc3ac262302dac`
+  - `ee775ebb3075da5cbed23635d29a0537dec0d5a7`
+  - `90a5eedfe350803cb53e4c1ef5d1caf0ce5b13d4`
+  - `a71a2f267c0947336e4b00e9d4dde9b8094a986c`
+  - `560c5786c7f6b16a8af024c93bfb3cc552ab0543`
+  - `f76063ee59e385f61c4916d5be606c363c568368`
+  - `04b9af07e38995cdd965179700437b05ee3a4c41`
+  - `1a05d268c1758a819496d3c995e7b1aac7bb470c`
+  - `4ef52fb9cb6c13eb2f58a4ca7fa4a2b5d8b834dc`
+  - `e7755f017e04b48ad992508c8bbaa18bdde98079`
+  - `f5673358118ca0b9d091d2188a775f539828574e`
+  - `60e2918c23942fb255e69b1a819b4b1d12dcc0aa`
+  - `b78d22bfbcf748fa23bfc7100ac19206ab65635a`
+  - `9bc957855187daa05475871f3cf8f496b7c83a9c`
+  - `626860d02e58efdfe8714d8b25eec5fa1bf2d330`
+  - `8eb20162700641f849ee8049b3e381372edbc624`
+  - `22d3d6e57a25e1eeeaa02e2d6d1580b25eb0cd4c`
+  - `770fe29835b7a9e57c44186abdfafa27feb85f70`
+  - `279ffa7a7fb33628db2ea6c7ba17e3758b19aecb`
+  - `ed45a0e9213ca726471182519bf27bf820c23cdf`
+  - `33c987678cb939cbb37c434950b24e9f05f66ca6`
+  - `5d87616e9b032b54bee4035e6adf1f4dc3401c7a`
+  - `1c1714d14249925e8d72ee7c8899fbddb3217063`
+  - `1664e7e28db53b5f32dec49b70541e3d5c852a7f`
+  - `048f06be8b42c1a012746e88256463b14c5262cf`
+  - `a6742e263bb1cbea7592ab2a4786c212ce7b521b`
+  - `4ad8d23f5757beea2d8a1262984f2e4409735aa9`
+  - `80595de407c3a0ace4d1bb8f9f459f83f35f5dea`
+  - `7a95bcd6d1f68c9be5e58797ea2f4e1ca56db5c1`
+  - `247cebbc7aea62f9f28437d9cf6d0ce635d66243`
+  - `c3979873682c3328062a9db710a8cbe057f5a0cc`
+  - `a69b08808226317587537d9c36a4f242244c3ca7`
+  - `4d194ee1cb602aa28f61c795cbeb975d697481b2`
+  - `1768f4e18ebd7d1946acdf1a61e9840d2e6bf3af`
+- Findings and verification: REV-0032 is fixed by `3d78de4`; this review reran its real-fixture and timeout unit cases (2 files / 7 tests passed) and `npm run typecheck` passed. Reader, PDF, authorization/listener and conflict/retry paths were reviewed against source, regression tests and Build Report; no database/E2E tests were rerun. `git diff --check dc68bcd..1768f4e` reports only generated Knowns task Markdown blank lines at EOF. The full task list includes OS-YPHTRP, OS-5GWEE9, OS-AKJX1C, OS-SA01KX, OS-PZPJW0, OS-4EYMVY, OS-TV51ZC, OS-VA4VPP, OS-7MQQC0, OS-QMYJBE, OS-V4PEPA, OS-643XR1, OS-70CH41, OS-FCEFVP, OS-J78ES6, OS-VPECKN, OS-86G1M7, and OS-YJ2YWM.
+- Reconciliation: no product-source changes were made. This reviewer changed only this Findings file. At final reconciliation, the only worktree modification is this ledger update. The committed review is complete through `1768f4e`; production evidence for the four pending findings and the remaining M01 P0 are still outside this code-history review.
+
+### REV-0033 — Page navigation can discard an unsaved canvas draft
+
+- Stage: Stage 05
+- Module: M01 Photobook — Advanced Editor / Page Manager
+- Related Task: OS-VPECKN (pending text draft protection); OS-70CH41 and OS-FCEFVP (canvas conflict protection)
+- Related BRD: M01 §§5.8, 5.10, 14.3
+- Severity: MEDIUM
+- Status: OPEN
+- Affected files: `src/modules/photobooks/features/books/editor/detail.tsx`, `src/modules/photobooks/features/books/editor/advanced-layout-editor.tsx`
+- Evidence: In `detail.tsx`, `onAdvancedEditorDirtyChange` records `advancedEditorDirty.current` (around line 571), and `advanced-layout-editor.tsx` derives dirty state from local, unsubmitted canvas drafts (around lines 311–352). However, Page Manager's `onSelectPage` checks only `collaborationPending.current` (around lines 967–973) before calling `setSelectedPageId`. The Advanced Editor is keyed by the selected Page ID, so switching Pages unmounts its component and discards its local draft state.
+- Actual behavior: With an unsaved canvas edit, selecting another Page succeeds because the text-collaboration pending guard is false; the editor unmounts and the local canvas draft is lost. The browser `beforeunload` handler does not run for this in-app navigation.
+- Expected behavior: Preserve the canvas draft or block Page switching with an explicit save/discard decision, as the current text-collaboration guard does for pending Yjs changes.
+- Reproduction steps: Open a draft Photobook with two Pages, change a canvas element's X/Y value without saving, then select “Mở trang 2 trong trình sửa.” Return to Page 1; the editor draft is gone while the stored Page still has the old value.
+- Impact: A normal Page Manager action can silently discard the user's unsaved canvas work.
+- Recommended fix: Apply the Advanced Editor dirty state to Page Manager navigation and other state-replacing refresh paths; preserve or explicitly resolve drafts before changing the selected Page.
+- Verification criteria: A two-Page regression creates an unsaved canvas layout/text/transform draft, attempts navigation, and confirms the draft is retained or the user explicitly chooses to discard it; a saved draft still permits navigation.
+- First detected commit: `1768f4e18ebd7d1946acdf1a61e9840d2e6bf3af` (current implementation review)
+- Last reviewed commit: `1768f4e18ebd7d1946acdf1a61e9840d2e6bf3af`

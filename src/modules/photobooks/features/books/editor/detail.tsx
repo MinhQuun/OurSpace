@@ -512,7 +512,12 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const remoteRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const readThrottled = useRef(false);
 
-  const loadBook = async (deferForDraft = false) => {
+  const loadBook = async () => {
+    if (advancedEditorDirty.current) {
+      remotePageChangePending.current = true;
+      setMessage("Có chỉnh sửa Canvas chưa lưu. Hãy lưu hoặc hoàn tác trước khi đồng bộ trang.");
+      return;
+    }
     if (readThrottled.current) {
       remotePageChangePending.current = true;
       return;
@@ -542,7 +547,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
       remoteRefreshTimer.current = setTimeout(() => {
         remoteRefreshTimer.current = null;
         readThrottled.current = false;
-        void loadBook(true);
+        void loadBook();
       }, delay);
       return;
     }
@@ -552,7 +557,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
     }
     const data: { book?: BookDetail } = await response.json();
     if (sequence !== bookRefreshSequence.current) return;
-    if (collaborationPending.current || (deferForDraft && advancedEditorDirty.current)) {
+    if (collaborationPending.current || advancedEditorDirty.current) {
       remotePageChangePending.current = true;
       setMessage("Người cộng tác đã lưu thay đổi trang. Các chỉnh sửa đang nhập của bạn được giữ; trang sẽ đồng bộ khi hoàn tất.");
       return;
@@ -583,7 +588,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
     if (!pending && !advancedEditorDirty.current && remotePageChangePending.current) {
       remotePageChangePending.current = false;
       setMessage("");
-      void loadBook(true);
+      void loadBook();
     }
   };
 
@@ -612,7 +617,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
     setMessage("");
     remoteRefreshTimer.current = setTimeout(() => {
       remoteRefreshTimer.current = null;
-      void loadBook(true);
+      void loadBook();
     }, 1_000);
   };
 
@@ -965,6 +970,10 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           deletedPages={book.deletedPages}
           selectedPageId={displayPage?.id ?? null}
           onSelectPage={(pageId) => {
+            if (pageId !== displayPage?.id && advancedEditorDirty.current) {
+              setMessage("Có chỉnh sửa Canvas chưa lưu. Hãy lưu hoặc hoàn tác trước khi chuyển trang.");
+              return;
+            }
             if (collaborationPending.current) {
               setMessage("Nội dung chưa được xác nhận. Hãy sao chép hoặc chờ đồng bộ trước khi chuyển trang.");
               return;
