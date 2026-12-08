@@ -2,8 +2,8 @@
 
 ## Review Overview
 
-- Last reviewed commit: `dc68bcd4713b48cdfed46cc8930d9b1b4419791f` (`docs(stage05): record M01 Trash UI`)
-- Last review timestamp: 2026-12-08 16:24 (Asia/Saigon)
+- Last reviewed commit: `3d78de4ddf83764ba601a4bb684e68b4ee917093` (`fix: bound HEIC decoding and resource grant updates`)
+- Last review timestamp: 2026-12-08 17:17 (Asia/Saigon)
 - Current stage: Stage 05 — M01 Photobook; M02 export reconciliation continues
 - Overall assessment: No code findings remain open. Four findings are fixed pending production evidence; twenty-eight are verified fixed. REV-0015 has an hourly GitHub Actions cleanup workflow prepared and disabled by default; production secrets, schedule activation, and live monitoring/retry evidence remain outstanding. REV-0004 production bucket provisioning, REV-0007 production worker supervision, and REV-0008 managed runtime memory/concurrency policy also remain deployment evidence gaps. REV-0029's audience ACL, REV-0030's Diary pagination, REV-0031's current-Page template preview/replacement/recovery, and REV-0032's bounded HEIC processing were verified with code and regression coverage. M01 P0 and the full project remain incomplete.
 - Open Critical: 0
@@ -24,7 +24,7 @@
 
 - GitHub Actions Quality gates run 622 failed at `npm run test:db`; lint, typecheck, unit tests, repository audit, dependency audit, production build, and E2E passed before that step. Four SQL integration cases failed because migration 0227 rejected mutable permission-flag updates on active resource grants.
 - The fix is additive migration `0228_m10_allow_active_grant_permission_updates.sql`, preserving the applied 0227 checksum while allowing active permission updates and still preventing revoked grants from being reopened. Local `npm run test:db` then passed 92/92.
-- Push the migration with the rest of the changes and inspect the resulting Quality gates run before calling remote CI green. The M02 cleanup workflow remains intentionally gated by its production enable variable and secrets.
+- Commit `3d78de4ddf83764ba601a4bb684e68b4ee917093` is pushed to `origin/master`. GitHub Actions Quality gates run 48034832202 completed successfully; all 35 steps passed, including the database regression that failed on the preceding commit. The M02 cleanup workflow remains intentionally gated by its production enable variable and secrets.
 
 ## Fix Verification Update — 2026-12-08
 
