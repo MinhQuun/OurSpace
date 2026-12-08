@@ -55,6 +55,8 @@ function ImageView({
   const [detail, setDetail] = useState<MediaDetail | null>(null);
   const [error, setError] = useState("");
   const [zoom, setZoom] = useState(1);
+  const isVideo = item.mimeType.startsWith("video/");
+  const videoElement = useRef<HTMLVideoElement>(null);
   const gesture = useRef<{ x: number; distance: number; zoom: number } | null>(
     null,
   );
@@ -75,11 +77,25 @@ function ImageView({
         }
         if (!metadata.ok) throw new Error();
         const current = await metadata.json();
-        const response = await fetch(`/api/media/view/${item.id}`, {
+        if (isVideo) setDetail(current.media);
+        const canPlay = ["video/mp4", "video/webm"].includes(item.mimeType);
+        if (isVideo && !canPlay) {
+          setDetail(current.media);
+          setError(
+            `Trình duyệt không thể phát định dạng ${item.mimeType}. Hãy tải file gốc nếu bạn có quyền.`,
+          );
+          return;
+        }
+        const response = await fetch(
+          isVideo
+            ? `/api/media/video/${item.id}`
+            : `/api/media/view/${item.id}`,
+          {
           cache: "no-store",
           credentials: "same-origin",
           signal: controller.signal,
-        });
+          },
+        );
         if (controller.signal.aborted) return;
         if ([401, 403, 404].includes(response.status)) {
           denied();
@@ -94,20 +110,35 @@ function ImageView({
         setVariantSource(null);
       } catch {
         if (!controller.signal.aborted)
-          setError("Không tải được bản xem trước. Đóng và mở lại để thử lại.");
+          setError(
+            isVideo
+              ? "Không tải được video. Hãy thử lại hoặc tải file gốc nếu bạn có quyền."
+              : "Không tải được bản xem trước. Đóng và mở lại để thử lại.",
+          );
       }
     })();
     return () => {
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [item.id, denied]);
+  }, [item.id, item.mimeType, isVideo, denied]);
+  useEffect(() => {
+    if (!isVideo) return;
+    const pauseHiddenVideo = () => {
+      if (document.visibilityState === "hidden") videoElement.current?.pause();
+    };
+    document.addEventListener("visibilitychange", pauseHiddenVideo);
+    return () =>
+      document.removeEventListener("visibilitychange", pauseHiddenVideo);
+  }, [isVideo]);
 
   return (
     <>
       {error && <p role="alert">{error}</p>}
-      {!source && !error && <p role="status">Đang tải ảnh…</p>}
-      {source && detail && (
+      {!source && !error && (
+        <p role="status">{isVideo ? "Đang tải video…" : "Đang tải ảnh…"}</p>
+      )}
+      {detail && (
         <>
           <h2>{detail.title}</h2>
           <FavoriteControl
@@ -132,88 +163,109 @@ function ImageView({
               Tải file gốc
             </a>
           )}
-          <div className={styles.controls}>
-            <button
-              type="button"
-              disabled={zoom <= 1}
-              onClick={() => setZoom((value) => Math.max(1, value - 0.5))}
-            >
-              Thu nhỏ
-            </button>
-            <output aria-label="Mức thu phóng">
-              {Math.round(zoom * 100)}%
-            </output>
-            <button
-              type="button"
-              disabled={zoom >= 4}
-              onClick={() => setZoom((value) => Math.min(4, value + 0.5))}
-            >
-              Phóng to
-            </button>
-          </div>
-          <div
-            className={styles.viewport}
-            onTouchStart={(event) => {
-              const touches = event.touches;
-              gesture.current = {
-                x: touches[0].clientX,
-                zoom,
-                distance:
-                  touches.length === 2
-                    ? Math.hypot(
-                        touches[0].clientX - touches[1].clientX,
-                        touches[0].clientY - touches[1].clientY,
-                      )
-                    : 0,
-              };
-            }}
-            onTouchMove={(event) => {
-              const start = gesture.current;
-              if (start?.distance && event.touches.length === 2) {
-                const [a, b] = [event.touches[0], event.touches[1]];
-                setZoom(
-                  Math.min(
-                    4,
-                    Math.max(
-                      1,
-                      (start.zoom *
-                        Math.hypot(
-                          a.clientX - b.clientX,
-                          a.clientY - b.clientY,
-                        )) /
-                        start.distance,
-                    ),
-                  ),
-                );
-              }
-            }}
-            onTouchEnd={(event) => {
-              const start = gesture.current;
-              if (
-                start &&
-                !start.distance &&
-                zoom === 1 &&
-                event.changedTouches.length === 1
-              ) {
-                const delta = event.changedTouches[0].clientX - start.x;
-                if (Math.abs(delta) > 60) move(delta < 0 ? 1 : -1);
-              }
-              gesture.current = null;
-            }}
-          >
-            {/* Private decoded bytes stay in a short-lived object URL, never in an image optimizer. */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={variantSource ?? source}
-              alt={detail.title}
-              className={styles.image}
-              style={{ width: `${zoom * 100}%` }}
-              onError={() => {
-                setSource("");
-                setError("Không thể hiển thị bản xem trước.");
+          {!isVideo && (
+            <div className={styles.controls}>
+              <button
+                type="button"
+                disabled={zoom <= 1}
+                onClick={() => setZoom((value) => Math.max(1, value - 0.5))}
+              >
+                Thu nhỏ
+              </button>
+              <output aria-label="Mức thu phóng">
+                {Math.round(zoom * 100)}%
+              </output>
+              <button
+                type="button"
+                disabled={zoom >= 4}
+                onClick={() => setZoom((value) => Math.min(4, value + 0.5))}
+              >
+                Phóng to
+              </button>
+            </div>
+          )}
+          {isVideo ? (
+            source ? (
+              <video
+                ref={videoElement}
+                className={styles.video}
+                src={source}
+                controls
+                playsInline
+                preload="metadata"
+                aria-label={`Phát video ${detail.title}`}
+                onError={() =>
+                  setError(
+                    `Trình duyệt không giải mã được video ${detail.mimeType}. Hãy tải file gốc nếu bạn có quyền.`,
+                  )
+                }
+              />
+            ) : null
+          ) : source ? (
+            <div
+              className={styles.viewport}
+              onTouchStart={(event) => {
+                const touches = event.touches;
+                gesture.current = {
+                  x: touches[0].clientX,
+                  zoom,
+                  distance:
+                    touches.length === 2
+                      ? Math.hypot(
+                          touches[0].clientX - touches[1].clientX,
+                          touches[0].clientY - touches[1].clientY,
+                        )
+                      : 0,
+                };
               }}
-            />
-          </div>
+              onTouchMove={(event) => {
+                const start = gesture.current;
+                if (start?.distance && event.touches.length === 2) {
+                  const [a, b] = [event.touches[0], event.touches[1]];
+                  setZoom(
+                    Math.min(
+                      4,
+                      Math.max(
+                        1,
+                        (start.zoom *
+                          Math.hypot(
+                            a.clientX - b.clientX,
+                            a.clientY - b.clientY,
+                          )) /
+                          start.distance,
+                      ),
+                    ),
+                  );
+                }
+              }}
+              onTouchEnd={(event) => {
+                const start = gesture.current;
+                if (
+                  start &&
+                  !start.distance &&
+                  zoom === 1 &&
+                  event.changedTouches.length === 1
+                ) {
+                  const delta = event.changedTouches[0].clientX - start.x;
+                  if (Math.abs(delta) > 60) move(delta < 0 ? 1 : -1);
+                }
+                gesture.current = null;
+              }}
+            >
+              {/* Private decoded bytes stay in a short-lived object URL, never in an image optimizer. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={variantSource ?? source}
+                alt={detail.title}
+                className={styles.image}
+                style={{ width: `${zoom * 100}%` }}
+                onError={() => {
+                  setSource("");
+                  setError("Không thể hiển thị bản xem trước.");
+                }}
+              />
+            </div>
+          ) : null}
           <AlbumMembership
             mediaId={detail.id}
             initialSharingVersion={detail.sharingVersion}
@@ -221,7 +273,7 @@ function ImageView({
             denied={denied}
           />
           <details>
-            <summary>Thông tin ảnh</summary>
+            <summary>{isVideo ? "Thông tin video" : "Thông tin ảnh"}</summary>
             <p>Tên file gốc: {detail.originalName ?? "Chưa có metadata"}</p>
             <p>{detail.description || "Chưa có mô tả."}</p>
             {detail.tags.length ? (
@@ -269,16 +321,18 @@ function ImageView({
                 updated(current);
               }}
             />
-            <ImageEditor
-              detail={detail}
-              source={source}
-              denied={denied}
-              selectedVariant={setVariantSource}
-              dirtyChanged={(isDirty) => {
-                drafts.current.editor = isDirty;
-                dirtyChanged(isDirty || drafts.current.metadata || drafts.current.favorite || drafts.current.album);
-              }}
-            />
+            {!isVideo && (
+              <ImageEditor
+                detail={detail}
+                source={source}
+                denied={denied}
+                selectedVariant={setVariantSource}
+                dirtyChanged={(isDirty) => {
+                  drafts.current.editor = isDirty;
+                  dirtyChanged(isDirty || drafts.current.metadata || drafts.current.favorite || drafts.current.album);
+                }}
+              />
+            )}
           </details>
         </>
       )}
@@ -424,7 +478,7 @@ export default function Viewer({
     <dialog
       ref={dialog}
       className={styles.dialog}
-      aria-label="Xem ảnh"
+      aria-label={item?.mimeType.startsWith("video/") ? "Xem video" : "Xem ảnh"}
       onCancel={(event) => {
         event.preventDefault();
         dismiss();
@@ -448,7 +502,7 @@ export default function Viewer({
       }}
     >
       <button type="button" onClick={dismiss}>
-        Đóng ảnh
+        {item?.mimeType.startsWith("video/") ? "Đóng video" : "Đóng ảnh"}
       </button>
       {suspended && (
         <div>
@@ -465,14 +519,14 @@ export default function Viewer({
       <div hidden={suspended}>
         <div className={styles.controls}>
           <button type="button" disabled={index <= 0} onClick={() => move(-1)}>
-            Ảnh trước
+            {item?.mimeType.startsWith("video/") ? "Media trước" : "Ảnh trước"}
           </button>
           <button
             type="button"
             disabled={index >= items.length - 1}
             onClick={() => move(1)}
           >
-            Ảnh tiếp
+            {item?.mimeType.startsWith("video/") ? "Media tiếp" : "Ảnh tiếp"}
           </button>
           <button
             type="button"

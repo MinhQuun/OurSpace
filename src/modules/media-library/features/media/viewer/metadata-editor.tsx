@@ -75,7 +75,11 @@ export default function MetadataEditor({
   if (!detail.edit) return null;
   return (
     <form
-      aria-label="Chỉnh thông tin ảnh"
+      aria-label={
+        detail.mimeType.startsWith("video/")
+          ? "Chỉnh thông tin video"
+          : "Chỉnh thông tin ảnh"
+      }
       onSubmit={async (event) => {
         event.preventDefault();
         if (busy || conflict) return;
