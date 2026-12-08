@@ -366,7 +366,10 @@ test("upload queue isolates bad files and retry preserves completed images",asyn
   await page.getByRole("link",{name:"Tải ảnh lên",exact:true}).click();
   const png=await sharp({create:{width:10,height:8,channels:3,background:"red"}}).png().toBuffer();
   const jpg=await sharp({create:{width:9,height:7,channels:3,background:"blue"}}).jpeg().toBuffer();
-  await page.getByLabel("Chọn ảnh").setInputFiles([{name:"first.png",mimeType:"image/png",buffer:png},{name:"broken.png",mimeType:"image/png",buffer:Buffer.from("bad")},{name:"last.jpg",mimeType:"image/jpeg",buffer:jpg}]);
+  const chooser=page.getByLabel("Chọn ảnh hoặc video");
+  expect(await chooser.getAttribute("accept")).toContain("video/mp4");
+  expect(await chooser.getAttribute("accept")).toContain("video/quicktime");
+  await chooser.setInputFiles([{name:"first.png",mimeType:"image/png",buffer:png},{name:"broken.png",mimeType:"image/png",buffer:Buffer.from("bad")},{name:"last.jpg",mimeType:"image/jpeg",buffer:jpg}]);
   let releaseFirst!:()=>void,firstReached!:()=>void;
   const held=new Promise<void>(resolve=>{releaseFirst=resolve;});
   const reached=new Promise<void>(resolve=>{firstReached=resolve;});
@@ -375,13 +378,13 @@ test("upload queue isolates bad files and retry preserves completed images",asyn
    if(route.request().method()==="PUT"&&first){first=false;firstReached();await held;}
    await route.continue();
   });
-  await page.getByRole("button",{name:"Tải các ảnh đang chờ"}).click();
+  await page.getByRole("button",{name:"Tải các ảnh và video đang chờ"}).click();
   await reached;
   try{await page.getByRole("button",{name:"Tạm dừng sau file hiện tại"}).click();}finally{releaseFirst();}
   await expect(page.getByText("Đã dừng hàng đợi. Chọn tải các ảnh đang chờ để tiếp tục.",{exact:true})).toBeVisible({timeout:15000});
   await expect(page.getByRole("status")).toHaveText("1 đã lưu · 0 lỗi · 2 đang chờ");
   expect((await owner.query("SELECT count(*)::int AS n FROM m02.upload_items WHERE owner_id=$1",[user])).rows[0].n).toBe(1);
-  await page.getByRole("button",{name:"Tải các ảnh đang chờ"}).click();
+  await page.getByRole("button",{name:"Tải các ảnh và video đang chờ"}).click();
   await expect(page.getByRole("status")).toHaveText("2 đã lưu · 1 lỗi · 0 đang chờ",{timeout:60000});
   await page.getByRole("listitem").filter({hasText:"broken.png"}).getByRole("button",{name:"Thử lại",exact:true}).click();
   await expect(page.getByRole("listitem").filter({hasText:"broken.png"}).getByRole("button",{name:"Thử lại",exact:true})).toBeEnabled();
@@ -414,21 +417,21 @@ test("upload queue isolates bad files and retry preserves completed images",asyn
   await expect(recovery.getByRole("status")).toHaveText("File đã chọn không khớp bản đang phục hồi.");
   await page.getByLabel("Chọn lại recover.png",{exact:true}).setInputFiles({name:"recover.png",mimeType:"image/png",buffer:png});
   await expect(recovery.getByRole("status")).toContainText("Đã thêm vào hàng đợi");
-  await page.getByRole("button",{name:"Tải các ảnh đang chờ"}).click();
+  await page.getByRole("button",{name:"Tải các ảnh và video đang chờ"}).click();
   await expect(page.getByText("Cần chọn cách xử lý file trùng",{exact:true})).toBeVisible();
   await page.getByRole("button",{name:"Xác nhận tạo bản riêng",exact:true}).click();
-  await page.getByRole("button",{name:"Tải các ảnh đang chờ"}).click();
+  await page.getByRole("button",{name:"Tải các ảnh và video đang chờ"}).click();
   await expect(page.getByText("1 đã lưu · 0 lỗi · 0 đang chờ",{exact:true})).toBeVisible();
   const completed=(await owner.query("SELECT media_id FROM m02.upload_items WHERE id=$1",[uploadId])).rows[0].media_id;
   expect(completed).toBeTruthy();
   expect((await owner.query("SELECT count(*)::integer n FROM m02.media WHERE uploaded_by=$1",[user])).rows[0].n).toBe(3);
-  await page.getByLabel("Chọn ảnh").setInputFiles({name:"reuse.png",mimeType:"image/png",buffer:png});
-  await page.getByRole("button",{name:"Tải các ảnh đang chờ"}).click();
+  await page.getByLabel("Chọn ảnh hoặc video").setInputFiles({name:"reuse.png",mimeType:"image/png",buffer:png});
+  await page.getByRole("button",{name:"Tải các ảnh và video đang chờ"}).click();
   await page.getByRole("button",{name:"Dùng bản có sẵn: first.png",exact:true}).click();
   await expect(page.getByText("Đã dùng bản có sẵn",{exact:true})).toBeVisible();
   expect((await owner.query("SELECT count(*)::integer n FROM m02.media WHERE uploaded_by=$1",[user])).rows[0].n).toBe(3);
-  await page.getByLabel("Chọn ảnh").setInputFiles({name:"cancel-duplicate.png",mimeType:"image/png",buffer:png});
-  await page.getByRole("button",{name:"Tải các ảnh đang chờ"}).click();
+  await page.getByLabel("Chọn ảnh hoặc video").setInputFiles({name:"cancel-duplicate.png",mimeType:"image/png",buffer:png});
+  await page.getByRole("button",{name:"Tải các ảnh và video đang chờ"}).click();
   await expect(page.getByText("Cần chọn cách xử lý file trùng",{exact:true})).toBeVisible();
   await page.getByRole("button",{name:"Hủy upload",exact:true}).click();
   await expect(page.getByText("Đã hủy",{exact:true})).toBeVisible();
@@ -732,8 +735,8 @@ test("upload queue isolates bad files and retry preserves completed images",asyn
   await expect(page.locator("main").getByRole("alert").filter({hasText:"Phiên đăng nhập đã kết thúc"})).toBeVisible();
   await expect(page.locator('section[aria-label="Thư viện media"] li')).toHaveCount(0);
   await page.goto("/media/upload");
-  await page.getByLabel("Chọn ảnh").setInputFiles({name:"again.png",mimeType:"image/png",buffer:png});
-  await page.getByRole("button",{name:"Tải các ảnh đang chờ"}).click();
+  await page.getByLabel("Chọn ảnh hoặc video").setInputFiles({name:"again.png",mimeType:"image/png",buffer:png});
+  await page.getByRole("button",{name:"Tải các ảnh và video đang chờ"}).click();
   await expect(page.locator("main").getByRole("alert").filter({hasText:"Phiên đăng nhập đã kết thúc"})).toBeVisible();
   await expect(page.getByText("first.png",{exact:true})).toHaveCount(0);
  }finally{

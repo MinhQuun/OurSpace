@@ -6,6 +6,15 @@ import type { PrivateStorage } from "@/server/shared/private-storage.server";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
 import { readExifCaptureMetadata } from "../images/capture-metadata";
 import { validateImage, type ImageLimits } from "../images/validate-image";
+import { validateVideo } from "../videos/validate-video";
+
+const uploadTypes: Record<string, readonly string[]> = {
+  "image/jpeg": [".jpg", ".jpeg"],
+  "image/png": [".png"],
+  "image/webp": [".webp"],
+  "video/mp4": [".mp4"],
+  "video/quicktime": [".mov"],
+};
 
 type Intent = {
   commandId: string;
@@ -79,7 +88,9 @@ export class MediaUploadService {
       Array.from(input.originalName).length > 255 ||
       Buffer.byteLength(input.originalName, "utf8") > 1024 ||
       /[\/\\\u0000-\u001f\u007f]/u.test(input.originalName) ||
-      !["image/jpeg", "image/png", "image/webp"].includes(input.mimeType) ||
+      !uploadTypes[input.mimeType]?.includes(
+        input.originalName.trim().slice(input.originalName.lastIndexOf(".")).toLowerCase(),
+      ) ||
       !Number.isSafeInteger(input.byteSize) ||
       input.byteSize < 1 ||
       input.byteSize > this.limits.maxBytes ||
@@ -230,7 +241,9 @@ export class MediaUploadService {
     let item = owned.item;
     if (item.reused) throw new DatabaseUnavailableError("conflict");
     if (item.cancelled_at) throw new AuthProviderError("denied");
-    const verified = await validateImage(input, item.mime_type, this.limits);
+    const verified = item.mime_type.startsWith("video/")
+      ? validateVideo(input, item.mime_type, this.limits)
+      : await validateImage(input, item.mime_type, this.limits);
     if (
       verified.byteSize !== Number(item.byte_size) ||
       verified.sha256 !== item.sha256
@@ -268,7 +281,9 @@ export class MediaUploadService {
       "SELECT app_internal.finalize_media_upload($1,$2,$3,$4,$5) AS id",
       [token, uploadId, verified.mimeType, verified.byteSize, verified.sha256],
     );
-    const capture = readExifCaptureMetadata(verified.exif);
+    const capture = "exif" in verified && verified.exif instanceof Uint8Array
+      ? readExifCaptureMetadata(verified.exif)
+      : null;
     if (capture) {
       await this.db.query(
         "SELECT app_internal.record_media_capture_metadata($1,$2,$3::timestamp,$4::smallint)",

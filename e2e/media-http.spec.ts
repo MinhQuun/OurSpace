@@ -5,6 +5,95 @@ import { Pool } from "pg";
 import sharp from "sharp";
 import { localStorageToken } from "./support/local-storage";
 
+function mp4Box(type: string, payload: Buffer) {
+  const header = Buffer.alloc(8);
+  header.writeUInt32BE(payload.length + 8);
+  header.write(type, 4, "ascii");
+  return Buffer.concat([header, payload]);
+}
+function syntheticVideo(brand: string) {
+  const ftyp = mp4Box("ftyp", Buffer.concat([
+    Buffer.from(brand, "ascii"), Buffer.alloc(4), Buffer.from(brand, "ascii"),
+  ]));
+  const hdlr = mp4Box("hdlr", Buffer.concat([
+    Buffer.alloc(8), Buffer.from("vide"), Buffer.alloc(4),
+  ]));
+  return Buffer.concat([
+    ftyp,
+    mp4Box("moov", mp4Box("trak", mp4Box("mdia", hdlr))),
+    mp4Box("mdat", Buffer.from([1, 2, 3, 4])),
+  ]);
+}
+
+test("video upload HTTP validates MP4 and QuickTime before private storage", async ({ request }) => {
+  test.setTimeout(120000);
+  const db = new Pool({ host: "127.0.0.1", port: 55432, database: "ourspace", user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1 });
+  const users = [randomUUID(), randomUUID()], sessions = users.map(() => randomUUID()), tokens = users.map(() => randomBytes(32).toString("base64url"));
+  const headers = (index = 0) => ({ Origin: "http://127.0.0.1:3103", Cookie: `ourspace_session=${sessions[index]}:${tokens[index]}` });
+  const storageHeaders = { Authorization: `Bearer ${localStorageToken()}`, "Content-Type": "application/octet-stream" };
+  const uploads: string[] = [];
+  const storageKeys: string[] = [];
+  const endpoint = "/api/media/upload";
+  try {
+    await request.post("http://127.0.0.1:55435/bucket", { headers: storageHeaders, data: { id: "media", name: "media", public: false } });
+    for (let index = 0; index < users.length; index++) {
+      await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [users[index]]);
+      await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[index], users[index], createHash("sha256").update(tokens[index]).digest("hex")]);
+    }
+    for (const sample of [
+      { mimeType: "video/mp4", originalName: "clip.mp4", brand: "mp42" },
+      { mimeType: "video/quicktime", originalName: "clip.mov", brand: "qt  " },
+    ]) {
+      const bytes = syntheticVideo(sample.brand);
+      const intent = { commandId: randomUUID(), title: "Private synthetic video", originalName: sample.originalName, mimeType: sample.mimeType, byteSize: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+      expect((await request.post(endpoint, { headers: headers(), data: { ...intent, originalName: sample.originalName.replace(/\.[^.]+$/, ".jpg") } })).status()).toBe(400);
+      const started = await request.post(endpoint, { headers: headers(), data: intent });
+      expect(started.status()).toBe(200);
+      const { uploadId } = await started.json();
+      uploads.push(uploadId);
+      const path = `${endpoint}?uploadId=${uploadId}`;
+      expect((await request.put(path, { headers: { ...headers(), "Content-Type": "application/octet-stream" }, data: Buffer.from("not a video") })).status()).toBe(400);
+      expect((await request.put(path, { headers: { ...headers(1), "Content-Type": "application/octet-stream" }, data: bytes })).status()).toBe(403);
+      const stored = await request.put(path, { headers: { ...headers(), "Content-Type": "application/octet-stream" }, data: bytes });
+      expect(stored.status()).toBe(200);
+      const mediaId = (await stored.json()).mediaId;
+      const retry = await request.put(path, { headers: { ...headers(), "Content-Type": "application/octet-stream" }, data: bytes });
+      expect(retry.status()).toBe(200);
+      expect(await retry.json()).toEqual({ mediaId });
+      expect((await request.get(`/api/media/detail/${mediaId}`, { headers: headers() })).status()).toBe(200);
+      expect((await request.get(`/api/media/detail/${mediaId}`, { headers: headers(1) })).status()).toBe(404);
+      const binary = (await db.query("SELECT object_key,byte_size,sha256 FROM app_internal.binary_objects WHERE resource_id=$1 AND purpose='original'", [mediaId])).rows[0];
+      storageKeys.push(binary.object_key);
+      expect(Number(binary.byte_size)).toBe(bytes.length);
+      expect(binary.sha256).toBe(intent.sha256);
+      const object = await request.get(`http://127.0.0.1:55435/object/media/${binary.object_key}`, { headers: storageHeaders });
+      expect(object.status()).toBe(200);
+      expect(await object.body()).toEqual(bytes);
+      expect((await db.query("SELECT mime_type,original_name FROM m02.media WHERE id=$1", [mediaId])).rows[0]).toEqual({ mime_type: sample.mimeType, original_name: sample.originalName });
+
+      const duplicateIntent = { ...intent, commandId: randomUUID(), originalName: `copy-${sample.originalName}` };
+      const duplicateStart = await request.post(endpoint, { headers: headers(), data: duplicateIntent });
+      expect(duplicateStart.status()).toBe(200);
+      const duplicateId = (await duplicateStart.json()).uploadId;
+      uploads.push(duplicateId);
+      const duplicatePath = `${endpoint}?uploadId=${duplicateId}`;
+      const duplicateList = await request.get(`${duplicatePath}&duplicates=true`, { headers: headers() });
+      expect((await duplicateList.json()).items).toContainEqual({ mediaId, title: intent.title, mimeType: sample.mimeType });
+      expect((await request.put(duplicatePath, { headers: { ...headers(), "Content-Type": "application/octet-stream" }, data: bytes })).status()).toBe(409);
+      expect((await request.patch(duplicatePath, { headers: headers(), data: { mode: "separate", confirmed: true } })).status()).toBe(200);
+      const separate = await request.put(duplicatePath, { headers: { ...headers(), "Content-Type": "application/octet-stream" }, data: bytes });
+      expect(separate.status()).toBe(200);
+      const separateMediaId = (await separate.json()).mediaId;
+      expect(separateMediaId).not.toBe(mediaId);
+      storageKeys.push((await db.query("SELECT object_key FROM app_internal.binary_objects WHERE resource_id=$1 AND purpose='original'", [separateMediaId])).rows[0].object_key);
+    }
+  } finally {
+    if (storageKeys.length) await request.delete("http://127.0.0.1:55435/object/media", { headers: { ...storageHeaders, "Content-Type": "application/json" }, data: { prefixes: storageKeys } });
+    await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL", [users]);
+    await db.end();
+  }
+});
+
 test("album HTTP library filters and pages private results",async({request})=>{
  const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
  const users=[randomUUID(),randomUUID()],sessions=users.map(()=>randomUUID()),tokens=users.map(()=>randomBytes(32).toString("base64url"));
