@@ -94,6 +94,8 @@ export function photobookHttpHandler(deps: {
         | "removePageMedia"
         | "setPageAccessMode"
         | "createPage"
+        | "applyTemplateToPage"
+        | "restoreTemplatePage"
         | "reorderPages"
         | "deletePage"
         | "restorePage"
@@ -574,6 +576,25 @@ export function photobookHttpHandler(deps: {
       }
     },
 
+    async pageTemplatePOST(request: NextRequest, bookId: string, pageId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.applyTemplateToPage) return json({ error: "unavailable" }, 503);
+        return json(await deps.photobooks.applyTemplateToPage(access.session, bookId, pageId, await body(request)));
+      } catch (error) { return failure(error); }
+    },
+
+    async pageTemplateRestorePOST(request: NextRequest, bookId: string, pageId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.restoreTemplatePage) return json({ error: "unavailable" }, 503);
+        return json(await deps.photobooks.restoreTemplatePage(access.session, bookId, pageId, await body(request)));
+      } catch (error) { return failure(error); }
+    },
     async pageDELETE(request: NextRequest, bookId: string, pageId: string) {
       try {
         const access = await authorize(request, true, false, true);

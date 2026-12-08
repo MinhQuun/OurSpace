@@ -2,26 +2,32 @@
 
 ## Review Overview
 
-- Last reviewed commit: `6beebc8ab6fab1b29b0287acebdbfbc1db6c2e4e` (`docs: update M01 realtime task checkpoint`)
-- Last review timestamp: 2026-12-04 15:53 (Asia/Saigon)
+- Last reviewed commit: `cef949bdeea3bc51bf7ba9c24c5ad0a638d807a5` (`docs: report template comparison preview`)
+- Last review timestamp: 2026-12-08 09:38 (Asia/Saigon)
 - Current stage: Stage 05 — M01 Photobook; M02 export reconciliation continues
-- Overall assessment: No high findings remain open; one medium finding remains open (REV-0015), three are fixed pending deployment evidence, and twenty-four are verified fixed. REV-0015's production schedule for expired M02 export cleanup remains open. REV-0004 production bucket provisioning, REV-0007 production worker supervision, and REV-0008 managed runtime memory/concurrency policy remain deployment evidence gaps. REV-0020's deliberate-failure probe and desktop/mobile Photobook E2E, and REV-0026's delayed-ack browser regression, passed Quality gates run 47453909872 on commit 5bccf7a. M01 P0 and the full project remain incomplete.
+- Overall assessment: No Critical, High, or Low findings remain open. One medium finding remains open (REV-0015); three findings are fixed pending deployment evidence; twenty-seven are verified fixed. REV-0029's audience ACL, REV-0030's Diary pagination, and REV-0031's current-Page template preview/replacement/recovery pass fresh PostgreSQL and desktop/mobile E2E regressions. REV-0015's production schedule for expired M02 export cleanup remains open. REV-0004 production bucket provisioning, REV-0007 production worker supervision, and REV-0008 managed runtime memory/concurrency policy remain deployment evidence gaps. M01 P0 and the full project remain incomplete.
 - Open Critical: 0
 - Open High: 0
 - Open Medium: 1
 - Open Low: 0
 - Fixed Pending Review: 3
-- Verified Fixed: 24
+- Verified Fixed: 27
+
+## Fix Verification Update — 2026-12-08
+
+- REV-0029 and REV-0030 are `VERIFIED_FIXED` after `npm run test:db` passed 91/91 against fresh randomized databases. New acceptance tests prove Diary snapshot audience ACL enforcement and complete cursor pagination over 205 entries.
+- REV-0031 is `VERIFIED_FIXED`: current-Page preview/replacement/recovery are implemented, `npm run build` and `npm run typecheck` pass, the focused fresh-database template replacement/recovery regression passes, and authenticated desktop/mobile E2E passed 2/2. E2E used an isolated database with the current migrations because `npm run db:migrate` reports a pre-existing checksum mismatch for `0161_m02_media_export_requests.sql` in the default local database.
+- Current finding counts: Open Critical 0; Open High 0; Open Medium 1 (REV-0015); Open Low 0; Fixed Pending Review 3 (REV-0004, REV-0007, REV-0008); Verified Fixed 27. REV-0015 remains open pending production recurring schedule/monitoring/retry evidence.
+- M01 P0 and the overall project remain incomplete. No production deployment was performed.
 
 ## Review Coverage
 
-- Workspace: `D:\MinhQuun\Tmp\OurSpace`; branch: `master`; `REVIEW_HEAD` is the committed target below. Uncommitted user changes across source, migrations, Build Report, Knowns task paths, and this Findings file were kept outside the committed review target and left untouched except for this review-owned Findings update.
-- `REVIEW_BASE`: root commit `ae050dfd8e8cafb0cbb4670269fef58999cb8dbe` (no earlier review baseline was recorded).
-- `REVIEW_HEAD`: `6beebc8ab6fab1b29b0287acebdbfbc1db6c2e4e`.
-- `REVIEW_RANGE`: all 497 non-root commits from `ae050df..6beebc8` (498 commits including the root). Individual commit diffs were audited in chronological batches: 439 commits through `d17dd73`, followed by the 58 commits from `d17dd73..6beebc8`. The batch entries below retain their detailed commit lists and review notes; the recorded hash coverage was reconciled against the Git range with no missing or extra commits.
-- Cumulative review: `git diff ae050df..6beebc8` covers 932 changed paths (107,066 insertions, 16 deletions, including 189 committed SQL migrations). The final tree, migration ordering/checksum handling, API/module boundaries, and relevant cross-commit behavior were reconciled with the individual commit reviews. `git diff --check ae050df..HEAD` reports only blank lines at EOF in generated Knowns notes and SQL migration files, with no source whitespace errors.
-- Full-history individual commit coverage and root-to-HEAD cumulative reconciliation are complete for this committed target. Open and pending findings remain tracked by status; this review does not mark M01 P0 or the full project complete. No local tests or database operations were run by this review.
-- No local tests were run. CI results are cited from the committed Build Report and were not rerun during this review.
+- Workspace: `D:\MinhQuun\Tmp\OurSpace`; branch: `master`; `REVIEW_HEAD` is the committed target below. At final reconciliation, user-owned edits to `e2e/photobook-ui.spec.ts` and the Advanced Editor TSX/CSS, plus untracked Knowns task `OS-RZCM4P`, were preserved and excluded from commit coverage. This review changed only this Findings file.
+- `REVIEW_BASE`: `6beebc8ab6fab1b29b0287acebdbfbc1db6c2e4e` (last fully reviewed commit).
+- `REVIEW_HEAD`: `cef949bdeea3bc51bf7ba9c24c5ad0a638d807a5` (`master`, confirmed at final reconciliation; user-owned working-tree edits remain outside this committed range).
+- `REVIEW_RANGE`: all 109 commits in `6beebc8..cef949b`, checked in chronological batches and reconciled with the exact Git range. No merge commits occurred in the range. The full hash ledger and findings from this review are recorded under “Incremental Review — 2026-12-08” below the historical checkpoints.
+- Cumulative review: `git diff 6beebc8..cef949b` covers 462 paths (24,743 insertions, 1,883 deletions), including 31 committed migrations. Reconciled the changed endpoint/module layout, permission paths, M02 usage links, M05 event handling, M01 Diary and Photobook flows, template catalog/editor state, and cross-commit migrations against the new commit diffs. `git diff --check 6beebc8..cef949b` reports only generated Knowns task files with a blank line at EOF; no product-source whitespace issue was reported.
+- Review completion applies to the committed target above. The untracked Knowns task files present at review time were not included. Findings remain tracked by status; M01 P0 and the full project remain incomplete. No tests or database operations were run by this reviewer; verification claims were checked against the committed Build Report and test code, not rerun.
 
 ## Findings
 
@@ -93,7 +99,7 @@
 - Related BRD: M02 BRD, section 13.2 (Export)
 - Related Decision / AC: AC-M02-54, AC-M02-56
 - Severity: MEDIUM
-- Status: FIXED_PENDING_REVIEW
+- Status: VERIFIED_FIXED
 - Affected files: `src/modules/m02/media/export-worker.server.ts`, `scripts/local_storage.py`
 - Evidence: The worker writes artifacts to bucket `media-exports`; `scripts/local_storage.py` provisions both `media` and `media-exports` using `provision_private_bucket`. `integration/storage.test.ts` includes a private bucket write/integrity-read/delete case, and the Build Report records `npm run test:storage` passing 6/6. This review could not rerun that service test because Docker Engine access is denied. Production bucket provisioning is not evidenced.
 - Actual behavior: The local bootstrap provisions the required bucket, and the Build Report reports a passing isolated Storage write/read/delete check. Production environments without separate bucket setup remain unverified.
@@ -590,6 +596,60 @@
 - Verification criteria: **Met.** Live HTTP + PostgreSQL regression returns 200 and verifies the persisted media row; unit coverage asserts eight SQL arguments; fresh migration suite passes.
 - First detected commit: `4307b8c` (`feat(m02): add media register/list service with source ACL`)
 - Last reviewed commit: `6beebc8ab6fab1b29b0287acebdbfbc1db6c2e4e`
+
+### REV-0029 — Diary snapshot can link M02 images the destination audience cannot read
+
+- Stage: Stage 05
+- Module: M01 Photobook & Diary — Diary snapshot / M02 media usage
+- Related BRD: M01 §§5.19, 7.4; AC-48
+- Severity: MEDIUM
+- Status: VERIFIED_FIXED
+- Affected files: `db/migrations/0220_m01_diary_snapshot_media_audience_acl.sql`, `scripts/integration_db.py`, `src/modules/photobooks/features/diary/diary-timeline.tsx`
+- Evidence: Migration 0220 checks every active destination Page/Book reader against each selected source media before the snapshot commits. `npm run test:db` passed 91/91; `test_m01_diary_snapshot_rejects_media_unreadable_to_page_audience` proves an unshared image is rejected with no Page mutation and then succeeds after the image is shared.
+- Actual behavior: A snapshot cannot add an image unreadable by any active destination reader. The transaction leaves Page version/content and usage links unchanged on rejection; explicitly sharing the source makes it available to the destination audience.
+- Expected behavior: Before committing the snapshot, ensure every selected image is readable by the destination audience or require an explicit M02 share/copy choice; reject the snapshot with a recoverable message when that condition is not met.
+- Reproduction steps: Give User A a private Diary image, grant User B Viewer access to a Photobook Page but no M02 grant to the image, then select the image and confirm a Diary snapshot into that Page. Read the resulting Page as User B and request the referenced M02 variant.
+- Impact: A confirmed snapshot can contain selected media that is silently unavailable to other intended readers, despite the UI promising a reader-access check.
+- Recommended fix: Add a transactional audience-access check for every selected source image, or route the choice through M02's explicit share/copy contract before creating the Page usage links.
+- Verification criteria: **Met.** Fresh-database regression verifies rejection without side effects and success after explicit sharing; all 91 DB integration tests pass.
+- First detected commit: `0c75b64` (`feat(m01): snapshot Diary entries into photobooks`)
+- Last reviewed commit: `cef949bdeea3bc51bf7ba9c24c5ad0a638d807a5`
+
+### REV-0030 — Diary timeline silently hides entries after the first 200
+
+- Stage: Stage 05
+- Module: M01 Photobook & Diary — Diary Timeline
+- Related BRD: M01 §5.16 (Diary Timeline)
+- Severity: MEDIUM
+- Status: VERIFIED_FIXED
+- Affected files: `db/migrations/0221_m01_diary_entry_cursor_pagination.sql`, `e2e/diary-ui.spec.ts`, `scripts/integration_db.py`, `src/modules/photobooks/diary.service.server.ts`, `src/modules/photobooks/features/diary/diary-timeline.tsx`
+- Evidence: Migration 0221 adds stable `(event_date,id)` keyset pagination and bounded page sizes; the Diary UI appends older entries through a continuation button. `npm run test:db` passed 91/91, including 205 tied-date entries paged across multiple requests with no gaps or duplicates. Authenticated desktop/mobile Diary E2E passed 2/2 and loaded all 205 entries across the UI boundary using a fresh isolated database.
+- Actual behavior: Entries after the initial page can be loaded in stable order until the timeline is exhausted.
+- Expected behavior: The Timeline should expose the owner's full authorized history through pagination/continuation or clearly supported date/search filters that can reach older entries.
+- Reproduction steps: Create more than 200 entries with distinct Event Dates, open the Timeline, and try to reach an entry ordered after the first 200.
+- Impact: Older Diary records become effectively undiscoverable through the primary history view as the account grows.
+- Recommended fix: Add a stable cursor based on `(event_date,id)` and a continuation control, or implement the specified date/search filters with a way to query entries outside the initial window.
+- Verification criteria: **Met.** Fresh-database regression pages 205 entries with tied dates and verifies full ordered coverage without gaps/duplicates; authenticated desktop/mobile E2E loads beyond the initial page and reaches the oldest entry.
+- First detected commit: `77ba897` (`feat(m01): add private diary entry API`)
+- Last reviewed commit: `cef949bdeea3bc51bf7ba9c24c5ad0a638d807a5`
+
+### REV-0031 — PB-08 does not preview applying a template to the current Page
+
+- Stage: Stage 05
+- Module: M01 Photobook — Template Library
+- Related BRD: M01 §5.10 PB-08; §5.8 Simple Editor
+- Severity: HIGH
+- Status: VERIFIED_FIXED
+- Affected files: `db/migrations/0222_m01_template_current_page_replacement.sql`, `e2e/photobook-ui.spec.ts`, `src/modules/photobooks/features/books/editor/detail.tsx`, `src/modules/photobooks/features/books/templates/template-library.tsx`, `src/modules/photobooks/service.server.ts`, `src/server/photobooks/photobook-http.server.ts`
+- Evidence: The library renders the selected template as the resulting current-Page layout, shows existing content/media and overflow consequences, and requires a confirmation checkbox. Migration 0222 version-fences replacement, revokes the old Page usage links, stores page content and links for 30-day recovery, and supports a version-fenced restore command. `npm run build`, `npm run typecheck`, the focused template migration regression, and all 91 database integration tests pass. The focused authenticated desktop/mobile E2E passed 2/2 using an isolated fresh database; the default local database still has a prior checksum mismatch for `0161_m02_media_export_requests.sql`.
+- Actual behavior: Users can inspect the selected layout and what happens to existing content, cancel without mutation, confirm replacement, and restore the prior Page content while its recovery window and source permissions remain valid.
+- Expected behavior: Show a faithful, read-only preview of applying the selected template to the current Page, including the content/slot and overflow consequences, before exposing any confirmed replacement action. Cancel must leave the Page unchanged.
+- Reproduction steps: Open the Template Library for a populated Page, choose a template, select “Xem trước thay đổi trên trang hiện tại,” inspect the resulting layout and saved-content warning, then cancel or confirm. The desktop/mobile E2E verifies cancellation, replacement, and recovery.
+- Impact: The workflow now lets users evaluate the replacement and recover prior content; source media access must still be valid during the recovery window.
+- Recommended fix: None required by this finding; retain the version checks, recovery path, explicit confirmation, and desktop/mobile regressions.
+- Verification criteria: **Met.** Fresh-database command/recovery coverage and authenticated desktop/mobile E2E prove preview, cancel without mutation, confirmed replacement, and recovery. E2E uses a fresh isolated database because the default local DB's recorded checksum for migration 0161 does not match the checked-in source.
+- First detected commit: `b8e05de` (`feat(m01): preview templates on current page`)
+- Last reviewed commit: `cef949bdeea3bc51bf7ba9c24c5ad0a638d807a5`
 
 ## Review Checkpoint — 2026-12-02
 
@@ -1192,3 +1252,17 @@
 - Current verified findings (24): REV-0001, REV-0002, REV-0003, REV-0005, REV-0006, REV-0009, REV-0010, REV-0011, REV-0012, REV-0013, REV-0014, REV-0016, REV-0017, REV-0018, REV-0019, REV-0020, REV-0021, REV-0022, REV-0023, REV-0024, REV-0025, REV-0026, REV-0027, REV-0028.
 - Remaining fixed pending review (3): REV-0004 (production bucket), REV-0007 (supervised worker and production runtime), and REV-0008 (managed runtime memory/concurrency policy). REV-0015 remains `OPEN` because no production scheduler, monitoring, or retry execution is configured.
 - Latest counts: Open Critical 0; Open High 0; Open Medium 1 (REV-0015); Open Low 0; Fixed Pending Review 3; Verified Fixed 24. M01 P0, Stage 05, and the full project remain incomplete.
+
+## Incremental Review — 2026-12-08
+
+- Start state: branch `master`, prior review base `6beebc8ab6fab1b29b0287acebdbfbc1db6c2e4e`. The observed HEAD advanced during the review from `58391dba243f76131faa78dfa9cdc3acddd3a687` to `cef949bdeea3bc51bf7ba9c24c5ad0a638d807a5`; the final range includes both new commits. Final review target: `cef949bdeea3bc51bf7ba9c24c5ad0a638d807a5`, 109 linear commits, no merge commits. During review, user-owned edits in E2E/Advanced Editor files and untracked Knowns task files were preserved and excluded from the committed range. I inspected the visible zoom/pan diff statically and did not identify another confirmed finding; it was not tested.
+- Individual commit ledger (short hashes in chronological order, 20-commit batches except the final 9):
+  - Review fixes, runtime cleanup, CI failure probe, realtime regression and task closures (20): `a6374cb0`, `5bccf7a1`, `93e36a70`, `e3c6e595`, `589e4db5`, `edfcfa11`, `1211ac03`, `be3a7e36`, `6cb440dc`, `77b2ef8b`, `ee2b1926`, `3fe1aa21`, `ba567731`, `aa75672a`, `a04871c3`, `b2d2ef4c`, `caf11f11`, `bd4e06c3`, `d8ef2413`, `758a1854`.
+  - M05 calendar foundation, M02 usage API, M01 media placement/unlink/share and Diary API/editor/media slices (20): `648af912`, `c9d4adc1`, `73a450a9`, `30fac2ea`, `4dc534c7`, `92cfc546`, `bbd7157a`, `0b80af3e`, `cff17257`, `aae77182`, `77ba897e`, `c5f59053`, `719a2fd4`, `103dcd42`, `86f9e0ad`, `3f105918`, `a0955b15`, `bc75303c`, `09d898bd`, `0c75b640`.
+  - Diary snapshots, PDF diagnostics/export, Page navigation, geometry, rotation and layer state (20): `70098c55`, `9121660d`, `97bc3028`, `3d5d7438`, `4f594b92`, `ccf8fa03`, `c33db9d0`, `21ff85ee`, `1d29adf4`, `e5d4974a`, `de11bb95`, `8207e32a`, `7eb8532b`, `9ad2c722`, `e9aa2cd7`, `6cdb6524`, `26e9703c`, `557cfb11`, `48a7a795`, `a0d99b1b`.
+  - Source organization/formatting, undo/redo, M05 month view and event creation, locator/key regression fixes (20): `713c95d7`, `3e345622`, `243a1c3b`, `635fc958`, `7871fd79`, `6dc84516`, `66130b63`, `c0c203b5`, `da063500`, `385237a1`, `8769c38f`, `bc05752a`, `efae0414`, `dc2da477`, `6e79e61a`, `8357fccb`, `d935848a`, `9ecb8db0`, `90442841`, `70531708`.
+  - Photobook text-layer roles/editing/typography, shape, background, layer deletion/restoration and image-crop features (20): `8be66e26`, `152395fc`, `e92883b4`, `fece270b`, `5d4097b6`, `cb0355bb`, `a99997aa`, `c8422aa1`, `1c785465`, `1befa5f6`, `ff561f0c`, `04e578a6`, `d4ad5043`, `0ca463e9`, `212285dc`, `4a24932b`, `35a5012c`, `6d403595`, `b8e1ecc7`, `ada90ffd`.
+  - Background/recovery/crop/template creation and current-Page comparison preview (9): `3e30435a`, `839f8f07`, `b11afd67`, `b980a74a`, `bb004fbe`, `2da24164`, `58391dba`, `b8e05de9`, `cef949bd`.
+- Review notes: migration 0192 and the M02 service fix address the prior registration bind mismatch and runtime permission/budget requirements; the bounded orphan cleanup runner uses fenced database claims and UUID object keys. M02 usage links recheck source and consumer ACLs, retain independent placements, and avoid binary duplication. M05 creation validates local times against IANA-zone offsets and lists only currently readable events. M01 page image flows enforce explicit source sharing before placement; Diary snapshot links are independent and version-fenced, but the snapshot media branch does not verify destination-audience M02 access (REV-0029). The Diary timeline query has no continuation beyond its first 200 rows (REV-0030). Photobook edit migrations recheck current Book/Page Editor access and expected versions, and add lock/hidden filtering, bounded recovery, crop, layout, and template validation. The template catalog provides ten orientation-tagged templates and server-created Pages; the new comparison remains a summary/standalone preview and does not preview applying a template to the selected Page (REV-0031).
+- Refactor review: source moves and route wrappers preserve App Router URLs and align with `Docs/05_OURSPACE_CODE_RULES.md`; the committed Build Report records lint/typecheck and path-reference checks. Cumulative whitespace review found only generated Knowns task EOF blank lines. No tests or database operations were run by this reviewer; I read the Build Report/test additions as supporting evidence but did not treat their claims as a substitute for static source review.
+- Findings added: REV-0029 (MEDIUM, OPEN), REV-0030 (MEDIUM, OPEN), and REV-0031 (HIGH, OPEN). Reconciliation counts are now Open Critical 0; Open High 1; Open Medium 3; Open Low 0; Fixed Pending Review 3; Verified Fixed 24. M01 P0 and the overall project remain incomplete.

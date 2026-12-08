@@ -15,17 +15,48 @@
   font-size: 0.9rem;
 }
 
+.canvasNavigation {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-inline: auto;
+  width: min(100%, 42rem);
+}
+.canvasNavigation output {
+  min-width: 3.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.canvasNavigation button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+}
+.canvasViewport {
+  display: grid;
+  place-items: center;
+  width: min(100%, 42rem);
+  min-height: 20rem;
+  margin-inline: auto;
+  overflow: hidden;
+  border-radius: 0.6rem;
+  background: #eef1f4;
+  touch-action: none;
+}
 .canvas {
   position: relative;
+  flex: none;
   width: min(100%, 42rem);
   aspect-ratio: 0.707 / 1;
-  margin-inline: auto;
+  margin: auto;
   overflow: hidden;
   border: 1px solid #c9d2dc;
   border-radius: 0.6rem;
   background: #fffdf8;
   box-shadow: 0 8px 24px rgb(20 35 52 / 10%);
   touch-action: none;
+  transform-origin: center;
+  will-change: transform;
 }
 
 .landscape {

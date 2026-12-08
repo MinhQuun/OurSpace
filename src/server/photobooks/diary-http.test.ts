@@ -79,7 +79,7 @@ describe("Diary HTTP boundary", () => {
     const read = await handler.GET(request("/api/diary"));
     expect(read.status).toBe(200);
     expect(read.headers.get("cache-control")).toBe("no-store");
-    expect(diary.list).toHaveBeenCalledWith("A".repeat(43));
+    expect(diary.list).toHaveBeenCalledWith("A".repeat(43), undefined);
   });
 
   it("routes publish through the explicit owner-scoped service command", async () => {

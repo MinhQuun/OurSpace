@@ -182,6 +182,7 @@ function PageStructureManager({
   const [selectedTemplateId, setSelectedTemplateId] = useState("blank-canvas");
   const pendingCommands = useRef(new Map<string, string>());
   const pendingRecoveryCommands = useRef(new Map<string, string>());
+  const [currentTemplateRecovery, setCurrentTemplateRecovery] = useState<{ recoveryId: string; pageId: string; pageVersion: number } | null>(null);
 
   const manageablePages = pages.filter((page) => page.canManage);
 
@@ -222,6 +223,76 @@ function PageStructureManager({
       setFeedback(templateId ? "Đã thêm trang từ mẫu." : source ? "Đã sao chép trang." : "Đã thêm trang trống.");
     } catch {
       setFeedback("Kết nối bị gián đoạn. Thử lại để xác nhận thao tác đã lưu hay chưa.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const replaceCurrentPageTemplate = async (templateId: string, expectedPageVersion: number) => {
+    const currentPage = pages.find((page) => page.id === selectedPageId);
+    if (busy || !currentPage || currentPage.version !== expectedPageVersion) return;
+    const key = `template-replace:${currentPage.id}:${currentPage.version}:${templateId}:${bookVersion}`;
+    const commandId = pendingCommands.current.get(key) ?? crypto.randomUUID();
+    pendingCommands.current.set(key, commandId);
+    setBusy(true);
+    setFeedback("");
+    try {
+      const response = await fetch(`/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(currentPage.id)}/template`, {
+        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ commandId, expectedBookVersion: bookVersion, expectedPageVersion, templateId, confirmed: true }),
+      });
+      if (!response.ok) {
+        if (response.status < 500) pendingCommands.current.delete(key);
+        setFeedback(response.status === 409 ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi áp dụng template." : response.status === 403
+          ? "Chưa thể thay template: quyền chỉnh sửa hoặc quyền ảnh đã thay đổi."
+          : "Chưa thể thay template. Nội dung hiện tại vẫn còn nguyên.");
+        return;
+      }
+      const result = await response.json() as { recoveryId?: unknown; pageVersion?: unknown };
+      pendingCommands.current.delete(key);
+      if (typeof result.recoveryId !== "string" || typeof result.pageVersion !== "number") throw new Error("Missing template recovery receipt");
+      setCurrentTemplateRecovery({ recoveryId: result.recoveryId, pageId: currentPage.id, pageVersion: result.pageVersion });
+      await onChanged();
+      setTemplateLibraryOpen(false);
+      setFeedback("Đã thay template. Nội dung cũ có thể khôi phục trong 30 ngày.");
+    } catch {
+      setFeedback("Kết nối bị gián đoạn. Tải lại trang để kiểm tra template và trạng thái khôi phục.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const restoreCurrentPageTemplate = async () => {
+    const recovery = currentTemplateRecovery;
+    const currentPage = recovery ? pages.find((page) => page.id === recovery.pageId) : undefined;
+    if (busy || !recovery || !currentPage) return;
+    if (currentPage.version !== recovery.pageVersion) {
+      setFeedback("Trang đã được chỉnh sửa sau khi thay template. Tải lại và không thể khôi phục tự động để tránh ghi đè thay đổi mới.");
+      return;
+    }
+    const key = `template-restore:${recovery.recoveryId}:${currentPage.version}:${bookVersion}`;
+    const commandId = pendingRecoveryCommands.current.get(key) ?? crypto.randomUUID();
+    pendingRecoveryCommands.current.set(key, commandId);
+    setBusy(true);
+    setFeedback("");
+    try {
+      const response = await fetch(`/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(currentPage.id)}/template/restore`, {
+        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ commandId, expectedBookVersion: bookVersion, expectedPageVersion: currentPage.version, recoveryId: recovery.recoveryId, confirmed: true }),
+      });
+      if (!response.ok) {
+        if (response.status < 500) pendingRecoveryCommands.current.delete(key);
+        setFeedback(response.status === 409 ? "Trang đã thay đổi sau khi áp dụng template. Tải lại rồi thử khôi phục." : response.status === 403
+          ? "Không thể khôi phục vì quyền trang hoặc quyền đọc ảnh cũ đã thay đổi."
+          : "Chưa thể khôi phục nội dung trang.");
+        return;
+      }
+      pendingRecoveryCommands.current.delete(key);
+      await onChanged();
+      setCurrentTemplateRecovery(null);
+      setFeedback("Đã khôi phục nội dung trang trước khi thay template.");
+    } catch {
+      setFeedback("Kết nối bị gián đoạn khi khôi phục. Tải lại trang để kiểm tra trạng thái.");
     } finally {
       setBusy(false);
     }
@@ -429,8 +500,17 @@ function PageStructureManager({
           feedback={feedback}
           onSelect={setSelectedTemplateId}
           onApply={(templateId) => void createPage(undefined, templateId)}
+          onReplaceCurrent={(templateId, expectedPageVersion) => void replaceCurrentPageTemplate(templateId, expectedPageVersion)}
           onClose={() => setTemplateLibraryOpen(false)}
         />
+      )}
+      {currentTemplateRecovery && (
+        <div className={styles.createCard} role="region" aria-label="Khôi phục template trang">
+          <p className={styles.help}>Nội dung trang trước đó được lưu để khôi phục đến 30 ngày.</p>
+          <button className={styles.inlineButton} type="button" onClick={() => void restoreCurrentPageTemplate()} disabled={busy}>
+            Khôi phục nội dung trước khi thay template
+          </button>
+        </div>
       )}
       {feedback && <p role="status" className={styles.help}>{feedback}</p>}
     </section>

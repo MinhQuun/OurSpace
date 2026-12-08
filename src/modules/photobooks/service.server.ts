@@ -1388,6 +1388,62 @@ export class PhotobookService {
     }
   }
 
+
+  async applyTemplateToPage(session: string, bookId: string, pageId: string, input: unknown): Promise<{ recoveryId: string; pageVersion: number }> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId) || !uuid(pageId) || !input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    const template = typeof value.templateId === "string" ? getPhotobookTemplate(value.templateId) : undefined;
+    if (Object.keys(value).some((key) => !["commandId", "expectedBookVersion", "expectedPageVersion", "templateId", "confirmed"].includes(key)) ||
+      !uuid(value.commandId) || typeof value.expectedBookVersion !== "string" || !/^[1-9]\d*$/.test(value.expectedBookVersion) ||
+      !Number.isSafeInteger(value.expectedPageVersion) || Number(value.expectedPageVersion) < 1 || !template || value.confirmed !== true)
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ recovery_id: string; page_version: number | string }>(
+        "SELECT recovery_id,page_version FROM app_internal.apply_photobook_template_to_page($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9)",
+        [tokenHash, value.commandId, bookId, pageId, value.expectedBookVersion, value.expectedPageVersion, template.id, JSON.stringify(template.elements), value.confirmed],
+      );
+      const row = result.rows[0];
+      if (!row?.recovery_id || row.page_version === undefined) throw new AuthProviderError("denied");
+      return { recoveryId: row.recovery_id, pageVersion: Number(row.page_version) };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const code = (error as { code?: string }).code;
+      if (code === "22023") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
+  async restoreTemplatePage(session: string, bookId: string, pageId: string, input: unknown): Promise<{ pageVersion: number }> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId) || !uuid(pageId) || !input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (Object.keys(value).some((key) => !["commandId", "expectedBookVersion", "expectedPageVersion", "recoveryId", "confirmed"].includes(key)) ||
+      !uuid(value.commandId) || typeof value.expectedBookVersion !== "string" || !/^[1-9]\d*$/.test(value.expectedBookVersion) ||
+      !Number.isSafeInteger(value.expectedPageVersion) || Number(value.expectedPageVersion) < 1 || !uuid(value.recoveryId) || value.confirmed !== true)
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ recovery_id: string; page_version: number | string }>(
+        "SELECT recovery_id,page_version FROM app_internal.restore_photobook_page_template($1,$2,$3,$4,$5,$6,$7,$8)",
+        [tokenHash, value.commandId, bookId, pageId, value.recoveryId, value.expectedBookVersion, value.expectedPageVersion, value.confirmed],
+      );
+      const row = result.rows[0];
+      if (!row?.recovery_id || row.page_version === undefined) throw new AuthProviderError("denied");
+      return { pageVersion: Number(row.page_version) };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const code = (error as { code?: string }).code;
+      if (code === "22023") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
   async reorderPages(session: string, bookId: string, input: unknown): Promise<void> {
     const tokenHash = sessionDigest(session);
     if (!uuid(bookId) || !input || typeof input !== "object" || Array.isArray(input))

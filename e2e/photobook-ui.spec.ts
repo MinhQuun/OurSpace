@@ -135,10 +135,42 @@ test("photobook library creates a private book and hides it from another account
     await page.getByRole("button", { name: "Thêm vào trang", exact: true }).click();
     expect((await placeMediaResponse).status()).toBe(201);
     await expect(page.getByRole("img", { name: "Ảnh trong photobook" })).toBeVisible();
-    const placedContent = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;mediaId?:string}>;
+    const placedContent = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;mediaId?:string;layout?:{x:number}}>;
     const placedElement = placedContent.find((element) => element.mediaId === mediaId);
     expect(placedElement).toBeDefined();
     await expect(page.getByRole("heading", { name: "Bố cục nâng cao" })).toBeVisible();
+    const canvas = page.getByLabel("Canvas bố cục trang");
+    const zoomLevel = page.getByLabel("Mức thu phóng Canvas");
+    await page.getByRole("button", { name: "Phóng to Canvas" }).click();
+    await expect(zoomLevel).toHaveText("110%");
+    await page.getByRole("button", { name: "Thu nhỏ Canvas" }).click();
+    await expect(zoomLevel).toHaveText("100%");
+    const canvasBeforePan = await canvas.boundingBox();
+    expect(canvasBeforePan).not.toBeNull();
+    await page.mouse.move(canvasBeforePan!.x + 12, canvasBeforePan!.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(canvasBeforePan!.x + 42, canvasBeforePan!.y + 28, { steps: 2 });
+    await page.mouse.up();
+    await expect.poll(async () => (await canvas.boundingBox())?.x ?? 0).toBeGreaterThan(canvasBeforePan!.x + 10);
+    const unchangedAfterPan = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;layout?:{x:number}}>;
+    expect(unchangedAfterPan.find((element) => element.id === placedElement!.id)?.layout?.x).toBe(placedContent.find((element) => element.id === placedElement!.id)?.layout?.x);
+    await page.getByRole("button", { name: "Vừa trang Canvas" }).click();
+    await expect(zoomLevel).toHaveText("100%");
+    const canvasBox = await canvas.boundingBox();
+    expect(canvasBox).not.toBeNull();
+    const touchSession = await page.context().newCDPSession(page);
+    await touchSession.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [
+      { x: canvasBox!.x + 24, y: canvasBox!.y + 20, id: 1 },
+      { x: canvasBox!.x + 64, y: canvasBox!.y + 20, id: 2 },
+    ] });
+    await touchSession.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [
+      { x: canvasBox!.x + 12, y: canvasBox!.y + 20, id: 1 },
+      { x: canvasBox!.x + 82, y: canvasBox!.y + 20, id: 2 },
+    ] });
+    await expect.poll(async () => Number((await zoomLevel.textContent())?.replace("%", ""))).toBeGreaterThan(100);
+    await touchSession.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await touchSession.detach();
+    await page.getByRole("button", { name: "Vừa trang Canvas" }).click();
     await page.locator(`[data-element-type][data-element-id="${placedElement!.id}"]`).click();
     await page.getByLabel("X (%)").fill("15");
     const layoutResponse = page.waitForResponse((response) =>
@@ -926,12 +958,33 @@ test("Photobook PB-08 template library previews and creates a persisted Page", a
     const comparison = dialog.getByRole("region", { name: "So sánh mẫu với trang hiện tại" });
     await expect(comparison.getByText("Nội dung cần giữ nguyên", { exact: true })).toBeVisible();
     await expect(comparison.getByText("One Hero Photo", { exact: true })).toBeVisible();
-    await expect(comparison.getByText(/Chỉ xem trước/)).toBeVisible();
+    await expect(comparison.getByText(/Thay template sẽ gỡ các lớp hiện tại/)).toBeVisible();
+    await expect(comparison.getByRole("button", { name: "Thay template trên trang hiện tại" })).toBeDisabled();
+    await comparison.getByRole("button", { name: "Hủy xem trước" }).click();
     expect(templatePageCreateRequests).toBe(0);
     const afterPreview = (
       await db.query("SELECT content,version FROM m01.pages WHERE id=$1", [openingPageId])
     ).rows[0];
     expect(afterPreview).toEqual(openingBefore);
+    await dialog.getByRole("button", { name: "Xem trước thay đổi trên trang hiện tại" }).click();
+    const confirmedComparison = dialog.getByRole("region", { name: "So sánh mẫu với trang hiện tại" });
+    await confirmedComparison.getByRole("checkbox").check();
+    const replacement = page.waitForResponse(
+      (response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${openingPageId}/template`) && response.request().method() === "POST",
+    );
+    await confirmedComparison.getByRole("button", { name: "Thay template trên trang hiện tại" }).click();
+    expect((await replacement).status()).toBe(200);
+    const replacedPage = (await db.query("SELECT content,version FROM m01.pages WHERE id=$1", [openingPageId])).rows[0] as { content: { templateId: string; elements: Array<Record<string, unknown>> }; version: number };
+    expect(replacedPage.content.templateId).toBe("one-hero-photo");
+    expect(replacedPage.content.elements).toHaveLength(3);
+    expect(Number(replacedPage.version)).toBe(Number(openingBefore.version) + 1);
+    await page.getByRole("button", { name: "Khôi phục nội dung trước khi thay template" }).click();
+    await expect.poll(async () => Number((await db.query("SELECT content,version FROM m01.pages WHERE id=$1", [openingPageId])).rows[0].version)).toBe(Number(openingBefore.version) + 2);
+    const restoredPage = (await db.query("SELECT content,version FROM m01.pages WHERE id=$1", [openingPageId])).rows[0] as { content: unknown; version: number };
+    expect(restoredPage.content).toEqual(openingBefore.content);
+    expect(Number(restoredPage.version)).toBe(Number(openingBefore.version) + 2);
+    await page.getByRole("button", { name: "Thư viện mẫu" }).click();
+    await expect(dialog).toBeVisible();
     const created = page.waitForResponse(
       (response) =>
         response.url().endsWith(`/api/photobooks/${bookId}/pages`) && response.request().method() === "POST",
@@ -952,7 +1005,7 @@ test("Photobook PB-08 template library previews and creates a persisted Page", a
     expect(templatePageCreateRequests).toBe(1);
     const openingAfter = (await db.query("SELECT content,version FROM m01.pages WHERE id=$1", [openingPageId])).rows[0];
     expect(openingAfter.content).toEqual(openingBefore.content);
-    expect(openingAfter.version).toBe(openingBefore.version);
+    expect(Number(openingAfter.version)).toBe(Number(openingBefore.version) + 2);
 
     await page.reload();
     await expect(page.getByRole("heading", { name: "Quản lý trang" }).locator("xpath=../..").getByText("Trang 2: Page mới", { exact: true })).toBeVisible();

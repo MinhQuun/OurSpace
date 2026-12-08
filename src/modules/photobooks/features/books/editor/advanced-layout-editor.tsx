@@ -312,6 +312,11 @@ export default function PhotobookAdvancedLayoutEditor({
   onSaved: () => Promise<void>;
 }) {
   const canvasRef = useRef<HTMLDivElement>(null);
+  const navigationPointers = useRef(new Map<number, { x: number; y: number }>());
+  const panGesture = useRef<{ pointerId: number; x: number; y: number; panX: number; panY: number } | null>(null);
+  const pinchGesture = useRef<{ distance: number; zoom: number } | null>(null);
+  const [viewportZoom, setViewportZoom] = useState(1);
+  const [viewportPan, setViewportPan] = useState({ x: 0, y: 0 });
   const pointerDrag = useRef<PointerDrag | null>(null);
   const latestLayouts = useRef<Record<string, Layout>>({});
   const pendingRequest = useRef<Command | null>(null);
@@ -1496,6 +1501,54 @@ export default function PhotobookAdvancedLayoutEditor({
     }
   };
 
+  const changeViewportZoom = (nextZoom: number) => {
+    setViewportZoom(Math.max(0.5, Math.min(2, Math.round(nextZoom * 100) / 100)));
+  };
+
+  const startCanvasNavigation = (event: React.PointerEvent<HTMLDivElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    navigationPointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (navigationPointers.current.size >= 2) {
+      pointerDrag.current = null;
+      panGesture.current = null;
+      const [first, second] = [...navigationPointers.current.values()];
+      pinchGesture.current = { distance: Math.max(1, Math.hypot(second.x - first.x, second.y - first.y)), zoom: viewportZoom };
+      canvas.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+    if (event.target !== event.currentTarget) return;
+    panGesture.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, panX: viewportPan.x, panY: viewportPan.y };
+    canvas.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  };
+
+  const moveCanvasNavigation = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!navigationPointers.current.has(event.pointerId)) return;
+    navigationPointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const activePinch = pinchGesture.current;
+    if (activePinch && navigationPointers.current.size >= 2) {
+      const [first, second] = [...navigationPointers.current.values()];
+      changeViewportZoom(activePinch.zoom * Math.hypot(second.x - first.x, second.y - first.y) / activePinch.distance);
+      return;
+    }
+    const activePan = panGesture.current;
+    if (activePan?.pointerId === event.pointerId) {
+      setViewportPan({ x: activePan.panX + event.clientX - activePan.x, y: activePan.panY + event.clientY - activePan.y });
+    }
+  };
+
+  const finishCanvasNavigation = (event: React.PointerEvent<HTMLDivElement>) => {
+    navigationPointers.current.delete(event.pointerId);
+    if (navigationPointers.current.size < 2) pinchGesture.current = null;
+    if (panGesture.current?.pointerId === event.pointerId) panGesture.current = null;
+    if (navigationPointers.current.size === 1) {
+      const [pointerId, point] = [...navigationPointers.current.entries()][0];
+      panGesture.current = { pointerId, x: point.x, y: point.y, panX: viewportPan.x, panY: viewportPan.y };
+    }
+  };
+
   const startPointer = (
     event: React.PointerEvent<HTMLElement>,
     element: LayoutElement,
@@ -1784,15 +1837,24 @@ export default function PhotobookAdvancedLayoutEditor({
         </button>
         {backgroundPending && <button type="button" onClick={() => void submitBackground(null, true)} disabled={backgroundSaving}>Thử lại lệnh lưu nền</button>}
       </div>
+      <div className={styles.canvasNavigation} role="group" aria-label="Điều hướng Canvas">
+        <button type="button" aria-label="Thu nhỏ Canvas" onClick={() => changeViewportZoom(viewportZoom - 0.1)} disabled={viewportZoom <= 0.5}>−</button>
+        <output aria-live="polite" aria-label="Mức thu phóng Canvas">{Math.round(viewportZoom * 100)}%</output>
+        <button type="button" aria-label="Phóng to Canvas" onClick={() => changeViewportZoom(viewportZoom + 0.1)} disabled={viewportZoom >= 2}>+</button>
+        <button type="button" aria-label="Vừa trang Canvas" onClick={() => { setViewportZoom(1); setViewportPan({ x: 0, y: 0 }); }}>Vừa trang</button>
+      </div>
+      <div className={styles.canvasViewport}>
       <div
         ref={canvasRef}
         className={`${styles.canvas} ${orientation === "landscape" ? styles.landscape : styles.portrait}`}
         aria-label="Canvas bố cục trang"
-        style={{ backgroundColor: backgroundDraft }}
-        onPointerMove={movePointer}
-        onPointerUp={finishPointer}
+        style={{ backgroundColor: backgroundDraft, transform: `translate(${viewportPan.x}px, ${viewportPan.y}px) scale(${viewportZoom})` }}
+        onPointerDown={startCanvasNavigation}
+        onPointerMove={(event) => { movePointer(event); moveCanvasNavigation(event); }}
+        onPointerUp={(event) => { finishPointer(event); finishCanvasNavigation(event); }}
         onPointerCancel={(event) => {
           if (pointerDrag.current?.pointerId === event.pointerId) pointerDrag.current = null;
+          finishCanvasNavigation(event);
         }}
       >
         {visibleElements.map((element) => {
@@ -1878,6 +1940,7 @@ export default function PhotobookAdvancedLayoutEditor({
             </div>
           );
         })}
+      </div>
       </div>
       <div className={styles.layers} role="group" aria-label="Các lớp trên trang">
         <h3>Các lớp trên trang</h3>

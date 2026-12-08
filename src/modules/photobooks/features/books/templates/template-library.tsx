@@ -10,13 +10,14 @@ import {
 } from "./catalog";
 
 type PhotobookTemplateLibraryProps = {
-  currentPage: { pageOrder: number; title: string; content: { elements: unknown[] } } | null;
+  currentPage: { id: string; pageOrder: number; title: string; version: number; content: { elements: unknown[] } } | null;
   orientation: "portrait" | "landscape";
   selectedTemplateId: string;
   busy: boolean;
   feedback: string;
   onSelect: (templateId: string) => void;
   onApply: (templateId: string) => void;
+  onReplaceCurrent: (templateId: string, expectedPageVersion: number) => void;
   onClose: () => void;
 };
 
@@ -84,11 +85,13 @@ export default function PhotobookTemplateLibrary({
   feedback,
   onSelect,
   onApply,
+  onReplaceCurrent,
   onClose,
 }: PhotobookTemplateLibraryProps) {
   const templates = getPhotobookTemplates();
   const selected = templates.find((template) => template.id === selectedTemplateId) ?? templates[0];
   const [showCurrentPageComparison, setShowCurrentPageComparison] = useState(false);
+  const [confirmCurrentPageReplacement, setConfirmCurrentPageReplacement] = useState(false);
   const currentElements = currentPage?.content.elements ?? [];
   const currentText = currentElements.map((element) => element as { type?: unknown; text?: unknown })
     .find((element) => element.type === "text" && typeof element.text === "string")?.text;
@@ -126,7 +129,7 @@ export default function PhotobookTemplateLibrary({
                   aria-pressed={selectedTemplateId === template.id}
                   className={`${styles.card} ${selectedTemplateId === template.id ? styles.cardSelected : ""}`}
                   key={template.id}
-                  onClick={() => { onSelect(template.id); setShowCurrentPageComparison(false); }}
+                  onClick={() => { onSelect(template.id); setShowCurrentPageComparison(false); setConfirmCurrentPageReplacement(false); }}
                   type="button"
                 >
                   <TemplatePreview template={template} />
@@ -158,17 +161,51 @@ export default function PhotobookTemplateLibrary({
             {showCurrentPageComparison && currentPage ? (
               <section aria-label="So sánh mẫu với trang hiện tại" className={styles.comparison}>
                 <div className={styles.comparisonCard}>
-                  <p className={styles.comparisonLabel}>Trang hiện tại · Trang {currentPage.pageOrder}</p>
-                  <strong>{currentPage.title}</strong>
-                  <p>{typeof currentText === "string" && currentText.length > 0 ? currentText : "Trang hiện tại chưa có lớp chữ."}</p>
-                  <p>{currentElements.length} lớp · {currentMediaCount} ảnh/video từ thư viện</p>
-                </div>
-                <div className={styles.comparisonCard}>
-                  <p className={styles.comparisonLabel}>Bố cục được xem trước</p>
+                  <p className={styles.comparisonLabel}>Xem trước Trang {currentPage.pageOrder} sau khi thay template</p>
                   <TemplatePreview template={selected} />
                   <strong>{selected.name}</strong>
+                  <p>{selected.slots} khung ảnh trống · {selected.elements.filter((element) => element.type === "text").length} vùng chữ mẫu</p>
                 </div>
-                <p className={styles.comparisonNotice}>Chỉ xem trước. Nội dung trang hiện tại chưa thay đổi; chọn “Thêm trang mới từ mẫu” để giữ nguyên trang này.</p>
+                <div className={styles.comparisonCard}>
+                  <p className={styles.comparisonLabel}>Nội dung hiện có sẽ được lưu để khôi phục</p>
+                  <strong>{currentPage.title || "Chưa đặt tên"}</strong>
+                  <p>{currentElements.length} lớp · {currentElements.filter((element) => {
+                    if (!element || typeof element !== "object") return false;
+                    return (element as { type?: unknown }).type === "text";
+                  }).length} lớp chữ · {currentMediaCount} ảnh/video</p>
+                  <p>{typeof currentText === "string" && currentText.length > 0 ? currentText : "Trang hiện tại chưa có lớp chữ."}</p>
+                </div>
+                <p className={styles.comparisonNotice}>
+                  Thay template sẽ gỡ các lớp hiện tại khỏi trang và thu hồi liên kết ảnh trong Photobook. Tệp gốc M02 không bị xóa. Có thể khôi phục toàn bộ nội dung trong 30 ngày nếu quyền truy cập ảnh vẫn còn.
+                  {currentMediaCount > selected.slots
+                    ? " Template có ít khung ảnh hơn số ảnh hiện tại; các ảnh vượt số khung sẽ nằm trong bản khôi phục."
+                    : " Các ảnh hiện tại sẽ nằm trong bản khôi phục; khung ảnh của template bắt đầu trống."}
+                </p>
+                <label className={styles.replacementConfirm}>
+                  <input
+                    type="checkbox"
+                    checked={confirmCurrentPageReplacement}
+                    onChange={(event) => setConfirmCurrentPageReplacement(event.target.checked)}
+                    disabled={busy || !canApply}
+                  />
+                  Tôi xác nhận thay nội dung trang hiện tại bằng bản xem trước và hiểu rằng nội dung cũ sẽ được lưu để khôi phục trong 30 ngày.
+                </label>
+                <button
+                  className={styles.applyButton}
+                  type="button"
+                  disabled={!canApply || busy || !confirmCurrentPageReplacement}
+                  onClick={() => onReplaceCurrent(selected.id, currentPage.version)}
+                >
+                  {busy ? "Đang thay template…" : "Thay template trên trang hiện tại"}
+                </button>
+                <button
+                  className={styles.previewCurrentButton}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => { setShowCurrentPageComparison(false); setConfirmCurrentPageReplacement(false); }}
+                >
+                  Hủy xem trước
+                </button>
               </section>
             ) : null}
             {canApply ? (
