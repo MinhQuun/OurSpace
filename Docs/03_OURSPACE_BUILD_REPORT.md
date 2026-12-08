@@ -3624,3 +3624,11 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Product diff whitespace checks passed; the changed-code secret-pattern scan found zero hits across 174 added lines. The Knowns-generated task keeps its standard trailing blank EOF line. No production configuration, credentials or real user data were used.
 - Knowns task `OS-TV51ZC` is done. Source/task commit `90a5eedfe350803cb53e4c1ef5d1caf0ce5b13d4` (`feat(m01): add authorized two-page Reader spread`) was pushed to `origin/master`; `git ls-remote` matched the exact SHA.
 - Stage 05 and the overall Goal remain in progress for further M01 P0. Stage 04 remains incomplete pending production evidence and independent review for REV-0004/0007/0008/0015.
+
+## Stage 05.48 — M01 authorized Reader thumbnail navigation — 2026-12-08
+
+- Added visual thumbnails to each published Reader Page button using the same saved Page projection and authenticated media endpoints. Thumbnail canvases use a fixed compact scale, expose no zoom/fullscreen controls or active-canvas marker, and remain decorative to assistive technology. The server-authorized `book.pages` list remains the sole source for both thumbnail and Page navigation, keeping excluded private Pages absent.
+- Verification passed: lint, typecheck, production build (108 routes), and authenticated two-account desktop/mobile Reader journey (2/2, 30.0s) using isolated `ourspace_codex_test`. Checks cover Page thumbnail content, absence of nested focusables, only the two authorized Pages despite an excluded private Page, and existing Page navigation on mobile.
+- An initial assertion matched both text elements on the cover; the exact visible text selectors passed. Changed-source heuristic secret scan found zero matches across 44 added product lines. No production services, secrets or real user data were used.
+- Knowns task `OS-VA4VPP` is done. Source/task commit `560c5786c7f6b16a8af024c93bfb3cc552ab0543` (`feat(m01): add authorized Reader thumbnails`) was pushed to `origin/master`; `git ls-remote` matched this SHA.
+- Stage 05 and the full Goal remain in progress. Stage 04 remains incomplete pending production evidence and independent review for REV-0004/0007/0008/0015.
