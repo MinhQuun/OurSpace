@@ -1015,7 +1015,22 @@ test("photobook library creates a private book and hides it from another account
     expect(readerCanvasBox).not.toBeNull();
     expect(readerCanvasBox!.width / readerCanvasBox!.height).toBeCloseTo(1 / 0.707, 2);
     expect(readerCanvasBox!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
-    console.info("[photobook-e2e] checkpoint: published canvas rendered");
+    const readerControls = page.getByRole("region", { name: "Edited cover" })
+      .getByRole("group", { name: "Thu phóng và toàn màn hình Reader" });
+    await expect(readerControls.locator('output[aria-label="Mức phóng Reader"]')).toHaveText("100%");
+    await readerControls.getByRole("button", { name: "Phóng to trang" }).click();
+    await expect(readerControls.locator('output[aria-label="Mức phóng Reader"]')).toHaveText("125%");
+    const zoomedBox = await publishedCanvas.boundingBox();
+    expect(zoomedBox!.width).toBeCloseTo(readerCanvasBox!.width * 1.25, 0);
+    expect(zoomedBox!.width / zoomedBox!.height).toBeCloseTo(1 / 0.707, 2);
+    await readerControls.getByRole("button", { name: "Vừa khung" }).click();
+    await expect(readerControls.locator('output[aria-label="Mức phóng Reader"]')).toHaveText("100%");
+    await readerControls.getByRole("button", { name: "Toàn màn hình" }).click();
+    await expect(readerControls.getByRole("button", { name: "Thoát toàn màn hình" })).toBeVisible();
+    expect(await publishedCanvas.evaluate((node) => node.parentElement?.parentElement === document.fullscreenElement)).toBe(true);
+    await readerControls.getByRole("button", { name: "Thoát toàn màn hình" }).click();
+    await expect(readerControls.getByRole("button", { name: "Toàn màn hình" })).toBeVisible();
+    console.info("[photobook-e2e] checkpoint: published canvas zoom and fullscreen rendered");
     const readerNavigation = page.getByRole("navigation", { name: "Điều hướng trang đã xuất bản" });
     await expect(readerNavigation).toBeVisible();
     await expect(readerNavigation.locator("ol").getByRole("button")).toHaveCount(2);
@@ -1060,6 +1075,27 @@ test("photobook library creates a private book and hides it from another account
     await expect(readerNavigation.getByRole("button", { name: "Trang 2: Page mới", exact: true })).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("heading", { name: "Page mới", exact: true })).toBeVisible();
     await expect(page.getByRole("region", { name: "Page mới" }).getByText("PDF page 2 marker", { exact: false })).toBeVisible();
+    const mobileReader = page.getByRole("region", { name: "Page mới" });
+    const mobileControls = mobileReader.getByRole("group", { name: "Thu phóng và toàn màn hình Reader" });
+    const mobileCanvas = mobileReader.locator("[data-reader-canvas]");
+    const mobileBox = await mobileCanvas.boundingBox();
+    for (let step = 0; step < 4; step++) {
+      await mobileControls.getByRole("button", { name: "Phóng to trang" }).click();
+    }
+    await expect(mobileControls.locator('output[aria-label="Mức phóng Reader"]')).toHaveText("200%");
+    const mobileZoomedBox = await mobileCanvas.boundingBox();
+    expect(mobileZoomedBox!.width).toBeCloseTo(mobileBox!.width * 2, 0);
+    expect(mobileZoomedBox!.width / mobileZoomedBox!.height).toBeCloseTo(1 / 0.707, 2);
+    const mobilePan = await mobileCanvas.evaluate((node) => {
+      const viewport = node.parentElement?.parentElement;
+      if (!viewport) return null;
+      viewport.scrollLeft = 100;
+      return { offset: viewport.scrollLeft, overflow: viewport.scrollWidth > viewport.clientWidth };
+    });
+    expect(mobilePan?.overflow).toBe(true);
+    expect(mobilePan?.offset).toBeGreaterThan(0);
+    await mobileControls.getByRole("button", { name: "Vừa khung" }).click();
+    await expect(mobileControls.locator('output[aria-label="Mức phóng Reader"]')).toHaveText("100%");
     await expect(page.getByText("Draft-only change", { exact: true })).toHaveCount(0);
     await page.setViewportSize({ width: 1280, height: 900 });
     await readerNavigation.getByRole("button", { name: "Trang 1: Edited cover", exact: true }).click();

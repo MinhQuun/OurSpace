@@ -12,7 +12,11 @@ export default function PhotobookReaderCanvas({ elements, orientation, backgroun
   background?: string;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(1);
+  const [fitScale, setFitScale] = useState(1);
+  const [zoom, setZoom] = useState(1);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [fullscreenError, setFullscreenError] = useState("");
+  const scale = fitScale * zoom;
   const [failedImages, setFailedImages] = useState<string[]>([]);
   const width = 800;
   const height = orientation === "portrait" ? width / 0.707 : width * 0.707;
@@ -21,16 +25,49 @@ export default function PhotobookReaderCanvas({ elements, orientation, backgroun
   useEffect(() => {
     const node = viewport.current;
     if (!node) return;
-    const resize = () => setScale(Math.min(1, node.clientWidth / width));
+    const resize = () => setFitScale(Math.min(1, node.clientWidth / width));
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    const update = () => setFullscreen(document.fullscreenElement === viewport.current);
+    document.addEventListener("fullscreenchange", update);
+    return () => document.removeEventListener("fullscreenchange", update);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    setFullscreenError("");
+    try {
+      if (document.fullscreenElement === viewport.current) {
+        await document.exitFullscreen();
+      } else if (viewport.current?.requestFullscreen) {
+        await viewport.current.requestFullscreen();
+      } else {
+        setFullscreenError("Trình duyệt này không hỗ trợ toàn màn hình cho Reader.");
+      }
+    } catch {
+      setFullscreenError("Trình duyệt đã từ chối chế độ toàn màn hình. Bạn vẫn có thể dùng nút phóng to.");
+    }
+  };
+
   return (
     <div ref={viewport} className={styles.viewport}>
-      <div style={{ height: height * scale }}>
+      <div className={styles.controls} role="group" aria-label="Thu phóng và toàn màn hình Reader">
+        <button type="button" onClick={() => setZoom((value) => Math.max(1, value - 0.25))}
+          disabled={zoom <= 1} aria-label="Thu nhỏ trang">−</button>
+        <output aria-label="Mức phóng Reader">{Math.round(zoom * 100)}%</output>
+        <button type="button" onClick={() => setZoom((value) => Math.min(2.5, value + 0.25))}
+          disabled={zoom >= 2.5} aria-label="Phóng to trang">+</button>
+        <button type="button" onClick={() => setZoom(1)} disabled={zoom === 1}>Vừa khung</button>
+        <button type="button" onClick={() => void toggleFullscreen()}>
+          {fullscreen ? "Thoát toàn màn hình" : "Toàn màn hình"}
+        </button>
+      </div>
+      {fullscreenError && <p role="alert" className={styles.help}>{fullscreenError}</p>}
+      <div style={{ width: width * scale, height: height * scale }}>
         <div className={styles.canvas} data-reader-canvas data-orientation={orientation}
           style={{ width, height, transform: `scale(${scale})`, backgroundColor: background }}>
           {projected.map((element) => {

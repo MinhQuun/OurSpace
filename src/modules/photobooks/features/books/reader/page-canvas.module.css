@@ -2,6 +2,49 @@
   width: 100%;
   max-width: 800px;
   margin-inline: auto;
+  overflow: auto;
+}
+
+.viewport:fullscreen {
+  box-sizing: border-box;
+  max-width: none;
+  height: 100vh;
+  padding: 1rem;
+  background: var(--surface);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.controls button {
+  min-height: 44px;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.controls button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.controls button:focus-visible {
+  outline: 3px solid var(--focus);
+}
+
+.controls output {
+  min-width: 4rem;
+  text-align: center;
+  font-weight: 700;
 }
 
 .canvas {
