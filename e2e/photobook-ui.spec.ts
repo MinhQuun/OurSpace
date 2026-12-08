@@ -1936,6 +1936,20 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     expect(Number((await db.query("SELECT version FROM m01.pages WHERE id = " + String.fromCharCode(36) + "1", [pageId])).rows[0].version)).toBe(versionBeforeStateRetry + 1);
     await ownerPage.unroute("**/elements/*/state");
 
+    await ownerPage.getByRole("button", { name: "Thêm trang trống" }).click();
+    await expect(editorPage.getByRole("button", { name: "Mở trang 2 trong trình sửa" })).toBeVisible();
+    await editorPage.getByRole("button", { name: "Mở trang 2 trong trình sửa" }).click();
+    await expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible();
+    await ownerPage.getByRole("button", { name: "Thêm trang trống" }).click();
+    await expect(editorPage.getByRole("button", { name: "Mở trang 3 trong trình sửa" })).toBeVisible();
+    const thirdPageId = (await db.query("SELECT id FROM m01.pages WHERE book_id = " + String.fromCharCode(36) + "1 AND page_order = 3", [bookId])).rows[0].id as string;
+    await ownerPage.getByRole("button", { name: "Di chuyển trang 3 lên" }).click();
+    await expect.poll(async () => (await db.query("SELECT page_order FROM m01.pages WHERE id = " + String.fromCharCode(36) + "1", [thirdPageId])).rows[0]?.page_order).toBe("2");
+    await expect(editorPage.getByRole("button", { name: "Mở trang 2 trong trình sửa" })).toBeVisible();
+    await expect(editorPage.getByRole("button", { name: "Mở trang 3 trong trình sửa" })).toHaveAttribute("aria-pressed", "true");
+    await editorPage.getByRole("button", { name: "Mở trang 1 trong trình sửa" }).click();
+    await expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible();
+
     await db.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL", [bookId, editor]);
     await editorPage.getByLabel("Nội dung chữ").fill("Must not persist after revoke");
     await expect(editorPage.locator('[data-collaboration-status="error"], [data-collaboration-status="offline"]')).toBeVisible();

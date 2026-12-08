@@ -140,6 +140,11 @@ try {
   const ownerAcks = listenForDurableUpdates(owner.provider);
   const editorAcks = listenForDurableUpdates(editor.provider);
   await Promise.all([connect(owner, url), connect(editor, url)]);
+  const otherBookTicket = await issueTicket(OWNER_TOKEN, process.env.VIEWER_BOOK_ID, process.env.VIEWER_PAGE_ID);
+  const otherBook = makeProvider(otherBookTicket, `photobook:${process.env.VIEWER_BOOK_ID}:page:${process.env.VIEWER_PAGE_ID}`);
+  await connect(otherBook, url);
+  let otherBookNotifications = 0;
+  otherBook.provider.on("stateless", ({ payload }) => { if (JSON.parse(payload).type === "page-changed") otherBookNotifications++; });
   const ownerPageChanged = waitFor(owner.provider, "stateless", ({ payload }) => JSON.parse(payload).type === "page-changed");
   const editorPageChanged = waitFor(editor.provider, "stateless", ({ payload }) => JSON.parse(payload).type === "page-changed");
   const rollbackClient = await pool.connect();
@@ -148,7 +153,7 @@ try {
   owner.provider.on("stateless", watchRollback);
   try {
     await rollbackClient.query("BEGIN");
-    await rollbackClient.query("UPDATE m01.pages SET version=version+1 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
+    await rollbackClient.query("UPDATE m01.pages SET version=version+1,page_order=page_order+100 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
     await rollbackClient.query("ROLLBACK");
   } finally {
     rollbackClient.release();
@@ -170,6 +175,13 @@ try {
   const afterReconnect = waitFor(editor.provider, "stateless", ({ payload }) => JSON.parse(payload).type === "page-changed", 8_000);
   await pool.query("UPDATE m01.pages SET version=version+1 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
   await afterReconnect;
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  otherBookNotifications = 0;
+  const pageListChanged = waitFor(owner.provider, "stateless", ({ payload }) => JSON.parse(payload).type === "page-changed");
+  await pool.query("UPDATE m01.pages SET page_order=page_order+100 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
+  await pageListChanged;
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(otherBookNotifications, 0);
   const deniedSessions = [
     { token: OWNER_TOKEN, name: documentName },
     {
