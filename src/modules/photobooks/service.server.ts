@@ -2,6 +2,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import type { createDatabase } from "@/server/shared/database.server";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
+import { getPhotobookTemplate } from "@/modules/photobooks/features/books/templates/catalog";
 
 export type Photobook = {
   id: string;
@@ -1322,17 +1323,21 @@ export class PhotobookService {
     if (!uuid(bookId) || !input || typeof input !== "object" || Array.isArray(input))
       throw new AuthProviderError("invalid_input");
     const value = input as Record<string, unknown>;
+    const hasTemplate = value.templateId !== undefined;
     const hasSource = value.sourcePageId !== undefined;
+    const template =
+      hasTemplate && typeof value.templateId === "string"
+        ? getPhotobookTemplate(value.templateId)
+        : undefined;
+    const allowedKeys = hasTemplate
+      ? ["commandId", "expectedBookVersion", "templateId"]
+      : ["commandId", "expectedBookVersion", "sourcePageId", "expectedPageVersion"];
     if (
-      Object.keys(value).some(
-        (key) =>
-          !["commandId", "expectedBookVersion", "sourcePageId", "expectedPageVersion"].includes(
-            key,
-          ),
-      ) ||
+      Object.keys(value).some((key) => !allowedKeys.includes(key)) ||
       !uuid(value.commandId) ||
       typeof value.expectedBookVersion !== "string" ||
       !/^[1-9]\d*$/.test(value.expectedBookVersion) ||
+      (hasTemplate && (!template || hasSource)) ||
       (hasSource &&
         (!uuid(value.sourcePageId) ||
           !Number.isSafeInteger(value.expectedPageVersion) ||
@@ -1342,6 +1347,23 @@ export class PhotobookService {
       throw new AuthProviderError("invalid_input");
 
     try {
+      if (template) {
+        const result = await this.db.query<{ create_photobook_page_from_template: string }>(
+          "SELECT app_internal.create_photobook_page_from_template($1,$2,$3,$4,$5,$6::jsonb)",
+          [
+            tokenHash,
+            value.commandId,
+            bookId,
+            value.expectedBookVersion,
+            template.id,
+            JSON.stringify(template.elements),
+          ],
+        );
+        const pageId = result.rows[0]?.create_photobook_page_from_template;
+        if (!pageId) throw new AuthProviderError("denied");
+        return { pageId };
+      }
+
       const result = await this.db.query<{ create_photobook_page: string }>(
         "SELECT app_internal.create_photobook_page($1,$2,$3,$4,$5,$6)",
         [

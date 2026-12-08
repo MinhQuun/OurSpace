@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 vi.mock("server-only", () => ({}));
 
 import { PhotobookService } from "./service.server";
+import { getPhotobookTemplate } from "./features/books/templates/catalog";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
 
 const token = "A".repeat(43);
@@ -753,6 +754,40 @@ describe("PhotobookService", () => {
         commandId,
         expectedBookVersion: "1",
         sourcePageId: pageId,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("creates a new Page from a canonical template without accepting template content from the request", async () => {
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    query.mockResolvedValue({ rows: [{ create_photobook_page_from_template: pageId }] });
+    await expect(
+      service.createPage(token, bookId, {
+        commandId,
+        expectedBookVersion: "12",
+        templateId: "one-hero-photo",
+      }),
+    ).resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.create_photobook_page_from_template($1,$2,$3,$4,$5,$6::jsonb)",
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        "12",
+        "one-hero-photo",
+        JSON.stringify(getPhotobookTemplate("one-hero-photo")?.elements),
+      ],
+    );
+
+    query.mockReset();
+    await expect(
+      service.createPage(token, bookId, {
+        commandId,
+        expectedBookVersion: "12",
+        templateId: "user-supplied-content",
+        elements: [{ type: "text", text: "forged" }],
       }),
     ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();

@@ -831,6 +831,125 @@ test("photobook library creates a private book and hides it from another account
   }
 });
 
+test("Photobook PB-08 template library previews and creates a persisted Page", async ({ page, context }) => {
+  const db = new Pool({
+    host: "127.0.0.1",
+    port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner",
+    password: readFileSync(".local/db-password", "utf8").trim(),
+    max: 1,
+  });
+  const owner = randomUUID();
+  const partner = randomUUID();
+  const session = randomUUID();
+  const sessionToken = randomBytes(32).toString("base64url");
+  const sessionHash = createHash("sha256").update(sessionToken).digest("hex");
+  let bookId = "";
+  try {
+    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')", [owner, partner]);
+    await db.query(
+      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+      [session, owner, sessionHash],
+    );
+    const invitation = randomUUID();
+    const spaceId = randomUUID();
+    await db.query("BEGIN");
+    try {
+      await db.query("INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [
+        invitation,
+        owner,
+        createHash("sha256").update(randomBytes(32)).digest("hex"),
+      ]);
+      await db.query(
+        "UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+        [invitation, partner],
+      );
+      await db.query(
+        "UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+        [invitation],
+      );
+      await db.query("INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)", [spaceId, invitation]);
+      await db.query("INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [
+        spaceId,
+        owner,
+        partner,
+      ]);
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK");
+      throw error;
+    }
+    await context.addCookies([
+      {
+        name: "ourspace_session",
+        value: `${session}:${sessionToken}`,
+        url: "http://127.0.0.1:3103",
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
+    bookId = (
+      await db.query(
+        "SELECT app_internal.register_photobook($1,$2,'PB-08 template test',NULL,'portrait') AS id",
+        [sessionHash, randomUUID()],
+      )
+    ).rows[0].id as string;
+    const openingBefore = (await db.query("SELECT content FROM m01.pages WHERE book_id=$1", [bookId])).rows[0].content;
+
+    await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
+    await expect(page.getByRole("heading", { name: "PB-08 template test" })).toBeVisible();
+    await page.getByRole("button", { name: "Thư viện mẫu" }).click();
+    const dialog = page.getByRole("dialog", { name: "Thư viện mẫu trang" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button")).toHaveCount(12);
+    await dialog.getByRole("button", { name: /Four-Photo Grid/ }).click();
+    await expect(dialog.getByRole("button", { name: "Thêm trang mới từ mẫu" })).toBeDisabled();
+    await expect(dialog.getByText("Mẫu này dành cho khổ ngang", { exact: false })).toBeVisible();
+    await dialog.getByRole("button", { name: /One Hero Photo/ }).click();
+    await expect(dialog.getByTestId("template-preview-one-hero-photo")).toHaveCount(2);
+    const created = page.waitForResponse(
+      (response) =>
+        response.url().endsWith(`/api/photobooks/${bookId}/pages`) && response.request().method() === "POST",
+    );
+    await dialog.getByRole("button", { name: "Thêm trang mới từ mẫu" }).click();
+    expect((await created).status()).toBe(201);
+
+    const savedPage = (
+      await db.query(
+        "SELECT id,content FROM m01.pages WHERE book_id=$1 AND page_order=2",
+        [bookId],
+      )
+    ).rows[0] as { id: string; content: { templateId: string; elements: Array<Record<string, unknown>> } };
+    expect(savedPage.content.templateId).toBe("one-hero-photo");
+    expect(savedPage.content.elements).toHaveLength(3);
+    expect(savedPage.content.elements.every((element) => typeof element.id === "string")).toBe(true);
+    expect(savedPage.content.elements.every((element) => !("mediaId" in element) && !("variantId" in element))).toBe(true);
+    expect((await db.query("SELECT content FROM m01.pages WHERE book_id=$1 AND page_order=1", [bookId])).rows[0].content).toEqual(openingBefore);
+
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Quản lý trang" }).locator("xpath=../..").getByText("Trang 2: Page mới", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Mở trang 2 trong trình sửa" }).click();
+    await expect(page.getByRole("heading", { name: "Page mới", exact: true })).toBeVisible();
+    await expect(page.locator(`[data-element-type="shape"]`)).toHaveCount(1);
+    await expect(page.getByRole("article", { name: "Trang 2: Page mới" }).getByText("Một khoảnh khắc đáng nhớ", { exact: true })).toBeVisible();
+    page.once("dialog", (dialog) => dialog.accept());
+    const published = page.waitForResponse(
+      (response) => response.url().endsWith(`/api/photobooks/${bookId}/publish`) && response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Xuất bản", exact: true }).click();
+    expect((await published).status()).toBe(201);
+    await expect(page.getByText("PUBLISHED READER", { exact: false })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Page mới", exact: true })).toBeVisible();
+    const pdfPages = page.locator("[data-pdf-page]");
+    await expect(pdfPages).toHaveCount(2);
+    await expect(page.getByRole("article", { name: "Trang 2: Page mới" }).getByText("Một khoảnh khắc đáng nhớ", { exact: true })).toBeVisible();
+  } finally {
+    if (bookId) await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1", [bookId]);
+    await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1", [session]);
+    await db.end();
+  }
+});
 test("Photobook media picker requires explicit privacy choices and honors revocation", async ({ page, context, browser }) => {
   const db = new Pool({
     host: "127.0.0.1",

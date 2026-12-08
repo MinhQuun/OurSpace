@@ -8,6 +8,7 @@ import PhotobookPublishedDraftEditor from "./published-draft-editor";
 import PhotobookPageMedia from "../page-media/page-media";
 import PhotobookPdfExport from "../pdf-export/pdf-export";
 import PhotobookAdvancedLayoutEditor from "./advanced-layout-editor";
+import PhotobookTemplateLibrary from "../templates/template-library";
 import { photobookTypographyStyle } from "../typography";
 
 type TextElement = { id: string; type: "text"; text: string; role?: "body" | "canvas"; typography?: unknown };
@@ -159,6 +160,7 @@ function PagePrivacyManager({
 function PageStructureManager({
   bookId,
   bookVersion,
+  orientation,
   pages,
   deletedPages,
   selectedPageId,
@@ -167,6 +169,7 @@ function PageStructureManager({
 }: {
   bookId: string;
   bookVersion: string;
+  orientation: "portrait" | "landscape";
   pages: EditablePage[];
   deletedPages: BookDetail["deletedPages"];
   selectedPageId: string | null;
@@ -175,14 +178,16 @@ function PageStructureManager({
 }) {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const [templateLibraryOpen, setTemplateLibraryOpen] = useState(false);
+  const [selectedTemplateId, setSelectedTemplateId] = useState("blank-canvas");
   const pendingCommands = useRef(new Map<string, string>());
   const pendingRecoveryCommands = useRef(new Map<string, string>());
 
   const manageablePages = pages.filter((page) => page.canManage);
 
-  const createPage = async (source?: EditablePage) => {
+  const createPage = async (source?: EditablePage, templateId?: string) => {
     if (busy) return;
-    const key = `${source ? `duplicate:${source.id}:${source.version}` : "blank"}:${bookVersion}`;
+    const key = `${templateId ? `template:${templateId}` : source ? `duplicate:${source.id}:${source.version}` : "blank"}:${bookVersion}`;
     const commandId = pendingCommands.current.get(key) ?? crypto.randomUUID();
     pendingCommands.current.set(key, commandId);
     setBusy(true);
@@ -195,7 +200,7 @@ function PageStructureManager({
         body: JSON.stringify({
           commandId,
           expectedBookVersion: bookVersion,
-          ...(source ? { sourcePageId: source.id, expectedPageVersion: source.version } : {}),
+          ...(templateId ? { templateId } : source ? { sourcePageId: source.id, expectedPageVersion: source.version } : {}),
         }),
       });
       if (!response.ok) {
@@ -207,9 +212,14 @@ function PageStructureManager({
             : "Chưa thể lưu thay đổi trang. Hãy tải lại và thử lại.");
         return;
       }
+      const result = (await response.json()) as { pageId?: unknown };
       pendingCommands.current.delete(key);
       await onChanged();
-      setFeedback(source ? "Đã sao chép trang." : "Đã thêm trang trống.");
+      if (templateId) {
+        if (typeof result.pageId === "string") onSelectPage(result.pageId);
+        setTemplateLibraryOpen(false);
+      }
+      setFeedback(templateId ? "Đã thêm trang từ mẫu." : source ? "Đã sao chép trang." : "Đã thêm trang trống.");
     } catch {
       setFeedback("Kết nối bị gián đoạn. Thử lại để xác nhận thao tác đã lưu hay chưa.");
     } finally {
@@ -320,6 +330,9 @@ function PageStructureManager({
     <section className={styles.createCard} aria-labelledby="page-structure-title">
       <div className={styles.sectionHeading}>
         <h2 id="page-structure-title">Quản lý trang</h2>
+        <button className={styles.inlineButton} type="button" onClick={() => setTemplateLibraryOpen(true)} disabled={busy}>
+          Thư viện mẫu
+        </button>
         <button className={styles.inlineButton} type="button" onClick={() => void createPage()} disabled={busy}>
           {busy ? "Đang lưu…" : "Thêm trang trống"}
         </button>
@@ -406,6 +419,17 @@ function PageStructureManager({
             </ol>
           )}
         </section>
+      )}
+      {templateLibraryOpen && (
+        <PhotobookTemplateLibrary
+          orientation={orientation}
+          selectedTemplateId={selectedTemplateId}
+          busy={busy}
+          feedback={feedback}
+          onSelect={setSelectedTemplateId}
+          onApply={(templateId) => void createPage(undefined, templateId)}
+          onClose={() => setTemplateLibraryOpen(false)}
+        />
       )}
       {feedback && <p role="status" className={styles.help}>{feedback}</p>}
     </section>
@@ -636,6 +660,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
         <PageStructureManager
           bookId={bookId}
           bookVersion={book.version}
+          orientation={book.orientation}
           pages={book.pages}
           deletedPages={book.deletedPages}
           selectedPageId={displayPage?.id ?? null}

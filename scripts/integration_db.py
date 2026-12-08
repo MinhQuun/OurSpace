@@ -3983,6 +3983,85 @@ COMMIT;""",self.database)
             sql(f"SET ROLE {role}; SELECT app_internal.restore_photobook_canvas_element(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',3,'{command}',true);",self.database)
         self.assertEqual(sql(f"SELECT has_table_privilege('{role}','app_internal.photobook_canvas_element_recovery','SELECT');",self.database),'f')
 
+    def test_m01_photobook_templates_create_real_pages_atomically(self):
+        migrate(database=self.database)
+        seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        editor='10000000-0000-4000-8000-000000000002'
+        space,invitation=[str(uuid.uuid4()) for _ in range(2)]
+        sql(f"""BEGIN;
+INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('a',64));
+UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{editor}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{editor}',2);
+COMMIT;""",self.database)
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(editor,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        role='photobook_template_probe_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.create_photobook_page_from_template(text,uuid,uuid,bigint,text,jsonb),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Template book',NULL,'portrait');",self.database)
+        opening_page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        before_opening=sql(f"SELECT content::text FROM m01.pages WHERE id='{opening_page}';",self.database)
+        book_grant=str(uuid.uuid4())
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{book_grant}','{book}','{owner}','{editor}','{space}','editor');",self.database)
+        elements=[
+            {'type':'shape','role':'canvas','shape':'rectangle','fillColor':'#E9E3D9','borderColor':'#C8BFB2','borderWidth':1,'opacity':1,'layout':{'x':0.08,'y':0.08,'width':0.84,'height':0.66}},
+            {'type':'text','role':'canvas','text':'A moment to remember','layout':{'x':0.1,'y':0.79,'width':0.8,'height':0.08},'typography':{'fontFamily':'Georgia','fontSize':25,'color':'#292520','textAlign':'center'}},
+        ]
+        elements_json=json.dumps(elements,separators=(',',':'))
+        def create(token,command,version,template_id='one-hero-photo',payload=elements_json):
+            return sql(f"SET ROLE {role}; SELECT app_internal.create_photobook_page_from_template(repeat('{token}',64),'{command}','{book}',{version},'{template_id}','{payload}'::jsonb);",self.database)
+        version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        owner_command=str(uuid.uuid4())
+        try:
+            owner_page=create('a',owner_command,version)
+        except subprocess.CalledProcessError as error:
+            self.fail(error.stderr or str(error))
+        self.assertEqual(create('a',owner_command,version),owner_page)
+        with self.assertRaises(subprocess.CalledProcessError):
+            create('a',owner_command,version,'letter-to-you')
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.pages WHERE book_id='{book}';",self.database),'2')
+        self.assertEqual(sql(f"SELECT content->>'templateId' FROM m01.pages WHERE id='{owner_page}';",self.database),'one-hero-photo')
+        saved_elements=json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{owner_page}';",self.database))
+        self.assertEqual(len(saved_elements),2)
+        self.assertTrue(all(uuid.UUID(element['id']) for element in saved_elements))
+        self.assertFalse(any('mediaId' in element or 'variantId' in element for element in saved_elements))
+        self.assertEqual(sql(f"SELECT content::text FROM m01.pages WHERE id='{opening_page}';",self.database),before_opening)
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{owner_command}' AND action='photobook.page.template_add';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{owner_command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{owner_command}';",self.database),'1')
+        invalid_elements=json.dumps([{'type':'image','role':'canvas','mediaId':str(uuid.uuid4()),'layout':{'x':0,'y':0,'width':1,'height':1}}],separators=(',',':'))
+        with self.assertRaises(subprocess.CalledProcessError):
+            create('a',str(uuid.uuid4()),int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database)),'one-hero-photo',invalid_elements)
+        with self.assertRaises(subprocess.CalledProcessError):
+            create('a',str(uuid.uuid4()),version)
+
+        editor_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        editor_command=str(uuid.uuid4())
+        editor_page=create('b',editor_command,editor_version,'four-photo-grid',elements_json)
+        self.assertNotEqual(editor_page,owner_page)
+        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{book_grant}';",self.database)
+        viewer_grant=str(uuid.uuid4())
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{viewer_grant}','{book}','{owner}','{editor}','{space}','viewer');",self.database)
+        viewer_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        with self.assertRaises(subprocess.CalledProcessError):
+            create('b',str(uuid.uuid4()),viewer_version)
+        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{viewer_grant}';",self.database)
+        revocation_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        with self.assertRaises(subprocess.CalledProcessError):
+            create('b',str(uuid.uuid4()),revocation_version)
+
+        publish_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        publication=sql(f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('a',64),'{uuid.uuid4()}','{book}',{publish_version},true);",self.database)
+        published_page_count=sql(f"SELECT jsonb_array_length(pages) FROM m01.photobook_publications WHERE id='{publication}';",self.database)
+        revision_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        revision_page=create('a',str(uuid.uuid4()),revision_version,'letter-to-you',elements_json)
+        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'draft')
+        self.assertEqual(sql(f"SELECT jsonb_array_length(pages) FROM m01.photobook_publications WHERE id='{publication}';",self.database),published_page_count)
+        self.assertEqual(sql(f"SELECT count(*) FROM jsonb_array_elements((SELECT pages FROM m01.photobook_publications WHERE id='{publication}')) page(value) WHERE page.value->>'id'='{revision_page}';",self.database),'0')
     def test_m01_photobook_private_create_list_and_opening_page(self):
         migrate(database=self.database)
         seed(self.database)

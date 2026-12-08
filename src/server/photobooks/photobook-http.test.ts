@@ -707,6 +707,14 @@ describe("photobook HTTP boundary", () => {
     expect(photobooks.createPage).toHaveBeenCalledWith("A".repeat(43), bookId, input);
     expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
 
+    const templateInput = { commandId: "50000000-0000-4000-8000-000000000001", expectedBookVersion: "5", templateId: "one-hero-photo" };
+    const templateResponse = await handler.pagesPOST(
+      request(`/api/photobooks/${bookId}/pages`, { method: "POST", body: templateInput }),
+      bookId,
+    );
+    expect(templateResponse.status).toBe(201);
+    expect(photobooks.createPage).toHaveBeenLastCalledWith("A".repeat(43), bookId, templateInput);
+
     const crossSite = await handler.pagesPOST(
       request(`/api/photobooks/${bookId}/pages`, {
         method: "POST",
@@ -716,7 +724,7 @@ describe("photobook HTTP boundary", () => {
       bookId,
     );
     expect(crossSite.status).toBe(403);
-    expect(photobooks.createPage).toHaveBeenCalledTimes(1);
+    expect(photobooks.createPage).toHaveBeenCalledTimes(2);
   });
 
   it("reorders Pages only through the authenticated same-origin edit route", async () => {
