@@ -12,7 +12,7 @@ labels:
   - gallery
   - validation
 createdAt: '2026-12-08T06:51:12.765Z'
-updatedAt: '2026-12-08T07:39:03.721Z'
+updatedAt: '2026-12-08T08:03:16.948Z'
 completedAt: '2026-12-08T07:39:03.721Z'
 timeSpent: 0
 spec: Docs/02_OURSPACE_SOURCE_ARCHIVE/Docs/OUR_SPACE_M02_MEDIA_LIBRARY_BRD_V1.0.md
@@ -47,5 +47,8 @@ Implement approved M02 D01 HEIC handling as P0 if the installed stack can valida
 
 <!-- SECTION:NOTES:BEGIN -->
 Verified on 2026-12-08. Real CC0 HEIC fixture passes full server decode, exact private original byte/MIME/size/SHA preservation, preview and WebP edit-variant tests, MIME/extension mismatch and malformed-input rejection, owner ACL denial, and desktop/mobile authenticated upload UI. Follow-up fixed HEIC/HEIF ZIP export filenames and added MediaExportWorker regression asserting exact original bytes and manifest; focused worker suite 11/11, lint and typecheck passed. Source commit 3c336a7451d236db62ef5ef47cbe287e44434911 plus export fix 7135dfd90adf8f0783936615c70a093637b7b48f are pushed to master. Quality gates run #613 is still running after build/E2E and npm audit passed; follow-up run #614 is pending. Stage 04 remains incomplete due independent review/production evidence and other M02 gaps.
+
+
+Follow-up CI confirmation: GitHub Quality gates run #615 completed SUCCESS for report commit c9ead9ceadc919966dc7767d88b440c5f86a8251; all workflow steps passed (lint, typecheck, Vitest, requirements, repository audit, npm audit, build, E2E, database/runtime, Photobook/Diary, auth HTTP, cleanup). The earlier run #613 also completed SUCCESS; run #614 was canceled when the report commit superseded it.
 <!-- SECTION:NOTES:END -->
 
