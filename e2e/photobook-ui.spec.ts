@@ -127,6 +127,12 @@ test("photobook library creates a private book and hides it from another account
     await page.reload();
     await page.getByText("Thêm ảnh từ thư viện", { exact: true }).click();
     await expect(page.getByText("Picker sample", { exact: true })).toBeVisible();
+    const initialViewportWidth = page.viewportSize()?.width ?? 0;
+    const mobileToolsToggle = page.getByRole("button", { name: /Công cụ chỉnh sửa|Đóng công cụ/ });
+    if (initialViewportWidth > 640) {
+      await expect(page.getByRole("button", { name: "Thêm sticker Trái tim" })).toBeVisible();
+      await expect(mobileToolsToggle).toBeHidden();
+    }
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator("html")).toHaveJSProperty("scrollWidth", await page.locator("html").evaluate((node) => node.clientWidth));
     const placeMediaResponse = page.waitForResponse((response) =>
@@ -139,6 +145,22 @@ test("photobook library creates a private book and hides it from another account
     const placedElement = placedContent.find((element) => element.mediaId === mediaId);
     expect(placedElement).toBeDefined();
     await expect(page.getByRole("heading", { name: "Bố cục nâng cao" })).toBeVisible();
+    await expect(mobileToolsToggle).toBeVisible();
+    await expect(page.getByRole("button", { name: "Thêm sticker Trái tim" })).toBeHidden();
+    await mobileToolsToggle.click();
+    await expect(mobileToolsToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("button", { name: "Thêm sticker Trái tim" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Thêm hình chữ nhật" })).toBeVisible();
+    await expect(page.getByLabel("Nội dung văn bản mới")).toBeVisible();
+    await expect(page.getByLabel("Chọn màu nền trang")).toBeVisible();
+    await mobileToolsToggle.focus();
+    await page.keyboard.press("Escape");
+    await expect(mobileToolsToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByRole("button", { name: "Thêm sticker Trái tim" })).toBeHidden();
+    await mobileToolsToggle.click();
+    await page.getByRole("button", { name: "Đóng", exact: true }).click();
+    await expect(mobileToolsToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByRole("button", { name: "Thêm sticker Trái tim" })).toBeHidden();
     const canvas = page.getByLabel("Canvas bố cục trang");
     const zoomLevel = page.getByLabel("Mức thu phóng Canvas");
     await page.getByRole("button", { name: "Phóng to Canvas" }).click();
@@ -312,6 +334,7 @@ test("photobook library creates a private book and hides it from another account
     expect((await db.query("SELECT id FROM m02.media WHERE id=$1", [mediaId])).rowCount).toBe(1);
     expect((await db.query("SELECT sha256,byte_size FROM app_internal.binary_objects WHERE id=$1 AND resource_id=$2 AND purpose='original'", [sourceBinaryId, mediaId])).rows[0]).toEqual(sourceBinaryBeforeCrop);
     expect((await db.query("SELECT count(*)::int AS count FROM m02.media_usage_links WHERE consumer_resource_id=$1 AND placement_id=$2 AND media_id=$3 AND revoked_at IS NULL", [pageId, placedElement!.id, mediaId])).rows[0].count).toBe(mediaUsageBeforeCrop);
+    await mobileToolsToggle.click();
     const stickerResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/stickers`) && response.request().method() === "POST",
     );
@@ -353,6 +376,7 @@ test("photobook library creates a private book and hides it from another account
     expect((await ellipseResponse).status()).toBe(201);
     await ellipseRefresh;
     ellipseId = (await db.query("SELECT value->>'id' AS id FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'type'='shape' AND value->>'shape'='ellipse'", [pageId])).rows[0].id as string;
+    await page.getByRole("button", { name: "Đóng", exact: true }).click();
     const rectangleLayer = page.getByLabel("Các lớp trên trang").locator(`[data-element-id="${rectangleId}"]`);
     await rectangleLayer.getByRole("button", { name: /Hình · chữ nhật/ }).click();
     await page.getByLabel("Màu nền hình đã chọn").fill("#cc3344");
@@ -388,6 +412,7 @@ test("photobook library creates a private book and hides it from another account
     expect((await shapeLayerResponse).status()).toBe(200);
     await shapeLayerRefresh;
     expect((await db.query("SELECT count(*)::int AS count FROM m02.media_usage_links WHERE consumer_resource_id=$1 AND placement_id=$2 AND media_id=$3 AND revoked_at IS NULL", [pageId, placedElement!.id, mediaId])).rows[0].count).toBe(1);
+    await mobileToolsToggle.click();
     await page.getByLabel("Nội dung văn bản mới").fill("Ngày đầu tiên cùng nhau");
     const textElementResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/text-elements`) && response.request().method() === "POST",
@@ -401,6 +426,7 @@ test("photobook library creates a private book and hides it from another account
       [pageId],
     )).rows[0].id as string;
     await expect(page.locator(`[data-element-type][data-element-id="${textElementId}"]`)).toBeVisible();
+    await page.getByRole("button", { name: "Đóng", exact: true }).click();
     const originalTextElement = (await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, textElementId])).rows[0].value;
     expect(originalTextElement).toMatchObject({
       id: textElementId,
@@ -434,6 +460,7 @@ test("photobook library creates a private book and hides it from another account
     await typographyRefresh;
     const styledElement = (await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, textElementId])).rows[0].value;
     expect(styledElement).toMatchObject({ ...editedTextElement, typography: { fontFamily: "Georgia", fontSize: 26, color: "#336699", textAlign: "center" } });
+    await mobileToolsToggle.click();
     const backgroundInput = page.getByLabel("Chọn màu nền trang");
     await backgroundInput.fill("#e6f0ff");
     const backgroundResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/background`) && response.request().method() === "PATCH");
@@ -455,6 +482,7 @@ test("photobook library creates a private book and hides it from another account
     expect((await finalBackgroundResponse).status()).toBe(200);
     await finalBackgroundRefresh;
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "Đóng", exact: true }).click();
     for (const elementId of [textElementId, stickerId, rectangleId]) {
       const before = (await db.query(
         "SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2",

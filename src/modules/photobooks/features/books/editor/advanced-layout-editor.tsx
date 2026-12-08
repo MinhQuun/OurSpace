@@ -312,6 +312,8 @@ export default function PhotobookAdvancedLayoutEditor({
   onSaved: () => Promise<void>;
 }) {
   const canvasRef = useRef<HTMLDivElement>(null);
+  const mobileToolsToggleRef = useRef<HTMLButtonElement>(null);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const navigationPointers = useRef(new Map<number, { x: number; y: number }>());
   const panGesture = useRef<{ pointerId: number; x: number; y: number; panX: number; panY: number } | null>(null);
   const pinchGesture = useRef<{ distance: number; zoom: number } | null>(null);
@@ -1637,6 +1639,7 @@ export default function PhotobookAdvancedLayoutEditor({
         Chọn chữ, ảnh hoặc sticker để di chuyển bằng cách kéo. Kéo nút ở góc để đổi kích thước; vị
         trí có thể tràn khỏi mép trang.
       </p>
+
       <div className={styles.historyActions} role="group" aria-label="Lịch sử Canvas">
         <button
           type="button"
@@ -1683,6 +1686,49 @@ export default function PhotobookAdvancedLayoutEditor({
           Làm lại
         </button>
       </div>
+      <div className={styles.mobileTools}>
+        <button
+          ref={mobileToolsToggleRef}
+          type="button"
+          className={styles.mobileToolsToggle}
+          aria-controls={`advanced-tools-${pageId}`}
+          aria-expanded={mobileToolsOpen}
+          onClick={() => setMobileToolsOpen((open) => !open)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && mobileToolsOpen) {
+              setMobileToolsOpen(false);
+              mobileToolsToggleRef.current?.focus();
+            }
+          }}
+        >
+          {mobileToolsOpen ? "Đóng công cụ" : "Công cụ chỉnh sửa"}
+        </button>
+        <div
+          id={`advanced-tools-${pageId}`}
+          className={`${styles.mobileToolsContent} ${mobileToolsOpen ? styles.mobileToolsContentOpen : ""}`}
+          role="region"
+          aria-label="Công cụ tạo nội dung"
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && mobileToolsOpen) {
+              setMobileToolsOpen(false);
+              mobileToolsToggleRef.current?.focus();
+            }
+          }}
+        >
+          <div className={styles.mobileToolsHeader}>
+            <h3>Công cụ chỉnh sửa</h3>
+            <button
+              type="button"
+              className={styles.mobileToolsClose}
+              onClick={() => {
+                setMobileToolsOpen(false);
+                mobileToolsToggleRef.current?.focus();
+              }}
+            >
+              Đóng
+            </button>
+          </div>
+
       <div className={styles.stickerLibrary} role="group" aria-label="Thư viện sticker cơ bản">
         <h3>Sticker cơ bản</h3>
         <div className={styles.stickerChoices}>
@@ -1836,6 +1882,8 @@ export default function PhotobookAdvancedLayoutEditor({
           Xóa nền tùy chỉnh
         </button>
         {backgroundPending && <button type="button" onClick={() => void submitBackground(null, true)} disabled={backgroundSaving}>Thử lại lệnh lưu nền</button>}
+      </div>
+        </div>
       </div>
       <div className={styles.canvasNavigation} role="group" aria-label="Điều hướng Canvas">
         <button type="button" aria-label="Thu nhỏ Canvas" onClick={() => changeViewportZoom(viewportZoom - 0.1)} disabled={viewportZoom <= 0.5}>−</button>
