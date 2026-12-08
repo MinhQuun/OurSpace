@@ -4555,12 +4555,21 @@ COMMIT;""",self.database)
         sql("UPDATE m10.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(outsider,'b')]:
             sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        invitation,space=[str(uuid.uuid4()) for _ in range(2)]
+        sql(f"""BEGIN;
+        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
+        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{outsider}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{outsider}',2);
+        COMMIT;""",self.database)
         role='photobook_lifecycle_'+uuid.uuid4().hex
-        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.register_media(text,uuid,text,text,text,uuid,bigint,text),app_internal.place_photobook_page_media(text,uuid,uuid,uuid,bigint,uuid,uuid,uuid,boolean),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.set_photobook_archive(text,uuid,uuid,bigint,text,boolean),app_internal.trash_photobook(text,uuid,uuid,bigint,boolean),app_internal.restore_trashed_item(text,uuid,uuid),app_internal.list_photobook_library(text) TO {role};",self.database)
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.register_media(text,uuid,text,text,text,uuid,bigint,text),app_internal.place_photobook_page_media(text,uuid,uuid,uuid,bigint,uuid,uuid,uuid,boolean),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.set_photobook_archive(text,uuid,uuid,bigint,text,boolean),app_internal.trash_photobook(text,uuid,uuid,bigint,boolean),app_internal.restore_trashed_item(text,uuid,uuid),app_internal.list_photobook_library(text),app_internal.purge_trashed_item(text,uuid,uuid),app_internal.purge_expired_trashed_items(text),app_internal.list_trashed_items(text) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         def call(token, function, args):
             quoted=', '.join(args)
-            return sql(f"SET ROLE {role}; SELECT app_internal.{function}(repeat('{token}',64),{quoted});",self.database)
+            optional_args=f', {quoted}' if quoted else ''
+            return sql(f"SET ROLE {role}; SELECT app_internal.{function}(repeat('{token}',64){optional_args});",self.database)
         book=call('a','register_photobook',[f"'{uuid.uuid4()}'","'Lifecycle fixture'","NULL","'portrait'"])
         with self.assertRaises(subprocess.CalledProcessError):
             call('b','set_photobook_archive',[f"'{uuid.uuid4()}'",f"'{book}'",'1',"'archive'",'true'])
@@ -4569,7 +4578,11 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'draft')
         page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
         snapshot=str(uuid.uuid4())
-        sql(f"INSERT INTO m01.diary_snapshot_provenance(id,page_id,source_title,source_event_date,source_version,snapshot_by) VALUES ('{snapshot}','{page}','Snapshot fixture','2026-01-01',1,'{owner}');",self.database)
+        diary_entry=str(uuid.uuid4())
+        sql(f"""INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ('{diary_entry}','M01','diary_entry','{owner}');
+        INSERT INTO m01.diary_entries(id,owner_id,event_date,title,body) VALUES ('{diary_entry}','{owner}','2026-01-01','Source Diary','Synthetic source entry');
+        INSERT INTO m01.diary_snapshot_provenance(id,page_id,source_entry_id,source_title,source_event_date,source_version,snapshot_by)
+        VALUES ('{snapshot}','{page}','{diary_entry}','Snapshot fixture','2026-01-01',1,'{owner}');""",self.database)
         media=call('a','register_media',[f"'{uuid.uuid4()}'","'Lifecycle source media'","'image/jpeg'","'media'",f"'{uuid.uuid4()}'",'8',f"'{ 'a'*64 }'"])
         media_element=str(uuid.uuid4())
         call('a','place_photobook_page_media',[f"'{uuid.uuid4()}'",f"'{book}'",f"'{page}'",'1',f"'{media_element}'",f"'{media}'",'NULL','true'])
@@ -4577,7 +4590,6 @@ COMMIT;""",self.database)
         publication=call('a','publish_photobook',[f"'{publish_command}'",f"'{book}'",'2','true'])
         self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'published')
         self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_publications WHERE id='{publication}' AND book_id='{book}';",self.database),'1')
-
         archive_command=str(uuid.uuid4())
         self.assertEqual(call('a','set_photobook_archive',[f"'{archive_command}'",f"'{book}'",'3',"'archive'",'true']),book)
         self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'archived')
@@ -4593,6 +4605,14 @@ COMMIT;""",self.database)
         restore_archive_command=str(uuid.uuid4())
         self.assertEqual(call('a','set_photobook_archive',[f"'{restore_archive_command}'",f"'{book}'",'4',"'restore'",'true']),book)
         self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'published')
+        sql(f"""INSERT INTO m01.page_recoveries(page_id,book_id,original_page_order,deleted_by)
+        VALUES ('{page}','{book}',1,'{owner}');
+        INSERT INTO app_internal.photobook_template_recoveries(book_id,page_id,applied_by,prior_content,applied_page_version)
+        VALUES ('{book}','{page}','{owner}','{{}}'::jsonb,1);
+        INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+        VALUES ('{uuid.uuid4()}','{book}','{owner}','{outsider}','{space}','viewer'),
+        ('{uuid.uuid4()}','{page}','{owner}','{outsider}','{space}','editor');
+        INSERT INTO m10.resource_links(source_id,target_id,relation) VALUES ('{book}','{page}','contains');""",self.database)
 
         trash_command=str(uuid.uuid4())
         item=call('a','trash_photobook',[f"'{trash_command}'",f"'{book}'",'5','true'])
@@ -4601,6 +4621,11 @@ COMMIT;""",self.database)
             call('a','trash_photobook',[f"'{trash_command}'",f"'{book}'",'6','true'])
         self.assertEqual(sql(f"SELECT source_module||':'||source_type||':'||state FROM m10.trashed_items WHERE id='{item}';",self.database),'M01:photobook:trashed')
         self.assertEqual(sql(f"SELECT expires_at-trashed_at=interval '30 days' FROM m10.trashed_items WHERE id='{item}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'trashed')
+        with self.assertRaises(subprocess.CalledProcessError):
+            call('a','purge_trashed_item',[f"'{uuid.uuid4()}'",f"'{item}'"])
+        self.assertEqual(call('a','purge_expired_trashed_items',[]),'0')
+        self.assertEqual(sql(f"SELECT state FROM m10.trashed_items WHERE id='{item}';",self.database),'trashed')
         self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'trashed')
         self.assertEqual(sql(f"SELECT deleted_at IS NOT NULL FROM m10.resources WHERE id='{book}';",self.database),'t')
         self.assertEqual(sql(f"SELECT count(*) FROM m01.pages WHERE id='{page}' AND book_id='{book}';",self.database),'1')
@@ -4637,6 +4662,37 @@ COMMIT;""",self.database)
             call('a','restore_trashed_item',[f"'{uuid.uuid4()}'",f"'{expired_item}'"])
         self.assertEqual(sql(f"SELECT state FROM m10.trashed_items WHERE id='{expired_item}';",self.database),'trashed')
         self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'trashed')
+        purge_command=str(uuid.uuid4())
+        self.assertEqual(call('a','purge_trashed_item',[f"'{purge_command}'",f"'{expired_item}'"]),expired_item)
+        self.assertEqual(call('a','purge_trashed_item',[f"'{purge_command}'",f"'{expired_item}'"]),expired_item)
+        self.assertEqual(sql(f"SELECT state FROM m10.trashed_items WHERE id='{expired_item}';",self.database),'purged')
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobooks WHERE id='{book}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.pages WHERE id='{page}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.diary_snapshot_provenance WHERE id='{snapshot}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.diary_entries WHERE id='{diary_entry}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_publications WHERE id='{publication}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.page_recoveries WHERE book_id='{book}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.photobook_template_recoveries WHERE book_id='{book}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM m10.resource_grants WHERE resource_id=ANY(ARRAY['{book}','{page}']::uuid[]);",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM m10.resource_links WHERE source_id='{book}' OR target_id='{book}' OR source_id='{page}' OR target_id='{page}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM m10.resources WHERE id='{book}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{media}' AND consumer_resource_id='{page}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
+
+        blocked_book=call('a','register_photobook',[f"'{uuid.uuid4()}'","'Purge waits for binary cleanup'","NULL","'portrait'"])
+        blocked_resource=str(uuid.uuid4())
+        sql(f"INSERT INTO app_internal.binary_objects(id,resource_id,purpose,bucket,object_key,byte_size,sha256) VALUES ('{blocked_resource}','{blocked_book}','document','ourspace-test','{uuid.uuid4()}',4,repeat('a',64));",self.database)
+        blocked_item=call('a','trash_photobook',[f"'{uuid.uuid4()}'",f"'{blocked_book}'",'1','true'])
+        sql(f"UPDATE m10.trashed_items SET expires_at=now()-interval '1 second' WHERE id='{blocked_item}';",self.database)
+        self.assertEqual(call('a','purge_expired_trashed_items',[]),'0')
+        blocked_listing=json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(row_to_json(t)),'[]'::json) FROM app_internal.list_trashed_items(repeat('a',64)) t;",self.database))
+        self.assertIn(blocked_item,{entry['id'] for entry in blocked_listing})
+        self.assertEqual(sql(f"SELECT state FROM m10.trashed_items WHERE id='{blocked_item}';",self.database),'trashed')
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobooks WHERE id='{blocked_book}';",self.database),'1')
+        sql(f"DELETE FROM app_internal.binary_objects WHERE id='{blocked_resource}';",self.database)
+        self.assertEqual(call('a','purge_expired_trashed_items',[]),'1')
+        self.assertEqual(sql(f"SELECT state FROM m10.trashed_items WHERE id='{blocked_item}';",self.database),'purged')
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobooks WHERE id='{blocked_book}';",self.database),'0')
 
         draft=call('a','register_photobook',[f"'{uuid.uuid4()}'","'Draft archive fixture'","NULL","'portrait'"])
         self.assertEqual(call('a','set_photobook_archive',[f"'{uuid.uuid4()}'",f"'{draft}'",'1',"'archive'",'true']),draft)
