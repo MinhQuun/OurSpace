@@ -97,15 +97,28 @@
 
 .resizeHandle {
   position: absolute;
-  right: -0.55rem;
-  bottom: -0.55rem;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.resizeHandle::before {
   width: 1.25rem;
   height: 1.25rem;
   border: 2px solid white;
   border-radius: 50%;
   background: #1f64a5;
-  cursor: nwse-resize;
-  touch-action: none;
+  content: "";
+  pointer-events: none;
 }
 
 .stickerLibrary {

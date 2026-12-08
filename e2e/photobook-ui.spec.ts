@@ -233,6 +233,7 @@ test("photobook library creates a private book and hides it from another account
     await layoutElement.click();
     const handleBox = await page.getByRole("button", { name: "Đổi kích thước phần tử đã chọn" }).boundingBox();
     expect(handleBox).not.toBeNull();
+    expect(handleBox).toMatchObject({ width: 44, height: 44 });
     const resizedResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/layout`) && response.request().method() === "PATCH",
     );
@@ -243,6 +244,43 @@ test("photobook library creates a private book and hides it from another account
     const resizedRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
     expect((await resizedResponse).status()).toBe(200);
     await resizedRefresh;
+    await expect(page.getByRole("button", { name: "Lưu bố cục" })).toBeEnabled();
+    const hasTouchInput = await page.evaluate(() => navigator.maxTouchPoints > 0);
+    if (hasTouchInput) {
+      const layoutBeforeTouchResize = (await db.query("SELECT value->'layout' AS layout FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, placedElement!.id])).rows[0].layout as { width: number; height: number };
+      const touchResizeHandle = await page.getByRole("button", { name: "Đổi kích thước phần tử đã chọn" }).boundingBox();
+      expect(touchResizeHandle).not.toBeNull();
+      const touchPoint = { x: touchResizeHandle!.x + touchResizeHandle!.width / 2 - 16, y: touchResizeHandle!.y + touchResizeHandle!.height / 2 };
+      const touchHitLabel = await page.evaluate(({ x, y }) => {
+        const hit = document.elementFromPoint(x, y);
+        return hit?.closest("button")?.getAttribute("aria-label");
+      }, touchPoint);
+      expect(touchHitLabel).toBe("Đổi kích thước phần tử đã chọn");
+      const touchResizeResponse = page.waitForResponse((response) =>
+        response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/layout`) &&
+        response.request().method() === "PATCH",
+      );
+      const resizeTouchSession = await page.context().newCDPSession(page);
+      await resizeTouchSession.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ ...touchPoint, id: 9, force: 1 }],
+      });
+      await page.waitForTimeout(50);
+      await resizeTouchSession.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: touchPoint.x + 60, y: touchPoint.y + 40, id: 9, force: 1 }],
+      });
+      await page.waitForTimeout(50);
+      await resizeTouchSession.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      const touchWidthDraft = Number(await page.getByLabel("Rộng (%)").inputValue());
+      expect(touchWidthDraft).toBeGreaterThan(layoutBeforeTouchResize.width * 100);
+      expect((await touchResizeResponse).status()).toBe(200);
+      const touchResizeRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+      await touchResizeRefresh;
+      await resizeTouchSession.detach();
+      const layoutAfterTouchResize = (await db.query("SELECT value->'layout' AS layout FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, placedElement!.id])).rows[0].layout as { width: number; height: number };
+      expect(layoutAfterTouchResize.width).toBeGreaterThan(layoutBeforeTouchResize.width);
+    }
     await layoutElement.click();
     await page.getByLabel("Góc xoay (°)").fill("90");
     const rotatedResponse = page.waitForResponse((response) =>
