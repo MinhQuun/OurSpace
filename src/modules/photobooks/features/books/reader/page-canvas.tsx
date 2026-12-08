@@ -6,11 +6,12 @@ import { getPhotobookCanvasElements } from "../page-layout";
 import { photobookImageCropStyle, photobookTypographyStyle } from "../typography";
 import styles from "./page-canvas.module.css";
 
-export default function PhotobookReaderCanvas({ elements, orientation, background, transition }: {
+export default function PhotobookReaderCanvas({ elements, orientation, background, transition, companion = false }: {
   elements: unknown[];
   orientation: "portrait" | "landscape";
   background?: string;
   transition: "flip-forward" | "flip-backward" | "simple";
+  companion?: boolean;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const [fitScale, setFitScale] = useState(1);
@@ -72,7 +73,8 @@ export default function PhotobookReaderCanvas({ elements, orientation, backgroun
       </div>
       {fullscreenError && <p role="alert" className={styles.help}>{fullscreenError}</p>}
       <div style={{ width: width * scale, height: height * scale }}>
-        <div className={styles.canvas} data-reader-canvas data-orientation={orientation}
+        <div className={styles.canvas} data-reader-canvas={companion ? undefined : true}
+          data-reader-companion-canvas={companion || undefined} data-orientation={orientation}
           style={{ width, height, transform: `scale(${scale})`, backgroundColor: background }}>
           {projected.map((element) => {
             const layout = element.layout ?? element.fallback;

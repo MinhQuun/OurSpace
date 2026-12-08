@@ -491,8 +491,10 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
   const readerTouch = useRef<{ x: number; y: number } | null>(null);
   const [readerMotion, setReaderMotion] = useState<"auto" | "flip" | "simple">("auto");
+  const [readerLayout, setReaderLayout] = useState<"auto" | "single" | "spread">("auto");
   const [readerDirection, setReaderDirection] = useState<-1 | 1>(1);
   const [compactReader, setCompactReader] = useState(false);
+  const [wideReader, setWideReader] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [supportsFlip, setSupportsFlip] = useState(true);
   const [publishing, setPublishing] = useState(false);
@@ -556,17 +558,21 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
 
   useEffect(() => {
     const compact = window.matchMedia("(max-width: 700px)");
+    const wide = window.matchMedia("(min-width: 900px)");
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const update = () => {
       setCompactReader(compact.matches);
+      setWideReader(wide.matches);
       setReducedMotion(reduced.matches);
       setSupportsFlip(CSS.supports("transform-style", "preserve-3d"));
     };
     update();
     compact.addEventListener("change", update);
+    wide.addEventListener("change", update);
     reduced.addEventListener("change", update);
     return () => {
       compact.removeEventListener("change", update);
+      wide.removeEventListener("change", update);
       reduced.removeEventListener("change", update);
     };
   }, []);
@@ -612,6 +618,12 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const displayPage = book.pages.find((page) => page.id === selectedPageId) ?? book.pages[0];
   const isReader = !book.can_edit && book.status === "published";
   const readerIndex = book.pages.findIndex((page) => page.id === displayPage?.id);
+  const effectiveSpread = isReader && wideReader && readerLayout !== "single" && book.pages.length > 1;
+  const companionIndex = effectiveSpread
+    ? readerIndex + 1 < book.pages.length ? readerIndex + 1 : readerIndex - 1
+    : -1;
+  const companionPage = book.pages[companionIndex];
+  const companionBefore = companionIndex < readerIndex;
   const effectiveReaderMotion = reducedMotion || !supportsFlip ||
     readerMotion === "simple" || (readerMotion === "auto" && compactReader) ? "simple" : "flip";
   const selectReaderPage = (pageId: string) => {
@@ -664,6 +676,19 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
             </select>
             <span role="status">Đang dùng {effectiveReaderMotion === "flip" ? "lật trang" : "chuyển đơn giản"}</span>
           </div>
+          <div className={styles.readerMotion}>
+            <label htmlFor="reader-layout">Hiển thị trang</label>
+            <select
+              id="reader-layout"
+              value={readerLayout}
+              onChange={(event) => setReaderLayout(event.target.value as "auto" | "single" | "spread")}
+            >
+              <option value="auto">Tự động</option>
+              <option value="single">Một trang</option>
+              <option value="spread" disabled={!wideReader}>Hai trang</option>
+            </select>
+            <span aria-live="polite">Đang xem {effectiveSpread ? "hai trang" : "một trang"}</span>
+          </div>
           <ol>
             {book.pages.map((page) => (
               <li key={page.id}>
@@ -681,92 +706,119 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           </ol>
         </nav>
       )}
-      <section
-        className={styles.createCard}
-        style={{ backgroundColor: displayPage?.content.background?.color, touchAction: isReader ? "pan-y pinch-zoom" : undefined }}
-        aria-labelledby="opening-page-title"
-        tabIndex={isReader ? 0 : undefined}
-        onKeyDown={(event) => {
-          if (!isReader || event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-          if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-            event.preventDefault();
-            turnReaderPage(event.key === "ArrowLeft" ? -1 : 1);
-          }
-        }}
-        onTouchStart={(event) => {
-          readerTouch.current = null;
-          if (!isReader || event.touches.length !== 1 ||
-            (event.target instanceof Element && event.target.closest("button, a, input, textarea, select, [contenteditable]"))) return;
-          const touch = event.touches[0];
-          readerTouch.current = { x: touch.clientX, y: touch.clientY };
-        }}
-        onTouchMove={(event) => {
-          if (event.touches.length !== 1) readerTouch.current = null;
-        }}
-        onTouchCancel={() => { readerTouch.current = null; }}
-        onTouchEnd={(event) => {
-          const start = readerTouch.current;
-          readerTouch.current = null;
-          if (!start || event.touches.length !== 0 || event.changedTouches.length !== 1) return;
-          const touch = event.changedTouches[0];
-          const dx = touch.clientX - start.x;
-          const dy = touch.clientY - start.y;
-          if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 2) turnReaderPage(dx < 0 ? 1 : -1);
-        }}
+      <div
+        className={companionPage ? styles.readerSpread : undefined}
+        data-reader-layout={companionPage ? "spread" : "single"}
       >
-        <p className={styles.kicker}>TRANG {displayPage?.pageOrder ?? 1}</p>
-        <h2 id="opening-page-title">{displayPage?.title ?? "Trang mở đầu"}</h2>
-        {!isReader && pageTextElement(displayPage)?.text && <p className={styles.lede}>{pageTextElement(displayPage)?.text}</p>}
-        {book.can_edit && displayPage ? (
-          book.status === "draft" ? (
-            <>
-              <PhotobookCollaborationEditor
-                key={`${displayPage.id}:collaboration`}
+        <section
+          className={styles.createCard}
+          style={{ backgroundColor: displayPage?.content.background?.color, touchAction: isReader ? "pan-y pinch-zoom" : undefined }}
+          aria-labelledby="opening-page-title"
+          tabIndex={isReader ? 0 : undefined}
+          onKeyDown={(event) => {
+            if (!isReader || event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+              event.preventDefault();
+              turnReaderPage(event.key === "ArrowLeft" ? -1 : 1);
+            }
+          }}
+          onTouchStart={(event) => {
+            readerTouch.current = null;
+            if (!isReader || event.touches.length !== 1 ||
+              (event.target instanceof Element && event.target.closest("button, a, input, textarea, select, [contenteditable]"))) return;
+            const touch = event.touches[0];
+            readerTouch.current = { x: touch.clientX, y: touch.clientY };
+          }}
+          onTouchMove={(event) => {
+            if (event.touches.length !== 1) readerTouch.current = null;
+          }}
+          onTouchCancel={() => { readerTouch.current = null; }}
+          onTouchEnd={(event) => {
+            const start = readerTouch.current;
+            readerTouch.current = null;
+            if (!start || event.touches.length !== 0 || event.changedTouches.length !== 1) return;
+            const touch = event.changedTouches[0];
+            const dx = touch.clientX - start.x;
+            const dy = touch.clientY - start.y;
+            if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 2) turnReaderPage(dx < 0 ? 1 : -1);
+          }}
+        >
+          <p className={styles.kicker}>TRANG {displayPage?.pageOrder ?? 1}</p>
+          <h2 id="opening-page-title">{displayPage?.title ?? "Trang mở đầu"}</h2>
+          {!isReader && pageTextElement(displayPage)?.text && <p className={styles.lede}>{pageTextElement(displayPage)?.text}</p>}
+          {book.can_edit && displayPage ? (
+            book.status === "draft" ? (
+              <>
+                <PhotobookCollaborationEditor
+                  key={`${displayPage.id}:collaboration`}
+                  bookId={bookId}
+                  pageId={displayPage.id}
+                  title={displayPage.title}
+                  text={pageTextElement(displayPage)?.text ?? ""}
+                  role={book.can_manage_page_access ? "Owner" : "Editor"}
+                  onSaved={loadBook}
+                />
+                <PhotobookAdvancedLayoutEditor
+                  key={`${displayPage.id}:layout`}
+                  bookId={bookId}
+                  pageId={displayPage.id}
+                  pageVersion={displayPage.version}
+                  backgroundColor={displayPage.content.background?.color ?? null}
+                  orientation={book.orientation}
+                  elements={displayPage.content.elements}
+                  onSaved={loadBook}
+                />
+              </>
+            ) : (
+              <PhotobookPublishedDraftEditor
                 bookId={bookId}
                 pageId={displayPage.id}
+                version={displayPage.version}
                 title={displayPage.title}
                 text={pageTextElement(displayPage)?.text ?? ""}
-                role={book.can_manage_page_access ? "Owner" : "Editor"}
+                elementId={pageTextElement(displayPage)?.id}
                 onSaved={loadBook}
               />
-              <PhotobookAdvancedLayoutEditor
-                key={`${displayPage.id}:layout`}
-                bookId={bookId}
-                pageId={displayPage.id}
-                pageVersion={displayPage.version}
-                backgroundColor={displayPage.content.background?.color ?? null}
-                orientation={book.orientation}
-                elements={displayPage.content.elements}
-                onSaved={loadBook}
-              />
-            </>
+            )
           ) : (
-            <PhotobookPublishedDraftEditor
-              bookId={bookId}
-              pageId={displayPage.id}
-              version={displayPage.version}
-              title={displayPage.title}
-              text={pageTextElement(displayPage)?.text ?? ""}
-              elementId={pageTextElement(displayPage)?.id}
-              onSaved={loadBook}
+            <>
+              <p className={styles.help}>Nội dung này được đọc từ ấn bản đã lưu tại thời điểm xuất bản.</p>
+              <p className={styles.meta}>{displayPage?.content.elements.length ?? 0} thành phần</p>
+              {displayPage && <PhotobookReaderCanvas
+                key={displayPage.id + ":" + displayPage.version}
+                elements={displayPage.content.elements} orientation={book.orientation}
+                background={displayPage.content.background?.color}
+                transition={effectiveReaderMotion === "simple"
+                  ? "simple" : readerDirection === 1 ? "flip-forward" : "flip-backward"}
+              />}
+            </>
+          )}
+          {!isReader && displayPage && <PhotobookPageMedia bookId={bookId} pageId={displayPage.id} pageVersion={displayPage.version} elements={displayPage.content.elements} canEdit={book.can_edit && book.status === "draft"} onPlaced={loadBook} />}
+          <p className={styles.meta}>ID trang {displayPage?.id ?? "đang cập nhật"}</p>
+        </section>
+        {companionPage && (
+          <section className={`${styles.createCard} ${styles.readerCompanion} ${
+            companionBefore ? styles.readerCompanionBefore : ""
+          }`} aria-label={`Trang kề: ${companionPage.title}`}
+            style={{ backgroundColor: companionPage.content.background?.color }}>
+            <p className={styles.kicker}>TRANG {companionPage.pageOrder}</p>
+            <h2>{companionPage.title}</h2>
+            <button
+              type="button"
+              className={styles.inlineButton}
+              onClick={() => selectReaderPage(companionPage.id)}
+            >Đọc trang này</button>
+            <PhotobookReaderCanvas
+              key={companionPage.id + ":" + companionPage.version}
+              elements={companionPage.content.elements}
+              orientation={book.orientation}
+              background={companionPage.content.background?.color}
+              transition="simple"
+              companion
             />
-          )
-        ) : (
-          <>
-            <p className={styles.help}>Nội dung này được đọc từ ấn bản đã lưu tại thời điểm xuất bản.</p>
-            <p className={styles.meta}>{displayPage?.content.elements.length ?? 0} thành phần</p>
-            {displayPage && <PhotobookReaderCanvas
-              key={displayPage.id + ":" + displayPage.version}
-              elements={displayPage.content.elements} orientation={book.orientation}
-              background={displayPage.content.background?.color}
-              transition={effectiveReaderMotion === "simple"
-                ? "simple" : readerDirection === 1 ? "flip-forward" : "flip-backward"}
-            />}
-          </>
+          </section>
         )}
-        {!isReader && displayPage && <PhotobookPageMedia bookId={bookId} pageId={displayPage.id} pageVersion={displayPage.version} elements={displayPage.content.elements} canEdit={book.can_edit && book.status === "draft"} onPlaced={loadBook} />}
-        <p className={styles.meta}>ID trang {displayPage?.id ?? "đang cập nhật"}</p>
-      </section>
+      </div>
       {book.can_manage_page_access && (
         <PagePrivacyManager
           bookId={bookId}

@@ -995,6 +995,13 @@ test("photobook library creates a private book and hides it from another account
     await expect(page.getByRole("region", { name: "Edited cover" }).locator(`[data-element-type="shape"][data-element-id="${rectangleId}"]`)).toHaveAttribute("style", /left: 40%;.*rotate\(15deg\)/);
     const publishedCanvas = page.getByRole("region", { name: "Edited cover" }).locator("[data-reader-canvas]");
     await expect(publishedCanvas).toHaveAttribute("data-orientation", "landscape");
+    const readerLayout = page.getByLabel("Hiển thị trang");
+    await expect(readerLayout).toHaveValue("auto");
+    await expect(page.locator("[data-reader-layout]")).toHaveAttribute("data-reader-layout", "spread");
+    const companionReader = page.getByRole("region", { name: "Trang kề: Page mới", exact: true });
+    await expect(companionReader.locator("[data-reader-companion-canvas]")).toBeVisible();
+    await expect(companionReader.getByText("PDF page 2 marker", { exact: false })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Trang kề: Page 1", exact: true })).toHaveCount(0);
     const readerProjection = await (await page.request.get("/api/photobooks/" + bookId)).json();
     const publishedElements = readerProjection.book.pages[0].content.elements as {
       id: string; layout?: { x: number; y: number }; rotation?: number; hidden?: boolean;
@@ -1018,6 +1025,8 @@ test("photobook library creates a private book and hides it from another account
     expect(readerCanvasBox).not.toBeNull();
     expect(readerCanvasBox!.width / readerCanvasBox!.height).toBeCloseTo(1 / 0.707, 2);
     expect(readerCanvasBox!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    const companionBox = await companionReader.locator("[data-reader-companion-canvas]").boundingBox();
+    expect(companionBox!.x).toBeGreaterThan(readerCanvasBox!.x + readerCanvasBox!.width * 0.75);
     const readerControls = page.getByRole("region", { name: "Edited cover" })
       .getByRole("group", { name: "Thu phóng và toàn màn hình Reader" });
     await expect(readerControls.locator('output[aria-label="Mức phóng Reader"]')).toHaveText("100%");
@@ -1033,7 +1042,16 @@ test("photobook library creates a private book and hides it from another account
     expect(await publishedCanvas.evaluate((node) => node.parentElement?.parentElement === document.fullscreenElement)).toBe(true);
     await readerControls.getByRole("button", { name: "Thoát toàn màn hình" }).click();
     await expect(readerControls.getByRole("button", { name: "Toàn màn hình" })).toBeVisible();
-    console.info("[photobook-e2e] checkpoint: published canvas zoom and fullscreen rendered");
+    await companionReader.getByRole("button", { name: "Đọc trang này" }).click();
+    await expect(page.getByRole("region", { name: "Page mới", exact: true })).toBeVisible();
+    const previousCompanion = page.getByRole("region", { name: "Trang kề: Edited cover", exact: true });
+    await expect(previousCompanion.locator("[data-reader-companion-canvas]")).toBeVisible();
+    await previousCompanion.getByRole("button", { name: "Đọc trang này" }).click();
+    await expect(page.getByRole("region", { name: "Edited cover", exact: true })).toBeVisible();
+    await readerLayout.selectOption("single");
+    await expect(page.locator("[data-reader-layout]")).toHaveAttribute("data-reader-layout", "single");
+    await expect(page.locator("[data-reader-companion-canvas]")).toHaveCount(0);
+    console.info("[photobook-e2e] checkpoint: published canvas zoom, fullscreen and spread rendered");
     const readerNavigation = page.getByRole("navigation", { name: "Điều hướng trang đã xuất bản" });
     await expect(readerNavigation).toBeVisible();
     await expect(readerNavigation.locator("ol").getByRole("button")).toHaveCount(2);
@@ -1092,8 +1110,11 @@ test("photobook library creates a private book and hides it from another account
     await expect(firstReaderPage).toBeVisible();
     console.info("[photobook-e2e] checkpoint: reader swipe gestures completed");
     await expect(readerNavigation.getByRole("button", { name: "Trang 3: Page 1", exact: true })).toHaveCount(0);
+    await readerLayout.selectOption("auto");
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(readerNavigation.getByRole("status")).toHaveText("Đang dùng chuyển đơn giản");
+    await expect(page.locator("[data-reader-layout]")).toHaveAttribute("data-reader-layout", "single");
+    await expect(page.locator("[data-reader-companion-canvas]")).toHaveCount(0);
     await readerNavigation.getByRole("button", { name: "Trang 2: Page mới", exact: true }).click();
     await expect(page.getByRole("region", { name: "Page mới" }).locator("[data-reader-transition]")).toHaveAttribute("data-reader-transition", "simple");
     await expect(readerNavigation.getByText("Trang 2 / 2", { exact: true })).toBeVisible();

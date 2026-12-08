@@ -378,6 +378,33 @@
   font-size: 0.9rem;
   font-weight: 700;
 }
+
+.readerSpread {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+
+.readerSpread > * {
+  min-width: 0;
+}
+
+.readerCompanionBefore {
+  order: -1;
+}
+
+.readerCompanion h2 {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 899px) {
+  .readerSpread {
+    grid-template-columns: 1fr;
+  }
+}
+
+
 .readerMotion {
   display: flex;
   flex-wrap: wrap;
