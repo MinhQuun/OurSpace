@@ -1,6 +1,6 @@
 # Our Space — Build Report
 
-Updated: 2026-12-03 (Asia/Saigon). This report records implementation evidence, not product acceptance.
+Updated: 2026-12-08 (Asia/Saigon). This report records implementation evidence, not product acceptance.
 
 ## Workspace and authority
 
@@ -19,7 +19,7 @@ Updated: 2026-12-03 (Asia/Saigon). This report records implementation evidence, 
 | 02 | DONE (POC gate) | Real Auth/MFA/pairing/ACL/storage/realtime security evidence and full regression; see STAGE02_SECURITY_REVIEW.md. Full M10/domain P0 remains later stages |
 | 03 | DONE | Shared-platform/M10 journeys complete: own profile, field sharing, Couple Profile, preferences, notification center/preferences/Quiet Hours, personalized home, Privacy Inspector, Trash Center, export section artifacts, backup/restore center schemas, notification source ACL. Remaining: domain integration in Stage 13; full export/backup/restore artifact workflows depend on domain modules |
 | 04 | IN_PROGRESS | M02 implementation is recorded complete; formal sign-off remains open pending reviewer-owned `REV-0015` production recurring-schedule and monitor/retry evidence. No production schedule/service was configured |
-| 05 | IN_PROGRESS | M01: private Photobook domain/API slice pushed; responsive library/create UI and remaining P0 still open |
+| 05 | IN_PROGRESS | M01: private Photobook domain/API, library/create UI, and PB-08 ten-template catalogue/new-page creation pushed; remaining P0 still open |
 | 06 | IN_PROGRESS | M05 Month View and private Event creation slices pushed; Week/Day/Agenda, detail/RSVP and other M05 P0 remain open |
 | 07 | NOT_STARTED | M03 |
 | 08 | NOT_STARTED | M04 |
@@ -3448,3 +3448,12 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Verification passed: `npm run lint`, `npm run typecheck`, `npm test` (38 files / 193 tests), `npm run test:requirements` (18/18), `npm run build` (108 routes/pages), authenticated Photobook desktop/mobile E2E (2/2), Python compile, and fresh PostgreSQL integration `MigrationIntegrationTests.test_m01_photobook_private_create_list_and_opening_page` (1/1). DB coverage includes Owner and active private-Page Editor success; Viewer, revoked grant, locked image, stale version, invalid bounds, and Published denial; exact/altered retries; and publication snapshot preservation. `git diff --check` found no product-source whitespace issue; it reports one trailing blank line in the Knowns-generated task note. Staged secret-pattern scan found no credential or sensitive-filename matches. All test data was synthetic in isolated local services.
 - Source commit `b980a74acc64fd32d150af342a2a753c8c21e8ae` (`feat(m01): crop photobook image layers`) was pushed to `origin/master`; `git ls-remote` confirmed the exact SHA. Knowns task `OS-4KF1T1` is done with all four acceptance criteria checked. The existing shared `ourspace` DB was not used.
 - This completes only the crop-image slice. Remaining Advanced Editor P0, Stage 05, and the STAGE 00–15 Goal remain in progress. Stage 04 remains `IN_PROGRESS`: reviewer-owned `REV-0015` still lacks production recurring-schedule, monitoring, and retry evidence; no production scheduler or service was configured. Next: reread the complete current review findings and select the next approved P0 action.
+
+
+## Task 05.33 — M01 PB-08 template catalogue and create page
+
+- Added ten canonical V1.0 templates, real text/shape layouts and slot descriptions; previews use the same catalogue data. The responsive accessible catalogue offers orientation guidance and explicit selection. Applying creates a new Page; incompatible orientation is preview-only, and empty image slots do not create media references.
+- Added authenticated `app_internal.create_photobook_page_from_template` with server-owned template payload resolution, strict shape/layout/typography validation, session and Owner/Editor authorization, Book version fencing, exact replay idempotency, generated element IDs, audit/outbox, and atomic Page creation. A previously Published book creates a Draft revision while retaining the immutable Published snapshot.
+- Verified: `npm run lint`, `npm run typecheck`, `npm test` (39 files / 197 tests), `npm run test:requirements` (18/18), `npm run build` (108 routes/pages), Python compile, focused isolated PostgreSQL integration (1/1), and authenticated desktop/mobile E2E (2/2; template preview, orientation guidance, persisted create, reload, Published Reader and PDF projections). One initial DB test exposed ambiguous JSONB `-` operator resolution; explicit text casts fixed it. E2E verified migration/runtime provisioning only on isolated `ourspace_crop_e2e`.
+- Changed-file heuristic secret scan checked 15 changed files with no findings; no binary manual-review items. `git diff --check` found only the Knowns-generated task file's trailing blank line. No production service was configured and test data was synthetic.
+- Commit `2da2416413fc8d93e13ae0f140f477910b069f44` (`feat(m01): add page template library`) pushed to `origin/master`; `git ls-remote` matched HEAD. Knowns task `OS-4CP3JZ` is done. Stage 05 and the overall STAGE 00–15 Goal remain in progress; replacing an existing Page with a template remains a separate consent/conflict slice.
