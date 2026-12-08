@@ -158,6 +158,24 @@ async function readCurrentPageVersion(bookId: string, pageId: string): Promise<n
   }
 }
 
+async function readCurrentLayoutTarget(bookId: string, pageId: string, elementId: string) {
+  try {
+    const response = await fetch(`/api/photobooks/${encodeURIComponent(bookId)}`, {
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+    if (!response.ok) return null;
+    const result = (await response.json()) as {
+      book?: { pages?: Array<{ id?: unknown; version?: unknown; content?: { elements?: unknown } }> };
+    };
+    const page = result.book?.pages?.find((candidate) => candidate.id === pageId);
+    if (!page || typeof page.version !== "number" || !Array.isArray(page.content?.elements)) return null;
+    const element = getElements(page.content.elements).find((candidate) => candidate.id === elementId);
+    return { version: page.version, element };
+  } catch {
+    return null;
+  }
+}
 function snapshotElement(element: LayoutElement): CanvasSnapshot {
   return {
     layout: element.layout ?? element.fallback,
@@ -432,14 +450,24 @@ export default function PhotobookAdvancedLayoutEditor({
     try {
       let requestCommand = command;
       if (!retry && trackHistory) {
-        const currentVersion = await readCurrentPageVersion(bookId, pageId);
-        if (currentVersion === null) {
+        const current = await readCurrentLayoutTarget(bookId, pageId, element.id);
+        if (!current) {
           pendingRequest.current = null;
           pendingLayoutHistory.current = null;
           setFeedback("Không thể kiểm tra phiên bản trang mới nhất trước khi lưu.");
           return false;
         }
-        requestCommand = { ...command, expectedVersion: currentVersion };
+        const originalLayout = element.layout ?? element.fallback;
+        const latestLayout = current.element?.layout ?? current.element?.fallback;
+        if (!current.element || current.element.locked || !latestLayout ||
+          latestLayout.x !== originalLayout.x || latestLayout.y !== originalLayout.y ||
+          latestLayout.width !== originalLayout.width || latestLayout.height !== originalLayout.height) {
+          pendingRequest.current = null;
+          pendingLayoutHistory.current = null;
+          setFeedback("Lớp đã thay đổi ở nơi khác. Bản chỉnh sửa của bạn được giữ; hãy tải lại và kiểm tra trước khi lưu.");
+          return false;
+        }
+        requestCommand = { ...command, expectedVersion: current.version };
         pendingRequest.current = requestCommand;
       }
       const response = await fetch(
