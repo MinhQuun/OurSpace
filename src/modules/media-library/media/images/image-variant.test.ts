@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import sharp from "sharp";
 vi.mock("server-only", () => ({}));
 import {
@@ -39,6 +40,19 @@ async function image() {
 }
 
 describe("M02 image variant transform kernel", () => {
+  test("creates an editable WebP variant from a real HEIC original", async () => {
+    const original = readFileSync("e2e/fixtures/heic-cc0-chart.heic");
+    const rendered = await renderImageVariant(
+      original,
+      "image/heic",
+      recipe({ crop: { left: 100, top: 100, width: 400, height: 300 } }),
+      { maxBytes: 300_000, maxPixels: 2_000_000, timeoutSeconds: 5 },
+    );
+    expect(rendered).toMatchObject({ mimeType: "image/webp", width: 400, height: 300 });
+    expect(original).toEqual(readFileSync("e2e/fixtures/heic-cc0-chart.heic"));
+    expect(await sharp(rendered.bytes).metadata()).not.toHaveProperty("exif");
+  });
+
   test("crops and rotates a real image without changing source bytes", async () => {
     const original = await image();
     const before = Buffer.from(original);

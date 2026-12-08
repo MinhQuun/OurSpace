@@ -40,6 +40,7 @@
     "@hocuspocus/provider": "3.4.4",
     "@hocuspocus/server": "3.4.4",
     "lib0": "0.2.120",
+    "libheif-js": "1.23.5",
     "next": "16.4.6",
     "pg": "8.23.1",
     "qrcode": "1.5.4",

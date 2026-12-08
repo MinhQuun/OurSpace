@@ -38,14 +38,27 @@ class UploadError extends Error {
     super("Upload failed");
   }
 }
+const extensionMime: Record<string, string> = {
+  ".heic": "image/heic",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".mp4": "video/mp4",
+  ".mov": "video/quicktime",
+};
 function declaredMime(file: File) {
-  if (file.type) return file.type;
+  const supported = [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/heic",
+    "video/mp4",
+    "video/quicktime",
+  ];
+  if (supported.includes(file.type)) return file.type;
   const extension = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
-  return extension === ".mp4"
-    ? "video/mp4"
-    : extension === ".mov"
-      ? "video/quicktime"
-      : "";
+  return extensionMime[extension] ?? file.type;
 }
 export default function UploadQueue() {
   const [items, setItems] = useState<Item[]>([]),
@@ -320,12 +333,12 @@ export default function UploadQueue() {
   return (
     <section aria-label="Hàng đợi tải ảnh và video" className={styles.queue}>
       <p>
-        Ảnh và video được lưu riêng tư. Chọn nhiều ảnh JPEG, PNG, WebP hoặc
-        video MP4, MOV; từng file được xử lý độc lập.
+        Ảnh và video được lưu riêng tư. Chọn nhiều ảnh JPEG, PNG, WebP, HEIC
+        hoặc video MP4, MOV; từng file được xử lý độc lập.
       </p>
       <p>
-        HEIC chưa có trong luồng tải này. Sau khi tải lại trang, bạn có thể
-        phục hồi các phiên đã tạo trên server bằng cách chọn lại file.
+        Sau khi tải lại trang, bạn có thể phục hồi các phiên đã tạo trên server
+        bằng cách chọn lại file.
       </p>
       <RecoveryPanel
         disabled={busy}
@@ -351,7 +364,7 @@ export default function UploadQueue() {
         <input
           type="file"
           multiple
-          accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,.mp4,.mov"
+          accept="image/jpeg,image/png,image/webp,image/heic,video/mp4,video/quicktime,.heic,.mp4,.mov"
           disabled={busy}
           onChange={(event) => {
             queue.current.push(

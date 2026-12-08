@@ -12,6 +12,7 @@ const uploadTypes: Record<string, readonly string[]> = {
   "image/jpeg": [".jpg", ".jpeg"],
   "image/png": [".png"],
   "image/webp": [".webp"],
+  "image/heic": [".heic"],
   "video/mp4": [".mp4"],
   "video/quicktime": [".mov"],
 };

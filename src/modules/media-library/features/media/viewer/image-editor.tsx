@@ -218,7 +218,7 @@ export default function ImageEditor({
 
   const locked = busy || !!pending;
 
-  if (detail.mimeType !== "image/jpeg" && detail.mimeType !== "image/png" && detail.mimeType !== "image/webp") return null;
+  if (detail.mimeType !== "image/jpeg" && detail.mimeType !== "image/png" && detail.mimeType !== "image/webp" && detail.mimeType !== "image/heic") return null;
   return (
     <section className={styles.editor} aria-label="Phiên bản ảnh">
       <h3>Phiên bản ảnh</h3>

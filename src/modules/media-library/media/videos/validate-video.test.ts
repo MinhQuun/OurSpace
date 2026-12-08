@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 import { InvalidMediaError } from "../images/validate-image";
 import { validateVideo } from "./validate-video";
 

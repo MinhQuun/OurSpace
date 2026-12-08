@@ -745,3 +745,52 @@ test("upload queue isolates bad files and retry preserves completed images",asyn
   await owner.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1 AND revoked_at IS NULL",[session]);await owner.end();
  }
 });
+
+test("HEIC upload queue preserves the original and shows its private preview on desktop and mobile", async ({ page, context, request }) => {
+  test.setTimeout(120_000);
+  const db = new Pool({ host: "127.0.0.1", port: 55432, database: "ourspace", user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1 });
+  const user = randomUUID(), session = randomUUID(), token = randomBytes(32).toString("base64url");
+  const hash = createHash("sha256").update(token).digest("hex");
+  const storageHeaders = { Authorization: `Bearer ${localStorageToken()}`, "Content-Type": "application/octet-stream" };
+  try {
+    await request.post("http://127.0.0.1:55435/bucket", {
+      headers: { ...storageHeaders, "Content-Type": "application/json" },
+      data: { id: "media", name: "media", public: false },
+    });
+    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [user]);
+    await db.query("INSERT INTO m10.personal_preferences(user_id,timezone) VALUES ($1,'UTC')", [user]);
+    await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [session, user, hash]);
+    await context.addCookies([{ name: "ourspace_session", value: session + ":" + token, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
+    await page.goto("/media");
+    await page.getByRole("link", { name: "Tải ảnh lên", exact: true }).click();
+    const bytes = readFileSync("e2e/fixtures/heic-cc0-chart.heic");
+    const chooser = page.getByLabel("Chọn ảnh hoặc video");
+    const accept = await chooser.getAttribute("accept");
+    expect(accept).toContain("image/heic");
+    expect(accept).toContain(".heic");
+    await chooser.setInputFiles({ name: "chart.heic", mimeType: "", buffer: bytes });
+    await page.getByRole("button", { name: "Tải các ảnh và video đang chờ" }).click();
+    await expect(page.getByRole("status")).toHaveText("1 đã lưu · 0 lỗi · 0 đang chờ", { timeout: 60_000 });
+
+    const media = (await db.query("SELECT id,mime_type,original_name FROM m02.media WHERE uploaded_by=$1 AND original_name='chart.heic'", [user])).rows[0];
+    expect(media).toMatchObject({ mime_type: "image/heic", original_name: "chart.heic" });
+    const original = (await db.query("SELECT object_key,byte_size,sha256 FROM app_internal.binary_objects WHERE resource_id=$1 AND purpose='original'", [media.id])).rows[0];
+    expect(Number(original.byte_size)).toBe(bytes.length);
+    expect(original.sha256).toBe(createHash("sha256").update(bytes).digest("hex"));
+    expect(await (await request.get(`http://127.0.0.1:55435/object/media/${original.object_key}`, { headers: storageHeaders })).body()).toEqual(bytes);
+
+    await page.goto("/media");
+    const card = page.locator('section[aria-label="Thư viện media"] li').filter({ has: page.getByRole("heading", { name: "chart.heic", exact: true }) });
+    await expect(card).toHaveCount(1);
+    await expect.poll(() => card.locator("img").evaluate((node) => (node as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  } finally {
+    const keys = (await db.query("SELECT object_key FROM app_internal.binary_objects WHERE resource_id IN (SELECT id FROM m02.media WHERE uploaded_by=$1)", [user])).rows.map((row) => row.object_key);
+    if (keys.length) await request.delete("http://127.0.0.1:55435/object/media", {
+      headers: { ...storageHeaders, "Content-Type": "application/json" },
+      data: { prefixes: keys },
+    });
+    await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1 AND revoked_at IS NULL", [user]);
+    await db.end();
+  }
+});

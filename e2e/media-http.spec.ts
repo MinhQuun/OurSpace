@@ -35,7 +35,7 @@ test("video upload HTTP validates MP4 and QuickTime before private storage", asy
   const storageKeys: string[] = [];
   const endpoint = "/api/media/upload";
   try {
-    await request.post("http://127.0.0.1:55435/bucket", { headers: storageHeaders, data: { id: "media", name: "media", public: false } });
+    await request.post("http://127.0.0.1:55435/bucket", { headers: { ...storageHeaders, "Content-Type": "application/json" }, data: { id: "media", name: "media", public: false } });
     for (let index = 0; index < users.length; index++) {
       await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [users[index]]);
       await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[index], users[index], createHash("sha256").update(tokens[index]).digest("hex")]);
@@ -87,6 +87,66 @@ test("video upload HTTP validates MP4 and QuickTime before private storage", asy
       expect(separateMediaId).not.toBe(mediaId);
       storageKeys.push((await db.query("SELECT object_key FROM app_internal.binary_objects WHERE resource_id=$1 AND purpose='original'", [separateMediaId])).rows[0].object_key);
     }
+  } finally {
+    if (storageKeys.length) await request.delete("http://127.0.0.1:55435/object/media", { headers: { ...storageHeaders, "Content-Type": "application/json" }, data: { prefixes: storageKeys } });
+    await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL", [users]);
+    await db.end();
+  }
+});
+
+test("HEIC upload HTTP preserves the private original and serves decoded previews and variants", async ({ request }) => {
+  test.setTimeout(120000);
+  const db = new Pool({ host: "127.0.0.1", port: 55432, database: "ourspace", user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1 });
+  const users = [randomUUID(), randomUUID()], sessions = users.map(() => randomUUID()), tokens = users.map(() => randomBytes(32).toString("base64url"));
+  const headers = (index = 0) => ({ Origin: "http://127.0.0.1:3103", Cookie: `ourspace_session=${sessions[index]}:${tokens[index]}` });
+  const storageHeaders = { Authorization: `Bearer ${localStorageToken()}`, "Content-Type": "application/octet-stream" };
+  const storageKeys: string[] = [];
+  try {
+    await request.post("http://127.0.0.1:55435/bucket", { headers: { ...storageHeaders, "Content-Type": "application/json" }, data: { id: "media", name: "media", public: false } });
+    for (let index = 0; index < users.length; index++) {
+      await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [users[index]]);
+      await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[index], users[index], createHash("sha256").update(tokens[index]).digest("hex")]);
+    }
+    const bytes = readFileSync("e2e/fixtures/heic-cc0-chart.heic");
+    const intent = { commandId: randomUUID(), title: "CC0 chart", originalName: "chart.heic", mimeType: "image/heic", byteSize: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+    expect((await request.post("/api/media/upload", { headers: headers(), data: { ...intent, originalName: "chart.jpg" } })).status()).toBe(400);
+    const unaffiliated = await request.post("/api/media/upload", { headers: headers(1), data: intent });
+    expect(unaffiliated.status(), await unaffiliated.text()).toBe(200);
+    const started = await request.post("/api/media/upload", { headers: headers(), data: intent });
+    expect(started.status()).toBe(200);
+    const { uploadId } = await started.json();
+    const uploadPath = `/api/media/upload?uploadId=${uploadId}`;
+    expect((await request.put(uploadPath, { headers: { ...headers(), "Content-Type": "application/octet-stream" }, data: bytes.subarray(0, 100_000) })).status()).toBe(400);
+    const uploaded = await request.put(uploadPath, { headers: { ...headers(), "Content-Type": "application/octet-stream" }, data: bytes });
+    expect(uploaded.status()).toBe(200);
+    const { mediaId } = await uploaded.json();
+    expect((await db.query("SELECT mime_type,original_name FROM m02.media WHERE id=$1", [mediaId])).rows[0]).toEqual({ mime_type: "image/heic", original_name: "chart.heic" });
+    const original = (await db.query("SELECT object_key,byte_size,sha256 FROM app_internal.binary_objects WHERE resource_id=$1 AND purpose='original'", [mediaId])).rows[0];
+    storageKeys.push(original.object_key);
+    expect(Number(original.byte_size)).toBe(bytes.length);
+    expect(original.sha256).toBe(intent.sha256);
+    expect(await (await request.get(`http://127.0.0.1:55435/object/media/${original.object_key}`, { headers: storageHeaders })).body()).toEqual(bytes);
+    const preview = await request.get(`/api/media/preview/${mediaId}`, { headers: headers() });
+    expect(preview.status()).toBe(200);
+    expect(preview.headers()["content-type"]).toBe("image/webp");
+    expect(await sharp(await preview.body()).metadata()).toMatchObject({ format: "webp", width: 8, height: 6 });
+    expect((await request.get(`/api/media/preview/${mediaId}`, { headers: headers(1) })).status()).toBe(404);
+    const dimensions = await request.get(`/api/media/variants/source?mediaId=${mediaId}`, { headers: headers() });
+    expect(dimensions.status()).toBe(200);
+    expect(await dimensions.json()).toEqual({ width: 1600, height: 1200 });
+    const variant = await request.post("/api/media/variants", { headers: headers(), data: {
+      commandId: randomUUID(), mediaId, expectedMediaVersion: (await db.query("SELECT version::text AS version FROM m02.media WHERE id=$1", [mediaId])).rows[0].version,
+      recipe: { version: 1, crop: { left: 100, top: 100, width: 400, height: 300 }, rotate: 0, flipHorizontal: false, flipVertical: false, brightness: 1, contrast: 1, saturation: 1 },
+    } });
+    const variantResult = await variant.json();
+    expect(variant.status(), JSON.stringify(variantResult)).toBe(200);
+    expect(variantResult).toMatchObject({ mimeType: "image/webp", width: 400, height: 300 });
+    const persisted = await db.query("SELECT v.mime_type,v.state,b.object_key,b.sha256,b.byte_size FROM m02.media_variants v JOIN app_internal.binary_objects b ON b.id=v.id WHERE v.media_id=$1", [mediaId]);
+    expect(persisted.rows).toHaveLength(1);
+    expect(persisted.rows[0]).toMatchObject({ mime_type: "image/webp", state: "ready" });
+    storageKeys.push(persisted.rows[0].object_key);
+    expect((await db.query("SELECT row_to_json(b) AS value FROM app_internal.binary_objects b WHERE b.resource_id=$1 AND b.purpose='original'", [mediaId])).rows[0].value).toMatchObject({ object_key: original.object_key, sha256: original.sha256, byte_size: bytes.length });
+    expect((await request.post("/api/media/variants", { headers: headers(1), data: { commandId: randomUUID(), mediaId, expectedMediaVersion: "1", recipe: { version: 1, rotate: 0, flipHorizontal: false, flipVertical: false, brightness: 1, contrast: 1, saturation: 1 } } })).status()).toBe(403);
   } finally {
     if (storageKeys.length) await request.delete("http://127.0.0.1:55435/object/media", { headers: { ...storageHeaders, "Content-Type": "application/json" }, data: { prefixes: storageKeys } });
     await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL", [users]);
