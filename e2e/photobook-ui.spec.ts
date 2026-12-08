@@ -187,6 +187,7 @@ test("photobook library creates a private book and hides it from another account
     await expect(page.getByRole("heading", { name: "Page 1", exact: true })).toBeVisible();
     const resource = await db.query("SELECT owner_id,access_mode FROM m10.resources WHERE id=$1", [bookId]);
     expect(resource.rows[0]).toEqual({ owner_id: owner, access_mode: "standard" });
+    console.info("[photobook-e2e] checkpoint: private book created");
     const savedBook = await db.query("SELECT title,description FROM m01.photobooks WHERE id=$1", [bookId]);
     expect(savedBook.rows[0]).toEqual({ title, description: description.trim() });
     const grants = await db.query("SELECT 1 FROM m10.resource_grants WHERE resource_id=$1 AND revoked_at IS NULL", [bookId]);
@@ -244,6 +245,7 @@ test("photobook library creates a private book and hides it from another account
     const placedContent = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;mediaId?:string;layout?:{x:number}}>;
     const placedElement = placedContent.find((element) => element.mediaId === mediaId);
     expect(placedElement).toBeDefined();
+    console.info("[photobook-e2e] checkpoint: media placed on mobile canvas");
     await expect(page.getByRole("heading", { name: "Bố cục nâng cao" })).toBeVisible();
     await expect(mobileToolsToggle).toBeVisible();
     await expect(page.getByRole("button", { name: "Thêm sticker Trái tim" })).toBeHidden();
@@ -447,6 +449,7 @@ test("photobook library creates a private book and hides it from another account
     await unlockedRefresh;
     layerState = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;hidden?:boolean;locked?:boolean}>;
     expect(layerState.find((element) => element.id === placedElement!.id)).toMatchObject({ hidden: false, locked: false });
+    console.info("[photobook-e2e] checkpoint: canvas layer tools completed");
     await page.locator(`[data-element-type="image"][data-element-id="${placedElement!.id}"]`).click();
     const sourceBinaryBeforeCrop = (await db.query("SELECT sha256,byte_size FROM app_internal.binary_objects WHERE id=$1 AND resource_id=$2 AND purpose='original'", [sourceBinaryId, mediaId])).rows[0];
     const mediaUsageBeforeCrop = (await db.query("SELECT count(*)::int AS count FROM m02.media_usage_links WHERE consumer_resource_id=$1 AND placement_id=$2 AND media_id=$3 AND revoked_at IS NULL", [pageId, placedElement!.id, mediaId])).rows[0].count as number;
@@ -803,6 +806,7 @@ test("photobook library creates a private book and hides it from another account
     await expect(page.getByRole("button", { name: "In / lưu PDF" })).toBeDisabled();
     await expect(page.getByRole("button", { name: "Sao chép trang 1" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Sao chép trang 2" })).toBeVisible();
+    console.info("[photobook-e2e] checkpoint: editor permission filtering completed");
     await db.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1", [editorBookGrant]);
     await context.addCookies([{ name: "ourspace_session", value: `${session}:${token}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
     await page.reload();
@@ -910,6 +914,7 @@ test("photobook library creates a private book and hides it from another account
     const mediaBox = pdfSource.match(/\/MediaBox\s*\[\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\]/);
     expect(mediaBox).not.toBeNull();
     expect(Number(mediaBox![3])).toBeGreaterThan(Number(mediaBox![4]));
+    console.info("[photobook-e2e] checkpoint: PDF export completed");
     await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
     await db.query("UPDATE m01.photobooks SET title=$2,description=$3 WHERE id=$1", [bookId, title, description.trim()]);
     await page.reload();
@@ -1010,6 +1015,7 @@ test("photobook library creates a private book and hides it from another account
     expect(readerCanvasBox).not.toBeNull();
     expect(readerCanvasBox!.width / readerCanvasBox!.height).toBeCloseTo(1 / 0.707, 2);
     expect(readerCanvasBox!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    console.info("[photobook-e2e] checkpoint: published canvas rendered");
     const readerNavigation = page.getByRole("navigation", { name: "Điều hướng trang đã xuất bản" });
     await expect(readerNavigation).toBeVisible();
     await expect(readerNavigation.locator("ol").getByRole("button")).toHaveCount(2);
