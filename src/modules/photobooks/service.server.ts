@@ -161,6 +161,65 @@ export class PhotobookService {
     };
   }
 
+  async transitionLifecycle(
+    session: string,
+    bookId: string,
+    input: unknown,
+  ): Promise<{ bookId: string; action: "archive" | "restore_archive" | "trash"; trashItemId?: string }> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId) || !input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some(
+        (key) => !["commandId", "expectedVersion", "action", "confirmed"].includes(key),
+      ) ||
+      !uuid(value.commandId) ||
+      typeof value.expectedVersion !== "string" ||
+      !/^[1-9]\d*$/.test(value.expectedVersion) ||
+      !["archive", "restore_archive", "trash"].includes(String(value.action)) ||
+      value.confirmed !== true
+    )
+      throw new AuthProviderError("invalid_input");
+
+    const action = value.action as "archive" | "restore_archive" | "trash";
+    try {
+      if (action === "trash") {
+        const result = await this.db.query<{ trash_item_id: string }>(
+          "SELECT app_internal.trash_photobook($1,$2,$3,$4,$5) AS trash_item_id",
+          [tokenHash, value.commandId, bookId, value.expectedVersion, value.confirmed],
+        );
+        const trashItemId = result.rows[0]?.trash_item_id;
+        if (!trashItemId) throw new AuthProviderError("denied");
+        return { bookId, action, trashItemId };
+      }
+
+      const result = await this.db.query<{ book_id: string }>(
+        "SELECT app_internal.set_photobook_archive($1,$2,$3,$4,$5,$6) AS book_id",
+        [
+          tokenHash,
+          value.commandId,
+          bookId,
+          value.expectedVersion,
+          action === "archive" ? "archive" : "restore",
+          value.confirmed,
+        ],
+      );
+      if (result.rows[0]?.book_id !== bookId) throw new AuthProviderError("denied");
+      return { bookId, action };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (reason === "denied") throw new AuthProviderError("denied");
+      if (reason === "conflict") throw new AuthProviderError("conflict");
+      if (reason === "invalid_input") throw new AuthProviderError("invalid_input");
+      const code = (error as { code?: string }).code;
+      if (code === "22023") throw new AuthProviderError("invalid_input");
+      if (code === "40001" || code === "23505") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
   async publish(
     session: string,
     bookId: string,

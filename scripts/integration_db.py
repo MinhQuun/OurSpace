@@ -4548,6 +4548,94 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{last_page}';",self.database),str(published_page_version))
 
 
+    def test_m01_photobook_archive_trash_and_restore_lifecycle(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        outsider='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(outsider,'b')]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        role='photobook_lifecycle_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.register_media(text,uuid,text,text,text,uuid,bigint,text),app_internal.place_photobook_page_media(text,uuid,uuid,uuid,bigint,uuid,uuid,uuid,boolean),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.set_photobook_archive(text,uuid,uuid,bigint,text,boolean),app_internal.trash_photobook(text,uuid,uuid,bigint,boolean),app_internal.restore_trashed_item(text,uuid,uuid) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        def call(token, function, args):
+            quoted=', '.join(args)
+            return sql(f"SET ROLE {role}; SELECT app_internal.{function}(repeat('{token}',64),{quoted});",self.database)
+        book=call('a','register_photobook',[f"'{uuid.uuid4()}'","'Lifecycle fixture'","NULL","'portrait'"])
+        with self.assertRaises(subprocess.CalledProcessError):
+            call('b','set_photobook_archive',[f"'{uuid.uuid4()}'",f"'{book}'",'1',"'archive'",'true'])
+        with self.assertRaises(subprocess.CalledProcessError):
+            call('a','set_photobook_archive',[f"'{uuid.uuid4()}'",f"'{book}'",'2',"'archive'",'true'])
+        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'draft')
+        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        snapshot=str(uuid.uuid4())
+        sql(f"INSERT INTO m01.diary_snapshot_provenance(id,page_id,source_title,source_event_date,source_version,snapshot_by) VALUES ('{snapshot}','{page}','Snapshot fixture','2026-01-01',1,'{owner}');",self.database)
+        media=call('a','register_media',[f"'{uuid.uuid4()}'","'Lifecycle source media'","'image/jpeg'","'media'",f"'{uuid.uuid4()}'",'8',f"'{ 'a'*64 }'"])
+        media_element=str(uuid.uuid4())
+        call('a','place_photobook_page_media',[f"'{uuid.uuid4()}'",f"'{book}'",f"'{page}'",'1',f"'{media_element}'",f"'{media}'",'NULL','true'])
+        publish_command=str(uuid.uuid4())
+        publication=call('a','publish_photobook',[f"'{publish_command}'",f"'{book}'",'2','true'])
+        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'published')
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_publications WHERE id='{publication}' AND book_id='{book}';",self.database),'1')
+
+        archive_command=str(uuid.uuid4())
+        self.assertEqual(call('a','set_photobook_archive',[f"'{archive_command}'",f"'{book}'",'3',"'archive'",'true']),book)
+        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'archived')
+        self.assertEqual(call('a','set_photobook_archive',[f"'{archive_command}'",f"'{book}'",'3',"'archive'",'true']),book)
+        with self.assertRaises(subprocess.CalledProcessError):
+            call('a','set_photobook_archive',[f"'{archive_command}'",f"'{book}'",'3',"'restore'",'true'])
+        restore_archive_command=str(uuid.uuid4())
+        self.assertEqual(call('a','set_photobook_archive',[f"'{restore_archive_command}'",f"'{book}'",'4',"'restore'",'true']),book)
+        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'published')
+
+        trash_command=str(uuid.uuid4())
+        item=call('a','trash_photobook',[f"'{trash_command}'",f"'{book}'",'5','true'])
+        self.assertEqual(call('a','trash_photobook',[f"'{trash_command}'",f"'{book}'",'5','true']),item)
+        with self.assertRaises(subprocess.CalledProcessError):
+            call('a','trash_photobook',[f"'{trash_command}'",f"'{book}'",'6','true'])
+        self.assertEqual(sql(f"SELECT source_module||':'||source_type||':'||state FROM m10.trashed_items WHERE id='{item}';",self.database),'M01:photobook:trashed')
+        self.assertEqual(sql(f"SELECT expires_at-trashed_at=interval '30 days' FROM m10.trashed_items WHERE id='{item}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'trashed')
+        self.assertEqual(sql(f"SELECT deleted_at IS NOT NULL FROM m10.resources WHERE id='{book}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.pages WHERE id='{page}' AND book_id='{book}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.diary_snapshot_provenance WHERE id='{snapshot}' AND page_id='{page}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_publications WHERE id='{publication}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{media}' AND consumer_resource_id='{page}' AND placement_id='{media_element}' AND revoked_at IS NULL;",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            call('b','restore_trashed_item',[f"'{uuid.uuid4()}'",f"'{item}'"])
+        self.assertEqual(sql(f"SELECT state FROM m10.trashed_items WHERE id='{item}';",self.database),'trashed')
+        restore_command=str(uuid.uuid4())
+        self.assertEqual(call('a','restore_trashed_item',[f"'{restore_command}'",f"'{item}'"]),item)
+        self.assertEqual(call('a','restore_trashed_item',[f"'{restore_command}'",f"'{item}'"]),item)
+        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'published')
+        self.assertEqual(sql(f"SELECT deleted_at IS NULL FROM m10.resources WHERE id='{book}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.pages WHERE id='{page}' AND book_id='{book}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.diary_snapshot_provenance WHERE id='{snapshot}' AND page_id='{page}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_publications WHERE id='{publication}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{media}' AND consumer_resource_id='{page}' AND placement_id='{media_element}' AND revoked_at IS NULL;",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
+
+        self.assertEqual(call('a','set_photobook_archive',[f"'{uuid.uuid4()}'",f"'{book}'",'7',"'archive'",'true']),book)
+        archived_trash=call('a','trash_photobook',[f"'{uuid.uuid4()}'",f"'{book}'",'8','true'])
+        self.assertEqual(call('a','restore_trashed_item',[f"'{uuid.uuid4()}'",f"'{archived_trash}'"]),archived_trash)
+        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'archived')
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.diary_snapshot_provenance WHERE id='{snapshot}' AND page_id='{page}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{media}' AND consumer_resource_id='{page}' AND placement_id='{media_element}' AND revoked_at IS NULL;",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
+
+        next_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        expired_item=call('a','trash_photobook',[f"'{uuid.uuid4()}'",f"'{book}'",str(next_version),'true'])
+        sql(f"UPDATE m10.trashed_items SET expires_at=now()-interval '1 second' WHERE id='{expired_item}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            call('a','restore_trashed_item',[f"'{uuid.uuid4()}'",f"'{expired_item}'"])
+        self.assertEqual(sql(f"SELECT state FROM m10.trashed_items WHERE id='{expired_item}';",self.database),'trashed')
+        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'trashed')
+
+        draft=call('a','register_photobook',[f"'{uuid.uuid4()}'","'Draft archive fixture'","NULL","'portrait'"])
+        self.assertEqual(call('a','set_photobook_archive',[f"'{uuid.uuid4()}'",f"'{draft}'",'1',"'archive'",'true']),draft)
+        self.assertEqual(call('a','set_photobook_archive',[f"'{uuid.uuid4()}'",f"'{draft}'",'2',"'restore'",'true']),draft)
+        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{draft}';",self.database),'draft')
     def test_m01_diary_photobook_snapshot_is_independent_and_owner_scoped(self):
         migrate(database=self.database)
         seed(self.database)

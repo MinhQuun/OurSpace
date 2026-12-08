@@ -26,6 +26,7 @@ function createHandler(options?: {
     list: vi.fn(async () => [{ id: bookId }]),
     detail: vi.fn(async () => ({ id: bookId, pages: [{ id: "page-1" }] })),
     setPublishGrant: vi.fn(async () => undefined),
+    transitionLifecycle: vi.fn(async (_session, id, input) => ({ bookId: id, action: input.action })),
     updatePageText: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     updatePageLayout: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     updatePageImageCrop: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
@@ -780,5 +781,48 @@ describe("photobook HTTP boundary", () => {
     expect(restored.status).toBe(200);
     expect(await restored.json()).toEqual({ restored: true });
     expect(photobooks.restorePage).toHaveBeenCalledWith("A".repeat(43), bookId, bookId, input);
+  });
+  it("routes archive, Trash, and restore through authenticated same-origin edit authorization", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const input = {
+      commandId: bookId,
+      expectedVersion: "5",
+      action: "trash",
+      confirmed: true,
+    };
+    const response = await handler.lifecyclePOST(
+      request(`/api/photobooks/${bookId}/lifecycle`, { method: "POST", body: input }),
+      bookId,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ bookId, action: "trash" });
+    expect(photobooks.transitionLifecycle).toHaveBeenCalledWith("A".repeat(43), bookId, input);
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+
+    const crossSite = await handler.lifecyclePOST(
+      request(`/api/photobooks/${bookId}/lifecycle`, {
+        method: "POST",
+        body: input,
+        headers: { origin: "https://example.invalid" },
+      }),
+      bookId,
+    );
+    expect(crossSite.status).toBe(403);
+    expect(photobooks.transitionLifecycle).toHaveBeenCalledTimes(1);
+
+    const invalid = await handler.lifecyclePOST(
+      request(`/api/photobooks/${bookId}/lifecycle?redirect=1`, { method: "POST", body: input }),
+      bookId,
+    );
+    expect(invalid.status).toBe(400);
+    expect(photobooks.transitionLifecycle).toHaveBeenCalledTimes(1);
+
+    const limited = createHandler({ allowed: false });
+    const denied = await limited.handler.lifecyclePOST(
+      request(`/api/photobooks/${bookId}/lifecycle`, { method: "POST", body: input }),
+      bookId,
+    );
+    expect(denied.status).toBe(429);
+    expect(limited.photobooks.transitionLifecycle).not.toHaveBeenCalled();
   });
 });

@@ -74,6 +74,7 @@ export function photobookHttpHandler(deps: {
       Pick<
         PhotobookService,
         | "publish"
+        | "transitionLifecycle"
         | "setPublishGrant"
         | "updatePageText"
         | "updatePageLayout"
@@ -201,6 +202,18 @@ export function photobookHttpHandler(deps: {
         if (!deps.photobooks.publish) return json({ error: "unavailable" }, 503);
         const result = await deps.photobooks.publish(access.session, bookId, await body(request));
         return json(result, 201);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async lifecyclePOST(request: NextRequest, bookId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.transitionLifecycle) return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.transitionLifecycle(access.session, bookId, await body(request));
+        return json(result, 200);
       } catch (error) {
         return failure(error);
       }
