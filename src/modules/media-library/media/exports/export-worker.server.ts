@@ -52,6 +52,8 @@ const extensionByMime = new Map([
   ["image/jpeg", ".jpg"],
   ["image/png", ".png"],
   ["image/webp", ".webp"],
+  ["image/heic", ".heic"],
+  ["image/heif", ".heif"],
   ["image/gif", ".gif"],
   ["video/mp4", ".mp4"],
   ["video/webm", ".webm"],
