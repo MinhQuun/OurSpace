@@ -505,8 +505,16 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const collaborationPending = useRef(false);
   const remotePageChangePending = useRef(false);
   const bookRefreshSequence = useRef(0);
+  const remoteRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const readThrottled = useRef(false);
 
   const loadBook = async (deferForDraft = false) => {
+    if (readThrottled.current) {
+      remotePageChangePending.current = true;
+      return;
+    }
+    if (remoteRefreshTimer.current) clearTimeout(remoteRefreshTimer.current);
+    remoteRefreshTimer.current = null;
     const sequence = ++bookRefreshSequence.current;
     const response = await fetch(
       `/api/photobooks/${encodeURIComponent(bookId)}`,
@@ -522,6 +530,18 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
       setState("missing");
       return;
     }
+    if (response.status === 429) {
+      const seconds = Number(response.headers.get("Retry-After"));
+      const delay = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 60) * 1_000 : 1_000;
+      setMessage("Đang chờ để đồng bộ lại trang. Các nội dung hiện tại vẫn được giữ.");
+      readThrottled.current = true;
+      remoteRefreshTimer.current = setTimeout(() => {
+        remoteRefreshTimer.current = null;
+        readThrottled.current = false;
+        void loadBook(true);
+      }, delay);
+      return;
+    }
     if (!response.ok) {
       setState("error");
       return;
@@ -534,8 +554,10 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
       return;
     }
     if (data.book) {
+      remotePageChangePending.current = false;
       setBook(data.book);
       setState("ready");
+      setMessage((current) => current === "Đang chờ để đồng bộ lại trang. Các nội dung hiện tại vẫn được giữ." ? "" : current);
     } else {
       setState("missing");
     }
@@ -560,25 +582,47 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   };
 
   const onRemotePageChanged = () => {
+    if (readThrottled.current) {
+      remotePageChangePending.current = true;
+      return;
+    }
+    if (remoteRefreshTimer.current) clearTimeout(remoteRefreshTimer.current);
+    remoteRefreshTimer.current = null;
     if (advancedEditorDirty.current || collaborationPending.current) {
       remotePageChangePending.current = true;
       setMessage("Người cộng tác đã lưu thay đổi trang. Các chỉnh sửa đang nhập của bạn được giữ; trang sẽ đồng bộ khi hoàn tất.");
       return;
     }
     setMessage("");
-    void loadBook(true);
+    remoteRefreshTimer.current = setTimeout(() => {
+      remoteRefreshTimer.current = null;
+      void loadBook(true);
+    }, 1_000);
   };
+
+  useEffect(() => () => {
+    if (remoteRefreshTimer.current) clearTimeout(remoteRefreshTimer.current);
+  }, []);
 
   useEffect(() => {
     let active = true;
-    fetch(`/api/photobooks/${encodeURIComponent(bookId)}`, {
-      cache: "no-store",
-      credentials: "same-origin",
-    })
-      .then(async (response) => {
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    const load = async () => {
+      try {
+        const response = await fetch(`/api/photobooks/${encodeURIComponent(bookId)}`, {
+          cache: "no-store",
+          credentials: "same-origin",
+        });
         if (!active) return;
         if (response.status === 404 || response.status === 401 || response.status === 403) {
           setState("missing");
+          return;
+        }
+        if (response.status === 429) {
+          const seconds = Number(response.headers.get("Retry-After"));
+          const delay = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 60) * 1_000 : 1_000;
+          setMessage("Đang chờ để đồng bộ lại trang. Các nội dung hiện tại vẫn được giữ.");
+          retryTimer = setTimeout(() => void load(), delay);
           return;
         }
         if (!response.ok) {
@@ -589,15 +633,18 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
         if (data.book) {
           setBook(data.book);
           setState("ready");
+          setMessage((current) => current === "Đang chờ để đồng bộ lại trang. Các nội dung hiện tại vẫn được giữ." ? "" : current);
         } else {
           setState("missing");
         }
-      })
-      .catch(() => {
+      } catch {
         if (active) setState("error");
-      });
+      }
+    };
+    void load();
     return () => {
       active = false;
+      if (retryTimer) clearTimeout(retryTimer);
     };
   }, [bookId]);
 

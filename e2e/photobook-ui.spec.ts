@@ -881,6 +881,7 @@ test("photobook library creates a private book and hides it from another account
     );
     await page.reload();
     await page.getByRole("button", { name: "Kiểm tra và chuẩn bị PDF" }).click();
+    await expect(page.locator("[data-pdf-export]")).toHaveAttribute("data-layout-measured", "true");
     await expect(page.locator("[data-pdf-export]")).toHaveAttribute("data-overflow-pages", "1,3");
     await expect(page.getByRole("button", { name: "In / lưu PDF" })).toBeDisabled();
     // Earlier drag/resize coverage intentionally leaves the rotated image outside
@@ -1717,6 +1718,19 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     ]);
     await expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Initial body");
     await expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Initial body");
+    let readAttempts = 0;
+    await ownerPage.route("**/api/photobooks/" + bookId, async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      readAttempts++;
+      if (readAttempts === 1) return route.fulfill({ status: 429, headers: { "Retry-After": "1" }, json: { error: "rate_limited" } });
+      return route.continue();
+    });
+    await db.query("UPDATE m01.pages SET version=version+1 WHERE id = " + String.fromCharCode(36) + "1", [pageId]);
+    await expect(ownerPage.getByRole("status").filter({ hasText: "Đang chờ để đồng bộ lại trang" })).toBeVisible();
+    await expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Initial body");
+    await expect.poll(() => readAttempts).toBeGreaterThanOrEqual(2);
+    await expect(ownerPage.getByRole("status").filter({ hasText: "Đang chờ để đồng bộ lại trang" })).toHaveCount(0);
+    await ownerPage.unroute("**/api/photobooks/" + bookId);
     expect(ownerWebSocket).toBeDefined();
     await ownerWebSocket!.close({ code: 1001, reason: "test network interruption" });
     await expect(ownerPage.locator('[data-collaboration-status="offline"]')).toBeVisible();
@@ -1860,6 +1874,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await expect.poll(async () => (await db.query("SELECT element->'layout'->>'y' AS y FROM m01.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2", [pageId, textElement])).rows[0]?.y).toBe("0.3");
     await ownerPage.getByLabel("Y (%)").fill("40");
     await editorPage.getByLabel("Các lớp trên trang").locator('[data-element-id="' + textElement + '"]').locator("button[aria-pressed]").click();
+    await expect(editorPage.getByLabel("Y (%)")).toHaveValue("30");
     await editorPage.getByLabel("Y (%)").fill("50");
     await editorPage.getByRole("button", { name: "Lưu bố cục" }).click();
     await expect.poll(async () => (await db.query("SELECT element->'layout'->>'y' AS y FROM m01.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2", [pageId, textElement])).rows[0]?.y).toBe("0.5");
