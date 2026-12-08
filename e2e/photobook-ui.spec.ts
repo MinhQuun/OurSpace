@@ -27,6 +27,9 @@ test("photobook library creates a private book and hides it from another account
   const otherToken = randomBytes(32).toString("base64url");
   let bookId = "";
   let stickerId = "";
+  let rectangleId = "";
+  let ellipseId = "";
+  let textElementId = "";
   let failPdfVariantOnce = false;
   let allowOtherActorMedia = false;
   try {
@@ -124,6 +127,12 @@ test("photobook library creates a private book and hides it from another account
     await page.reload();
     await page.getByText("Thêm ảnh từ thư viện", { exact: true }).click();
     await expect(page.getByText("Picker sample", { exact: true })).toBeVisible();
+    const initialViewportWidth = page.viewportSize()?.width ?? 0;
+    const mobileToolsToggle = page.getByRole("button", { name: /Công cụ chỉnh sửa|Đóng công cụ/ });
+    if (initialViewportWidth > 640) {
+      await expect(page.getByRole("button", { name: "Thêm sticker Trái tim" })).toBeVisible();
+      await expect(mobileToolsToggle).toBeHidden();
+    }
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator("html")).toHaveJSProperty("scrollWidth", await page.locator("html").evaluate((node) => node.clientWidth));
     const placeMediaResponse = page.waitForResponse((response) =>
@@ -132,11 +141,59 @@ test("photobook library creates a private book and hides it from another account
     await page.getByRole("button", { name: "Thêm vào trang", exact: true }).click();
     expect((await placeMediaResponse).status()).toBe(201);
     await expect(page.getByRole("img", { name: "Ảnh trong photobook" })).toBeVisible();
-    const placedContent = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;mediaId?:string}>;
+    const placedContent = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;mediaId?:string;layout?:{x:number}}>;
     const placedElement = placedContent.find((element) => element.mediaId === mediaId);
     expect(placedElement).toBeDefined();
     await expect(page.getByRole("heading", { name: "Bố cục nâng cao" })).toBeVisible();
-    await page.locator(`[data-element-id="${placedElement!.id}"]`).click();
+    await expect(mobileToolsToggle).toBeVisible();
+    await expect(page.getByRole("button", { name: "Thêm sticker Trái tim" })).toBeHidden();
+    await mobileToolsToggle.click();
+    await expect(mobileToolsToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("button", { name: "Thêm sticker Trái tim" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Thêm hình chữ nhật" })).toBeVisible();
+    await expect(page.getByLabel("Nội dung văn bản mới")).toBeVisible();
+    await expect(page.getByLabel("Chọn màu nền trang")).toBeVisible();
+    await mobileToolsToggle.focus();
+    await page.keyboard.press("Escape");
+    await expect(mobileToolsToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByRole("button", { name: "Thêm sticker Trái tim" })).toBeHidden();
+    await mobileToolsToggle.click();
+    await page.getByRole("button", { name: "Đóng", exact: true }).click();
+    await expect(mobileToolsToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByRole("button", { name: "Thêm sticker Trái tim" })).toBeHidden();
+    const canvas = page.getByLabel("Canvas bố cục trang");
+    const zoomLevel = page.getByLabel("Mức thu phóng Canvas");
+    await page.getByRole("button", { name: "Phóng to Canvas" }).click();
+    await expect(zoomLevel).toHaveText("110%");
+    await page.getByRole("button", { name: "Thu nhỏ Canvas" }).click();
+    await expect(zoomLevel).toHaveText("100%");
+    const canvasBeforePan = await canvas.boundingBox();
+    expect(canvasBeforePan).not.toBeNull();
+    await page.mouse.move(canvasBeforePan!.x + 12, canvasBeforePan!.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(canvasBeforePan!.x + 42, canvasBeforePan!.y + 28, { steps: 2 });
+    await page.mouse.up();
+    await expect.poll(async () => (await canvas.boundingBox())?.x ?? 0).toBeGreaterThan(canvasBeforePan!.x + 10);
+    const unchangedAfterPan = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;layout?:{x:number}}>;
+    expect(unchangedAfterPan.find((element) => element.id === placedElement!.id)?.layout?.x).toBe(placedContent.find((element) => element.id === placedElement!.id)?.layout?.x);
+    await page.getByRole("button", { name: "Vừa trang Canvas" }).click();
+    await expect(zoomLevel).toHaveText("100%");
+    const canvasBox = await canvas.boundingBox();
+    expect(canvasBox).not.toBeNull();
+    const touchSession = await page.context().newCDPSession(page);
+    await touchSession.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [
+      { x: canvasBox!.x + 24, y: canvasBox!.y + 20, id: 1 },
+      { x: canvasBox!.x + 64, y: canvasBox!.y + 20, id: 2 },
+    ] });
+    await touchSession.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [
+      { x: canvasBox!.x + 12, y: canvasBox!.y + 20, id: 1 },
+      { x: canvasBox!.x + 82, y: canvasBox!.y + 20, id: 2 },
+    ] });
+    await expect.poll(async () => Number((await zoomLevel.textContent())?.replace("%", ""))).toBeGreaterThan(100);
+    await touchSession.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await touchSession.detach();
+    await page.getByRole("button", { name: "Vừa trang Canvas" }).click();
+    await page.locator(`[data-element-type][data-element-id="${placedElement!.id}"]`).click();
     await page.getByLabel("X (%)").fill("15");
     const layoutResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/layout`) && response.request().method() === "PATCH",
@@ -147,7 +204,7 @@ test("photobook library creates a private book and hides it from another account
     await bookRefresh;
     const savedLayout = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;layout?:{x:number}}>;
     expect(savedLayout.find((element) => element.id === placedElement!.id)?.layout?.x).toBe(0.15);
-    const layoutElement = page.locator(`[data-element-id="${placedElement!.id}"]`);
+    const layoutElement = page.locator(`[data-element-type][data-element-id="${placedElement!.id}"]`);
     await layoutElement.click();
     await expect(page.getByLabel("X (%)")).toBeVisible();
     await layoutElement.evaluate((element) => element.scrollIntoView({ block: "center", inline: "center" }));
@@ -176,6 +233,7 @@ test("photobook library creates a private book and hides it from another account
     await layoutElement.click();
     const handleBox = await page.getByRole("button", { name: "Đổi kích thước phần tử đã chọn" }).boundingBox();
     expect(handleBox).not.toBeNull();
+    expect(handleBox).toMatchObject({ width: 44, height: 44 });
     const resizedResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/layout`) && response.request().method() === "PATCH",
     );
@@ -186,6 +244,43 @@ test("photobook library creates a private book and hides it from another account
     const resizedRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
     expect((await resizedResponse).status()).toBe(200);
     await resizedRefresh;
+    await expect(page.getByRole("button", { name: "Lưu bố cục" })).toBeEnabled();
+    const hasTouchInput = await page.evaluate(() => navigator.maxTouchPoints > 0);
+    if (hasTouchInput) {
+      const layoutBeforeTouchResize = (await db.query("SELECT value->'layout' AS layout FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, placedElement!.id])).rows[0].layout as { width: number; height: number };
+      const touchResizeHandle = await page.getByRole("button", { name: "Đổi kích thước phần tử đã chọn" }).boundingBox();
+      expect(touchResizeHandle).not.toBeNull();
+      const touchPoint = { x: touchResizeHandle!.x + touchResizeHandle!.width / 2 - 16, y: touchResizeHandle!.y + touchResizeHandle!.height / 2 };
+      const touchHitLabel = await page.evaluate(({ x, y }) => {
+        const hit = document.elementFromPoint(x, y);
+        return hit?.closest("button")?.getAttribute("aria-label");
+      }, touchPoint);
+      expect(touchHitLabel).toBe("Đổi kích thước phần tử đã chọn");
+      const touchResizeResponse = page.waitForResponse((response) =>
+        response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/layout`) &&
+        response.request().method() === "PATCH",
+      );
+      const resizeTouchSession = await page.context().newCDPSession(page);
+      await resizeTouchSession.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ ...touchPoint, id: 9, force: 1 }],
+      });
+      await page.waitForTimeout(50);
+      await resizeTouchSession.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: touchPoint.x + 60, y: touchPoint.y + 40, id: 9, force: 1 }],
+      });
+      await page.waitForTimeout(50);
+      await resizeTouchSession.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      const touchWidthDraft = Number(await page.getByLabel("Rộng (%)").inputValue());
+      expect(touchWidthDraft).toBeGreaterThan(layoutBeforeTouchResize.width * 100);
+      expect((await touchResizeResponse).status()).toBe(200);
+      const touchResizeRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+      await touchResizeRefresh;
+      await resizeTouchSession.detach();
+      const layoutAfterTouchResize = (await db.query("SELECT value->'layout' AS layout FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, placedElement!.id])).rows[0].layout as { width: number; height: number };
+      expect(layoutAfterTouchResize.width).toBeGreaterThan(layoutBeforeTouchResize.width);
+    }
     await layoutElement.click();
     await page.getByLabel("Góc xoay (°)").fill("90");
     const rotatedResponse = page.waitForResponse((response) =>
@@ -217,7 +312,7 @@ test("photobook library creates a private book and hides it from another account
     await imageLayer.getByRole("button", { name: "Ẩn lớp" }).click();
     expect((await hiddenResponse).status()).toBe(200);
     await hiddenRefresh;
-    await expect(page.locator(`[data-element-id="${placedElement!.id}"]`)).toHaveCount(0);
+    await expect(page.locator(`[data-element-type][data-element-id="${placedElement!.id}"]`)).toHaveCount(0);
     let layerState = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;hidden?:boolean;locked?:boolean}>;
     expect(layerState.find((element) => element.id === placedElement!.id)?.hidden).toBe(true);
     const hiddenLayer = layerList.getByRole("button", { name: /Ảnh · Đang ẩn/ });
@@ -252,6 +347,32 @@ test("photobook library creates a private book and hides it from another account
     await unlockedRefresh;
     layerState = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;hidden?:boolean;locked?:boolean}>;
     expect(layerState.find((element) => element.id === placedElement!.id)).toMatchObject({ hidden: false, locked: false });
+    await page.locator(`[data-element-type="image"][data-element-id="${placedElement!.id}"]`).click();
+    const sourceBinaryBeforeCrop = (await db.query("SELECT sha256,byte_size FROM app_internal.binary_objects WHERE id=$1 AND resource_id=$2 AND purpose='original'", [sourceBinaryId, mediaId])).rows[0];
+    const mediaUsageBeforeCrop = (await db.query("SELECT count(*)::int AS count FROM m02.media_usage_links WHERE consumer_resource_id=$1 AND placement_id=$2 AND media_id=$3 AND revoked_at IS NULL", [pageId, placedElement!.id, mediaId])).rows[0].count as number;
+    expect(mediaUsageBeforeCrop).toBe(1);
+    await page.getByLabel("Thu phóng (%)").fill("180");
+    await page.getByLabel("Căn ngang").fill("-25");
+    await page.getByLabel("Căn dọc").fill("40");
+    const imageCropResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/crop`) && response.request().method() === "PATCH",
+    );
+    const imageCropRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Lưu khung cắt" }).click();
+    expect((await imageCropResponse).status()).toBe(200);
+    await imageCropRefresh;
+    let croppedMedia = (await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, placedElement!.id])).rows[0].value as Record<string, unknown>;
+    expect(croppedMedia).toMatchObject({ mediaId, variantId, crop: { zoom: 1.8, x: -0.25, y: 0.4 } });
+    await page.reload();
+    await page.locator(`[data-element-type="image"][data-element-id="${placedElement!.id}"]`).click();
+    await expect(page.getByLabel("Thu phóng (%)")).toHaveValue("180");
+    await expect(page.locator(`[data-element-type="image"][data-element-id="${placedElement!.id}"] img`)).toHaveCSS("object-fit", "cover");
+    croppedMedia = (await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, placedElement!.id])).rows[0].value as Record<string, unknown>;
+    expect(croppedMedia).toMatchObject({ mediaId, variantId, crop: { zoom: 1.8, x: -0.25, y: 0.4 } });
+    expect((await db.query("SELECT id FROM m02.media WHERE id=$1", [mediaId])).rowCount).toBe(1);
+    expect((await db.query("SELECT sha256,byte_size FROM app_internal.binary_objects WHERE id=$1 AND resource_id=$2 AND purpose='original'", [sourceBinaryId, mediaId])).rows[0]).toEqual(sourceBinaryBeforeCrop);
+    expect((await db.query("SELECT count(*)::int AS count FROM m02.media_usage_links WHERE consumer_resource_id=$1 AND placement_id=$2 AND media_id=$3 AND revoked_at IS NULL", [pageId, placedElement!.id, mediaId])).rows[0].count).toBe(mediaUsageBeforeCrop);
+    await mobileToolsToggle.click();
     const stickerResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/stickers`) && response.request().method() === "POST",
     );
@@ -274,8 +395,172 @@ test("photobook library creates a private book and hides it from another account
       rotation: 0,
       layout: { x: 0.43, y: 0.38, width: 0.14, height: 0.14 },
     });
-    await expect(page.locator(`[data-element-id="${stickerId}"]`)).toBeVisible();
+    await expect(page.locator(`[data-element-type][data-element-id="${stickerId}"]`)).toBeVisible();
+    const rectangleResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/shapes`) && response.request().method() === "POST");
+    const rectangleRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Thêm hình chữ nhật" }).click();
+    expect((await rectangleResponse).status()).toBe(201);
+    await rectangleRefresh;
+    rectangleId = (await db.query("SELECT value->>'id' AS id FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'type'='shape' AND value->>'shape'='rectangle'", [pageId])).rows[0].id as string;
+    const selectedRectangle = page.locator(`[data-element-type="shape"][data-element-id="${rectangleId}"]`);
+    await expect(selectedRectangle).toBeVisible();
+    await page.getByLabel("Màu nền hình mới").fill("#cc3344");
+    await page.getByLabel("Màu viền hình mới").fill("#112233");
+    await page.getByLabel("Độ dày viền hình mới").fill("4");
+    await page.getByLabel("Độ mờ hình mới").fill("70");
+    const ellipseResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/shapes`) && response.request().method() === "POST");
+    const ellipseRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Thêm hình elip" }).click();
+    expect((await ellipseResponse).status()).toBe(201);
+    await ellipseRefresh;
+    ellipseId = (await db.query("SELECT value->>'id' AS id FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'type'='shape' AND value->>'shape'='ellipse'", [pageId])).rows[0].id as string;
+    await page.getByRole("button", { name: "Đóng", exact: true }).click();
+    const rectangleLayer = page.getByLabel("Các lớp trên trang").locator(`[data-element-id="${rectangleId}"]`);
+    await rectangleLayer.getByRole("button", { name: /Hình · chữ nhật/ }).click();
+    await page.getByLabel("Màu nền hình đã chọn").fill("#cc3344");
+    await page.getByLabel("Màu viền hình đã chọn").fill("#112233");
+    await page.getByLabel("Độ dày viền hình đã chọn").fill("4");
+    await page.getByLabel("Độ mờ hình đã chọn").fill("70");
+    const shapeStyleResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${rectangleId}/style`) && response.request().method() === "PATCH");
+    const shapeStyleRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Lưu kiểu hình" }).click();
+    expect((await shapeStyleResponse).status()).toBe(200);
+    await shapeStyleRefresh;
+    expect((await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, rectangleId])).rows[0].value).toMatchObject({ fillColor: "#CC3344", borderColor: "#112233", borderWidth: 4, opacity: 0.7 });
+    await page.reload();
+    await expect(page.locator(`[data-element-type="shape"][data-element-id="${rectangleId}"] span`)).toHaveCSS("background-color", "rgb(204, 51, 68)");
+    const rectangleLayerAfterReload = page.getByLabel("Các lớp trên trang").locator(`[data-element-id="${rectangleId}"]`);
+    await rectangleLayerAfterReload.getByRole("button", { name: /Hình · chữ nhật/ }).click();
+    await page.getByLabel("X (%)").fill("40");
+    const shapeLayoutResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${rectangleId}/layout`) && response.request().method() === "PATCH");
+    const shapeLayoutRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Lưu bố cục" }).click();
+    expect((await shapeLayoutResponse).status()).toBe(200);
+    await shapeLayoutRefresh;
+    await page.getByLabel("Góc xoay (°)").fill("15");
+    const shapeTransformResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${rectangleId}/transform`) && response.request().method() === "PATCH");
+    const shapeTransformRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Lưu xoay" }).click();
+    expect((await shapeTransformResponse).status()).toBe(200);
+    await shapeTransformRefresh;
+    expect((await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, rectangleId])).rows[0].value).toMatchObject({ rotation: 15, layout: { x: 0.4, y: 0.34, width: 0.36, height: 0.24 } });
+    const shapeLayerResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${rectangleId}/transform`) && response.request().method() === "PATCH");
+    const shapeLayerRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Đưa lên đầu lớp" }).click();
+    expect((await shapeLayerResponse).status()).toBe(200);
+    await shapeLayerRefresh;
     expect((await db.query("SELECT count(*)::int AS count FROM m02.media_usage_links WHERE consumer_resource_id=$1 AND placement_id=$2 AND media_id=$3 AND revoked_at IS NULL", [pageId, placedElement!.id, mediaId])).rows[0].count).toBe(1);
+    await mobileToolsToggle.click();
+    await page.getByLabel("Nội dung văn bản mới").fill("Ngày đầu tiên cùng nhau");
+    const textElementResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/text-elements`) && response.request().method() === "POST",
+    );
+    const textElementRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Thêm văn bản" }).click();
+    expect((await textElementResponse).status()).toBe(201);
+    await textElementRefresh;
+    textElementId = (await db.query(
+      "SELECT value->>'id' AS id FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'type'='text' AND value->>'text'='Ngày đầu tiên cùng nhau'",
+      [pageId],
+    )).rows[0].id as string;
+    await expect(page.locator(`[data-element-type][data-element-id="${textElementId}"]`)).toBeVisible();
+    await page.getByRole("button", { name: "Đóng", exact: true }).click();
+    const originalTextElement = (await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, textElementId])).rows[0].value;
+    expect(originalTextElement).toMatchObject({
+      id: textElementId,
+      type: "text",
+      text: "Ngày đầu tiên cùng nhau",
+      rotation: 0,
+      layout: { x: 0.12, y: 0.18, width: 0.76, height: 0.2 },
+    });
+    await page.getByLabel("Nội dung lớp văn bản").fill("Ngày đầu tiên cùng nhau ở Đà Lạt");
+    const editTextResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${textElementId}/text`) && response.request().method() === "PATCH",
+    );
+    const editTextRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Lưu văn bản" }).click();
+    expect((await editTextResponse).status()).toBe(200);
+    await editTextRefresh;
+    const editedTextElement = (await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, textElementId])).rows[0].value;
+    expect(editedTextElement).toMatchObject({ ...originalTextElement, text: "Ngày đầu tiên cùng nhau ở Đà Lạt" });
+    const textLayer = page.getByLabel("Các lớp trên trang").locator(`[data-element-id="${textElementId}"]`);
+    await textLayer.getByRole("button", { name: "Ngày đầu tiên cùng nhau ở Đà Lạt" }).click();
+    await page.getByLabel("Phông chữ").selectOption("Georgia");
+    await page.getByLabel("Cỡ chữ (px)").fill("26");
+    await page.getByLabel("Màu chữ").fill("#336699");
+    await page.getByLabel("Căn lề").selectOption("center");
+    const typographyResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${textElementId}/typography`) && response.request().method() === "PATCH",
+    );
+    const typographyRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Lưu kiểu chữ" }).click();
+    expect((await typographyResponse).status()).toBe(200);
+    await typographyRefresh;
+    const styledElement = (await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, textElementId])).rows[0].value;
+    expect(styledElement).toMatchObject({ ...editedTextElement, typography: { fontFamily: "Georgia", fontSize: 26, color: "#336699", textAlign: "center" } });
+    await mobileToolsToggle.click();
+    const backgroundInput = page.getByLabel("Chọn màu nền trang");
+    await backgroundInput.fill("#e6f0ff");
+    const backgroundResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/background`) && response.request().method() === "PATCH");
+    const backgroundRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Lưu nền trang" }).click();
+    expect((await backgroundResponse).status()).toBe(200);
+    await backgroundRefresh;
+    expect((await db.query("SELECT content->'background' AS background FROM m01.pages WHERE id=$1", [pageId])).rows[0].background).toEqual({ type: "background", color: "#E6F0FF" });
+    const resetBackgroundResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/background`) && response.request().method() === "PATCH");
+    const resetBackgroundRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Xóa nền tùy chỉnh" }).click();
+    expect((await resetBackgroundResponse).status()).toBe(200);
+    await resetBackgroundRefresh;
+    expect((await db.query("SELECT content ? 'background' AS has_background FROM m01.pages WHERE id=$1", [pageId])).rows[0].has_background).toBe(false);
+    await backgroundInput.fill("#e6f0ff");
+    const finalBackgroundResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/background`) && response.request().method() === "PATCH");
+    const finalBackgroundRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Lưu nền trang" }).click();
+    expect((await finalBackgroundResponse).status()).toBe(200);
+    await finalBackgroundRefresh;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "Đóng", exact: true }).click();
+    for (const elementId of [textElementId, stickerId, rectangleId]) {
+      const before = (await db.query(
+        "SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2",
+        [pageId, elementId],
+      )).rows[0].value;
+      const row = page.getByLabel("Các lớp trên trang").locator(`[data-element-id="${elementId}"]`);
+      await row.locator("button[aria-pressed]").click();
+      const deleteResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}`) && response.request().method() === "DELETE");
+      const deleteRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+      await row.getByRole("button", { name: "Xóa lớp Canvas" }).click();
+      expect((await deleteResponse).status()).toBe(200);
+      await deleteRefresh;
+      expect((await db.query("SELECT count(*)::int AS count FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, elementId])).rows[0].count).toBe(0);
+      const undoResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/restore`) && response.request().method() === "POST");
+      const undoRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+      await page.getByRole("button", { name: "Hoàn tác Canvas" }).click();
+      expect((await undoResponse).status()).toBe(200);
+      await undoRefresh;
+      expect((await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, elementId])).rows[0].value).toEqual(before);
+      const redoResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}`) && response.request().method() === "DELETE");
+      const redoRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+      await page.getByRole("button", { name: "Làm lại Canvas" }).click();
+      expect((await redoResponse).status()).toBe(200);
+      await redoRefresh;
+      expect((await db.query("SELECT count(*)::int AS count FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, elementId])).rows[0].count).toBe(0);
+      const finalUndo = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/restore`) && response.request().method() === "POST");
+      const finalRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+      await page.getByRole("button", { name: "Hoàn tác Canvas" }).click();
+      expect((await finalUndo).status()).toBe(200);
+      await finalRefresh;
+      expect((await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, elementId])).rows[0].value).toEqual(before);
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.reload();
+    await expect(page.getByText("Ngày đầu tiên cùng nhau ở Đà Lạt", { exact: true }).first()).toBeVisible();
+    const canvasText = page.locator(`[data-element-type="text"][data-element-id="${textElementId}"] span`);
+    await expect(canvasText).toHaveCSS("font-size", "26px");
+    await expect(canvasText).toHaveCSS("color", "rgb(51, 102, 153)");
+    await expect(canvasText).toHaveCSS("text-align", "center");
+    await expect(page.locator("[aria-label='Canvas bố cục trang']")).toHaveCSS("background-color", "rgb(230, 240, 255)");
     await page.setViewportSize({ width: 1280, height: 900 });
     const blankPageResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages`) && response.request().method() === "POST",
@@ -288,18 +573,20 @@ test("photobook library creates a private book and hides it from another account
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("button", { name: "Mở trang 2 trong trình sửa" }).click();
     await expect(page.getByRole("heading", { name: "Page mới", exact: true })).toBeVisible();
-    await expect(page.getByLabel("Tên trang")).toHaveValue("Page mới");
-    await expect(page.getByRole("list", { name: "Người đang chỉnh sửa" })).toContainText(blankPageId.slice(0, 8));
+    const selectedEditor = page.getByRole("region", { name: "Simple Editor" });
+    await expect(selectedEditor).toHaveCount(1);
+    await expect(selectedEditor.getByLabel("Tên trang")).toHaveValue("Page mới");
+    await expect(selectedEditor.getByRole("list", { name: "Người đang chỉnh sửa" })).toContainText(blankPageId.slice(0, 8));
     await expect(page.getByRole("button", { name: "Mở trang 2 trong trình sửa" })).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator('[data-collaboration-status="saved"]')).toBeVisible();
-    await page.getByLabel("Nội dung chữ").fill("Nội dung của trang thứ hai");
+    await selectedEditor.getByLabel("Nội dung chữ").fill("Nội dung của trang thứ hai");
     await expect.poll(async () => {
       const elements = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [blankPageId])).rows[0].elements as Array<{ type: string; text?: string }>;
       return elements.some((element) => element.type === "text" && element.text === "Nội dung của trang thứ hai");
     }).toBe(true);
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.getByRole("button", { name: "Mở trang 1 trong trình sửa" }).click();
-    await expect(page.getByLabel("Tên trang")).toHaveValue("Page 1");
+    await expect(page.getByRole("region", { name: "Simple Editor" }).getByLabel("Tên trang")).toHaveValue("Page 1");
     const duplicateResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages`) && response.request().method() === "POST",
     );
@@ -437,10 +724,13 @@ test("photobook library creates a private book and hides it from another account
     const editedPage = await db.query("SELECT title,content FROM m01.pages WHERE id=$1", [pageId]);
     expect(editedPage.rows[0].title).toBe("Edited cover");
     expect(editedPage.rows[0].content.elements).toEqual([
-      { id: placedElement!.id, type: "image", mediaId, variantId, rotation: 90, hidden: false, locked: false, layout: expect.objectContaining({ x: expect.any(Number), y: expect.any(Number), width: expect.any(Number), height: expect.any(Number) }) },
+      { id: placedElement!.id, type: "image", mediaId, variantId, rotation: 90, hidden: false, locked: false, crop: { zoom: 1.8, x: -0.25, y: 0.4 }, layout: expect.objectContaining({ x: expect.any(Number), y: expect.any(Number), width: expect.any(Number), height: expect.any(Number) }) },
       { id: legacyElementId, type: "sticker", emoji: "🌙" },
       { id: stickerId, type: "sticker", emoji: "❤️", rotation: 0, layout: { x: 0.43, y: 0.38, width: 0.14, height: 0.14 } },
-      { id: expect.any(String), type: "text", text: "Published text" },
+      { id: ellipseId, type: "shape", role: "canvas", shape: "ellipse", fillColor: "#CC3344", borderColor: "#112233", borderWidth: 4, opacity: 0.7, layout: { x: 0.32, y: 0.34, width: 0.36, height: 0.24 }, rotation: 0 },
+      { id: rectangleId, type: "shape", role: "canvas", shape: "rectangle", fillColor: "#CC3344", borderColor: "#112233", borderWidth: 4, opacity: 0.7, layout: { x: 0.4, y: 0.34, width: 0.36, height: 0.24 }, rotation: 15 },
+      { id: textElementId, type: "text", text: "Ngày đầu tiên cùng nhau ở Đà Lạt", role: "canvas", rotation: 0, layout: { x: 0.12, y: 0.18, width: 0.76, height: 0.2 }, typography: { fontFamily: "Georgia", fontSize: 26, color: "#336699", textAlign: "center" } },
+      { id: expect.any(String), type: "text", text: "Published text", role: "body" },
     ]);
 
     await db.query("UPDATE m01.photobooks SET title='PDF Test Book',description=NULL WHERE id=$1", [bookId]);
@@ -449,13 +739,14 @@ test("photobook library creates a private book and hides it from another account
       [bookId],
     );
     for (const fixturePage of pdfFixturePages.rows) {
-      const elements = (fixturePage.content as { elements: Array<Record<string, unknown>> }).elements;
+      const pageContent = fixturePage.content as { elements: Array<Record<string, unknown>>; background?: { type: "background"; color: string } };
+      const elements = pageContent.elements;
       const printableElements = fixturePage.id === blankPageId
         ? [{ id: randomUUID(), type: "text", text: `PDF page ${fixturePage.page_order} marker ${"long content ".repeat(2_000)}` }]
         : elements;
       await db.query(
         "UPDATE m01.pages SET content=$2::jsonb,version=version+1 WHERE id=$1",
-        [fixturePage.id, JSON.stringify({ elements: printableElements })],
+        [fixturePage.id, JSON.stringify({ ...pageContent, elements: printableElements })],
       );
     }
     await page.reload();
@@ -464,9 +755,12 @@ test("photobook library creates a private book and hides it from another account
     await expect(pdfPages.nth(0)).toHaveAttribute("aria-label", "Trang 1: Edited cover");
     await expect(pdfPages.nth(1)).toHaveAttribute("aria-label", "Trang 2: Page mới");
     await expect(pdfPages.nth(2)).toHaveAttribute("aria-label", "Trang 3: Page 1");
+    await expect(pdfPages.nth(0).locator(`[data-pdf-image="${pageId}:${placedElement!.id}"]`)).toHaveCSS("object-fit", "cover");
     expect((await pdfPages.nth(1).innerText()).length).toBeGreaterThan(20_000);
     await expect(pdfPages.nth(0).getByRole("img", { name: "Sticker 🌙" })).toBeVisible();
     await expect(pdfPages.nth(0).getByRole("img", { name: "Sticker ❤️" })).toBeVisible();
+    await expect(pdfPages.nth(0).locator(`[data-pdf-shape="${rectangleId}"]`)).toHaveCSS("background-color", "rgb(204, 51, 68)");
+    await expect(pdfPages.nth(0).locator(`[data-pdf-shape="${ellipseId}"]`)).toHaveCSS("border-radius", "50%");
     await expect(pdfPages.nth(2).getByRole("img", { name: "Sticker 🌙" })).toBeVisible();
     await page.getByRole("button", { name: "Kiểm tra và chuẩn bị PDF" }).click();
     await expect(page.locator("[data-pdf-export]")).toHaveAttribute("data-layout-measured", "true");
@@ -568,7 +862,14 @@ test("photobook library creates a private book and hides it from another account
     await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
     await expect(page.getByRole("heading", { name: "Edited cover", exact: true })).toBeVisible();
     await expect(page.getByRole("region", { name: "Edited cover" }).getByText("Published text", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Edited cover" }).getByText("Ngày đầu tiên cùng nhau ở Đà Lạt", { exact: true })).toBeVisible();
+    const readerCaption = page.getByRole("region", { name: "Edited cover" }).getByText("Ngày đầu tiên cùng nhau ở Đà Lạt", { exact: true });
+    await expect(readerCaption).toHaveCSS("font-family", /Georgia/i);
+    await expect(readerCaption).toHaveCSS("font-size", "26px");
+    await expect(readerCaption).toHaveCSS("text-align", "center");
     await expect(page.getByRole("region", { name: "Edited cover" }).getByRole("img", { name: "Sticker ❤️" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Edited cover" }).locator(`[data-element-type="shape"][data-element-id="${rectangleId}"]`)).toHaveCSS("background-color", "rgb(204, 51, 68)");
+    await expect(page.getByRole("region", { name: "Edited cover" }).locator(`[data-element-type="shape"][data-element-id="${rectangleId}"]`)).toHaveAttribute("style", /left: 40%;.*rotate\(15deg\)/);
     const readerNavigation = page.getByRole("navigation", { name: "Điều hướng trang đã xuất bản" });
     await expect(readerNavigation).toBeVisible();
     await expect(readerNavigation.getByRole("button")).toHaveCount(2);
@@ -583,10 +884,15 @@ test("photobook library creates a private book and hides it from another account
     await page.setViewportSize({ width: 1280, height: 900 });
     await readerNavigation.getByRole("button", { name: "Trang 1: Edited cover", exact: true }).click();
     await expect(page.getByRole("region", { name: "Edited cover" }).getByText("Published text", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Edited cover" })).toHaveCSS("background-color", "rgb(230, 240, 255)");
     await expect(page.getByRole("heading", { name: "Quyền riêng tư từng trang" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /privat.*trang/i })).toHaveCount(0);
     await page.getByRole("button", { name: "Kiểm tra và chuẩn bị PDF" }).click();
     await expect(page.getByRole("button", { name: "In / lưu PDF" })).toBeEnabled({ timeout: 15_000 });
+    await expect(page.locator("[data-pdf-page]").first()).toHaveCSS("background-color", "rgb(230, 240, 255)");
+    const pdfCaption = page.locator("[data-pdf-page]").first().getByText("Ngày đầu tiên cùng nhau ở Đà Lạt", { exact: true });
+    await expect(pdfCaption).toHaveCSS("font-size", "26px");
+    await expect(pdfCaption).toHaveCSS("text-align", "center");
     await db.query(
       "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
       [randomUUID(), mediaId, owner, other, spaceId],
@@ -623,6 +929,173 @@ test("photobook library creates a private book and hides it from another account
   }
 });
 
+test("Photobook PB-08 template library previews and creates a persisted Page", async ({ page, context }) => {
+  const db = new Pool({
+    host: "127.0.0.1",
+    port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner",
+    password: readFileSync(".local/db-password", "utf8").trim(),
+    max: 1,
+  });
+  const owner = randomUUID();
+  const partner = randomUUID();
+  const session = randomUUID();
+  const sessionToken = randomBytes(32).toString("base64url");
+  const sessionHash = createHash("sha256").update(sessionToken).digest("hex");
+  let bookId = "";
+  try {
+    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')", [owner, partner]);
+    await db.query(
+      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+      [session, owner, sessionHash],
+    );
+    const invitation = randomUUID();
+    const spaceId = randomUUID();
+    await db.query("BEGIN");
+    try {
+      await db.query("INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [
+        invitation,
+        owner,
+        createHash("sha256").update(randomBytes(32)).digest("hex"),
+      ]);
+      await db.query(
+        "UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+        [invitation, partner],
+      );
+      await db.query(
+        "UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+        [invitation],
+      );
+      await db.query("INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)", [spaceId, invitation]);
+      await db.query("INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [
+        spaceId,
+        owner,
+        partner,
+      ]);
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK");
+      throw error;
+    }
+    await context.addCookies([
+      {
+        name: "ourspace_session",
+        value: `${session}:${sessionToken}`,
+        url: "http://127.0.0.1:3103",
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
+    bookId = (
+      await db.query(
+        "SELECT app_internal.register_photobook($1,$2,'PB-08 template test',NULL,'portrait') AS id",
+        [sessionHash, randomUUID()],
+      )
+    ).rows[0].id as string;
+    const openingPageId = (await db.query("SELECT id FROM m01.pages WHERE book_id=$1", [bookId])).rows[0].id as string;
+    const preservedElementId = randomUUID();
+    await db.query(
+      "UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2::text,'type','text','role','canvas','text',$3::text,'layout',jsonb_build_object('x',0.1,'y',0.1,'width',0.8,'height',0.2)))) WHERE id=$1",
+      [openingPageId, preservedElementId, "Nội dung cần giữ nguyên"],
+    );
+    const openingBefore = (
+      await db.query("SELECT content,version FROM m01.pages WHERE id=$1", [openingPageId])
+    ).rows[0] as { content: unknown; version: number };
+    let templatePageCreateRequests = 0;
+    page.on("request", (request) => {
+      if (request.url().endsWith(`/api/photobooks/${bookId}/pages`) && request.method() === "POST") {
+        templatePageCreateRequests += 1;
+      }
+    });
+
+    await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
+    await expect(page.getByRole("heading", { name: "PB-08 template test" })).toBeVisible();
+    await page.getByRole("button", { name: "Thư viện mẫu" }).click();
+    const dialog = page.getByRole("dialog", { name: "Thư viện mẫu trang" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("button")).toHaveCount(13);
+    await dialog.getByRole("button", { name: /Four-Photo Grid/ }).click();
+    await expect(dialog.getByRole("button", { name: "Thêm trang mới từ mẫu" })).toBeDisabled();
+    await expect(dialog.getByText("Mẫu này dành cho khổ ngang", { exact: false })).toBeVisible();
+    await dialog.getByRole("button", { name: /One Hero Photo/ }).click();
+    await expect(dialog.getByTestId("template-preview-one-hero-photo")).toHaveCount(2);
+    await dialog.getByRole("button", { name: "Xem trước thay đổi trên trang hiện tại" }).click();
+    const comparison = dialog.getByRole("region", { name: "So sánh mẫu với trang hiện tại" });
+    await expect(comparison.getByText("Nội dung cần giữ nguyên", { exact: true })).toBeVisible();
+    await expect(comparison.getByText("One Hero Photo", { exact: true })).toBeVisible();
+    await expect(comparison.getByText(/Thay template sẽ gỡ các lớp hiện tại/)).toBeVisible();
+    await expect(comparison.getByRole("button", { name: "Thay template trên trang hiện tại" })).toBeDisabled();
+    await comparison.getByRole("button", { name: "Hủy xem trước" }).click();
+    expect(templatePageCreateRequests).toBe(0);
+    const afterPreview = (
+      await db.query("SELECT content,version FROM m01.pages WHERE id=$1", [openingPageId])
+    ).rows[0];
+    expect(afterPreview).toEqual(openingBefore);
+    await dialog.getByRole("button", { name: "Xem trước thay đổi trên trang hiện tại" }).click();
+    const confirmedComparison = dialog.getByRole("region", { name: "So sánh mẫu với trang hiện tại" });
+    await confirmedComparison.getByRole("checkbox").check();
+    const replacement = page.waitForResponse(
+      (response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${openingPageId}/template`) && response.request().method() === "POST",
+    );
+    await confirmedComparison.getByRole("button", { name: "Thay template trên trang hiện tại" }).click();
+    expect((await replacement).status()).toBe(200);
+    const replacedPage = (await db.query("SELECT content,version FROM m01.pages WHERE id=$1", [openingPageId])).rows[0] as { content: { templateId: string; elements: Array<Record<string, unknown>> }; version: number };
+    expect(replacedPage.content.templateId).toBe("one-hero-photo");
+    expect(replacedPage.content.elements).toHaveLength(3);
+    expect(Number(replacedPage.version)).toBe(Number(openingBefore.version) + 1);
+    await page.getByRole("button", { name: "Khôi phục nội dung trước khi thay template" }).click();
+    await expect.poll(async () => Number((await db.query("SELECT content,version FROM m01.pages WHERE id=$1", [openingPageId])).rows[0].version)).toBe(Number(openingBefore.version) + 2);
+    const restoredPage = (await db.query("SELECT content,version FROM m01.pages WHERE id=$1", [openingPageId])).rows[0] as { content: unknown; version: number };
+    expect(restoredPage.content).toEqual(openingBefore.content);
+    expect(Number(restoredPage.version)).toBe(Number(openingBefore.version) + 2);
+    await page.getByRole("button", { name: "Thư viện mẫu" }).click();
+    await expect(dialog).toBeVisible();
+    const created = page.waitForResponse(
+      (response) =>
+        response.url().endsWith(`/api/photobooks/${bookId}/pages`) && response.request().method() === "POST",
+    );
+    await dialog.getByRole("button", { name: "Thêm trang mới từ mẫu" }).click();
+    expect((await created).status()).toBe(201);
+
+    const savedPage = (
+      await db.query(
+        "SELECT id,content FROM m01.pages WHERE book_id=$1 AND page_order=2",
+        [bookId],
+      )
+    ).rows[0] as { id: string; content: { templateId: string; elements: Array<Record<string, unknown>> } };
+    expect(savedPage.content.templateId).toBe("one-hero-photo");
+    expect(savedPage.content.elements).toHaveLength(3);
+    expect(savedPage.content.elements.every((element) => typeof element.id === "string")).toBe(true);
+    expect(savedPage.content.elements.every((element) => !("mediaId" in element) && !("variantId" in element))).toBe(true);
+    expect(templatePageCreateRequests).toBe(1);
+    const openingAfter = (await db.query("SELECT content,version FROM m01.pages WHERE id=$1", [openingPageId])).rows[0];
+    expect(openingAfter.content).toEqual(openingBefore.content);
+    expect(Number(openingAfter.version)).toBe(Number(openingBefore.version) + 2);
+
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Quản lý trang" }).locator("xpath=../..").getByText("Trang 2: Page mới", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Mở trang 2 trong trình sửa" }).click();
+    await expect(page.getByRole("heading", { name: "Page mới", exact: true })).toBeVisible();
+    await expect(page.locator(`[data-element-type="shape"]`)).toHaveCount(1);
+    await expect(page.getByRole("article", { name: "Trang 2: Page mới" }).getByText("Một khoảnh khắc đáng nhớ", { exact: true })).toBeVisible();
+    page.once("dialog", (dialog) => dialog.accept());
+    const published = page.waitForResponse(
+      (response) => response.url().endsWith(`/api/photobooks/${bookId}/publish`) && response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Xuất bản", exact: true }).click();
+    expect((await published).status()).toBe(201);
+    await expect(page.getByText("PUBLISHED READER", { exact: false })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Page mới", exact: true })).toBeVisible();
+    const pdfPages = page.locator("[data-pdf-page]");
+    await expect(pdfPages).toHaveCount(2);
+    await expect(page.getByRole("article", { name: "Trang 2: Page mới" }).getByText("Một khoảnh khắc đáng nhớ", { exact: true })).toBeVisible();
+  } finally {
+    if (bookId) await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1", [bookId]);
+    await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1", [session]);
+    await db.end();
+  }
+});
 test("Photobook media picker requires explicit privacy choices and honors revocation", async ({ page, context, browser }) => {
   const db = new Pool({
     host: "127.0.0.1",
@@ -932,7 +1405,8 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     )).rows[0].id as string;
     const pageId = (await db.query("SELECT id FROM m01.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])).rows[0].id as string;
     const textElement = randomUUID();
-    await db.query("UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2::text,'type','text','text','Initial body'))) WHERE id=$1", [pageId, textElement]);
+    const independentElement = randomUUID();
+    await db.query("UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2::text,'type','text','text','Initial body'),jsonb_build_object('id',$3::text,'type','text','text','Independent body'))) WHERE id=$1", [pageId, textElement, independentElement]);
     await db.query(
       "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",
       [randomUUID(), bookId, owner, editor, spaceId],
@@ -1023,7 +1497,10 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await expect(ownerPage.getByLabel("Người đang chỉnh sửa").getByRole("listitem").filter({ hasText: "Editor" })).toBeVisible();
     const canonical = (await db.query("SELECT title,content,version FROM m01.pages WHERE id=$1", [pageId])).rows[0];
     expect(canonical.title).toBe("Latest pending title");
-    expect(canonical.content.elements).toEqual([{ id: textElement, type: "text", text: "Concurrent body" }]);
+    expect(canonical.content.elements).toEqual([
+      { id: textElement, type: "text", text: "Concurrent body" },
+      { id: independentElement, type: "text", text: "Independent body" },
+    ]);
     expect(Number(canonical.version)).toBeGreaterThan(1);
 
     await ownerPage.getByLabel("Nội dung chữ").fill("Concurrent body A");
@@ -1035,7 +1512,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
       expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
     ]);
 
-    await ownerPage.getByRole("button", { name: "Hoàn tác" }).click();
+    await ownerPage.getByRole("button", { name: "Hoàn tác", exact: true }).click();
     await Promise.all([
       expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body B"),
       expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body B"),
@@ -1046,7 +1523,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
       expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
     ]);
 
-    await ownerPage.getByRole("button", { name: "Làm lại" }).click();
+    await ownerPage.getByRole("button", { name: "Làm lại", exact: true }).click();
     await Promise.all([
       expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body A B"),
       expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body A B"),
@@ -1056,6 +1533,40 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
       expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
       expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
     ]);
+
+    const ownerCanvasLayer = ownerPage.getByLabel("Các lớp trên trang").locator('[data-element-id="' + textElement + '"]');
+    await ownerCanvasLayer.locator("button[aria-pressed]").click();
+    await ownerPage.getByLabel("X (%)").fill("18");
+    const layoutResponsePromise = ownerPage.waitForResponse((response) => response.url().endsWith("/layout") && response.request().method() === "PATCH");
+    await ownerPage.getByRole("button", { name: "Lưu bố cục" }).click();
+    const layoutResponse = await layoutResponsePromise;
+    expect(layoutResponse.status()).toBe(200);
+    await expect.poll(async () => (await db.query("SELECT element->'layout'->>'x' AS x FROM m01.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2", [pageId, textElement])).rows[0]?.x).toBe("0.18");
+    await expect(ownerPage.getByRole("button", { name: "Hoàn tác Canvas" })).toBeEnabled();
+
+    const editorIndependentLayer = editorPage.getByLabel("Các lớp trên trang").locator('[data-element-id="' + independentElement + '"]');
+    await editorIndependentLayer.locator("button[aria-pressed]").click();
+    await editorPage.getByLabel("X (%)").fill("25");
+    await editorPage.getByRole("button", { name: "Lưu bố cục" }).click();
+    await expect.poll(async () => (await db.query("SELECT element->'layout'->>'x' AS x FROM m01.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2", [pageId, independentElement])).rows[0]?.x).toBe("0.25");
+
+    await ownerPage.getByRole("button", { name: "Hoàn tác Canvas" }).click();
+    await expect.poll(async () => (await db.query("SELECT element->'layout'->>'x' AS x FROM m01.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2", [pageId, textElement])).rows[0]?.x).toBe("0.08");
+    await expect.poll(async () => (await db.query("SELECT element->'layout'->>'x' AS x FROM m01.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2", [pageId, independentElement])).rows[0]?.x).toBe("0.25");
+    await ownerPage.getByRole("button", { name: "Làm lại Canvas" }).click();
+    await expect.poll(async () => (await db.query("SELECT element->'layout'->>'x' AS x FROM m01.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2", [pageId, textElement])).rows[0]?.x).toBe("0.18");
+
+    await ownerCanvasLayer.locator("button[aria-pressed]").click();
+    await ownerPage.getByLabel("Y (%)").fill("30");
+    await ownerPage.getByRole("button", { name: "Lưu bố cục" }).click();
+    await expect.poll(async () => (await db.query("SELECT element->'layout'->>'y' AS y FROM m01.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2", [pageId, textElement])).rows[0]?.y).toBe("0.3");
+    await editorPage.getByLabel("Các lớp trên trang").locator('[data-element-id="' + textElement + '"]').locator("button[aria-pressed]").click();
+    await editorPage.getByLabel("Y (%)").fill("50");
+    await editorPage.getByRole("button", { name: "Lưu bố cục" }).click();
+    await expect.poll(async () => (await db.query("SELECT element->'layout'->>'y' AS y FROM m01.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2", [pageId, textElement])).rows[0]?.y).toBe("0.5");
+    await ownerPage.getByRole("button", { name: "Hoàn tác Canvas" }).click();
+    await expect(ownerPage.getByRole("status").filter({ hasText: "Lớp đã được thay đổi ở nơi khác" })).toBeVisible();
+    await expect.poll(async () => (await db.query("SELECT element->'layout'->>'y' AS y FROM m01.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2", [pageId, textElement])).rows[0]?.y).toBe("0.5");
 
     await ownerPage.reload();
     await expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible();

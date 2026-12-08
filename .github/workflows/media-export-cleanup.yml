@@ -1,0 +1,35 @@
+name: M02 expired export cleanup
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m02-media-export-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    if: vars.M02_EXPORT_CLEANUP_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "20.20.2"
+          cache: npm
+      - run: npm ci --omit=dev --legacy-peer-deps
+      - name: Clean expired export artifacts and orphaned parts
+        env:
+          DATABASE_URL: ${{ secrets.M02_EXPORT_DATABASE_URL }}
+          SUPABASE_STORAGE_URL: ${{ secrets.M02_EXPORT_STORAGE_URL }}
+          SUPABASE_STORAGE_SERVER_TOKEN: ${{ secrets.M02_EXPORT_STORAGE_SERVER_TOKEN }}
+          MEDIA_EXPORT_CLEANUP_BATCH_SIZE: ${{ vars.M02_EXPORT_CLEANUP_BATCH_SIZE || '100' }}
+        run: node scripts/media_export_cleanup_worker.mjs

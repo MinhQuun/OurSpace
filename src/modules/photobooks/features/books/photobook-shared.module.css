@@ -253,6 +253,21 @@
   font-size: 2.5rem;
   line-height: 1;
 }
+
+.readerCanvas {
+  position: relative;
+  width: min(100%, 42rem);
+  aspect-ratio: 0.707 / 1;
+  overflow: hidden;
+  margin: 1rem auto;
+  border: 1px solid #d8dee6;
+  background: #fffdf8;
+}
+
+.readerCanvas > span {
+  position: absolute;
+  box-sizing: border-box;
+}
 .openLink {
   display: inline-flex;
   min-height: 44px;

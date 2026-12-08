@@ -17,6 +17,7 @@ type DiaryEntry = {
   version: number;
 };
 
+type DiaryCursor = { eventDate: string; id: string };
 type DiaryMediaLink = { id: string; media_id: string; variant_id: string | null; media_title: string; mime_type: string };
 type PickerVariant = { id: string; mimeType: string };
 type PickerMedia = { id: string; title: string; mimeType: string; variants: PickerVariant[] };
@@ -71,6 +72,8 @@ function requestError(status: number) {
 
 export default function DiaryTimeline() {
   const [entries, setEntries] = useState<DiaryEntry[]>([]);
+  const [nextCursor, setNextCursor] = useState<DiaryCursor | null>(null);
+  const [loadingMoreEntries, setLoadingMoreEntries] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [dirty, setDirty] = useState(false);
@@ -146,9 +149,10 @@ export default function DiaryTimeline() {
         setError(requestError(response.status));
         return;
       }
-      const data: { entries?: DiaryEntry[] } = await response.json();
+      const data: { entries?: DiaryEntry[]; nextCursor?: DiaryCursor | null } = await response.json();
       const rows = Array.isArray(data.entries) ? data.entries : [];
       setEntries(rows);
+      setNextCursor(data.nextCursor ?? null);
       const nextId = preferId ?? selectedId ?? rows[0]?.id ?? null;
       const selected = rows.find((entry) => entry.id === nextId);
       setSelectedId(selected?.id ?? null);
@@ -174,6 +178,32 @@ export default function DiaryTimeline() {
     }
   }, [selectedId]);
 
+  async function loadMoreEntries() {
+    const cursor = nextCursor;
+    if (!cursor || loadingMoreEntries) return;
+    setLoadingMoreEntries(true);
+    setError("");
+    try {
+      const params = new URLSearchParams({ beforeEventDate: cursor.eventDate, beforeId: cursor.id });
+      const response = await fetch(`/api/diary?${params}`, { cache: "no-store", credentials: "same-origin" });
+      if (!response.ok) {
+        setError(requestError(response.status));
+        return;
+      }
+      const data: { entries?: DiaryEntry[]; nextCursor?: DiaryCursor | null } = await response.json();
+      const rows = Array.isArray(data.entries) ? data.entries : [];
+      setEntries((current) => {
+        const known = new Set(current.map((entry) => entry.id));
+        return [...current, ...rows.filter((entry) => !known.has(entry.id))];
+      });
+      setNextCursor(data.nextCursor ?? null);
+    } catch {
+      setError("Không kết nối được để tải thêm nhật ký. Các mục đang xem vẫn được giữ lại.");
+    } finally {
+      setLoadingMoreEntries(false);
+    }
+  }
+
   useEffect(() => {
     let active = true;
     void fetch("/api/diary", { cache: "no-store", credentials: "same-origin" })
@@ -184,10 +214,11 @@ export default function DiaryTimeline() {
           setEntries([]);
           return;
         }
-        const data: { entries?: DiaryEntry[] } = await response.json();
+        const data: { entries?: DiaryEntry[]; nextCursor?: DiaryCursor | null } = await response.json();
         if (!active) return;
         const rows = Array.isArray(data.entries) ? data.entries : [];
         setEntries(rows);
+        setNextCursor(data.nextCursor ?? null);
         const first = rows[0];
         if (first) {
           setSelectedId(first.id);
@@ -706,6 +737,11 @@ export default function DiaryTimeline() {
                 </li>
               ))}
             </ol>
+          )}
+          {nextCursor && (
+            <button type="button" onClick={() => void loadMoreEntries()} disabled={loadingMoreEntries || loading}>
+              {loadingMoreEntries ? "Đang tải thêm…" : "Tải nhật ký cũ hơn"}
+            </button>
           )}
         </section>
 

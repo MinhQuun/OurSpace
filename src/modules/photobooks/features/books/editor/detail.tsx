@@ -8,17 +8,30 @@ import PhotobookPublishedDraftEditor from "./published-draft-editor";
 import PhotobookPageMedia from "../page-media/page-media";
 import PhotobookPdfExport from "../pdf-export/pdf-export";
 import PhotobookAdvancedLayoutEditor from "./advanced-layout-editor";
+import PhotobookTemplateLibrary from "../templates/template-library";
+import { photobookTypographyStyle } from "../typography";
 
-type TextElement = { id: string; type: "text"; text: string };
+type TextElement = { id: string; type: "text"; text: string; role?: "body" | "canvas"; typography?: unknown };
 type StickerElement = { id: string; type: "sticker"; emoji: string };
-type BookDetail = { id: string; title: string; description: string | null; orientation: "portrait" | "landscape"; status: string; version: string; can_edit: boolean; can_manage_pages: boolean; can_manage_page_access: boolean; pages: { id: string; pageOrder: number; title: string; version: number; accessMode?: "inherited" | "private"; canManage?: boolean; content: { elements: unknown[] } }[]; deletedPages: { id: string; pageOrder: number; title: string; version: number; accessMode: "inherited" | "private" }[] };
+type ShapeElement = { id: string; type: "shape"; shape: "rectangle" | "ellipse"; fillColor: string; borderColor: string; borderWidth: number; opacity: number; rotation?: number; layout?: { x: number; y: number; width: number; height: number } };
+type BookDetail = { id: string; title: string; description: string | null; orientation: "portrait" | "landscape"; status: string; version: string; can_edit: boolean; can_manage_pages: boolean; can_manage_page_access: boolean; pages: { id: string; pageOrder: number; title: string; version: number; accessMode?: "inherited" | "private"; canManage?: boolean; content: { elements: unknown[]; background?: { type: "background"; color: string } } }[]; deletedPages: { id: string; pageOrder: number; title: string; version: number; accessMode: "inherited" | "private" }[] };
 type EditablePage = BookDetail["pages"][number];
 type RecoveryPage = Pick<EditablePage, "id" | "pageOrder" | "title" | "version" | "accessMode">;
 
 function pageTextElement(page: EditablePage | undefined): TextElement | undefined {
-  return page?.content.elements.find((element): element is TextElement =>
-    !!element && typeof element === "object" && (!("hidden" in element) || element.hidden !== true) && "type" in element && element.type === "text" &&
+  const textElements = (page?.content.elements ?? []).filter((element): element is TextElement =>
+    !!element && typeof element === "object" && (! ("hidden" in element) || element.hidden !== true) && "type" in element && element.type === "text" &&
     "id" in element && typeof element.id === "string" && "text" in element && typeof element.text === "string",
+  );
+  return textElements.find((element) => element.role === "body") ??
+    textElements.find((element) => element.role !== "canvas");
+}
+
+function pageCanvasTextElements(page: EditablePage | undefined): TextElement[] {
+  return (page?.content.elements ?? []).filter((element): element is TextElement =>
+    !!element && typeof element === "object" && (! ("hidden" in element) || element.hidden !== true) && "type" in element && element.type === "text" &&
+    "role" in element && element.role === "canvas" && "id" in element && typeof element.id === "string" &&
+    "text" in element && typeof element.text === "string",
   );
 }
 
@@ -28,6 +41,20 @@ function pageStickerElements(page: EditablePage | undefined): StickerElement[] {
     "type" in element && element.type === "sticker" && "id" in element && typeof element.id === "string" &&
     "emoji" in element && typeof element.emoji === "string",
   );
+}
+
+function pageCanvasShapeElements(page: EditablePage | undefined): ShapeElement[] {
+  return (page?.content.elements ?? []).filter((element): element is ShapeElement => {
+    if (!element || typeof element !== "object" || !("id" in element) || typeof element.id !== "string" ||
+      !("type" in element) || element.type !== "shape" || !("shape" in element) ||
+      (element.shape !== "rectangle" && element.shape !== "ellipse") || !("fillColor" in element) ||
+      typeof element.fillColor !== "string" || !/^#[0-9a-fA-F]{6}$/.test(element.fillColor) ||
+      !("borderColor" in element) || typeof element.borderColor !== "string" || !/^#[0-9a-fA-F]{6}$/.test(element.borderColor) ||
+      !("borderWidth" in element) || typeof element.borderWidth !== "number" || element.borderWidth < 0 || element.borderWidth > 24 ||
+      !("opacity" in element) || typeof element.opacity !== "number" || element.opacity < 0 || element.opacity > 1 ||
+      ("hidden" in element && element.hidden === true)) return false;
+    return true;
+  });
 }
 
 function PagePrivacyManager({
@@ -133,6 +160,7 @@ function PagePrivacyManager({
 function PageStructureManager({
   bookId,
   bookVersion,
+  orientation,
   pages,
   deletedPages,
   selectedPageId,
@@ -141,6 +169,7 @@ function PageStructureManager({
 }: {
   bookId: string;
   bookVersion: string;
+  orientation: "portrait" | "landscape";
   pages: EditablePage[];
   deletedPages: BookDetail["deletedPages"];
   selectedPageId: string | null;
@@ -149,14 +178,17 @@ function PageStructureManager({
 }) {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
+  const [templateLibraryOpen, setTemplateLibraryOpen] = useState(false);
+  const [selectedTemplateId, setSelectedTemplateId] = useState("blank-canvas");
   const pendingCommands = useRef(new Map<string, string>());
   const pendingRecoveryCommands = useRef(new Map<string, string>());
+  const [currentTemplateRecovery, setCurrentTemplateRecovery] = useState<{ recoveryId: string; pageId: string; pageVersion: number } | null>(null);
 
   const manageablePages = pages.filter((page) => page.canManage);
 
-  const createPage = async (source?: EditablePage) => {
+  const createPage = async (source?: EditablePage, templateId?: string) => {
     if (busy) return;
-    const key = `${source ? `duplicate:${source.id}:${source.version}` : "blank"}:${bookVersion}`;
+    const key = `${templateId ? `template:${templateId}` : source ? `duplicate:${source.id}:${source.version}` : "blank"}:${bookVersion}`;
     const commandId = pendingCommands.current.get(key) ?? crypto.randomUUID();
     pendingCommands.current.set(key, commandId);
     setBusy(true);
@@ -169,7 +201,7 @@ function PageStructureManager({
         body: JSON.stringify({
           commandId,
           expectedBookVersion: bookVersion,
-          ...(source ? { sourcePageId: source.id, expectedPageVersion: source.version } : {}),
+          ...(templateId ? { templateId } : source ? { sourcePageId: source.id, expectedPageVersion: source.version } : {}),
         }),
       });
       if (!response.ok) {
@@ -181,11 +213,86 @@ function PageStructureManager({
             : "Chưa thể lưu thay đổi trang. Hãy tải lại và thử lại.");
         return;
       }
+      const result = (await response.json()) as { pageId?: unknown };
       pendingCommands.current.delete(key);
       await onChanged();
-      setFeedback(source ? "Đã sao chép trang." : "Đã thêm trang trống.");
+      if (templateId) {
+        if (typeof result.pageId === "string") onSelectPage(result.pageId);
+        setTemplateLibraryOpen(false);
+      }
+      setFeedback(templateId ? "Đã thêm trang từ mẫu." : source ? "Đã sao chép trang." : "Đã thêm trang trống.");
     } catch {
       setFeedback("Kết nối bị gián đoạn. Thử lại để xác nhận thao tác đã lưu hay chưa.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const replaceCurrentPageTemplate = async (templateId: string, expectedPageVersion: number) => {
+    const currentPage = pages.find((page) => page.id === selectedPageId);
+    if (busy || !currentPage || currentPage.version !== expectedPageVersion) return;
+    const key = `template-replace:${currentPage.id}:${currentPage.version}:${templateId}:${bookVersion}`;
+    const commandId = pendingCommands.current.get(key) ?? crypto.randomUUID();
+    pendingCommands.current.set(key, commandId);
+    setBusy(true);
+    setFeedback("");
+    try {
+      const response = await fetch(`/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(currentPage.id)}/template`, {
+        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ commandId, expectedBookVersion: bookVersion, expectedPageVersion, templateId, confirmed: true }),
+      });
+      if (!response.ok) {
+        if (response.status < 500) pendingCommands.current.delete(key);
+        setFeedback(response.status === 409 ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi áp dụng template." : response.status === 403
+          ? "Chưa thể thay template: quyền chỉnh sửa hoặc quyền ảnh đã thay đổi."
+          : "Chưa thể thay template. Nội dung hiện tại vẫn còn nguyên.");
+        return;
+      }
+      const result = await response.json() as { recoveryId?: unknown; pageVersion?: unknown };
+      pendingCommands.current.delete(key);
+      if (typeof result.recoveryId !== "string" || typeof result.pageVersion !== "number") throw new Error("Missing template recovery receipt");
+      setCurrentTemplateRecovery({ recoveryId: result.recoveryId, pageId: currentPage.id, pageVersion: result.pageVersion });
+      await onChanged();
+      setTemplateLibraryOpen(false);
+      setFeedback("Đã thay template. Nội dung cũ có thể khôi phục trong 30 ngày.");
+    } catch {
+      setFeedback("Kết nối bị gián đoạn. Tải lại trang để kiểm tra template và trạng thái khôi phục.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const restoreCurrentPageTemplate = async () => {
+    const recovery = currentTemplateRecovery;
+    const currentPage = recovery ? pages.find((page) => page.id === recovery.pageId) : undefined;
+    if (busy || !recovery || !currentPage) return;
+    if (currentPage.version !== recovery.pageVersion) {
+      setFeedback("Trang đã được chỉnh sửa sau khi thay template. Tải lại và không thể khôi phục tự động để tránh ghi đè thay đổi mới.");
+      return;
+    }
+    const key = `template-restore:${recovery.recoveryId}:${currentPage.version}:${bookVersion}`;
+    const commandId = pendingRecoveryCommands.current.get(key) ?? crypto.randomUUID();
+    pendingRecoveryCommands.current.set(key, commandId);
+    setBusy(true);
+    setFeedback("");
+    try {
+      const response = await fetch(`/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(currentPage.id)}/template/restore`, {
+        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ commandId, expectedBookVersion: bookVersion, expectedPageVersion: currentPage.version, recoveryId: recovery.recoveryId, confirmed: true }),
+      });
+      if (!response.ok) {
+        if (response.status < 500) pendingRecoveryCommands.current.delete(key);
+        setFeedback(response.status === 409 ? "Trang đã thay đổi sau khi áp dụng template. Tải lại rồi thử khôi phục." : response.status === 403
+          ? "Không thể khôi phục vì quyền trang hoặc quyền đọc ảnh cũ đã thay đổi."
+          : "Chưa thể khôi phục nội dung trang.");
+        return;
+      }
+      pendingRecoveryCommands.current.delete(key);
+      await onChanged();
+      setCurrentTemplateRecovery(null);
+      setFeedback("Đã khôi phục nội dung trang trước khi thay template.");
+    } catch {
+      setFeedback("Kết nối bị gián đoạn khi khôi phục. Tải lại trang để kiểm tra trạng thái.");
     } finally {
       setBusy(false);
     }
@@ -294,6 +401,9 @@ function PageStructureManager({
     <section className={styles.createCard} aria-labelledby="page-structure-title">
       <div className={styles.sectionHeading}>
         <h2 id="page-structure-title">Quản lý trang</h2>
+        <button className={styles.inlineButton} type="button" onClick={() => setTemplateLibraryOpen(true)} disabled={busy}>
+          Thư viện mẫu
+        </button>
         <button className={styles.inlineButton} type="button" onClick={() => void createPage()} disabled={busy}>
           {busy ? "Đang lưu…" : "Thêm trang trống"}
         </button>
@@ -380,6 +490,27 @@ function PageStructureManager({
             </ol>
           )}
         </section>
+      )}
+      {templateLibraryOpen && (
+        <PhotobookTemplateLibrary
+          currentPage={pages.find((page) => page.id === selectedPageId) ?? null}
+          orientation={orientation}
+          selectedTemplateId={selectedTemplateId}
+          busy={busy}
+          feedback={feedback}
+          onSelect={setSelectedTemplateId}
+          onApply={(templateId) => void createPage(undefined, templateId)}
+          onReplaceCurrent={(templateId, expectedPageVersion) => void replaceCurrentPageTemplate(templateId, expectedPageVersion)}
+          onClose={() => setTemplateLibraryOpen(false)}
+        />
+      )}
+      {currentTemplateRecovery && (
+        <div className={styles.createCard} role="region" aria-label="Khôi phục template trang">
+          <p className={styles.help}>Nội dung trang trước đó được lưu để khôi phục đến 30 ngày.</p>
+          <button className={styles.inlineButton} type="button" onClick={() => void restoreCurrentPageTemplate()} disabled={busy}>
+            Khôi phục nội dung trước khi thay template
+          </button>
+        </div>
       )}
       {feedback && <p role="status" className={styles.help}>{feedback}</p>}
     </section>
@@ -528,7 +659,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           </ol>
         </nav>
       )}
-      <section className={styles.createCard} aria-labelledby="opening-page-title">
+      <section className={styles.createCard} style={displayPage?.content.background ? { backgroundColor: displayPage.content.background.color } : undefined} aria-labelledby="opening-page-title">
         <p className={styles.kicker}>TRANG {displayPage?.pageOrder ?? 1}</p>
         <h2 id="opening-page-title">{displayPage?.title ?? "Trang mở đầu"}</h2>
         {pageTextElement(displayPage)?.text && <p className={styles.lede}>{pageTextElement(displayPage)?.text}</p>}
@@ -536,7 +667,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           book.status === "draft" ? (
             <>
               <PhotobookCollaborationEditor
-                key={displayPage.id}
+                key={`${displayPage.id}:collaboration`}
                 bookId={bookId}
                 pageId={displayPage.id}
                 title={displayPage.title}
@@ -545,10 +676,11 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                 onSaved={loadBook}
               />
               <PhotobookAdvancedLayoutEditor
-                key={`${displayPage.id}:${displayPage.version}`}
+                key={`${displayPage.id}:layout`}
                 bookId={bookId}
                 pageId={displayPage.id}
                 pageVersion={displayPage.version}
+                backgroundColor={displayPage.content.background?.color ?? null}
                 orientation={book.orientation}
                 elements={displayPage.content.elements}
                 onSaved={loadBook}
@@ -576,6 +708,22 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                 ))}
               </div>
             )}
+            {pageCanvasTextElements(displayPage).map((element) => (
+              <p className={styles.lede} style={photobookTypographyStyle(element.typography)} key={element.id}>{element.text}</p>
+            ))}
+            {pageCanvasShapeElements(displayPage).length > 0 && (
+              <div className={styles.readerCanvas} role="img" aria-label="Các hình trên trang photobook">
+                {pageCanvasShapeElements(displayPage).map((shape) => {
+                  const layout = shape.layout ?? { x: 0.4, y: 0.4, width: 0.2, height: 0.2 };
+                  return <span key={shape.id} data-element-type="shape" data-element-id={shape.id} style={{
+                    left: `${layout.x * 100}%`, top: `${layout.y * 100}%`, width: `${layout.width * 100}%`, height: `${layout.height * 100}%`,
+                    backgroundColor: shape.fillColor, border: `${shape.borderWidth}px solid ${shape.borderColor}`,
+                    borderRadius: shape.shape === "ellipse" ? "50%" : "0.15rem", opacity: shape.opacity,
+                    transform: `rotate(${shape.rotation ?? 0}deg)`,
+                  }} />;
+                })}
+              </div>
+            )}
           </>
         )}
         {displayPage && <PhotobookPageMedia bookId={bookId} pageId={displayPage.id} pageVersion={displayPage.version} elements={displayPage.content.elements} canEdit={book.can_edit && book.status === "draft"} onPlaced={loadBook} />}
@@ -593,6 +741,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
         <PageStructureManager
           bookId={bookId}
           bookVersion={book.version}
+          orientation={book.orientation}
           pages={book.pages}
           deletedPages={book.deletedPages}
           selectedPageId={displayPage?.id ?? null}

@@ -134,7 +134,7 @@ function Preview({ item }: { item: Media }) {
   const [failed, setFailed] = useState(false);
   if (
     failed ||
-    !["image/jpeg", "image/png", "image/webp"].includes(item.mimeType)
+    !["image/jpeg", "image/png", "image/webp", "image/heic"].includes(item.mimeType)
   ) {
     return <div className={styles.fallback}>Chưa có bản xem trước</div>;
   }

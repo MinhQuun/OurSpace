@@ -94,8 +94,21 @@ export function diaryHttpHandler(deps: {
       try {
         const access = await authorize(request, "diary_entry_read", false);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
-        return json({ entries: await deps.diary.list(access.session) });
+        const params = request.nextUrl.searchParams;
+        const keys = [...params.keys()];
+        const allowed = keys.every((key) => key === "beforeEventDate" || key === "beforeId");
+        const beforeEventDate = params.get("beforeEventDate");
+        const beforeId = params.get("beforeId");
+        if (
+          !allowed ||
+          (beforeEventDate === null) !== (beforeId === null) ||
+          (beforeEventDate !== null && params.getAll("beforeEventDate").length !== 1) ||
+          (beforeId !== null && params.getAll("beforeId").length !== 1)
+        ) return json({ error: "invalid_input" }, 400);
+        const cursor = beforeEventDate !== null && beforeId !== null
+          ? { eventDate: beforeEventDate, id: beforeId }
+          : undefined;
+        return json(await deps.diary.list(access.session, cursor));
       } catch (error) {
         return failure(error);
       }

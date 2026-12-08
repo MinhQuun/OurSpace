@@ -145,6 +145,20 @@ test("private Diary Timeline uses Event Date and prevents silent overwrites", as
       return response.status;
     }, draft.id);
     expect(outsiderDetail).toBe(404);
+
+    const olderHistory = await db.query<{ id: string }>(
+      "SELECT app_internal.create_diary_entry($1,gen_random_uuid(),date '2019-01-01'+item,'Lịch sử '||item::text,'Entry beyond the first two hundred') AS id FROM generate_series(1,205) item",
+      [hashes[0]],
+    );
+    entryIds.push(...olderHistory.rows.map((row) => row.id));
+    await page.goto("/diary");
+    const fullTimeline = page.getByRole("listitem");
+    await expect(fullTimeline).toHaveCount(100);
+    await page.getByRole("button", { name: "Tải nhật ký cũ hơn" }).click();
+    await expect(fullTimeline).toHaveCount(200);
+    await page.getByRole("button", { name: "Tải nhật ký cũ hơn" }).click();
+    await expect(fullTimeline).toHaveCount(207);
+    await expect(fullTimeline.last()).toContainText("Lịch sử 1");
   } finally {
     if (entryIds.length) {
       await db.query(

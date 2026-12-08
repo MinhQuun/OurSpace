@@ -14,10 +14,10 @@ export type CalendarEvent = {
   start_date: string;
   end_date: string | null;
   time_zone: string | null;
-  start_local: Date | null;
+  start_local: string | null;
   start_at: Date | null;
   start_offset_minutes: number | null;
-  end_local: Date | null;
+  end_local: string | null;
   end_at: Date | null;
   end_offset_minutes: number | null;
   created_at: Date;
@@ -234,7 +234,11 @@ export class CoupleCalendarService {
       throw new AuthProviderError("invalid_input");
     try {
       const result = await this.db.query<CalendarEvent>(
-        "SELECT * FROM app_internal.list_calendar_events($1,$2::date,$3::date)",
+        `SELECT id,title,category,description,status,is_all_day,
+          start_date::text AS start_date,end_date::text AS end_date,time_zone,
+          start_local::text AS start_local,start_at,start_offset_minutes,
+          end_local::text AS end_local,end_at,end_offset_minutes,created_at,updated_at,version
+          FROM app_internal.list_calendar_events($1,$2::date,$3::date)`,
         [tokenHash, from, through],
       );
       return result.rows;

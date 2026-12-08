@@ -87,29 +87,15 @@ function offsetAt(epochMilliseconds: number, timeZone: string) {
   return (localAsUtc - roundedMilliseconds) / 60_000;
 }
 
-export function resolveLocalDateTime(
-  localDateTime: string,
-  timeZone: string,
-  selectedOffsetMinutes?: number,
-) {
+export function possibleOffsetMinutes(localDateTime: string, timeZone: string) {
   const local = parseLocalDateTime(localDateTime);
   if (typeof timeZone !== "string" || !timeZone || timeZone.length > 100)
     throw new InvalidCalendarTimeError();
-  let formatter: Intl.DateTimeFormat;
   try {
-    formatter = new Intl.DateTimeFormat("en-CA", { timeZone });
+    new Intl.DateTimeFormat("en-CA", { timeZone });
   } catch {
     throw new InvalidCalendarTimeError();
   }
-  void formatter;
-
-  if (
-    selectedOffsetMinutes !== undefined &&
-    (!Number.isInteger(selectedOffsetMinutes) ||
-      selectedOffsetMinutes < -840 ||
-      selectedOffsetMinutes > 840)
-  )
-    throw new InvalidCalendarTimeError();
 
   const localAsUtc = Date.UTC(
     local.year,
@@ -122,28 +108,46 @@ export function resolveLocalDateTime(
   for (let delta = -36; delta <= 36; delta += 6) {
     possibleOffsets.add(offsetAt(localAsUtc + delta * 60 * 60 * 1000, timeZone));
   }
-  const candidates = [...possibleOffsets]
+  return [...possibleOffsets]
     .map((offsetMinutes) => ({
       offsetMinutes,
       epochMilliseconds: localAsUtc - offsetMinutes * 60_000,
     }))
     .filter((candidate) =>
-      sameLocalTime(
-        localParts(candidate.epochMilliseconds, timeZone),
-        local,
-      ),
+      sameLocalTime(localParts(candidate.epochMilliseconds, timeZone), local),
     )
-    .sort((left, right) => left.epochMilliseconds - right.epochMilliseconds);
+    .sort((left, right) => left.epochMilliseconds - right.epochMilliseconds)
+    .map((candidate) => candidate.offsetMinutes);
+}
 
-  if (candidates.length === 0) throw new InvalidCalendarTimeError();
-  if (candidates.length > 1 && selectedOffsetMinutes === undefined)
+export function resolveLocalDateTime(
+  localDateTime: string,
+  timeZone: string,
+  selectedOffsetMinutes?: number,
+) {
+  const local = parseLocalDateTime(localDateTime);
+  if (
+    selectedOffsetMinutes !== undefined &&
+    (!Number.isInteger(selectedOffsetMinutes) ||
+      selectedOffsetMinutes < -840 ||
+      selectedOffsetMinutes > 840)
+  )
     throw new InvalidCalendarTimeError();
-  const selected = candidates.find(
-    (candidate) =>
-      selectedOffsetMinutes === undefined ||
-      candidate.offsetMinutes === selectedOffsetMinutes,
+  const offsets = possibleOffsetMinutes(localDateTime, timeZone);
+  if (offsets.length === 0) throw new InvalidCalendarTimeError();
+  if (offsets.length > 1 && selectedOffsetMinutes === undefined)
+    throw new InvalidCalendarTimeError();
+  const offsetMinutes =
+    selectedOffsetMinutes === undefined ? offsets[0] : selectedOffsetMinutes;
+  if (!offsets.includes(offsetMinutes)) throw new InvalidCalendarTimeError();
+  const localAsUtc = Date.UTC(
+    local.year,
+    local.month - 1,
+    local.day,
+    local.hour,
+    local.minute,
   );
-  if (!selected) throw new InvalidCalendarTimeError();
+  const epochMilliseconds = localAsUtc - offsetMinutes * 60_000;
 
   const year = String(local.year).padStart(4, "0");
   const month = String(local.month).padStart(2, "0");
@@ -153,7 +157,7 @@ export function resolveLocalDateTime(
   return {
     local: `${year}-${month}-${day}T${hour}:${minute}:00`,
     timeZone,
-    offsetMinutes: selected.offsetMinutes,
-    instant: new Date(selected.epochMilliseconds).toISOString(),
+    offsetMinutes,
+    instant: new Date(epochMilliseconds).toISOString(),
   };
 }

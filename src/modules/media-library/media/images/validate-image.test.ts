@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import sharp from "sharp";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
+vi.mock("server-only", () => ({}));
 import { validateImage, InvalidMediaError } from "./validate-image";
 const limits = { maxBytes: 100_000, maxPixels: 10_000, timeoutSeconds: 5 };
 for (const format of ["jpeg", "png", "webp"] as const) {
@@ -61,4 +63,36 @@ test("rejects unsupported or spoofed payloads and invalid configuration", async 
     await expect(
       validateImage(bytes, "image/png", { ...limits, maxPixels }),
     ).rejects.toThrow(InvalidMediaError);
+});
+
+test("decodes a real CC0 HEIC fixture while preserving the exact original bytes", async () => {
+  const bytes = readFileSync("e2e/fixtures/heic-cc0-chart.heic");
+  const heicLimits = { maxBytes: 300_000, maxPixels: 2_000_000, timeoutSeconds: 5 };
+  const result = await validateImage(bytes, "image/heic", heicLimits);
+  expect(result).toMatchObject({
+    mimeType: "image/heic",
+    width: 1600,
+    height: 1200,
+    frames: 1,
+    byteSize: bytes.length,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+  });
+  expect(result.bytes).toEqual(bytes);
+  expect(await sharp(result.processingBytes).metadata()).toMatchObject({
+    format: "png",
+    width: 1600,
+    height: 1200,
+  });
+  await expect(validateImage(bytes, "image/jpeg", heicLimits)).rejects.toThrow(
+    InvalidMediaError,
+  );
+  await expect(
+    validateImage(bytes.subarray(0, 100_000), "image/heic", heicLimits),
+  ).rejects.toThrow(InvalidMediaError);
+  await expect(
+    validateImage(bytes, "image/heic", { ...heicLimits, maxPixels: 1_000_000 }),
+  ).rejects.toThrow(InvalidMediaError);
+  await expect(
+    validateImage(bytes, "image/heic", { ...heicLimits, maxBytes: bytes.length - 1 }),
+  ).rejects.toThrow(InvalidMediaError);
 });

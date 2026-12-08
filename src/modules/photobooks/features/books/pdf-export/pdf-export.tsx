@@ -3,22 +3,25 @@
 import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import styles from "./pdf-export.module.css";
+import { parsePhotobookImageCrop, photobookImageCropStyle, photobookTypographyStyle, type PhotobookImageCrop } from "../typography";
 
 type PdfImage = {
   id: string;
   type: "image";
   mediaId: string;
   variantId: string | null;
+  crop?: PhotobookImageCrop;
 };
 
-type PdfText = { id: string; type: "text"; text: string };
+type PdfText = { id: string; type: "text"; text: string; typography?: unknown };
 type PdfSticker = { id: string; type: "sticker"; emoji: string };
-type PdfElement = PdfImage | PdfText | PdfSticker;
+type PdfShape = { id: string; type: "shape"; shape: "rectangle" | "ellipse"; fillColor: string; borderColor: string; borderWidth: number; opacity: number; rotation?: number; layout?: { x: number; y: number; width: number; height: number } };
+type PdfElement = PdfImage | PdfText | PdfSticker | PdfShape;
 type PdfPage = {
   id: string;
   pageOrder: number;
   title: string;
-  content: { elements: unknown[] };
+  content: { elements: unknown[]; background?: { type: "background"; color: string } };
 };
 type PdfBook = {
   id: string;
@@ -34,6 +37,11 @@ function isPdfElement(value: unknown): value is PdfElement {
   if (!("id" in value) || typeof value.id !== "string") return false;
   if (value.type === "text") return "text" in value && typeof value.text === "string";
   if (value.type === "sticker") return "emoji" in value && typeof value.emoji === "string";
+  if (value.type === "shape") return "shape" in value && (value.shape === "rectangle" || value.shape === "ellipse") &&
+    "fillColor" in value && typeof value.fillColor === "string" && /^#[0-9a-fA-F]{6}$/.test(value.fillColor) &&
+    "borderColor" in value && typeof value.borderColor === "string" && /^#[0-9a-fA-F]{6}$/.test(value.borderColor) &&
+    "borderWidth" in value && typeof value.borderWidth === "number" && value.borderWidth >= 0 && value.borderWidth <= 24 &&
+    "opacity" in value && typeof value.opacity === "number" && value.opacity >= 0 && value.opacity <= 1;
   return value.type === "image" && "mediaId" in value && typeof value.mediaId === "string" &&
     "variantId" in value && (value.variantId === null || typeof value.variantId === "string");
 }
@@ -102,8 +110,12 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
         return clone;
       });
       const overflowing = measuredNodes.flatMap((page, index) => {
-        const childHeight = Array.from(page.children).reduce((total, child) =>
-          total + child.getBoundingClientRect().height, 0);
+        const childHeight = Array.from(page.children).reduce((total, child) => {
+          const position = window.getComputedStyle(child).position;
+          return position === "absolute" || position === "fixed"
+            ? total
+            : total + child.getBoundingClientRect().height;
+        }, 0);
         return page.scrollHeight > page.clientHeight + 2 || page.scrollWidth > page.clientWidth + 2 ||
           childHeight > page.clientHeight + 2 ? [index + 1] : [];
       });
@@ -243,7 +255,7 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
       >
         <style>{`@page { size: A4 ${book.orientation}; margin: 12mm; }`}</style>
         {pages.map((page, pageIndex) => (
-          <article className={`${styles.page} ${pageIndex === pages.length - 1 ? styles.lastPage : ""}`} data-pdf-page={pageIndex + 1} aria-label={`Trang ${pageIndex + 1}: ${page.title}`} key={page.id}>
+          <article className={`${styles.page} ${pageIndex === pages.length - 1 ? styles.lastPage : ""}`} style={page.content.background ? { backgroundColor: page.content.background.color } : undefined} data-pdf-page={pageIndex + 1} aria-label={`Trang ${pageIndex + 1}: ${page.title}`} key={page.id}>
             <header className={styles.pageHeader}>
               <p>{book.title}</p>
               <p className={styles.pageTitle}>{page.title}</p>
@@ -252,11 +264,12 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
               if (raw && typeof raw === "object" && "hidden" in raw && raw.hidden === true) return null;
               if (!isPdfElement(raw)) return null;
               if (raw.type === "text") {
-                return <p className={styles.text} key={raw.id}>{raw.text}</p>;
+                return <p className={styles.text} style={photobookTypographyStyle(raw.typography)} key={raw.id}>{raw.text}</p>;
               }
               if (raw.type === "sticker") {
                 return <span className={styles.sticker} role="img" aria-label={`Sticker ${raw.emoji}`} key={raw.id}>{raw.emoji}</span>;
               }
+              if (raw.type === "shape") return null;
               const key = `${page.id}:${raw.id}`;
               return (
                 <figure className={styles.image} key={raw.id}>
@@ -268,12 +281,26 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
                     width={1200}
                     height={900}
                     unoptimized
+                    style={photobookImageCropStyle(parsePhotobookImageCrop(raw.crop))}
                     onLoad={() => setLoadedImages((current) => current.includes(key) ? current : [...current, key])}
                     onError={() => setFailedImages((current) => current.includes(key) ? current : [...current, key])}
                   />
                 </figure>
               );
             })}
+            {page.content.elements.filter((value): value is PdfShape => isPdfElement(value) && value.type === "shape" && !("hidden" in value && value.hidden === true)).length > 0 && (
+              <div className={styles.shapeCanvas} aria-label="Hình trên trang PDF">
+                {page.content.elements.filter((value): value is PdfShape => isPdfElement(value) && value.type === "shape" && !("hidden" in value && value.hidden === true)).map((shape) => {
+                  const layout = shape.layout ?? { x: 0.4, y: 0.4, width: 0.2, height: 0.2 };
+                  return <span key={shape.id} data-pdf-shape={shape.id} style={{
+                    left: `${layout.x * 100}%`, top: `${layout.y * 100}%`, width: `${layout.width * 100}%`, height: `${layout.height * 100}%`,
+                    backgroundColor: shape.fillColor, border: `${shape.borderWidth}px solid ${shape.borderColor}`,
+                    borderRadius: shape.shape === "ellipse" ? "50%" : "0.15rem", opacity: shape.opacity,
+                    transform: `rotate(${shape.rotation ?? 0}deg)`,
+                  }} />;
+                })}
+              </div>
+            )}
             <footer>{pageIndex + 1} / {pages.length}</footer>
           </article>
         ))}

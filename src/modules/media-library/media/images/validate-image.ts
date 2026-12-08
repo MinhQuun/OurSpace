@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import sharp from "sharp";
+import { decodeHeicToPng } from "./decode-heic.server";
 
 export class InvalidMediaError extends Error {
   constructor() {
@@ -11,6 +12,27 @@ export type ImageLimits = {
   maxPixels: number;
   timeoutSeconds: number;
 };
+
+function isHeic(bytes: Buffer) {
+  if (bytes.toString("ascii", 4, 8) !== "ftyp") return false;
+  const size32 = bytes.readUInt32BE(0);
+  const headerSize = size32 === 1 ? 16 : 8;
+  const boxSize = size32 === 1
+    ? Number(bytes.readBigUInt64BE(8))
+    : size32 === 0
+      ? bytes.length
+      : size32;
+  if (
+    boxSize < headerSize + 8 ||
+    boxSize > bytes.length ||
+    (boxSize - headerSize - 8) % 4 !== 0
+  )
+    return false;
+  const brands = [bytes.toString("ascii", headerSize, headerSize + 4)];
+  for (let offset = headerSize + 8; offset + 4 <= boxSize; offset += 4)
+    brands.push(bytes.toString("ascii", offset, offset + 4));
+  return brands.some((brand) => brand === "heic" || brand === "heix");
+}
 
 /** Server-side validation only; never trust a filename or declared MIME alone.
  * Limits are mandatory deployment configuration, not approved business quotas.
@@ -39,8 +61,24 @@ export async function validateImage(
         : bytes.toString("ascii", 0, 4) === "RIFF" &&
             bytes.toString("ascii", 8, 12) === "WEBP"
           ? "webp"
-          : null;
+          : isHeic(bytes)
+            ? "heic"
+            : null;
     if (!format || declaredMime !== `image/${format}`) throw new Error();
+    if (format === "heic") {
+      const decoded = await decodeHeicToPng(bytes, limits);
+      return {
+        bytes,
+        processingBytes: decoded.bytes,
+        mimeType: "image/heic",
+        byteSize: bytes.length,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        width: decoded.width,
+        height: decoded.height,
+        frames: 1,
+        exif: undefined,
+      };
+    }
     const decoder = sharp(bytes, {
       failOn: "warning",
       limitInputPixels: limits.maxPixels,
@@ -59,6 +97,7 @@ export async function validateImage(
     await decoder.stats();
     return {
       bytes,
+      processingBytes: bytes,
       mimeType: `image/${format}`,
       byteSize: bytes.length,
       sha256: createHash("sha256").update(bytes).digest("hex"),

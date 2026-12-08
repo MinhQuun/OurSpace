@@ -63,10 +63,10 @@ export class MediaPreviewService {
       { ...first, byte_size: size },
       signal,
     );
-    await validateImage(bytes, first.mime_type, this.limits);
+    const validated = await validateImage(bytes, first.mime_type, this.limits);
     if (signal?.aborted) return null;
     // First-frame thumbnail only. Sharp strips metadata unless explicitly retained.
-    const preview = await sharp(bytes, {
+    const preview = await sharp(validated.processingBytes, {
       failOn: "warning",
       limitInputPixels: this.limits.maxPixels,
       animated: false,

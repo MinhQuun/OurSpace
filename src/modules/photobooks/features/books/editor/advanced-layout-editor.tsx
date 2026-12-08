@@ -3,15 +3,39 @@
 import Image from "next/image";
 import { useRef, useState } from "react";
 import styles from "./advanced-layout-editor.module.css";
+import {
+  matchesCanvasHistoryTarget,
+  type CanvasHistoryEntry,
+  type CanvasLayout,
+  type CanvasSnapshot,
+} from "./canvas-history";
+import {
+  DEFAULT_PHOTOBOOK_TYPOGRAPHY,
+  PHOTOBOOK_FONT_FAMILIES,
+  parsePhotobookTypography,
+  parsePhotobookImageCrop,
+  photobookImageCropStyle,
+  type PhotobookImageCrop,
+  type PhotobookTypography,
+} from "../typography";
 
-type Layout = { x: number; y: number; width: number; height: number };
+type Layout = CanvasLayout;
+type PhotobookShape = "rectangle" | "ellipse";
+type ShapeStyle = { fillColor: string; borderColor: string; borderWidth: number; opacity: number };
 type LayoutElement = {
   id: string;
-  type: "text" | "image" | "sticker";
+  type: "text" | "image" | "sticker" | "shape";
   text?: string;
+  typography: PhotobookTypography;
+  shape?: PhotobookShape;
+  fillColor?: string;
+  borderColor?: string;
+  borderWidth?: number;
+  opacity?: number;
   emoji?: string;
   mediaId?: string;
   variantId?: string | null;
+  crop: PhotobookImageCrop;
   layout?: Layout;
   rotation: number;
   layerOrder: number;
@@ -37,9 +61,57 @@ type StickerCommand = {
   emoji: string;
   confirmed: true;
 };
+type TextElementCommand = {
+  commandId: string;
+  expectedVersion: number;
+  elementId: string;
+  text: string;
+  confirmed: true;
+};
+type TextEditCommand = {
+  commandId: string;
+  expectedVersion: number;
+  text: string;
+  confirmed: true;
+};
+type PendingTextEdit = { elementId: string; command: TextEditCommand };
+type TypographyCommand = {
+  commandId: string;
+  expectedVersion: number;
+  fontFamily: PhotobookTypography["fontFamily"];
+  fontSize: number;
+  color: string;
+  textAlign: PhotobookTypography["textAlign"];
+  confirmed: true;
+};
+type PendingTypographyEdit = { elementId: string; command: TypographyCommand };
+type ShapeCommand = {
+  commandId: string;
+  expectedVersion: number;
+  elementId: string;
+  shape: PhotobookShape;
+  fillColor: string;
+  borderColor: string;
+  borderWidth: number;
+  opacity: number;
+  confirmed: true;
+};
+type PendingShapeCommand = ShapeCommand;
+type ShapeStyleCommand = {
+  commandId: string;
+  expectedVersion: number;
+  fillColor: string;
+  borderColor: string;
+  borderWidth: number;
+  opacity: number;
+  confirmed: true;
+};
+type PendingShapeStyle = { elementId: string; command: ShapeStyleCommand };
+type BackgroundCommand = { commandId: string; expectedVersion: number; color: string | null; confirmed: true };
 type Command = {
   commandId: string;
   expectedVersion: number;
+  elementId: string;
   layout: Layout;
   confirmed: true;
 };
@@ -48,7 +120,7 @@ type TransformCommand = {
   expectedVersion: number;
   elementId: string;
   rotation: number;
-  layerAction: "none" | "front" | "back" | "forward" | "backward";
+  layerAction: "none" | "front" | "back" | "forward" | "backward" | `set:${number}`;
   confirmed: true;
 };
 type ElementStateCommand = {
@@ -84,50 +156,149 @@ function isLayout(value: unknown): value is Layout {
 function getElements(elements: unknown[]): LayoutElement[] {
   return elements.flatMap((value, index) => {
     if (!isElement(value) || typeof value.id !== "string") return [];
-    if (value.type !== "text" && value.type !== "image" && value.type !== "sticker") return [];
+    if (
+      value.type !== "text" &&
+      value.type !== "image" &&
+      value.type !== "sticker" &&
+      value.type !== "shape"
+    )
+      return [];
     if (value.type === "text" && typeof value.text !== "string") return [];
     if (value.type === "sticker" && typeof value.emoji !== "string") return [];
+    if (
+      value.type === "shape" &&
+      ((value.shape !== "rectangle" && value.shape !== "ellipse") ||
+        typeof value.fillColor !== "string" ||
+        !/^#[0-9a-fA-F]{6}$/.test(value.fillColor) ||
+        typeof value.borderColor !== "string" ||
+        !/^#[0-9a-fA-F]{6}$/.test(value.borderColor) ||
+        !Number.isInteger(value.borderWidth) ||
+        Number(value.borderWidth) < 0 ||
+        Number(value.borderWidth) > 24 ||
+        typeof value.opacity !== "number" ||
+        !Number.isFinite(value.opacity) ||
+        value.opacity < 0 ||
+        value.opacity > 1)
+    )
+      return [];
     if (
       value.type === "image" &&
       (typeof value.mediaId !== "string" ||
         !(value.variantId === null || typeof value.variantId === "string"))
-    ) return [];
+    )
+      return [];
 
     const layout = isLayout(value.layout) ? value.layout : undefined;
-    const fallback: Layout = value.type === "text"
-      ? { x: 0.08, y: 0.08 + Math.min(index, 3) * 0.16, width: 0.84, height: 0.16 }
-      : value.type === "sticker"
-        ? { x: 0.82, y: 0.03, width: 0.13, height: 0.13 }
-        : { x: 0.1 + (index % 2) * 0.06, y: 0.32 + Math.min(index, 3) * 0.05, width: 0.78, height: 0.52 };
-    return [{
-      id: value.id,
-      type: value.type,
-      text: typeof value.text === "string" ? value.text : undefined,
-      emoji: typeof value.emoji === "string" ? value.emoji : undefined,
-      mediaId: typeof value.mediaId === "string" ? value.mediaId : undefined,
-      variantId: typeof value.variantId === "string" ? value.variantId : null,
-      layout,
-      rotation: typeof value.rotation === "number" && Number.isFinite(value.rotation) && value.rotation >= -180 && value.rotation <= 180 ? value.rotation : 0,
-      layerOrder: index,
-      hidden: value.hidden === true,
-      locked: value.locked === true,
-      fallback,
-    }];
+    const fallback: Layout =
+      value.type === "text"
+        ? { x: 0.08, y: 0.08 + Math.min(index, 3) * 0.16, width: 0.84, height: 0.16 }
+        : value.type === "sticker"
+          ? { x: 0.82, y: 0.03, width: 0.13, height: 0.13 }
+          : value.type === "shape"
+            ? { x: 0.32, y: 0.34, width: 0.36, height: 0.24 }
+            : {
+                x: 0.1 + (index % 2) * 0.06,
+                y: 0.32 + Math.min(index, 3) * 0.05,
+                width: 0.78,
+                height: 0.52,
+              };
+    return [
+      {
+        id: value.id,
+        type: value.type,
+        text: typeof value.text === "string" ? value.text : undefined,
+        typography: parsePhotobookTypography(value.typography),
+        shape: value.shape === "rectangle" || value.shape === "ellipse" ? value.shape : undefined,
+        fillColor: typeof value.fillColor === "string" ? value.fillColor : undefined,
+        borderColor: typeof value.borderColor === "string" ? value.borderColor : undefined,
+        borderWidth: typeof value.borderWidth === "number" ? value.borderWidth : undefined,
+        opacity: typeof value.opacity === "number" ? value.opacity : undefined,
+        emoji: typeof value.emoji === "string" ? value.emoji : undefined,
+        mediaId: typeof value.mediaId === "string" ? value.mediaId : undefined,
+        variantId: typeof value.variantId === "string" ? value.variantId : null,
+        crop: parsePhotobookImageCrop(value.crop),
+        layout,
+        rotation:
+          typeof value.rotation === "number" &&
+          Number.isFinite(value.rotation) &&
+          value.rotation >= -180 &&
+          value.rotation <= 180
+            ? value.rotation
+            : 0,
+        layerOrder: index,
+        hidden: value.hidden === true,
+        locked: value.locked === true,
+        fallback,
+      },
+    ];
   });
 }
 
 function validLayout(layout: Layout) {
-  return Number.isFinite(layout.x) && Number.isFinite(layout.y) &&
-    Number.isFinite(layout.width) && Number.isFinite(layout.height) &&
-    layout.x >= -1 && layout.x <= 2 && layout.y >= -1 && layout.y <= 2 &&
-    layout.width >= 0.02 && layout.width <= 2 &&
-    layout.height >= 0.02 && layout.height <= 2;
+  return (
+    Number.isFinite(layout.x) &&
+    Number.isFinite(layout.y) &&
+    Number.isFinite(layout.width) &&
+    Number.isFinite(layout.height) &&
+    layout.x >= -1 &&
+    layout.x <= 2 &&
+    layout.y >= -1 &&
+    layout.y <= 2 &&
+    layout.width >= 0.02 &&
+    layout.width <= 2 &&
+    layout.height >= 0.02 &&
+    layout.height <= 2
+  );
+}
+
+async function readCurrentPageVersion(bookId: string, pageId: string): Promise<number | null> {
+  try {
+    const response = await fetch(`/api/photobooks/${encodeURIComponent(bookId)}`, {
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+    if (!response.ok) return null;
+    const result = (await response.json()) as {
+      book?: { pages?: Array<{ id?: unknown; version?: unknown }> };
+    };
+    const page = result.book?.pages?.find((candidate) => candidate.id === pageId);
+    return page && typeof page.version === "number" ? page.version : null;
+  } catch {
+    return null;
+  }
+}
+
+function snapshotElement(element: LayoutElement): CanvasSnapshot {
+  return {
+    layout: element.layout ?? element.fallback,
+    rotation: element.rotation,
+    layerOrder: element.layerOrder,
+    hidden: element.hidden,
+    locked: element.locked,
+    crop: element.crop,
+  };
+}
+
+function orderAfterAction(
+  elements: LayoutElement[],
+  elementId: string,
+  action: TransformCommand["layerAction"],
+) {
+  const oldOrder = elements.find((element) => element.id === elementId)?.layerOrder ?? 0;
+  const maximum = Math.max(0, elements.length - 1);
+  if (action.startsWith("set:")) return Math.max(0, Math.min(maximum, Number(action.slice(4))));
+  if (action === "front") return maximum;
+  if (action === "back") return 0;
+  if (action === "forward") return Math.min(maximum, oldOrder + 1);
+  if (action === "backward") return Math.max(0, oldOrder - 1);
+  return oldOrder;
 }
 
 export default function PhotobookAdvancedLayoutEditor({
   bookId,
   pageId,
   pageVersion,
+  backgroundColor,
   orientation,
   elements,
   onSaved,
@@ -135,17 +306,37 @@ export default function PhotobookAdvancedLayoutEditor({
   bookId: string;
   pageId: string;
   pageVersion: number;
+  backgroundColor: string | null;
   orientation: "portrait" | "landscape";
   elements: unknown[];
   onSaved: () => Promise<void>;
 }) {
   const canvasRef = useRef<HTMLDivElement>(null);
+  const mobileToolsToggleRef = useRef<HTMLButtonElement>(null);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const navigationPointers = useRef(new Map<number, { x: number; y: number }>());
+  const panGesture = useRef<{ pointerId: number; x: number; y: number; panX: number; panY: number } | null>(null);
+  const pinchGesture = useRef<{ distance: number; zoom: number } | null>(null);
+  const [viewportZoom, setViewportZoom] = useState(1);
+  const [viewportPan, setViewportPan] = useState({ x: 0, y: 0 });
   const pointerDrag = useRef<PointerDrag | null>(null);
   const latestLayouts = useRef<Record<string, Layout>>({});
   const pendingRequest = useRef<Command | null>(null);
   const pendingTransformRequest = useRef<TransformCommand | null>(null);
   const pendingStateRequest = useRef<ElementStateCommand | null>(null);
   const pendingStickerRequest = useRef<StickerCommand | null>(null);
+  const pendingTextElementRequest = useRef<TextElementCommand | null>(null);
+  const pendingTextEditRequest = useRef<PendingTextEdit | null>(null);
+  const pendingTypographyRequest = useRef<PendingTypographyEdit | null>(null);
+  const pendingImageCropRequest = useRef<{ elementId: string; command: { commandId: string; expectedVersion: number; crop: PhotobookImageCrop | null; confirmed: true } } | null>(null);
+  const pendingShapeRequest = useRef<PendingShapeCommand | null>(null);
+  const pendingShapeStyleRequest = useRef<PendingShapeStyle | null>(null);
+  const pendingBackgroundRequest = useRef<BackgroundCommand | null>(null);
+  const pendingLayoutHistory = useRef<CanvasHistoryEntry | null>(null);
+  const pendingTransformHistory = useRef<CanvasHistoryEntry | null>(null);
+  const pendingStateHistory = useRef<CanvasHistoryEntry | null>(null);
+  const undoHistory = useRef<CanvasHistoryEntry[]>([]);
+  const redoHistory = useRef<CanvasHistoryEntry[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [layouts, setLayouts] = useState<Record<string, Layout>>({});
   const [rotations, setRotations] = useState<Record<string, number>>({});
@@ -157,67 +348,211 @@ export default function PhotobookAdvancedLayoutEditor({
   const [stateSaving, setStateSaving] = useState(false);
   const [stickerSaving, setStickerSaving] = useState(false);
   const [stickerPending, setStickerPending] = useState(false);
+  const [textElementSaving, setTextElementSaving] = useState(false);
+  const [textElementPending, setTextElementPending] = useState(false);
+  const [textEditSaving, setTextEditSaving] = useState(false);
+  const [textEditPending, setTextEditPending] = useState(false);
+  const [typographySaving, setTypographySaving] = useState(false);
+  const [typographyPending, setTypographyPending] = useState(false);
+  const [imageCropSaving, setImageCropSaving] = useState(false);
+  const [imageCropPending, setImageCropPending] = useState(false);
+  const [imageCropDrafts, setImageCropDrafts] = useState<Record<string, PhotobookImageCrop>>({});
+  const [typographyDrafts, setTypographyDrafts] = useState<Record<string, PhotobookTypography>>({});
+  const [shapeSaving, setShapeSaving] = useState(false);
+  const [shapePending, setShapePending] = useState(false);
+  const [shapeStyleSaving, setShapeStyleSaving] = useState(false);
+  const [shapeStylePending, setShapeStylePending] = useState(false);
+  const [shapeStyleDrafts, setShapeStyleDrafts] = useState<Record<string, ShapeStyle>>({});
+  const [backgroundSaving, setBackgroundSaving] = useState(false);
+  const [backgroundPending, setBackgroundPending] = useState(false);
+  const [backgroundSelection, setBackgroundSelection] = useState<{ version: number; color: string } | null>(null);
+  const backgroundDraft = backgroundSelection?.version === pageVersion
+    ? backgroundSelection.color
+    : backgroundColor ?? "#fffdf8";
+  const [newShapeStyle, setNewShapeStyle] = useState<ShapeStyle>({
+    fillColor: "#F4C7D9",
+    borderColor: "#7C3F5C",
+    borderWidth: 2,
+    opacity: 1,
+  });
+  const [textDrafts, setTextDrafts] = useState<Record<string, string>>({});
+  const [newText, setNewText] = useState("Văn bản mới");
+  const [historyAvailability, setHistoryAvailability] = useState({
+    canUndo: false,
+    canRedo: false,
+  });
   const [feedback, setFeedback] = useState("");
   const canvasElements = getElements(elements);
   const visibleElements = canvasElements.filter((element) => !element.hidden);
   const selected = canvasElements.find((element) => element.id === selectedId);
   const selectedLayout = selected
-    ? layouts[selected.id] ?? selected.layout ?? selected.fallback
+    ? (layouts[selected.id] ?? selected.layout ?? selected.fallback)
     : null;
-  const selectedRotation = selected
-    ? rotations[selected.id] ?? selected.rotation
+  const selectedRotation = selected ? (rotations[selected.id] ?? selected.rotation) : null;
+  const selectedImageCrop = selected?.type === "image"
+    ? imageCropDrafts[selected.id] ?? selected.crop
     : null;
+  const selectedTextDraft =
+    selected?.type === "text" ? (textDrafts[selected.id] ?? selected.text ?? "") : "";
+  const selectedTypography =
+    selected?.type === "text"
+      ? (typographyDrafts[selected.id] ?? selected.typography ?? DEFAULT_PHOTOBOOK_TYPOGRAPHY)
+      : DEFAULT_PHOTOBOOK_TYPOGRAPHY;
+  const selectedShapeStyle =
+    selected?.type === "shape"
+      ? (shapeStyleDrafts[selected.id] ?? {
+          fillColor: selected.fillColor ?? "#F4C7D9",
+          borderColor: selected.borderColor ?? "#7C3F5C",
+          borderWidth: selected.borderWidth ?? 0,
+          opacity: selected.opacity ?? 1,
+        })
+      : newShapeStyle;
 
-  const submitLayout = async (element: LayoutElement, layout: Layout, retry = false) => {
-    if (saving || pending || transformSaving || transformPending) return;
+  const syncHistoryAvailability = () =>
+    setHistoryAvailability({
+      canUndo: undoHistory.current.length > 0,
+      canRedo: redoHistory.current.length > 0,
+    });
+  const recordHistory = (entry: CanvasHistoryEntry) => {
+    undoHistory.current = [...undoHistory.current, entry].slice(-100);
+    redoHistory.current = [];
+    syncHistoryAvailability();
+  };
+
+  const deleteCanvasElement = async (element: LayoutElement) => {
+    if (saving || element.locked || element.type === "image") return;
+    const rawElement = elements.find((value) => isElement(value) && value.id === element.id);
+    if (!isElement(rawElement) || (element.type === "text" && rawElement.role !== "canvas") ||
+      (element.type === "shape" && rawElement.role !== "canvas") ||
+      (element.type === "sticker" && rawElement.role !== undefined && rawElement.role !== "canvas")) {
+      setFeedback("Chỉ có thể xóa lớp Canvas hợp lệ.");
+      return;
+    }
+    setSaving(true);
+    setFeedback("");
+    const commandId = crypto.randomUUID();
+    try {
+      const response = await fetch(`/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(element.id)}`, {
+        method: "DELETE", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ commandId, expectedVersion: pageVersion, confirmed: true }),
+      });
+      if (!response.ok) {
+        setFeedback(response.status === 409 ? "Trang vừa thay đổi. Đã giữ nguyên lớp; hãy tải lại rồi thử lại." : "Không thể xóa lớp Canvas.");
+        if (response.status === 409) await onSaved();
+        return;
+      }
+      const snapshot = snapshotElement(element);
+      recordHistory({ elementId: element.id, kind: "delete", before: snapshot, after: snapshot, elementPayload: rawElement, deleteCommandId: commandId });
+      setSelectedId(null);
+      await onSaved();
+      setFeedback("Đã xóa lớp Canvas. Có thể hoàn tác trong phiên này.");
+    } catch {
+      setFeedback("Không thể kết nối để xóa lớp Canvas.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const submitLayout = async (
+    element: LayoutElement,
+    layout: Layout,
+    retry = false,
+    expectedVersion = pageVersion,
+    trackHistory = true,
+  ): Promise<boolean> => {
+    if (
+      saving ||
+      pending ||
+      transformSaving ||
+      transformPending ||
+      textEditSaving ||
+      textEditPending
+    )
+      return false;
     const command = retry
       ? pendingRequest.current
       : {
           commandId: crypto.randomUUID(),
-          expectedVersion: pageVersion,
+          expectedVersion,
+          elementId: element.id,
           layout,
           confirmed: true as const,
         };
-    if (!command) return;
+    if (!command) return false;
     if (!retry) pendingRequest.current = command;
+    if (!retry && trackHistory) {
+      const before = snapshotElement(element);
+      pendingLayoutHistory.current = {
+        elementId: element.id,
+        kind: "layout",
+        before,
+        after: { ...before, layout },
+      };
+    }
     setSaving(true);
     setFeedback("");
     try {
+      let requestCommand = command;
+      if (!retry && trackHistory) {
+        const currentVersion = await readCurrentPageVersion(bookId, pageId);
+        if (currentVersion === null) {
+          pendingRequest.current = null;
+          pendingLayoutHistory.current = null;
+          setFeedback("Không thể kiểm tra phiên bản trang mới nhất trước khi lưu.");
+          return false;
+        }
+        requestCommand = { ...command, expectedVersion: currentVersion };
+        pendingRequest.current = requestCommand;
+      }
       const response = await fetch(
         `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(element.id)}/layout`,
         {
           method: "PATCH",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(command),
+          body: JSON.stringify(requestCommand),
         },
       );
       if (!response.ok) {
         if (response.status === 409) {
           pendingRequest.current = null;
+          pendingLayoutHistory.current = null;
           setPending(false);
           setFeedback("Trang đã được thay đổi ở nơi khác. Tải lại trước khi lưu bố cục này.");
         } else if (response.status === 403 || response.status === 404) {
           pendingRequest.current = null;
+          pendingLayoutHistory.current = null;
           setPending(false);
           setFeedback("Quyền sửa trang đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục.");
         } else if (response.status === 400) {
           pendingRequest.current = null;
+          pendingLayoutHistory.current = null;
           setPending(false);
           setFeedback("Bố cục không hợp lệ. Hãy chỉnh lại vị trí hoặc kích thước.");
         } else {
           setPending(true);
-          setFeedback("Chưa xác nhận được lần lưu. Thử lại đúng thao tác đã gửi để kiểm tra trạng thái.");
+          setFeedback(
+            "Chưa xác nhận được lần lưu. Thử lại đúng thao tác đã gửi để kiểm tra trạng thái.",
+          );
         }
-        return;
+        return false;
       }
       pendingRequest.current = null;
       setPending(false);
       setFeedback("Đã lưu bố cục.");
       await onSaved();
+      if (trackHistory && pendingLayoutHistory.current) recordHistory(pendingLayoutHistory.current);
+      pendingLayoutHistory.current = null;
+      setLayouts((current) => {
+        const next = { ...current };
+        delete next[element.id];
+        return next;
+      });
+      return true;
     } catch {
       setPending(true);
       setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng thao tác đã gửi.");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -228,61 +563,100 @@ export default function PhotobookAdvancedLayoutEditor({
     rotation: number,
     layerAction: TransformCommand["layerAction"],
     retry = false,
-  ) => {
-    if (
-      saving || transformSaving ||
-      ((!retry) && (pending || transformPending))
-    ) return;
+    expectedVersion = pageVersion,
+    trackHistory = true,
+  ): Promise<boolean> => {
+    if (saving || transformSaving || (!retry && (pending || transformPending))) return false;
     const command = retry
       ? pendingTransformRequest.current
       : {
           commandId: crypto.randomUUID(),
-          expectedVersion: pageVersion,
+          expectedVersion,
           elementId: element.id,
           rotation,
           layerAction,
           confirmed: true as const,
         };
-    if (!command) return;
+    if (!command) return false;
     if (!retry) pendingTransformRequest.current = command;
+    if (!retry && trackHistory) {
+      const before = snapshotElement(element);
+      pendingTransformHistory.current = {
+        elementId: element.id,
+        kind: "transform",
+        before,
+        after: {
+          ...before,
+          rotation,
+          layerOrder: orderAfterAction(canvasElements, element.id, layerAction),
+        },
+      };
+    }
     setTransformSaving(true);
     setFeedback("");
     try {
+      let requestCommand = command;
+      if (!retry && trackHistory) {
+        const currentVersion = await readCurrentPageVersion(bookId, pageId);
+        if (currentVersion === null) {
+          pendingTransformRequest.current = null;
+          pendingTransformHistory.current = null;
+          setFeedback("Không thể kiểm tra phiên bản trang mới nhất trước khi lưu.");
+          return false;
+        }
+        requestCommand = { ...command, expectedVersion: currentVersion };
+        pendingTransformRequest.current = requestCommand;
+      }
       const response = await fetch(
         `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(command.elementId)}/transform`,
         {
           method: "PATCH",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(command),
+          body: JSON.stringify(requestCommand),
         },
       );
       if (!response.ok) {
         if (response.status === 409) {
           pendingTransformRequest.current = null;
+          pendingTransformHistory.current = null;
           setTransformPending(false);
-          setFeedback("Trang đã được thay đổi ở nơi khác. Tải lại trước khi lưu xoay hoặc thứ tự lớp.");
+          setFeedback(
+            "Trang đã được thay đổi ở nơi khác. Tải lại trước khi lưu xoay hoặc thứ tự lớp.",
+          );
         } else if (response.status === 403 || response.status === 404) {
           pendingTransformRequest.current = null;
+          pendingTransformHistory.current = null;
           setTransformPending(false);
           setFeedback("Quyền sửa trang đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục.");
         } else if (response.status === 400) {
           pendingTransformRequest.current = null;
+          pendingTransformHistory.current = null;
           setTransformPending(false);
           setFeedback("Góc xoay hoặc thao tác lớp không hợp lệ.");
         } else {
           setTransformPending(true);
           setFeedback("Chưa xác nhận được thao tác. Thử lại đúng lệnh để kiểm tra trạng thái.");
         }
-        return;
+        return false;
       }
       pendingTransformRequest.current = null;
       setTransformPending(false);
       setFeedback("Đã lưu xoay và thứ tự lớp.");
       await onSaved();
+      if (trackHistory && pendingTransformHistory.current)
+        recordHistory(pendingTransformHistory.current);
+      pendingTransformHistory.current = null;
+      setRotations((current) => {
+        const next = { ...current };
+        delete next[element.id];
+        return next;
+      });
+      return true;
     } catch {
       setTransformPending(true);
       setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh xoay/thứ tự lớp.");
+      return false;
     } finally {
       setTransformSaving(false);
     }
@@ -293,66 +667,302 @@ export default function PhotobookAdvancedLayoutEditor({
     hidden: boolean,
     locked: boolean,
     retry = false,
-  ) => {
-    if (saving || transformSaving || stateSaving || (!retry && (pending || transformPending || statePending))) return;
-    const command = retry ? pendingStateRequest.current : {
-      commandId: crypto.randomUUID(),
-      expectedVersion: pageVersion,
-      elementId: element.id,
-      hidden,
-      locked,
-      confirmed: true as const,
-    };
-    if (!command) return;
+    expectedVersion = pageVersion,
+    trackHistory = true,
+  ): Promise<boolean> => {
+    if (
+      saving ||
+      transformSaving ||
+      stateSaving ||
+      textEditSaving ||
+      (!retry && (pending || transformPending || statePending || textEditPending))
+    )
+      return false;
+    const command = retry
+      ? pendingStateRequest.current
+      : {
+          commandId: crypto.randomUUID(),
+          expectedVersion,
+          elementId: element.id,
+          hidden,
+          locked,
+          confirmed: true as const,
+        };
+    if (!command) return false;
     if (!retry) pendingStateRequest.current = command;
+    if (!retry && trackHistory) {
+      const before = snapshotElement(element);
+      pendingStateHistory.current = {
+        elementId: element.id,
+        kind: "state",
+        before,
+        after: { ...before, hidden, locked },
+      };
+    }
     setStateSaving(true);
     setFeedback("");
     try {
+      let requestCommand = command;
+      if (!retry && trackHistory) {
+        const currentVersion = await readCurrentPageVersion(bookId, pageId);
+        if (currentVersion === null) {
+          pendingStateRequest.current = null;
+          pendingStateHistory.current = null;
+          setFeedback("Không thể kiểm tra phiên bản trang mới nhất trước khi lưu.");
+          return false;
+        }
+        requestCommand = { ...command, expectedVersion: currentVersion };
+        pendingStateRequest.current = requestCommand;
+      }
       const response = await fetch(
         `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(command.elementId)}/state`,
         {
           method: "PATCH",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(command),
+          body: JSON.stringify(requestCommand),
         },
       );
       if (!response.ok) {
-        if (response.status === 409 || response.status === 403 || response.status === 404 || response.status === 400) {
+        if (
+          response.status === 409 ||
+          response.status === 403 ||
+          response.status === 404 ||
+          response.status === 400
+        ) {
           pendingStateRequest.current = null;
+          pendingStateHistory.current = null;
           setStatePending(false);
-          setFeedback(response.status === 409
-            ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi đổi khóa hoặc ẩn lớp."
-            : response.status === 403 || response.status === 404
-              ? "Quyền sửa trang đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục."
-              : "Không thể cập nhật trạng thái lớp.");
+          setFeedback(
+            response.status === 409
+              ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi đổi khóa hoặc ẩn lớp."
+              : response.status === 403 || response.status === 404
+                ? "Quyền sửa trang đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục."
+                : "Không thể cập nhật trạng thái lớp.",
+          );
         } else {
           setStatePending(true);
           setFeedback("Chưa xác nhận được thao tác. Thử lại đúng lệnh để kiểm tra trạng thái.");
         }
-        return;
+        return false;
       }
       pendingStateRequest.current = null;
       setStatePending(false);
       setFeedback("Đã lưu trạng thái khóa và hiển thị của lớp.");
       await onSaved();
+      if (trackHistory && pendingStateHistory.current) recordHistory(pendingStateHistory.current);
+      pendingStateHistory.current = null;
+      return true;
     } catch {
       setStatePending(true);
       setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh khóa/hiện lớp.");
+      return false;
     } finally {
       setStateSaving(false);
     }
   };
 
+  const applyHistory = async (direction: "undo" | "redo") => {
+    if (
+      saving ||
+      pending ||
+      transformSaving ||
+      transformPending ||
+      stateSaving ||
+      statePending ||
+      imageCropSaving ||
+      imageCropPending ||
+      stickerSaving ||
+      stickerPending ||
+      textElementSaving ||
+      textElementPending ||
+      textEditSaving ||
+      textEditPending
+    )
+      return;
+    const source = direction === "undo" ? undoHistory.current : redoHistory.current;
+    const entry = source.at(-1);
+    if (!entry) return;
+    setSaving(true);
+    setFeedback("");
+    try {
+      const currentResponse = await fetch(`/api/photobooks/${encodeURIComponent(bookId)}`, {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (!currentResponse.ok) {
+        setFeedback(
+          currentResponse.status === 403 || currentResponse.status === 404
+            ? "Quyền sửa trang đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục."
+            : "Không thể kiểm tra trạng thái mới nhất của trang.",
+        );
+        return;
+      }
+      const result = (await currentResponse.json()) as {
+        book?: {
+          pages?: Array<{
+            id?: unknown;
+            version?: unknown;
+            content?: { elements?: unknown };
+          }>;
+        };
+      };
+      const page = result.book?.pages?.find((candidate) => candidate.id === pageId);
+      const currentValues = page?.content?.elements;
+      if (!page || typeof page.version !== "number" || !Array.isArray(currentValues)) {
+        setFeedback("Không thể đọc trang hiện tại để hoàn tác an toàn.");
+        return;
+      }
+      if (entry.kind === "delete") {
+        const currentRaw = currentValues.find((value) => isElement(value) && value.id === entry.elementId);
+        if (direction === "undo" ? currentRaw !== undefined : currentRaw === undefined || JSON.stringify(currentRaw) !== JSON.stringify(entry.elementPayload)) {
+          setFeedback("Lớp đã thay đổi ở nơi khác. Không thể áp dụng lịch sử cũ một cách an toàn.");
+          return;
+        }
+        const commandId = crypto.randomUUID();
+        const endpoint = direction === "undo"
+          ? `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/restore`
+          : `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(entry.elementId)}`;
+        const response = await fetch(endpoint, {
+          method: direction === "undo" ? "POST" : "DELETE", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(direction === "undo"
+            ? { commandId, expectedVersion: page.version, deleteCommandId: entry.deleteCommandId, confirmed: true }
+            : { commandId, expectedVersion: page.version, confirmed: true }),
+        });
+        if (!response.ok) {
+          if (response.status === 409) await onSaved();
+          setFeedback(response.status === 409 ? "Trang vừa thay đổi trong lúc hoàn tác. Đã tải lại; lịch sử được giữ." : "Không thể lưu thao tác hoàn tác. Lịch sử vẫn được giữ để thử lại.");
+          return;
+        }
+        if (direction === "redo") {
+          const receipt = (await response.json()) as { commandId?: unknown };
+          if (typeof receipt.commandId !== "string") {
+            setFeedback("Không xác minh được lệnh xóa mới để hoàn tác an toàn.");
+            return;
+          }
+          entry.deleteCommandId = receipt.commandId;
+        }
+        await onSaved();
+        source.pop();
+        if (direction === "undo") redoHistory.current = [...redoHistory.current, entry].slice(-100);
+        else undoHistory.current = [...undoHistory.current, entry].slice(-100);
+        syncHistoryAvailability();
+        setFeedback(direction === "undo" ? "Đã khôi phục lớp Canvas." : "Đã làm lại thao tác xóa.");
+        return;
+      }
+      const currentElement = getElements(currentValues).find(
+        (element) => element.id === entry.elementId,
+      );
+      if (!currentElement) {
+        setFeedback("Lớp đã bị xóa ở nơi khác; thao tác lịch sử này không còn áp dụng được.");
+        source.pop();
+        syncHistoryAvailability();
+        await onSaved();
+        return;
+      }
+      const currentSnapshot = snapshotElement(currentElement);
+      if (!matchesCanvasHistoryTarget(currentSnapshot, entry, direction)) {
+        setFeedback(
+          "Lớp đã được thay đổi ở nơi khác. Không thể áp dụng lịch sử cũ một cách an toàn.",
+        );
+        source.pop();
+        syncHistoryAvailability();
+        await onSaved();
+        setLayouts({});
+        setRotations({});
+        return;
+      }
+      const target = direction === "undo" ? entry.before : entry.after;
+      const command = {
+        commandId: crypto.randomUUID(),
+        expectedVersion: page.version,
+        confirmed: true,
+      };
+      const endpoint =
+        entry.kind === "layout"
+          ? `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(entry.elementId)}/layout`
+          : entry.kind === "crop"
+            ? `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(entry.elementId)}/crop`
+            : entry.kind === "transform"
+            ? `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(entry.elementId)}/transform`
+            : `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(entry.elementId)}/state`;
+      const body =
+        entry.kind === "layout"
+          ? { ...command, layout: target.layout }
+          : entry.kind === "crop"
+            ? { ...command, crop: target.crop ?? null }
+            : entry.kind === "transform"
+            ? { ...command, rotation: target.rotation, layerAction: `set:${target.layerOrder}` }
+            : { ...command, hidden: target.hidden, locked: target.locked };
+      const response = await fetch(endpoint, {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        if (response.status === 409) {
+          await onSaved();
+          setLayouts({});
+          setRotations({});
+          setFeedback(
+            "Trang vừa thay đổi trong lúc hoàn tác. Đã tải lại; hãy kiểm tra lớp rồi thử lại.",
+          );
+        } else {
+          setFeedback(
+            response.status === 403 || response.status === 404
+              ? "Quyền sửa trang đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục."
+              : "Không thể lưu thao tác hoàn tác. Lịch sử vẫn được giữ để thử lại.",
+          );
+        }
+        return;
+      }
+      await onSaved();
+      setLayouts((current) => ({ ...current, [entry.elementId]: target.layout }));
+      setRotations((current) => ({ ...current, [entry.elementId]: target.rotation }));
+      if (entry.kind === "crop")
+        setImageCropDrafts((current) => ({ ...current, [entry.elementId]: target.crop ?? { zoom: 1, x: 0, y: 0 } }));
+      source.pop();
+      if (direction === "undo") redoHistory.current = [...redoHistory.current, entry].slice(-100);
+      else undoHistory.current = [...undoHistory.current, entry].slice(-100);
+      syncHistoryAvailability();
+      setFeedback(
+        direction === "undo" ? "Đã hoàn tác thay đổi Canvas." : "Đã làm lại thay đổi Canvas.",
+      );
+    } catch {
+      setFeedback("Không thể kết nối để kiểm tra hoặc lưu lịch sử Canvas.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const submitSticker = async (emoji: string, retry = false) => {
-    if (saving || transformSaving || stateSaving || stickerSaving || (!retry && (pending || transformPending || statePending || stickerPending))) return;
-    const command = retry ? pendingStickerRequest.current : {
-      commandId: crypto.randomUUID(),
-      expectedVersion: pageVersion,
-      elementId: crypto.randomUUID(),
-      emoji,
-      confirmed: true as const,
-    };
+    if (
+      saving ||
+      transformSaving ||
+      stateSaving ||
+      stickerSaving ||
+      textElementSaving ||
+      textEditSaving ||
+      (!retry &&
+        (pending ||
+          transformPending ||
+          statePending ||
+          stickerPending ||
+          textElementPending ||
+          textEditPending))
+    )
+      return;
+    const command = retry
+      ? pendingStickerRequest.current
+      : {
+          commandId: crypto.randomUUID(),
+          expectedVersion: pageVersion,
+          elementId: crypto.randomUUID(),
+          emoji,
+          confirmed: true as const,
+        };
     if (!command) return;
     if (!retry) pendingStickerRequest.current = command;
     setStickerSaving(true);
@@ -368,17 +978,26 @@ export default function PhotobookAdvancedLayoutEditor({
         },
       );
       if (!response.ok) {
-        if (response.status === 409 || response.status === 403 || response.status === 404 || response.status === 400) {
+        if (
+          response.status === 409 ||
+          response.status === 403 ||
+          response.status === 404 ||
+          response.status === 400
+        ) {
           pendingStickerRequest.current = null;
           setStickerPending(false);
-          setFeedback(response.status === 409
-            ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi thêm sticker."
-            : response.status === 403 || response.status === 404
-              ? "Quyền sửa trang đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục."
-              : "Sticker không hợp lệ.");
+          setFeedback(
+            response.status === 409
+              ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi thêm sticker."
+              : response.status === 403 || response.status === 404
+                ? "Quyền sửa trang đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục."
+                : "Sticker không hợp lệ.",
+          );
         } else {
           setStickerPending(true);
-          setFeedback("Chưa xác nhận được lần thêm sticker. Thử lại đúng thao tác đã gửi để kiểm tra trạng thái.");
+          setFeedback(
+            "Chưa xác nhận được lần thêm sticker. Thử lại đúng thao tác đã gửi để kiểm tra trạng thái.",
+          );
         }
         return;
       }
@@ -395,12 +1014,561 @@ export default function PhotobookAdvancedLayoutEditor({
     }
   };
 
+  const submitTextElement = async (retry = false) => {
+    if (
+      saving ||
+      transformSaving ||
+      stateSaving ||
+      stickerSaving ||
+      textElementSaving ||
+      textEditSaving ||
+      (!retry &&
+        (pending ||
+          transformPending ||
+          statePending ||
+          stickerPending ||
+          textElementPending ||
+          textEditPending))
+    )
+      return;
+    const command = retry
+      ? pendingTextElementRequest.current
+      : {
+          commandId: crypto.randomUUID(),
+          expectedVersion: pageVersion,
+          elementId: crypto.randomUUID(),
+          text: newText,
+          confirmed: true as const,
+        };
+    if (!command) return;
+    if (!retry) pendingTextElementRequest.current = command;
+    setTextElementSaving(true);
+    setFeedback("");
+    try {
+      const response = await fetch(
+        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/text-elements`,
+        {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(command),
+        },
+      );
+      if (!response.ok) {
+        if (
+          response.status === 409 ||
+          response.status === 403 ||
+          response.status === 404 ||
+          response.status === 400
+        ) {
+          pendingTextElementRequest.current = null;
+          setTextElementPending(false);
+          setFeedback(
+            response.status === 409
+              ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi thêm văn bản."
+              : response.status === 403 || response.status === 404
+                ? "Quyền sửa trang đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục."
+                : "Không thể thêm văn bản này.",
+          );
+        } else {
+          setTextElementPending(true);
+          setFeedback(
+            "Chưa xác nhận được lần thêm văn bản. Thử lại đúng thao tác đã gửi để kiểm tra trạng thái.",
+          );
+        }
+        return;
+      }
+      pendingTextElementRequest.current = null;
+      setTextElementPending(false);
+      setSelectedId(command.elementId);
+      setFeedback("Đã thêm văn bản vào trang.");
+      await onSaved();
+    } catch {
+      setTextElementPending(true);
+      setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh thêm văn bản.");
+    } finally {
+      setTextElementSaving(false);
+    }
+  };
+
+  const submitShape = async (shape: PhotobookShape, retry = false) => {
+    if (
+      saving ||
+      transformSaving ||
+      stateSaving ||
+      stickerSaving ||
+      textElementSaving ||
+      textEditSaving ||
+      shapeSaving ||
+      (!retry &&
+        (pending ||
+          transformPending ||
+          statePending ||
+          stickerPending ||
+          textElementPending ||
+          textEditPending ||
+          shapePending))
+    )
+      return;
+    const command = retry
+      ? pendingShapeRequest.current
+      : {
+          commandId: crypto.randomUUID(),
+          expectedVersion: pageVersion,
+          elementId: crypto.randomUUID(),
+          shape,
+          ...newShapeStyle,
+          confirmed: true as const,
+        };
+    if (!command) return;
+    if (!retry) pendingShapeRequest.current = command;
+    setShapeSaving(true);
+    setFeedback("");
+    try {
+      const response = await fetch(
+        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/shapes`,
+        {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(command),
+        },
+      );
+      if (!response.ok) {
+        if ([400, 403, 404, 409].includes(response.status)) {
+          pendingShapeRequest.current = null;
+          setShapePending(false);
+          setFeedback(
+            response.status === 409
+              ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi thêm hình."
+              : "Không thể thêm hình với quyền hoặc kiểu hiện tại.",
+          );
+        } else {
+          setShapePending(true);
+          setFeedback("Chưa xác nhận được lần thêm hình. Thử lại đúng thao tác đã gửi.");
+        }
+        return;
+      }
+      pendingShapeRequest.current = null;
+      setShapePending(false);
+      setSelectedId(command.elementId);
+      setFeedback("Đã thêm hình vào trang.");
+      await onSaved();
+    } catch {
+      setShapePending(true);
+      setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh thêm hình.");
+    } finally {
+      setShapeSaving(false);
+    }
+  };
+
+  const submitShapeStyle = async (retry = false) => {
+    if (
+      !retry &&
+      (selected?.type !== "shape" ||
+        selected.locked ||
+        JSON.stringify(selectedShapeStyle) ===
+          JSON.stringify({
+            fillColor: selected.fillColor,
+            borderColor: selected.borderColor,
+            borderWidth: selected.borderWidth,
+            opacity: selected.opacity,
+          }))
+    )
+      return;
+    if (
+      saving ||
+      transformSaving ||
+      stateSaving ||
+      shapeSaving ||
+      shapeStyleSaving ||
+      (!retry && (pending || transformPending || statePending || shapePending || shapeStylePending))
+    )
+      return;
+    const elementId = retry ? pendingShapeStyleRequest.current?.elementId : selected?.id;
+    const command = retry
+      ? pendingShapeStyleRequest.current?.command
+      : selected
+        ? {
+            commandId: crypto.randomUUID(),
+            expectedVersion: pageVersion,
+            ...selectedShapeStyle,
+            confirmed: true as const,
+          }
+        : null;
+    if (!elementId || !command) return;
+    if (!retry) pendingShapeStyleRequest.current = { elementId, command };
+    setShapeStyleSaving(true);
+    setFeedback("");
+    try {
+      const response = await fetch(
+        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(elementId)}/style`,
+        {
+          method: "PATCH",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(command),
+        },
+      );
+      if (!response.ok) {
+        if ([400, 403, 404, 409].includes(response.status)) {
+          pendingShapeStyleRequest.current = null;
+          setShapeStylePending(false);
+          setFeedback(
+            response.status === 409
+              ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi lưu hình."
+              : "Không thể lưu kiểu hình với quyền hoặc giá trị hiện tại.",
+          );
+        } else {
+          setShapeStylePending(true);
+          setFeedback("Chưa xác nhận được lần lưu hình. Thử lại đúng thao tác đã gửi.");
+        }
+        return;
+      }
+      pendingShapeStyleRequest.current = null;
+      setShapeStylePending(false);
+      setShapeStyleDrafts((current) => {
+        const next = { ...current };
+        delete next[elementId];
+        return next;
+      });
+      setFeedback("Đã lưu kiểu hình.");
+      await onSaved();
+    } catch {
+      setShapeStylePending(true);
+      setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh lưu hình.");
+    } finally {
+      setShapeStyleSaving(false);
+    }
+  };
+
+  const submitBackground = async (color: string | null, retry = false) => {
+    if (backgroundSaving || (!retry && backgroundPending)) return;
+    const command = retry
+      ? pendingBackgroundRequest.current
+      : { commandId: crypto.randomUUID(), expectedVersion: pageVersion, color, confirmed: true as const };
+    if (!command) return;
+    if (!retry) pendingBackgroundRequest.current = command;
+    setBackgroundSaving(true);
+    setFeedback("");
+    try {
+      const response = await fetch(
+        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/background`,
+        { method: "PATCH", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) },
+      );
+      if (!response.ok) {
+        if ([400, 403, 404, 409].includes(response.status)) {
+          pendingBackgroundRequest.current = null;
+          setBackgroundPending(false);
+          setFeedback(response.status === 409 ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi lưu nền." : "Không thể lưu nền với quyền hoặc giá trị hiện tại.");
+        } else {
+          setBackgroundPending(true);
+          setFeedback("Chưa xác nhận được lần lưu nền. Thử lại đúng thao tác đã gửi.");
+        }
+        return;
+      }
+      pendingBackgroundRequest.current = null;
+      setBackgroundPending(false);
+      setBackgroundSelection({ version: pageVersion + 1, color: command.color ?? "#fffdf8" });
+      setFeedback(command.color ? "Đã lưu nền trang." : "Đã xóa nền tùy chỉnh.");
+      await onSaved();
+    } catch {
+      setBackgroundPending(true);
+      setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh lưu nền.");
+    } finally {
+      setBackgroundSaving(false);
+    }
+  };
+
+  const submitTextEdit = async (retry = false) => {
+    if (
+      !retry &&
+      (selected?.type !== "text" || selected.locked || selectedTextDraft === selected.text)
+    )
+      return;
+    if (
+      saving ||
+      transformSaving ||
+      stateSaving ||
+      stickerSaving ||
+      textElementSaving ||
+      textEditSaving ||
+      (!retry &&
+        (pending ||
+          transformPending ||
+          statePending ||
+          stickerPending ||
+          textElementPending ||
+          textEditPending))
+    )
+      return;
+    const elementId = retry ? pendingTextEditRequest.current?.elementId : selected?.id;
+    const command = retry
+      ? pendingTextEditRequest.current?.command
+      : selected
+        ? {
+            commandId: crypto.randomUUID(),
+            expectedVersion: pageVersion,
+            text: selectedTextDraft,
+            confirmed: true as const,
+          }
+        : null;
+    if (!elementId || !command) return;
+    if (!retry) pendingTextEditRequest.current = { elementId, command };
+    setTextEditSaving(true);
+    setFeedback("");
+    try {
+      const response = await fetch(
+        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(elementId)}/text`,
+        {
+          method: "PATCH",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(command),
+        },
+      );
+      if (!response.ok) {
+        if (
+          response.status === 409 ||
+          response.status === 403 ||
+          response.status === 404 ||
+          response.status === 400
+        ) {
+          pendingTextEditRequest.current = null;
+          setTextEditPending(false);
+          setFeedback(
+            response.status === 409
+              ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi lưu văn bản."
+              : response.status === 403 || response.status === 404
+                ? "Quyền sửa trang đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục."
+                : "Không thể lưu văn bản này.",
+          );
+        } else {
+          setTextEditPending(true);
+          setFeedback(
+            "Chưa xác nhận được lần lưu văn bản. Thử lại đúng thao tác đã gửi để kiểm tra trạng thái.",
+          );
+        }
+        return;
+      }
+      pendingTextEditRequest.current = null;
+      setTextEditPending(false);
+      setTextDrafts((current) => {
+        const remaining = { ...current };
+        delete remaining[elementId];
+        return remaining;
+      });
+      setFeedback("Đã lưu văn bản.");
+      await onSaved();
+    } catch {
+      setTextEditPending(true);
+      setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh lưu văn bản.");
+    } finally {
+      setTextEditSaving(false);
+    }
+  };
+
+  const submitTypographyEdit = async (retry = false) => {
+    if (
+      !retry &&
+      (selected?.type !== "text" ||
+        selected.locked ||
+        JSON.stringify(selectedTypography) === JSON.stringify(selected.typography))
+    )
+      return;
+    if (
+      saving ||
+      transformSaving ||
+      stateSaving ||
+      textEditSaving ||
+      typographySaving ||
+      (!retry &&
+        (pending || transformPending || statePending || textEditPending || typographyPending))
+    )
+      return;
+    const elementId = retry ? pendingTypographyRequest.current?.elementId : selected?.id;
+    const command = retry
+      ? pendingTypographyRequest.current?.command
+      : selected
+        ? {
+            commandId: crypto.randomUUID(),
+            expectedVersion: pageVersion,
+            ...selectedTypography,
+            confirmed: true as const,
+          }
+        : null;
+    if (!elementId || !command) return;
+    if (!retry) pendingTypographyRequest.current = { elementId, command };
+    setTypographySaving(true);
+    setFeedback("");
+    try {
+      const response = await fetch(
+        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(elementId)}/typography`,
+        {
+          method: "PATCH",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(command),
+        },
+      );
+      if (!response.ok) {
+        if ([400, 403, 404, 409].includes(response.status)) {
+          pendingTypographyRequest.current = null;
+          setTypographyPending(false);
+          setFeedback(
+            response.status === 409
+              ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi lưu kiểu chữ."
+              : response.status === 400
+                ? "Kiểu chữ không hợp lệ. Hãy chọn lại các giá trị được hỗ trợ."
+                : "Quyền sửa trang đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục.",
+          );
+        } else {
+          setTypographyPending(true);
+          setFeedback("Chưa xác nhận được lần lưu kiểu chữ. Thử lại đúng thao tác đã gửi.");
+        }
+        return;
+      }
+      pendingTypographyRequest.current = null;
+      setTypographyPending(false);
+      setTypographyDrafts((current) => {
+        const next = { ...current };
+        delete next[elementId];
+        return next;
+      });
+      setFeedback("Đã lưu kiểu chữ.");
+      await onSaved();
+    } catch {
+      setTypographyPending(true);
+      setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh lưu kiểu chữ.");
+    } finally {
+      setTypographySaving(false);
+    }
+  };
+
+  const submitImageCrop = async (retry = false, reset = false) => {
+    if (!retry && (selected?.type !== "image" || selected.locked || !selectedImageCrop ||
+      JSON.stringify(selectedImageCrop) === JSON.stringify(selected.crop))) return;
+    if (saving || transformSaving || stateSaving || imageCropSaving ||
+      (!retry && (pending || transformPending || statePending || imageCropPending))) return;
+    const elementId = retry ? pendingImageCropRequest.current?.elementId : selected?.id;
+    const crop = retry ? pendingImageCropRequest.current?.command.crop : reset ? null : selectedImageCrop;
+    const command = retry ? pendingImageCropRequest.current?.command : selected ? {
+      commandId: crypto.randomUUID(), expectedVersion: pageVersion, crop: crop ?? null, confirmed: true as const,
+    } : null;
+    if (!elementId || !command) return;
+    const element = canvasElements.find((item) => item.id === elementId);
+    if (!element || element.type !== "image") return;
+    const before = snapshotElement(element);
+    if (!retry) pendingImageCropRequest.current = { elementId, command };
+    setImageCropSaving(true);
+    setFeedback("");
+    try {
+      const response = await fetch(
+        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(elementId)}/crop`,
+        { method: "PATCH", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) },
+      );
+      if (!response.ok) {
+        if ([400, 403, 404, 409].includes(response.status)) {
+          pendingImageCropRequest.current = null;
+          setImageCropPending(false);
+          if (response.status === 409) await onSaved();
+          setFeedback(response.status === 409
+            ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi lưu khung cắt."
+            : response.status === 400
+              ? "Giá trị cắt ảnh không hợp lệ. Hãy chỉnh lại trong giới hạn cho phép."
+              : "Quyền sửa ảnh đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục.");
+        } else {
+          setImageCropPending(true);
+          setFeedback("Chưa xác nhận được lần lưu khung cắt. Có thể thử lại đúng lệnh đã gửi.");
+        }
+        return;
+      }
+      pendingImageCropRequest.current = null;
+      setImageCropPending(false);
+      setImageCropDrafts((current) => { const next = { ...current }; delete next[elementId]; return next; });
+      const afterCrop = crop ?? { zoom: 1, x: 0, y: 0 };
+      recordHistory({
+        elementId,
+        kind: "crop",
+        before,
+        after: { ...before, crop: afterCrop },
+      });
+      setFeedback("Đã lưu khung cắt ảnh.");
+      await onSaved();
+    } catch {
+      setImageCropPending(true);
+      setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh lưu khung cắt.");
+    } finally {
+      setImageCropSaving(false);
+    }
+  };
+
+  const changeViewportZoom = (nextZoom: number) => {
+    setViewportZoom(Math.max(0.5, Math.min(2, Math.round(nextZoom * 100) / 100)));
+  };
+
+  const startCanvasNavigation = (event: React.PointerEvent<HTMLDivElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    navigationPointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (navigationPointers.current.size >= 2) {
+      pointerDrag.current = null;
+      panGesture.current = null;
+      const [first, second] = [...navigationPointers.current.values()];
+      pinchGesture.current = { distance: Math.max(1, Math.hypot(second.x - first.x, second.y - first.y)), zoom: viewportZoom };
+      canvas.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+    if (event.target !== event.currentTarget) return;
+    panGesture.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, panX: viewportPan.x, panY: viewportPan.y };
+    canvas.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  };
+
+  const moveCanvasNavigation = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!navigationPointers.current.has(event.pointerId)) return;
+    navigationPointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const activePinch = pinchGesture.current;
+    if (activePinch && navigationPointers.current.size >= 2) {
+      const [first, second] = [...navigationPointers.current.values()];
+      changeViewportZoom(activePinch.zoom * Math.hypot(second.x - first.x, second.y - first.y) / activePinch.distance);
+      return;
+    }
+    const activePan = panGesture.current;
+    if (activePan?.pointerId === event.pointerId) {
+      setViewportPan({ x: activePan.panX + event.clientX - activePan.x, y: activePan.panY + event.clientY - activePan.y });
+    }
+  };
+
+  const finishCanvasNavigation = (event: React.PointerEvent<HTMLDivElement>) => {
+    navigationPointers.current.delete(event.pointerId);
+    if (navigationPointers.current.size < 2) pinchGesture.current = null;
+    if (panGesture.current?.pointerId === event.pointerId) panGesture.current = null;
+    if (navigationPointers.current.size === 1) {
+      const [pointerId, point] = [...navigationPointers.current.entries()][0];
+      panGesture.current = { pointerId, x: point.x, y: point.y, panX: viewportPan.x, panY: viewportPan.y };
+    }
+  };
+
   const startPointer = (
     event: React.PointerEvent<HTMLElement>,
     element: LayoutElement,
     mode: PointerDrag["mode"],
   ) => {
-    if (saving || pending || transformSaving || transformPending || stateSaving || statePending || element.locked || event.button !== 0) return;
+    if (
+      saving ||
+      pending ||
+      transformSaving ||
+      transformPending ||
+      stateSaving ||
+      statePending ||
+      textEditSaving ||
+      textEditPending ||
+      element.locked ||
+      event.button !== 0
+    )
+      return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const layout = layouts[element.id] ?? element.layout ?? element.fallback;
@@ -426,17 +1594,18 @@ export default function PhotobookAdvancedLayoutEditor({
     const deltaY = (event.clientY - drag.y) / drag.rect.height;
     if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 3) return;
     drag.moved = true;
-    const next = drag.mode === "move"
-      ? {
-          ...drag.layout,
-          x: Math.max(-1, Math.min(2, drag.layout.x + deltaX)),
-          y: Math.max(-1, Math.min(2, drag.layout.y + deltaY)),
-        }
-      : {
-          ...drag.layout,
-          width: Math.max(0.02, Math.min(2, drag.layout.width + deltaX)),
-          height: Math.max(0.02, Math.min(2, drag.layout.height + deltaY)),
-        };
+    const next =
+      drag.mode === "move"
+        ? {
+            ...drag.layout,
+            x: Math.max(-1, Math.min(2, drag.layout.x + deltaX)),
+            y: Math.max(-1, Math.min(2, drag.layout.y + deltaY)),
+          }
+        : {
+            ...drag.layout,
+            width: Math.max(0.02, Math.min(2, drag.layout.width + deltaX)),
+            height: Math.max(0.02, Math.min(2, drag.layout.height + deltaY)),
+          };
     latestLayouts.current = { ...latestLayouts.current, [drag.elementId]: next };
     setLayouts(latestLayouts.current);
   };
@@ -467,8 +1636,99 @@ export default function PhotobookAdvancedLayoutEditor({
     <section className={styles.section} aria-labelledby={`advanced-layout-${pageId}`}>
       <h2 id={`advanced-layout-${pageId}`}>Bố cục nâng cao</h2>
       <p className={styles.help}>
-        Chọn chữ, ảnh hoặc sticker để di chuyển bằng cách kéo. Kéo nút ở góc để đổi kích thước; vị trí có thể tràn khỏi mép trang.
+        Chọn chữ, ảnh hoặc sticker để di chuyển bằng cách kéo. Kéo nút ở góc để đổi kích thước; vị
+        trí có thể tràn khỏi mép trang.
       </p>
+
+      <div className={styles.historyActions} role="group" aria-label="Lịch sử Canvas">
+        <button
+          type="button"
+          aria-label="Hoàn tác Canvas"
+          onClick={() => void applyHistory("undo")}
+          disabled={
+            !historyAvailability.canUndo ||
+            saving ||
+            pending ||
+            transformSaving ||
+            transformPending ||
+            stateSaving ||
+            statePending ||
+            stickerSaving ||
+            stickerPending ||
+            textElementSaving ||
+            textElementPending ||
+            textEditSaving ||
+            textEditPending
+          }
+        >
+          Hoàn tác
+        </button>
+        <button
+          type="button"
+          aria-label="Làm lại Canvas"
+          onClick={() => void applyHistory("redo")}
+          disabled={
+            !historyAvailability.canRedo ||
+            saving ||
+            pending ||
+            transformSaving ||
+            transformPending ||
+            stateSaving ||
+            statePending ||
+            stickerSaving ||
+            stickerPending ||
+            textElementSaving ||
+            textElementPending ||
+            textEditSaving ||
+            textEditPending
+          }
+        >
+          Làm lại
+        </button>
+      </div>
+      <div className={styles.mobileTools}>
+        <button
+          ref={mobileToolsToggleRef}
+          type="button"
+          className={styles.mobileToolsToggle}
+          aria-controls={`advanced-tools-${pageId}`}
+          aria-expanded={mobileToolsOpen}
+          onClick={() => setMobileToolsOpen((open) => !open)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && mobileToolsOpen) {
+              setMobileToolsOpen(false);
+              mobileToolsToggleRef.current?.focus();
+            }
+          }}
+        >
+          {mobileToolsOpen ? "Đóng công cụ" : "Công cụ chỉnh sửa"}
+        </button>
+        <div
+          id={`advanced-tools-${pageId}`}
+          className={`${styles.mobileToolsContent} ${mobileToolsOpen ? styles.mobileToolsContentOpen : ""}`}
+          role="region"
+          aria-label="Công cụ tạo nội dung"
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && mobileToolsOpen) {
+              setMobileToolsOpen(false);
+              mobileToolsToggleRef.current?.focus();
+            }
+          }}
+        >
+          <div className={styles.mobileToolsHeader}>
+            <h3>Công cụ chỉnh sửa</h3>
+            <button
+              type="button"
+              className={styles.mobileToolsClose}
+              onClick={() => {
+                setMobileToolsOpen(false);
+                mobileToolsToggleRef.current?.focus();
+              }}
+            >
+              Đóng
+            </button>
+          </div>
+
       <div className={styles.stickerLibrary} role="group" aria-label="Thư viện sticker cơ bản">
         <h3>Sticker cơ bản</h3>
         <div className={styles.stickerChoices}>
@@ -478,7 +1738,20 @@ export default function PhotobookAdvancedLayoutEditor({
               key={sticker.emoji}
               aria-label={`Thêm sticker ${sticker.label}`}
               onClick={() => void submitSticker(sticker.emoji)}
-              disabled={saving || transformSaving || stateSaving || stickerSaving || pending || transformPending || statePending || stickerPending}
+              disabled={
+                saving ||
+                transformSaving ||
+                stateSaving ||
+                stickerSaving ||
+                textElementSaving ||
+                textEditSaving ||
+                pending ||
+                transformPending ||
+                statePending ||
+                stickerPending ||
+                textElementPending ||
+                textEditPending
+              }
             >
               <span aria-hidden="true">{sticker.emoji}</span>
               <span>{sticker.label}</span>
@@ -486,14 +1759,150 @@ export default function PhotobookAdvancedLayoutEditor({
           ))}
         </div>
       </div>
+      <div className={styles.stickerLibrary} role="group" aria-label="Thư viện hình cơ bản">
+        <h3>Hình cơ bản</h3>
+        <div className={styles.controls}>
+          <label>
+            Màu nền
+            <input
+              aria-label="Màu nền hình mới"
+              type="color"
+              value={newShapeStyle.fillColor}
+              onChange={(event) =>
+                setNewShapeStyle((current) => ({ ...current, fillColor: event.target.value }))
+              }
+            />
+          </label>
+          <label>
+            Màu viền
+            <input
+              aria-label="Màu viền hình mới"
+              type="color"
+              value={newShapeStyle.borderColor}
+              onChange={(event) =>
+                setNewShapeStyle((current) => ({ ...current, borderColor: event.target.value }))
+              }
+            />
+          </label>
+          <label>
+            Độ dày viền
+            <input
+              aria-label="Độ dày viền hình mới"
+              type="number"
+              min={0}
+              max={24}
+              step={1}
+              value={newShapeStyle.borderWidth}
+              onChange={(event) =>
+                setNewShapeStyle((current) => ({
+                  ...current,
+                  borderWidth: Number(event.target.value),
+                }))
+              }
+            />
+          </label>
+          <label>
+            Độ mờ (%)
+            <input
+              aria-label="Độ mờ hình mới"
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(newShapeStyle.opacity * 100)}
+              onChange={(event) =>
+                setNewShapeStyle((current) => ({
+                  ...current,
+                  opacity: Number(event.target.value) / 100,
+                }))
+              }
+            />
+          </label>
+        </div>
+        <div className={styles.stickerChoices}>
+          <button
+            type="button"
+            onClick={() => void submitShape("rectangle")}
+            disabled={
+              shapeSaving || shapePending || saving || pending || stateSaving || statePending
+            }
+          >
+            Thêm hình chữ nhật
+          </button>
+          <button
+            type="button"
+            onClick={() => void submitShape("ellipse")}
+            disabled={
+              shapeSaving || shapePending || saving || pending || stateSaving || statePending
+            }
+          >
+            Thêm hình elip
+          </button>
+        </div>
+      </div>
+      <div className={styles.stickerLibrary} role="group" aria-label="Thêm văn bản tự do">
+        <label>
+          Nội dung văn bản mới
+          <textarea
+            value={newText}
+            onChange={(event) => setNewText(event.target.value)}
+            disabled={textElementSaving || textElementPending || textEditSaving || textEditPending}
+          />
+        </label>
+        <button
+          type="button"
+          onClick={() => void submitTextElement()}
+          disabled={
+            saving ||
+            transformSaving ||
+            stateSaving ||
+            stickerSaving ||
+            textElementSaving ||
+            textEditSaving ||
+            pending ||
+            transformPending ||
+            statePending ||
+            stickerPending ||
+            textElementPending ||
+            textEditPending
+          }
+        >
+          {textElementSaving ? "Đang thêm văn bản…" : "Thêm văn bản"}
+        </button>
+      </div>
+      <div className={styles.stickerLibrary} role="group" aria-label="Nền trang">
+        <label>
+          Màu nền trang
+          <input type="color" value={backgroundDraft} aria-label="Chọn màu nền trang" disabled={backgroundSaving}
+            onChange={(event) => setBackgroundSelection({ version: pageVersion, color: event.target.value.toUpperCase() })} />
+        </label>
+        <button type="button" onClick={() => void submitBackground(backgroundDraft)} disabled={backgroundSaving || backgroundPending}>
+          {backgroundSaving ? "Đang lưu nền…" : "Lưu nền trang"}
+        </button>
+        <button type="button" onClick={() => void submitBackground(null)} disabled={backgroundSaving || backgroundPending || !backgroundColor}>
+          Xóa nền tùy chỉnh
+        </button>
+        {backgroundPending && <button type="button" onClick={() => void submitBackground(null, true)} disabled={backgroundSaving}>Thử lại lệnh lưu nền</button>}
+      </div>
+        </div>
+      </div>
+      <div className={styles.canvasNavigation} role="group" aria-label="Điều hướng Canvas">
+        <button type="button" aria-label="Thu nhỏ Canvas" onClick={() => changeViewportZoom(viewportZoom - 0.1)} disabled={viewportZoom <= 0.5}>−</button>
+        <output aria-live="polite" aria-label="Mức thu phóng Canvas">{Math.round(viewportZoom * 100)}%</output>
+        <button type="button" aria-label="Phóng to Canvas" onClick={() => changeViewportZoom(viewportZoom + 0.1)} disabled={viewportZoom >= 2}>+</button>
+        <button type="button" aria-label="Vừa trang Canvas" onClick={() => { setViewportZoom(1); setViewportPan({ x: 0, y: 0 }); }}>Vừa trang</button>
+      </div>
+      <div className={styles.canvasViewport}>
       <div
         ref={canvasRef}
         className={`${styles.canvas} ${orientation === "landscape" ? styles.landscape : styles.portrait}`}
         aria-label="Canvas bố cục trang"
-        onPointerMove={movePointer}
-        onPointerUp={finishPointer}
+        style={{ backgroundColor: backgroundDraft, transform: `translate(${viewportPan.x}px, ${viewportPan.y}px) scale(${viewportZoom})` }}
+        onPointerDown={startCanvasNavigation}
+        onPointerMove={(event) => { movePointer(event); moveCanvasNavigation(event); }}
+        onPointerUp={(event) => { finishPointer(event); finishCanvasNavigation(event); }}
         onPointerCancel={(event) => {
           if (pointerDrag.current?.pointerId === event.pointerId) pointerDrag.current = null;
+          finishCanvasNavigation(event);
         }}
       >
         {visibleElements.map((element) => {
@@ -514,28 +1923,55 @@ export default function PhotobookAdvancedLayoutEditor({
               }}
               data-element-id={element.id}
               data-element-type={element.type}
-              aria-label={element.type === "text"
-                ? `Văn bản: ${element.text}`
-                : element.type === "sticker"
-                  ? `Sticker: ${STICKERS.find((sticker) => sticker.emoji === element.emoji)?.label ?? element.emoji}`
-                  : "Ảnh trong bố cục"}
+              aria-label={
+                element.type === "text"
+                  ? `Văn bản: ${element.text}`
+                  : element.type === "sticker"
+                    ? `Sticker: ${STICKERS.find((sticker) => sticker.emoji === element.emoji)?.label ?? element.emoji}`
+                    : element.type === "shape"
+                      ? `Hình ${element.shape === "ellipse" ? "elip" : "chữ nhật"}`
+                      : "Ảnh trong bố cục"
+              }
               onFocus={() => setSelectedId(element.id)}
               onPointerDown={(event) => startPointer(event, element, "move")}
             >
               {element.type === "text" ? (
-                <span className={styles.textElement}>{element.text}</span>
+                <span
+                  className={styles.textElement}
+                  style={typographyDrafts[element.id] ?? element.typography}
+                >
+                  {element.text}
+                </span>
               ) : element.type === "sticker" ? (
-                <span className={styles.sticker} role="img" aria-label={`Sticker ${element.emoji}`}>{element.emoji}</span>
-              ) : (
-                <Image
-                  src={element.variantId
-                    ? `/api/media/variants/${encodeURIComponent(element.variantId)}`
-                    : `/api/media/preview/${encodeURIComponent(element.mediaId ?? "")}`}
-                  alt=""
-                  fill
-                  unoptimized
-                  draggable={false}
+                <span className={styles.sticker} role="img" aria-label={`Sticker ${element.emoji}`}>
+                  {element.emoji}
+                </span>
+              ) : element.type === "shape" ? (
+                <span
+                  className={`${styles.shape} ${element.shape === "ellipse" ? styles.ellipse : ""}`}
+                  data-shape-kind={element.shape}
+                  style={{
+                    backgroundColor: element.fillColor,
+                    borderColor: element.borderColor,
+                    borderWidth: `${element.borderWidth}px`,
+                    opacity: element.opacity,
+                  }}
                 />
+              ) : (
+                <span className={styles.imageFrame}>
+                  <Image
+                    src={
+                      element.variantId
+                        ? `/api/media/variants/${encodeURIComponent(element.variantId)}`
+                        : `/api/media/preview/${encodeURIComponent(element.mediaId ?? "")}`
+                    }
+                    alt=""
+                    fill
+                    unoptimized
+                    draggable={false}
+                    style={photobookImageCropStyle(imageCropDrafts[element.id] ?? element.crop)}
+                  />
+                </span>
               )}
               {active && (
                 <button
@@ -553,6 +1989,7 @@ export default function PhotobookAdvancedLayoutEditor({
           );
         })}
       </div>
+      </div>
       <div className={styles.layers} role="group" aria-label="Các lớp trên trang">
         <h3>Các lớp trên trang</h3>
         {[...canvasElements].reverse().map((element) => (
@@ -560,7 +1997,8 @@ export default function PhotobookAdvancedLayoutEditor({
             className={styles.layerRow}
             key={element.id}
             role="group"
-            aria-label={`Lớp ${element.type === "text" ? "văn bản" : element.type === "sticker" ? "sticker" : "Ảnh"}`}
+            aria-label={`Lớp ${element.type === "text" ? "văn bản" : element.type === "sticker" ? "sticker" : element.type === "shape" ? "hình" : "Ảnh"}`}
+            data-element-id={element.id}
           >
             <button
               type="button"
@@ -569,19 +2007,38 @@ export default function PhotobookAdvancedLayoutEditor({
               disabled={saving || transformSaving || stateSaving || statePending}
             >
               {element.type === "text"
-                ? (element.text || "Văn bản")
+                ? element.text || "Văn bản"
                 : element.type === "sticker"
                   ? `Sticker · ${STICKERS.find((sticker) => sticker.emoji === element.emoji)?.label ?? element.emoji}`
-                  : "Ảnh"}
+                  : element.type === "shape"
+                    ? `Hình · ${element.shape === "ellipse" ? "elip" : "chữ nhật"}`
+                    : "Ảnh"}
               {element.hidden ? " · Đang ẩn" : ""}
               {element.locked ? " · Đã khóa" : ""}
             </button>
             <div className={styles.layerActions}>
+              {element.type !== "image" && (
+                <button
+                  type="button"
+                  aria-label="Xóa lớp Canvas"
+                  onClick={() => void deleteCanvasElement(element)}
+                  disabled={saving || element.locked || (element.type === "text" && elements.some((value) => isElement(value) && value.id === element.id && value.role !== "canvas"))}
+                >
+                  Xóa
+                </button>
+              )}
               <button
                 type="button"
                 aria-label={element.hidden ? "Hiện lớp" : "Ẩn lớp"}
                 onClick={() => void submitElementState(element, !element.hidden, element.locked)}
-                disabled={saving || transformSaving || stateSaving || statePending || pending || transformPending}
+                disabled={
+                  saving ||
+                  transformSaving ||
+                  stateSaving ||
+                  statePending ||
+                  pending ||
+                  transformPending
+                }
               >
                 {element.hidden ? "Hiện" : "Ẩn"}
               </button>
@@ -589,7 +2046,14 @@ export default function PhotobookAdvancedLayoutEditor({
                 type="button"
                 aria-label={element.locked ? "Mở khóa lớp" : "Khóa lớp"}
                 onClick={() => void submitElementState(element, element.hidden, !element.locked)}
-                disabled={saving || transformSaving || stateSaving || statePending || pending || transformPending}
+                disabled={
+                  saving ||
+                  transformSaving ||
+                  stateSaving ||
+                  statePending ||
+                  pending ||
+                  transformPending
+                }
               >
                 {element.locked ? "Mở khóa" : "Khóa"}
               </button>
@@ -597,13 +2061,305 @@ export default function PhotobookAdvancedLayoutEditor({
           </div>
         ))}
       </div>
+      {selected?.type === "text" && (
+        <fieldset
+          className={styles.controls}
+          disabled={
+            saving ||
+            transformSaving ||
+            stateSaving ||
+            textEditSaving ||
+            textEditPending ||
+            selected.locked
+          }
+        >
+          <legend>Chỉnh sửa nội dung văn bản</legend>
+          <label>
+            Nội dung lớp văn bản
+            <textarea
+              rows={4}
+              value={selectedTextDraft}
+              onChange={(event) =>
+                setTextDrafts((current) => ({ ...current, [selected.id]: event.target.value }))
+              }
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => void submitTextEdit()}
+            disabled={
+              selectedTextDraft === (selected.text ?? "") ||
+              pending ||
+              transformPending ||
+              statePending ||
+              stickerPending ||
+              textElementPending
+            }
+          >
+            {textEditSaving ? "Đang lưu văn bản…" : "Lưu văn bản"}
+          </button>
+        </fieldset>
+      )}
+      {selected?.type === "image" && selectedImageCrop && (
+        <fieldset className={styles.controls} disabled={
+          saving || pending || transformSaving || transformPending || stateSaving || statePending ||
+          imageCropSaving || selected.locked
+        }>
+          <legend>Cắt ảnh trong khung</legend>
+          <p className={styles.help}>Chỉ thay đổi cách ảnh được căn trong trang sách; ảnh gốc và biến thể M02 không bị sửa.</p>
+          <label>
+            Thu phóng (%)
+            <input type="range" min={100} max={300} step={10} value={Math.round(selectedImageCrop.zoom * 100)}
+              onChange={(event) => setImageCropDrafts((current) => ({
+                ...current,
+                [selected.id]: { ...selectedImageCrop, zoom: Number(event.target.value) / 100 },
+              }))} />
+            <output>{Math.round(selectedImageCrop.zoom * 100)}%</output>
+          </label>
+          <label>
+            Căn ngang
+            <input type="range" min={-100} max={100} step={1} value={Math.round(selectedImageCrop.x * 100)}
+              onChange={(event) => setImageCropDrafts((current) => ({
+                ...current,
+                [selected.id]: { ...selectedImageCrop, x: Number(event.target.value) / 100 },
+              }))} />
+          </label>
+          <label>
+            Căn dọc
+            <input type="range" min={-100} max={100} step={1} value={Math.round(selectedImageCrop.y * 100)}
+              onChange={(event) => setImageCropDrafts((current) => ({
+                ...current,
+                [selected.id]: { ...selectedImageCrop, y: Number(event.target.value) / 100 },
+              }))} />
+          </label>
+          <button type="button" onClick={() => void submitImageCrop()} disabled={
+            imageCropSaving || imageCropPending || JSON.stringify(selectedImageCrop) === JSON.stringify(selected.crop)
+          }>{imageCropSaving ? "Đang lưu khung cắt…" : "Lưu khung cắt"}</button>
+          <button type="button" onClick={() => void submitImageCrop(false, true)} disabled={
+            imageCropSaving || imageCropPending || JSON.stringify(selected.crop) === JSON.stringify({ zoom: 1, x: 0, y: 0 })
+          }>Đặt lại khung cắt</button>
+          {imageCropPending && <button type="button" onClick={() => void submitImageCrop(true)} disabled={imageCropSaving}>Thử lại đúng lệnh lưu</button>}
+        </fieldset>
+      )}
+      {selected?.type === "shape" && (
+        <fieldset
+          className={styles.controls}
+          disabled={
+            saving ||
+            transformSaving ||
+            stateSaving ||
+            shapeSaving ||
+            shapeStyleSaving ||
+            selected.locked
+          }
+        >
+          <legend>Kiểu hình đã chọn</legend>
+          <label>
+            Màu nền
+            <input
+              aria-label="Màu nền hình đã chọn"
+              type="color"
+              value={selectedShapeStyle.fillColor}
+              onChange={(event) =>
+                setShapeStyleDrafts((current) => ({
+                  ...current,
+                  [selected.id]: { ...selectedShapeStyle, fillColor: event.target.value },
+                }))
+              }
+            />
+          </label>
+          <label>
+            Màu viền
+            <input
+              aria-label="Màu viền hình đã chọn"
+              type="color"
+              value={selectedShapeStyle.borderColor}
+              onChange={(event) =>
+                setShapeStyleDrafts((current) => ({
+                  ...current,
+                  [selected.id]: { ...selectedShapeStyle, borderColor: event.target.value },
+                }))
+              }
+            />
+          </label>
+          <label>
+            Độ dày viền
+            <input
+              aria-label="Độ dày viền hình đã chọn"
+              type="number"
+              min={0}
+              max={24}
+              step={1}
+              value={selectedShapeStyle.borderWidth}
+              onChange={(event) =>
+                setShapeStyleDrafts((current) => ({
+                  ...current,
+                  [selected.id]: { ...selectedShapeStyle, borderWidth: Number(event.target.value) },
+                }))
+              }
+            />
+          </label>
+          <label>
+            Độ mờ (%)
+            <input
+              aria-label="Độ mờ hình đã chọn"
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(selectedShapeStyle.opacity * 100)}
+              onChange={(event) =>
+                setShapeStyleDrafts((current) => ({
+                  ...current,
+                  [selected.id]: {
+                    ...selectedShapeStyle,
+                    opacity: Number(event.target.value) / 100,
+                  },
+                }))
+              }
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => void submitShapeStyle()}
+            disabled={
+              JSON.stringify(selectedShapeStyle) ===
+                JSON.stringify({
+                  fillColor: selected.fillColor,
+                  borderColor: selected.borderColor,
+                  borderWidth: selected.borderWidth,
+                  opacity: selected.opacity,
+                }) ||
+              shapeStyleSaving ||
+              shapeStylePending
+            }
+          >
+            {shapeStyleSaving ? "Đang lưu kiểu hình…" : "Lưu kiểu hình"}
+          </button>
+        </fieldset>
+      )}
+      {selected?.type === "text" && (
+        <fieldset
+          className={styles.controls}
+          disabled={
+            saving ||
+            transformSaving ||
+            stateSaving ||
+            textEditSaving ||
+            typographySaving ||
+            typographyPending ||
+            selected.locked
+          }
+        >
+          <legend>Kiểu chữ</legend>
+          <label>
+            Phông chữ
+            <select
+              value={selectedTypography.fontFamily}
+              onChange={(event) =>
+                setTypographyDrafts((current) => ({
+                  ...current,
+                  [selected.id]: {
+                    ...selectedTypography,
+                    fontFamily: event.target.value as PhotobookTypography["fontFamily"],
+                  },
+                }))
+              }
+            >
+              {PHOTOBOOK_FONT_FAMILIES.map((family) => (
+                <option value={family} key={family}>
+                  {family}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Cỡ chữ (px)
+            <input
+              type="number"
+              min={8}
+              max={96}
+              step={1}
+              value={selectedTypography.fontSize}
+              onChange={(event) =>
+                setTypographyDrafts((current) => ({
+                  ...current,
+                  [selected.id]: { ...selectedTypography, fontSize: Number(event.target.value) },
+                }))
+              }
+            />
+          </label>
+          <label>
+            Màu chữ
+            <input
+              type="color"
+              value={selectedTypography.color}
+              onChange={(event) =>
+                setTypographyDrafts((current) => ({
+                  ...current,
+                  [selected.id]: { ...selectedTypography, color: event.target.value },
+                }))
+              }
+            />
+          </label>
+          <label>
+            Căn lề
+            <select
+              value={selectedTypography.textAlign}
+              onChange={(event) =>
+                setTypographyDrafts((current) => ({
+                  ...current,
+                  [selected.id]: {
+                    ...selectedTypography,
+                    textAlign: event.target.value as PhotobookTypography["textAlign"],
+                  },
+                }))
+              }
+            >
+              <option value="left">Trái</option>
+              <option value="center">Giữa</option>
+              <option value="right">Phải</option>
+              <option value="justify">Đều</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            onClick={() => void submitTypographyEdit()}
+            disabled={
+              JSON.stringify(selectedTypography) === JSON.stringify(selected.typography) ||
+              pending ||
+              transformPending ||
+              statePending ||
+              textEditPending
+            }
+          >
+            {typographySaving ? "Đang lưu kiểu chữ…" : "Lưu kiểu chữ"}
+          </button>
+        </fieldset>
+      )}
       {selected && selectedLayout && (
-        <fieldset className={styles.controls} disabled={saving || pending || transformSaving || transformPending || stateSaving || statePending || selected.locked}>
-          <legend>{selected.type === "text"
-            ? "Vị trí và kích thước chữ"
-            : selected.type === "sticker"
-              ? "Vị trí và kích thước sticker"
-              : "Vị trí và kích thước ảnh"}</legend>
+        <fieldset
+          className={styles.controls}
+          disabled={
+            saving ||
+            pending ||
+            transformSaving ||
+            transformPending ||
+            stateSaving ||
+            statePending ||
+            textEditSaving ||
+            textEditPending ||
+            selected.locked
+          }
+        >
+          <legend>
+            {selected.type === "text"
+              ? "Vị trí và kích thước chữ"
+              : selected.type === "sticker"
+                ? "Vị trí và kích thước sticker"
+                : selected.type === "shape"
+                  ? "Vị trí và kích thước hình"
+                  : "Vị trí và kích thước ảnh"}
+          </legend>
           {(["x", "y", "width", "height"] as const).map((field) => (
             <label key={field}>
               {field === "x" ? "X" : field === "y" ? "Y" : field === "width" ? "Rộng" : "Cao"} (%)
@@ -620,14 +2376,33 @@ export default function PhotobookAdvancedLayoutEditor({
           <button
             type="button"
             onClick={() => void submitLayout(selected, selectedLayout)}
-            disabled={saving || pending || transformSaving || transformPending || !validLayout(selectedLayout)}
+            disabled={
+              saving ||
+              pending ||
+              transformSaving ||
+              transformPending ||
+              !validLayout(selectedLayout)
+            }
           >
             {saving ? "Đang lưu…" : "Lưu bố cục"}
           </button>
         </fieldset>
       )}
       {selected && selectedRotation !== null && (
-        <fieldset className={styles.controls} disabled={saving || pending || transformSaving || transformPending || stateSaving || statePending || selected.locked}>
+        <fieldset
+          className={styles.controls}
+          disabled={
+            saving ||
+            pending ||
+            transformSaving ||
+            transformPending ||
+            stateSaving ||
+            statePending ||
+            textEditSaving ||
+            textEditPending ||
+            selected.locked
+          }
+        >
           <legend>Góc xoay và thứ tự lớp</legend>
           <label>
             Góc xoay (°)
@@ -639,44 +2414,167 @@ export default function PhotobookAdvancedLayoutEditor({
               value={selectedRotation}
               onChange={(event) => {
                 const rotation = Number(event.target.value);
-                if (Number.isFinite(rotation)) setRotations((current) => ({ ...current, [selected.id]: rotation }));
+                if (Number.isFinite(rotation))
+                  setRotations((current) => ({ ...current, [selected.id]: rotation }));
               }}
             />
           </label>
           <button
             type="button"
             onClick={() => void submitTransform(selected, selectedRotation, "none")}
-            disabled={saving || pending || transformSaving || transformPending || selectedRotation < -180 || selectedRotation > 180}
+            disabled={
+              saving ||
+              pending ||
+              transformSaving ||
+              transformPending ||
+              selectedRotation < -180 ||
+              selectedRotation > 180
+            }
           >
             {transformSaving ? "Đang lưu…" : "Lưu xoay"}
           </button>
-          <button type="button" onClick={() => void submitTransform(selected, selectedRotation, "front")} disabled={selected.layerOrder >= elements.length - 1 || saving || pending || transformSaving || transformPending}>Đưa lên đầu lớp</button>
-          <button type="button" onClick={() => void submitTransform(selected, selectedRotation, "forward")} disabled={selected.layerOrder >= elements.length - 1 || saving || pending || transformSaving || transformPending}>Đưa lên một lớp</button>
-          <button type="button" onClick={() => void submitTransform(selected, selectedRotation, "backward")} disabled={selected.layerOrder <= 0 || saving || pending || transformSaving || transformPending}>Đưa xuống một lớp</button>
-          <button type="button" onClick={() => void submitTransform(selected, selectedRotation, "back")} disabled={selected.layerOrder <= 0 || saving || pending || transformSaving || transformPending}>Đưa ra sau cùng</button>
+          <button
+            type="button"
+            onClick={() => void submitTransform(selected, selectedRotation, "front")}
+            disabled={
+              selected.layerOrder >= elements.length - 1 ||
+              saving ||
+              pending ||
+              transformSaving ||
+              transformPending
+            }
+          >
+            Đưa lên đầu lớp
+          </button>
+          <button
+            type="button"
+            onClick={() => void submitTransform(selected, selectedRotation, "forward")}
+            disabled={
+              selected.layerOrder >= elements.length - 1 ||
+              saving ||
+              pending ||
+              transformSaving ||
+              transformPending
+            }
+          >
+            Đưa lên một lớp
+          </button>
+          <button
+            type="button"
+            onClick={() => void submitTransform(selected, selectedRotation, "backward")}
+            disabled={
+              selected.layerOrder <= 0 || saving || pending || transformSaving || transformPending
+            }
+          >
+            Đưa xuống một lớp
+          </button>
+          <button
+            type="button"
+            onClick={() => void submitTransform(selected, selectedRotation, "back")}
+            disabled={
+              selected.layerOrder <= 0 || saving || pending || transformSaving || transformPending
+            }
+          >
+            Đưa ra sau cùng
+          </button>
         </fieldset>
       )}
       {pending && selected && (
-        <button type="button" onClick={() => void submitLayout(selected, selectedLayout ?? selected.fallback, true)} disabled={saving || transformSaving}>
+        <button
+          type="button"
+          onClick={() => void submitLayout(selected, selectedLayout ?? selected.fallback, true)}
+          disabled={saving || transformSaving}
+        >
           Thử lại lần lưu bố cục
         </button>
       )}
       {transformPending && selected && (
-        <button type="button" onClick={() => void submitTransform(selected, pendingTransformRequest.current?.rotation ?? selectedRotation ?? selected.rotation, "none", true)} disabled={saving || transformSaving}>
+        <button
+          type="button"
+          onClick={() =>
+            void submitTransform(
+              selected,
+              pendingTransformRequest.current?.rotation ?? selectedRotation ?? selected.rotation,
+              "none",
+              true,
+            )
+          }
+          disabled={saving || transformSaving}
+        >
           Thử lại lần lưu xoay/lớp
         </button>
       )}
       {statePending && selected && (
-        <button type="button" onClick={() => void submitElementState(selected, pendingStateRequest.current?.hidden ?? selected.hidden, pendingStateRequest.current?.locked ?? selected.locked, true)} disabled={saving || transformSaving || stateSaving}>
+        <button
+          type="button"
+          onClick={() =>
+            void submitElementState(
+              selected,
+              pendingStateRequest.current?.hidden ?? selected.hidden,
+              pendingStateRequest.current?.locked ?? selected.locked,
+              true,
+            )
+          }
+          disabled={saving || transformSaving || stateSaving}
+        >
           Thử lại lần lưu khóa/hiển thị
         </button>
       )}
       {stickerPending && (
-        <button type="button" onClick={() => void submitSticker(pendingStickerRequest.current?.emoji ?? "", true)} disabled={stickerSaving}>
+        <button
+          type="button"
+          onClick={() => void submitSticker(pendingStickerRequest.current?.emoji ?? "", true)}
+          disabled={stickerSaving}
+        >
           Thử lại lần thêm sticker
         </button>
       )}
-      {feedback && <p role="status" className={styles.feedback}>{feedback}</p>}
+      {textElementPending && (
+        <button
+          type="button"
+          onClick={() => void submitTextElement(true)}
+          disabled={textElementSaving}
+        >
+          Thử lại lần thêm văn bản
+        </button>
+      )}
+      {textEditPending && (
+        <button type="button" onClick={() => void submitTextEdit(true)} disabled={textEditSaving}>
+          Thử lại lần lưu văn bản
+        </button>
+      )}
+      {typographyPending && selected && (
+        <button
+          type="button"
+          onClick={() => void submitTypographyEdit(true)}
+          disabled={typographySaving}
+        >
+          Thử lại lần lưu kiểu chữ
+        </button>
+      )}
+      {shapePending && (
+        <button
+          type="button"
+          onClick={() => void submitShape("rectangle", true)}
+          disabled={shapeSaving}
+        >
+          Thử lại lần thêm hình
+        </button>
+      )}
+      {shapeStylePending && (
+        <button
+          type="button"
+          onClick={() => void submitShapeStyle(true)}
+          disabled={shapeStyleSaving}
+        >
+          Thử lại lần lưu kiểu hình
+        </button>
+      )}
+      {feedback && (
+        <p role="status" className={styles.feedback}>
+          {feedback}
+        </p>
+      )}
     </section>
   );
 }

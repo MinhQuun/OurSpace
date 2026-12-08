@@ -16,6 +16,11 @@ export type DiaryEntry = {
   version: number;
 };
 
+export type DiaryCursor = { eventDate: string; id: string };
+export type DiaryPage = { entries: DiaryEntry[]; nextCursor: DiaryCursor | null };
+
+const DIARY_PAGE_SIZE = 100;
+
 const uuid = (value: unknown): value is string =>
   typeof value === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -108,12 +113,22 @@ export class DiaryService {
     }
   }
 
-  async list(session: string): Promise<DiaryEntry[]> {
+  async list(session: string, cursor?: DiaryCursor): Promise<DiaryPage> {
+    if (cursor && (!validDate(cursor.eventDate) || !uuid(cursor.id)))
+      throw new AuthProviderError("invalid_input");
     const result = await this.db.query<DiaryDatabaseRow>(
-      "SELECT id,event_date::text AS event_date,title,body,status,published_at,created_at,updated_at,version FROM app_internal.list_diary_entries($1)",
-      [sessionDigest(session)],
+      "SELECT id,event_date::text AS event_date,title,body,status,published_at,created_at,updated_at,version FROM app_internal.list_diary_entries_page($1,$2,$3,$4)",
+      [sessionDigest(session), cursor?.eventDate ?? null, cursor?.id ?? null, DIARY_PAGE_SIZE],
     );
-    return result.rows.map(normalizeDiaryEntry);
+    const rows = result.rows.map(normalizeDiaryEntry);
+    const entries = rows.slice(0, DIARY_PAGE_SIZE);
+    const last = entries.at(-1);
+    return {
+      entries,
+      nextCursor: rows.length > DIARY_PAGE_SIZE && last
+        ? { eventDate: last.event_date, id: last.id }
+        : null,
+    };
   }
 
   async detail(session: string, entryId: string): Promise<DiaryEntry | null> {

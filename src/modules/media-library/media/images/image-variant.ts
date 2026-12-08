@@ -24,7 +24,7 @@ export type RenderedImageVariant = Readonly<{
   height: number;
 }>;
 
-const supportedTypes = ["image/jpeg", "image/png", "image/webp"] as const;
+const supportedTypes = ["image/jpeg", "image/png", "image/webp", "image/heic"] as const;
 const uuidSafeInteger = (value: number) =>
   Number.isSafeInteger(value) && value > 0;
 
@@ -120,7 +120,7 @@ export async function renderImageVariant(
   if (source.frames !== 1) throw new InvalidMediaError();
 
   try {
-    const oriented = await sharp(source.bytes, {
+    const oriented = await sharp(source.processingBytes, {
       failOn: "warning",
       limitInputPixels: limits.maxPixels,
       animated: false,
@@ -158,13 +158,19 @@ export async function renderImageVariant(
       })
       .linear(recipe.contrast, 128 * (1 - recipe.contrast));
 
-    if (mimeType === "image/jpeg") pipeline = pipeline.jpeg({ quality: 90 });
-    else if (mimeType === "image/png")
+    const outputMimeType =
+      mimeType === "image/jpeg"
+        ? "image/jpeg"
+        : mimeType === "image/png"
+          ? "image/png"
+          : "image/webp";
+    if (outputMimeType === "image/jpeg") pipeline = pipeline.jpeg({ quality: 90 });
+    else if (outputMimeType === "image/png")
       pipeline = pipeline.png({ compressionLevel: 9 });
     else pipeline = pipeline.webp({ quality: 90 });
 
     const bytes = await pipeline.toBuffer();
-    const rendered = await validateImage(bytes, mimeType, limits);
+    const rendered = await validateImage(bytes, outputMimeType, limits);
     if (rendered.frames !== 1) throw new Error();
     return Object.freeze({
       bytes: rendered.bytes,

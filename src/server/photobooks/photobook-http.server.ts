@@ -21,8 +21,12 @@ function collaborationEndpoint(value: string | undefined): string | null {
     const endpoint = new URL(value);
     if (
       (endpoint.protocol !== "ws:" && endpoint.protocol !== "wss:") ||
-      endpoint.username || endpoint.password || endpoint.search || endpoint.hash
-    ) return null;
+      endpoint.username ||
+      endpoint.password ||
+      endpoint.search ||
+      endpoint.hash
+    )
+      return null;
     return endpoint.toString();
   } catch {
     return null;
@@ -30,10 +34,7 @@ function collaborationEndpoint(value: string | undefined): string | null {
 }
 
 async function body(request: NextRequest): Promise<unknown> {
-  if (
-    request.headers.get("content-type")?.split(";")[0].trim() !==
-    "application/json"
-  )
+  if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json")
     throw new AuthProviderError("invalid_input");
   const reader = request.body?.getReader();
   if (!reader) throw new AuthProviderError("invalid_input");
@@ -73,17 +74,29 @@ export function photobookHttpHandler(deps: {
       Pick<
         PhotobookService,
         | "publish"
+        | "transitionLifecycle"
         | "setPublishGrant"
         | "updatePageText"
         | "updatePageLayout"
+        | "updatePageImageCrop"
         | "updatePageTransform"
+        | "deletePageCanvasElement"
+        | "restorePageCanvasElement"
         | "updatePageElementState"
         | "addPageSticker"
+        | "addPageTextElement"
+        | "addPageShape"
+        | "setPageShapeStyle"
+        | "setPageBackground"
+        | "editPageCanvasText"
+        | "editPageCanvasTypography"
         | "placePageMedia"
         | "shareAndPlacePageMedia"
         | "removePageMedia"
         | "setPageAccessMode"
         | "createPage"
+        | "applyTemplateToPage"
+        | "restoreTemplatePage"
         | "reorderPages"
         | "deletePage"
         | "restorePage"
@@ -104,9 +117,7 @@ export function photobookHttpHandler(deps: {
     const origin = request.headers.get("origin");
     if (
       request.headers.get("sec-fetch-site") === "cross-site" ||
-      (write
-        ? origin !== deps.origin
-        : origin !== null && origin !== deps.origin)
+      (write ? origin !== deps.origin : origin !== null && origin !== deps.origin)
     )
       return { kind: "denied", response: json({ error: "forbidden" }, 403) };
     const match = /^[0-9a-f-]{36}:([A-Za-z0-9_-]{43})$/.exec(
@@ -128,10 +139,7 @@ export function photobookHttpHandler(deps: {
             : "photobook_read",
     );
     if (!budget.allowed) {
-      const response = json(
-        { error: "rate_limited", retryAfter: budget.retry_after },
-        429,
-      );
+      const response = json({ error: "rate_limited", retryAfter: budget.retry_after }, 429);
       response.headers.set("Retry-After", String(budget.retry_after));
       return { kind: "denied", response };
     }
@@ -139,8 +147,7 @@ export function photobookHttpHandler(deps: {
   }
 
   function failure(error: unknown) {
-    const reason =
-      error instanceof AuthProviderError ? error.kind : "unavailable";
+    const reason = error instanceof AuthProviderError ? error.kind : "unavailable";
     return json(
       { error: reason },
       reason === "invalid_input"
@@ -158,8 +165,7 @@ export function photobookHttpHandler(deps: {
       try {
         const access = await authorize(request, false);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search)
-          return json({ error: "invalid_input" }, 400);
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
         return json({ books: await deps.photobooks.list(access.session) });
       } catch (error) {
         return failure(error);
@@ -169,12 +175,8 @@ export function photobookHttpHandler(deps: {
       try {
         const access = await authorize(request, true);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search)
-          return json({ error: "invalid_input" }, 400);
-        const result = await deps.photobooks.create(
-          access.session,
-          await body(request),
-        );
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        const result = await deps.photobooks.create(access.session, await body(request));
         return json(result, 201);
       } catch (error) {
         return failure(error);
@@ -184,8 +186,7 @@ export function photobookHttpHandler(deps: {
       try {
         const access = await authorize(request, false);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search)
-          return json({ error: "invalid_input" }, 400);
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
         const book = await deps.photobooks.detail(access.session, bookId);
         return book ? json({ book }) : json({ error: "not_found" }, 404);
       } catch (error) {
@@ -197,16 +198,22 @@ export function photobookHttpHandler(deps: {
       try {
         const access = await authorize(request, true, true);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search)
-          return json({ error: "invalid_input" }, 400);
-        if (!deps.photobooks.publish)
-          return json({ error: "unavailable" }, 503);
-        const result = await deps.photobooks.publish(
-          access.session,
-          bookId,
-          await body(request),
-        );
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.publish) return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.publish(access.session, bookId, await body(request));
         return json(result, 201);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async lifecyclePOST(request: NextRequest, bookId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.transitionLifecycle) return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.transitionLifecycle(access.session, bookId, await body(request));
+        return json(result, 200);
       } catch (error) {
         return failure(error);
       }
@@ -215,10 +222,8 @@ export function photobookHttpHandler(deps: {
       try {
         const access = await authorize(request, true, true);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search)
-          return json({ error: "invalid_input" }, 400);
-        if (!deps.photobooks.setPublishGrant)
-          return json({ error: "unavailable" }, 503);
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.setPublishGrant) return json({ error: "unavailable" }, 503);
         const value = await body(request);
         await deps.photobooks.setPublishGrant(access.session, {
           ...(value as object),
@@ -286,10 +291,8 @@ export function photobookHttpHandler(deps: {
       try {
         const access = await authorize(request, true, false, true);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search)
-          return json({ error: "invalid_input" }, 400);
-        if (!deps.photobooks.updatePageText)
-          return json({ error: "unavailable" }, 503);
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.updatePageText) return json({ error: "unavailable" }, 503);
         const result = await deps.photobooks.updatePageText(
           access.session,
           bookId,
@@ -302,26 +305,33 @@ export function photobookHttpHandler(deps: {
       }
     },
 
-
-    async pageLayoutPATCH(
-      request: NextRequest,
-      bookId: string,
-      pageId: string,
-      elementId: string,
-    ) {
+    async pageLayoutPATCH(request: NextRequest, bookId: string, pageId: string, elementId: string) {
       try {
         const access = await authorize(request, true, false, true);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search)
-          return json({ error: "invalid_input" }, 400);
-        if (!deps.photobooks.updatePageLayout)
-          return json({ error: "unavailable" }, 503);
-        const result = await deps.photobooks.updatePageLayout(
-          access.session,
-          bookId,
-          pageId,
-          { ...(await body(request) as object), elementId },
-        );
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.updatePageLayout) return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.updatePageLayout(access.session, bookId, pageId, {
+          ...((await body(request)) as object),
+          elementId,
+        });
+        return json(result, 200);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+
+
+    async pageImageCropPATCH(request: NextRequest, bookId: string, pageId: string, elementId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.updatePageImageCrop) return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.updatePageImageCrop(access.session, bookId, pageId, {
+          ...((await body(request)) as object),
+          elementId,
+        });
         return json(result, 200);
       } catch (error) {
         return failure(error);
@@ -337,17 +347,36 @@ export function photobookHttpHandler(deps: {
       try {
         const access = await authorize(request, true, false, true);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search)
-          return json({ error: "invalid_input" }, 400);
-        if (!deps.photobooks.updatePageTransform)
-          return json({ error: "unavailable" }, 503);
-        const result = await deps.photobooks.updatePageTransform(
-          access.session,
-          bookId,
-          pageId,
-          { ...(await body(request) as object), elementId },
-        );
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.updatePageTransform) return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.updatePageTransform(access.session, bookId, pageId, {
+          ...((await body(request)) as object),
+          elementId,
+        });
         return json(result, 200);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async pageCanvasElementDELETE(request: NextRequest, bookId: string, pageId: string, elementId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.deletePageCanvasElement) return json({ error: "unavailable" }, 503);
+        return json(await deps.photobooks.deletePageCanvasElement(access.session, bookId, pageId, elementId, await body(request)));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+
+    async pageCanvasElementRestorePOST(request: NextRequest, bookId: string, pageId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.restorePageCanvasElement) return json({ error: "unavailable" }, 503);
+        return json(await deps.photobooks.restorePageCanvasElement(access.session, bookId, pageId, await body(request)));
       } catch (error) {
         return failure(error);
       }
@@ -364,7 +393,10 @@ export function photobookHttpHandler(deps: {
         if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
         if (!deps.photobooks.updatePageElementState) return json({ error: "unavailable" }, 503);
         const result = await deps.photobooks.updatePageElementState(
-          access.session, bookId, pageId, { ...(await body(request) as object), elementId },
+          access.session,
+          bookId,
+          pageId,
+          { ...((await body(request)) as object), elementId },
         );
         return json(result, 200);
       } catch (error) {
@@ -372,31 +404,133 @@ export function photobookHttpHandler(deps: {
       }
     },
 
-
     async pageStickerPOST(request: NextRequest, bookId: string, pageId: string) {
       try {
         const access = await authorize(request, true, false, true);
         if (access.kind === "denied") return access.response;
         if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
         if (!deps.photobooks.addPageSticker) return json({ error: "unavailable" }, 503);
-        const result = await deps.photobooks.addPageSticker(access.session, bookId, pageId, await body(request));
+        const result = await deps.photobooks.addPageSticker(
+          access.session,
+          bookId,
+          pageId,
+          await body(request),
+        );
         return json(result, 201);
       } catch (error) {
         return failure(error);
       }
     },
-    async collaborationTicketPOST(
+    async pageTextElementPOST(request: NextRequest, bookId: string, pageId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.addPageTextElement) return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.addPageTextElement(
+          access.session,
+          bookId,
+          pageId,
+          await body(request),
+        );
+        return json(result, 201);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async pageShapePOST(request: NextRequest, bookId: string, pageId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.addPageShape) return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.addPageShape(
+          access.session,
+          bookId,
+          pageId,
+          await body(request),
+        );
+        return json(result, 201);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async pageShapeStylePATCH(request: NextRequest, bookId: string, pageId: string, elementId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.setPageShapeStyle) return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.setPageShapeStyle(access.session, bookId, pageId, elementId, await body(request));
+        return json(result);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async pageBackgroundPATCH(request: NextRequest, bookId: string, pageId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.setPageBackground) return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.setPageBackground(access.session, bookId, pageId, await body(request));
+        return json(result);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async pageCanvasTextPATCH(
       request: NextRequest,
       bookId: string,
       pageId: string,
+      elementId: string,
     ) {
       try {
         const access = await authorize(request, true, false, true);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search)
-          return json({ error: "invalid_input" }, 400);
-        if (!deps.photobooks.issueCollaborationTicket)
-          return json({ error: "unavailable" }, 503);
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.editPageCanvasText) return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.editPageCanvasText(
+          access.session,
+          bookId,
+          pageId,
+          elementId,
+          await body(request),
+        );
+        return json(result);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async pageCanvasTypographyPATCH(
+      request: NextRequest,
+      bookId: string,
+      pageId: string,
+      elementId: string,
+    ) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.editPageCanvasTypography) return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.editPageCanvasTypography(
+          access.session,
+          bookId,
+          pageId,
+          elementId,
+          await body(request),
+        );
+        return json(result);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async collaborationTicketPOST(request: NextRequest, bookId: string, pageId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.issueCollaborationTicket) return json({ error: "unavailable" }, 503);
         const websocketUrl = collaborationEndpoint(deps.collaborationWebSocketUrl);
         if (!websocketUrl) return json({ error: "unavailable" }, 503);
         const ticket = await deps.photobooks.issueCollaborationTicket(
@@ -409,18 +543,12 @@ export function photobookHttpHandler(deps: {
         return failure(error);
       }
     },
-    async pageAccessPATCH(
-      request: NextRequest,
-      bookId: string,
-      pageId: string,
-    ) {
+    async pageAccessPATCH(request: NextRequest, bookId: string, pageId: string) {
       try {
         const access = await authorize(request, true, false, true);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search)
-          return json({ error: "invalid_input" }, 400);
-        if (!deps.photobooks.setPageAccessMode)
-          return json({ error: "unavailable" }, 503);
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.setPageAccessMode) return json({ error: "unavailable" }, 503);
         const result = await deps.photobooks.setPageAccessMode(
           access.session,
           bookId,
@@ -436,10 +564,8 @@ export function photobookHttpHandler(deps: {
       try {
         const access = await authorize(request, true, false, true);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search)
-          return json({ error: "invalid_input" }, 400);
-        if (!deps.photobooks.reorderPages)
-          return json({ error: "unavailable" }, 503);
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.reorderPages) return json({ error: "unavailable" }, 503);
         await deps.photobooks.reorderPages(access.session, bookId, await body(request));
         return json({ reordered: true }, 200);
       } catch (error) {
@@ -450,10 +576,8 @@ export function photobookHttpHandler(deps: {
       try {
         const access = await authorize(request, true, false, true);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search)
-          return json({ error: "invalid_input" }, 400);
-        if (!deps.photobooks.createPage)
-          return json({ error: "unavailable" }, 503);
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.createPage) return json({ error: "unavailable" }, 503);
         const result = await deps.photobooks.createPage(
           access.session,
           bookId,
@@ -465,6 +589,25 @@ export function photobookHttpHandler(deps: {
       }
     },
 
+    async pageTemplatePOST(request: NextRequest, bookId: string, pageId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.applyTemplateToPage) return json({ error: "unavailable" }, 503);
+        return json(await deps.photobooks.applyTemplateToPage(access.session, bookId, pageId, await body(request)));
+      } catch (error) { return failure(error); }
+    },
+
+    async pageTemplateRestorePOST(request: NextRequest, bookId: string, pageId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.restoreTemplatePage) return json({ error: "unavailable" }, 503);
+        return json(await deps.photobooks.restoreTemplatePage(access.session, bookId, pageId, await body(request)));
+      } catch (error) { return failure(error); }
+    },
     async pageDELETE(request: NextRequest, bookId: string, pageId: string) {
       try {
         const access = await authorize(request, true, false, true);
@@ -473,7 +616,9 @@ export function photobookHttpHandler(deps: {
         if (!deps.photobooks.deletePage) return json({ error: "unavailable" }, 503);
         await deps.photobooks.deletePage(access.session, bookId, pageId, await body(request));
         return json({ deleted: true }, 200);
-      } catch (error) { return failure(error); }
+      } catch (error) {
+        return failure(error);
+      }
     },
     async pageRestorePOST(request: NextRequest, bookId: string, pageId: string) {
       try {
@@ -483,7 +628,9 @@ export function photobookHttpHandler(deps: {
         if (!deps.photobooks.restorePage) return json({ error: "unavailable" }, 503);
         await deps.photobooks.restorePage(access.session, bookId, pageId, await body(request));
         return json({ restored: true }, 200);
-      } catch (error) { return failure(error); }
+      } catch (error) {
+        return failure(error);
+      }
     },
   };
 }

@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import styles from "./page-media.module.css";
+import { parsePhotobookImageCrop, photobookImageCropStyle, type PhotobookImageCrop } from "../typography";
 
 type Variant = { id: string; mimeType: string };
 type Media = {
@@ -12,7 +13,7 @@ type Media = {
   mime_type: string;
   variants: Variant[];
 };
-type ImageElement = { id: string; type: "image"; mediaId: string; variantId: string | null };
+type ImageElement = { id: string; type: "image"; mediaId: string; variantId: string | null; crop: PhotobookImageCrop };
 
 export function pageImageElements(elements: unknown[]): ImageElement[] {
   return elements.filter((element): element is ImageElement =>
@@ -20,7 +21,7 @@ export function pageImageElements(elements: unknown[]): ImageElement[] {
     element.type === "image" && (!("hidden" in element) || element.hidden !== true) && "id" in element && typeof element.id === "string" &&
     "mediaId" in element && typeof element.mediaId === "string" &&
     "variantId" in element && (element.variantId === null || typeof element.variantId === "string"),
-  );
+  ).map((element) => ({ ...element, crop: parsePhotobookImageCrop((element as { crop?: unknown }).crop) }));
 }
 
 export default function PhotobookPageMedia({
@@ -237,6 +238,7 @@ export default function PhotobookPageMedia({
                   loading="lazy"
                   fill
                   unoptimized
+                  style={photobookImageCropStyle(image.crop)}
                   onError={() => setUnavailable((current) => current.includes(image.id) ? current : [...current, image.id])}
                 />
               )}

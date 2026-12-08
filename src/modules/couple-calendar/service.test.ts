@@ -124,7 +124,7 @@ describe("M05 canonical Event service", () => {
   it("bounds range reads and validates calendar dates", async () => {
     await service.list("A".repeat(43), "2026-01-01", "2026-01-31");
     expect(query).toHaveBeenCalledWith(
-      "SELECT * FROM app_internal.list_calendar_events($1,$2::date,$3::date)",
+      expect.stringContaining("start_date::text AS start_date"),
       [expect.stringMatching(/^[0-9a-f]{64}$/), "2026-01-01", "2026-01-31"],
     );
     await expect(

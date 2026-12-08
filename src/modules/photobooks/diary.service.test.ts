@@ -45,9 +45,39 @@ describe("DiaryService", () => {
       updated_at: new Date("2026-12-06T00:00:00.000Z"),
       version: "1",
     }] });
-    await expect(service.list(token)).resolves.toMatchObject([
-      { id: entryId, event_date: "2020-02-14", version: 1 },
-    ]);
+    await expect(service.list(token)).resolves.toMatchObject({
+      entries: [{ id: entryId, event_date: "2020-02-14", version: 1 }],
+      nextCursor: null,
+    });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT id,event_date::text AS event_date,title,body,status,published_at,created_at,updated_at,version FROM app_internal.list_diary_entries_page($1,$2,$3,$4)",
+      [createHash("sha256").update(token).digest("hex"), null, null, 100],
+    );
+  });
+
+  it("uses the date and ID cursor to fetch one extra row and continue without gaps", async () => {
+    const rows = Array.from({ length: 101 }, (_, index) => ({
+      id: `20000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+      event_date: "2026-06-18", title: null, body: "Memory", status: "draft" as const,
+      published_at: null, created_at: new Date("2026-06-18T00:00:00Z"),
+      updated_at: new Date("2026-06-18T00:00:00Z"), version: 1,
+    }));
+    query.mockResolvedValue({ rows });
+    const page = await service.list(token, {
+      eventDate: "2026-06-19", id: "20000000-0000-4000-8000-000000000999",
+    });
+    expect(page.entries).toHaveLength(100);
+    expect(page.nextCursor).toEqual({ eventDate: "2026-06-18", id: rows[99].id });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT id,event_date::text AS event_date,title,body,status,published_at,created_at,updated_at,version FROM app_internal.list_diary_entries_page($1,$2,$3,$4)",
+      [createHash("sha256").update(token).digest("hex"), "2026-06-19", "20000000-0000-4000-8000-000000000999", 100],
+    );
+  });
+
+  it("rejects malformed Diary cursors before querying", async () => {
+    await expect(service.list(token, { eventDate: "2026-02-30", id: entryId }))
+      .rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
   });
 
   it("rejects invalid Event Dates, oversized bodies and client-owned fields before querying", async () => {

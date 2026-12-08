@@ -65,7 +65,7 @@ type ResolvedVariant = {
 };
 type EditableSource = {
   media_id: string;
-  mime_type: "image/jpeg" | "image/png" | "image/webp";
+  mime_type: "image/jpeg" | "image/png" | "image/webp" | "image/heic";
   bucket: string;
   object_key: string;
   byte_size: string;
@@ -176,7 +176,7 @@ export class MediaVariantService {
       signal,
     );
     const valid = await validateImage(bytes, first.mime_type, this.limits);
-    const oriented = await sharp(valid.bytes, {
+    const oriented = await sharp(valid.processingBytes, {
       failOn: "warning",
       limitInputPixels: this.limits.maxPixels,
       animated: false,

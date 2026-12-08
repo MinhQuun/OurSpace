@@ -38,6 +38,28 @@ class UploadError extends Error {
     super("Upload failed");
   }
 }
+const extensionMime: Record<string, string> = {
+  ".heic": "image/heic",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".mp4": "video/mp4",
+  ".mov": "video/quicktime",
+};
+function declaredMime(file: File) {
+  const supported = [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/heic",
+    "video/mp4",
+    "video/quicktime",
+  ];
+  if (supported.includes(file.type)) return file.type;
+  const extension = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+  return extensionMime[extension] ?? file.type;
+}
 export default function UploadQueue() {
   const [items, setItems] = useState<Item[]>([]),
     [busy, setBusy] = useState(false),
@@ -151,7 +173,7 @@ export default function UploadQueue() {
                 commandId: item.id,
                 title: item.file.name,
                 originalName: item.file.name,
-                mimeType: item.file.type,
+                mimeType: declaredMime(item.file),
                 byteSize: item.file.size,
                 sha256,
               }),
@@ -309,14 +331,14 @@ export default function UploadQueue() {
       </p>
     );
   return (
-    <section aria-label="Hàng đợi tải ảnh" className={styles.queue}>
+    <section aria-label="Hàng đợi tải ảnh và video" className={styles.queue}>
       <p>
-        Ảnh được lưu riêng tư. Chọn nhiều ảnh JPEG, PNG hoặc WebP; từng file
-        được xử lý độc lập.
+        Ảnh và video được lưu riêng tư. Chọn nhiều ảnh JPEG, PNG, WebP, HEIC
+        hoặc video MP4, MOV; từng file được xử lý độc lập.
       </p>
       <p>
-        HEIC và video chưa có trong luồng tải này. Sau khi tải lại trang, bạn có
-        thể phục hồi các phiên đã tạo trên server bằng cách chọn lại file.
+        Sau khi tải lại trang, bạn có thể phục hồi các phiên đã tạo trên server
+        bằng cách chọn lại file.
       </p>
       <RecoveryPanel
         disabled={busy}
@@ -338,11 +360,11 @@ export default function UploadQueue() {
         }}
       />
       <label>
-        Chọn ảnh
+        Chọn ảnh hoặc video
         <input
           type="file"
           multiple
-          accept="image/jpeg,image/png,image/webp"
+          accept="image/jpeg,image/png,image/webp,image/heic,video/mp4,video/quicktime,.heic,.mp4,.mov"
           disabled={busy}
           onChange={(event) => {
             queue.current.push(
@@ -362,7 +384,7 @@ export default function UploadQueue() {
         disabled={busy || !items.some((i) => i.state === "queued")}
         onClick={() => void run()}
       >
-        Tải các ảnh đang chờ
+        Tải các ảnh và video đang chờ
       </button>
       <button
         disabled={
