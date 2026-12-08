@@ -41,6 +41,7 @@ export default function PhotobookCollaborationEditor({
   onSaved,
   onPageChanged,
   onPendingChange,
+  onStatusChange,
 }: {
   bookId: string;
   pageId: string;
@@ -50,6 +51,7 @@ export default function PhotobookCollaborationEditor({
   onSaved: () => Promise<void>;
   onPageChanged: () => void;
   onPendingChange: (pending: boolean) => void;
+  onStatusChange: (pageId: string, status: EditorStatus) => void;
 }) {
   const [pageTitle, setPageTitle] = useState(title);
   const [pageText, setPageText] = useState(text);
@@ -62,6 +64,7 @@ export default function PhotobookCollaborationEditor({
   const onSavedRef = useRef(onSaved);
   const onPageChangedRef = useRef(onPageChanged);
   const onPendingChangeRef = useRef(onPendingChange);
+  const onStatusChangeRef = useRef(onStatusChange);
   const documentRef = useRef<Y.Doc | null>(null);
   const undoManagerRef = useRef<Y.UndoManager | null>(null);
 
@@ -69,7 +72,12 @@ export default function PhotobookCollaborationEditor({
     onSavedRef.current = onSaved;
     onPageChangedRef.current = onPageChanged;
     onPendingChangeRef.current = onPendingChange;
-  }, [onSaved, onPageChanged, onPendingChange]);
+    onStatusChangeRef.current = onStatusChange;
+  }, [onSaved, onPageChanged, onPendingChange, onStatusChange]);
+
+  useEffect(() => {
+    onStatusChangeRef.current(pageId, status);
+  }, [pageId, status]);
 
   useEffect(() => {
     let active = true;
@@ -163,6 +171,7 @@ export default function PhotobookCollaborationEditor({
           if (!active) return;
           if (socketStatus === "connected") setStatus((current) => current === "saving" ? current : "connecting");
           else if (socketStatus === "disconnected") {
+            onStatusChangeRef.current(pageId, "offline");
             setSynced(false);
             setStatus("offline");
           } else setStatus("connecting");
@@ -176,6 +185,7 @@ export default function PhotobookCollaborationEditor({
         });
         provider.on("close", () => {
           if (active) {
+            onStatusChangeRef.current(pageId, "offline");
             onPageChangedRef.current();
             setSynced(false);
             setStatus("offline");
@@ -183,6 +193,7 @@ export default function PhotobookCollaborationEditor({
         });
         provider.on("authenticationFailed", () => {
           if (active) {
+            onStatusChangeRef.current(pageId, "error");
             setMessage("Quyền chỉnh sửa đã thay đổi hoặc phiên đăng nhập đã hết hạn. Nội dung chưa được xác nhận vẫn ở đây để bạn sao chép.");
             setStatus("error");
           }

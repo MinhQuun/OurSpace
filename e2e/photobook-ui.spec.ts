@@ -109,6 +109,7 @@ test("Photobook owner can archive, move to Trash, and restore a book", async ({ 
 });
 
 test("photobook library creates a private book and hides it from another account", async ({ page, context }) => {
+  page.on("dialog", (dialog) => { if (dialog.type() === "beforeunload") void dialog.accept(); });
   // This scenario covers the full editor, privacy, and PDF export flow on desktop and mobile.
   test.setTimeout(120_000);
   const db = new Pool({
@@ -1734,6 +1735,8 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     expect(ownerWebSocket).toBeDefined();
     await ownerWebSocket!.close({ code: 1001, reason: "test network interruption" });
     await expect(ownerPage.locator('[data-collaboration-status="offline"]')).toBeVisible();
+    await expect(ownerPage.getByRole("button", { name: "Xuất bản" })).toBeDisabled();
+    expect(await ownerPage.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
     await expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible({ timeout: 15_000 });
 
     holdClientUpdates = true;
@@ -1744,6 +1747,16 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Initial bodyO");
     await expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Initial bodyE");
     await expect.poll(() => heldClientUpdates.length).toBeGreaterThanOrEqual(2);
+    await expect(ownerPage.getByRole("button", { name: "Xuất bản" })).toBeDisabled();
+    await expect(ownerPage.getByRole("status").filter({ hasText: "Chờ đồng bộ và lưu mọi thay đổi" })).toBeVisible();
+    expect(await ownerPage.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(false);
+    const unloadDialog = ownerPage.waitForEvent("dialog");
+    const attemptedReload = ownerPage.reload({ timeout: 5_000 }).catch(() => null);
+    const dialog = await unloadDialog;
+    expect(dialog.type()).toBe("beforeunload");
+    await dialog.dismiss();
+    await attemptedReload;
+    await expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Initial bodyO");
     holdClientUpdates = false;
     for (const update of heldClientUpdates.splice(0)) update.route.send(update.message);
     await expect.poll(() => ownerPage.getByLabel("Nội dung chữ").inputValue()).toMatch(/^Initial body[EO]{2}$/);
@@ -1756,6 +1769,8 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
       expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
       expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
     ]);
+    await expect(ownerPage.getByRole("button", { name: "Xuất bản" })).toBeEnabled();
+    expect(await ownerPage.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
 
     holdClientUpdates = true;
     await Promise.all([

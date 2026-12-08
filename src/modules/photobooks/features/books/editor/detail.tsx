@@ -503,6 +503,10 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const [error, setError] = useState("");
   const advancedEditorDirty = useRef(false);
   const collaborationPending = useRef(false);
+  const [collaborationState, setCollaborationState] = useState<{ pageId: string; status: string } | null>(null);
+  const collaborationStateRef = useRef<{ pageId: string; status: string } | null>(null);
+  const [hasPendingText, setHasPendingText] = useState(false);
+  const [hasCanvasDraft, setHasCanvasDraft] = useState(false);
   const remotePageChangePending = useRef(false);
   const bookRefreshSequence = useRef(0);
   const remoteRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -565,6 +569,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
 
   const onAdvancedEditorDirtyChange = (dirty: boolean) => {
     advancedEditorDirty.current = dirty;
+    setHasCanvasDraft(dirty);
     if (!dirty && !collaborationPending.current && remotePageChangePending.current) {
       remotePageChangePending.current = false;
       setMessage("");
@@ -574,12 +579,23 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
 
   const onCollaborationPendingChange = (pending: boolean) => {
     collaborationPending.current = pending;
+    setHasPendingText(pending);
     if (!pending && !advancedEditorDirty.current && remotePageChangePending.current) {
       remotePageChangePending.current = false;
       setMessage("");
       void loadBook(true);
     }
   };
+
+  useEffect(() => {
+    const warnBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!collaborationPending.current && !advancedEditorDirty.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warnBeforeUnload);
+    return () => window.removeEventListener("beforeunload", warnBeforeUnload);
+  }, []);
 
   const onRemotePageChanged = () => {
     if (readThrottled.current) {
@@ -670,7 +686,9 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   }, []);
 
   const publish = async () => {
-    if (!book || publishing || !window.confirm("Xuất bản bản hiện tại? Bản này sẽ được lưu thành một ấn bản cố định.")) return;
+    if (!book || publishing || !canPublish || collaborationPending.current || advancedEditorDirty.current ||
+      collaborationStateRef.current?.pageId !== displayPage?.id || collaborationStateRef.current?.status !== "saved") return;
+    if (!window.confirm("Xuất bản bản hiện tại? Bản này sẽ được lưu thành một ấn bản cố định.")) return;
     setPublishing(true);
     setMessage("");
     setError("");
@@ -708,6 +726,8 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   if (state === "error" || !book) return <section className={styles.empty} role="alert"><h1>Chưa thể mở photobook</h1><p>Hãy kiểm tra kết nối rồi thử lại.</p><Link href="/photobooks">Quay lại thư viện</Link></section>;
 
   const displayPage = book.pages.find((page) => page.id === selectedPageId) ?? book.pages[0];
+  const canPublish = !hasPendingText && !hasCanvasDraft && collaborationState?.pageId === displayPage?.id &&
+    collaborationState?.status === "saved";
   const isReader = !book.can_edit && book.status === "published";
   const readerIndex = book.pages.findIndex((page) => page.id === displayPage?.id);
   const effectiveSpread = isReader && wideReader && readerLayout !== "single" && book.pages.length > 1;
@@ -739,9 +759,12 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           🔒 {book.status === "published" ? "Bản đã xuất bản" : "Riêng tư · Bản nháp"} · {book.orientation === "portrait" ? "Khổ dọc" : "Khổ ngang"}
         </p>
         {book.status === "draft" && (
-          <button type="button" onClick={publish} disabled={publishing || changingPageAccess}>
-            {publishing ? "Đang xuất bản…" : "Xuất bản"}
-          </button>
+          <>
+            <button type="button" onClick={publish} disabled={publishing || changingPageAccess || !canPublish}>
+              {publishing ? "Đang xuất bản…" : "Xuất bản"}
+            </button>
+            {!canPublish && <p role="status">Chờ đồng bộ và lưu mọi thay đổi trước khi xuất bản.</p>}
+          </>
         )}
         {message && <p role="status">{message}</p>}
         {error && <p role="alert">{error}</p>}
@@ -858,6 +881,10 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                   onSaved={async () => onRemotePageChanged()}
                   onPageChanged={onRemotePageChanged}
                   onPendingChange={onCollaborationPendingChange}
+                  onStatusChange={(pageId, status) => {
+                    collaborationStateRef.current = { pageId, status };
+                    setCollaborationState({ pageId, status });
+                  }}
                 />
                 <PhotobookAdvancedLayoutEditor
                   key={`${displayPage.id}:layout`}

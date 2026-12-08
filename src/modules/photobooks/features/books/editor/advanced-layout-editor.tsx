@@ -1048,6 +1048,7 @@ export default function PhotobookAdvancedLayoutEditor({
       pendingTextElementRequest.current = null;
       setTextElementPending(false);
       setSelectedId(command.elementId);
+      setNewText("Văn bản mới");
       setFeedback("Đã thêm văn bản vào trang.");
       await onSaved();
     } catch {
