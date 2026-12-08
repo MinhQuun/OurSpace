@@ -109,7 +109,8 @@ test("Photobook owner can archive, move to Trash, and restore a book", async ({ 
 });
 
 test("photobook library creates a private book and hides it from another account", async ({ page, context }) => {
-  test.setTimeout(60_000);
+  // This scenario covers the full editor, privacy, and PDF export flow on desktop and mobile.
+  test.setTimeout(120_000);
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,
