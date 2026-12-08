@@ -3466,3 +3466,9 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Verification passed: `npm run lint`, `npm run typecheck`, `npm test` (39 files / 197 tests), `npm run test:requirements` (18/18), `npm run build` (108 routes/pages), authenticated desktop/mobile E2E (2/2), and `git diff --check` for product files. Changed-file heuristic secret scan checked 7 files with no findings and no binary manual-review items. All data was synthetic in isolated local E2E services.
 - The current template operation remains read-only by design: the BRD §5.10 action is to preview changing the current Page template, while applying a template creates a new Page. Inspection of Hocuspocus/Yjs state showed a future destructive current-Page replacement would need coordinated collaboration-document invalidation/reset; no such write is exposed here.
 - Commit `b8e05de9873bf3dbfd1ab87e31425176729fa975` (`feat(m01): preview templates on current page`) pushed to `origin/master`; remote SHA matched HEAD. Knowns task `OS-VTA8VY` is done. Stage 05 and the full Goal remain in progress. Stage 04 remains `IN_PROGRESS` pending reviewer-owned `REV-0015` production schedule/monitor/retry evidence; production services remain unconfigured.
+
+
+## Deployment readiness — M02 export cleanup — 2026-12-08
+
+- Added `.github/workflows/media-export-cleanup.yml` with an hourly serialized schedule, manual dispatch, a ten-minute job bound, and the existing leased cleanup runner. The schedule skips until `M02_EXPORT_CLEANUP_ENABLED=true`; production DB/Storage values are read only from GitHub Actions secrets. `Docs/M02_EXPORT_CLEANUP_DEPLOYMENT.md` records the required secret/variable setup, runtime grants, verification, and disable procedure.
+- The workflow has not been enabled or run against production. REV-0015 is `FIXED_PENDING_REVIEW` until production credentials, an observed recurring cleanup, and monitoring/retry evidence are in place. No production service or secret was configured from this workspace.

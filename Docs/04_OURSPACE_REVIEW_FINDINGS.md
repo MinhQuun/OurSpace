@@ -5,19 +5,20 @@
 - Last reviewed commit: `cef949bdeea3bc51bf7ba9c24c5ad0a638d807a5` (`docs: report template comparison preview`)
 - Last review timestamp: 2026-12-08 09:38 (Asia/Saigon)
 - Current stage: Stage 05 — M01 Photobook; M02 export reconciliation continues
-- Overall assessment: No Critical, High, or Low findings remain open. One medium finding remains open (REV-0015); three findings are fixed pending deployment evidence; twenty-seven are verified fixed. REV-0029's audience ACL, REV-0030's Diary pagination, and REV-0031's current-Page template preview/replacement/recovery pass fresh PostgreSQL and desktop/mobile E2E regressions. REV-0015's production schedule for expired M02 export cleanup remains open. REV-0004 production bucket provisioning, REV-0007 production worker supervision, and REV-0008 managed runtime memory/concurrency policy remain deployment evidence gaps. M01 P0 and the full project remain incomplete.
+- Overall assessment: No Critical, High, Medium, or Low findings remain open. Four findings are fixed pending production evidence; twenty-seven are verified fixed. REV-0015 now has an hourly GitHub Actions cleanup workflow prepared and disabled by default; production secrets, schedule activation, and live monitoring/retry evidence remain outstanding. REV-0004 production bucket provisioning, REV-0007 production worker supervision, and REV-0008 managed runtime memory/concurrency policy also remain deployment evidence gaps. REV-0029's audience ACL, REV-0030's Diary pagination, and REV-0031's current-Page template preview/replacement/recovery pass fresh PostgreSQL and desktop/mobile E2E regressions. M01 P0 and the full project remain incomplete.
 - Open Critical: 0
 - Open High: 0
-- Open Medium: 1
+- Open Medium: 0
 - Open Low: 0
-- Fixed Pending Review: 3
+- Fixed Pending Review: 4
 - Verified Fixed: 27
 
 ## Fix Verification Update — 2026-12-08
 
 - REV-0029 and REV-0030 are `VERIFIED_FIXED` after `npm run test:db` passed 91/91 against fresh randomized databases. New acceptance tests prove Diary snapshot audience ACL enforcement and complete cursor pagination over 205 entries.
 - REV-0031 is `VERIFIED_FIXED`: current-Page preview/replacement/recovery are implemented, `npm run build` and `npm run typecheck` pass, the focused fresh-database template replacement/recovery regression passes, and authenticated desktop/mobile E2E passed 2/2. E2E used an isolated database with the current migrations because `npm run db:migrate` reports a pre-existing checksum mismatch for `0161_m02_media_export_requests.sql` in the default local database.
-- Current finding counts: Open Critical 0; Open High 0; Open Medium 1 (REV-0015); Open Low 0; Fixed Pending Review 3 (REV-0004, REV-0007, REV-0008); Verified Fixed 27. REV-0015 remains open pending production recurring schedule/monitoring/retry evidence.
+- REV-0015 is now `FIXED_PENDING_REVIEW`: `.github/workflows/media-export-cleanup.yml` prepares an hourly schedule, prevents overlapping runs, uses read-only checkout, passes production credentials through GitHub secrets, and relies on the cleanup runner's bounded batches, leases, retryable failures and non-zero job result. The workflow is disabled until `M02_EXPORT_CLEANUP_ENABLED=true`; production credentials, schedule activation, and runtime monitoring/retry verification remain required.
+- Current finding counts: Open Critical 0; Open High 0; Open Medium 0; Open Low 0; Fixed Pending Review 4 (REV-0004, REV-0007, REV-0008, REV-0015); Verified Fixed 27.
 - M01 P0 and the overall project remain incomplete. No production deployment was performed.
 
 ## Review Coverage
@@ -328,15 +329,15 @@
 - Related BRD: M02 BRD, section 13.2 (Export)
 - Related Decision / AC: D14; M02 BRD section 13.2 export lifecycle and privacy rules
 - Severity: MEDIUM
-- Status: OPEN
-- Affected files: `db/migrations/0173_m02_expired_export_artifact_cleanup.sql`, `db/migrations/0183_m02_failed_library_part_cleanup.sql`, `db/migrations/0190_m02_export_cleanup_runner_permissions.sql`, `db/migrations/0193_m02_stale_export_artifact_cleanup.sql`, `scripts/cleanup_media_exports.py`, `scripts/media_export_cleanup_worker.mjs`, `scripts/provision_runtime.py`, `package.json`, deployment/runtime configuration
-- Evidence: M02 artifacts are written to the private `media-exports` bucket and assigned a 24-hour `expires_at` (`export-worker.server.ts:139-148`, `0164_m02_media_export_artifacts.sql:5-14`). The download query rejects expired rows. Migrations 0173 and 0183 provide bounded leased cleanup; the portable Node runner deletes Storage objects before acknowledging rows, retries already-missing objects, and releases leases on Storage errors. It signs a short-lived token from `.local/storage-jwt-secret` only for loopback Storage; remote Storage requires an injected server token. Migrations 0190 and 0193 plus `scripts/provision_runtime.py` grant only the seven cleanup RPCs to `ourspace_runtime`, and `npm run cleanup:media-export` exposes a one-shot scheduled-job command. Static syntax/configuration checks are recorded in the 2026-12-04 preparation checkpoint. No production schedule or managed runtime configuration invokes this runner, and its database/Storage behavior has not been verified against the runtime role.
-- Actual behavior: The repository supports local operator cleanup and now includes a portable one-shot runner for a deployment scheduler. Expired M02 artifacts remain until that runner is invoked; no production schedule is configured.
+- Status: FIXED_PENDING_REVIEW
+- Affected files: `.github/workflows/media-export-cleanup.yml`, `db/migrations/0173_m02_expired_export_artifact_cleanup.sql`, `db/migrations/0183_m02_failed_library_part_cleanup.sql`, `db/migrations/0190_m02_export_cleanup_runner_permissions.sql`, `db/migrations/0193_m02_stale_export_artifact_cleanup.sql`, `scripts/cleanup_media_exports.py`, `scripts/media_export_cleanup_worker.mjs`, `scripts/provision_runtime.py`, `package.json`
+- Evidence: M02 artifacts have a 24-hour expiry and expired downloads are rejected. Migrations 0173 and 0183 provide bounded leased cleanup; the Node runner deletes Storage objects before acknowledging rows, retries missing objects, releases leases on Storage errors, and exits non-zero when failures remain. Migrations 0190/0193 and `scripts/provision_runtime.py` grant cleanup RPCs to `ourspace_runtime`. The new hourly GitHub Actions workflow serializes runs, bounds execution time, and remains disabled until `M02_EXPORT_CLEANUP_ENABLED` is true. It reads `M02_EXPORT_DATABASE_URL`, `M02_EXPORT_STORAGE_URL`, and `M02_EXPORT_STORAGE_SERVER_TOKEN` from repository secrets and exposes failures through the Actions job result and logs.
+- Actual behavior: The scheduled workflow is prepared but inactive by default. Expired artifacts remain until production secrets are configured, the schedule is enabled, and a scheduled run invokes cleanup.
 - Expected behavior: Expired M02 ZIP objects and their artifact records are removed through a bounded, failure-safe maintenance path that retains active artifacts and the export job's lifecycle history.
-- Reproduction steps: Inspect the checked-in runtime/deployment configuration: no schedule invokes `npm run cleanup:media-export`. Without manually running that command, an expired artifact remains in private Storage and its row remains until an operator starts cleanup.
+- Reproduction steps: Inspect `.github/workflows/media-export-cleanup.yml`; with `M02_EXPORT_CLEANUP_ENABLED` unset or false, the scheduled job is skipped and an expired artifact remains until another operator invokes cleanup.
 - Impact: Without a recurring production invocation, exported copies remain stored beyond their advertised 24-hour availability and private Storage usage grows without bound.
-- Recommended fix: Configure `DATABASE_URL`, `SUPABASE_STORAGE_URL`, and `SUPABASE_STORAGE_SERVER_TOKEN` in the selected managed runtime; apply migrations and runtime grants; schedule `npm run cleanup:media-export`; then verify its monitoring and retry policy.
-- Verification criteria: Configure the supported production runtime to invoke the cleanup runner on a recurring schedule; verify expired artifacts are cleaned in bounded batches, failure retries work, and active artifacts, source media, and job history remain intact.
+- Recommended fix: Configure the documented repository variable and three GitHub secrets, verify production migrations and runtime grants, enable the schedule, and observe a successful cleanup plus a retryable failure run.
+- Verification criteria: **Pending production review.** Enable and run the workflow against production; verify bounded cleanup, failure alert/retry, and retention of active artifacts, source media, and export job history before marking verified.
 - First detected commit: Worktree based on `1c5e96912667bf55f0a11a4040ce672e7b3f3ea0`
 - Last reviewed commit: `6beebc8ab6fab1b29b0287acebdbfbc1db6c2e4e`
 
