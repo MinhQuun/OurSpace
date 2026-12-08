@@ -1024,6 +1024,7 @@ test("photobook library creates a private book and hides it from another account
     await expect(previousReaderPage).toBeDisabled();
     await nextReaderPage.click();
     await expect(nextReaderPage).toBeDisabled();
+    console.info("[photobook-e2e] checkpoint: reader page buttons completed");
     const secondReaderPage = page.getByRole("region", { name: "Page mới", exact: true });
     await secondReaderPage.focus();
     await secondReaderPage.press("ArrowRight");
@@ -1051,6 +1052,7 @@ test("photobook library creates a private book and hides it from another account
     await secondReaderPage.dispatchEvent("touchstart", { touches: [{ identifier: 1, clientX: 80, clientY: 200 }] });
     await secondReaderPage.dispatchEvent("touchend", { touches: [], changedTouches: [{ identifier: 1, clientX: 200, clientY: 205 }] });
     await expect(firstReaderPage).toBeVisible();
+    console.info("[photobook-e2e] checkpoint: reader swipe gestures completed");
     await expect(readerNavigation.getByRole("button", { name: "Trang 3: Page 1", exact: true })).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 844 });
     await readerNavigation.getByRole("button", { name: "Trang 2: Page mới", exact: true }).click();
@@ -1063,6 +1065,7 @@ test("photobook library creates a private book and hides it from another account
     await readerNavigation.getByRole("button", { name: "Trang 1: Edited cover", exact: true }).click();
     await expect(page.getByRole("region", { name: "Edited cover" }).getByText("Published text", { exact: true })).toBeVisible();
     await expect(page.getByRole("region", { name: "Edited cover" })).toHaveCSS("background-color", "rgb(230, 240, 255)");
+    console.info("[photobook-e2e] checkpoint: reader page selectors completed");
     await expect(page.getByRole("heading", { name: "Quyền riêng tư từng trang" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /privat.*trang/i })).toHaveCount(0);
     await page.getByRole("button", { name: "Kiểm tra và chuẩn bị PDF" }).click();
@@ -1071,6 +1074,7 @@ test("photobook library creates a private book and hides it from another account
     const pdfCaption = page.locator("[data-pdf-page]").first().getByText("Ngày đầu tiên cùng nhau ở Đà Lạt", { exact: true });
     await expect(pdfCaption).toHaveCSS("font-size", "26px");
     await expect(pdfCaption).toHaveCSS("text-align", "center");
+    console.info("[photobook-e2e] checkpoint: reader PDF preflight completed");
     await db.query(
       "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
       [randomUUID(), mediaId, owner, other, spaceId],
@@ -1087,6 +1091,7 @@ test("photobook library creates a private book and hides it from another account
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "In / lưu PDF" }).click();
     await expect(page.getByRole("status").getByText("Quyền đọc sách đã thay đổi. Không thể tạo PDF từ nội dung này.")).toBeVisible();
+    console.info("[photobook-e2e] checkpoint: revoked reader export blocked");
     await expect(page.getByRole("button", { name: "In / lưu PDF" })).toBeDisabled();
     await db.query(
       "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
