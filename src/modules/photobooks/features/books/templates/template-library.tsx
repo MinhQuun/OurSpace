@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import styles from "./template-library.module.css";
 import {
   getPhotobookTemplates,
@@ -9,6 +10,7 @@ import {
 } from "./catalog";
 
 type PhotobookTemplateLibraryProps = {
+  currentPage: { pageOrder: number; title: string; content: { elements: unknown[] } } | null;
   orientation: "portrait" | "landscape";
   selectedTemplateId: string;
   busy: boolean;
@@ -75,6 +77,7 @@ function TemplatePreviewElement({ element }: { element: PhotobookTemplateElement
 }
 
 export default function PhotobookTemplateLibrary({
+  currentPage,
   orientation,
   selectedTemplateId,
   busy,
@@ -85,6 +88,14 @@ export default function PhotobookTemplateLibrary({
 }: PhotobookTemplateLibraryProps) {
   const templates = getPhotobookTemplates();
   const selected = templates.find((template) => template.id === selectedTemplateId) ?? templates[0];
+  const [showCurrentPageComparison, setShowCurrentPageComparison] = useState(false);
+  const currentElements = currentPage?.content.elements ?? [];
+  const currentText = currentElements.map((element) => element as { type?: unknown; text?: unknown })
+    .find((element) => element.type === "text" && typeof element.text === "string")?.text;
+  const currentMediaCount = currentElements.filter((element) =>
+    typeof element === "object" && element !== null &&
+    ["image", "media"].includes(String((element as { type?: unknown }).type)),
+  ).length;
   const canApply = templateFitsOrientation(selected, orientation);
   const orientationLabel = orientation === "portrait" ? "dọc" : "ngang";
 
@@ -115,7 +126,7 @@ export default function PhotobookTemplateLibrary({
                   aria-pressed={selectedTemplateId === template.id}
                   className={`${styles.card} ${selectedTemplateId === template.id ? styles.cardSelected : ""}`}
                   key={template.id}
-                  onClick={() => onSelect(template.id)}
+                  onClick={() => { onSelect(template.id); setShowCurrentPageComparison(false); }}
                   type="button"
                 >
                   <TemplatePreview template={template} />
@@ -134,6 +145,32 @@ export default function PhotobookTemplateLibrary({
             <TemplatePreview template={selected} />
             <p className={styles.selectedName}>{selected.name}</p>
             <p>{selected.description}</p>
+            {currentPage ? (
+              <button
+                aria-expanded={showCurrentPageComparison}
+                className={styles.previewCurrentButton}
+                onClick={() => setShowCurrentPageComparison((shown) => !shown)}
+                type="button"
+              >
+                {showCurrentPageComparison ? "Ẩn so sánh với trang hiện tại" : "Xem trước thay đổi trên trang hiện tại"}
+              </button>
+            ) : null}
+            {showCurrentPageComparison && currentPage ? (
+              <section aria-label="So sánh mẫu với trang hiện tại" className={styles.comparison}>
+                <div className={styles.comparisonCard}>
+                  <p className={styles.comparisonLabel}>Trang hiện tại · Trang {currentPage.pageOrder}</p>
+                  <strong>{currentPage.title}</strong>
+                  <p>{typeof currentText === "string" && currentText.length > 0 ? currentText : "Trang hiện tại chưa có lớp chữ."}</p>
+                  <p>{currentElements.length} lớp · {currentMediaCount} ảnh/video từ thư viện</p>
+                </div>
+                <div className={styles.comparisonCard}>
+                  <p className={styles.comparisonLabel}>Bố cục được xem trước</p>
+                  <TemplatePreview template={selected} />
+                  <strong>{selected.name}</strong>
+                </div>
+                <p className={styles.comparisonNotice}>Chỉ xem trước. Nội dung trang hiện tại chưa thay đổi; chọn “Thêm trang mới từ mẫu” để giữ nguyên trang này.</p>
+              </section>
+            ) : null}
             {canApply ? (
               <p className={styles.guidance}>
                 Khung ảnh là vùng trống. Chọn ảnh từ thư viện M02 sau khi thêm trang.

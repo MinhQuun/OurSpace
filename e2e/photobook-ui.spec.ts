@@ -895,19 +895,43 @@ test("Photobook PB-08 template library previews and creates a persisted Page", a
         [sessionHash, randomUUID()],
       )
     ).rows[0].id as string;
-    const openingBefore = (await db.query("SELECT content FROM m01.pages WHERE book_id=$1", [bookId])).rows[0].content;
+    const openingPageId = (await db.query("SELECT id FROM m01.pages WHERE book_id=$1", [bookId])).rows[0].id as string;
+    const preservedElementId = randomUUID();
+    await db.query(
+      "UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2::text,'type','text','role','canvas','text',$3::text,'layout',jsonb_build_object('x',0.1,'y',0.1,'width',0.8,'height',0.2)))) WHERE id=$1",
+      [openingPageId, preservedElementId, "Nội dung cần giữ nguyên"],
+    );
+    const openingBefore = (
+      await db.query("SELECT content,version FROM m01.pages WHERE id=$1", [openingPageId])
+    ).rows[0] as { content: unknown; version: number };
+    let templatePageCreateRequests = 0;
+    page.on("request", (request) => {
+      if (request.url().endsWith(`/api/photobooks/${bookId}/pages`) && request.method() === "POST") {
+        templatePageCreateRequests += 1;
+      }
+    });
 
     await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
     await expect(page.getByRole("heading", { name: "PB-08 template test" })).toBeVisible();
     await page.getByRole("button", { name: "Thư viện mẫu" }).click();
     const dialog = page.getByRole("dialog", { name: "Thư viện mẫu trang" });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("button")).toHaveCount(12);
+    await expect(dialog.getByRole("button")).toHaveCount(13);
     await dialog.getByRole("button", { name: /Four-Photo Grid/ }).click();
     await expect(dialog.getByRole("button", { name: "Thêm trang mới từ mẫu" })).toBeDisabled();
     await expect(dialog.getByText("Mẫu này dành cho khổ ngang", { exact: false })).toBeVisible();
     await dialog.getByRole("button", { name: /One Hero Photo/ }).click();
     await expect(dialog.getByTestId("template-preview-one-hero-photo")).toHaveCount(2);
+    await dialog.getByRole("button", { name: "Xem trước thay đổi trên trang hiện tại" }).click();
+    const comparison = dialog.getByRole("region", { name: "So sánh mẫu với trang hiện tại" });
+    await expect(comparison.getByText("Nội dung cần giữ nguyên", { exact: true })).toBeVisible();
+    await expect(comparison.getByText("One Hero Photo", { exact: true })).toBeVisible();
+    await expect(comparison.getByText(/Chỉ xem trước/)).toBeVisible();
+    expect(templatePageCreateRequests).toBe(0);
+    const afterPreview = (
+      await db.query("SELECT content,version FROM m01.pages WHERE id=$1", [openingPageId])
+    ).rows[0];
+    expect(afterPreview).toEqual(openingBefore);
     const created = page.waitForResponse(
       (response) =>
         response.url().endsWith(`/api/photobooks/${bookId}/pages`) && response.request().method() === "POST",
@@ -925,7 +949,10 @@ test("Photobook PB-08 template library previews and creates a persisted Page", a
     expect(savedPage.content.elements).toHaveLength(3);
     expect(savedPage.content.elements.every((element) => typeof element.id === "string")).toBe(true);
     expect(savedPage.content.elements.every((element) => !("mediaId" in element) && !("variantId" in element))).toBe(true);
-    expect((await db.query("SELECT content FROM m01.pages WHERE book_id=$1 AND page_order=1", [bookId])).rows[0].content).toEqual(openingBefore);
+    expect(templatePageCreateRequests).toBe(1);
+    const openingAfter = (await db.query("SELECT content,version FROM m01.pages WHERE id=$1", [openingPageId])).rows[0];
+    expect(openingAfter.content).toEqual(openingBefore.content);
+    expect(openingAfter.version).toBe(openingBefore.version);
 
     await page.reload();
     await expect(page.getByRole("heading", { name: "Quản lý trang" }).locator("xpath=../..").getByText("Trang 2: Page mới", { exact: true })).toBeVisible();

@@ -422,6 +422,7 @@ function PageStructureManager({
       )}
       {templateLibraryOpen && (
         <PhotobookTemplateLibrary
+          currentPage={pages.find((page) => page.id === selectedPageId) ?? null}
           orientation={orientation}
           selectedTemplateId={selectedTemplateId}
           busy={busy}

@@ -161,6 +161,61 @@
   margin: 0 auto;
 }
 
+.previewCurrentButton {
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  padding-top: 0.4rem;
+}
+
+.comparisonCard {
+  display: grid;
+  align-content: start;
+  gap: 0.35rem;
+  min-width: 0;
+  padding: 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  background: var(--surface);
+}
+
+.comparisonCard p,
+.comparisonLabel,
+.comparisonNotice {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.comparisonLabel {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.comparisonCard .preview {
+  max-height: 10rem;
+  margin: 0 auto;
+}
+
+.comparisonNotice {
+  grid-column: 1 / -1;
+  padding: 0.65rem;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+}
+
 .guidance,
 .feedback {
   min-height: 1.3rem;
