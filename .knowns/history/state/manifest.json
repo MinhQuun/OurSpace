@@ -1069,9 +1069,9 @@
       "entityType": "task",
       "entityId": "OS-J78ES6",
       "path": "tasks/OS-J78ES6.md",
-      "hash": "fba10a07ee83eaeb0549cfdec15fc4f640e03ea4b7142f0f05723b19eb6764cf",
-      "revision": 3,
-      "headHash": "fba10a07ee83eaeb0549cfdec15fc4f640e03ea4b7142f0f05723b19eb6764cf"
+      "hash": "9622ce33b5a44cb216325caa64e40a2f9a69ef21ddc3e0e0f8d29e64d750cddd",
+      "revision": 4,
+      "headHash": "9622ce33b5a44cb216325caa64e40a2f9a69ef21ddc3e0e0f8d29e64d750cddd"
     },
     "task:OS-JAX3NP": {
       "entityType": "task",

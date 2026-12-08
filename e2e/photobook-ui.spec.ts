@@ -1947,6 +1947,23 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await expect.poll(async () => (await db.query("SELECT page_order FROM m01.pages WHERE id = " + String.fromCharCode(36) + "1", [thirdPageId])).rows[0]?.page_order).toBe("2");
     await expect(editorPage.getByRole("button", { name: "Mở trang 2 trong trình sửa" })).toBeVisible();
     await expect(editorPage.getByRole("button", { name: "Mở trang 3 trong trình sửa" })).toHaveAttribute("aria-pressed", "true");
+    const editorToolsToggle = editorPage.getByRole("button", { name: "Công cụ chỉnh sửa" });
+    if (await editorToolsToggle.isVisible()) await editorToolsToggle.click();
+    await editorPage.getByLabel("Nội dung văn bản mới").fill("Bản nháp đang nhập");
+    ownerPage.once("dialog", (dialog) => void dialog.accept());
+    await ownerPage.getByRole("button", { name: "Đặt riêng tư cho trang 2" }).click();
+    await expect(ownerPage.getByRole("button", { name: "Khôi phục quyền photobook cho trang 2" })).toBeVisible();
+    await ownerPage.getByRole("button", { name: "Thêm trang trống" }).click();
+    await expect(editorPage.getByRole("status").filter({ hasText: "Các chỉnh sửa đang nhập của bạn được giữ" })).toBeVisible();
+    await expect(editorPage.getByLabel("Nội dung văn bản mới")).toHaveValue("Bản nháp đang nhập");
+    await editorPage.getByLabel("Nội dung văn bản mới").fill("Văn bản mới");
+    await expect(editorPage.getByRole("button", { name: "Mở trang 4 trong trình sửa" })).toBeVisible();
+    const readablePageIds = await editorPage.evaluate(async (id) => {
+      const response = await fetch("/api/photobooks/" + encodeURIComponent(id), { cache: "no-store" });
+      const result = await response.json() as { book: { pages: Array<{ id: string }> } };
+      return result.book.pages.map((page) => page.id);
+    }, bookId);
+    expect(readablePageIds).not.toContain(thirdPageId);
     await editorPage.getByRole("button", { name: "Mở trang 1 trong trình sửa" }).click();
     await expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible();
 
