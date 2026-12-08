@@ -490,6 +490,11 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
   const readerTouch = useRef<{ x: number; y: number } | null>(null);
+  const [readerMotion, setReaderMotion] = useState<"auto" | "flip" | "simple">("auto");
+  const [readerDirection, setReaderDirection] = useState<-1 | 1>(1);
+  const [compactReader, setCompactReader] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [supportsFlip, setSupportsFlip] = useState(true);
   const [publishing, setPublishing] = useState(false);
   const [changingPageAccess, setChangingPageAccess] = useState(false);
   const [message, setMessage] = useState("");
@@ -549,6 +554,23 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
     };
   }, [bookId]);
 
+  useEffect(() => {
+    const compact = window.matchMedia("(max-width: 700px)");
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => {
+      setCompactReader(compact.matches);
+      setReducedMotion(reduced.matches);
+      setSupportsFlip(CSS.supports("transform-style", "preserve-3d"));
+    };
+    update();
+    compact.addEventListener("change", update);
+    reduced.addEventListener("change", update);
+    return () => {
+      compact.removeEventListener("change", update);
+      reduced.removeEventListener("change", update);
+    };
+  }, []);
+
   const publish = async () => {
     if (!book || publishing || !window.confirm("Xuất bản bản hiện tại? Bản này sẽ được lưu thành một ấn bản cố định.")) return;
     setPublishing(true);
@@ -590,9 +612,17 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const displayPage = book.pages.find((page) => page.id === selectedPageId) ?? book.pages[0];
   const isReader = !book.can_edit && book.status === "published";
   const readerIndex = book.pages.findIndex((page) => page.id === displayPage?.id);
+  const effectiveReaderMotion = reducedMotion || !supportsFlip ||
+    readerMotion === "simple" || (readerMotion === "auto" && compactReader) ? "simple" : "flip";
+  const selectReaderPage = (pageId: string) => {
+    const nextIndex = book.pages.findIndex((page) => page.id === pageId);
+    if (!isReader || nextIndex < 0 || nextIndex === readerIndex) return;
+    setReaderDirection(nextIndex < readerIndex ? -1 : 1);
+    setSelectedPageId(pageId);
+  };
   const turnReaderPage = (direction: -1 | 1) => {
     const nextPage = book.pages[readerIndex + direction];
-    if (isReader && nextPage) setSelectedPageId(nextPage.id);
+    if (nextPage) selectReaderPage(nextPage.id);
   };
 
   return (
@@ -621,6 +651,19 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
             <button type="button" onClick={() => turnReaderPage(-1)} disabled={readerIndex <= 0}>Trang trước</button>
             <button type="button" onClick={() => turnReaderPage(1)} disabled={readerIndex >= book.pages.length - 1}>Trang tiếp</button>
           </div>
+          <div className={styles.readerMotion}>
+            <label htmlFor="reader-motion">Hiệu ứng chuyển trang</label>
+            <select
+              id="reader-motion"
+              value={readerMotion}
+              onChange={(event) => setReaderMotion(event.target.value as "auto" | "flip" | "simple")}
+            >
+              <option value="auto">Tự động</option>
+              <option value="flip">Lật trang</option>
+              <option value="simple">Chuyển đơn giản</option>
+            </select>
+            <span role="status">Đang dùng {effectiveReaderMotion === "flip" ? "lật trang" : "chuyển đơn giản"}</span>
+          </div>
           <ol>
             {book.pages.map((page) => (
               <li key={page.id}>
@@ -628,7 +671,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                   type="button"
                   aria-label={`Trang ${page.pageOrder}: ${page.title}`}
                   aria-current={displayPage?.id === page.id ? "page" : undefined}
-                  onClick={() => setSelectedPageId(page.id)}
+                  onClick={() => selectReaderPage(page.id)}
                 >
                   <span>Trang {page.pageOrder}</span>
                   <strong>{page.title}</strong>
@@ -716,6 +759,8 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
               key={displayPage.id + ":" + displayPage.version}
               elements={displayPage.content.elements} orientation={book.orientation}
               background={displayPage.content.background?.color}
+              transition={effectiveReaderMotion === "simple"
+                ? "simple" : readerDirection === 1 ? "flip-forward" : "flip-backward"}
             />}
           </>
         )}

@@ -5,6 +5,59 @@
   overflow: auto;
 }
 
+.flipForward {
+  animation: reader-flip-forward 420ms ease-out both;
+  transform-origin: left center;
+}
+
+.flipBackward {
+  animation: reader-flip-backward 420ms ease-out both;
+  transform-origin: right center;
+}
+
+.simple {
+  animation: reader-simple 180ms ease-out both;
+}
+
+@keyframes reader-flip-forward {
+  from {
+    opacity: 0.45;
+    transform: perspective(1200px) rotateY(-55deg);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(1200px) rotateY(0);
+  }
+}
+
+@keyframes reader-flip-backward {
+  from {
+    opacity: 0.45;
+    transform: perspective(1200px) rotateY(55deg);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(1200px) rotateY(0);
+  }
+}
+
+@keyframes reader-simple {
+  from {
+    opacity: 0.65;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flipForward,
+  .flipBackward,
+  .simple {
+    animation: none;
+  }
+}
+
 .viewport:fullscreen {
   box-sizing: border-box;
   max-width: none;

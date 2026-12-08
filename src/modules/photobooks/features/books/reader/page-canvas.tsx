@@ -6,10 +6,11 @@ import { getPhotobookCanvasElements } from "../page-layout";
 import { photobookImageCropStyle, photobookTypographyStyle } from "../typography";
 import styles from "./page-canvas.module.css";
 
-export default function PhotobookReaderCanvas({ elements, orientation, background }: {
+export default function PhotobookReaderCanvas({ elements, orientation, background, transition }: {
   elements: unknown[];
   orientation: "portrait" | "landscape";
   background?: string;
+  transition: "flip-forward" | "flip-backward" | "simple";
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const [fitScale, setFitScale] = useState(1);
@@ -54,7 +55,10 @@ export default function PhotobookReaderCanvas({ elements, orientation, backgroun
   };
 
   return (
-    <div ref={viewport} className={styles.viewport}>
+    <div ref={viewport} className={`${styles.viewport} ${
+      transition === "flip-forward" ? styles.flipForward :
+        transition === "flip-backward" ? styles.flipBackward : styles.simple
+    }`} data-reader-transition={transition}>
       <div className={styles.controls} role="group" aria-label="Thu phóng và toàn màn hình Reader">
         <button type="button" onClick={() => setZoom((value) => Math.max(1, value - 0.25))}
           disabled={zoom <= 1} aria-label="Thu nhỏ trang">−</button>

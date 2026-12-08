@@ -1011,6 +1011,9 @@ test("photobook library creates a private book and hides it from another account
         }
       }
     }
+    await publishedCanvas.evaluate(async (node) => {
+      await Promise.all(node.parentElement?.parentElement?.getAnimations().map((animation) => animation.finished) ?? []);
+    });
     const readerCanvasBox = await publishedCanvas.boundingBox();
     expect(readerCanvasBox).not.toBeNull();
     expect(readerCanvasBox!.width / readerCanvasBox!.height).toBeCloseTo(1 / 0.707, 2);
@@ -1037,6 +1040,26 @@ test("photobook library creates a private book and hides it from another account
     const previousReaderPage = readerNavigation.getByRole("button", { name: "Trang trước", exact: true });
     const nextReaderPage = readerNavigation.getByRole("button", { name: "Trang tiếp", exact: true });
     await expect(previousReaderPage).toBeDisabled();
+    const motionPicker = readerNavigation.getByLabel("Hiệu ứng chuyển trang");
+    await expect(motionPicker).toHaveValue("auto");
+    await expect(readerNavigation.getByRole("status")).toHaveText("Đang dùng lật trang");
+    await expect(page.getByRole("region", { name: "Edited cover" }).locator("[data-reader-transition]"))
+      .not.toHaveCSS("animation-name", "none");
+    await motionPicker.selectOption("simple");
+    await nextReaderPage.click();
+    await expect(page.getByRole("region", { name: "Page mới" }).locator("[data-reader-transition]")).toHaveAttribute("data-reader-transition", "simple");
+    await motionPicker.selectOption("flip");
+    await previousReaderPage.click();
+    await expect(page.getByRole("region", { name: "Edited cover" }).locator("[data-reader-transition]")).toHaveAttribute("data-reader-transition", "flip-backward");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(readerNavigation.getByRole("status")).toHaveText("Đang dùng chuyển đơn giản");
+    await nextReaderPage.click();
+    await expect(page.getByRole("region", { name: "Page mới" }).locator("[data-reader-transition]")).toHaveAttribute("data-reader-transition", "simple");
+    await expect(page.getByRole("region", { name: "Page mới" }).locator("[data-reader-transition]"))
+      .toHaveCSS("animation-name", "none");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await previousReaderPage.click();
+    await motionPicker.selectOption("auto");
     await nextReaderPage.click();
     await expect(nextReaderPage).toBeDisabled();
     console.info("[photobook-e2e] checkpoint: reader page buttons completed");
@@ -1070,7 +1093,9 @@ test("photobook library creates a private book and hides it from another account
     console.info("[photobook-e2e] checkpoint: reader swipe gestures completed");
     await expect(readerNavigation.getByRole("button", { name: "Trang 3: Page 1", exact: true })).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 844 });
+    await expect(readerNavigation.getByRole("status")).toHaveText("Đang dùng chuyển đơn giản");
     await readerNavigation.getByRole("button", { name: "Trang 2: Page mới", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Page mới" }).locator("[data-reader-transition]")).toHaveAttribute("data-reader-transition", "simple");
     await expect(readerNavigation.getByText("Trang 2 / 2", { exact: true })).toBeVisible();
     await expect(readerNavigation.getByRole("button", { name: "Trang 2: Page mới", exact: true })).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("heading", { name: "Page mới", exact: true })).toBeVisible();
