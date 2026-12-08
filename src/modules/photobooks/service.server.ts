@@ -412,6 +412,62 @@ export class PhotobookService {
     }
   }
 
+
+  async updatePageImageCrop(
+    session: string,
+    bookId: string,
+    pageId: string,
+    input: unknown,
+  ): Promise<{ pageId: string }> {
+    const tokenHash = sessionDigest(session);
+    if (
+      !uuid(bookId) || !uuid(pageId) || !input || typeof input !== "object" || Array.isArray(input)
+    ) throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some((key) => !["commandId", "expectedVersion", "elementId", "crop", "confirmed"].includes(key)) ||
+      !uuid(value.commandId) || !Number.isSafeInteger(value.expectedVersion) || Number(value.expectedVersion) < 1 ||
+      !uuid(value.elementId) || !Object.hasOwn(value, "crop") || value.confirmed !== true
+    ) throw new AuthProviderError("invalid_input");
+    let crop: { zoom: number; x: number; y: number } | null = null;
+    if (value.crop !== null) {
+      if (!value.crop || typeof value.crop !== "object" || Array.isArray(value.crop))
+        throw new AuthProviderError("invalid_input");
+      const candidate = value.crop as Record<string, unknown>;
+      if (Object.keys(candidate).sort().join(",") !== "x,y,zoom" ||
+        typeof candidate.zoom !== "number" || !Number.isFinite(candidate.zoom) || candidate.zoom < 1 || candidate.zoom > 3 ||
+        typeof candidate.x !== "number" || !Number.isFinite(candidate.x) || candidate.x < -1 || candidate.x > 1 ||
+        typeof candidate.y !== "number" || !Number.isFinite(candidate.y) || candidate.y < -1 || candidate.y > 1
+      ) throw new AuthProviderError("invalid_input");
+      crop = { zoom: candidate.zoom, x: candidate.x, y: candidate.y };
+    }
+
+    try {
+      const result = await this.db.query<{ set_photobook_page_image_crop: string }>(
+        "SELECT app_internal.set_photobook_page_image_crop($1,$2,$3,$4,$5,$6,$7::jsonb,$8)",
+        [tokenHash, value.commandId, bookId, pageId, value.expectedVersion, value.elementId,
+          crop === null ? null : JSON.stringify(crop), value.confirmed],
+      );
+      if (result.rows[0]?.set_photobook_page_image_crop !== pageId)
+        throw new AuthProviderError("denied");
+      return { pageId };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (reason) {
+        if (reason === "denied") throw new AuthProviderError("denied");
+        if (reason === "conflict") throw new AuthProviderError("conflict");
+        if (reason === "invalid_input") throw new AuthProviderError("invalid_input");
+        throw error;
+      }
+      const code = (error as { code?: string }).code;
+      if (code === "22023" || code === "22003") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
   async updatePageTransform(
     session: string,
     bookId: string,

@@ -318,6 +318,33 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it("validates and persists a non-destructive image crop command", async () => {
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const elementId = "50000000-0000-4000-8000-000000000001";
+    const crop = { zoom: 2.25, x: -0.4, y: 0.7 };
+    query.mockResolvedValue({ rows: [{ set_photobook_page_image_crop: pageId }] });
+    await expect(service.updatePageImageCrop(token, bookId, pageId, {
+      commandId, expectedVersion: 3, elementId, crop, confirmed: true,
+    })).resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.set_photobook_page_image_crop($1,$2,$3,$4,$5,$6,$7::jsonb,$8)",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 3, elementId, JSON.stringify(crop), true],
+    );
+    query.mockReset();
+    await expect(service.updatePageImageCrop(token, bookId, pageId, {
+      commandId, expectedVersion: 3, elementId, crop: { ...crop, zoom: 3.1 }, confirmed: true,
+    })).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+    query.mockResolvedValue({ rows: [{ set_photobook_page_image_crop: pageId }] });
+    await expect(service.updatePageImageCrop(token, bookId, pageId, {
+      commandId, expectedVersion: 3, elementId, crop: null, confirmed: true,
+    })).resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.set_photobook_page_image_crop($1,$2,$3,$4,$5,$6,$7::jsonb,$8)",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 3, elementId, null, true],
+    );
+  });
+
   it("validates rotation and layer commands before using the current Page version", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";

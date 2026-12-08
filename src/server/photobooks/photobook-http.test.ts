@@ -28,6 +28,7 @@ function createHandler(options?: {
     setPublishGrant: vi.fn(async () => undefined),
     updatePageText: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     updatePageLayout: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
+    updatePageImageCrop: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     updatePageTransform: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     updatePageElementState: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     deletePageCanvasElement: vi.fn(async (_session, _bookId, pageId, _elementId, input) => ({ pageId, commandId: input.commandId })),
@@ -379,6 +380,23 @@ describe("photobook HTTP boundary", () => {
       ...input,
       elementId,
     });
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+  });
+
+  it("authenticates and rate-limits Page image crop mutations", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const elementId = "50000000-0000-4000-8000-000000000001";
+    const input = { commandId: bookId, expectedVersion: 2, crop: { zoom: 1.8, x: 0.25, y: -0.5 }, confirmed: true };
+    const response = await handler.pageImageCropPATCH(
+      request(`/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}/crop`, { method: "PATCH", body: input }),
+      bookId,
+      pageId,
+      elementId,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ pageId });
+    expect(photobooks.updatePageImageCrop).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, { ...input, elementId });
     expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
   });
 

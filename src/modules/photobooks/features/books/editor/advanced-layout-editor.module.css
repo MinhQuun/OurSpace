@@ -46,6 +46,12 @@
 .element img {
   object-fit: contain;
 }
+.imageFrame {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 0.15rem;
+}
 .selected {
   border-color: #1f64a5;
   outline: 2px solid rgb(31 100 165 / 22%);

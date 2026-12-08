@@ -13,6 +13,9 @@ import {
   DEFAULT_PHOTOBOOK_TYPOGRAPHY,
   PHOTOBOOK_FONT_FAMILIES,
   parsePhotobookTypography,
+  parsePhotobookImageCrop,
+  photobookImageCropStyle,
+  type PhotobookImageCrop,
   type PhotobookTypography,
 } from "../typography";
 
@@ -32,6 +35,7 @@ type LayoutElement = {
   emoji?: string;
   mediaId?: string;
   variantId?: string | null;
+  crop: PhotobookImageCrop;
   layout?: Layout;
   rotation: number;
   layerOrder: number;
@@ -212,6 +216,7 @@ function getElements(elements: unknown[]): LayoutElement[] {
         emoji: typeof value.emoji === "string" ? value.emoji : undefined,
         mediaId: typeof value.mediaId === "string" ? value.mediaId : undefined,
         variantId: typeof value.variantId === "string" ? value.variantId : null,
+        crop: parsePhotobookImageCrop(value.crop),
         layout,
         rotation:
           typeof value.rotation === "number" &&
@@ -270,6 +275,7 @@ function snapshotElement(element: LayoutElement): CanvasSnapshot {
     layerOrder: element.layerOrder,
     hidden: element.hidden,
     locked: element.locked,
+    crop: element.crop,
   };
 }
 
@@ -315,6 +321,7 @@ export default function PhotobookAdvancedLayoutEditor({
   const pendingTextElementRequest = useRef<TextElementCommand | null>(null);
   const pendingTextEditRequest = useRef<PendingTextEdit | null>(null);
   const pendingTypographyRequest = useRef<PendingTypographyEdit | null>(null);
+  const pendingImageCropRequest = useRef<{ elementId: string; command: { commandId: string; expectedVersion: number; crop: PhotobookImageCrop | null; confirmed: true } } | null>(null);
   const pendingShapeRequest = useRef<PendingShapeCommand | null>(null);
   const pendingShapeStyleRequest = useRef<PendingShapeStyle | null>(null);
   const pendingBackgroundRequest = useRef<BackgroundCommand | null>(null);
@@ -340,6 +347,9 @@ export default function PhotobookAdvancedLayoutEditor({
   const [textEditPending, setTextEditPending] = useState(false);
   const [typographySaving, setTypographySaving] = useState(false);
   const [typographyPending, setTypographyPending] = useState(false);
+  const [imageCropSaving, setImageCropSaving] = useState(false);
+  const [imageCropPending, setImageCropPending] = useState(false);
+  const [imageCropDrafts, setImageCropDrafts] = useState<Record<string, PhotobookImageCrop>>({});
   const [typographyDrafts, setTypographyDrafts] = useState<Record<string, PhotobookTypography>>({});
   const [shapeSaving, setShapeSaving] = useState(false);
   const [shapePending, setShapePending] = useState(false);
@@ -372,6 +382,9 @@ export default function PhotobookAdvancedLayoutEditor({
     ? (layouts[selected.id] ?? selected.layout ?? selected.fallback)
     : null;
   const selectedRotation = selected ? (rotations[selected.id] ?? selected.rotation) : null;
+  const selectedImageCrop = selected?.type === "image"
+    ? imageCropDrafts[selected.id] ?? selected.crop
+    : null;
   const selectedTextDraft =
     selected?.type === "text" ? (textDrafts[selected.id] ?? selected.text ?? "") : "";
   const selectedTypography =
@@ -750,6 +763,8 @@ export default function PhotobookAdvancedLayoutEditor({
       transformPending ||
       stateSaving ||
       statePending ||
+      imageCropSaving ||
+      imageCropPending ||
       stickerSaving ||
       stickerPending ||
       textElementSaving ||
@@ -860,13 +875,17 @@ export default function PhotobookAdvancedLayoutEditor({
       const endpoint =
         entry.kind === "layout"
           ? `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(entry.elementId)}/layout`
-          : entry.kind === "transform"
+          : entry.kind === "crop"
+            ? `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(entry.elementId)}/crop`
+            : entry.kind === "transform"
             ? `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(entry.elementId)}/transform`
             : `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(entry.elementId)}/state`;
       const body =
         entry.kind === "layout"
           ? { ...command, layout: target.layout }
-          : entry.kind === "transform"
+          : entry.kind === "crop"
+            ? { ...command, crop: target.crop ?? null }
+            : entry.kind === "transform"
             ? { ...command, rotation: target.rotation, layerAction: `set:${target.layerOrder}` }
             : { ...command, hidden: target.hidden, locked: target.locked };
       const response = await fetch(endpoint, {
@@ -895,6 +914,8 @@ export default function PhotobookAdvancedLayoutEditor({
       await onSaved();
       setLayouts((current) => ({ ...current, [entry.elementId]: target.layout }));
       setRotations((current) => ({ ...current, [entry.elementId]: target.rotation }));
+      if (entry.kind === "crop")
+        setImageCropDrafts((current) => ({ ...current, [entry.elementId]: target.crop ?? { zoom: 1, x: 0, y: 0 } }));
       source.pop();
       if (direction === "undo") redoHistory.current = [...redoHistory.current, entry].slice(-100);
       else undoHistory.current = [...undoHistory.current, entry].slice(-100);
@@ -1417,6 +1438,64 @@ export default function PhotobookAdvancedLayoutEditor({
     }
   };
 
+  const submitImageCrop = async (retry = false, reset = false) => {
+    if (!retry && (selected?.type !== "image" || selected.locked || !selectedImageCrop ||
+      JSON.stringify(selectedImageCrop) === JSON.stringify(selected.crop))) return;
+    if (saving || transformSaving || stateSaving || imageCropSaving ||
+      (!retry && (pending || transformPending || statePending || imageCropPending))) return;
+    const elementId = retry ? pendingImageCropRequest.current?.elementId : selected?.id;
+    const crop = retry ? pendingImageCropRequest.current?.command.crop : reset ? null : selectedImageCrop;
+    const command = retry ? pendingImageCropRequest.current?.command : selected ? {
+      commandId: crypto.randomUUID(), expectedVersion: pageVersion, crop: crop ?? null, confirmed: true as const,
+    } : null;
+    if (!elementId || !command) return;
+    const element = canvasElements.find((item) => item.id === elementId);
+    if (!element || element.type !== "image") return;
+    const before = snapshotElement(element);
+    if (!retry) pendingImageCropRequest.current = { elementId, command };
+    setImageCropSaving(true);
+    setFeedback("");
+    try {
+      const response = await fetch(
+        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(elementId)}/crop`,
+        { method: "PATCH", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) },
+      );
+      if (!response.ok) {
+        if ([400, 403, 404, 409].includes(response.status)) {
+          pendingImageCropRequest.current = null;
+          setImageCropPending(false);
+          if (response.status === 409) await onSaved();
+          setFeedback(response.status === 409
+            ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi lưu khung cắt."
+            : response.status === 400
+              ? "Giá trị cắt ảnh không hợp lệ. Hãy chỉnh lại trong giới hạn cho phép."
+              : "Quyền sửa ảnh đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục.");
+        } else {
+          setImageCropPending(true);
+          setFeedback("Chưa xác nhận được lần lưu khung cắt. Có thể thử lại đúng lệnh đã gửi.");
+        }
+        return;
+      }
+      pendingImageCropRequest.current = null;
+      setImageCropPending(false);
+      setImageCropDrafts((current) => { const next = { ...current }; delete next[elementId]; return next; });
+      const afterCrop = crop ?? { zoom: 1, x: 0, y: 0 };
+      recordHistory({
+        elementId,
+        kind: "crop",
+        before,
+        after: { ...before, crop: afterCrop },
+      });
+      setFeedback("Đã lưu khung cắt ảnh.");
+      await onSaved();
+    } catch {
+      setImageCropPending(true);
+      setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh lưu khung cắt.");
+    } finally {
+      setImageCropSaving(false);
+    }
+  };
+
   const startPointer = (
     event: React.PointerEvent<HTMLElement>,
     element: LayoutElement,
@@ -1769,17 +1848,20 @@ export default function PhotobookAdvancedLayoutEditor({
                   }}
                 />
               ) : (
-                <Image
-                  src={
-                    element.variantId
-                      ? `/api/media/variants/${encodeURIComponent(element.variantId)}`
-                      : `/api/media/preview/${encodeURIComponent(element.mediaId ?? "")}`
-                  }
-                  alt=""
-                  fill
-                  unoptimized
-                  draggable={false}
-                />
+                <span className={styles.imageFrame}>
+                  <Image
+                    src={
+                      element.variantId
+                        ? `/api/media/variants/${encodeURIComponent(element.variantId)}`
+                        : `/api/media/preview/${encodeURIComponent(element.mediaId ?? "")}`
+                    }
+                    alt=""
+                    fill
+                    unoptimized
+                    draggable={false}
+                    style={photobookImageCropStyle(imageCropDrafts[element.id] ?? element.crop)}
+                  />
+                </span>
               )}
               {active && (
                 <button
@@ -1905,6 +1987,47 @@ export default function PhotobookAdvancedLayoutEditor({
           >
             {textEditSaving ? "Đang lưu văn bản…" : "Lưu văn bản"}
           </button>
+        </fieldset>
+      )}
+      {selected?.type === "image" && selectedImageCrop && (
+        <fieldset className={styles.controls} disabled={
+          saving || pending || transformSaving || transformPending || stateSaving || statePending ||
+          imageCropSaving || selected.locked
+        }>
+          <legend>Cắt ảnh trong khung</legend>
+          <p className={styles.help}>Chỉ thay đổi cách ảnh được căn trong trang sách; ảnh gốc và biến thể M02 không bị sửa.</p>
+          <label>
+            Thu phóng (%)
+            <input type="range" min={100} max={300} step={10} value={Math.round(selectedImageCrop.zoom * 100)}
+              onChange={(event) => setImageCropDrafts((current) => ({
+                ...current,
+                [selected.id]: { ...selectedImageCrop, zoom: Number(event.target.value) / 100 },
+              }))} />
+            <output>{Math.round(selectedImageCrop.zoom * 100)}%</output>
+          </label>
+          <label>
+            Căn ngang
+            <input type="range" min={-100} max={100} step={1} value={Math.round(selectedImageCrop.x * 100)}
+              onChange={(event) => setImageCropDrafts((current) => ({
+                ...current,
+                [selected.id]: { ...selectedImageCrop, x: Number(event.target.value) / 100 },
+              }))} />
+          </label>
+          <label>
+            Căn dọc
+            <input type="range" min={-100} max={100} step={1} value={Math.round(selectedImageCrop.y * 100)}
+              onChange={(event) => setImageCropDrafts((current) => ({
+                ...current,
+                [selected.id]: { ...selectedImageCrop, y: Number(event.target.value) / 100 },
+              }))} />
+          </label>
+          <button type="button" onClick={() => void submitImageCrop()} disabled={
+            imageCropSaving || imageCropPending || JSON.stringify(selectedImageCrop) === JSON.stringify(selected.crop)
+          }>{imageCropSaving ? "Đang lưu khung cắt…" : "Lưu khung cắt"}</button>
+          <button type="button" onClick={() => void submitImageCrop(false, true)} disabled={
+            imageCropSaving || imageCropPending || JSON.stringify(selected.crop) === JSON.stringify({ zoom: 1, x: 0, y: 0 })
+          }>Đặt lại khung cắt</button>
+          {imageCropPending && <button type="button" onClick={() => void submitImageCrop(true)} disabled={imageCropSaving}>Thử lại đúng lệnh lưu</button>}
         </fieldset>
       )}
       {selected?.type === "shape" && (

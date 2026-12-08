@@ -3,13 +3,14 @@
 import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import styles from "./pdf-export.module.css";
-import { photobookTypographyStyle } from "../typography";
+import { parsePhotobookImageCrop, photobookImageCropStyle, photobookTypographyStyle, type PhotobookImageCrop } from "../typography";
 
 type PdfImage = {
   id: string;
   type: "image";
   mediaId: string;
   variantId: string | null;
+  crop?: PhotobookImageCrop;
 };
 
 type PdfText = { id: string; type: "text"; text: string; typography?: unknown };
@@ -280,6 +281,7 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
                     width={1200}
                     height={900}
                     unoptimized
+                    style={photobookImageCropStyle(parsePhotobookImageCrop(raw.crop))}
                     onLoad={() => setLoadedImages((current) => current.includes(key) ? current : [...current, key])}
                     onError={() => setFailedImages((current) => current.includes(key) ? current : [...current, key])}
                   />

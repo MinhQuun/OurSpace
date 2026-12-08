@@ -255,6 +255,31 @@ test("photobook library creates a private book and hides it from another account
     await unlockedRefresh;
     layerState = (await db.query("SELECT content->'elements' AS elements FROM m01.pages WHERE id=$1", [pageId])).rows[0].elements as Array<{id:string;hidden?:boolean;locked?:boolean}>;
     expect(layerState.find((element) => element.id === placedElement!.id)).toMatchObject({ hidden: false, locked: false });
+    await page.locator(`[data-element-type="image"][data-element-id="${placedElement!.id}"]`).click();
+    const sourceBinaryBeforeCrop = (await db.query("SELECT sha256,byte_size FROM app_internal.binary_objects WHERE id=$1 AND resource_id=$2 AND purpose='original'", [sourceBinaryId, mediaId])).rows[0];
+    const mediaUsageBeforeCrop = (await db.query("SELECT count(*)::int AS count FROM m02.media_usage_links WHERE consumer_resource_id=$1 AND placement_id=$2 AND media_id=$3 AND revoked_at IS NULL", [pageId, placedElement!.id, mediaId])).rows[0].count as number;
+    expect(mediaUsageBeforeCrop).toBe(1);
+    await page.getByLabel("Thu phóng (%)").fill("180");
+    await page.getByLabel("Căn ngang").fill("-25");
+    await page.getByLabel("Căn dọc").fill("40");
+    const imageCropResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/crop`) && response.request().method() === "PATCH",
+    );
+    const imageCropRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Lưu khung cắt" }).click();
+    expect((await imageCropResponse).status()).toBe(200);
+    await imageCropRefresh;
+    let croppedMedia = (await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, placedElement!.id])).rows[0].value as Record<string, unknown>;
+    expect(croppedMedia).toMatchObject({ mediaId, variantId, crop: { zoom: 1.8, x: -0.25, y: 0.4 } });
+    await page.reload();
+    await page.locator(`[data-element-type="image"][data-element-id="${placedElement!.id}"]`).click();
+    await expect(page.getByLabel("Thu phóng (%)")).toHaveValue("180");
+    await expect(page.locator(`[data-element-type="image"][data-element-id="${placedElement!.id}"] img`)).toHaveCSS("object-fit", "cover");
+    croppedMedia = (await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, placedElement!.id])).rows[0].value as Record<string, unknown>;
+    expect(croppedMedia).toMatchObject({ mediaId, variantId, crop: { zoom: 1.8, x: -0.25, y: 0.4 } });
+    expect((await db.query("SELECT id FROM m02.media WHERE id=$1", [mediaId])).rowCount).toBe(1);
+    expect((await db.query("SELECT sha256,byte_size FROM app_internal.binary_objects WHERE id=$1 AND resource_id=$2 AND purpose='original'", [sourceBinaryId, mediaId])).rows[0]).toEqual(sourceBinaryBeforeCrop);
+    expect((await db.query("SELECT count(*)::int AS count FROM m02.media_usage_links WHERE consumer_resource_id=$1 AND placement_id=$2 AND media_id=$3 AND revoked_at IS NULL", [pageId, placedElement!.id, mediaId])).rows[0].count).toBe(mediaUsageBeforeCrop);
     const stickerResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/stickers`) && response.request().method() === "POST",
     );
@@ -601,7 +626,7 @@ test("photobook library creates a private book and hides it from another account
     const editedPage = await db.query("SELECT title,content FROM m01.pages WHERE id=$1", [pageId]);
     expect(editedPage.rows[0].title).toBe("Edited cover");
     expect(editedPage.rows[0].content.elements).toEqual([
-      { id: placedElement!.id, type: "image", mediaId, variantId, rotation: 90, hidden: false, locked: false, layout: expect.objectContaining({ x: expect.any(Number), y: expect.any(Number), width: expect.any(Number), height: expect.any(Number) }) },
+      { id: placedElement!.id, type: "image", mediaId, variantId, rotation: 90, hidden: false, locked: false, crop: { zoom: 1.8, x: -0.25, y: 0.4 }, layout: expect.objectContaining({ x: expect.any(Number), y: expect.any(Number), width: expect.any(Number), height: expect.any(Number) }) },
       { id: legacyElementId, type: "sticker", emoji: "🌙" },
       { id: stickerId, type: "sticker", emoji: "❤️", rotation: 0, layout: { x: 0.43, y: 0.38, width: 0.14, height: 0.14 } },
       { id: ellipseId, type: "shape", role: "canvas", shape: "ellipse", fillColor: "#CC3344", borderColor: "#112233", borderWidth: 4, opacity: 0.7, layout: { x: 0.32, y: 0.34, width: 0.36, height: 0.24 }, rotation: 0 },
@@ -632,6 +657,7 @@ test("photobook library creates a private book and hides it from another account
     await expect(pdfPages.nth(0)).toHaveAttribute("aria-label", "Trang 1: Edited cover");
     await expect(pdfPages.nth(1)).toHaveAttribute("aria-label", "Trang 2: Page mới");
     await expect(pdfPages.nth(2)).toHaveAttribute("aria-label", "Trang 3: Page 1");
+    await expect(pdfPages.nth(0).locator(`[data-pdf-image="${pageId}:${placedElement!.id}"]`)).toHaveCSS("object-fit", "cover");
     expect((await pdfPages.nth(1).innerText()).length).toBeGreaterThan(20_000);
     await expect(pdfPages.nth(0).getByRole("img", { name: "Sticker 🌙" })).toBeVisible();
     await expect(pdfPages.nth(0).getByRole("img", { name: "Sticker ❤️" })).toBeVisible();

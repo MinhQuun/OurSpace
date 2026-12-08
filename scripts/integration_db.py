@@ -4000,7 +4000,7 @@ COMMIT;""",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
             sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='photobook_probe_'+uuid.uuid4().hex
-        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.list_photobooks(text),app_internal.read_photobook(text,uuid),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.set_photobook_publish_grant(text,uuid,uuid,uuid,boolean,bigint,boolean),app_internal.edit_photobook_page_text(text,uuid,uuid,uuid,bigint,uuid,text,text,boolean),app_internal.edit_photobook_canvas_text(text,uuid,uuid,uuid,bigint,uuid,text,boolean),app_internal.edit_photobook_canvas_typography(text,uuid,uuid,uuid,bigint,uuid,text,integer,text,text,boolean),app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean),app_internal.update_photobook_page_element_transform(text,uuid,uuid,uuid,bigint,uuid,numeric,text,boolean),app_internal.set_photobook_page_access_mode(text,uuid,uuid,uuid,bigint,text,boolean),app_internal.photobook_page_manager_state(text,uuid),app_internal.create_photobook_page(text,uuid,uuid,bigint,uuid,bigint),app_internal.reorder_photobook_pages(text,uuid,uuid,bigint,jsonb),app_internal.delete_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.restore_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.can_read_photobook_page(text,uuid,uuid) TO {role};',self.database)
+        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.list_photobooks(text),app_internal.read_photobook(text,uuid),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.set_photobook_publish_grant(text,uuid,uuid,uuid,boolean,bigint,boolean),app_internal.edit_photobook_page_text(text,uuid,uuid,uuid,bigint,uuid,text,text,boolean),app_internal.edit_photobook_canvas_text(text,uuid,uuid,uuid,bigint,uuid,text,boolean),app_internal.edit_photobook_canvas_typography(text,uuid,uuid,uuid,bigint,uuid,text,integer,text,text,boolean),app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean),app_internal.set_photobook_page_image_crop(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean),app_internal.set_photobook_page_element_state(text,uuid,uuid,uuid,bigint,uuid,boolean,boolean,boolean),app_internal.update_photobook_page_element_transform(text,uuid,uuid,uuid,bigint,uuid,numeric,text,boolean),app_internal.set_photobook_page_access_mode(text,uuid,uuid,uuid,bigint,text,boolean),app_internal.photobook_page_manager_state(text,uuid),app_internal.create_photobook_page(text,uuid,uuid,bigint,uuid,bigint),app_internal.reorder_photobook_pages(text,uuid,uuid,bigint,jsonb),app_internal.delete_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.restore_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.can_read_photobook_page(text,uuid,uuid) TO {role};',self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         first_command=str(uuid.uuid4())
         def register(command, title='First book', orientation='portrait', token='a'):
@@ -4360,18 +4360,63 @@ COMMIT;""",self.database)
         self.assertEqual(transformed_elements[1],{**before_elements[0],'rotation':-45,'layout':layout})
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{transform_command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{transform_command}';",self.database),'1')
+        viewer_grant=str(uuid.uuid4())
+        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{page_editor_grant}'; INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{viewer_grant}','{page}','{a}','{b}','{space}','viewer');",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_image_crop(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',{layout_version+2},'{image_element}','{{\"zoom\":2,\"x\":0,\"y\":0}}'::jsonb,true);",self.database)
+        page_editor_grant=str(uuid.uuid4())
+        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{viewer_grant}'; INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{page_editor_grant}','{page}','{a}','{b}','{space}','editor');",self.database)
+        crop_command=str(uuid.uuid4())
+        crop={'zoom':1.8,'x':-0.25,'y':0.4}
+        crop_sql=f"SET ROLE {role}; SELECT app_internal.set_photobook_page_image_crop(repeat('a',64),'{crop_command}','{book}','{page}',{layout_version+2},'{image_element}','{json.dumps(crop,separators=(',',':'))}'::jsonb,true);"
+        self.assertEqual(sql(crop_sql,self.database),page)
+        self.assertEqual(sql(crop_sql,self.database),page)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_image_crop(repeat('a',64),'{crop_command}','{book}','{page}',{layout_version+2},'{image_element}','{{\"zoom\":2,\"x\":0,\"y\":0}}'::jsonb,true);",self.database)
+        cropped_elements=json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database))
+        self.assertEqual(cropped_elements[0],{**before_elements[1],'crop':crop})
+        self.assertEqual(cropped_elements[1],{**before_elements[0],'rotation':-45,'layout':layout})
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{crop_command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{crop_command}';",self.database),'1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_image_crop(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{layout_version+3},'{image_element}','{{\"zoom\":4,\"x\":0,\"y\":0}}'::jsonb,true);",self.database)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_element_state(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{layout_version+3},'{image_element}',false,true,true);",self.database),page)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_image_crop(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{layout_version+4},'{image_element}','{{\"zoom\":2,\"x\":0,\"y\":0}}'::jsonb,true);",self.database)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_element_state(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{layout_version+4},'{image_element}',false,false,true);",self.database),page)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_image_crop(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{layout_version+4},'{image_element}','{{\"zoom\":2,\"x\":0,\"y\":0}}'::jsonb,true);",self.database)
+        editor_crop_command=str(uuid.uuid4())
+        editor_crop={'zoom':1.5,'x':0.3,'y':-0.2}
+        editor_crop_sql=f"SET ROLE {role}; SELECT app_internal.set_photobook_page_image_crop(repeat('b',64),'{editor_crop_command}','{book}','{page}',{layout_version+5},'{image_element}','{json.dumps(editor_crop,separators=(',',':'))}'::jsonb,true);"
+        self.assertEqual(sql(editor_crop_sql,self.database),page)
+        self.assertEqual(sql(editor_crop_sql,self.database),page)
+        editor_cropped_elements=json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database))
+        self.assertEqual(editor_cropped_elements[0],{**before_elements[1],'hidden':False,'locked':False,'crop':editor_crop})
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{editor_crop_command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{editor_crop_command}';",self.database),'1')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_transform(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{layout_version+1},'{layout_element}',10,'back',true);",self.database)
         sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{page_editor_grant}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',{layout_version+2},'{layout_element}','{{\"x\":0.2,\"y\":0.3,\"width\":0.6,\"height\":0.4}}'::jsonb,true);",self.database)
-        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),str(layout_version+2))
+            sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_image_crop(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',{layout_version+6},'{image_element}','{{\"zoom\":2,\"x\":0,\"y\":0}}'::jsonb,true);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',{layout_version+6},'{layout_element}','{{\"x\":0.2,\"y\":0.3,\"width\":0.6,\"height\":0.4}}'::jsonb,true);",self.database)
+        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),str(layout_version+6))
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{layout_version},'{layout_element}','{{\"x\":0.1,\"y\":0.2,\"width\":0.5,\"height\":0.3}}'::jsonb,true);",self.database)
+        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),str(layout_version+6))
+        crop_publication_command=str(uuid.uuid4())
+        crop_publication_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        crop_publication=sql(f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('a',64),'{crop_publication_command}','{book}',{crop_publication_version},true);",self.database)
+        published_crop_element=json.loads(sql(f"SELECT element.value FROM m01.photobook_publications publication CROSS JOIN LATERAL jsonb_array_elements(publication.pages) page(value) CROSS JOIN LATERAL jsonb_array_elements(page.value->'content'->'elements') element(value) WHERE publication.id='{crop_publication}' AND element.value->>'id'='{image_element}';",self.database))
+        self.assertEqual(published_crop_element,{**before_elements[1],'hidden':False,'locked':False,'crop':editor_crop})
         self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{second}';",self.database),'published')
         published_page_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{last_page}';",self.database))
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_transform(repeat('a',64),'{uuid.uuid4()}','{second}','{last_page}',{published_page_version},'{uuid.uuid4()}',15,'none',true);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_image_crop(repeat('a',64),'{uuid.uuid4()}','{second}','{last_page}',{published_page_version},'{uuid.uuid4()}','{{\"zoom\":2,\"x\":0,\"y\":0}}'::jsonb,true);",self.database)
         self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{last_page}';",self.database),str(published_page_version))
 
 

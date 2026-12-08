@@ -41,3 +41,34 @@ export function photobookTypographyStyle(value: unknown): CSSProperties {
     textAlign: typography.textAlign,
   };
 }
+
+
+export type PhotobookImageCrop = { zoom: number; x: number; y: number };
+
+export const DEFAULT_PHOTOBOOK_IMAGE_CROP: PhotobookImageCrop = {
+  zoom: 1,
+  x: 0,
+  y: 0,
+};
+
+export function parsePhotobookImageCrop(value: unknown): PhotobookImageCrop {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return DEFAULT_PHOTOBOOK_IMAGE_CROP;
+  const crop = value as Record<string, unknown>;
+  if (
+    typeof crop.zoom !== "number" || !Number.isFinite(crop.zoom) || crop.zoom < 1 || crop.zoom > 3 ||
+    typeof crop.x !== "number" || !Number.isFinite(crop.x) || crop.x < -1 || crop.x > 1 ||
+    typeof crop.y !== "number" || !Number.isFinite(crop.y) || crop.y < -1 || crop.y > 1
+  ) return DEFAULT_PHOTOBOOK_IMAGE_CROP;
+  return { zoom: crop.zoom, x: crop.x, y: crop.y };
+}
+
+export function photobookImageCropStyle(crop: PhotobookImageCrop) {
+  const shiftX = Number((crop.x * (crop.zoom - 1) * 50).toFixed(4));
+  const shiftY = Number((crop.y * (crop.zoom - 1) * 50).toFixed(4));
+  return {
+    objectFit: "cover" as const,
+    transform: `translate(${shiftX}%, ${shiftY}%) scale(${crop.zoom})`,
+    transformOrigin: "center",
+  };
+}

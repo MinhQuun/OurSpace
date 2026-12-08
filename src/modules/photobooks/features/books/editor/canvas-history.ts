@@ -1,4 +1,5 @@
 export type CanvasLayout = { x: number; y: number; width: number; height: number };
+export type CanvasImageCrop = { zoom: number; x: number; y: number };
 
 export type CanvasSnapshot = {
   layout: CanvasLayout;
@@ -6,9 +7,10 @@ export type CanvasSnapshot = {
   layerOrder: number;
   hidden: boolean;
   locked: boolean;
+  crop?: CanvasImageCrop;
 };
 
-export type CanvasHistoryKind = "layout" | "transform" | "state" | "delete";
+export type CanvasHistoryKind = "layout" | "transform" | "state" | "crop" | "delete";
 
 export type CanvasHistoryEntry = {
   elementId: string;
@@ -33,6 +35,10 @@ export function matchesCanvasHistoryTarget(
   }
   if (entry.kind === "transform") {
     return current.rotation === expected.rotation && current.layerOrder === expected.layerOrder;
+  }
+  if (entry.kind === "crop") {
+    return current.crop?.zoom === expected.crop?.zoom && current.crop?.x === expected.crop?.x &&
+      current.crop?.y === expected.crop?.y;
   }
   if (entry.kind === "delete") return false;
   return current.hidden === expected.hidden && current.locked === expected.locked;

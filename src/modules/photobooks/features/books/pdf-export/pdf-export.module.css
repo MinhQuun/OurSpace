@@ -124,11 +124,14 @@
 }
 
 .image {
+  position: relative;
   display: grid;
   flex: 1;
   place-items: center;
   margin: 0;
   min-height: 12rem;
+  overflow: hidden;
+  border-radius: 0.35rem;
 }
 
 .image img {
