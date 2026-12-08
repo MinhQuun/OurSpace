@@ -114,4 +114,3 @@ export function getPhotobookCanvasElements(elements: unknown[]): LayoutElement[]
     ];
   });
 }
-
