@@ -58,6 +58,15 @@
   }
 }
 
+.thumbnailViewport {
+  width: 120px;
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  border-radius: 0.3rem;
+  pointer-events: none;
+}
+
 .viewport:fullscreen {
   box-sizing: border-box;
   max-width: none;

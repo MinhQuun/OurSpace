@@ -698,6 +698,13 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                   aria-current={displayPage?.id === page.id ? "page" : undefined}
                   onClick={() => selectReaderPage(page.id)}
                 >
+                  <PhotobookReaderCanvas
+                    elements={page.content.elements}
+                    orientation={book.orientation}
+                    background={page.content.background?.color}
+                    transition="simple"
+                    thumbnail
+                  />
                   <span>Trang {page.pageOrder}</span>
                   <strong>{page.title}</strong>
                 </button>

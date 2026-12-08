@@ -1055,6 +1055,15 @@ test("photobook library creates a private book and hides it from another account
     const readerNavigation = page.getByRole("navigation", { name: "Điều hướng trang đã xuất bản" });
     await expect(readerNavigation).toBeVisible();
     await expect(readerNavigation.locator("ol").getByRole("button")).toHaveCount(2);
+    const firstThumbnail = readerNavigation.getByRole("button", { name: "Trang 1: Edited cover" })
+      .locator("[data-reader-thumbnail]");
+    const secondThumbnail = readerNavigation.getByRole("button", { name: "Trang 2: Page mới" })
+      .locator("[data-reader-thumbnail]");
+    await expect(readerNavigation.locator("[data-reader-thumbnail]")).toHaveCount(2);
+    await expect(firstThumbnail).toHaveAttribute("aria-hidden", "true");
+    await expect(firstThumbnail.getByText("Published text", { exact: true })).toBeVisible();
+    await expect(secondThumbnail.getByText("PDF page 2 marker", { exact: false })).toBeVisible();
+    await expect(firstThumbnail.locator("button, [tabindex='0']")).toHaveCount(0);
     const previousReaderPage = readerNavigation.getByRole("button", { name: "Trang trước", exact: true });
     const nextReaderPage = readerNavigation.getByRole("button", { name: "Trang tiếp", exact: true });
     await expect(previousReaderPage).toBeDisabled();
@@ -1110,6 +1119,7 @@ test("photobook library creates a private book and hides it from another account
     await expect(firstReaderPage).toBeVisible();
     console.info("[photobook-e2e] checkpoint: reader swipe gestures completed");
     await expect(readerNavigation.getByRole("button", { name: "Trang 3: Page 1", exact: true })).toHaveCount(0);
+    await expect(readerNavigation.locator("[data-reader-thumbnail]")).toHaveCount(2);
     await readerLayout.selectOption("auto");
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(readerNavigation.getByRole("status")).toHaveText("Đang dùng chuyển đơn giản");

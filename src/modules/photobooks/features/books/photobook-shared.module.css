@@ -453,7 +453,7 @@
   text-align: left;
   cursor: pointer;
 }
-.readerNav button span {
+.readerNav button > span {
   color: var(--muted);
   font-size: 0.78rem;
 }
