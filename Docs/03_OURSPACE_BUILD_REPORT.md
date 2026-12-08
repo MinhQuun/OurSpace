@@ -3632,3 +3632,9 @@ Updated: 2026-10-29 (Asia/Saigon)
 - An initial assertion matched both text elements on the cover; the exact visible text selectors passed. Changed-source heuristic secret scan found zero matches across 44 added product lines. No production services, secrets or real user data were used.
 - Knowns task `OS-VA4VPP` is done. Source/task commit `560c5786c7f6b16a8af024c93bfb3cc552ab0543` (`feat(m01): add authorized Reader thumbnails`) was pushed to `origin/master`; `git ls-remote` matched this SHA.
 - Stage 05 and the full Goal remain in progress. Stage 04 remains incomplete pending production evidence and independent review for REV-0004/0007/0008/0015.
+
+## CI — Preserve PostgreSQL migration failure output — 2026-12-08
+
+- Quality Gates run #642 passed lint, typecheck, unit tests, requirements, repository audit, dependency audit, build and general E2E, then failed at `npm run db:migrate`. `scripts/local_db.sql` used `capture_output=True`, while the resulting `CalledProcessError` omitted captured psql stdout/stderr; the original SQL error was not available in the workflow log.
+- Updated the local SQL runner to write captured stdout/stderr to stderr before re-raising the same error. A focused Python mock verified both streams and exception propagation, and verified successful stdout remains trimmed. Local lint, typecheck and production build (108 routes) passed. Docker Engine access is denied in this workspace, so local PostgreSQL migration reproduction was unavailable.
+- Commit `04b9af07e38995cdd965179700437b05ee3a4c41` (`fix(ci): show PostgreSQL migration errors`) was pushed to `origin/master`; `git ls-remote` confirmed the exact SHA. Quality Gates run #643 is in progress. This is a diagnostics fix only; the underlying migration failure is not yet identified or claimed fixed.
