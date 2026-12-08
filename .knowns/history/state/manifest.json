@@ -653,9 +653,9 @@
       "entityType": "task",
       "entityId": "OS-B780BE",
       "path": "tasks/OS-B780BE.md",
-      "hash": "58ac084c76049377e15c32be21042e7b043071cf65aab181c0951c9fb85000ea",
-      "revision": 2,
-      "headHash": "58ac084c76049377e15c32be21042e7b043071cf65aab181c0951c9fb85000ea"
+      "hash": "9208f32791f578b7d81957aaa171115829a8294670fd3cd8cc7a922981dc34b0",
+      "revision": 4,
+      "headHash": "9208f32791f578b7d81957aaa171115829a8294670fd3cd8cc7a922981dc34b0"
     },
     "task:OS-BCNRN2": {
       "entityType": "task",
