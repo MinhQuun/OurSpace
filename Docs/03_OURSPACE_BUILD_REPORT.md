@@ -3674,3 +3674,9 @@ Updated: 2026-10-29 (Asia/Saigon)
 ### Stage 05.53 retry verification
 
 - Added desktop/mobile Playwright coverage for transform and visibility commands whose database write commits but HTTP response is lost. The test retries through the actual UI, checks both request bodies are identical, and confirms the Page version increments only once per command. Both browser projects passed (2/2); lint and typecheck passed. Source/test commit `1c1714d14249925e8d72ee7c8899fbddb3217063` was pushed to `origin/master` and its remote SHA matched. All `OS-FCEFVP` criteria are now checked; the task remains in review pending CI.
+
+## Stage 05.54 — Committed Page list invalidation — 2026-12-08
+
+- Migration 0230 emits a transactional Book-ID-only notification when a Page is inserted or its order changes. The collaboration service sends a generic invalidation to each active room of the same Book only after checking each session's current Page access. Browser sessions fetch their own authorized Book projection, so content is not sent in the notification.
+- Lint, typecheck, production build (108 routes), and the authenticated desktop/mobile two-session Photobook E2E passed (2/2), including adding and reordering Pages while sessions are on different Pages. A focused fresh PostgreSQL/WebSocket regression passed 1/1 for rollback silence, unrelated Book isolation, listener recovery and revoked-recipient closure. The first isolation assertion counted a legitimate reconnect refresh; it was corrected to isolate the later order event before the passing run.
+- Source commit `048f06be8b42c1a012746e88256463b14c5262cf` was pushed to `origin/master` and remote SHA matched. Knowns task `OS-J78ES6` remains in review: direct private-Page/draft coverage and safe reconciliation when the current Page is deleted still require work. No full realtime or Stage 05 completion is claimed.
