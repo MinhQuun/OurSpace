@@ -19,7 +19,7 @@ Updated: 2026-12-08 (Asia/Saigon). This report records implementation evidence, 
 | 02 | DONE (POC gate) | Real Auth/MFA/pairing/ACL/storage/realtime security evidence and full regression; see STAGE02_SECURITY_REVIEW.md. Full M10/domain P0 remains later stages |
 | 03 | DONE | Shared-platform/M10 journeys complete: own profile, field sharing, Couple Profile, preferences, notification center/preferences/Quiet Hours, personalized home, Privacy Inspector, Trash Center, export section artifacts, backup/restore center schemas, notification source ACL. Remaining: domain integration in Stage 13; full export/backup/restore artifact workflows depend on domain modules |
 | 04 | IN_PROGRESS | M02 implementation is recorded complete; formal sign-off remains open pending reviewer-owned `REV-0015` production recurring-schedule and monitor/retry evidence. No production schedule/service was configured |
-| 05 | IN_PROGRESS | M01: private Photobook domain/API, library/create UI, PB-08 ten-template catalogue/new-page creation, and read-only current-Page template comparison preview pushed; remaining P0 still open |
+| 05 | IN_PROGRESS | M01: private Photobook domain/API, library/create UI, PB-08 ten-template catalogue/new-page creation and current-Page comparison, plus Advanced Editor canvas zoom/pan; remaining P0 still open |
 | 06 | IN_PROGRESS | M05 Month View and private Event creation slices pushed; Week/Day/Agenda, detail/RSVP and other M05 P0 remain open |
 | 07 | NOT_STARTED | M03 |
 | 08 | NOT_STARTED | M04 |
@@ -3472,3 +3472,10 @@ Updated: 2026-10-29 (Asia/Saigon)
 
 - Added `.github/workflows/media-export-cleanup.yml` with an hourly serialized schedule, manual dispatch, a ten-minute job bound, and the existing leased cleanup runner. The schedule skips until `M02_EXPORT_CLEANUP_ENABLED=true`; production DB/Storage values are read only from GitHub Actions secrets. `Docs/M02_EXPORT_CLEANUP_DEPLOYMENT.md` records the required secret/variable setup, runtime grants, verification, and disable procedure.
 - The workflow has not been enabled or run against production. REV-0015 is `FIXED_PENDING_REVIEW` until production credentials, an observed recurring cleanup, and monitoring/retry evidence are in place. No production service or secret was configured from this workspace.
+
+## Stage 05.35 — M01 Advanced Editor canvas navigation — 2026-12-08
+
+- Added accessible zoom controls from 50% to 200%, a fit-page reset, empty-canvas drag pan, and two-pointer pinch zoom. Blank-canvas navigation does not select or persist changes to an element; existing normalized object drag/resize coordinates remain intact under the transformed canvas.
+- Verification passed: `npm run lint`, `npm run typecheck`, `npm test` (39 files / 197 tests), `npm run test:requirements` (18/18), and `npm run build` (108 routes/pages). Authenticated Photobook E2E passed on desktop and mobile (2/2), including zoom controls, pan persistence isolation, and mobile pinch zoom.
+- E2E ran against fresh isolated local PostgreSQL database `ourspace_e2e_20261208` with current migrations and local private Storage. The pre-existing local `ourspace` database has a recorded checksum mismatch for migration `0161_m02_media_export_requests.sql` and is missing later Photobook functions; it was preserved unchanged. No production services, real user data, or production credentials were used.
+- Source is present in commit `7a89fe35e8469fd8995af8c0ba12757b7cee5320` (`fix: address M01 review findings`). The review commit also includes independent M01/Diary remediations; Build Report update is a separate checkpoint. Knowns task `OS-RZCM4P` tracks canvas navigation. Stage 05 and the full STAGE 00–15 Goal remain in progress; Stage 04 remains `IN_PROGRESS` pending production evidence for `REV-0015`.
