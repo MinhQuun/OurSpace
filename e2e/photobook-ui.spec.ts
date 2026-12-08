@@ -985,6 +985,14 @@ test("photobook library creates a private book and hides it from another account
     await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
     await expect(page.getByRole("heading", { name: "Edited cover", exact: true })).toBeVisible();
     await expect(page.getByRole("region", { name: "Edited cover" }).getByText("Published text", { exact: true })).toBeVisible();
+    const readerLibraryLink = page.getByRole("link", { name: "← Thư viện" });
+    await expect(readerLibraryLink).toHaveAttribute("href", "/photobooks");
+    await readerLibraryLink.click();
+    await expect(page).toHaveURL(/\/photobooks$/);
+    await expect(page.getByRole("heading", { name: "Thư viện" })).toBeVisible();
+    await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
+    await expect(page.getByRole("region", { name: "Edited cover", exact: true }).getByText("Published text", { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Nội dung chữ")).toHaveCount(0);
     await expect(page.getByRole("region", { name: "Edited cover" }).getByText("Ngày đầu tiên cùng nhau ở Đà Lạt", { exact: true })).toBeVisible();
     const readerCaption = page.getByRole("region", { name: "Edited cover" }).getByText("Ngày đầu tiên cùng nhau ở Đà Lạt", { exact: true });
     await expect(readerCaption).toHaveCSS("font-family", /Georgia/i);
@@ -1546,6 +1554,9 @@ test("Photobook media picker requires explicit privacy choices and honors revoca
     await expect(imageReader).toHaveAttribute("data-orientation", "portrait");
     await expect(imageReader.locator('[data-element-type="image"]')).toHaveCount(2);
     await expect(imageReader.getByRole("img").first()).toHaveCSS("object-fit", "cover");
+    await imageReader.evaluate(async (node) => {
+      await Promise.all(node.parentElement?.parentElement?.getAnimations().map((animation) => animation.finished) ?? []);
+    });
     const portraitReaderBox = await imageReader.boundingBox();
     expect(portraitReaderBox!.width / portraitReaderBox!.height).toBeCloseTo(0.707, 2);
     const partnerMedia = await partnerPage.evaluate(async () => {
