@@ -1,0 +1,77 @@
+"use client";
+
+import Image from "next/image";
+import { useEffect, useRef, useState } from "react";
+import { getPhotobookCanvasElements } from "../page-layout";
+import { photobookImageCropStyle, photobookTypographyStyle } from "../typography";
+import styles from "./page-canvas.module.css";
+
+export default function PhotobookReaderCanvas({ elements, orientation, background }: {
+  elements: unknown[];
+  orientation: "portrait" | "landscape";
+  background?: string;
+}) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+  const [failedImages, setFailedImages] = useState<string[]>([]);
+  const width = 800;
+  const height = orientation === "portrait" ? width / 0.707 : width * 0.707;
+  const projected = getPhotobookCanvasElements(elements).filter((element) => !element.hidden);
+
+  useEffect(() => {
+    const node = viewport.current;
+    if (!node) return;
+    const resize = () => setScale(Math.min(1, node.clientWidth / width));
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div ref={viewport} className={styles.viewport}>
+      <div style={{ height: height * scale }}>
+        <div className={styles.canvas} data-reader-canvas data-orientation={orientation}
+          style={{ width, height, transform: `scale(${scale})`, backgroundColor: background }}>
+          {projected.map((element) => {
+            const layout = element.layout ?? element.fallback;
+            return (
+              <div key={element.id} className={styles.element}
+                data-element-id={element.id} data-element-type={element.type}
+                style={{ left: `${layout.x * 100}%`, top: `${layout.y * 100}%`,
+                  width: `${layout.width * 100}%`, height: `${layout.height * 100}%`,
+                  transform: `rotate(${element.rotation}deg)`, zIndex: element.layerOrder + 1 }}>
+                {element.type === "text" ? (
+                  <p className={styles.text} style={photobookTypographyStyle(element.typography)}
+                    tabIndex={0} aria-label="Văn bản trên trang">{element.text}</p>
+                ) : element.type === "sticker" ? (
+                  <span className={styles.sticker} role="img" aria-label={`Sticker ${element.emoji}`}>{element.emoji}</span>
+                ) : element.type === "shape" ? (
+                  <span className={styles.shape} style={{ backgroundColor: element.fillColor,
+                    borderColor: element.borderColor, borderWidth: element.borderWidth,
+                    borderRadius: element.shape === "ellipse" ? "50%" : 0,
+                    opacity: element.opacity }} />
+                ) : (
+                  <div className={styles.image}>
+                    {failedImages.includes(element.id) ? (
+                      <p role="status">Ảnh không còn khả dụng hoặc quyền truy cập đã thay đổi.</p>
+                    ) : (
+                      <Image src={element.variantId
+                        ? `/api/media/variants/${encodeURIComponent(element.variantId)}`
+                        : `/api/media/preview/${encodeURIComponent(element.mediaId ?? "")}`}
+                        alt="Ảnh trong photobook" fill unoptimized draggable={false}
+                        style={photobookImageCropStyle(element.crop)}
+                        onError={() => setFailedImages((current) => current.includes(element.id)
+                          ? current : [...current, element.id])} />
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <p className={styles.help}>Văn bản dài có thể cuộn bên trong khung chữ để đọc đầy đủ.</p>
+    </div>
+  );
+}

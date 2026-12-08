@@ -966,8 +966,30 @@ test("photobook library creates a private book and hides it from another account
     await expect(readerCaption).toHaveCSS("font-size", "26px");
     await expect(readerCaption).toHaveCSS("text-align", "center");
     await expect(page.getByRole("region", { name: "Edited cover" }).getByRole("img", { name: "Sticker ❤️" })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Edited cover" }).locator(`[data-element-type="shape"][data-element-id="${rectangleId}"]`)).toHaveCSS("background-color", "rgb(204, 51, 68)");
+    await expect(page.getByRole("region", { name: "Edited cover" }).locator(`[data-element-type="shape"][data-element-id="${rectangleId}"] > span`)).toHaveCSS("background-color", "rgb(204, 51, 68)");
     await expect(page.getByRole("region", { name: "Edited cover" }).locator(`[data-element-type="shape"][data-element-id="${rectangleId}"]`)).toHaveAttribute("style", /left: 40%;.*rotate\(15deg\)/);
+    const publishedCanvas = page.getByRole("region", { name: "Edited cover" }).locator("[data-reader-canvas]");
+    await expect(publishedCanvas).toHaveAttribute("data-orientation", "landscape");
+    const readerProjection = await (await page.request.get("/api/photobooks/" + bookId)).json();
+    const publishedElements = readerProjection.book.pages[0].content.elements as {
+      id: string; layout?: { x: number; y: number }; rotation?: number; hidden?: boolean;
+    }[];
+    for (const [index, element] of publishedElements.entries()) {
+      const rendered = publishedCanvas.locator(`[data-element-id="${element.id}"]`);
+      if (element.hidden) {
+        await expect(rendered).toHaveCount(0);
+      } else {
+        await expect(rendered).toHaveCount(1);
+        await expect(rendered).toHaveCSS("z-index", String(index + 1));
+        if (element.layout) {
+          await expect(rendered).toHaveAttribute("style", new RegExp(`left: ${element.layout.x * 100}%; top: ${element.layout.y * 100}%`));
+        }
+      }
+    }
+    const readerCanvasBox = await publishedCanvas.boundingBox();
+    expect(readerCanvasBox).not.toBeNull();
+    expect(readerCanvasBox!.width / readerCanvasBox!.height).toBeCloseTo(1 / 0.707, 2);
+    expect(readerCanvasBox!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
     const readerNavigation = page.getByRole("navigation", { name: "Điều hướng trang đã xuất bản" });
     await expect(readerNavigation).toBeVisible();
     await expect(readerNavigation.locator("ol").getByRole("button")).toHaveCount(2);
@@ -1397,6 +1419,12 @@ test("Photobook media picker requires explicit privacy choices and honors revoca
     await partnerPage.goto(`/photobooks/${bookId}`);
     await expect(partnerPage.getByRole("heading", { name: "Explicit media choices" })).toBeVisible();
     await expect(partnerPage.getByRole("img", { name: "Ảnh trong photobook" })).toHaveCount(2);
+    const imageReader = partnerPage.locator("[data-reader-canvas]");
+    await expect(imageReader).toHaveAttribute("data-orientation", "portrait");
+    await expect(imageReader.locator('[data-element-type="image"]')).toHaveCount(2);
+    await expect(imageReader.getByRole("img").first()).toHaveCSS("object-fit", "cover");
+    const portraitReaderBox = await imageReader.boundingBox();
+    expect(portraitReaderBox!.width / portraitReaderBox!.height).toBeCloseTo(0.707, 2);
     const partnerMedia = await partnerPage.evaluate(async () => {
       const response = await fetch("/api/media/picker", { cache: "no-store" });
       return response.ok ? (await response.json() as { media: Array<{ id: string }> }).media.map((item) => item.id) : [];
