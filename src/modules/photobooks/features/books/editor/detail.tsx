@@ -502,6 +502,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const advancedEditorDirty = useRef(false);
+  const collaborationPending = useRef(false);
   const remotePageChangePending = useRef(false);
   const bookRefreshSequence = useRef(0);
 
@@ -512,6 +513,11 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
       { cache: "no-store", credentials: "same-origin" },
     );
     if (sequence !== bookRefreshSequence.current) return;
+    if (collaborationPending.current) {
+      remotePageChangePending.current = true;
+      setMessage("Trang hoặc kết nối đã thay đổi. Nội dung chưa được xác nhận vẫn được giữ để bạn sao chép.");
+      return;
+    }
     if (response.status === 404 || response.status === 401 || response.status === 403) {
       setState("missing");
       return;
@@ -522,7 +528,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
     }
     const data: { book?: BookDetail } = await response.json();
     if (sequence !== bookRefreshSequence.current) return;
-    if (deferForDraft && advancedEditorDirty.current) {
+    if (collaborationPending.current || (deferForDraft && advancedEditorDirty.current)) {
       remotePageChangePending.current = true;
       setMessage("Người cộng tác đã lưu thay đổi trang. Các chỉnh sửa đang nhập của bạn được giữ; trang sẽ đồng bộ khi hoàn tất.");
       return;
@@ -537,15 +543,24 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
 
   const onAdvancedEditorDirtyChange = (dirty: boolean) => {
     advancedEditorDirty.current = dirty;
-    if (!dirty && remotePageChangePending.current) {
+    if (!dirty && !collaborationPending.current && remotePageChangePending.current) {
       remotePageChangePending.current = false;
       setMessage("");
       void loadBook();
     }
   };
 
+  const onCollaborationPendingChange = (pending: boolean) => {
+    collaborationPending.current = pending;
+    if (!pending && !advancedEditorDirty.current && remotePageChangePending.current) {
+      remotePageChangePending.current = false;
+      setMessage("");
+      void loadBook(true);
+    }
+  };
+
   const onRemotePageChanged = () => {
-    if (advancedEditorDirty.current) {
+    if (advancedEditorDirty.current || collaborationPending.current) {
       remotePageChangePending.current = true;
       setMessage("Người cộng tác đã lưu thay đổi trang. Các chỉnh sửa đang nhập của bạn được giữ; trang sẽ đồng bộ khi hoàn tất.");
       return;
@@ -795,6 +810,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                   role={book.can_manage_page_access ? "Owner" : "Editor"}
                   onSaved={async () => onRemotePageChanged()}
                   onPageChanged={onRemotePageChanged}
+                  onPendingChange={onCollaborationPendingChange}
                 />
                 <PhotobookAdvancedLayoutEditor
                   key={`${displayPage.id}:layout`}
@@ -874,7 +890,13 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           pages={book.pages}
           deletedPages={book.deletedPages}
           selectedPageId={displayPage?.id ?? null}
-          onSelectPage={setSelectedPageId}
+          onSelectPage={(pageId) => {
+            if (collaborationPending.current) {
+              setMessage("Nội dung chưa được xác nhận. Hãy sao chép hoặc chờ đồng bộ trước khi chuyển trang.");
+              return;
+            }
+            setSelectedPageId(pageId);
+          }}
           onChanged={loadBook}
         />
       )}

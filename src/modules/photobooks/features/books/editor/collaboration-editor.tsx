@@ -40,6 +40,7 @@ export default function PhotobookCollaborationEditor({
   role,
   onSaved,
   onPageChanged,
+  onPendingChange,
 }: {
   bookId: string;
   pageId: string;
@@ -48,6 +49,7 @@ export default function PhotobookCollaborationEditor({
   role: "Owner" | "Editor";
   onSaved: () => Promise<void>;
   onPageChanged: () => void;
+  onPendingChange: (pending: boolean) => void;
 }) {
   const [pageTitle, setPageTitle] = useState(title);
   const [pageText, setPageText] = useState(text);
@@ -59,13 +61,15 @@ export default function PhotobookCollaborationEditor({
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
   const onSavedRef = useRef(onSaved);
   const onPageChangedRef = useRef(onPageChanged);
+  const onPendingChangeRef = useRef(onPendingChange);
   const documentRef = useRef<Y.Doc | null>(null);
   const undoManagerRef = useRef<Y.UndoManager | null>(null);
 
   useEffect(() => {
     onSavedRef.current = onSaved;
     onPageChangedRef.current = onPageChanged;
-  }, [onSaved, onPageChanged]);
+    onPendingChangeRef.current = onPendingChange;
+  }, [onSaved, onPageChanged, onPendingChange]);
 
   useEffect(() => {
     let active = true;
@@ -79,6 +83,7 @@ export default function PhotobookCollaborationEditor({
     const pendingAckHashes = new Map<string, number>();
     const refreshWhenSaved = () => {
       if (unresolvedLocalUpdates > 0 || pendingUpdateHashes.size > 0) return;
+      onPendingChangeRef.current(false);
       setStatus("saved");
       if (saveRefresh) clearTimeout(saveRefresh);
       saveRefresh = setTimeout(() => void onSavedRef.current(), 250);
@@ -134,6 +139,7 @@ export default function PhotobookCollaborationEditor({
         document.on("update", (update, origin) => {
           if (origin === provider || !active) return;
           unresolvedLocalUpdates += 1;
+          onPendingChangeRef.current(true);
           setStatus("saving");
           if (saveRefresh) clearTimeout(saveRefresh);
           void crypto.subtle.digest("SHA-256", new Uint8Array(update).buffer).then((digest) => {
@@ -170,13 +176,14 @@ export default function PhotobookCollaborationEditor({
         });
         provider.on("close", () => {
           if (active) {
+            onPageChangedRef.current();
             setSynced(false);
             setStatus("offline");
           }
         });
         provider.on("authenticationFailed", () => {
           if (active) {
-            setMessage("Quyền chỉnh sửa đã thay đổi hoặc phiên đăng nhập đã hết hạn.");
+            setMessage("Quyền chỉnh sửa đã thay đổi hoặc phiên đăng nhập đã hết hạn. Nội dung chưa được xác nhận vẫn ở đây để bạn sao chép.");
             setStatus("error");
           }
         });
@@ -301,7 +308,7 @@ export default function PhotobookCollaborationEditor({
         Tên trang
         <input
           value={pageTitle}
-          disabled={!synced || status === "error"}
+          readOnly={!synced || status === "error"}
           onBlur={() => undoManagerRef.current?.stopCapturing()}
           onChange={(event) => {
             const sharedTitle = documentRef.current?.getText("page-title");
@@ -314,7 +321,7 @@ export default function PhotobookCollaborationEditor({
         <textarea
           rows={5}
           value={pageText}
-          disabled={!synced || status === "error"}
+          readOnly={!synced || status === "error"}
           onBlur={() => undoManagerRef.current?.stopCapturing()}
           onChange={(event) => {
             const sharedText = documentRef.current?.getText("page-text");

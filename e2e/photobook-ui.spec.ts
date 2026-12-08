@@ -1604,6 +1604,7 @@ test("Photobook media picker requires explicit privacy choices and honors revoca
 });
 
 test("two authorized Photobook sessions sync durable edits and stop after revoke", async ({ browser }) => {
+  test.setTimeout(60_000);
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,
@@ -1964,6 +1965,36 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
       return result.book.pages.map((page) => page.id);
     }, bookId);
     expect(readablePageIds).not.toContain(thirdPageId);
+
+    await editorPage.getByRole("button", { name: "Mở trang 4 trong trình sửa" }).click();
+    await expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible();
+    ownerPage.once("dialog", (dialog) => void dialog.accept());
+    await ownerPage.getByRole("button", { name: "Đưa trang 4 vào khu vực khôi phục" }).click();
+    await expect(editorPage.getByRole("button", { name: "Mở trang 4 trong trình sửa" })).toHaveCount(0);
+    await expect(editorPage.getByLabel("Tên trang")).toHaveValue("Latest pending title");
+    await ownerPage.getByRole("button", { name: "Thêm trang trống" }).click();
+    await expect(editorPage.getByRole("button", { name: "Mở trang 4 trong trình sửa" })).toBeVisible();
+    await editorPage.getByRole("button", { name: "Mở trang 4 trong trình sửa" }).click();
+    await expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible();
+    const removedPageId = (await db.query("SELECT id FROM m01.pages WHERE book_id = " + String.fromCharCode(36) + "1 AND page_order = 4", [bookId])).rows[0].id as string;
+    holdClientUpdates = true;
+    await editorPage.getByLabel("Nội dung chữ").fill("Bản nháp chưa gửi khi trang bị xóa");
+    await expect.poll(() => heldClientUpdates.length).toBeGreaterThan(0);
+    ownerPage.once("dialog", (dialog) => void dialog.accept());
+    await ownerPage.getByRole("button", { name: "Đưa trang 4 vào khu vực khôi phục" }).click();
+    await expect(editorPage.locator('[data-collaboration-status="offline"], [data-collaboration-status="error"]')).toBeVisible();
+    await expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Bản nháp chưa gửi khi trang bị xóa");
+    await expect(editorPage.getByLabel("Nội dung chữ")).toHaveAttribute("readonly", "");
+    await expect(editorPage.getByLabel("Nội dung chữ")).toBeEnabled();
+    await editorPage.getByRole("button", { name: "Mở trang 1 trong trình sửa" }).click();
+    await expect(editorPage.getByRole("status").filter({ hasText: "Nội dung chưa được xác nhận" })).toBeVisible();
+    await expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Bản nháp chưa gửi khi trang bị xóa");
+    expect((await db.query("SELECT content::text AS content FROM m01.pages WHERE id = " + String.fromCharCode(36) + "1", [removedPageId])).rows[0].content).not.toContain("Bản nháp chưa gửi");
+    for (const held of heldClientUpdates.splice(0)) held.route.send(held.message);
+    holdClientUpdates = false;
+    expect((await db.query("SELECT content::text AS content FROM m01.pages WHERE id = " + String.fromCharCode(36) + "1", [removedPageId])).rows[0].content).not.toContain("Bản nháp chưa gửi");
+    await editorPage.reload();
+    await expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible();
     await editorPage.getByRole("button", { name: "Mở trang 1 trong trình sửa" }).click();
     await expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible();
 
