@@ -10,7 +10,7 @@ test("Photobook CI failure propagation probe", async () => {
   expect("photobook-ci-failure-probe").toBe("this assertion must fail");
 });
 
-test("Photobook owner can archive and restore a book from the library", async ({ page, context }) => {
+test("Photobook owner can archive, move to Trash, and restore a book", async ({ page, context }) => {
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,
@@ -70,6 +70,37 @@ test("Photobook owner can archive and restore a book from the library", async ({
     const authorization = await page.request.get("/api/photobooks");
     const listed = await authorization.json() as { books: Array<{ id: string; can_manage_lifecycle: boolean }> };
     expect(listed.books.find((book) => book.id === bookId)?.can_manage_lifecycle).toBe(true);
+
+    page.once("dialog", async (dialog) => {
+      expect(dialog.message()).toContain("30 ngày");
+      await dialog.accept();
+    });
+    const movedToTrash = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/lifecycle`) && response.request().method() === "POST",
+    );
+    await library.getByRole("button", { name: "Chuyển vào thùng rác", exact: true }).click();
+    expect((await movedToTrash).status()).toBe(200);
+    await expect(page.getByRole("status").getByText(/Photobook đã được chuyển vào thùng rác/)).toBeVisible();
+    await expect(library.getByText("Archive from library", { exact: true })).toHaveCount(0);
+    expect((await db.query(
+      "SELECT state,expires_at-trashed_at=interval '30 days' AS retention FROM m10.trashed_items WHERE source_id=$1",
+      [bookId],
+    )).rows[0]).toMatchObject({ state: "trashed", retention: true });
+
+    await page.goto("/account/trash");
+    const trashItem = page.locator("li").filter({ hasText: "Archive from library" });
+    await expect(trashItem.getByText("Photobook", { exact: true })).toBeVisible();
+    await expect(trashItem.getByRole("button", { name: "Khôi phục" })).toBeEnabled();
+    await expect(trashItem.getByRole("button", { name: "Xóa vĩnh viễn" })).toBeDisabled();
+    const restoredFromTrash = page.waitForResponse((response) =>
+      response.url().endsWith("/api/trash/restore") && response.request().method() === "POST",
+    );
+    await trashItem.getByRole("button", { name: "Khôi phục" }).click();
+    expect((await restoredFromTrash).status()).toBe(200);
+    await expect(trashItem).toHaveCount(0);
+    await page.goto("/photobooks");
+    await page.getByRole("button", { name: "Sách của tôi", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Thư viện" }).getByText("Archive from library", { exact: true })).toBeVisible();
   } finally {
     if (bookId) await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1", [bookId]);
     await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1", [session]);

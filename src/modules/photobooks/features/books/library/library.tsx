@@ -108,9 +108,12 @@ export default function PhotobookLibrary() {
     }
   }
 
-  async function changeLifecycle(book: Book, action: "archive" | "restore_archive") {
+  async function changeLifecycle(book: Book, action: "archive" | "restore_archive" | "trash") {
     const restoring = action === "restore_archive";
-    const confirmation = restoring
+    const trashing = action === "trash";
+    const confirmation = trashing
+      ? `Chuyển “${book.title}” vào thùng rác? Bạn có thể khôi phục trong 30 ngày. Sau đó, mục sẽ chờ dọn vĩnh viễn theo chính sách an toàn.`
+      : restoring
       ? `Khôi phục “${book.title}” khỏi mục Đã lưu trữ? Sách sẽ trở lại thư viện.`
       : `Lưu trữ “${book.title}”? Bạn có thể khôi phục sách sau trong mục Đã lưu trữ.`;
     if (!window.confirm(confirmation) || lifecycleBookId) return;
@@ -140,7 +143,11 @@ export default function PhotobookLibrary() {
         return;
       }
       lifecycleRetries.current.delete(key);
-      setMessage(restoring ? "Photobook đã được khôi phục khỏi mục Đã lưu trữ." : "Photobook đã được lưu trữ.");
+      setMessage(trashing
+        ? "Photobook đã được chuyển vào thùng rác. Bạn có thể khôi phục trong 30 ngày."
+        : restoring
+          ? "Photobook đã được khôi phục khỏi mục Đã lưu trữ."
+          : "Photobook đã được lưu trữ.");
       await refresh();
     } catch {
       setError("Không kết nối được. Bạn có thể thử lại an toàn với cùng mã lệnh.");
@@ -224,6 +231,7 @@ export default function PhotobookLibrary() {
                   ) : book.status === "draft" || book.status === "published" ? (
                     <button type="button" disabled={lifecycleBookId === book.id || Boolean(lifecycleBookId)} onClick={() => void changeLifecycle(book, "archive")}>{lifecycleBookId === book.id ? "Đang lưu trữ…" : "Lưu trữ"}</button>
                   ) : null}
+                  {book.status !== "trashed" && <button type="button" disabled={lifecycleBookId === book.id || Boolean(lifecycleBookId)} onClick={() => void changeLifecycle(book, "trash")}>{lifecycleBookId === book.id ? "Đang chuyển…" : "Chuyển vào thùng rác"}</button>}
                 </div>}
               </div>
             </li>)}
