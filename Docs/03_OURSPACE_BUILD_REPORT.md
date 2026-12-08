@@ -3599,3 +3599,11 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Changed-file heuristic scan covered 7 files with zero findings/binaries. Product diff whitespace checks passed; the Knowns task has its standard generated trailing blank line. No production service, credential or real user data was used.
 - Knowns task `OS-SA01KX` is done. Source/task commit `7186f179a8bedfc8d26893b3ddca37a2c598e2ac` (`feat(m01): preserve PDF canvas layout and detect overflow`) was pushed to `origin/master`; `git ls-remote` confirmed the exact SHA.
 - M01/Stage 05 and the overall Goal remain incomplete. Continue Reader transition choice, zoom/fullscreen/spread and the remaining M01 P0. Stage 04 still awaits production evidence under REV-0004/0007/0008/0015.
+
+## Stage 05.45 — M01 Published Reader zoom and fullscreen — 2026-12-08
+
+- Added bounded 100–250% Reader zoom, a fit reset, horizontally pannable enlarged canvas on mobile, and accessible fullscreen entry/exit with explicit browser-rejection feedback. Saved Page geometry and the authorized Reader projection are unchanged.
+- Verification passed: `npm run lint`, `npm run typecheck`, `npm run build` (108 routes), and the authenticated Photobook/Reader desktop/mobile E2E (2/2, 30.1s) using isolated local `ourspace_codex_test`. The regression checks zoom geometry, aspect ratio, fit reset, mobile pan, and Fullscreen API entry/exit. The first typecheck caught an unsupported Playwright `output` role selector; the corrected selector passed all checks.
+- Staged diff secret-pattern scan found zero hits across 158 added lines. Source diff whitespace checks passed; the Knowns-generated task retains its standard blank EOF line. No production configuration, real account secret, or user data was used.
+- Knowns task `OS-PZPJW0` is done. Source/task commit `b302e77275093b565cf9ab453a112abcc2ff6639` (`feat(m01): add reader zoom and fullscreen controls`) was pushed to `origin/master`; `git ls-remote` matched the exact SHA.
+- Stage 05 and the overall Goal remain in progress. Reader transition choice, spread behavior and remaining M01 P0 still need work. Stage 04 remains incomplete while REV-0004/0007/0008/0015 await production evidence and independent review; no production service was configured.
