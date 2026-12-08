@@ -1893,6 +1893,49 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await expect(ownerPage.getByLabel("Tên trang")).toHaveValue("Latest pending title");
     await expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body A B");
 
+    const retryLayer = ownerPage.getByLabel("Các lớp trên trang").locator('[data-element-id="' + independentElement + '"]');
+    await retryLayer.locator("button[aria-pressed]").click();
+    const transformCommands: unknown[] = [];
+    await ownerPage.route("**/elements/*/transform", async (route) => {
+      transformCommands.push(route.request().postDataJSON());
+      if (transformCommands.length === 1) {
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        await route.abort("failed");
+      } else {
+        await route.continue();
+      }
+    });
+    const versionBeforeRetry = Number((await db.query("SELECT version FROM m01.pages WHERE id = " + String.fromCharCode(36) + "1", [pageId])).rows[0].version);
+    await ownerPage.getByLabel("Góc xoay (°)").fill("45");
+    await ownerPage.getByRole("button", { name: "Lưu xoay" }).click();
+    await ownerPage.getByRole("button", { name: "Thử lại lần lưu xoay/lớp" }).click();
+    await expect(ownerPage.getByRole("status").filter({ hasText: "Đã lưu xoay và thứ tự lớp" })).toBeVisible();
+    expect(transformCommands).toHaveLength(2);
+    expect(transformCommands[1]).toEqual(transformCommands[0]);
+    expect(Number((await db.query("SELECT version FROM m01.pages WHERE id = " + String.fromCharCode(36) + "1", [pageId])).rows[0].version)).toBe(versionBeforeRetry + 1);
+    await ownerPage.unroute("**/elements/*/transform");
+
+    const stateCommands: unknown[] = [];
+    await ownerPage.route("**/elements/*/state", async (route) => {
+      stateCommands.push(route.request().postDataJSON());
+      if (stateCommands.length === 1) {
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        await route.abort("failed");
+      } else {
+        await route.continue();
+      }
+    });
+    const versionBeforeStateRetry = Number((await db.query("SELECT version FROM m01.pages WHERE id = " + String.fromCharCode(36) + "1", [pageId])).rows[0].version);
+    await retryLayer.getByRole("button", { name: "Ẩn lớp" }).click();
+    await ownerPage.getByRole("button", { name: "Thử lại lần lưu khóa/hiển thị" }).click();
+    await expect(ownerPage.getByRole("status").filter({ hasText: "Đã lưu trạng thái khóa và hiển thị của lớp" })).toBeVisible();
+    expect(stateCommands).toHaveLength(2);
+    expect(stateCommands[1]).toEqual(stateCommands[0]);
+    expect(Number((await db.query("SELECT version FROM m01.pages WHERE id = " + String.fromCharCode(36) + "1", [pageId])).rows[0].version)).toBe(versionBeforeStateRetry + 1);
+    await ownerPage.unroute("**/elements/*/state");
+
     await db.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL", [bookId, editor]);
     await editorPage.getByLabel("Nội dung chữ").fill("Must not persist after revoke");
     await expect(editorPage.locator('[data-collaboration-status="error"], [data-collaboration-status="offline"]')).toBeVisible();
