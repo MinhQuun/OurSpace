@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import styles from "./advanced-layout-editor.module.css";
 import {
   matchesCanvasHistoryTarget,
@@ -192,6 +192,7 @@ export default function PhotobookAdvancedLayoutEditor({
   orientation,
   elements,
   onSaved,
+  onDirtyChange,
 }: {
   bookId: string;
   pageId: string;
@@ -200,6 +201,7 @@ export default function PhotobookAdvancedLayoutEditor({
   orientation: "portrait" | "landscape";
   elements: unknown[];
   onSaved: () => Promise<void>;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const canvasRef = useRef<HTMLDivElement>(null);
   const mobileToolsToggleRef = useRef<HTMLButtonElement>(null);
@@ -272,6 +274,7 @@ export default function PhotobookAdvancedLayoutEditor({
     canRedo: false,
   });
   const [feedback, setFeedback] = useState("");
+  const lastReportedDirty = useRef<boolean | null>(null);
   const canvasElements = getElements(elements);
   const visibleElements = canvasElements.filter((element) => !element.hidden);
   const selected = canvasElements.find((element) => element.id === selectedId);
@@ -297,6 +300,51 @@ export default function PhotobookAdvancedLayoutEditor({
           opacity: selected.opacity ?? 1,
         })
       : newShapeStyle;
+
+  const activeElement = (id: string) => canvasElements.find((element) => element.id === id);
+  const hasUnsubmittedDrafts =
+    Object.entries(layouts).some(([id, value]) => {
+      const element = activeElement(id);
+      return !!element && JSON.stringify(value) !== JSON.stringify(element.layout ?? element.fallback);
+    }) ||
+    Object.entries(rotations).some(([id, value]) => {
+      const element = activeElement(id);
+      return !!element && value !== element.rotation;
+    }) ||
+    Object.entries(textDrafts).some(([id, value]) => {
+      const element = activeElement(id);
+      return !!element && value !== (element.type === "text" ? element.text ?? "" : "");
+    }) ||
+    Object.entries(imageCropDrafts).some(([id, value]) => {
+      const element = activeElement(id);
+      return !!element && JSON.stringify(value) !== JSON.stringify(element.type === "image" ? element.crop : null);
+    }) ||
+    Object.entries(typographyDrafts).some(([id, value]) => {
+      const element = activeElement(id);
+      return !!element && JSON.stringify(value) !== JSON.stringify(element.type === "text" ? element.typography : null);
+    }) ||
+    Object.entries(shapeStyleDrafts).some(([id, value]) => {
+      const element = activeElement(id);
+      return !!element && JSON.stringify(value) !== JSON.stringify(element.type === "shape" ? {
+        fillColor: element.fillColor ?? "#F4C7D9",
+        borderColor: element.borderColor ?? "#7C3F5C",
+        borderWidth: element.borderWidth ?? 0,
+        opacity: element.opacity ?? 1,
+      } : null);
+    }) ||
+    (backgroundSelection?.version === pageVersion && backgroundSelection.color !== (backgroundColor ?? "#fffdf8")) ||
+    newText !== "Văn bản mới";
+  const editorBusy = saving || pending || transformSaving || transformPending || stateSaving || statePending ||
+    stickerSaving || stickerPending || textElementSaving || textElementPending || textEditSaving || textEditPending ||
+    typographySaving || typographyPending || imageCropSaving || imageCropPending || shapeSaving || shapePending ||
+    shapeStyleSaving || shapeStylePending || backgroundSaving || backgroundPending;
+  const editorDirty = editorBusy || hasUnsubmittedDrafts;
+
+  useEffect(() => {
+    if (lastReportedDirty.current === editorDirty) return;
+    lastReportedDirty.current = editorDirty;
+    onDirtyChange(editorDirty);
+  }, [editorDirty, onDirtyChange]);
 
   const syncHistoryAvailability = () =>
     setHistoryAvailability({

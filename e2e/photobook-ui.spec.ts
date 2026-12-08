@@ -1835,12 +1835,17 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     expect(layoutResponse.status()).toBe(200);
     await expect.poll(async () => (await db.query("SELECT element->'layout'->>'x' AS x FROM m01.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2", [pageId, textElement])).rows[0]?.x).toBe("0.18");
     await expect(ownerPage.getByRole("button", { name: "Hoàn tác Canvas" })).toBeEnabled();
+    await expect.poll(async () => editorPage.getByLabel("Canvas bố cục trang").locator('[data-element-id="' + textElement + '"]').evaluate((node) => (node as HTMLElement).style.left)).toBe("18%");
 
+    await ownerPage.getByLabel("Y (%)").fill("33");
     const editorIndependentLayer = editorPage.getByLabel("Các lớp trên trang").locator('[data-element-id="' + independentElement + '"]');
     await editorIndependentLayer.locator("button[aria-pressed]").click();
     await editorPage.getByLabel("X (%)").fill("25");
     await editorPage.getByRole("button", { name: "Lưu bố cục" }).click();
     await expect.poll(async () => (await db.query("SELECT element->'layout'->>'x' AS x FROM m01.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2", [pageId, independentElement])).rows[0]?.x).toBe("0.25");
+    await expect(ownerPage.getByRole("status").filter({ hasText: "Các chỉnh sửa đang nhập của bạn được giữ" })).toBeVisible();
+    await expect(ownerPage.getByLabel("Y (%)")).toHaveValue("33");
+    await ownerPage.getByLabel("Y (%)").fill("8");
 
     await ownerPage.getByRole("button", { name: "Hoàn tác Canvas" }).click();
     await expect.poll(async () => (await db.query("SELECT element->'layout'->>'x' AS x FROM m01.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2", [pageId, textElement])).rows[0]?.x).toBe("0.08");

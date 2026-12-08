@@ -140,6 +140,24 @@ try {
   const ownerAcks = listenForDurableUpdates(owner.provider);
   const editorAcks = listenForDurableUpdates(editor.provider);
   await Promise.all([connect(owner, url), connect(editor, url)]);
+  const ownerPageChanged = waitFor(owner.provider, "stateless", ({ payload }) => JSON.parse(payload).type === "page-changed");
+  const editorPageChanged = waitFor(editor.provider, "stateless", ({ payload }) => JSON.parse(payload).type === "page-changed");
+  const rollbackClient = await pool.connect();
+  let rolledBackEvent = false;
+  const watchRollback = ({ payload }) => { if (JSON.parse(payload).type === "page-changed") rolledBackEvent = true; };
+  owner.provider.on("stateless", watchRollback);
+  try {
+    await rollbackClient.query("BEGIN");
+    await rollbackClient.query("UPDATE m01.pages SET version=version+1 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
+    await rollbackClient.query("ROLLBACK");
+  } finally {
+    rollbackClient.release();
+  }
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  owner.provider.off("stateless", watchRollback);
+  assert.equal(rolledBackEvent, false);
+  await pool.query("UPDATE m01.pages SET version=version+1 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
+  await Promise.all([ownerPageChanged, editorPageChanged]);
   const deniedSessions = [
     { token: OWNER_TOKEN, name: documentName },
     {
@@ -235,8 +253,14 @@ try {
     [BOOK_ID, PAGE_ID],
   )).rows[0].count);
   const revoked = waitFor(reconnected.provider, "close", undefined, 5_000);
-  reconnected.document.getText("page-title").insert(0, "revoked-write");
+  let revokedNotification = false;
+  reconnected.provider.on("stateless", ({ payload }) => {
+    if (JSON.parse(payload).type === "page-changed") revokedNotification = true;
+  });
+  await pool.query("UPDATE m01.pages SET version=version+1 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
   await revoked;
+  assert.equal(revokedNotification, false);
+  reconnected.document.getText("page-title").insert(0, "revoked-write");
   assert.equal(reconnected.provider.hasUnsyncedChanges, true);
   await new Promise((resolve) => setTimeout(resolve, 150));
   const afterDeniedUpdate = Number((await pool.query(
@@ -255,7 +279,7 @@ try {
   assert.equal(Number((await pool.query(
     "SELECT version FROM m01.pages WHERE id=$1",
     [PAGE_ID],
-  )).rows[0].version), 4);
+  )).rows[0].version), 6);
 
   process.stdout.write(JSON.stringify({
     result: "passed",

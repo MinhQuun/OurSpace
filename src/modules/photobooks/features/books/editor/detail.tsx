@@ -501,12 +501,17 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const [changingPageAccess, setChangingPageAccess] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const advancedEditorDirty = useRef(false);
+  const remotePageChangePending = useRef(false);
+  const bookRefreshSequence = useRef(0);
 
-  const loadBook = async () => {
+  const loadBook = async (deferForDraft = false) => {
+    const sequence = ++bookRefreshSequence.current;
     const response = await fetch(
       `/api/photobooks/${encodeURIComponent(bookId)}`,
       { cache: "no-store", credentials: "same-origin" },
     );
+    if (sequence !== bookRefreshSequence.current) return;
     if (response.status === 404 || response.status === 401 || response.status === 403) {
       setState("missing");
       return;
@@ -516,12 +521,37 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
       return;
     }
     const data: { book?: BookDetail } = await response.json();
+    if (sequence !== bookRefreshSequence.current) return;
+    if (deferForDraft && advancedEditorDirty.current) {
+      remotePageChangePending.current = true;
+      setMessage("Người cộng tác đã lưu thay đổi trang. Các chỉnh sửa đang nhập của bạn được giữ; trang sẽ đồng bộ khi hoàn tất.");
+      return;
+    }
     if (data.book) {
       setBook(data.book);
       setState("ready");
     } else {
       setState("missing");
     }
+  };
+
+  const onAdvancedEditorDirtyChange = (dirty: boolean) => {
+    advancedEditorDirty.current = dirty;
+    if (!dirty && remotePageChangePending.current) {
+      remotePageChangePending.current = false;
+      setMessage("");
+      void loadBook();
+    }
+  };
+
+  const onRemotePageChanged = () => {
+    if (advancedEditorDirty.current) {
+      remotePageChangePending.current = true;
+      setMessage("Người cộng tác đã lưu thay đổi trang. Các chỉnh sửa đang nhập của bạn được giữ; trang sẽ đồng bộ khi hoàn tất.");
+      return;
+    }
+    setMessage("");
+    void loadBook(true);
   };
 
   useEffect(() => {
@@ -763,7 +793,8 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                   title={displayPage.title}
                   text={pageTextElement(displayPage)?.text ?? ""}
                   role={book.can_manage_page_access ? "Owner" : "Editor"}
-                  onSaved={loadBook}
+                  onSaved={async () => onRemotePageChanged()}
+                  onPageChanged={onRemotePageChanged}
                 />
                 <PhotobookAdvancedLayoutEditor
                   key={`${displayPage.id}:layout`}
@@ -774,6 +805,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                   orientation={book.orientation}
                   elements={displayPage.content.elements}
                   onSaved={loadBook}
+                  onDirtyChange={onAdvancedEditorDirtyChange}
                 />
               </>
             ) : (

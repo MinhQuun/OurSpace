@@ -39,6 +39,7 @@ export default function PhotobookCollaborationEditor({
   text,
   role,
   onSaved,
+  onPageChanged,
 }: {
   bookId: string;
   pageId: string;
@@ -46,6 +47,7 @@ export default function PhotobookCollaborationEditor({
   text: string;
   role: "Owner" | "Editor";
   onSaved: () => Promise<void>;
+  onPageChanged: () => void;
 }) {
   const [pageTitle, setPageTitle] = useState(title);
   const [pageText, setPageText] = useState(text);
@@ -56,12 +58,14 @@ export default function PhotobookCollaborationEditor({
   const [historyMessage, setHistoryMessage] = useState("");
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
   const onSavedRef = useRef(onSaved);
+  const onPageChangedRef = useRef(onPageChanged);
   const documentRef = useRef<Y.Doc | null>(null);
   const undoManagerRef = useRef<Y.UndoManager | null>(null);
 
   useEffect(() => {
     onSavedRef.current = onSaved;
-  }, [onSaved]);
+    onPageChangedRef.current = onPageChanged;
+  }, [onSaved, onPageChanged]);
 
   useEffect(() => {
     let active = true;
@@ -160,6 +164,7 @@ export default function PhotobookCollaborationEditor({
         provider.on("synced", ({ state }: { state: boolean }) => {
           if (active && state) {
             setSynced(true);
+            onPageChangedRef.current();
             if (unresolvedLocalUpdates === 0 && pendingUpdateHashes.size === 0) setStatus("saved");
           }
         });
@@ -179,6 +184,10 @@ export default function PhotobookCollaborationEditor({
           if (!active) return;
           try {
             const acknowledgement = JSON.parse(payload) as { type?: string; updateHash?: string };
+            if (acknowledgement.type === "page-changed") {
+              onPageChangedRef.current();
+              return;
+            }
             if (acknowledgement.type !== "durable-update" || !acknowledgement.updateHash) return;
             const pending = pendingUpdateHashes.get(acknowledgement.updateHash) ?? 0;
             if (pending > 0) {

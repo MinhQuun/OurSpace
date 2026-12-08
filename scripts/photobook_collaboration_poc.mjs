@@ -66,6 +66,98 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
     return access;
   };
 
+  let listenerClient;
+  let listenerRetry;
+  let listenerStopped = false;
+  let listenerGeneration = 0;
+  const releaseListener = (client, error) => {
+    client?.removeAllListeners("notification");
+    client?.removeAllListeners("error");
+    client?.removeAllListeners("end");
+    if (listenerClient === client) listenerClient = undefined;
+    client?.release(error);
+  };
+  const scheduleListenerReconnect = () => {
+    if (listenerStopped || listenerRetry) return;
+    listenerRetry = setTimeout(() => {
+      listenerRetry = undefined;
+      void connectListener().catch(() => {});
+    }, 1000);
+    listenerRetry.unref?.();
+  };
+  const broadcastPageChange = async ({ bookId, pageId }) => {
+    const documentName = `photobook:${bookId}:page:${pageId}`;
+    const document = server.hocuspocus.documents.get(documentName);
+    if (!document) return;
+    const recipients = document.getConnections();
+    const access = await Promise.all(recipients.map(async (recipient) => {
+      const sessionHash = recipient.context.sessionHash;
+      if (typeof sessionHash !== "string") return { recipient, authorized: false };
+      try {
+        await authorizeSession(sessionHash, bookId, pageId);
+        return { recipient, authorized: true };
+      } catch {
+        return { recipient, authorized: false };
+      }
+    }));
+    const authorized = new Set();
+    for (const entry of access) {
+      if (entry.authorized) authorized.add(entry.recipient);
+      else entry.recipient.close({ code: 4403, reason: "Photobook collaboration access revoked." });
+    }
+    if (authorized.size > 0) {
+      document.broadcastStateless(JSON.stringify({ type: "page-changed" }), (connection) => authorized.has(connection));
+    }
+  };
+  const connectListener = async () => {
+    if (listenerStopped || listenerClient) return;
+    const generation = ++listenerGeneration;
+    let client;
+    try {
+      client = await pool.connect();
+      if (listenerStopped || generation !== listenerGeneration) {
+        client.release();
+        return;
+      }
+      listenerClient = client;
+      client.on("notification", (message) => {
+        if (message.channel !== "photobook_page_changed" || !message.payload) return;
+        let page;
+        try {
+          page = JSON.parse(message.payload);
+        } catch {
+          return;
+        }
+        if (typeof page.bookId !== "string" || typeof page.pageId !== "string") return;
+        void broadcastPageChange(page).catch(() => {
+          // A later committed Page update can deliver another invalidation.
+        });
+      });
+      client.on("error", (error) => {
+        releaseListener(client, error);
+        scheduleListenerReconnect();
+      });
+      client.on("end", () => {
+        releaseListener(client, new Error("Photobook Page notification connection ended."));
+        scheduleListenerReconnect();
+      });
+      await client.query("LISTEN photobook_page_changed");
+      // Notifications are not retained while LISTEN is disconnected. Revalidate each
+      // active room and ask its authorized sessions to fetch the current Page.
+      for (const name of server.hocuspocus.documents.keys()) {
+        try {
+          await broadcastPageChange(parseDocumentName(name));
+        } catch {
+          // Other rooms still need a chance to refresh after reconnect.
+        }
+      }
+    } catch (error) {
+      if (listenerClient === client) releaseListener(client, error);
+      if (generation === listenerGeneration) scheduleListenerReconnect();
+      throw error;
+    }
+  };
+
   const server = new Server({
     address,
     port,
@@ -163,6 +255,29 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
       );
     },
   });
+
+  const originalListen = server.listen.bind(server);
+  server.listen = async (...args) => {
+    await connectListener();
+    return originalListen(...args);
+  };
+  const originalDestroy = server.destroy.bind(server);
+  server.destroy = async (...args) => {
+    listenerStopped = true;
+    listenerGeneration += 1;
+    if (listenerRetry) clearTimeout(listenerRetry);
+    listenerRetry = undefined;
+    if (listenerClient) {
+      const client = listenerClient;
+      listenerClient = undefined;
+      try {
+        await client.query("UNLISTEN photobook_page_changed");
+      } finally {
+        releaseListener(client);
+      }
+    }
+    return originalDestroy(...args);
+  };
 
   return server;
 }
