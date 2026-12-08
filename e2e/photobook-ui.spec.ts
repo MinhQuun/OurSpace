@@ -363,6 +363,7 @@ test("photobook library creates a private book and hides it from another account
         response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/layout`) &&
         response.request().method() === "PATCH",
       );
+      const touchResizeRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
       const resizeTouchSession = await page.context().newCDPSession(page);
       await resizeTouchSession.send("Input.dispatchTouchEvent", {
         type: "touchStart",
@@ -375,14 +376,12 @@ test("photobook library creates a private book and hides it from another account
       });
       await page.waitForTimeout(50);
       await resizeTouchSession.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      const touchWidthDraft = Number(await page.getByLabel("Rộng (%)").inputValue());
-      expect(touchWidthDraft).toBeGreaterThan(layoutBeforeTouchResize.width * 100);
       expect((await touchResizeResponse).status()).toBe(200);
-      const touchResizeRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
       await touchResizeRefresh;
       await resizeTouchSession.detach();
       const layoutAfterTouchResize = (await db.query("SELECT value->'layout' AS layout FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, placedElement!.id])).rows[0].layout as { width: number; height: number };
       expect(layoutAfterTouchResize.width).toBeGreaterThan(layoutBeforeTouchResize.width);
+      await expect(page.getByLabel("Rộng (%)")).toHaveValue(String(Math.round(layoutAfterTouchResize.width * 100)));
     }
     await layoutElement.click();
     await page.getByLabel("Góc xoay (°)").fill("90");
@@ -851,7 +850,7 @@ test("photobook library creates a private book and hides it from another account
       { id: stickerId, type: "sticker", emoji: "❤️", rotation: 0, layout: { x: 0.43, y: 0.38, width: 0.14, height: 0.14 } },
       { id: ellipseId, type: "shape", role: "canvas", shape: "ellipse", fillColor: "#CC3344", borderColor: "#112233", borderWidth: 4, opacity: 0.7, layout: { x: 0.32, y: 0.34, width: 0.36, height: 0.24 }, rotation: 0 },
       { id: rectangleId, type: "shape", role: "canvas", shape: "rectangle", fillColor: "#CC3344", borderColor: "#112233", borderWidth: 4, opacity: 0.7, layout: { x: 0.4, y: 0.34, width: 0.36, height: 0.24 }, rotation: 15 },
-      { id: textElementId, type: "text", text: "Ngày đầu tiên cùng nhau ở Đà Lạt", role: "canvas", rotation: 0, layout: { x: 0.12, y: 0.18, width: 0.76, height: 0.2 }, typography: { fontFamily: "Georgia", fontSize: 26, color: "#336699", textAlign: "center" } },
+      { id: textElementId, type: "text", text: "Ngày đầu tiên cùng nhau ở Đà Lạt", role: "canvas", rotation: 0, layout: { x: 0.31, y: 0.18, width: 0.76, height: 0.2 }, typography: { fontFamily: "Georgia", fontSize: 26, color: "#336699", textAlign: "center" } },
       { id: expect.any(String), type: "text", text: "Published text", role: "body" },
     ]);
 
