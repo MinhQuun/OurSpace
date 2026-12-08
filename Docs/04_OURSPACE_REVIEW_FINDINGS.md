@@ -100,14 +100,14 @@
 - Related BRD: M02 BRD, section 13.2 (Export)
 - Related Decision / AC: AC-M02-54, AC-M02-56
 - Severity: MEDIUM
-- Status: VERIFIED_FIXED
-- Affected files: `src/modules/m02/media/export-worker.server.ts`, `scripts/local_storage.py`
+- Status: FIXED_PENDING_REVIEW
+- Affected files: `src/modules/m02/media/export-worker.server.ts`, `scripts/local_storage.py`, `Docs/M02_EXPORT_CLEANUP_DEPLOYMENT.md`
 - Evidence: The worker writes artifacts to bucket `media-exports`; `scripts/local_storage.py` provisions both `media` and `media-exports` using `provision_private_bucket`. `integration/storage.test.ts` includes a private bucket write/integrity-read/delete case, and the Build Report records `npm run test:storage` passing 6/6. This review could not rerun that service test because Docker Engine access is denied. Production bucket provisioning is not evidenced.
 - Actual behavior: The local bootstrap provisions the required bucket, and the Build Report reports a passing isolated Storage write/read/delete check. Production environments without separate bucket setup remain unverified.
 - Expected behavior: Provision and verify the private export bucket before the worker accepts jobs, including in the standard local bootstrap and the deployment setup path.
 - Reproduction steps: Start a fresh isolated Storage instance with `python scripts/local_storage.py start`, inspect that both `media` and `media-exports` are private, then write/read/remove a test artifact from `media-exports`. The Build Report records this isolated test passing; verify the equivalent production bucket provisioning before enabling exports there.
 - Impact: The local bootstrap is covered, but any deployed environment that lacks a private `media-exports` bucket will fail artifact writes and cannot complete exports.
-- Recommended fix: Document or verify equivalent production provisioning before enabling the worker.
+- Recommended fix: Follow the private bucket provisioning and synthetic write/read/delete step in `Docs/M02_EXPORT_CLEANUP_DEPLOYMENT.md`, then record the production check before enabling the worker.
 - Verification criteria: A fresh local Storage setup and deployment setup both expose `media-exports` as private, and an integration check successfully writes, reads, and removes an export artifact there.
 - First detected commit: Worktree based on `f7e73d8086800582d853e2f83b47dcd15fce274b` (finding is in uncommitted changes)
 - Last reviewed commit: `6beebc8ab6fab1b29b0287acebdbfbc1db6c2e4e`
@@ -161,13 +161,13 @@
 - Related Decision / AC: OS-XH806W AC 1 (durable worker claims)
 - Severity: MEDIUM
 - Status: FIXED_PENDING_REVIEW
-- Affected files: `src/modules/m02/media/export-worker.server.ts`, `src/server/media-export-worker-runtime.server.ts`, `src/server/media-export-worker-http.server.ts`, `src/app/api/internal/media-export/worker/route.ts`, `scripts/media_export_worker.py`, `package.json`, `.env.example`, `compose.yaml`
+- Affected files: `src/modules/m02/media/export-worker.server.ts`, `src/server/media-export-worker-runtime.server.ts`, `src/server/media-export-worker-http.server.ts`, `src/app/api/internal/media-export/worker/route.ts`, `scripts/media_export_worker.py`, `package.json`, `.env.example`, `compose.yaml`, `Docs/M02_EXPORT_CLEANUP_DEPLOYMENT.md`
 - Evidence: `compose.yaml` now defines a local worker service using `scripts/media_export_worker.py` with restart supervision; `package.json` also retains the standalone `worker:media-export` command. The Build Report records a supervised local worker check. No production scheduler or managed worker deployment is present in the checked-in runtime config, and no production execution was verified.
 - Actual behavior: The checked-in local Compose runtime now starts and restarts the worker. Production deployment still needs an independently configured worker/scheduler.
 - Expected behavior: The application or deployment must start a durable background worker that polls/claims jobs and continues processing independently of user requests.
 - Reproduction steps: Start the documented local Compose runtime and verify it starts/restarts the worker and advances a queued job. Inspect the production deployment configuration for an equivalent supervised process; none is currently checked in.
 - Impact: The local development runtime is covered; deployments without an external scheduler or managed worker will leave jobs queued.
-- Recommended fix: Configure and verify the worker in the managed production runtime, including secrets, health monitoring, and restart behavior.
+- Recommended fix: Follow the single-replica managed worker setup and restart/claim checks in `Docs/M02_EXPORT_CLEANUP_DEPLOYMENT.md`; verify health monitoring and token rotation in the selected host.
 - Verification criteria: Start the documented runtime stack, enqueue a job, and verify the configured worker claims and processes it without an ad hoc manual invocation; include a restart/retry test.
 - First detected commit: Worktree based on `f7e73d8086800582d853e2f83b47dcd15fce274b` (finding is in uncommitted changes)
 - Last reviewed commit: `6beebc8ab6fab1b29b0287acebdbfbc1db6c2e4e`
@@ -187,7 +187,7 @@
 - Expected behavior: Enforce resource bounds that reflect peak memory across source reads, archive assembly, upload verification, and download delivery, rather than bounding only the final archive size.
 - Reproduction steps: Run `npm test -- --run src/modules/m02/media/zip-archive.test.ts src/modules/m02/media/export-worker.test.ts src/server/private-storage.test.ts src/server/media-export-artifact-http.test.ts src/modules/m02/media/export-artifact.test.ts` and `npm run test:storage`. Both suites pass. The Build Report records the live maximum-size Storage path and a later streaming implementation; independently verify current-source measurements and establish the deployed concurrency policy.
 - Impact: The retained full-source-buffer amplification is addressed. Later streaming measurements reduce single-worker live RSS, but concurrent live Storage behavior and the runtime worker-count limit still need validation.
-- Recommended fix: Preserve the streaming paths and current authorization/integrity checks. Independently rerun the maximum-size concurrent local Storage measurement, inspect the DB/ACL boundary separately, and establish a supported worker concurrency/memory policy for the target runtime without changing approved product export scope or adding an unapproved quota.
+- Recommended fix: Preserve streaming and current authorization/integrity checks. Follow the target-specific RSS and single-worker guidance in `Docs/M02_EXPORT_CLEANUP_DEPLOYMENT.md`; independently rerun the maximum-size measurement on the selected runtime before increasing concurrency, without changing approved product export scope or adding an unapproved quota.
 - Verification criteria: Unit and local Storage integration tests prove byte-for-byte ZIP equivalence, <=64 KiB ZIP/Storage chunks, exact Content-Length and hash verification, and streaming response bytes. **Met for deterministic application chunk bounds.** The Build Report records both a maximum-size single-worker and a two-worker live Storage RSS run on the streamed source path; independently rerun and assess those measurements, verify DB authorization separately, and document the managed runtime concurrency/memory limit before closing.
 - Remediation status: Knowns task OS-DXYG05 remains in review. Current source no longer retains media payload buffers for ZIP creation, and the report now records a concurrent live Storage benchmark. Independent rerun, authorization/runtime applicability, and a production worker concurrency policy remain outstanding.
 - First detected commit: Worktree based on `f7e73d8086800582d853e2f83b47dcd15fce274b` (finding is in uncommitted changes)
