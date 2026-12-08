@@ -5,7 +5,7 @@ The scheduled cleanup workflow is in `.github/workflows/media-export-cleanup.yml
 ## Configure production
 
 1. Create the `media-exports` bucket in the production Storage project as **private**. Upload, read back, and delete a dedicated synthetic object with the server credential; do not use a user's media as a provisioning probe.
-2. Apply the current database migrations through the production migration process. Confirm the `ourspace_runtime` database login exists and has the cleanup RPC grants added by migrations 0190 and 0193.
+2. Before applying migrations, compare the deployed `app_migrations.history` checksums with the checked-in migration files. The default local `ourspace` database currently records a different checksum for migration 0161; do not bypass the checksum guard or edit the history row blindly. Resolve any mismatch using the environment's migration/release process, then confirm the `ourspace_runtime` database login has the cleanup RPC grants added by migrations 0190 and 0193.
 3. Configure the media export worker as a managed, restart-supervised service. Start with one replica, set `APP_ORIGIN` and the same high-entropy `MEDIA_EXPORT_WORKER_TOKEN` in the app and worker, and monitor its process/retry logs. Do not enable export requests until it can claim and finish a synthetic queued job and recover after a worker restart.
 4. Keep worker concurrency at one until current-build RSS is measured on the target's real Storage path. Set a memory limit with headroom above that measurement before enabling 500 MiB exports; do not use concurrent replicas to work around job failures.
 5. Add these GitHub Actions repository secrets for the separate cleanup job:
