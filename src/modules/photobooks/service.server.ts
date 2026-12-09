@@ -431,7 +431,7 @@ export class PhotobookService {
     if (
       Object.keys(value).some(
         (key) =>
-          !["commandId", "expectedVersion", "elementId", "layout", "confirmed"].includes(key),
+          !["commandId", "expectedVersion", "elementId", "layout", "confirmed", "leaseToken"].includes(key),
       ) ||
       !uuid(value.commandId) ||
       !Number.isSafeInteger(value.expectedVersion) ||
@@ -444,6 +444,7 @@ export class PhotobookService {
     )
       throw new AuthProviderError("invalid_input");
 
+    const leaseHash = leaseTokenDigest({ leaseToken: value.leaseToken });
     const layout = value.layout as Record<string, unknown>;
     const keys = Object.keys(layout).sort();
     if (
@@ -466,7 +467,7 @@ export class PhotobookService {
       const result = await this.db.query<{
         update_photobook_page_element_layout: string;
       }>(
-        "SELECT app_internal.update_photobook_page_element_layout($1,$2,$3,$4,$5,$6,$7::jsonb,$8)",
+        "SELECT app_internal.update_photobook_page_element_layout($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9)",
         [
           tokenHash,
           value.commandId,
@@ -476,6 +477,7 @@ export class PhotobookService {
           value.elementId,
           JSON.stringify(layout),
           value.confirmed,
+          leaseHash,
         ],
       );
       if (result.rows[0]?.update_photobook_page_element_layout !== pageId)

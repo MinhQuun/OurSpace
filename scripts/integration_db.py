@@ -5246,7 +5246,7 @@ COMMIT;""",self.database)
         sql(f"UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{elements[0]}','type','image','locked',false),jsonb_build_object('id','{elements[1]}','type','text','locked',false),jsonb_build_object('id','{elements[2]}','type','image','locked',false),jsonb_build_object('id','{elements[3]}','type','sticker','locked',false),jsonb_build_object('id','{elements[4]}','type','shape','locked',false))) WHERE id='{page}';",self.database)
         sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{book}','{owner}','{editor}','{space}','editor');",self.database)
         role='photobook_element_lease_probe_'+uuid.uuid4().hex
-        functions="app_internal.acquire_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.renew_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.release_photobook_element_edit_lease(text,uuid,uuid,uuid,text)"
+        functions="app_internal.acquire_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.renew_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.release_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean,text)"
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION {functions} TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         raw_lease_tokens=[secrets.token_urlsafe(32) for _ in range(4)]
@@ -5272,6 +5272,20 @@ COMMIT;""",self.database)
         loser_session=session_hashes[loser_index]
         winner_lease=lease_hashes[winner_index]
         loser_lease=lease_hashes[loser_index]
+        self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean)','EXECUTE');",self.database),'f')
+        self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean,text)','EXECUTE');",self.database),'t')
+        layout_command=str(uuid.uuid4())
+        page_version=sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database)
+        fenced_layout=f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout('{{session}}','{layout_command}','{book}','{page}',{page_version},'{elements[0]}','{{\"x\":0.1,\"y\":0.2,\"width\":0.5,\"height\":0.3}}'::jsonb,true,'{{lease}}');"
+        def fenced(session,lease):
+            return fenced_layout.replace('{session}',session).replace('{lease}',lease)
+        def fresh_fenced(session,lease):
+            return fenced(session,lease).replace(layout_command,str(uuid.uuid4()))
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(fenced(winner_session,loser_lease),self.database)
+        self.assertEqual(sql(fenced(winner_session,winner_lease),self.database),page)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout('{winner_session}','{uuid.uuid4()}','{book}','{page}',{page_version},'{elements[0]}','{{\"x\":0.1,\"y\":0.2,\"width\":0.5,\"height\":0.3}}'::jsonb,true);",self.database)
         self.assertEqual(acquire(loser_session,elements[0],loser_lease),'f')
         self.assertEqual(acquire(winner_session,elements[0],loser_lease),'f')
         self.assertEqual(acquire(loser_session,elements[1],loser_lease),'t')
@@ -5286,8 +5300,13 @@ COMMIT;""",self.database)
             sql(f"SET ROLE {role}; SELECT count(*) FROM m01.photobook_element_edit_leases;",self.database)
         self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_element_edit_leases WHERE lease_token_hash IN ('{raw_lease_tokens[0]}','{raw_lease_tokens[1]}','{raw_lease_tokens[2]}','{raw_lease_tokens[3]}');",self.database),'0')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.release_photobook_element_edit_lease('{winner_session}','{book}','{page}','{elements[0]}','{winner_lease}')::text;",self.database),'true')
+        self.assertEqual(sql(fenced(winner_session,winner_lease),self.database),page)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout('{winner_session}','{uuid.uuid4()}','{book}','{page}',{page_version},'{elements[0]}','{{\"x\":0.1,\"y\":0.2,\"width\":0.5,\"height\":0.3}}'::jsonb,true,'{winner_lease}');",self.database)
         self.assertEqual(acquire(loser_session,elements[0],loser_lease),'t')
         sql(f"UPDATE m01.photobook_element_edit_leases SET expires_at=clock_timestamp()-interval '1 second' WHERE page_id='{page}' AND element_id='{elements[0]}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(fresh_fenced(loser_session,loser_lease),self.database)
         self.assertEqual(acquire(winner_session,elements[0],winner_lease),'t')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.renew_photobook_element_edit_lease('{winner_session}','{book}','{page}','{elements[0]}','{winner_lease}')::text;",self.database),'true')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.renew_photobook_element_edit_lease('{winner_session}','{book}','{page}','{elements[0]}','{loser_lease}')::text;",self.database),'false')
@@ -5297,6 +5316,8 @@ COMMIT;""",self.database)
         sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{page}','{owner}','{editor}','{space}','editor');",self.database)
         self.assertEqual(acquire(session_hashes[1],elements[2],lease_hashes[1]),'t')
         sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id='{session_ids[winner_index]}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(fresh_fenced(winner_session,winner_lease),self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.renew_photobook_element_edit_lease('{winner_session}','{book}','{page}','{elements[0]}','{winner_lease}');",self.database)
         sql(f"UPDATE m01.photobook_element_edit_leases SET expires_at=clock_timestamp()-interval '1 second' WHERE page_id='{page}' AND element_id='{elements[0]}';",self.database)
