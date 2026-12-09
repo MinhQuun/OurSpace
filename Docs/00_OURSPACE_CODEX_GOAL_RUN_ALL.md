@@ -6,7 +6,7 @@
 **Chế độ mong muốn:** Codex Goal/agent được quyền đọc, sửa code, chạy lệnh, test và lặp lại cho đến khi hoàn thành hoặc gặp chặn thật sự.
 **Mục tiêu cao nhất:** Xây một website Our Space riêng tư cho đúng hai tài khoản, hoàn thiện **100% P0 của M01–M10** trên desktop và mobile, với khả năng triển khai, export, backup/restore và kiểm thử thực tế. Không thay P0 bằng mock/demo/screenshot.
 
-> Execute all STAGE 00-15 in small tested tasks; commit and push each task directly to origin/master. Do not stop after a scaffold or POC. Preserve all approved product requirements and do not claim completion without evidence.
+> Execute all STAGE 00-15 as tested tasks grouped into reviewable end-to-end feature milestones. Commit and push each completed milestone directly to origin/master. Do not stop after a scaffold or POC. Preserve all approved product requirements and do not claim completion without evidence.
 
 ## A. File nền và cách khởi động
 
@@ -15,6 +15,8 @@ Tại thời điểm bàn giao, toàn bộ tài liệu gói mới nằm **cùng 
 - `Docs/00_OURSPACE_CODEX_GOAL_RUN_ALL.md` — file này, chỉ dẫn triển khai.
 - `Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md` — bản hợp nhất 10 BRD và phụ lục chính sách, giữ nguyên nội dung từng tệp.
 - `Docs/02_OURSPACE_SOURCE_ARCHIVE.zip` — **bản nguyên trạng** `OurSpace.zip` do người dùng đưa, chứa BRD gốc, policy gốc, Reviews CSV/MD và video tham chiếu.
+- `Docs/03_OURSPACE_BUILD_REPORT.md` — chỉ mục trạng thái chung, Git, môi trường, blocker và đường dẫn tới bằng chứng theo stage.
+- `Docs/BuildReports/Stage-XX-<ten-nghiep-vu>.md` — nhật ký triển khai/kiểm thử/commit cho từng stage đã bắt đầu; tạo file khi stage bắt đầu, không tạo trước file trống.
 - `Docs/04_OURSPACE_REVIEW_FINDINGS.md` — đầu vào review bắt buộc phải đọc trước khi tiếp tục sửa lỗi hoặc chuyển sang lát cắt mới; đây là kết quả kiểm tra, không phải nguồn thay đổi nghiệp vụ đã duyệt.
 - `Docs/05_OURSPACE_CODE_RULES.md` — quy tắc đặt tên thư mục theo nghiệp vụ, tổ chức E2E theo feature, format-on-save, alias import, ranh giới module và cách giữ lịch sử tài liệu.
 
@@ -23,9 +25,9 @@ Chỉ `01_OURSPACE_MASTER_SPEC_APPROVED.md` và 11 tệp chính thức tương �
 ### Lệnh đầu tiên cho Codex
 
 1. Xác nhận root workspace thực sự là Our Space, xem Git status, Git remote/branch và các file đang có. **Không ghi đè hoặc xóa dữ liệu cá nhân/untracked files.** Nếu root có tài liệu cũ, so SHA theo archive rồi giữ backup khi dọn; ưu tiên làm code bên ngoài `Docs/`.
-2. Tạo `Docs/03_OURSPACE_BUILD_REPORT.md` **một file duy nhất** cập nhật liên tục: môi trường, các lựa chọn kỹ thuật, tiến độ từng stage **và từng commit/push**, AC/P0/E2E mapping, test evidence, blockers, tài liệu chạy local/deploy/restore. Không rải ra thêm các báo cáo Markdown lặp lại.
+2. Duy trì `Docs/03_OURSPACE_BUILD_REPORT.md` làm chỉ mục ngắn gọn cho trạng thái chung, môi trường, Git, blocker và bước tiếp theo. Nhật ký task, kiểm thử và commit chi tiết nằm trong `Docs/BuildReports/Stage-XX-<ten-nghiep-vu>.md`, liên kết từ bảng stage trong chỉ mục. Tách các stage đã có nội dung; khi bắt đầu stage chưa có báo cáo, tạo file stage lúc checkpoint đầu tiên, cập nhật chỉ mục và không tạo trước file rỗng.
 3. Mở `Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md` theo từng module; trích riêng source từ `Docs/02_OURSPACE_SOURCE_ARCHIVE.zip` **khi cần** để tra cứu và so checksum. Không dùng tài liệu Review cũ có chữ `CHƯA CÓ` để phủ nhận Policy Supplement đã duyệt sau đó.
-4. **Bắt buộc đọc lại toàn bộ phiên bản hiện tại của `Docs/04_OURSPACE_REVIEW_FINDINGS.md` ở đầu mọi lần tiếp tục Goal, trước mỗi lần sửa lỗi/chuyển lát cắt, và sau mỗi lần cập nhật tài liệu hoặc push.** Quy tắc này vẫn áp dụng khi người dùng chỉ đạo tiếp tục tự động, sau gián đoạn/compaction, và khi Build Report đã có checkpoint trước đó. Phải đọc đến cuối file hiện tại trước khi code phụ thuộc vào review; không dùng checkpoint/số dòng/trạng thái cũ trong Build Report thay cho lần đọc này. Đối chiếu từng finding còn mở/đang chờ xác minh với code, kiểm thử mới nhất và nguồn approved trong `Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md` cùng `Docs/03_OURSPACE_BUILD_REPORT.md`; xử lý finding đã được xác nhận theo mức độ và tiếp tục các phần độc lập. Review là bằng chứng kiểm tra, không được ghi đè BRD, Dxx, DEC hoặc tự nâng đề xuất thành policy. Nếu review không có finding đã xác nhận, ghi rõ điều đó rồi tiếp tục stage/lát cắt chưa đạt.
+4. **Bắt buộc đọc lại toàn bộ phiên bản hiện tại của `Docs/04_OURSPACE_REVIEW_FINDINGS.md` ở đầu mọi lần tiếp tục Goal, trước mỗi lần sửa lỗi/chuyển lát cắt, và sau mỗi lần cập nhật tài liệu hoặc push.** Quy tắc này vẫn áp dụng khi người dùng chỉ đạo tiếp tục tự động, sau gián đoạn/compaction, và khi Build Report đã có checkpoint trước đó. Phải đọc đến cuối file hiện tại trước khi code phụ thuộc vào review; không dùng checkpoint/số dòng/trạng thái cũ trong Build Report thay cho lần đọc này. Đối chiếu từng finding còn mở/đang chờ xác minh với code, kiểm thử mới nhất, chỉ mục `Docs/03_OURSPACE_BUILD_REPORT.md`, báo cáo stage liên quan trong `Docs/BuildReports/` và nguồn approved trong `Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md`; xử lý finding đã được xác nhận theo mức độ và tiếp tục các phần độc lập. Review là bằng chứng kiểm tra, không được ghi đè BRD, Dxx, DEC hoặc tự nâng đề xuất thành policy. Nếu review không có finding đã xác nhận, ghi rõ điều đó rồi tiếp tục stage/lát cắt chưa đạt.
 5. Ghi bảng trạng thái từ `NOT_STARTED` cho toàn bộ Stage 00–15. Tiếp tục thực thi tự động theo thứ tự phụ thuộc, không hỏi duyệt lại Dxx/DEC đã khóa.
 6. Verify workspace, Git status, master and origin https://github.com/MinhQuun/OurSpace. PUBLIC is approved. Develop exclusively on master; do not create feature/Codex branches or require routine PRs. Never force push or rewrite history.
 7. Nếu không có credentials Supabase/Vercel: dùng môi trường local phù hợp (ví dụ Supabase local CLI + Docker hoặc PostgreSQL local; dùng tài khoản test). Xây đầy đủ code, migrations và tests trước; ghi bước người dùng phải thao tác để triển khai cloud. **Không hard-code credentials, không commit .env.**
@@ -103,13 +105,13 @@ Mỗi stage đều theo vòng lặp **đọc yêu cầu đúng nguồn → thi�
 4. Các AC P0 thuộc stage có evidence; nếu chưa đủ, stage phải ở `IN_PROGRESS`/`BLOCKED` dù UI trông có vẻ xong. Những bước cần cloud user action đánh dấu `EXTERNAL_BLOCKED`, không giả hoàn thành.
 5. Migrations có thể chạy nhiều lần an toàn; rollback/recovery có hướng dẫn; không mất dữ liệu và không tạo nguồn tiền/thời gian trùng.
 6. Mọi thông số phải phân biệt `APPROVED`, `TECHNICAL_CHOICE`, `POLICY_BLOCKED`; không tự sửa 10 BRD hay Supplement.
-7. Sau **mỗi lát cắt công việc**: cập nhật report, chạy kiểm thử tương ứng, commit có phạm vi rõ và push ngay nếu remote an toàn; xác minh remote SHA. Cuối mỗi stage tổng kết đầy đủ commit hash, trạng thái push, lệnh đã chạy, số test PASS/FAIL, blockers và bước kế. Giữ report là một nguồn trạng thái duy nhất.
+7. Sau **mỗi mốc tính năng đầu-cuối**: chạy kiểm thử tương ứng, commit có phạm vi rõ và push ngay nếu remote an toàn; xác minh remote SHA rồi ghi kết quả vào báo cáo stage. Gom các task con liên quan trong cùng một mốc thay vì tạo commit cho từng bước kỹ thuật. Cuối mỗi stage tổng kết đầy đủ commit hash, trạng thái push, lệnh đã chạy, số test PASS/FAIL, blockers và bước kế. Giữ report là một nguồn trạng thái duy nhất.
 
 Nếu lỗi môi trường (network package registry, Docker, thiếu Git/công cụ): khắc phục điều kiện kỹ thuật hoặc tiếp tục phần code/test không cần nó; ghi chính xác điều không chạy được và các bước tái lập. Không điền kết quả PASS giả.
 
-## D.1. GIT-FIRST — COMMIT NHỎ & PUSH LIÊN TỤC (BẮT BUỘC, ƯU TIÊN CAO)
+## D.1. GIT-FIRST — COMMIT THEO MỐC TÍNH NĂNG, PUSH LIÊN TỤC (BẮT BUỘC)
 
-**Mục đích:** 16 stage là *nhóm công việc*, **không phải 16 commit**. Mỗi stage phải chia ra các thay đổi chức năng nhỏ, có thể đọc review, test và rollback riêng. **Không gom toàn bộ một module hay hàng nghìn dòng unrelated thành một commit khổng lồ.** Quy tắc này áp dụng từ STAGE 00 đến STAGE 15 và cao hơn các chỉ dẫn cũ nói chỉ commit cuối stage.
+**Mục đích:** 16 stage là *nhóm công việc*, không quy định số commit. Commit theo mốc tính năng đầu-cuối đủ nhỏ để review, kiểm thử và rollback, nhưng không tách mỗi task con hoặc thao tác kỹ thuật thành một commit riêng. Thông thường một mốc gom khoảng **2–5 task liên quan** tạo thành một luồng dùng được; con số này là hướng dẫn, không phải quota. Tách mốc nếu khác tính năng, khác ranh giới bảo mật, có thể nghiệm thu độc lập hoặc diff đã quá lớn để review an toàn. **Không gom thay đổi unrelated của cả module hoặc stage vào một commit lớn.** Quy tắc áp dụng từ STAGE 00 đến STAGE 15.
 
 ### D.1.1. Chuẩn bị repository và quyền push an toàn
 
@@ -119,37 +121,40 @@ Nếu lỗi môi trường (network package registry, Docker, thiếu Git/công 
 4. **Remote chưa cấu hình/không có quyền:** chỉ commit local các bước nền tảng an toàn, ghi `GIT_REMOTE_BLOCKED`, và dừng trước khi tích lũy khối lượng code lớn; người dùng cần cung cấp Git remote PUBLIC và xác thực qua công cụ Git/credential helper. Không bịa remote URL, không yêu cầu paste token/password trong chat, không tự public hóa tài liệu.
 5. Push each tested commit directly using git push origin master; verify the remote SHA. No routine pull request is required. No production deployment without separate approval.
 
-### D.1.2. Nhịp commit bắt buộc — một lát cắt logic, một commit
+### D.1.2. Nhịp commit bắt buộc — một tính năng đầu-cuối, một commit
 
-- **Trước khi code mỗi lát cắt:** liệt kê phạm vi file, yêu cầu Dxx/AC/P0 liên quan và tiêu chí test; tách công việc sao cho commit chỉ chứa **một thay đổi logic** (ví dụ `chore: init app`, `feat(auth): add login UI`, `feat(auth): deny private asset access`, `test(auth): add revoke regressions`, `feat(media): upload asset`, `fix(calendar): correct recurrence instance`). Có thể chia nhiều commit cho một P0 family; migrations/schema cần gắn cùng phần code phụ thuộc để mỗi commit không làm hỏng baseline.
+- **Chọn mốc trước khi code:** nhóm các task con cùng tạo nên một năng lực dùng được hoặc một ranh giới kỹ thuật hoàn chỉnh. Một mốc thường gồm 2–5 task liên quan; không tách chỉ vì task Knowns hoặc lớp code (migration/service/API/UI/test) có bước riêng. Ghi phạm vi, AC/Dxx và điều kiện nghiệm thu; chia mốc khác khi có thể ship độc lập, thuộc ranh giới bảo mật khác hoặc nhóm chung làm diff khó review.
+- **Phạm vi commit:** gộp implementation, migration phụ thuộc, regression tests và trạng thái Knowns đã hoàn thành trong cùng mốc khi phù hợp. Cập nhật task trong Knowns bằng Knowns; không sửa thủ công tài liệu Knowns-managed. Không tạo commit chỉ để ghi từng test result hoặc cập nhật một task con.
 - **Sau khi code:** kiểm tra diff và phạm vi bằng `git diff --check`, `git status --short`, `git diff --stat`; chỉ stage **file thuộc lát cắt** với `git add <path...>`, tránh `git add -A` vô điều kiện. Không stage `.env`, tokens, secret recovery codes, private data, database dumps, source ảnh/video thật, `node_modules` hoặc build artifacts. Chạy secret scan và kiểm tra Git tracked files; archive chỉ được push sau gate ki?m tra secrets v? d? li?u nh?y c?m.
-- **Quality gate trước commit:** chạy ít nhất lint/typecheck và unit/integration tests liên quan; thay đổi schema thì chạy migration test; auth/ACL thì chạy negative security tests; finance/capsule/realtime thì chạy bộ regression tương ứng. `build` và E2E chạy ở những commit có ảnh hưởng hoặc khi kết thúc lát cắt/stage; không dùng tests giả, bỏ qua failing tests hay tự đổi expectations chỉ để pass. Nếu code chưa đạt thì sửa trước khi commit; đừng gộp nhiều nhiệm vụ đang lỗi vào commit sau.
+- **Quality gate trước commit:** chạy ít nhất lint/typecheck và unit/integration tests liên quan; thay đổi schema thì chạy migration test; auth/ACL thì chạy negative security tests; finance/capsule/realtime thì chạy bộ regression tương ứng. `build` và E2E chạy ở những mốc có ảnh hưởng hoặc khi kết thúc stage; không dùng tests giả, bỏ qua failing tests hay tự đổi expectations chỉ để pass. Mọi phần thuộc mốc phải đạt tiêu chí của nó trước khi commit; không đưa thay đổi đang lỗi vào commit với ý định sửa sau.
 - **Commit:** dùng Conventional Commits có scope, ví dụ `feat(m02): private media upload and permission tests`. Commit description chứa `Stage`, `Related: Mxx Dxx / P0-... / AC...` khi đã có chứng cứ nguồn. Nếu không có mapping chắc chắn ghi `unmapped` thay vì bịa.
-- **Push ngay sau commit:** `git push origin master`. Sau đó xác minh upstream/remote SHA (`git rev-parse HEAD`, `git ls-remote --heads origin master` hoặc `git status -sb`). **Không báo PUSHED nếu chưa xác minh kết quả.** Ghi commit hash, files, test results, remote branch và PUSHED/LOCAL_ONLY/BLOCKED trong `Docs/03_OURSPACE_BUILD_REPORT.md`.
-- **Báo cáo cũng phải nằm trong lịch sử Git:** cập nhật report trước khi chốt commit. Nếu cần thêm bằng chứng push sau commit, dùng **commit nhỏ riêng cho nhật ký** và push ngay, hoặc giữ trạng thái push dưới dạng thông tin tiến độ ngoài commit đang chuẩn bị; tránh vòng lặp tự tạo commit vô hạn mỗi lần cập nhật hash của chính commit đó.
+- **Push ngay sau mốc:** `git push origin master`. Sau đó xác minh upstream/remote SHA (`git rev-parse HEAD`, `git ls-remote --heads origin master` hoặc `git status -sb`). **Không báo PUSHED nếu chưa xác minh kết quả.**
+- **Nhịp ghi báo cáo:** sau khi xác minh push, cập nhật báo cáo stage trong working tree với commit SHA, test result và remote status. Gom thay đổi báo cáo đó vào commit tính năng kế tiếp thay vì tạo commit nhật ký sau từng mốc. Nếu stage kết thúc hoặc công việc tạm dừng mà chưa có mốc kế tiếp, tạo một commit tổng kết checkpoint để lưu phần báo cáo còn lại. Cập nhật chỉ mục khi trạng thái stage hoặc bước tiếp theo đổi.
 - **Commit sạch và có thể quay lui:** không tự `git commit --amend` trên commit đã push, không squash liên tục khiến mất mốc tiến độ, không dùng `--force`/`--force-with-lease`, không reset cứng hoặc sửa lịch sử để che lỗi. Sửa bằng commit tiếp theo hoặc revert có kiểm chứng khi cần.
 
 ### D.1.3. Khi push lỗi, CI lỗi, hoặc Codex bị ngắt
 
 - Nếu push thất bại vì network/auth/permission/non-fast-forward/remote không PUBLIC: tối đa thử lại an toàn sau khi kiểm tra nguyên nhân, **không dùng force push**; ghi `GIT_PUSH_BLOCKED` cùng stderr không chứa secrets. Không chuyển sang stage mới làm hàng loạt thay đổi không được sao lưu từ xa. Việc cần quyền truy cập phải hỏi người dùng một lần rõ ràng.
-- Nếu remote CI phát hiện lỗi: ghi lại kết quả, tạo **commit sửa lỗi nhỏ tiếp theo**, chạy lại và push; stage không DONE cho đến khi các kiểm thử bắt buộc pass. Không tự vô hiệu hóa CI/tests.
+- Nếu remote CI phát hiện lỗi: ghi lại kết quả, sửa trong mốc hợp lý kế tiếp (hoặc một commit riêng nếu lỗi độc lập/khẩn cấp), chạy lại và push; stage không DONE cho đến khi các kiểm thử bắt buộc pass. Không tự vô hiệu hóa CI/tests.
 - Nếu phiên Codex bị ngắt: lần sau đọc report, `git status -sb`, log các commit mới nhất và trạng thái upstream; tìm lát cắt chưa được push/test, tiếp tục từ đó. **Không scaffold lại, không reset, không tạo commit trùng.**
 - **Push authorization:** The Product Owner authorizes safe source and goal/build-document commits and pushes to origin/master on the PUBLIC repository; the Product Owner reaffirmed this authorization on 2026-12-02 and asked Codex to continue automatically after document updates. This does not authorize visibility changes, billing, production deployment, or publishing secrets, real user data, or sensitive personal documents.
 
-### D.1.4. Mẫu chia nhỏ commit (hướng dẫn, không giới hạn số commit)
+### D.1.4. Ví dụ mốc tính năng có thể commit/push độc lập
 
-| Stage | Ví dụ lát cắt có thể commit/push độc lập |
+| Stage | Ví dụ mốc đầu-cuối có thể commit/push độc lập |
 |---|---|
-| 00–01 | Git baseline → Next.js scaffold → lint/typecheck/test → Docker DB config → migrations → CI |
-| 02–03 | Account models → login/logout → pairing → base ACL → revoke protection → MFA/recovery → lifecycle |
-| 04 (M02) | Media schema → private upload → thumbnail/variants → gallery → share-copy ACL → trash/export |
-| 05 (M01) | Book/page schema → Simple Editor → Canvas Advanced → media insertion → realtime CRDT → undo → Publish/PDF |
-| 06–09 | Canonical M05 Event → recurrence → M03 Place → Date Plan links → M04 Trip → M06 Wish/Goal progress |
-| 10 (M07) | Exact money primitives → Expense → splits/approval → settlement → refunds/FX → finance export/tests |
-| 11–13 | M08 Seal → reveal gates → disconnect pause → M09 comments/reactions → M10 notification/settings |
-| 14–15 | backup DB → backup storage → restore drill → E2E suites → staging configuration → handoff |
+| 00–01 | Audited repository baseline; runnable local platform with database, migrations, tests and CI |
+| 02–03 | Secure account lifecycle end-to-end: login, pairing, ACL, MFA/recovery and shared account settings |
+| 04 (M02) | Authorized media ingest and viewing; album sharing/lifecycle; export delivery, each as a complete user capability |
+| 05 (M01) | Book/page editing; collaboration and conflict recovery; publication and reader history, each with end-to-end tests |
+| 06–09 | Calendar event lifecycle; place/date-plan integration; trip planning; wish-to-goal flow |
+| 10 (M07) | Expense lifecycle with exact amounts, approval, settlement/refunds and corresponding reports |
+| 11–13 | Sealed moments and reveal permissions; couple interactions and notifications/lifecycle integration |
+| 14–15 | Verified backup/restore capability; hardening and staging handoff |
 
-**Stage exit bổ sung:** Stage chỉ được `DONE` khi **tất cả lát cắt cần thiết đã có commit được push và xác minh trên remote PUBLIC**, các test tương ứng đã chạy đạt và report cập nhật đúng. Nếu push chưa thể thực hiện: giữ `BLOCKED`/`GIT_PUSH_BLOCKED`, không ghi `DONE` chỉ vì code local chạy.
+**Ví dụ gom một mốc:** bảo vệ thao tác chỉnh sửa canvas có thể gồm migration/SQL boundary, service/API, tích hợp các thao tác editor liên quan, regression tests và báo cáo checkpoint. Không cần một commit cho crop, transform, text, shape, visibility và delete riêng lẻ nếu chúng cùng hoàn thiện một capability lease nhất quán; tách nếu có ranh giới bảo mật hoặc tiêu chí nghiệm thu độc lập.
+
+**Stage exit bổ sung:** Stage chỉ được `DONE` khi **tất cả mốc tính năng cần thiết đã có commit được push và xác minh trên remote PUBLIC**, các test tương ứng đã chạy đạt và report cập nhật đúng. Nếu push chưa thể thực hiện: giữ `BLOCKED`/`GIT_PUSH_BLOCKED`, không ghi `DONE` chỉ vì code local chạy.
 
 ## E. Giai đoạn thực thi chi tiết
 
@@ -158,13 +163,13 @@ Nếu lỗi môi trường (network package registry, Docker, thiếu Git/công 
 - Xác nhận đúng 11 approved sources bên trong master, checksum, 247 Dxx/763 AC (CSV draft để kiểm kê), 86 P0 families và 40 E2E; *không* coi những số đếm là nghiệm thu.
 - Giải nén archive vào vùng staging tạm **chỉ khi cần** để đọc theo file, không copy tài liệu phân tán vào project lâu dài.
 - Lập requirements registry machine-readable trong code/test với trường `source`, `module`, `P0/P1/P2`, `owner`, `test`, `status`. Map 60 Dxx chưa có bảng Dxx→AC trực tiếp bằng evidence mới hoặc đánh dấu `UNMAPPED`, không gán bừa.
-- Tạo report hợp nhất, environment checklist, `.gitignore`; kiểm tra Git repo/remote PUBLIC/branch và bảo toàn file người dùng. Thiết lập chu kỳ commit nhỏ rồi push theo D.1 trước khi triển khai đáng kể.
+- Tạo report hợp nhất, environment checklist, `.gitignore`; kiểm tra Git repo/remote PUBLIC/branch và bảo toàn file người dùng. Thiết lập nhịp commit theo mốc tính năng đầu-cuối rồi push theo D.1 trước khi triển khai đáng kể.
 - **Exit:** được truy vết yêu cầu, phân biệt approved vs draft, bootstrap repo sạch, không làm mất file.
 
 ### STAGE 01 — Skeleton, local environment và CI
 
 - Scaffold Next.js TypeScript với cấu trúc domain modules M01..M10, routing, UI components, tests (unit, integration, E2E), format/lint/typecheck.
-- Setup local PostgreSQL/Supabase, migration/seed cho hai users test; environment template không có secret; Docker/CLI/CI repeatable. Tách scaffold, môi trường, migration, test runner và CI thành các commit riêng có push.
+- Setup local PostgreSQL/Supabase, migration/seed cho hai users test; environment template không có secret; Docker/CLI/CI repeatable. Gom các phần phụ thuộc thành mốc nền tảng chạy được đầu-cuối; chỉ tách môi trường, migration, test runner hoặc CI khi chúng là capability độc lập và ở trạng thái kiểm chứng được.
 - Thiết kế source-of-truth ownership và event/outbox, idempotency, audit trail, permission policy library trước khi làm UI hàng loạt.
 - **Exit:** dev server chạy thật; DB migrations migrate/reset được; các lệnh lint/typecheck/test/build chạy; basic CI.
 
@@ -393,34 +398,34 @@ Nếu một E2E tham chiếu OP chưa approved, chỉ chạy được phần thu
 - Cấu hình các scripts nhất quán khi scaffold: `dev`, `lint`, `typecheck`, `test`, `test:integration`, `test:e2e`, `build`, `db:migrate`, `db:seed:demo`, `backup:verify`, `restore:drill`. Tên/script tương đương được chấp nhận nếu có lệnh chạy thực và ghi rõ trong report.
 - Không tự động xoá/truncate database chưa được chứng minh chỉ chứa data thử. Không commit API keys, recovery codes, cookie secrets, private media của người dùng hay log dữ liệu nhạy cảm.
 - Tài khoản demo chỉ dành cho local/staging và cần thay hoặc xoá trước production. Không bypass authorization để tests dễ qua.
-- Mỗi lần tiếp tục goal, **đọc `Docs/03_OURSPACE_BUILD_REPORT.md` trước**, kiểm tra Git branch/upstream/remote SHA, lát cắt chưa push và tiếp tục từ stage gần nhất chưa đạt, không tạo project mới lại từ đầu.
-- Trước khi sửa lỗi hoặc đổi lát cắt, đọc hết phiên bản hiện tại của `Docs/04_OURSPACE_REVIEW_FINDINGS.md`; ưu tiên xử lý các finding đã xác nhận còn mở, ghi kết quả vào Build Report, rồi mới tiếp tục Stage. Finding chưa xác nhận phải được tái hiện/đối chiếu, không tự biến nhận xét thành thay đổi nghiệp vụ. Sau mọi chỉnh sửa tài liệu/push, đọc lại toàn bộ file review mới nhất trước khi code tiếp; không coi lần đọc trước hoặc trạng thái ghi trong report là đủ.
-- **Duy trì goal liên tục:** hoàn tất cập nhật tài liệu/checkpoint xong phải tự động quay lại triển khai task kế tiếp trong cùng lượt làm việc; không kết thúc lượt chỉ vì đã cập nhật goal/report, chạy xong một task, hoặc chờ người dùng xác nhận bước đã được ủy quyền. Sau mỗi lần push Build Report, đọc lại toàn bộ review findings hiện hành rồi tiếp tục theo thứ tự phụ thuộc. Chỉ dừng khi goal hoàn tất hoặc blocker thật sự cần thay đổi từ bên ngoài; ghi rõ blocker và vẫn làm các phần độc lập.
+- Mỗi lần tiếp tục goal, **đọc `Docs/03_OURSPACE_BUILD_REPORT.md` trước** rồi đọc báo cáo stage đang triển khai hoặc stage gần nhất chưa đạt trong `Docs/BuildReports/`. Kiểm tra Git branch/upstream/remote SHA, lát cắt chưa push và tiếp tục từ stage gần nhất chưa đạt, không tạo project mới lại từ đầu. Nếu bắt đầu stage chưa có báo cáo, tạo file theo mã và tên nghiệp vụ của stage trước khi ghi checkpoint đầu tiên, rồi thêm liên kết vào chỉ mục.
+- Trước khi sửa lỗi hoặc đổi lát cắt, đọc hết phiên bản hiện tại của `Docs/04_OURSPACE_REVIEW_FINDINGS.md`; ưu tiên xử lý các finding đã xác nhận còn mở, ghi kết quả vào báo cáo stage liên quan và cập nhật chỉ mục nếu cần, rồi mới tiếp tục Stage. Finding chưa xác nhận phải được tái hiện/đối chiếu, không tự biến nhận xét thành thay đổi nghiệp vụ. Sau mọi chỉnh sửa tài liệu/push, đọc lại toàn bộ file review mới nhất trước khi code tiếp; không coi lần đọc trước hoặc trạng thái ghi trong báo cáo là đủ.
+- **Duy trì goal liên tục:** hoàn tất cập nhật tài liệu/checkpoint xong phải tự động quay lại triển khai task kế tiếp trong cùng lượt làm việc; không kết thúc lượt chỉ vì đã cập nhật goal/báo cáo, chạy xong một task, hoặc chờ người dùng xác nhận bước đã được ủy quyền. Sau mỗi lần push, cập nhật báo cáo stage sở hữu thay đổi và chỉ mục khi cần, đọc lại toàn bộ review findings hiện hành rồi tiếp tục theo thứ tự phụ thuộc. Chỉ dừng khi goal hoàn tất hoặc blocker thật sự cần thay đổi từ bên ngoài; ghi rõ blocker và vẫn làm các phần độc lập.
 - Trạng thái cuối cùng cho phép: `RELEASE_READY` nếu đủ bằng chứng, `IMPLEMENTED_BUT_POLICY_BLOCKED` nếu còn OP phụ thuộc, `ENVIRONMENT_BLOCKED` nếu thiếu credentials/hạ tầng, hoặc `IN_PROGRESS` nếu còn P0. **Không tự báo DONE sai sự thật**.
 
-## I. Mẫu nội dung `Docs/03_OURSPACE_BUILD_REPORT.md` (Codex tự tạo)
+## I. Mẫu nội dung chỉ mục và báo cáo stage
 
 ```markdown
-# Our Space — Build Report
+# Our Space — Build Report Index
 - Baseline: 10 approved BRD + 7 approved DEC A1-A5; OP01-07 proposed only
 - Status: IN_PROGRESS / IMPLEMENTED_BUT_POLICY_BLOCKED / ENVIRONMENT_BLOCKED / RELEASE_READY
 - Environment: actual versions, OS, DB runtime, deployment
 - Workspace / Git branch / public remote verified / upstream / last local SHA / last pushed SHA:
-- Stages: STAGE 00..15, each NOT_STARTED / IN_PROGRESS / DONE / BLOCKED
-- AC coverage: by module, each ID source/scope/test/result/evidence
+- Stages: STAGE 00..15 status table; link every existing report under Docs/BuildReports/
+- AC coverage: aggregate status by module in the index; detailed AC-to-test evidence in the owning stage report
 - P0 families: 0/86 PASSED with desktop/mobile evidence
 - E2E: 0/40 PASSED with real run evidence
-- Latest commands: commands and exit codes
-- Commit/push ledger: stage, slice, commit SHA, scope/files, checks PASS/FAIL, PUSHED/LOCAL_ONLY/BLOCKED, verified remote SHA
+- Current checkpoint / next autonomous step:
 - Security / Finance / Capsule / Restore gates:
 - Approved tech choices and tradeoffs (technical only):
 - Open OP blockers: concrete behavior + source + PO approval needed
 - External blockers: credentials, hosting, domain, billing, real-device access
 - Start/stop instructions, demo credentials management (no secret values)
 - Backup/restore drill evidence and rollback
-- Next autonomous step:
 ```
+
+Mỗi file `Docs/BuildReports/Stage-XX-<ten-nghiep-vu>.md` giữ nhật ký theo thứ tự phát sinh: task/scope, AC liên quan, thay đổi, lệnh và kết quả kiểm tra, commit/push cùng SHA xác minh, blocker và bước tiếp theo. Khi stage mới bắt đầu, tạo file từ tiêu đề trong bảng stage của Goal; không tạo placeholder cho stage chưa bắt đầu.
 
 ---
 
-**LỆNH KẾT:** Xác minh STAGE 00 và trạng thái thật trong Build Report; nếu đã hoàn tất, tiếp tục từ stage gần nhất chưa đạt thay vì khởi động lại. Đọc `Docs/04_OURSPACE_REVIEW_FINDINGS.md`, xử lý finding còn mở, rồi **triển khai liên tục theo từng lát cắt, commit nhỏ và push ngay sau khi kiểm thử đạt** cho đến STAGE 15 trong phạm vi môi trường/ủy quyền cho phép. Cập nhật xong goal hoặc Build Report không phải điểm dừng: đọc lại review theo quy định và tiếp tục code/test/commit/push task tiếp theo. Nếu có blocker, tiếp tục mọi phần độc lập rồi báo trung thực chính xác những gì người dùng cần thực hiện để mở chặn. Không yêu cầu người dùng ngồi chờ trong chat; Codex phải làm việc trong workspace thật và tự ghi bằng chứng.
+**LỆNH KẾT:** Xác minh STAGE 00 và trạng thái thật trong chỉ mục `Docs/03_OURSPACE_BUILD_REPORT.md`; nếu đã hoàn tất, mở báo cáo stage gần nhất chưa đạt trong `Docs/BuildReports/` và tiếp tục từ đó. Tạo báo cáo nếu stage bắt đầu chưa có file. Đọc `Docs/04_OURSPACE_REVIEW_FINDINGS.md`, xử lý finding còn mở, rồi **triển khai liên tục theo các mốc tính năng đầu-cuối, commit và push ngay sau khi mốc qua kiểm thử** cho đến STAGE 15 trong phạm vi môi trường/ủy quyền cho phép. Cập nhật xong goal hoặc báo cáo không phải điểm dừng: đọc lại review theo quy định và tiếp tục task/mốc tiếp theo. Nếu có blocker, tiếp tục mọi phần độc lập rồi báo trung thực chính xác những gì người dùng cần thực hiện để mở chặn. Không yêu cầu người dùng ngồi chờ trong chat; Codex phải làm việc trong workspace thật và tự ghi bằng chứng.
