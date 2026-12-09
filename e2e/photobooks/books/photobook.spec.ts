@@ -2117,7 +2117,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     expect(ownerWebSocket).toBeDefined();
     await ownerWebSocket!.close({ code: 1001, reason: "test network interruption" });
     await expect(ownerPage.locator('[data-collaboration-status="offline"]')).toBeVisible();
-    await expect(ownerPage.getByRole("button", { name: "Xuất bản" })).toBeDisabled();
+    await expect(ownerPage.getByRole("button", { name: "Xuất bản", exact: true })).toBeDisabled();
     expect(await ownerPage.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
     await expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible({ timeout: 15_000 });
 
@@ -2129,7 +2129,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Initial bodyO");
     await expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Initial bodyE");
     await expect.poll(() => heldClientUpdates.length).toBeGreaterThanOrEqual(2);
-    await expect(ownerPage.getByRole("button", { name: "Xuất bản" })).toBeDisabled();
+    await expect(ownerPage.getByRole("button", { name: "Xuất bản", exact: true })).toBeDisabled();
     await expect(ownerPage.getByRole("status").filter({ hasText: "Chờ đồng bộ và lưu mọi thay đổi" })).toBeVisible();
     expect(await ownerPage.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(false);
     const unloadDialog = ownerPage.waitForEvent("dialog");
@@ -2151,7 +2151,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
       expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
       expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
     ]);
-    await expect(ownerPage.getByRole("button", { name: "Xuất bản" })).toBeEnabled();
+    await expect(ownerPage.getByRole("button", { name: "Xuất bản", exact: true })).toBeEnabled();
     expect(await ownerPage.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
 
     holdClientUpdates = true;

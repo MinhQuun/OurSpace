@@ -4115,6 +4115,58 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'draft')
         self.assertEqual(sql(f"SELECT jsonb_array_length(pages) FROM m01.photobook_publications WHERE id='{publication}';",self.database),published_page_count)
         self.assertEqual(sql(f"SELECT count(*) FROM jsonb_array_elements((SELECT pages FROM m01.photobook_publications WHERE id='{publication}')) page(value) WHERE page.value->>'id'='{revision_page}';",self.database),'0')
+    def test_m01_collaboration_generation_fence(self):
+        migrate(database=self.database)
+        seed(self.database)
+
+        def query(statement):
+            return sql(statement, self.database)
+
+        query("""UPDATE m10.accounts SET state='active';
+            INSERT INTO m10.sessions(id,account_id,token_hash,expires_at)
+            VALUES(gen_random_uuid(),'10000000-0000-4000-8000-000000000001',
+                repeat('a',64),now()+interval '1 hour');
+            GRANT USAGE ON SCHEMA app_internal TO ourspace_runtime;""")
+        book = query("""SELECT app_internal.register_photobook(
+            repeat('a',64),gen_random_uuid(),'Generation fence',NULL,'portrait')""")
+        page = query(f"SELECT id FROM m01.pages WHERE book_id='{book}'")
+        query(f"""SELECT app_internal.read_photobook_collaboration_document(
+            repeat('a',64),'{book}','{page}')""")
+        query(f"""SELECT app_internal.issue_photobook_collaboration_ticket(
+            repeat('a',64),'{book}','{page}',repeat('b',64))""")
+
+        def ticket():
+            return query(f"""SET ROLE ourspace_runtime;
+                SELECT generation FROM app_internal.resolve_photobook_ticket_generation(
+                    repeat('b',64),'{book}','{page}')""")
+
+        def apply(generation, digest='c', text='Accepted'):
+            return query(f"""SET ROLE ourspace_runtime;
+                SELECT inserted FROM app_internal.apply_photobook_collaboration_generation(
+                    repeat('a',64),'{book}','{page}',repeat('{digest}',64),
+                    decode('01','hex'),'Page','{text}',{generation})""")
+
+        for signature in [
+            'app_internal.apply_photobook_collaboration_update(text,uuid,uuid,text,bytea,text,text)',
+            'app_internal.store_photobook_collaboration_update(text,uuid,uuid,text,bytea)',
+        ]:
+            self.assertEqual(query(f"SELECT has_function_privilege('ourspace_runtime','{signature}','EXECUTE')"), 'f')
+        self.assertEqual(ticket(), '1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            apply(2)
+        self.assertEqual(apply(1), 't')
+        self.assertEqual(apply(1), 'f')
+        query(f"UPDATE m01.pages SET collaboration_generation=2 WHERE id='{page}'")
+        self.assertEqual(ticket(), '')
+        with self.assertRaises(subprocess.CalledProcessError):
+            apply(1, 'd', 'Stale text')
+        self.assertEqual(query(f"SELECT content->'elements'->0->>'text' FROM m01.pages WHERE id='{page}'"), 'Accepted')
+        query(f"""SELECT app_internal.issue_photobook_collaboration_ticket(
+            repeat('a',64),'{book}','{page}',repeat('e',64))""")
+        self.assertEqual(query(f"""SELECT generation FROM app_internal.resolve_photobook_ticket_generation(
+            repeat('e',64),'{book}','{page}')"""), '2')
+        self.assertEqual(apply(2, 'd', 'New generation'), 't')
+
     def test_m01_owner_publication_preview(self):
         migrate(database=self.database)
         seed(self.database)
@@ -5317,6 +5369,7 @@ COMMIT;""",self.database)
         self.assertTrue(measured['unauthorizedDenied'])
         self.assertTrue(measured['reconnectRestored'])
         self.assertTrue(measured['revokedWriteBlocked'])
+        self.assertTrue(measured['staleGenerationBlocked'])
         self.assertLessEqual(measured['propagationMs'],2000)
         sql(f"SELECT app_internal.publish_photobook('{token_hashes[0]}','{uuid.uuid4()}','{viewer_book}',1,true);",self.database)
         published_write=sql(f"SELECT can_write::text FROM app_internal.photobook_collaboration_access('{token_hashes[0]}','{viewer_book}','{viewer_page}');",self.database)

@@ -307,6 +307,21 @@ try {
     [PAGE_ID],
   )).rows[0].version), 8);
 
+  const priorGeneration = makeProvider(ownerTicket);
+  await connect(priorGeneration, server.webSocketURL);
+  const generationClosed = waitFor(priorGeneration.provider, "close", undefined, 5_000);
+  await pool.query(
+    "UPDATE m01.pages SET collaboration_generation=collaboration_generation+1,version=version+1 WHERE id=$1",
+    [PAGE_ID],
+  );
+  await generationClosed;
+  priorGeneration.document.getText("page-title").insert(0, "stale-generation-write");
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.equal(Number((await pool.query(
+    "SELECT count(*)::int AS count FROM m01.photobook_collaboration_updates WHERE page_id=$1", [PAGE_ID],
+  )).rows[0].count), beforeDeniedUpdate);
+  assert.equal((await pool.query("SELECT title FROM m01.pages WHERE id=$1", [PAGE_ID])).rows[0].title, expectedText);
+
   process.stdout.write(JSON.stringify({
     result: "passed",
     clients: 2,
@@ -316,6 +331,7 @@ try {
     persistedUpdates: storedBeforeRestart.rows[0].count,
     reconnectRestored: true,
     revokedWriteBlocked: true,
+    staleGenerationBlocked: true,
     propagationMs: Number(propagationMs.toFixed(2)),
   }) + "\n");
 } finally {
