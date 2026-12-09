@@ -3821,3 +3821,11 @@ Updated: 2026-10-29 (Asia/Saigon)
 - `npm run lint`, `npm run typecheck`, `npm test -- --run` (45 files / 225 tests), `npm run test:requirements` (18/18), and `npm run build` (108 routes) all passed. Dedicated HTTP rate-limit regression tests are included in the passing unit suite.
 - Source/task commit `3cbde66480a078364f045700a4925926a3f4017e` (`test(m01): isolate editor e2e budget windows`) was pushed to `origin/master`; commit body: `Stage: 05.63h`; `Related: M01 sections 8.2-8.4; OS-3TJ4X5`. Knowns task `OS-3TJ4X5` is in review.
 - This task changes test setup only. Parent `OS-0R24VX` now has all acceptance criteria checked and is in review after reconciliation of subtask evidence; this closes the Stage 05.63 implementation slice, not Stage 05/M01 P0 or the full Goal. Stage 04 remains incomplete pending deployment and independent-review evidence for REV-0004/0007/0008/0015.
+
+## Stage 06.4 — Calendar Week View — 2026-12-09
+
+- Task `OS-PGDY0J` adds the Monday–Sunday view at `/calendar/week`. It queries the authenticated calendar API for the visible week and shows separate all-day and timed groups in seven columns on desktop and a list on mobile. Times use each event’s stored timezone.
+- The source commit `9e54d1b0fd3d1712afe0c5bf2c64b109c0ffde39` was pushed to `origin/master` and verified with `git ls-remote`.
+- Local lint, typecheck, 227 unit tests, 18 requirements checks and production build passed. Playwright using the tracked `playwright.media.config.ts` and a freshly migrated synthetic database passed 2/2 on the final build. Both projects checked week navigation, private-event filtering, overlapping entries and overnight continuation.
+- The pre-push heuristic scan covered 4,140 historical blobs and the staged files with zero credential-pattern findings. Binary review identified the previously approved reference video and contact sheet.
+- The task is in review. Day, Agenda, Event detail and recurring occurrences still need their own implementation or acceptance evidence. Stage 05 remains open pending the M01 family checks. Stage 04 continues to await the production and independent evidence listed above.
