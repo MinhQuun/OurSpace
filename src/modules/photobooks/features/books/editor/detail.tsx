@@ -9,6 +9,7 @@ import PhotobookPageMedia from "../page-media/page-media";
 import PhotobookPdfExport from "../pdf-export/pdf-export";
 import PhotobookAdvancedLayoutEditor from "./advanced-layout-editor";
 import PhotobookTemplateLibrary from "../templates/template-library";
+import PublicationHistory from "../history/publication-history";
 import PhotobookReaderCanvas from "../reader/page-canvas";
 
 type TextElement = { id: string; type: "text"; text: string; role?: "body" | "canvas"; typography?: unknown };
@@ -763,6 +764,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
         <p className={styles.privacy}>
           🔒 {book.status === "published" ? "Bản đã xuất bản" : "Riêng tư · Bản nháp"} · {book.orientation === "portrait" ? "Khổ dọc" : "Khổ ngang"}
         </p>
+        {book.can_manage_page_access && <PublicationHistory key={book.id} bookId={book.id} />}
         {book.status === "draft" && (
           <>
             <button type="button" onClick={publish} disabled={publishing || changingPageAccess || !canPublish}>

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
 import { Pool } from "pg";
 
-test("PB-11 publication history reads only the owner's milestones", async ({ request }) => {
+test("PB-11 publication history reads only the owner's milestones", async ({ request, page, context }) => {
   const db = new Pool({
     host: "127.0.0.1", port: 55432, database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(),
@@ -46,6 +46,29 @@ test("PB-11 publication history reads only the owner's milestones", async ({ req
     for (const query of ["before=0", "before=9223372036854775808", "before=1&before=2", "owner=me"]) {
       expect((await request.get(`${path}?${query}`, { headers: headers(0) })).status()).toBe(400);
     }
+    await context.addCookies([{ name: "ourspace_session", value: `${sessions[0]}:${tokens[0]}`,
+      url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
+    await page.goto(`/photobooks/${book.id}`);
+    const toggle = page.getByRole("button", { name: "Lịch sử xuất bản" });
+    await toggle.click();
+    const panel = page.getByRole("region", { name: "Các lần xuất bản" });
+    await expect(panel.getByText("Bản xuất bản 26", { exact: true })).toBeVisible();
+    await expect(panel.getByRole("listitem")).toHaveCount(25);
+    await expect(panel.getByRole("listitem").first()).toContainText(accounts[0]);
+    await expect(panel.locator("time").first()).toHaveAttribute("datetime", publications[0].published_at);
+    await panel.getByRole("button", { name: "Các bản cũ hơn" }).click();
+    await expect(panel.getByText("Bản xuất bản 1", { exact: true })).toBeVisible();
+    await panel.getByRole("button", { name: "Các bản mới hơn" }).click();
+    await expect(panel.getByText("Bản xuất bản 26", { exact: true })).toBeVisible();
+    await toggle.click();
+    await expect(panel).toHaveCount(0);
+    await page.route("**/history", route => route.fulfill({ status: 503 }), { times: 1 });
+    await toggle.click();
+    await expect(panel.getByRole("alert")).toBeVisible();
+    await expect(panel.getByRole("listitem")).toHaveCount(0);
+    await panel.getByRole("button", { name: "Thử tải lại" }).click();
+    await expect(panel.getByRole("listitem")).toHaveCount(25);
+
     await db.query(`UPDATE app_internal.pairing_request_budgets b SET
       requests=p.max_requests, window_started_at=clock_timestamp()
       FROM app_internal.pairing_request_policies p
