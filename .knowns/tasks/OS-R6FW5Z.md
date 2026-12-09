@@ -13,7 +13,7 @@ labels:
   - typography
   - e2e
 createdAt: '2026-12-09T05:21:01.412Z'
-updatedAt: '2026-12-09T05:33:17.169Z'
+updatedAt: '2026-12-09T06:00:03.907Z'
 timeSpent: 726
 parent: OS-0R24VX
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -47,5 +47,9 @@ Inspect existing text and typography service, route, UI, and SQL mutation bounda
 
 <!-- SECTION:NOTES:BEGIN -->
 Implemented additive migration 0236 with text/typography lease wrappers, legacy runtime EXECUTE revocation, service token hashing, and Save/retry UI acquire/renew/release. Fresh PostgreSQL focused lease test passes including wrong-token denial, valid edits and same-command replay for both mutation kinds. service.test passes 28/28; lint, typecheck, requirements (18/18), and build (108 routes) pass. The full Photobook E2E previously reached transforms but returned 503 at add text; logging identified a DatabaseUnavailableError whose mapped reason was not handled by addPageTextElement. Added reason mapping. A post-fix full E2E retry was interrupted during startup before reaching the text step, so this acceptance criterion remains open; do not mark the task complete until a clean E2E confirms it.
+
+
+
+2026-12-09 follow-up: Added one bounded Page-version rebase for new text append and hardened the Page-version parser for positive safe integer strings. Text, typography and transform Save paths release their element lease before refresh (`onSaved`) so follow-up edits do not race a still-held lease. `npm run lint`, `npm run typecheck`, `npm run build` (108 routes), and Photobook service + ElementEditLeaseClient tests passed (32/32). Full-editor Playwright rerun is currently environment-blocked before the text step: media placement returns HTTP 503 and realtime reports disconnected; Docker daemon access is denied. No passing E2E is claimed for this rerun. Keep the task in progress until desktop and mobile editor flows reach the text/typography acceptance points in a working isolated test environment.
 <!-- SECTION:NOTES:END -->
 

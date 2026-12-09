@@ -151,7 +151,12 @@ function validLayout(layout: Layout) {
 }
 
 function readCurrentPageVersion(version: unknown): number | null {
-  return typeof version === "number" ? version : null;
+  if (typeof version === "number" && Number.isSafeInteger(version) && version > 0) return version;
+  if (typeof version === "string" && /^[1-9]\d*$/.test(version)) {
+    const parsed = Number(version);
+    return Number.isSafeInteger(parsed) ? parsed : null;
+  }
+  return null;
 }
 
 async function readCurrentLayoutTarget(bookId: string, pageId: string, elementId: string) {
@@ -594,6 +599,13 @@ export default function PhotobookAdvancedLayoutEditor({
     setFeedback("");
     const lease = new ElementEditLeaseClient(bookId, pageId, command.elementId);
     let renewalTimer: number | null = null;
+    let leaseReleased = false;
+    const releaseLease = async () => {
+      if (leaseReleased) return;
+      leaseReleased = true;
+      if (renewalTimer !== null) window.clearInterval(renewalTimer);
+      await lease.release().catch(() => false);
+    };
     try {
       const acquired = await lease.acquire();
       if (acquired.kind !== "acquired") {
@@ -656,6 +668,7 @@ export default function PhotobookAdvancedLayoutEditor({
         }
         return false;
       }
+      await releaseLease();
       pendingTransformRequest.current = null;
       setTransformPending(false);
       setFeedback("Đã lưu xoay và thứ tự lớp.");
@@ -674,8 +687,7 @@ export default function PhotobookAdvancedLayoutEditor({
       setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh xoay/thứ tự lớp.");
       return false;
     } finally {
-      if (renewalTimer !== null) window.clearInterval(renewalTimer);
-      await lease.release().catch(() => false);
+      await releaseLease();
       setTransformSaving(false);
     }
   };
@@ -1090,15 +1102,26 @@ export default function PhotobookAdvancedLayoutEditor({
     setTextElementSaving(true);
     setFeedback("");
     try {
-      const response = await fetch(
-        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/text-elements`,
-        {
+      const textElementUrl = `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/text-elements`;
+      const sendTextElement = (value: TextElementCommand) => fetch(textElementUrl, {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(command),
-        },
-      );
+          body: JSON.stringify(value),
+        });
+      let response = await sendTextElement(command);
+      if (response.status === 409) {
+        const current = await readCurrentLayoutTarget(bookId, pageId, command.elementId);
+        if (current && current.version > command.expectedVersion) {
+          const rebasedCommand = {
+            ...command,
+            commandId: crypto.randomUUID(),
+            expectedVersion: current.version,
+          };
+          pendingTextElementRequest.current = rebasedCommand;
+          response = await sendTextElement(rebasedCommand);
+        }
+      }
       if (!response.ok) {
         if (
           response.status === 409 ||
@@ -1363,14 +1386,32 @@ export default function PhotobookAdvancedLayoutEditor({
     if (!retry) pendingTextEditRequest.current = { elementId, command };
     setTextEditSaving(true);
     setFeedback("");
+    const lease = new ElementEditLeaseClient(bookId, pageId, elementId);
+    let renewalTimer: number | null = null;
+    let leaseReleased = false;
+    const releaseLease = async () => {
+      if (leaseReleased) return;
+      leaseReleased = true;
+      if (renewalTimer !== null) window.clearInterval(renewalTimer);
+      await lease.release().catch(() => false);
+    };
     try {
+      const acquired = await lease.acquire();
+      if (acquired.kind !== "acquired") {
+        setTextEditPending(true);
+        setFeedback(acquired.kind === "busy"
+          ? "Lớp văn bản đang được chỉnh sửa ở phiên khác. Bản nháp vẫn được giữ."
+          : "Không thể xác nhận quyền sửa lớp văn bản. Bản nháp vẫn được giữ.");
+        return;
+      }
+      renewalTimer = window.setInterval(() => { void lease.renew(); }, 5_000);
       const response = await fetch(
         `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(elementId)}/text`,
         {
           method: "PATCH",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(command),
+          body: JSON.stringify({ ...command, leaseToken: lease.heldToken }),
         },
       );
       if (!response.ok) {
@@ -1405,11 +1446,13 @@ export default function PhotobookAdvancedLayoutEditor({
         return remaining;
       });
       setFeedback("Đã lưu văn bản.");
+      await releaseLease();
       await onSaved();
     } catch {
       setTextEditPending(true);
       setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh lưu văn bản.");
     } finally {
+      await releaseLease();
       setTextEditSaving(false);
     }
   };
@@ -1447,14 +1490,32 @@ export default function PhotobookAdvancedLayoutEditor({
     if (!retry) pendingTypographyRequest.current = { elementId, command };
     setTypographySaving(true);
     setFeedback("");
+    const lease = new ElementEditLeaseClient(bookId, pageId, elementId);
+    let renewalTimer: number | null = null;
+    let leaseReleased = false;
+    const releaseLease = async () => {
+      if (leaseReleased) return;
+      leaseReleased = true;
+      if (renewalTimer !== null) window.clearInterval(renewalTimer);
+      await lease.release().catch(() => false);
+    };
     try {
+      const acquired = await lease.acquire();
+      if (acquired.kind !== "acquired") {
+        setTypographyPending(true);
+        setFeedback(acquired.kind === "busy"
+          ? "Lớp văn bản đang được chỉnh sửa ở phiên khác. Kiểu chữ vẫn được giữ."
+          : "Không thể xác nhận quyền sửa lớp văn bản. Kiểu chữ vẫn được giữ.");
+        return;
+      }
+      renewalTimer = window.setInterval(() => { void lease.renew(); }, 5_000);
       const response = await fetch(
         `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(elementId)}/typography`,
         {
           method: "PATCH",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(command),
+          body: JSON.stringify({ ...command, leaseToken: lease.heldToken }),
         },
       );
       if (!response.ok) {
@@ -1482,11 +1543,13 @@ export default function PhotobookAdvancedLayoutEditor({
         return next;
       });
       setFeedback("Đã lưu kiểu chữ.");
+      await releaseLease();
       await onSaved();
     } catch {
       setTypographyPending(true);
       setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh lưu kiểu chữ.");
     } finally {
+      await releaseLease();
       setTypographySaving(false);
     }
   };
