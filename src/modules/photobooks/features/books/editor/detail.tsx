@@ -9,11 +9,9 @@ import PhotobookPageMedia from "../page-media/page-media";
 import PhotobookPdfExport from "../pdf-export/pdf-export";
 import PhotobookAdvancedLayoutEditor from "./advanced-layout-editor";
 import PhotobookTemplateLibrary from "../templates/template-library";
-import { photobookTypographyStyle } from "../typography";
+import PhotobookReaderCanvas from "../reader/page-canvas";
 
 type TextElement = { id: string; type: "text"; text: string; role?: "body" | "canvas"; typography?: unknown };
-type StickerElement = { id: string; type: "sticker"; emoji: string };
-type ShapeElement = { id: string; type: "shape"; shape: "rectangle" | "ellipse"; fillColor: string; borderColor: string; borderWidth: number; opacity: number; rotation?: number; layout?: { x: number; y: number; width: number; height: number } };
 type BookDetail = { id: string; title: string; description: string | null; orientation: "portrait" | "landscape"; status: string; version: string; can_edit: boolean; can_manage_pages: boolean; can_manage_page_access: boolean; pages: { id: string; pageOrder: number; title: string; version: number; accessMode?: "inherited" | "private"; canManage?: boolean; content: { elements: unknown[]; background?: { type: "background"; color: string } } }[]; deletedPages: { id: string; pageOrder: number; title: string; version: number; accessMode: "inherited" | "private" }[] };
 type EditablePage = BookDetail["pages"][number];
 type RecoveryPage = Pick<EditablePage, "id" | "pageOrder" | "title" | "version" | "accessMode">;
@@ -25,36 +23,6 @@ function pageTextElement(page: EditablePage | undefined): TextElement | undefine
   );
   return textElements.find((element) => element.role === "body") ??
     textElements.find((element) => element.role !== "canvas");
-}
-
-function pageCanvasTextElements(page: EditablePage | undefined): TextElement[] {
-  return (page?.content.elements ?? []).filter((element): element is TextElement =>
-    !!element && typeof element === "object" && (! ("hidden" in element) || element.hidden !== true) && "type" in element && element.type === "text" &&
-    "role" in element && element.role === "canvas" && "id" in element && typeof element.id === "string" &&
-    "text" in element && typeof element.text === "string",
-  );
-}
-
-function pageStickerElements(page: EditablePage | undefined): StickerElement[] {
-  return (page?.content.elements ?? []).filter((element): element is StickerElement =>
-    !!element && typeof element === "object" && (!("hidden" in element) || element.hidden !== true) &&
-    "type" in element && element.type === "sticker" && "id" in element && typeof element.id === "string" &&
-    "emoji" in element && typeof element.emoji === "string",
-  );
-}
-
-function pageCanvasShapeElements(page: EditablePage | undefined): ShapeElement[] {
-  return (page?.content.elements ?? []).filter((element): element is ShapeElement => {
-    if (!element || typeof element !== "object" || !("id" in element) || typeof element.id !== "string" ||
-      !("type" in element) || element.type !== "shape" || !("shape" in element) ||
-      (element.shape !== "rectangle" && element.shape !== "ellipse") || !("fillColor" in element) ||
-      typeof element.fillColor !== "string" || !/^#[0-9a-fA-F]{6}$/.test(element.fillColor) ||
-      !("borderColor" in element) || typeof element.borderColor !== "string" || !/^#[0-9a-fA-F]{6}$/.test(element.borderColor) ||
-      !("borderWidth" in element) || typeof element.borderWidth !== "number" || element.borderWidth < 0 || element.borderWidth > 24 ||
-      !("opacity" in element) || typeof element.opacity !== "number" || element.opacity < 0 || element.opacity > 1 ||
-      ("hidden" in element && element.hidden === true)) return false;
-    return true;
-  });
 }
 
 function PagePrivacyManager({
@@ -521,18 +489,66 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const [book, setBook] = useState<BookDetail | null>(null);
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
+  const readerTouch = useRef<{ x: number; y: number } | null>(null);
+  const [readerMotion, setReaderMotion] = useState<"auto" | "flip" | "simple">("auto");
+  const [readerLayout, setReaderLayout] = useState<"auto" | "single" | "spread">("auto");
+  const [readerDirection, setReaderDirection] = useState<-1 | 1>(1);
+  const [compactReader, setCompactReader] = useState(false);
+  const [wideReader, setWideReader] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [supportsFlip, setSupportsFlip] = useState(true);
   const [publishing, setPublishing] = useState(false);
   const [changingPageAccess, setChangingPageAccess] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const advancedEditorDirty = useRef(false);
+  const collaborationPending = useRef(false);
+  const [collaborationState, setCollaborationState] = useState<{ pageId: string; status: string } | null>(null);
+  const collaborationStateRef = useRef<{ pageId: string; status: string } | null>(null);
+  const [hasPendingText, setHasPendingText] = useState(false);
+  const [hasCanvasDraft, setHasCanvasDraft] = useState(false);
+  const remotePageChangePending = useRef(false);
+  const bookRefreshSequence = useRef(0);
+  const remoteRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const readThrottled = useRef(false);
 
   const loadBook = async () => {
+    if (advancedEditorDirty.current) {
+      remotePageChangePending.current = true;
+      setMessage("Có chỉnh sửa Canvas chưa lưu. Hãy lưu hoặc hoàn tác trước khi đồng bộ trang.");
+      return;
+    }
+    if (readThrottled.current) {
+      remotePageChangePending.current = true;
+      return;
+    }
+    if (remoteRefreshTimer.current) clearTimeout(remoteRefreshTimer.current);
+    remoteRefreshTimer.current = null;
+    const sequence = ++bookRefreshSequence.current;
     const response = await fetch(
       `/api/photobooks/${encodeURIComponent(bookId)}`,
       { cache: "no-store", credentials: "same-origin" },
     );
+    if (sequence !== bookRefreshSequence.current) return;
+    if (collaborationPending.current) {
+      remotePageChangePending.current = true;
+      setMessage("Trang hoặc kết nối đã thay đổi. Nội dung chưa được xác nhận vẫn được giữ để bạn sao chép.");
+      return;
+    }
     if (response.status === 404 || response.status === 401 || response.status === 403) {
       setState("missing");
+      return;
+    }
+    if (response.status === 429) {
+      const seconds = Number(response.headers.get("Retry-After"));
+      const delay = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 60) * 1_000 : 1_000;
+      setMessage("Đang chờ để đồng bộ lại trang. Các nội dung hiện tại vẫn được giữ.");
+      readThrottled.current = true;
+      remoteRefreshTimer.current = setTimeout(() => {
+        remoteRefreshTimer.current = null;
+        readThrottled.current = false;
+        void loadBook();
+      }, delay);
       return;
     }
     if (!response.ok) {
@@ -540,24 +556,94 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
       return;
     }
     const data: { book?: BookDetail } = await response.json();
+    if (sequence !== bookRefreshSequence.current) return;
+    if (collaborationPending.current || advancedEditorDirty.current) {
+      remotePageChangePending.current = true;
+      setMessage("Người cộng tác đã lưu thay đổi trang. Các chỉnh sửa đang nhập của bạn được giữ; trang sẽ đồng bộ khi hoàn tất.");
+      return;
+    }
     if (data.book) {
+      remotePageChangePending.current = false;
       setBook(data.book);
       setState("ready");
+      setMessage((current) => current === "Đang chờ để đồng bộ lại trang. Các nội dung hiện tại vẫn được giữ." ? "" : current);
     } else {
       setState("missing");
     }
   };
 
+  const onAdvancedEditorDirtyChange = (dirty: boolean) => {
+    advancedEditorDirty.current = dirty;
+    setHasCanvasDraft(dirty);
+    if (!dirty && !collaborationPending.current && remotePageChangePending.current) {
+      remotePageChangePending.current = false;
+      setMessage("");
+      void loadBook();
+    }
+  };
+
+  const onCollaborationPendingChange = (pending: boolean) => {
+    collaborationPending.current = pending;
+    setHasPendingText(pending);
+    if (!pending && !advancedEditorDirty.current && remotePageChangePending.current) {
+      remotePageChangePending.current = false;
+      setMessage("");
+      void loadBook();
+    }
+  };
+
+  useEffect(() => {
+    const warnBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!collaborationPending.current && !advancedEditorDirty.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warnBeforeUnload);
+    return () => window.removeEventListener("beforeunload", warnBeforeUnload);
+  }, []);
+
+  const onRemotePageChanged = () => {
+    if (readThrottled.current) {
+      remotePageChangePending.current = true;
+      return;
+    }
+    if (remoteRefreshTimer.current) clearTimeout(remoteRefreshTimer.current);
+    remoteRefreshTimer.current = null;
+    if (advancedEditorDirty.current || collaborationPending.current) {
+      remotePageChangePending.current = true;
+      setMessage("Người cộng tác đã lưu thay đổi trang. Các chỉnh sửa đang nhập của bạn được giữ; trang sẽ đồng bộ khi hoàn tất.");
+      return;
+    }
+    setMessage("");
+    remoteRefreshTimer.current = setTimeout(() => {
+      remoteRefreshTimer.current = null;
+      void loadBook();
+    }, 1_000);
+  };
+
+  useEffect(() => () => {
+    if (remoteRefreshTimer.current) clearTimeout(remoteRefreshTimer.current);
+  }, []);
+
   useEffect(() => {
     let active = true;
-    fetch(`/api/photobooks/${encodeURIComponent(bookId)}`, {
-      cache: "no-store",
-      credentials: "same-origin",
-    })
-      .then(async (response) => {
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    const load = async () => {
+      try {
+        const response = await fetch(`/api/photobooks/${encodeURIComponent(bookId)}`, {
+          cache: "no-store",
+          credentials: "same-origin",
+        });
         if (!active) return;
         if (response.status === 404 || response.status === 401 || response.status === 403) {
           setState("missing");
+          return;
+        }
+        if (response.status === 429) {
+          const seconds = Number(response.headers.get("Retry-After"));
+          const delay = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 60) * 1_000 : 1_000;
+          setMessage("Đang chờ để đồng bộ lại trang. Các nội dung hiện tại vẫn được giữ.");
+          retryTimer = setTimeout(() => void load(), delay);
           return;
         }
         if (!response.ok) {
@@ -568,20 +654,46 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
         if (data.book) {
           setBook(data.book);
           setState("ready");
+          setMessage((current) => current === "Đang chờ để đồng bộ lại trang. Các nội dung hiện tại vẫn được giữ." ? "" : current);
         } else {
           setState("missing");
         }
-      })
-      .catch(() => {
+      } catch {
         if (active) setState("error");
-      });
+      }
+    };
+    void load();
     return () => {
       active = false;
+      if (retryTimer) clearTimeout(retryTimer);
     };
   }, [bookId]);
 
+  useEffect(() => {
+    const compact = window.matchMedia("(max-width: 700px)");
+    const wide = window.matchMedia("(min-width: 900px)");
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => {
+      setCompactReader(compact.matches);
+      setWideReader(wide.matches);
+      setReducedMotion(reduced.matches);
+      setSupportsFlip(CSS.supports("transform-style", "preserve-3d"));
+    };
+    update();
+    compact.addEventListener("change", update);
+    wide.addEventListener("change", update);
+    reduced.addEventListener("change", update);
+    return () => {
+      compact.removeEventListener("change", update);
+      wide.removeEventListener("change", update);
+      reduced.removeEventListener("change", update);
+    };
+  }, []);
+
   const publish = async () => {
-    if (!book || publishing || !window.confirm("Xuất bản bản hiện tại? Bản này sẽ được lưu thành một ấn bản cố định.")) return;
+    if (!book || publishing || !canPublish || collaborationPending.current || advancedEditorDirty.current ||
+      collaborationStateRef.current?.pageId !== displayPage?.id || collaborationStateRef.current?.status !== "saved") return;
+    if (!window.confirm("Xuất bản bản hiện tại? Bản này sẽ được lưu thành một ấn bản cố định.")) return;
     setPublishing(true);
     setMessage("");
     setError("");
@@ -619,6 +731,28 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   if (state === "error" || !book) return <section className={styles.empty} role="alert"><h1>Chưa thể mở photobook</h1><p>Hãy kiểm tra kết nối rồi thử lại.</p><Link href="/photobooks">Quay lại thư viện</Link></section>;
 
   const displayPage = book.pages.find((page) => page.id === selectedPageId) ?? book.pages[0];
+  const canPublish = !hasPendingText && !hasCanvasDraft && collaborationState?.pageId === displayPage?.id &&
+    collaborationState?.status === "saved";
+  const isReader = !book.can_edit && book.status === "published";
+  const readerIndex = book.pages.findIndex((page) => page.id === displayPage?.id);
+  const effectiveSpread = isReader && wideReader && readerLayout !== "single" && book.pages.length > 1;
+  const companionIndex = effectiveSpread
+    ? readerIndex + 1 < book.pages.length ? readerIndex + 1 : readerIndex - 1
+    : -1;
+  const companionPage = book.pages[companionIndex];
+  const companionBefore = companionIndex < readerIndex;
+  const effectiveReaderMotion = reducedMotion || !supportsFlip ||
+    readerMotion === "simple" || (readerMotion === "auto" && compactReader) ? "simple" : "flip";
+  const selectReaderPage = (pageId: string) => {
+    const nextIndex = book.pages.findIndex((page) => page.id === pageId);
+    if (!isReader || nextIndex < 0 || nextIndex === readerIndex) return;
+    setReaderDirection(nextIndex < readerIndex ? -1 : 1);
+    setSelectedPageId(pageId);
+  };
+  const turnReaderPage = (direction: -1 | 1) => {
+    const nextPage = book.pages[readerIndex + direction];
+    if (nextPage) selectReaderPage(nextPage.id);
+  };
 
   return (
     <div className={styles.shell}>
@@ -630,9 +764,12 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           🔒 {book.status === "published" ? "Bản đã xuất bản" : "Riêng tư · Bản nháp"} · {book.orientation === "portrait" ? "Khổ dọc" : "Khổ ngang"}
         </p>
         {book.status === "draft" && (
-          <button type="button" onClick={publish} disabled={publishing || changingPageAccess}>
-            {publishing ? "Đang xuất bản…" : "Xuất bản"}
-          </button>
+          <>
+            <button type="button" onClick={publish} disabled={publishing || changingPageAccess || !canPublish}>
+              {publishing ? "Đang xuất bản…" : "Xuất bản"}
+            </button>
+            {!canPublish && <p role="status">Chờ đồng bộ và lưu mọi thay đổi trước khi xuất bản.</p>}
+          </>
         )}
         {message && <p role="status">{message}</p>}
         {error && <p role="alert">{error}</p>}
@@ -642,6 +779,36 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           <p aria-live="polite">
             Trang {displayPage?.pageOrder ?? 1} / {book.pages.length}
           </p>
+          <div className={styles.historyActions}>
+            <button type="button" onClick={() => turnReaderPage(-1)} disabled={readerIndex <= 0}>Trang trước</button>
+            <button type="button" onClick={() => turnReaderPage(1)} disabled={readerIndex >= book.pages.length - 1}>Trang tiếp</button>
+          </div>
+          <div className={styles.readerMotion}>
+            <label htmlFor="reader-motion">Hiệu ứng chuyển trang</label>
+            <select
+              id="reader-motion"
+              value={readerMotion}
+              onChange={(event) => setReaderMotion(event.target.value as "auto" | "flip" | "simple")}
+            >
+              <option value="auto">Tự động</option>
+              <option value="flip">Lật trang</option>
+              <option value="simple">Chuyển đơn giản</option>
+            </select>
+            <span role="status">Đang dùng {effectiveReaderMotion === "flip" ? "lật trang" : "chuyển đơn giản"}</span>
+          </div>
+          <div className={styles.readerMotion}>
+            <label htmlFor="reader-layout">Hiển thị trang</label>
+            <select
+              id="reader-layout"
+              value={readerLayout}
+              onChange={(event) => setReaderLayout(event.target.value as "auto" | "single" | "spread")}
+            >
+              <option value="auto">Tự động</option>
+              <option value="single">Một trang</option>
+              <option value="spread" disabled={!wideReader}>Hai trang</option>
+            </select>
+            <span aria-live="polite">Đang xem {effectiveSpread ? "hai trang" : "một trang"}</span>
+          </div>
           <ol>
             {book.pages.map((page) => (
               <li key={page.id}>
@@ -649,8 +816,15 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                   type="button"
                   aria-label={`Trang ${page.pageOrder}: ${page.title}`}
                   aria-current={displayPage?.id === page.id ? "page" : undefined}
-                  onClick={() => setSelectedPageId(page.id)}
+                  onClick={() => selectReaderPage(page.id)}
                 >
+                  <PhotobookReaderCanvas
+                    elements={page.content.elements}
+                    orientation={book.orientation}
+                    background={page.content.background?.color}
+                    transition="simple"
+                    thumbnail
+                  />
                   <span>Trang {page.pageOrder}</span>
                   <strong>{page.title}</strong>
                 </button>
@@ -659,76 +833,126 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           </ol>
         </nav>
       )}
-      <section className={styles.createCard} style={displayPage?.content.background ? { backgroundColor: displayPage.content.background.color } : undefined} aria-labelledby="opening-page-title">
-        <p className={styles.kicker}>TRANG {displayPage?.pageOrder ?? 1}</p>
-        <h2 id="opening-page-title">{displayPage?.title ?? "Trang mở đầu"}</h2>
-        {pageTextElement(displayPage)?.text && <p className={styles.lede}>{pageTextElement(displayPage)?.text}</p>}
-        {book.can_edit && displayPage ? (
-          book.status === "draft" ? (
-            <>
-              <PhotobookCollaborationEditor
-                key={`${displayPage.id}:collaboration`}
+      <div
+        className={companionPage ? styles.readerSpread : undefined}
+        data-reader-layout={companionPage ? "spread" : "single"}
+      >
+        <section
+          className={styles.createCard}
+          style={{ backgroundColor: displayPage?.content.background?.color, touchAction: isReader ? "pan-y pinch-zoom" : undefined }}
+          aria-labelledby="opening-page-title"
+          tabIndex={isReader ? 0 : undefined}
+          onKeyDown={(event) => {
+            if (!isReader || event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+              event.preventDefault();
+              turnReaderPage(event.key === "ArrowLeft" ? -1 : 1);
+            }
+          }}
+          onTouchStart={(event) => {
+            readerTouch.current = null;
+            if (!isReader || event.touches.length !== 1 ||
+              (event.target instanceof Element && event.target.closest("button, a, input, textarea, select, [contenteditable]"))) return;
+            const touch = event.touches[0];
+            readerTouch.current = { x: touch.clientX, y: touch.clientY };
+          }}
+          onTouchMove={(event) => {
+            if (event.touches.length !== 1) readerTouch.current = null;
+          }}
+          onTouchCancel={() => { readerTouch.current = null; }}
+          onTouchEnd={(event) => {
+            const start = readerTouch.current;
+            readerTouch.current = null;
+            if (!start || event.touches.length !== 0 || event.changedTouches.length !== 1) return;
+            const touch = event.changedTouches[0];
+            const dx = touch.clientX - start.x;
+            const dy = touch.clientY - start.y;
+            if (Math.abs(dx) >= 50 && Math.abs(dx) > Math.abs(dy) * 2) turnReaderPage(dx < 0 ? 1 : -1);
+          }}
+        >
+          <p className={styles.kicker}>TRANG {displayPage?.pageOrder ?? 1}</p>
+          <h2 id="opening-page-title">{displayPage?.title ?? "Trang mở đầu"}</h2>
+          {!isReader && pageTextElement(displayPage)?.text && <p className={styles.lede}>{pageTextElement(displayPage)?.text}</p>}
+          {book.can_edit && displayPage ? (
+            book.status === "draft" ? (
+              <>
+                <PhotobookCollaborationEditor
+                  key={`${displayPage.id}:collaboration`}
+                  bookId={bookId}
+                  pageId={displayPage.id}
+                  title={displayPage.title}
+                  text={pageTextElement(displayPage)?.text ?? ""}
+                  role={book.can_manage_page_access ? "Owner" : "Editor"}
+                  onSaved={async () => onRemotePageChanged()}
+                  onPageChanged={onRemotePageChanged}
+                  onPendingChange={onCollaborationPendingChange}
+                  onStatusChange={(pageId, status) => {
+                    collaborationStateRef.current = { pageId, status };
+                    setCollaborationState({ pageId, status });
+                  }}
+                />
+                <PhotobookAdvancedLayoutEditor
+                  key={`${displayPage.id}:layout`}
+                  bookId={bookId}
+                  pageId={displayPage.id}
+                  pageVersion={displayPage.version}
+                  backgroundColor={displayPage.content.background?.color ?? null}
+                  orientation={book.orientation}
+                  elements={displayPage.content.elements}
+                  onSaved={loadBook}
+                  onDirtyChange={onAdvancedEditorDirtyChange}
+                />
+              </>
+            ) : (
+              <PhotobookPublishedDraftEditor
                 bookId={bookId}
                 pageId={displayPage.id}
+                version={displayPage.version}
                 title={displayPage.title}
                 text={pageTextElement(displayPage)?.text ?? ""}
-                role={book.can_manage_page_access ? "Owner" : "Editor"}
+                elementId={pageTextElement(displayPage)?.id}
                 onSaved={loadBook}
               />
-              <PhotobookAdvancedLayoutEditor
-                key={`${displayPage.id}:layout`}
-                bookId={bookId}
-                pageId={displayPage.id}
-                pageVersion={displayPage.version}
-                backgroundColor={displayPage.content.background?.color ?? null}
-                orientation={book.orientation}
-                elements={displayPage.content.elements}
-                onSaved={loadBook}
-              />
-            </>
+            )
           ) : (
-            <PhotobookPublishedDraftEditor
-              bookId={bookId}
-              pageId={displayPage.id}
-              version={displayPage.version}
-              title={displayPage.title}
-              text={pageTextElement(displayPage)?.text ?? ""}
-              elementId={pageTextElement(displayPage)?.id}
-              onSaved={loadBook}
+            <>
+              <p className={styles.help}>Nội dung này được đọc từ ấn bản đã lưu tại thời điểm xuất bản.</p>
+              <p className={styles.meta}>{displayPage?.content.elements.length ?? 0} thành phần</p>
+              {displayPage && <PhotobookReaderCanvas
+                key={displayPage.id + ":" + displayPage.version}
+                elements={displayPage.content.elements} orientation={book.orientation}
+                background={displayPage.content.background?.color}
+                transition={effectiveReaderMotion === "simple"
+                  ? "simple" : readerDirection === 1 ? "flip-forward" : "flip-backward"}
+              />}
+            </>
+          )}
+          {!isReader && displayPage && <PhotobookPageMedia bookId={bookId} pageId={displayPage.id} pageVersion={displayPage.version} elements={displayPage.content.elements} canEdit={book.can_edit && book.status === "draft"} onPlaced={loadBook} />}
+          <p className={styles.meta}>ID trang {displayPage?.id ?? "đang cập nhật"}</p>
+        </section>
+        {companionPage && (
+          <section className={`${styles.createCard} ${styles.readerCompanion} ${
+            companionBefore ? styles.readerCompanionBefore : ""
+          }`} aria-label={`Trang kề: ${companionPage.title}`}
+            style={{ backgroundColor: companionPage.content.background?.color }}>
+            <p className={styles.kicker}>TRANG {companionPage.pageOrder}</p>
+            <h2>{companionPage.title}</h2>
+            <button
+              type="button"
+              className={styles.inlineButton}
+              onClick={() => selectReaderPage(companionPage.id)}
+            >Đọc trang này</button>
+            <PhotobookReaderCanvas
+              key={companionPage.id + ":" + companionPage.version}
+              elements={companionPage.content.elements}
+              orientation={book.orientation}
+              background={companionPage.content.background?.color}
+              transition="simple"
+              companion
             />
-          )
-        ) : (
-          <>
-            <p className={styles.help}>Nội dung này được đọc từ ấn bản đã lưu tại thời điểm xuất bản.</p>
-            <p className={styles.meta}>{displayPage?.content.elements.length ?? 0} thành phần</p>
-            {pageStickerElements(displayPage).length > 0 && (
-              <div className={styles.readerStickers} role="group" aria-label="Sticker trên trang">
-                {pageStickerElements(displayPage).map((sticker) => (
-                  <span key={sticker.id} role="img" aria-label={`Sticker ${sticker.emoji}`}>{sticker.emoji}</span>
-                ))}
-              </div>
-            )}
-            {pageCanvasTextElements(displayPage).map((element) => (
-              <p className={styles.lede} style={photobookTypographyStyle(element.typography)} key={element.id}>{element.text}</p>
-            ))}
-            {pageCanvasShapeElements(displayPage).length > 0 && (
-              <div className={styles.readerCanvas} role="img" aria-label="Các hình trên trang photobook">
-                {pageCanvasShapeElements(displayPage).map((shape) => {
-                  const layout = shape.layout ?? { x: 0.4, y: 0.4, width: 0.2, height: 0.2 };
-                  return <span key={shape.id} data-element-type="shape" data-element-id={shape.id} style={{
-                    left: `${layout.x * 100}%`, top: `${layout.y * 100}%`, width: `${layout.width * 100}%`, height: `${layout.height * 100}%`,
-                    backgroundColor: shape.fillColor, border: `${shape.borderWidth}px solid ${shape.borderColor}`,
-                    borderRadius: shape.shape === "ellipse" ? "50%" : "0.15rem", opacity: shape.opacity,
-                    transform: `rotate(${shape.rotation ?? 0}deg)`,
-                  }} />;
-                })}
-              </div>
-            )}
-          </>
+          </section>
         )}
-        {displayPage && <PhotobookPageMedia bookId={bookId} pageId={displayPage.id} pageVersion={displayPage.version} elements={displayPage.content.elements} canEdit={book.can_edit && book.status === "draft"} onPlaced={loadBook} />}
-        <p className={styles.meta}>ID trang {displayPage?.id ?? "đang cập nhật"}</p>
-      </section>
+      </div>
       {book.can_manage_page_access && (
         <PagePrivacyManager
           bookId={bookId}
@@ -745,7 +969,17 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           pages={book.pages}
           deletedPages={book.deletedPages}
           selectedPageId={displayPage?.id ?? null}
-          onSelectPage={setSelectedPageId}
+          onSelectPage={(pageId) => {
+            if (pageId !== displayPage?.id && advancedEditorDirty.current) {
+              setMessage("Có chỉnh sửa Canvas chưa lưu. Hãy lưu hoặc hoàn tác trước khi chuyển trang.");
+              return;
+            }
+            if (collaborationPending.current) {
+              setMessage("Nội dung chưa được xác nhận. Hãy sao chép hoặc chờ đồng bộ trước khi chuyển trang.");
+              return;
+            }
+            setSelectedPageId(pageId);
+          }}
           onChanged={loadBook}
         />
       )}

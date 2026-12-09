@@ -2,23 +2,36 @@
 
 ## Review Overview
 
-- Last reviewed commit: `cef949bdeea3bc51bf7ba9c24c5ad0a638d807a5` (`docs: report template comparison preview`)
-- Last review timestamp: 2026-12-08 09:38 (Asia/Saigon)
+- Last reviewed commit: `1768f4e18ebd7d1946acdf1a61e9840d2e6bf3af` (`docs: record publish guard verification`)
+- Last review timestamp: 2026-12-08 21:58 (Asia/Saigon)
 - Current stage: Stage 05 — M01 Photobook; M02 export reconciliation continues
-- Overall assessment: No Critical, High, Medium, or Low findings remain open. Four findings are fixed pending production evidence; twenty-seven are verified fixed. REV-0015 now has an hourly GitHub Actions cleanup workflow prepared and disabled by default; production secrets, schedule activation, and live monitoring/retry evidence remain outstanding. REV-0004 production bucket provisioning, REV-0007 production worker supervision, and REV-0008 managed runtime memory/concurrency policy also remain deployment evidence gaps. REV-0029's audience ACL, REV-0030's Diary pagination, and REV-0031's current-Page template preview/replacement/recovery pass fresh PostgreSQL and desktop/mobile E2E regressions. M01 P0 and the full project remain incomplete.
+- Overall assessment: One Medium finding remains open: switching Pages can discard an unsaved Advanced Editor canvas draft. Four findings are fixed pending production evidence; twenty-eight are verified fixed. REV-0015 has an hourly GitHub Actions cleanup workflow prepared and disabled by default; production secrets, schedule activation, and live monitoring/retry evidence remain outstanding. REV-0004 production bucket provisioning, REV-0007 production worker supervision, and REV-0008 managed runtime memory/concurrency policy also remain deployment evidence gaps. REV-0029's audience ACL, REV-0030's Diary pagination, REV-0031's current-Page template preview/replacement/recovery, and REV-0032's bounded HEIC processing were verified with code and regression coverage. M01 P0 and the full project remain incomplete.
 - Open Critical: 0
 - Open High: 0
-- Open Medium: 0
+- Open Medium: 1 (REV-0033)
 - Open Low: 0
 - Fixed Pending Review: 4
-- Verified Fixed: 27
+- Verified Fixed: 28
+
+## Fix Verification Update — 2026-12-08 (REV-0032)
+
+- REV-0032 is `VERIFIED_FIXED`: HEIC decoding, pixel display, and PNG conversion now run in a dedicated Node worker thread. The caller enforces one deadline including decoder-queue wait and terminates the worker when the deadline expires, so synchronous WASM work cannot block the application event loop past the configured limit.
+- Added stalled-worker regressions that assert timeout rejection, worker termination, and conversion to `InvalidMediaError`. The focused HEIC suite passed 7/7 including successful decode of the real fixture; `npm run typecheck`, targeted ESLint, and `npm run build` passed.
+- Current finding counts: Open Critical 0; Open High 0; Open Medium 1 (REV-0033); Open Low 0; Fixed Pending Review 4 (REV-0004, REV-0007, REV-0008, REV-0015); Verified Fixed 28.
+- Production evidence for the four pending findings is still outstanding; no production deployment or production credentials were available in this workspace.
+
+## CI/CD Recheck — 2026-12-08
+
+- GitHub Actions Quality gates run 622 failed at `npm run test:db`; lint, typecheck, unit tests, repository audit, dependency audit, production build, and E2E passed before that step. Four SQL integration cases failed because migration 0227 rejected mutable permission-flag updates on active resource grants.
+- The fix is additive migration `0228_m10_allow_active_grant_permission_updates.sql`, preserving the applied 0227 checksum while allowing active permission updates and still preventing revoked grants from being reopened. Local `npm run test:db` then passed 92/92.
+- Commit `3d78de4ddf83764ba601a4bb684e68b4ee917093` is pushed to `origin/master`. GitHub Actions Quality gates run 48034832202 completed successfully; all 35 steps passed, including the database regression that failed on the preceding commit. The M02 cleanup workflow remains intentionally gated by its production enable variable and secrets.
 
 ## Fix Verification Update — 2026-12-08
 
 - REV-0029 and REV-0030 are `VERIFIED_FIXED` after `npm run test:db` passed 91/91 against fresh randomized databases. New acceptance tests prove Diary snapshot audience ACL enforcement and complete cursor pagination over 205 entries.
 - REV-0031 is `VERIFIED_FIXED`: current-Page preview/replacement/recovery are implemented, `npm run build` and `npm run typecheck` pass, the focused fresh-database template replacement/recovery regression passes, and authenticated desktop/mobile E2E passed 2/2. E2E used an isolated database with the current migrations because `npm run db:migrate` reports a pre-existing checksum mismatch for `0161_m02_media_export_requests.sql` in the default local database.
 - REV-0015 is now `FIXED_PENDING_REVIEW`: `.github/workflows/media-export-cleanup.yml` prepares an hourly schedule, prevents overlapping runs, uses read-only checkout, passes production credentials through GitHub secrets, and relies on the cleanup runner's bounded batches, leases, retryable failures and non-zero job result. The workflow is disabled until `M02_EXPORT_CLEANUP_ENABLED=true`; production credentials, schedule activation, and runtime monitoring/retry verification remain required.
-- Current finding counts: Open Critical 0; Open High 0; Open Medium 0; Open Low 0; Fixed Pending Review 4 (REV-0004, REV-0007, REV-0008, REV-0015); Verified Fixed 27.
+- Current finding counts: Open Critical 0; Open High 0; Open Medium 1 (REV-0032); Open Low 0; Fixed Pending Review 4 (REV-0004, REV-0007, REV-0008, REV-0015); Verified Fixed 27.
 - M01 P0 and the overall project remain incomplete. No production deployment was performed.
 
 ## Review Coverage
@@ -182,14 +195,14 @@
 - Severity: MEDIUM
 - Status: FIXED_PENDING_REVIEW
 - Affected files: `src/modules/m02/media/export-worker.server.ts`, `src/modules/m02/media/zip-archive.ts`, `src/server/private-storage.server.ts`, `src/server/media-export-artifact-http.server.ts`, `src/modules/m02/media/export-worker.test.ts`, `src/modules/m02/media/zip-archive.test.ts`, `src/server/private-storage.test.ts`, `integration/storage.test.ts`
-- Evidence: Commit `a229663820c35da749476c38067efa2264d646f1` replaces worker ZIP concatenation with `createStoredZipStream`, which computes ZIP metadata without copying payload buffers and emits media in chunks no larger than 64 KiB. The worker now validates source objects in a first streaming pass and reopens each checked stream for ZIP output, avoiding retained full-object media buffers. `PrivateStorage.writeStream` sends a known `Content-Length`, hashes the outgoing stream, and verifies Storage read-back by consuming and discarding chunks. `MediaExportArtifactService` verifies bytes and rechecks artifact authorization/expiry before returning a second integrity-checked stream to the HTTP response. Unit tests compare streamed ZIP bytes with the legacy builder and assert 64 KiB maximum chunks for ZIP, upload, and download. The local Storage integration test passed 6/6, including a real streamed upload and read-back. The supported artifact cap remains 524,288,000 bytes.
-- Actual behavior: The Build Report records current-source two-pass streaming through selection, album, and library ZIP paths. The 498 MiB single-worker local Storage path measured 128.2 MiB peak RSS (62.4 MiB increase). A later regression ran two 498 MiB workers simultaneously through actual local Storage upload, source reads, ZIP upload/read-back, and artifact delivery; reported peak was 120.6 MiB total (60.7 MiB increase). That test uses a synthetic DB/ACL projection and has not been independently rerun. The local Compose profile defines one worker service with restart behavior but no memory or replica limit, and no production worker concurrency policy is checked in.
+- Evidence: Commit `a229663820c35da749476c38067efa2264d646f1` replaces worker ZIP concatenation with `createStoredZipStream`, which computes ZIP metadata without copying payload buffers and emits media in chunks no larger than 64 KiB. The worker now validates source objects in a first streaming pass and reopens each checked stream for ZIP output, avoiding retained full-object media buffers. `PrivateStorage.writeStream` sends a known `Content-Length`, hashes the outgoing stream, and verifies Storage read-back by consuming and discarding chunks. `MediaExportArtifactService` verifies bytes and rechecks artifact authorization/expiry before returning a second integrity-checked stream to the HTTP response. Unit tests compare streamed ZIP bytes with the legacy builder and assert 64 KiB maximum chunks for ZIP, upload, and download. Rechecked `npm run test:storage` (6/6) and `npm run test:m02:rss` (2/2) against current local Storage; the supported artifact cap remains 524,288,000 bytes.
+- Actual behavior: The current-source single-worker local Storage path measured 134.1 MiB peak RSS (69.6 MiB increase) across source streaming, ZIP creation, Storage write/read-back, and artifact delivery. The two-worker run measured 134.3 MiB peak RSS, 1.8 MiB above that process's warmed baseline, across 1,044,381,696 aggregate source bytes; the test uses a synthetic DB/ACL projection. Local measurements do not determine production memory headroom. The local Compose profile defines one worker service with restart behavior but no memory or replica limit, and no production worker concurrency policy is checked in.
 - Expected behavior: Enforce resource bounds that reflect peak memory across source reads, archive assembly, upload verification, and download delivery, rather than bounding only the final archive size.
 - Reproduction steps: Run `npm test -- --run src/modules/m02/media/zip-archive.test.ts src/modules/m02/media/export-worker.test.ts src/server/private-storage.test.ts src/server/media-export-artifact-http.test.ts src/modules/m02/media/export-artifact.test.ts` and `npm run test:storage`. Both suites pass. The Build Report records the live maximum-size Storage path and a later streaming implementation; independently verify current-source measurements and establish the deployed concurrency policy.
-- Impact: The retained full-source-buffer amplification is addressed. Later streaming measurements reduce single-worker live RSS, but concurrent live Storage behavior and the runtime worker-count limit still need validation.
+- Impact: The retained full-source-buffer amplification is addressed, and current local Storage measurements now cover one and two concurrent workers. Production runtime headroom and its worker-count limit still need validation.
 - Recommended fix: Preserve streaming and current authorization/integrity checks. Follow the target-specific RSS and single-worker guidance in `Docs/M02_EXPORT_CLEANUP_DEPLOYMENT.md`; independently rerun the maximum-size measurement on the selected runtime before increasing concurrency, without changing approved product export scope or adding an unapproved quota.
-- Verification criteria: Unit and local Storage integration tests prove byte-for-byte ZIP equivalence, <=64 KiB ZIP/Storage chunks, exact Content-Length and hash verification, and streaming response bytes. **Met for deterministic application chunk bounds.** The Build Report records both a maximum-size single-worker and a two-worker live Storage RSS run on the streamed source path; independently rerun and assess those measurements, verify DB authorization separately, and document the managed runtime concurrency/memory limit before closing.
-- Remediation status: Knowns task OS-DXYG05 remains in review. Current source no longer retains media payload buffers for ZIP creation, and the report now records a concurrent live Storage benchmark. Independent rerun, authorization/runtime applicability, and a production worker concurrency policy remain outstanding.
+- Verification criteria: Unit and local Storage integration tests prove byte-for-byte ZIP equivalence, <=64 KiB ZIP/Storage chunks, exact Content-Length and hash verification, and streaming response bytes. Current-source one-worker and two-worker live local Storage RSS runs have been independently repeated. **Local implementation criteria met.** Production authorization/runtime applicability and a managed runtime concurrency/memory limit remain outstanding, so the finding stays pending production review.
+- Remediation status: Knowns task OS-DXYG05 remains in review. Current local source streaming and live Storage RSS checks passed; production authorization/runtime applicability and concurrency/memory policy remain outstanding.
 - First detected commit: Worktree based on `f7e73d8086800582d853e2f83b47dcd15fce274b` (finding is in uncommitted changes)
 - Last reviewed commit: `6beebc8ab6fab1b29b0287acebdbfbc1db6c2e4e`
 
@@ -1267,3 +1280,136 @@
 - Review notes: migration 0192 and the M02 service fix address the prior registration bind mismatch and runtime permission/budget requirements; the bounded orphan cleanup runner uses fenced database claims and UUID object keys. M02 usage links recheck source and consumer ACLs, retain independent placements, and avoid binary duplication. M05 creation validates local times against IANA-zone offsets and lists only currently readable events. M01 page image flows enforce explicit source sharing before placement; Diary snapshot links are independent and version-fenced, but the snapshot media branch does not verify destination-audience M02 access (REV-0029). The Diary timeline query has no continuation beyond its first 200 rows (REV-0030). Photobook edit migrations recheck current Book/Page Editor access and expected versions, and add lock/hidden filtering, bounded recovery, crop, layout, and template validation. The template catalog provides ten orientation-tagged templates and server-created Pages; the new comparison remains a summary/standalone preview and does not preview applying a template to the selected Page (REV-0031).
 - Refactor review: source moves and route wrappers preserve App Router URLs and align with `Docs/05_OURSPACE_CODE_RULES.md`; the committed Build Report records lint/typecheck and path-reference checks. Cumulative whitespace review found only generated Knowns task EOF blank lines. No tests or database operations were run by this reviewer; I read the Build Report/test additions as supporting evidence but did not treat their claims as a substitute for static source review.
 - Findings added: REV-0029 (MEDIUM, OPEN), REV-0030 (MEDIUM, OPEN), and REV-0031 (HIGH, OPEN). Reconciliation counts are now Open Critical 0; Open High 1; Open Medium 3; Open Low 0; Fixed Pending Review 3; Verified Fixed 24. M01 P0 and the overall project remain incomplete.
+
+## Incremental Review — 2026-12-08 (`cef949b..dc68bcd`)
+
+- Workspace: `D:\MinhQuun\Tmp\OurSpace`; branch `master`; reviewed commit `dc68bcd4713b48cdfed46cc8930d9b1b4419791f`.
+- Commit coverage: all 28 commits in `cef949bdeea3bc51bf7ba9c24c5ad0a638d807a5..dc68bcd4713b48cdfed46cc8930d9b1b4419791f`, with zero merge commits. Reviewed the individual commit list and patches, then reconciled the cumulative diff: 92 paths, 4,887 insertions, 213 deletions. Coverage included the M01 review fixes, Diary audience ACL and cursor pagination, template replacement/recovery, mobile editor controls, Photobook archive/Trash/retention lifecycle, private video upload/playback, HEIC decode/preview/export, cleanup workflow and deployment documentation, E2E/database regressions, and associated reports/tasks.
+- Full commit hash ledger, in chronological order:
+  - `7a89fe35e8469fd8995af8c0ba12757b7cee5320`
+  - `15ec763d8ed5aaf5c166881f366ee6e49147551d`
+  - `95119d10ea66978d6400b00e5d63a6597e648639`
+  - `d52b6e33088de85908ce8935d35787b89c173ab8`
+  - `24d099cd5ea8f6a94653a74b710a5e96e3538cdc`
+  - `c7190c5690d17e2d239c8985bef5c0be1acca7d6`
+  - `e07e8d073569c70a558654be177c5439c087fd95`
+  - `a73f9fa34de6937a0dacb2ad3d258e28095800cc`
+  - `f9aa359090c74cf0ed8d253ed220b44e6dd01aec`
+  - `3dd28e1625aa72822b149d6994153279f86e4916`
+  - `81b361eaa98392b40e1dba399a3a7bcd239660a4`
+  - `e237ef69d2a8f0a9042763999074f9b4e27e7293`
+  - `6c2b484f4c1217dbcfb54a28fdca39c2bd2747e2`
+  - `2225c58abcb9b7b472790cf97e2fb7af846ce83a`
+  - `2b9c439d76b953c6a0962edf53f7a4788bc1062a`
+  - `17acbdee56a298203920713a2947afbe0bff965b`
+  - `9896a628c4a05b0236ddcde800ae4bd416241493`
+  - `9a7b56115ac591818a0ea74341216cf7aefe9f69`
+  - `3c336a7451d236db62ef5ef47cbe287e44434911`
+  - `7135dfd90adf8f0783936615c70a093637b7b48f`
+  - `c9ead9ceadc919966dc7767d88b440c5f86a8251`
+  - `60154e40b841e2c626e3fe805cc0be0c1c67d1ce`
+  - `49ab10d50b275e95db33177ff70e24cebd089957`
+  - `00d6d130f4074124671dd06bba66bc54e8510bc8`
+  - `de078c83ab8b0b5c69db0f8ae8bc7ae747dd849d`
+  - `bec20a95b6e75723a4aaa6ffc6e465a22c4d6eca`
+  - `2d2e22396c732a38826d5fe003a9fa2875cd572f`
+  - `dc68bcd4713b48cdfed46cc8930d9b1b4419791f`
+- Review results: REV-0029 through REV-0031 were checked against their SQL/API/UI implementations and regression code. The Build Report records fresh-PostgreSQL and desktop/mobile E2E evidence; these tests were not rerun during this static review. The M02 cleanup workflow remains disabled absent its explicit environment setting; production secrets, activation, and monitoring remain unverified as tracked under REV-0015. Video delivery buffers up to the configured upload-size limit and does not implement byte ranges, as documented in the Build Report.
+- Static resource-limit review identified REV-0032 below. `git diff --check cef949b..dc68bcd` reports only blank lines at EOF in Knowns-generated task Markdown; no product-source whitespace issue was reported.
+- Worktree boundary: at final reconciliation, `db/migrations/0227_m01_dependency_safe_purge.sql` had a user-owned modification and `.knowns/tasks/OS-YPHTRP.md` plus its history record were untracked. These were preserved and excluded from committed review coverage. No source, migration, runtime, or test code was changed by this reviewer; only this Findings document was updated. No tests, builds, or database operations were run.
+- Coverage statement: all committed history previously recorded through `cef949b` plus these 28 subsequent commits has been reviewed. Uncommitted/untracked worktree content and production deployment evidence are outside this review range.
+
+### REV-0032 — HEIC decoding does not enforce the configured processing timeout
+
+- Stage: Stage 04
+- Module: M02 Media Library — HEIC upload and image processing
+- Severity: MEDIUM
+- Status: VERIFIED_FIXED
+- Affected files: `src/modules/media-library/media/images/decode-heic.server.ts`, `src/modules/media-library/media/images/validate-image.ts`
+- Evidence: Fixed in the worktree and verified after the review commit: `decode-heic.server.ts` starts isolated worker-thread work with the input and pixel limit; the worker performs libheif decode/display and PNG encoding. A hard deadline covers waiting for the serialized decoder slot and the worker operation; a timeout terminates the worker. The new stalled-worker regression verifies timeout rejection and termination. The HEIC unit tests passed 6/6, `npm run typecheck`, targeted ESLint, and `npm run build` passed.
+- Actual behavior: HEIC decode/display and PNG encoding run in a worker thread. If they exceed `MEDIA_DECODE_TIMEOUT_SECONDS`, the worker is terminated and validation maps the failure to `InvalidMediaError`; the application event loop remains available.
+- Expected behavior: The configured processing timeout bounds HEIC decode/display and stops decoder work after the limit, consistent with the other supported image formats.
+- Reproduction steps: Run `npm test -- --run src/modules/media-library/media/images/decode-heic.test.ts src/modules/media-library/media/images/validate-image.test.ts`; the stalled-worker regression verifies timeout rejection and actual worker termination, and the fixture test verifies successful HEIC decode.
+- Impact: A slow HEIC decode can no longer occupy the server event loop past the configured processing budget.
+- Recommended fix: None required for this finding. Keep the worker isolation, hard deadline, worker-termination regression, and existing byte/pixel-limit checks.
+- Verification criteria: **Met.** The timeout regression verifies a stalled decoder worker is terminated and the caller rejects at the configured deadline; validation maps decoder failures to `InvalidMediaError`. The real HEIC fixture continues to decode, and byte/pixel bounds remain covered.
+- First detected commit: `3c336a7451d236db62ef5ef47cbe287e44434911` (`feat(m02): support HEIC media uploads and previews`)
+- Last reviewed commit: `1768f4e18ebd7d1946acdf1a61e9840d2e6bf3af`
+
+## Incremental Review — 2026-12-08 (`dc68bcd..1768f4e`)
+
+- Workspace: `D:\MinhQuun\Tmp\OurSpace`; branch `master`; start status clean. `REVIEW_BASE=dc68bcd4713b48cdfed46cc8930d9b1b4419791f`; `REVIEW_HEAD=1768f4e18ebd7d1946acdf1a61e9840d2e6bf3af`.
+- Commit coverage: all 48 commits in the range were reviewed in chronological order; zero merge commits. Cumulative diff: 59 paths, 3,147 insertions, 405 deletions. Reviewed changes include the HEIC worker timeout and active-grant migration fix; Published Reader navigation, canvas layout, PDF rendering/overflow checks, zoom/fullscreen, page flip/spread/thumbnails; migration diagnostics; committed Page and Page-list invalidations; listener reconnect, recipient ACL rechecks and private-page behavior; concurrent canvas layout/transform/state conflicts and retry idempotency; unsaved-text preservation, throttle recovery, and Publish/unload guards. Read the linked M01 acceptance requirements, changed Knowns task notes and relevant Build Report checkpoints. No test, E2E, database, or deployment claim was accepted without checking source/test coverage.
+- Full commit hash ledger in chronological order:
+  - `3d78de4ddf83764ba601a4bb684e68b4ee917093`
+  - `052ffea83e18c2cbf40082fdefc8e86ef6ed3bdd`
+  - `d216bac7571f9c164e9b743607921dd28f3a6c08`
+  - `4d4211a01765898c85148da25ff6d7a3d0aa7998`
+  - `52ca8e331b72b83df77dba109002dd9a7af3199a`
+  - `14bc04129598570ead70972eb538e4c1d8447844`
+  - `7186f179a8bedfc8d26893b3ddca37a2c598e2ac`
+  - `0e160524069cba34955c04f7337126b5fc09f78d`
+  - `d6baa9abe0490f052472cf5dd5a855d164456ca3`
+  - `39f895a567c2d05de3889e4c8cd8913e16d0b5d0`
+  - `649507d75cddcb49a4fa4032a4c73e51029c6bae`
+  - `54fc76885f96f17527157cb22608a1e9c35be8f1`
+  - `b302e77275093b565cf9ab453a112abcc2ff6639`
+  - `f4ef7f9aebde1f146e46678905f248769a75f384`
+  - `8911360b7642a1adbdede1642cbc3ac262302dac`
+  - `ee775ebb3075da5cbed23635d29a0537dec0d5a7`
+  - `90a5eedfe350803cb53e4c1ef5d1caf0ce5b13d4`
+  - `a71a2f267c0947336e4b00e9d4dde9b8094a986c`
+  - `560c5786c7f6b16a8af024c93bfb3cc552ab0543`
+  - `f76063ee59e385f61c4916d5be606c363c568368`
+  - `04b9af07e38995cdd965179700437b05ee3a4c41`
+  - `1a05d268c1758a819496d3c995e7b1aac7bb470c`
+  - `4ef52fb9cb6c13eb2f58a4ca7fa4a2b5d8b834dc`
+  - `e7755f017e04b48ad992508c8bbaa18bdde98079`
+  - `f5673358118ca0b9d091d2188a775f539828574e`
+  - `60e2918c23942fb255e69b1a819b4b1d12dcc0aa`
+  - `b78d22bfbcf748fa23bfc7100ac19206ab65635a`
+  - `9bc957855187daa05475871f3cf8f496b7c83a9c`
+  - `626860d02e58efdfe8714d8b25eec5fa1bf2d330`
+  - `8eb20162700641f849ee8049b3e381372edbc624`
+  - `22d3d6e57a25e1eeeaa02e2d6d1580b25eb0cd4c`
+  - `770fe29835b7a9e57c44186abdfafa27feb85f70`
+  - `279ffa7a7fb33628db2ea6c7ba17e3758b19aecb`
+  - `ed45a0e9213ca726471182519bf27bf820c23cdf`
+  - `33c987678cb939cbb37c434950b24e9f05f66ca6`
+  - `5d87616e9b032b54bee4035e6adf1f4dc3401c7a`
+  - `1c1714d14249925e8d72ee7c8899fbddb3217063`
+  - `1664e7e28db53b5f32dec49b70541e3d5c852a7f`
+  - `048f06be8b42c1a012746e88256463b14c5262cf`
+  - `a6742e263bb1cbea7592ab2a4786c212ce7b521b`
+  - `4ad8d23f5757beea2d8a1262984f2e4409735aa9`
+  - `80595de407c3a0ace4d1bb8f9f459f83f35f5dea`
+  - `7a95bcd6d1f68c9be5e58797ea2f4e1ca56db5c1`
+  - `247cebbc7aea62f9f28437d9cf6d0ce635d66243`
+  - `c3979873682c3328062a9db710a8cbe057f5a0cc`
+  - `a69b08808226317587537d9c36a4f242244c3ca7`
+  - `4d194ee1cb602aa28f61c795cbeb975d697481b2`
+  - `1768f4e18ebd7d1946acdf1a61e9840d2e6bf3af`
+- Findings and verification: REV-0032 is fixed by `3d78de4`; this review reran its real-fixture and timeout unit cases (2 files / 7 tests passed) and `npm run typecheck` passed. Reader, PDF, authorization/listener and conflict/retry paths were reviewed against source, regression tests and Build Report; no database/E2E tests were rerun. `git diff --check dc68bcd..1768f4e` reports only generated Knowns task Markdown blank lines at EOF. The full task list includes OS-YPHTRP, OS-5GWEE9, OS-AKJX1C, OS-SA01KX, OS-PZPJW0, OS-4EYMVY, OS-TV51ZC, OS-VA4VPP, OS-7MQQC0, OS-QMYJBE, OS-V4PEPA, OS-643XR1, OS-70CH41, OS-FCEFVP, OS-J78ES6, OS-VPECKN, OS-86G1M7, and OS-YJ2YWM.
+- Reconciliation: no product-source changes were made. This reviewer changed only this Findings file. At final reconciliation, the only worktree modification is this ledger update. The committed review is complete through `1768f4e`; production evidence for the four pending findings and the remaining M01 P0 are still outside this code-history review.
+
+### REV-0033 — Page navigation can discard an unsaved canvas draft
+
+- Stage: Stage 05
+- Module: M01 Photobook — Advanced Editor / Page Manager
+- Related Task: OS-VPECKN (pending text draft protection); OS-70CH41 and OS-FCEFVP (canvas conflict protection)
+- Related BRD: M01 §§5.8, 5.10, 14.3
+- Severity: MEDIUM
+- Status: FIXED_PENDING_REVIEW
+- Affected files: `src/modules/photobooks/features/books/editor/detail.tsx`, `src/modules/photobooks/features/books/editor/advanced-layout-editor.tsx`
+- Evidence: In `detail.tsx`, `onAdvancedEditorDirtyChange` records `advancedEditorDirty.current` (around line 571), and `advanced-layout-editor.tsx` derives dirty state from local, unsubmitted canvas drafts (around lines 311–352). However, Page Manager's `onSelectPage` checks only `collaborationPending.current` (around lines 967–973) before calling `setSelectedPageId`. The Advanced Editor is keyed by the selected Page ID, so switching Pages unmounts its component and discards its local draft state.
+- Actual behavior: With an unsaved canvas edit, selecting another Page succeeds because the text-collaboration pending guard is false; the editor unmounts and the local canvas draft is lost. The browser `beforeunload` handler does not run for this in-app navigation.
+- Expected behavior: Preserve the canvas draft or block Page switching with an explicit save/discard decision, as the current text-collaboration guard does for pending Yjs changes.
+- Reproduction steps: Open a draft Photobook with two Pages, change a canvas element's X/Y value without saving, then select “Mở trang 2 trong trình sửa.” Return to Page 1; the editor draft is gone while the stored Page still has the old value.
+- Impact: A normal Page Manager action can silently discard the user's unsaved canvas work.
+- Recommended fix: Apply the Advanced Editor dirty state to Page Manager navigation and other state-replacing refresh paths; preserve or explicitly resolve drafts before changing the selected Page.
+- Verification criteria: A two-Page regression creates an unsaved canvas layout/text/transform draft, attempts navigation, and confirms the draft is retained or the user explicitly chooses to discard it; a saved draft still permits navigation.
+- First detected commit: `1768f4e18ebd7d1946acdf1a61e9840d2e6bf3af` (current implementation review)
+- Last reviewed commit: `51eab89a2a8826ae7b865646fe15070d9e686bdb`
+- Resolution: The Page Manager selection callback checks `advancedEditorDirty.current` before changing the selected Page and keeps the editor mounted with a clear save-or-revert message. Manual Page selection and template-create auto-selection use that callback. `loadBook` also guards both before fetching and after the response, preventing a remote refresh from replacing a dirty editor.
+- Verification: The PB-08 desktop/mobile regression now creates an unsaved X=22 layout draft at 390px, attempts Page 2 navigation, confirms Page 1 and the draft remain, then saves and navigates successfully. The focused Playwright run passed 2/2 on desktop and mobile; lint, typecheck, and the 108-route production build passed on commit `51eab89`.
+- Review state: `FIXED_PENDING_REVIEW`; task OS-7HRAJG remains in review pending independent review and CI confirmation.

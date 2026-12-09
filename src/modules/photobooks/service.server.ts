@@ -15,7 +15,10 @@ export type Photobook = {
   version: string;
 };
 
-export type PhotobookSummary = Photobook & { opening_page_id: string | null };
+export type PhotobookSummary = Photobook & {
+  opening_page_id: string | null;
+  can_manage_lifecycle: boolean;
+};
 export type PhotobookPage = {
   id: string;
   pageOrder: number;
@@ -62,6 +65,29 @@ function sessionDigest(session: string) {
   )
     throw new AuthProviderError("denied");
   return createHash("sha256").update(session).digest("hex");
+}
+
+function leaseTokenDigest(input: unknown) {
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw new AuthProviderError("invalid_input");
+  const value = input as Record<string, unknown>;
+  if (
+    Object.keys(value).length !== 1 ||
+    !Object.hasOwn(value, "leaseToken") ||
+    typeof value.leaseToken !== "string" ||
+    !/^[A-Za-z0-9_-]{43}$/.test(value.leaseToken) ||
+    Buffer.from(value.leaseToken, "base64url").toString("base64url") !== value.leaseToken
+  )
+    throw new AuthProviderError("invalid_input");
+  return createHash("sha256").update(value.leaseToken).digest("hex");
+}
+
+function mapLeaseDatabaseError(error: unknown): never {
+  if (error instanceof AuthProviderError) throw error;
+  const code = (error as { code?: string }).code;
+  if (code === "22023") throw new AuthProviderError("invalid_input");
+  if (code === "42501") throw new AuthProviderError("denied");
+  throw error;
 }
 
 function databaseFailureReason(error: unknown): string | null {
@@ -116,7 +142,7 @@ export class PhotobookService {
 
   async list(session: string): Promise<PhotobookSummary[]> {
     const result = await this.db.query<PhotobookSummary>(
-      "SELECT * FROM app_internal.list_photobooks($1)",
+      "SELECT * FROM app_internal.list_photobook_library($1)",
       [sessionDigest(session)],
     );
     return result.rows;
@@ -405,7 +431,7 @@ export class PhotobookService {
     if (
       Object.keys(value).some(
         (key) =>
-          !["commandId", "expectedVersion", "elementId", "layout", "confirmed"].includes(key),
+          !["commandId", "expectedVersion", "elementId", "layout", "confirmed", "leaseToken"].includes(key),
       ) ||
       !uuid(value.commandId) ||
       !Number.isSafeInteger(value.expectedVersion) ||
@@ -418,6 +444,7 @@ export class PhotobookService {
     )
       throw new AuthProviderError("invalid_input");
 
+    const leaseHash = leaseTokenDigest({ leaseToken: value.leaseToken });
     const layout = value.layout as Record<string, unknown>;
     const keys = Object.keys(layout).sort();
     if (
@@ -440,7 +467,7 @@ export class PhotobookService {
       const result = await this.db.query<{
         update_photobook_page_element_layout: string;
       }>(
-        "SELECT app_internal.update_photobook_page_element_layout($1,$2,$3,$4,$5,$6,$7::jsonb,$8)",
+        "SELECT app_internal.update_photobook_page_element_layout($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9)",
         [
           tokenHash,
           value.commandId,
@@ -450,6 +477,7 @@ export class PhotobookService {
           value.elementId,
           JSON.stringify(layout),
           value.confirmed,
+          leaseHash,
         ],
       );
       if (result.rows[0]?.update_photobook_page_element_layout !== pageId)
@@ -472,6 +500,83 @@ export class PhotobookService {
     }
   }
 
+  async acquirePageElementEditLease(
+    session: string,
+    bookId: string,
+    pageId: string,
+    elementId: string,
+    input: unknown,
+  ): Promise<{ acquired: boolean; expiresAt: string }> {
+    const sessionHash = sessionDigest(session);
+    const leaseHash = leaseTokenDigest(input);
+    if (!uuid(bookId) || !uuid(pageId) || !uuid(elementId))
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{
+        acquired: boolean;
+        expires_at: Date | string;
+      }>(
+        "SELECT acquired, expires_at FROM app_internal.acquire_photobook_element_edit_lease($1,$2,$3,$4,$5)",
+        [sessionHash, bookId, pageId, elementId, leaseHash],
+      );
+      const row = result.rows[0];
+      if (!row || typeof row.acquired !== "boolean" || !row.expires_at)
+        throw new AuthProviderError("denied");
+      return {
+        acquired: row.acquired,
+        expiresAt: row.expires_at instanceof Date ? row.expires_at.toISOString() : row.expires_at,
+      };
+    } catch (error) {
+      return mapLeaseDatabaseError(error);
+    }
+  }
+
+  async renewPageElementEditLease(
+    session: string,
+    bookId: string,
+    pageId: string,
+    elementId: string,
+    input: unknown,
+  ): Promise<{ renewed: boolean }> {
+    const sessionHash = sessionDigest(session);
+    const leaseHash = leaseTokenDigest(input);
+    if (!uuid(bookId) || !uuid(pageId) || !uuid(elementId))
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ renewed: boolean }>(
+        "SELECT app_internal.renew_photobook_element_edit_lease($1,$2,$3,$4,$5) AS renewed",
+        [sessionHash, bookId, pageId, elementId, leaseHash],
+      );
+      if (typeof result.rows[0]?.renewed !== "boolean") throw new AuthProviderError("denied");
+      return { renewed: result.rows[0].renewed };
+    } catch (error) {
+      return mapLeaseDatabaseError(error);
+    }
+  }
+
+  async releasePageElementEditLease(
+    session: string,
+    bookId: string,
+    pageId: string,
+    elementId: string,
+    input: unknown,
+  ): Promise<{ released: boolean }> {
+    const sessionHash = sessionDigest(session);
+    const leaseHash = leaseTokenDigest(input);
+    if (!uuid(bookId) || !uuid(pageId) || !uuid(elementId))
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ released: boolean }>(
+        "SELECT app_internal.release_photobook_element_edit_lease($1,$2,$3,$4,$5) AS released",
+        [sessionHash, bookId, pageId, elementId, leaseHash],
+      );
+      if (typeof result.rows[0]?.released !== "boolean") throw new AuthProviderError("denied");
+      return { released: result.rows[0].released };
+    } catch (error) {
+      return mapLeaseDatabaseError(error);
+    }
+  }
+
 
   async updatePageImageCrop(
     session: string,
@@ -485,10 +590,11 @@ export class PhotobookService {
     ) throw new AuthProviderError("invalid_input");
     const value = input as Record<string, unknown>;
     if (
-      Object.keys(value).some((key) => !["commandId", "expectedVersion", "elementId", "crop", "confirmed"].includes(key)) ||
+      Object.keys(value).some((key) => !["commandId", "expectedVersion", "elementId", "crop", "confirmed", "leaseToken"].includes(key)) ||
       !uuid(value.commandId) || !Number.isSafeInteger(value.expectedVersion) || Number(value.expectedVersion) < 1 ||
       !uuid(value.elementId) || !Object.hasOwn(value, "crop") || value.confirmed !== true
     ) throw new AuthProviderError("invalid_input");
+    const leaseHash = leaseTokenDigest({ leaseToken: value.leaseToken });
     let crop: { zoom: number; x: number; y: number } | null = null;
     if (value.crop !== null) {
       if (!value.crop || typeof value.crop !== "object" || Array.isArray(value.crop))
@@ -504,9 +610,9 @@ export class PhotobookService {
 
     try {
       const result = await this.db.query<{ set_photobook_page_image_crop: string }>(
-        "SELECT app_internal.set_photobook_page_image_crop($1,$2,$3,$4,$5,$6,$7::jsonb,$8)",
+        "SELECT app_internal.set_photobook_page_image_crop($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9)",
         [tokenHash, value.commandId, bookId, pageId, value.expectedVersion, value.elementId,
-          crop === null ? null : JSON.stringify(crop), value.confirmed],
+          crop === null ? null : JSON.stringify(crop), value.confirmed, leaseHash],
       );
       if (result.rows[0]?.set_photobook_page_image_crop !== pageId)
         throw new AuthProviderError("denied");
@@ -554,6 +660,7 @@ export class PhotobookService {
             "rotation",
             "layerAction",
             "confirmed",
+            "leaseToken",
           ].includes(key),
       ) ||
       !uuid(value.commandId) ||
@@ -572,12 +679,13 @@ export class PhotobookService {
       value.confirmed !== true
     )
       throw new AuthProviderError("invalid_input");
+    const leaseHash = leaseTokenDigest({ leaseToken: value.leaseToken });
 
     try {
       const result = await this.db.query<{
         update_photobook_page_element_transform: string;
       }>(
-        "SELECT app_internal.update_photobook_page_element_transform($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+        "SELECT app_internal.update_photobook_page_element_transform($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
         [
           tokenHash,
           value.commandId,
@@ -588,6 +696,7 @@ export class PhotobookService {
           value.rotation,
           value.layerAction,
           value.confirmed,
+          leaseHash,
         ],
       );
       if (result.rows[0]?.update_photobook_page_element_transform !== pageId)

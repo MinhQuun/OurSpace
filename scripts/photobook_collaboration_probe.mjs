@@ -140,6 +140,48 @@ try {
   const ownerAcks = listenForDurableUpdates(owner.provider);
   const editorAcks = listenForDurableUpdates(editor.provider);
   await Promise.all([connect(owner, url), connect(editor, url)]);
+  const otherBookTicket = await issueTicket(OWNER_TOKEN, process.env.VIEWER_BOOK_ID, process.env.VIEWER_PAGE_ID);
+  const otherBook = makeProvider(otherBookTicket, `photobook:${process.env.VIEWER_BOOK_ID}:page:${process.env.VIEWER_PAGE_ID}`);
+  await connect(otherBook, url);
+  let otherBookNotifications = 0;
+  otherBook.provider.on("stateless", ({ payload }) => { if (JSON.parse(payload).type === "page-changed") otherBookNotifications++; });
+  const ownerPageChanged = waitFor(owner.provider, "stateless", ({ payload }) => JSON.parse(payload).type === "page-changed");
+  const editorPageChanged = waitFor(editor.provider, "stateless", ({ payload }) => JSON.parse(payload).type === "page-changed");
+  const rollbackClient = await pool.connect();
+  let rolledBackEvent = false;
+  const watchRollback = ({ payload }) => { if (JSON.parse(payload).type === "page-changed") rolledBackEvent = true; };
+  owner.provider.on("stateless", watchRollback);
+  try {
+    await rollbackClient.query("BEGIN");
+    await rollbackClient.query("UPDATE m01.pages SET version=version+1,page_order=page_order+100 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
+    await rollbackClient.query("ROLLBACK");
+  } finally {
+    rollbackClient.release();
+  }
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  owner.provider.off("stateless", watchRollback);
+  assert.equal(rolledBackEvent, false);
+  await pool.query("UPDATE m01.pages SET version=version+1 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
+  await Promise.all([ownerPageChanged, editorPageChanged]);
+  const listener = await pool.query("SELECT pid FROM pg_stat_activity WHERE application_name=$1 AND datname=current_database()", ["ourspace_photobook_page_listener"]);
+  assert.equal(listener.rows.length, 1);
+  const resynced = waitFor(owner.provider, "stateless", ({ payload }) => JSON.parse(payload).type === "page-changed", 8_000);
+  await pool.query("SELECT pg_terminate_backend($1)", [listener.rows[0].pid]);
+  await pool.query("UPDATE m01.pages SET version=version+1 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
+  await resynced;
+  const replacementListener = await pool.query("SELECT pid FROM pg_stat_activity WHERE application_name=$1 AND datname=current_database()", ["ourspace_photobook_page_listener"]);
+  assert.equal(replacementListener.rows.length, 1);
+  assert.notEqual(replacementListener.rows[0].pid, listener.rows[0].pid);
+  const afterReconnect = waitFor(editor.provider, "stateless", ({ payload }) => JSON.parse(payload).type === "page-changed", 8_000);
+  await pool.query("UPDATE m01.pages SET version=version+1 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
+  await afterReconnect;
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  otherBookNotifications = 0;
+  const pageListChanged = waitFor(owner.provider, "stateless", ({ payload }) => JSON.parse(payload).type === "page-changed");
+  await pool.query("UPDATE m01.pages SET page_order=page_order+100 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
+  await pageListChanged;
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(otherBookNotifications, 0);
   const deniedSessions = [
     { token: OWNER_TOKEN, name: documentName },
     {
@@ -212,6 +254,8 @@ try {
   for (const websocket of websockets.splice(0)) websocket.destroy();
   for (const document of docs.splice(0)) document.destroy();
   await server.destroy();
+  const remainingListeners = await pool.query("SELECT count(*)::int AS count FROM pg_stat_activity WHERE application_name=$1 AND datname=current_database()", ["ourspace_photobook_page_listener"]);
+  assert.equal(remainingListeners.rows[0].count, 0);
 
   server = createCollaborationServer({ pool, port: 0 });
   await server.listen();
@@ -235,8 +279,14 @@ try {
     [BOOK_ID, PAGE_ID],
   )).rows[0].count);
   const revoked = waitFor(reconnected.provider, "close", undefined, 5_000);
-  reconnected.document.getText("page-title").insert(0, "revoked-write");
+  let revokedNotification = false;
+  reconnected.provider.on("stateless", ({ payload }) => {
+    if (JSON.parse(payload).type === "page-changed") revokedNotification = true;
+  });
+  await pool.query("UPDATE m01.pages SET version=version+1 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
   await revoked;
+  assert.equal(revokedNotification, false);
+  reconnected.document.getText("page-title").insert(0, "revoked-write");
   assert.equal(reconnected.provider.hasUnsyncedChanges, true);
   await new Promise((resolve) => setTimeout(resolve, 150));
   const afterDeniedUpdate = Number((await pool.query(
@@ -255,7 +305,7 @@ try {
   assert.equal(Number((await pool.query(
     "SELECT version FROM m01.pages WHERE id=$1",
     [PAGE_ID],
-  )).rows[0].version), 4);
+  )).rows[0].version), 8);
 
   process.stdout.write(JSON.stringify({
     result: "passed",

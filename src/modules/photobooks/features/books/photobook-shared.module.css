@@ -172,6 +172,41 @@
   border-radius: 50%;
   color: var(--muted);
 }
+.libraryFilters,
+.lifecycleActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.libraryFilters {
+  margin: 0 0 1rem;
+}
+.libraryFilters button,
+.lifecycleActions button {
+  min-height: 44px;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.55rem;
+  padding: 0.55rem 0.85rem;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.libraryFilters button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--success-bg);
+}
+.libraryFilters button:focus-visible,
+.lifecycleActions button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.libraryFilters button:disabled,
+.lifecycleActions button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
 .bookGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
@@ -278,6 +313,9 @@
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
+.lifecycleActions {
+  margin-top: 0.55rem;
+}
 .empty {
   padding: 2rem;
   border: 1px dashed var(--line-strong);
@@ -340,6 +378,59 @@
   font-size: 0.9rem;
   font-weight: 700;
 }
+
+.readerSpread {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+
+.readerSpread > * {
+  min-width: 0;
+}
+
+.readerCompanionBefore {
+  order: -1;
+}
+
+.readerCompanion h2 {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 899px) {
+  .readerSpread {
+    grid-template-columns: 1fr;
+  }
+}
+
+
+.readerMotion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.readerMotion select {
+  min-height: 44px;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+
+.readerMotion select:focus-visible {
+  outline: 3px solid var(--focus);
+}
+
+.readerMotion span {
+  color: var(--muted);
+}
+
 .readerNav ol {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
@@ -362,7 +453,7 @@
   text-align: left;
   cursor: pointer;
 }
-.readerNav button span {
+.readerNav button > span {
   color: var(--muted);
   font-size: 0.78rem;
 }

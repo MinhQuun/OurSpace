@@ -2,6 +2,7 @@
 import argparse
 import secrets
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,9 +14,17 @@ def compose(*args, **kwargs):
 
 
 def sql(statement, database='ourspace'):
-    return compose('exec', '-T', 'db', 'psql', '-X', '-q', '-A', '-t',
-                   '-v', 'ON_ERROR_STOP=1', '-U', 'ourspace_owner', '-d', database,
-                   input=statement, text=True, encoding='utf-8', capture_output=True).stdout.strip()
+    try:
+        result = compose('exec', '-T', 'db', 'psql', '-X', '-q', '-A', '-t',
+                         '-v', 'ON_ERROR_STOP=1', '-U', 'ourspace_owner', '-d', database,
+                         input=statement, text=True, encoding='utf-8', capture_output=True)
+    except subprocess.CalledProcessError as error:
+        if error.stdout:
+            sys.stderr.write(error.stdout)
+        if error.stderr:
+            sys.stderr.write(error.stderr)
+        raise
+    return result.stdout.strip()
 
 
 def start():

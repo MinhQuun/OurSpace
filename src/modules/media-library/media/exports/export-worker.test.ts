@@ -204,6 +204,63 @@ describe("MediaExportWorker finalization recovery", () => {
     })]);
   });
 
+  it("exports HEIC originals with the HEIC extension and exact original bytes", async () => {
+    const mediaId = "00000000-0000-4000-8000-000000000071";
+    const sourceBytes = Buffer.from("synthetic private HEIC source bytes");
+    const objectKey = "00000000-0000-4000-8000-000000000072";
+    let archive: Buffer<ArrayBufferLike> = Buffer.alloc(0);
+    const query = vi.fn(async (statement: string) => {
+      if (statement.includes("claim_media_export_job"))
+        return { rows: [{
+          job_id: "00000000-0000-4000-8000-000000000073",
+          actor_id: "00000000-0000-4000-8000-000000000074",
+          scope: "selection",
+          album_id: null,
+          media_ids: [mediaId],
+          lease_token: "00000000-0000-4000-8000-000000000075",
+        }] };
+      if (statement.includes("resolve_media_export_source"))
+        return { rows: [{
+          bucket: "media",
+          object_key: objectKey,
+          byte_size: sourceBytes.byteLength,
+          sha256: createHash("sha256").update(sourceBytes).digest("hex"),
+          original_name: "chart.heic",
+          mime_type: "image/heic",
+          title: "Synthetic HEIC",
+          album_title: null,
+          memory_date: null,
+          tags: [],
+          source_variant_id: null,
+        }] };
+      if (statement.includes("complete_media_export_job"))
+        return { rows: [{ complete_media_export_job: true }] };
+      if (statement.includes("fail_media_export_job"))
+        return { rows: [{ fail_media_export_job: true }] };
+      return { rows: [{ record_media_export_progress: true }] };
+    });
+    const storage = {
+      openReadStream: vi.fn(async () => readableBytes(sourceBytes)),
+      writeStream: vi.fn(async (location: { bucket: string; object_key: string; byte_size: number }, stream: ReadableStream<Uint8Array>) => {
+        archive = await collectStream(stream);
+        return withDigest(location, archive);
+      }),
+      remove: vi.fn(async () => undefined),
+    };
+    const worker = new MediaExportWorker({ query } as never, storage as never, 1024 * 1024);
+
+    await expect(worker.processNext()).resolves.toBe("completed");
+    expect(readStoredZipEntry(archive, `media/${mediaId}.heic`)).toEqual(sourceBytes);
+    const manifest = JSON.parse(readStoredZipEntry(archive, "manifest.json").toString("utf8"));
+    expect(manifest.items).toEqual([expect.objectContaining({
+      id: mediaId,
+      originalName: "chart.heic",
+      mimeType: "image/heic",
+      archivePath: `media/${mediaId}.heic`,
+      byteSize: sourceBytes.byteLength,
+    })]);
+  });
+
   it("removes an unreferenced artifact after a queued cancellation wins finalization", async () => {
     const sourceBytes = Buffer.from("image");
     let objectKey = "";

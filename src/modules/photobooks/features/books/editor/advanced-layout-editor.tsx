@@ -1,7 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ElementEditLeaseClient } from "./element-edit-lease";
 import styles from "./advanced-layout-editor.module.css";
 import {
   matchesCanvasHistoryTarget,
@@ -12,8 +13,6 @@ import {
 import {
   DEFAULT_PHOTOBOOK_TYPOGRAPHY,
   PHOTOBOOK_FONT_FAMILIES,
-  parsePhotobookTypography,
-  parsePhotobookImageCrop,
   photobookImageCropStyle,
   type PhotobookImageCrop,
   type PhotobookTypography,
@@ -22,27 +21,7 @@ import {
 type Layout = CanvasLayout;
 type PhotobookShape = "rectangle" | "ellipse";
 type ShapeStyle = { fillColor: string; borderColor: string; borderWidth: number; opacity: number };
-type LayoutElement = {
-  id: string;
-  type: "text" | "image" | "sticker" | "shape";
-  text?: string;
-  typography: PhotobookTypography;
-  shape?: PhotobookShape;
-  fillColor?: string;
-  borderColor?: string;
-  borderWidth?: number;
-  opacity?: number;
-  emoji?: string;
-  mediaId?: string;
-  variantId?: string | null;
-  crop: PhotobookImageCrop;
-  layout?: Layout;
-  rotation: number;
-  layerOrder: number;
-  hidden: boolean;
-  locked: boolean;
-  fallback: Layout;
-};
+import { getPhotobookCanvasElements as getElements, type LayoutElement } from "../page-layout";
 const STICKERS = [
   { emoji: "❤️", label: "Trái tim" },
   { emoji: "✨", label: "Lấp lánh" },
@@ -140,98 +119,18 @@ type PointerDrag = {
   rect: DOMRect;
   layout: Layout;
   moved: boolean;
+  lease: ElementEditLeaseClient;
+  ready: boolean;
+  acquiring: boolean;
+  captureTarget: HTMLElement;
+  renewTimer: number | null;
+  lastX: number;
+  lastY: number;
+  finished: boolean;
 };
 
 function isElement(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
-}
-
-function isLayout(value: unknown): value is Layout {
-  if (!isElement(value)) return false;
-  return [value.x, value.y, value.width, value.height].every(
-    (coordinate) => typeof coordinate === "number" && Number.isFinite(coordinate),
-  );
-}
-
-function getElements(elements: unknown[]): LayoutElement[] {
-  return elements.flatMap((value, index) => {
-    if (!isElement(value) || typeof value.id !== "string") return [];
-    if (
-      value.type !== "text" &&
-      value.type !== "image" &&
-      value.type !== "sticker" &&
-      value.type !== "shape"
-    )
-      return [];
-    if (value.type === "text" && typeof value.text !== "string") return [];
-    if (value.type === "sticker" && typeof value.emoji !== "string") return [];
-    if (
-      value.type === "shape" &&
-      ((value.shape !== "rectangle" && value.shape !== "ellipse") ||
-        typeof value.fillColor !== "string" ||
-        !/^#[0-9a-fA-F]{6}$/.test(value.fillColor) ||
-        typeof value.borderColor !== "string" ||
-        !/^#[0-9a-fA-F]{6}$/.test(value.borderColor) ||
-        !Number.isInteger(value.borderWidth) ||
-        Number(value.borderWidth) < 0 ||
-        Number(value.borderWidth) > 24 ||
-        typeof value.opacity !== "number" ||
-        !Number.isFinite(value.opacity) ||
-        value.opacity < 0 ||
-        value.opacity > 1)
-    )
-      return [];
-    if (
-      value.type === "image" &&
-      (typeof value.mediaId !== "string" ||
-        !(value.variantId === null || typeof value.variantId === "string"))
-    )
-      return [];
-
-    const layout = isLayout(value.layout) ? value.layout : undefined;
-    const fallback: Layout =
-      value.type === "text"
-        ? { x: 0.08, y: 0.08 + Math.min(index, 3) * 0.16, width: 0.84, height: 0.16 }
-        : value.type === "sticker"
-          ? { x: 0.82, y: 0.03, width: 0.13, height: 0.13 }
-          : value.type === "shape"
-            ? { x: 0.32, y: 0.34, width: 0.36, height: 0.24 }
-            : {
-                x: 0.1 + (index % 2) * 0.06,
-                y: 0.32 + Math.min(index, 3) * 0.05,
-                width: 0.78,
-                height: 0.52,
-              };
-    return [
-      {
-        id: value.id,
-        type: value.type,
-        text: typeof value.text === "string" ? value.text : undefined,
-        typography: parsePhotobookTypography(value.typography),
-        shape: value.shape === "rectangle" || value.shape === "ellipse" ? value.shape : undefined,
-        fillColor: typeof value.fillColor === "string" ? value.fillColor : undefined,
-        borderColor: typeof value.borderColor === "string" ? value.borderColor : undefined,
-        borderWidth: typeof value.borderWidth === "number" ? value.borderWidth : undefined,
-        opacity: typeof value.opacity === "number" ? value.opacity : undefined,
-        emoji: typeof value.emoji === "string" ? value.emoji : undefined,
-        mediaId: typeof value.mediaId === "string" ? value.mediaId : undefined,
-        variantId: typeof value.variantId === "string" ? value.variantId : null,
-        crop: parsePhotobookImageCrop(value.crop),
-        layout,
-        rotation:
-          typeof value.rotation === "number" &&
-          Number.isFinite(value.rotation) &&
-          value.rotation >= -180 &&
-          value.rotation <= 180
-            ? value.rotation
-            : 0,
-        layerOrder: index,
-        hidden: value.hidden === true,
-        locked: value.locked === true,
-        fallback,
-      },
-    ];
-  });
 }
 
 function validLayout(layout: Layout) {
@@ -251,7 +150,11 @@ function validLayout(layout: Layout) {
   );
 }
 
-async function readCurrentPageVersion(bookId: string, pageId: string): Promise<number | null> {
+function readCurrentPageVersion(version: unknown): number | null {
+  return typeof version === "number" ? version : null;
+}
+
+async function readCurrentLayoutTarget(bookId: string, pageId: string, elementId: string) {
   try {
     const response = await fetch(`/api/photobooks/${encodeURIComponent(bookId)}`, {
       cache: "no-store",
@@ -259,15 +162,17 @@ async function readCurrentPageVersion(bookId: string, pageId: string): Promise<n
     });
     if (!response.ok) return null;
     const result = (await response.json()) as {
-      book?: { pages?: Array<{ id?: unknown; version?: unknown }> };
+      book?: { pages?: Array<{ id?: unknown; version?: unknown; content?: { elements?: unknown } }> };
     };
     const page = result.book?.pages?.find((candidate) => candidate.id === pageId);
-    return page && typeof page.version === "number" ? page.version : null;
+    const version = readCurrentPageVersion(page?.version);
+    if (!page || version === null || !Array.isArray(page.content?.elements)) return null;
+    const element = getElements(page.content.elements).find((candidate) => candidate.id === elementId);
+    return { version, element };
   } catch {
     return null;
   }
 }
-
 function snapshotElement(element: LayoutElement): CanvasSnapshot {
   return {
     layout: element.layout ?? element.fallback,
@@ -302,6 +207,7 @@ export default function PhotobookAdvancedLayoutEditor({
   orientation,
   elements,
   onSaved,
+  onDirtyChange,
 }: {
   bookId: string;
   pageId: string;
@@ -310,6 +216,7 @@ export default function PhotobookAdvancedLayoutEditor({
   orientation: "portrait" | "landscape";
   elements: unknown[];
   onSaved: () => Promise<void>;
+  onDirtyChange: (dirty: boolean) => void;
 }) {
   const canvasRef = useRef<HTMLDivElement>(null);
   const mobileToolsToggleRef = useRef<HTMLButtonElement>(null);
@@ -320,6 +227,7 @@ export default function PhotobookAdvancedLayoutEditor({
   const [viewportZoom, setViewportZoom] = useState(1);
   const [viewportPan, setViewportPan] = useState({ x: 0, y: 0 });
   const pointerDrag = useRef<PointerDrag | null>(null);
+  const activeDragLeases = useRef(new Set<ElementEditLeaseClient>());
   const latestLayouts = useRef<Record<string, Layout>>({});
   const pendingRequest = useRef<Command | null>(null);
   const pendingTransformRequest = useRef<TransformCommand | null>(null);
@@ -382,6 +290,7 @@ export default function PhotobookAdvancedLayoutEditor({
     canRedo: false,
   });
   const [feedback, setFeedback] = useState("");
+  const lastReportedDirty = useRef<boolean | null>(null);
   const canvasElements = getElements(elements);
   const visibleElements = canvasElements.filter((element) => !element.hidden);
   const selected = canvasElements.find((element) => element.id === selectedId);
@@ -407,6 +316,59 @@ export default function PhotobookAdvancedLayoutEditor({
           opacity: selected.opacity ?? 1,
         })
       : newShapeStyle;
+
+  const activeElement = (id: string) => canvasElements.find((element) => element.id === id);
+  const hasUnsubmittedDrafts =
+    Object.entries(layouts).some(([id, value]) => {
+      const element = activeElement(id);
+      return !!element && JSON.stringify(value) !== JSON.stringify(element.layout ?? element.fallback);
+    }) ||
+    Object.entries(rotations).some(([id, value]) => {
+      const element = activeElement(id);
+      return !!element && value !== element.rotation;
+    }) ||
+    Object.entries(textDrafts).some(([id, value]) => {
+      const element = activeElement(id);
+      return !!element && value !== (element.type === "text" ? element.text ?? "" : "");
+    }) ||
+    Object.entries(imageCropDrafts).some(([id, value]) => {
+      const element = activeElement(id);
+      return !!element && JSON.stringify(value) !== JSON.stringify(element.type === "image" ? element.crop : null);
+    }) ||
+    Object.entries(typographyDrafts).some(([id, value]) => {
+      const element = activeElement(id);
+      return !!element && JSON.stringify(value) !== JSON.stringify(element.type === "text" ? element.typography : null);
+    }) ||
+    Object.entries(shapeStyleDrafts).some(([id, value]) => {
+      const element = activeElement(id);
+      return !!element && JSON.stringify(value) !== JSON.stringify(element.type === "shape" ? {
+        fillColor: element.fillColor ?? "#F4C7D9",
+        borderColor: element.borderColor ?? "#7C3F5C",
+        borderWidth: element.borderWidth ?? 0,
+        opacity: element.opacity ?? 1,
+      } : null);
+    }) ||
+    (backgroundSelection?.version === pageVersion && backgroundSelection.color !== (backgroundColor ?? "#fffdf8")) ||
+    newText !== "Văn bản mới";
+  const editorBusy = saving || pending || transformSaving || transformPending || stateSaving || statePending ||
+    stickerSaving || stickerPending || textElementSaving || textElementPending || textEditSaving || textEditPending ||
+    typographySaving || typographyPending || imageCropSaving || imageCropPending || shapeSaving || shapePending ||
+    shapeStyleSaving || shapeStylePending || backgroundSaving || backgroundPending;
+  const editorDirty = editorBusy || hasUnsubmittedDrafts;
+
+  useEffect(() => {
+    if (lastReportedDirty.current === editorDirty) return;
+    lastReportedDirty.current = editorDirty;
+    onDirtyChange(editorDirty);
+  }, [editorDirty, onDirtyChange]);
+
+  useEffect(() => {
+    const leases = activeDragLeases.current;
+    return () => {
+      for (const lease of leases) void lease.release().catch(() => undefined);
+      leases.clear();
+    };
+  }, []);
 
   const syncHistoryAvailability = () =>
     setHistoryAvailability({
@@ -459,6 +421,7 @@ export default function PhotobookAdvancedLayoutEditor({
     retry = false,
     expectedVersion = pageVersion,
     trackHistory = true,
+    heldLease: ElementEditLeaseClient | null = null,
   ): Promise<boolean> => {
     if (
       saving ||
@@ -491,18 +454,51 @@ export default function PhotobookAdvancedLayoutEditor({
     }
     setSaving(true);
     setFeedback("");
+    let ownedLease: ElementEditLeaseClient | null = null;
+    let renewalTimer: number | null = null;
     try {
       let requestCommand = command;
       if (!retry && trackHistory) {
-        const currentVersion = await readCurrentPageVersion(bookId, pageId);
-        if (currentVersion === null) {
+        const current = await readCurrentLayoutTarget(bookId, pageId, element.id);
+        if (!current) {
           pendingRequest.current = null;
           pendingLayoutHistory.current = null;
           setFeedback("Không thể kiểm tra phiên bản trang mới nhất trước khi lưu.");
           return false;
         }
-        requestCommand = { ...command, expectedVersion: currentVersion };
+        const originalLayout = element.layout ?? element.fallback;
+        const latestLayout = current.element?.layout ?? current.element?.fallback;
+        if (!current.element || current.element.locked || !latestLayout ||
+          latestLayout.x !== originalLayout.x || latestLayout.y !== originalLayout.y ||
+          latestLayout.width !== originalLayout.width || latestLayout.height !== originalLayout.height) {
+          pendingRequest.current = null;
+          pendingLayoutHistory.current = null;
+          setFeedback("Lớp đã thay đổi ở nơi khác. Bản chỉnh sửa của bạn được giữ; hãy tải lại và kiểm tra trước khi lưu.");
+          return false;
+        }
+        requestCommand = { ...command, expectedVersion: current.version };
         pendingRequest.current = requestCommand;
+      }
+      const lease = heldLease ?? new ElementEditLeaseClient(bookId, pageId, element.id);
+      if (!heldLease) {
+        ownedLease = lease;
+        const acquired = await lease.acquire();
+        if (acquired.kind !== "acquired") {
+          if (!retry) {
+            pendingRequest.current = null;
+            pendingLayoutHistory.current = null;
+          }
+          setFeedback(acquired.kind === "busy"
+            ? "Lớp này đang được chỉnh sửa ở phiên khác. Bản nháp bố cục được giữ."
+            : "Không thể lấy quyền sửa bố cục. Bản nháp được giữ để thử lại.");
+          return false;
+        }
+        renewalTimer = window.setInterval(() => { void lease.renew().catch(() => undefined); }, 5_000);
+      }
+      const leaseToken = lease.heldToken;
+      if (!leaseToken) {
+        setFeedback("Quyền sửa bố cục đã hết hiệu lực. Bản nháp được giữ để thử lại.");
+        return false;
       }
       const response = await fetch(
         `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(element.id)}/layout`,
@@ -510,7 +506,7 @@ export default function PhotobookAdvancedLayoutEditor({
           method: "PATCH",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(requestCommand),
+          body: JSON.stringify({ ...requestCommand, leaseToken }),
         },
       );
       if (!response.ok) {
@@ -554,6 +550,8 @@ export default function PhotobookAdvancedLayoutEditor({
       setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng thao tác đã gửi.");
       return false;
     } finally {
+      if (renewalTimer !== null) window.clearInterval(renewalTimer);
+      if (ownedLease) void ownedLease.release().catch(() => undefined);
       setSaving(false);
     }
   };
@@ -594,17 +592,35 @@ export default function PhotobookAdvancedLayoutEditor({
     }
     setTransformSaving(true);
     setFeedback("");
+    const lease = new ElementEditLeaseClient(bookId, pageId, command.elementId);
+    let renewalTimer: number | null = null;
     try {
+      const acquired = await lease.acquire();
+      if (acquired.kind !== "acquired") {
+        setTransformPending(true);
+        setFeedback(acquired.kind === "busy"
+          ? "Lớp đang được chỉnh sửa ở phiên khác. Thay đổi vẫn được giữ."
+          : "Không thể xác nhận quyền sửa lớp. Thay đổi vẫn được giữ.");
+        return false;
+      }
+      renewalTimer = window.setInterval(() => { void lease.renew(); }, 5_000);
       let requestCommand = command;
       if (!retry && trackHistory) {
-        const currentVersion = await readCurrentPageVersion(bookId, pageId);
-        if (currentVersion === null) {
+        const current = await readCurrentLayoutTarget(bookId, pageId, element.id);
+        if (!current) {
           pendingTransformRequest.current = null;
           pendingTransformHistory.current = null;
           setFeedback("Không thể kiểm tra phiên bản trang mới nhất trước khi lưu.");
           return false;
         }
-        requestCommand = { ...command, expectedVersion: currentVersion };
+        if (!current.element || current.element.locked ||
+          current.element.rotation !== element.rotation || current.element.layerOrder !== element.layerOrder) {
+          pendingTransformRequest.current = null;
+          pendingTransformHistory.current = null;
+          setFeedback("Lớp đã thay đổi ở nơi khác. Bản chỉnh sửa xoay được giữ; hãy tải lại và kiểm tra trước khi lưu.");
+          return false;
+        }
+        requestCommand = { ...command, expectedVersion: current.version };
         pendingTransformRequest.current = requestCommand;
       }
       const response = await fetch(
@@ -613,7 +629,7 @@ export default function PhotobookAdvancedLayoutEditor({
           method: "PATCH",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(requestCommand),
+          body: JSON.stringify({ ...requestCommand, leaseToken: lease.heldToken }),
         },
       );
       if (!response.ok) {
@@ -658,6 +674,8 @@ export default function PhotobookAdvancedLayoutEditor({
       setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh xoay/thứ tự lớp.");
       return false;
     } finally {
+      if (renewalTimer !== null) window.clearInterval(renewalTimer);
+      await lease.release().catch(() => false);
       setTransformSaving(false);
     }
   };
@@ -704,14 +722,20 @@ export default function PhotobookAdvancedLayoutEditor({
     try {
       let requestCommand = command;
       if (!retry && trackHistory) {
-        const currentVersion = await readCurrentPageVersion(bookId, pageId);
-        if (currentVersion === null) {
+        const current = await readCurrentLayoutTarget(bookId, pageId, element.id);
+        if (!current) {
           pendingStateRequest.current = null;
           pendingStateHistory.current = null;
           setFeedback("Không thể kiểm tra phiên bản trang mới nhất trước khi lưu.");
           return false;
         }
-        requestCommand = { ...command, expectedVersion: currentVersion };
+        if (!current.element || current.element.hidden !== element.hidden || current.element.locked !== element.locked) {
+          pendingStateRequest.current = null;
+          pendingStateHistory.current = null;
+          setFeedback("Trạng thái lớp đã thay đổi ở nơi khác. Hãy tải lại và kiểm tra trước khi thay đổi.");
+          return false;
+        }
+        requestCommand = { ...command, expectedVersion: current.version };
         pendingStateRequest.current = requestCommand;
       }
       const response = await fetch(
@@ -785,6 +809,8 @@ export default function PhotobookAdvancedLayoutEditor({
     if (!entry) return;
     setSaving(true);
     setFeedback("");
+    let historyLayoutLease: ElementEditLeaseClient | null = null;
+    let historyLeaseRenewal: number | null = null;
     try {
       const currentResponse = await fetch(`/api/photobooks/${encodeURIComponent(bookId)}`, {
         cache: "no-store",
@@ -874,6 +900,23 @@ export default function PhotobookAdvancedLayoutEditor({
         return;
       }
       const target = direction === "undo" ? entry.before : entry.after;
+      if (entry.kind === "layout" || entry.kind === "crop" || entry.kind === "transform") {
+        historyLayoutLease = new ElementEditLeaseClient(bookId, pageId, entry.elementId);
+        const acquired = await historyLayoutLease.acquire();
+        if (acquired.kind !== "acquired") {
+          setFeedback(acquired.kind === "busy"
+            ? "Lớp đang được chỉnh sửa ở phiên khác. Lịch sử vẫn được giữ."
+            : "Không thể lấy quyền sửa lớp để áp dụng lịch sử. Lịch sử vẫn được giữ.");
+          return;
+        }
+        historyLeaseRenewal = window.setInterval(() => {
+          void historyLayoutLease?.renew().catch(() => undefined);
+        }, 5_000);
+        if (!historyLayoutLease.heldToken) {
+          setFeedback("Quyền sửa lớp đã hết hiệu lực. Lịch sử vẫn được giữ.");
+          return;
+        }
+      }
       const command = {
         commandId: crypto.randomUUID(),
         expectedVersion: page.version,
@@ -889,11 +932,11 @@ export default function PhotobookAdvancedLayoutEditor({
             : `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(entry.elementId)}/state`;
       const body =
         entry.kind === "layout"
-          ? { ...command, layout: target.layout }
+          ? { ...command, layout: target.layout, leaseToken: historyLayoutLease!.heldToken }
           : entry.kind === "crop"
-            ? { ...command, crop: target.crop ?? null }
+            ? { ...command, crop: target.crop ?? null, leaseToken: historyLayoutLease!.heldToken }
             : entry.kind === "transform"
-            ? { ...command, rotation: target.rotation, layerAction: `set:${target.layerOrder}` }
+            ? { ...command, rotation: target.rotation, layerAction: `set:${target.layerOrder}`, leaseToken: historyLayoutLease!.heldToken }
             : { ...command, hidden: target.hidden, locked: target.locked };
       const response = await fetch(endpoint, {
         method: "PATCH",
@@ -933,6 +976,8 @@ export default function PhotobookAdvancedLayoutEditor({
     } catch {
       setFeedback("Không thể kết nối để kiểm tra hoặc lưu lịch sử Canvas.");
     } finally {
+      if (historyLeaseRenewal !== null) window.clearInterval(historyLeaseRenewal);
+      if (historyLayoutLease) void historyLayoutLease.release().catch(() => undefined);
       setSaving(false);
     }
   };
@@ -1081,6 +1126,7 @@ export default function PhotobookAdvancedLayoutEditor({
       pendingTextElementRequest.current = null;
       setTextElementPending(false);
       setSelectedId(command.elementId);
+      setNewText("Văn bản mới");
       setFeedback("Đã thêm văn bản vào trang.");
       await onSaved();
     } catch {
@@ -1462,10 +1508,20 @@ export default function PhotobookAdvancedLayoutEditor({
     if (!retry) pendingImageCropRequest.current = { elementId, command };
     setImageCropSaving(true);
     setFeedback("");
+    const lease = new ElementEditLeaseClient(bookId, pageId, elementId);
+    let renewalTimer: number | null = null;
     try {
+      const acquired = await lease.acquire();
+      if (acquired.kind !== "acquired") {
+        setFeedback(acquired.kind === "busy"
+          ? "Lớp ảnh đang được chỉnh sửa ở phiên khác. Bản nháp vẫn được giữ."
+          : "Không thể xác nhận quyền sửa lớp ảnh. Bản nháp vẫn được giữ.");
+        return;
+      }
+      renewalTimer = window.setInterval(() => { void lease.renew(); }, 5_000);
       const response = await fetch(
         `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(elementId)}/crop`,
-        { method: "PATCH", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) },
+        { method: "PATCH", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...command, leaseToken: lease.heldToken }) },
       );
       if (!response.ok) {
         if ([400, 403, 404, 409].includes(response.status)) {
@@ -1499,6 +1555,8 @@ export default function PhotobookAdvancedLayoutEditor({
       setImageCropPending(true);
       setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh lưu khung cắt.");
     } finally {
+      if (renewalTimer !== null) window.clearInterval(renewalTimer);
+      await lease.release().catch(() => false);
       setImageCropSaving(false);
     }
   };
@@ -1512,7 +1570,13 @@ export default function PhotobookAdvancedLayoutEditor({
     if (!canvas) return;
     navigationPointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (navigationPointers.current.size >= 2) {
-      pointerDrag.current = null;
+      const drag = pointerDrag.current;
+      if (drag) {
+        pointerDrag.current = null;
+        latestLayouts.current = { ...latestLayouts.current, [drag.elementId]: drag.layout };
+        setLayouts(latestLayouts.current);
+        releaseDragLease(drag);
+      }
       panGesture.current = null;
       const [first, second] = [...navigationPointers.current.values()];
       pinchGesture.current = { distance: Math.max(1, Math.hypot(second.x - first.x, second.y - first.y)), zoom: viewportZoom };
@@ -1551,6 +1615,21 @@ export default function PhotobookAdvancedLayoutEditor({
     }
   };
 
+  const releaseDragLease = (drag: PointerDrag) => {
+    if (drag.renewTimer !== null) window.clearInterval(drag.renewTimer);
+    activeDragLeases.current.delete(drag.lease);
+    void drag.lease.release().catch(() => undefined);
+  };
+
+  const stopDragAfterLeaseLoss = (drag: PointerDrag) => {
+    if (pointerDrag.current !== drag) return;
+    pointerDrag.current = null;
+    latestLayouts.current = { ...latestLayouts.current, [drag.elementId]: drag.layout };
+    setLayouts(latestLayouts.current);
+    setFeedback("Quyền kéo lớp đã hết hiệu lực. Bản nháp trước khi kéo vẫn được giữ.");
+    releaseDragLease(drag);
+  };
+
   const startPointer = (
     event: React.PointerEvent<HTMLElement>,
     element: LayoutElement,
@@ -1566,7 +1645,8 @@ export default function PhotobookAdvancedLayoutEditor({
       textEditSaving ||
       textEditPending ||
       element.locked ||
-      event.button !== 0
+      pointerDrag.current !== null ||
+      (event.pointerType !== "touch" && event.button !== 0)
     )
       return;
     const canvas = canvasRef.current;
@@ -1574,7 +1654,8 @@ export default function PhotobookAdvancedLayoutEditor({
     const layout = layouts[element.id] ?? element.layout ?? element.fallback;
     event.preventDefault();
     setSelectedId(element.id);
-    pointerDrag.current = {
+    const lease = new ElementEditLeaseClient(bookId, pageId, element.id);
+    const drag: PointerDrag = {
       pointerId: event.pointerId,
       elementId: element.id,
       mode,
@@ -1583,16 +1664,58 @@ export default function PhotobookAdvancedLayoutEditor({
       rect: canvas.getBoundingClientRect(),
       layout,
       moved: false,
+      lease,
+      ready: false,
+      acquiring: false,
+      captureTarget: event.currentTarget,
+      renewTimer: null,
+      lastX: event.clientX,
+      lastY: event.clientY,
+      finished: false,
     };
-    event.currentTarget.setPointerCapture(event.pointerId);
+    pointerDrag.current = drag;
+    activeDragLeases.current.add(lease);
+    drag.captureTarget.setPointerCapture(event.pointerId);
   };
 
-  const movePointer = (event: React.PointerEvent<HTMLDivElement>) => {
-    const drag = pointerDrag.current;
-    if (!drag || event.pointerId !== drag.pointerId) return;
-    const deltaX = (event.clientX - drag.x) / drag.rect.width;
-    const deltaY = (event.clientY - drag.y) / drag.rect.height;
-    if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 3) return;
+  const acquireDragLease = (drag: PointerDrag) => {
+    drag.acquiring = true;
+    void drag.lease.acquire().then((result) => {
+      if (pointerDrag.current !== drag) {
+        releaseDragLease(drag);
+        return;
+      }
+      if (result.kind !== "acquired") {
+        pointerDrag.current = null;
+        releaseDragLease(drag);
+        if (drag.captureTarget.hasPointerCapture(drag.pointerId))
+          drag.captureTarget.releasePointerCapture(drag.pointerId);
+        setFeedback(result.kind === "busy"
+          ? "Lớp này đang được chỉnh sửa ở phiên khác. Hãy thử lại sau."
+          : "Không thể lấy quyền kéo lớp. Hãy kiểm tra quyền và kết nối rồi thử lại.");
+        return;
+      }
+      drag.ready = true;
+      drag.renewTimer = window.setInterval(() => {
+        void drag.lease.renew().then((renewed) => {
+          if (!renewed) stopDragAfterLeaseLoss(drag);
+        }).catch(() => stopDragAfterLeaseLoss(drag));
+      }, 5_000);
+      applyPointerPosition(drag, drag.lastX, drag.lastY);
+      if (drag.finished) commitPointerDrag(drag);
+    }).catch(() => {
+      if (pointerDrag.current === drag) {
+        pointerDrag.current = null;
+        setFeedback("Không thể kết nối để lấy quyền kéo lớp. Hãy thử lại.");
+      }
+      releaseDragLease(drag);
+    });
+  };
+
+  const applyPointerPosition = (drag: PointerDrag, x: number, y: number) => {
+    const deltaX = (x - drag.x) / drag.rect.width;
+    const deltaY = (y - drag.y) / drag.rect.height;
+    if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < 3) return;
     drag.moved = true;
     const next =
       drag.mode === "move"
@@ -1610,14 +1733,59 @@ export default function PhotobookAdvancedLayoutEditor({
     setLayouts(latestLayouts.current);
   };
 
+  const movePointer = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = pointerDrag.current;
+    if (!drag || event.pointerId !== drag.pointerId || drag.finished) return;
+    drag.lastX = event.clientX;
+    drag.lastY = event.clientY;
+    if (!drag.ready && !drag.acquiring && Math.hypot(drag.lastX - drag.x, drag.lastY - drag.y) >= 3)
+      acquireDragLease(drag);
+    if (drag.ready) applyPointerPosition(drag, drag.lastX, drag.lastY);
+  };
+
+  const commitPointerDrag = (drag: PointerDrag) => {
+    if (pointerDrag.current !== drag) return;
+    pointerDrag.current = null;
+    if (!drag.moved) {
+      releaseDragLease(drag);
+      return;
+    }
+    const element = canvasElements.find((item) => item.id === drag.elementId);
+    const layout = latestLayouts.current[drag.elementId] ?? drag.layout;
+    if (element && validLayout(layout)) {
+      void submitLayout(element, layout, false, pageVersion, true, drag.lease)
+        .finally(() => releaseDragLease(drag));
+    } else {
+      releaseDragLease(drag);
+    }
+  };
+
   const finishPointer = (event: React.PointerEvent<HTMLDivElement>) => {
     const drag = pointerDrag.current;
     if (!drag || event.pointerId !== drag.pointerId) return;
+    drag.lastX = event.clientX;
+    drag.lastY = event.clientY;
+    drag.finished = true;
+    if (!drag.acquiring && !drag.ready && Math.hypot(drag.lastX - drag.x, drag.lastY - drag.y) >= 3)
+      acquireDragLease(drag);
+    if (!drag.acquiring && !drag.ready) {
+      pointerDrag.current = null;
+      releaseDragLease(drag);
+      return;
+    }
+    if (drag.ready) {
+      applyPointerPosition(drag, drag.lastX, drag.lastY);
+      commitPointerDrag(drag);
+    }
+  };
+
+  const cancelPointer = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = pointerDrag.current;
+    if (!drag || event.pointerId !== drag.pointerId) return;
     pointerDrag.current = null;
-    if (!drag.moved) return;
-    const element = canvasElements.find((item) => item.id === drag.elementId);
-    const layout = latestLayouts.current[drag.elementId] ?? drag.layout;
-    if (element && validLayout(layout)) void submitLayout(element, layout);
+    latestLayouts.current = { ...latestLayouts.current, [drag.elementId]: drag.layout };
+    setLayouts(latestLayouts.current);
+    releaseDragLease(drag);
   };
 
   const changeSelected = (field: keyof Layout, value: string) => {
@@ -1901,7 +2069,7 @@ export default function PhotobookAdvancedLayoutEditor({
         onPointerMove={(event) => { movePointer(event); moveCanvasNavigation(event); }}
         onPointerUp={(event) => { finishPointer(event); finishCanvasNavigation(event); }}
         onPointerCancel={(event) => {
-          if (pointerDrag.current?.pointerId === event.pointerId) pointerDrag.current = null;
+          cancelPointer(event);
           finishCanvasNavigation(event);
         }}
       >
@@ -2415,7 +2583,12 @@ export default function PhotobookAdvancedLayoutEditor({
               onChange={(event) => {
                 const rotation = Number(event.target.value);
                 if (Number.isFinite(rotation))
-                  setRotations((current) => ({ ...current, [selected.id]: rotation }));
+                  setRotations((current) => {
+                    const next = { ...current };
+                    if (rotation === selected.rotation) delete next[selected.id];
+                    else next[selected.id] = rotation;
+                    return next;
+                  });
               }}
             />
           </label>

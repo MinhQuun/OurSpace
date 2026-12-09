@@ -29,6 +29,9 @@ function createHandler(options?: {
     transitionLifecycle: vi.fn(async (_session, id, input) => ({ bookId: id, action: input.action })),
     updatePageText: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     updatePageLayout: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
+    acquirePageElementEditLease: vi.fn(async () => ({ acquired: true, expiresAt: "2026-12-09T03:00:00.000Z" })),
+    renewPageElementEditLease: vi.fn(async () => ({ renewed: true })),
+    releasePageElementEditLease: vi.fn(async () => ({ released: true })),
     updatePageImageCrop: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     updatePageTransform: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     updatePageElementState: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
@@ -382,6 +385,51 @@ describe("photobook HTTP boundary", () => {
       elementId,
     });
     expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+  });
+
+  it("authorizes, budgets, and keeps Page element lease outcomes non-disclosing", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const elementId = "50000000-0000-4000-8000-000000000001";
+    const leasePath = `/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}/lease`;
+    const body = { leaseToken: "B".repeat(42) + "A" };
+    const acquired = await handler.pageElementLeasePOST(
+      request(leasePath, { method: "POST", body }), bookId, pageId, elementId,
+    );
+    expect(acquired.status).toBe(200);
+    expect(await acquired.json()).toEqual({ acquired: true, expiresAt: "2026-12-09T03:00:00.000Z" });
+    expect(photobooks.acquirePageElementEditLease).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, elementId, body);
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+
+    photobooks.acquirePageElementEditLease.mockResolvedValueOnce({ acquired: false, expiresAt: "2026-12-09T03:00:00.000Z" });
+    const busy = await handler.pageElementLeasePOST(request(leasePath, { method: "POST", body }), bookId, pageId, elementId);
+    expect(busy.status).toBe(409);
+    const busyPayload = await busy.json();
+    expect(busyPayload).toEqual({ acquired: false, expiresAt: "2026-12-09T03:00:00.000Z" });
+    expect(JSON.stringify(busyPayload)).not.toContain("holder");
+
+    const renewed = await handler.pageElementLeasePATCH(request(leasePath, { method: "PATCH", body }), bookId, pageId, elementId);
+    expect(renewed.status).toBe(200);
+    expect(await renewed.json()).toEqual({ renewed: true });
+    const released = await handler.pageElementLeaseDELETE(request(leasePath, { method: "DELETE", body }), bookId, pageId, elementId);
+    expect(released.status).toBe(200);
+    expect(await released.json()).toEqual({ released: true });
+
+    const crossSite = await handler.pageElementLeasePOST(
+      request(leasePath, { method: "POST", body, headers: { origin: "https://example.invalid" } }),
+      bookId, pageId, elementId,
+    );
+    expect(crossSite.status).toBe(403);
+    const invalidQuery = await handler.pageElementLeasePATCH(
+      request(`${leasePath}?extra=1`, { method: "PATCH", body }), bookId, pageId, elementId,
+    );
+    expect(invalidQuery.status).toBe(400);
+    const limited = createHandler({ allowed: false });
+    const rateLimited = await limited.handler.pageElementLeaseDELETE(
+      request(leasePath, { method: "DELETE", body }), bookId, pageId, elementId,
+    );
+    expect(rateLimited.status).toBe(429);
+    expect(limited.photobooks.releasePageElementEditLease).not.toHaveBeenCalled();
   });
 
   it("authenticates and rate-limits Page image crop mutations", async () => {

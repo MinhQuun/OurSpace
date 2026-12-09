@@ -1,0 +1,170 @@
+.viewport {
+  width: 100%;
+  max-width: 800px;
+  margin-inline: auto;
+  overflow: auto;
+}
+
+.flipForward {
+  animation: reader-flip-forward 420ms ease-out both;
+  transform-origin: left center;
+}
+
+.flipBackward {
+  animation: reader-flip-backward 420ms ease-out both;
+  transform-origin: right center;
+}
+
+.simple {
+  animation: reader-simple 180ms ease-out both;
+}
+
+@keyframes reader-flip-forward {
+  from {
+    opacity: 0.45;
+    transform: perspective(1200px) rotateY(-55deg);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(1200px) rotateY(0);
+  }
+}
+
+@keyframes reader-flip-backward {
+  from {
+    opacity: 0.45;
+    transform: perspective(1200px) rotateY(55deg);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(1200px) rotateY(0);
+  }
+}
+
+@keyframes reader-simple {
+  from {
+    opacity: 0.65;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flipForward,
+  .flipBackward,
+  .simple {
+    animation: none;
+  }
+}
+
+.thumbnailViewport {
+  width: 120px;
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  border-radius: 0.3rem;
+  pointer-events: none;
+}
+
+.viewport:fullscreen {
+  box-sizing: border-box;
+  max-width: none;
+  height: 100vh;
+  padding: 1rem;
+  background: var(--surface);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.controls button {
+  min-height: 44px;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.controls button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.controls button:focus-visible {
+  outline: 3px solid var(--focus);
+}
+
+.controls output {
+  min-width: 4rem;
+  text-align: center;
+  font-weight: 700;
+}
+
+.canvas {
+  position: relative;
+  transform-origin: top left;
+  background: #fff;
+  isolation: isolate;
+}
+
+.element {
+  position: absolute;
+  box-sizing: border-box;
+  transform-origin: center;
+}
+
+.text {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.text:focus-visible {
+  outline: 3px solid var(--focus);
+}
+
+.sticker {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  font-size: 48px;
+}
+
+.shape {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border-style: solid;
+}
+
+.image {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.image p {
+  padding: 0.5rem;
+  background: var(--surface);
+}
+
+.help {
+  font-size: 0.85rem;
+  color: var(--muted);
+}

@@ -1,0 +1,19 @@
+Quality gates — tạm dừng CI tự động
+
+Trạng thái hiện tại:
+- Quality gates không tự chạy khi push lên master.
+- Vẫn có thể chạy thủ công bằng GitHub Actions > Quality gates > Run workflow.
+- Workflow M02 expired export cleanup vẫn chạy theo lịch, không bị thay đổi.
+
+Bật lại khi muốn chạy CI tự động:
+1. Mở .github/workflows/quality.yml.
+2. Trong mục on:, thêm lại:
+   push:
+     branches: [master]
+3. Giữ workflow_dispatch để tiếp tục chạy thủ công.
+4. Commit và push thay đổi.
+
+Câu lệnh nhắc Codex:
+"Bật lại Quality gates tự động khi push lên master."
+
+Lưu ý: Các workflow chạy thủ công vẫn có thể gửi thông báo email nếu thất bại.

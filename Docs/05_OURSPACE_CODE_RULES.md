@@ -117,3 +117,16 @@ import { PhotobookService } from "@/modules/photobooks/service.server";
 - Khi đổi tên thư mục, cập nhật mọi import source và các bảng hướng dẫn đang dùng. Coi đường dẫn cũ trong báo cáo build/review đã hoàn tất là lịch sử; không viết lại bằng chứng cũ hoặc tài liệu nguồn đã duyệt chỉ để xóa đường dẫn cũ.
 - Giữ phạm vi refactor tập trung. Bảo toàn thay đổi chưa commit của người dùng, lịch sử migration, URL API công khai và mã phân hệ đã duyệt.
 - Trước khi kết thúc thay đổi cấu trúc, kiểm tra danh sách file thay đổi, tìm tham chiếu tới đường dẫn cũ và chạy các kiểm tra tĩnh phù hợp. Ghi rõ những kiểm tra không chạy.
+
+## 7. Quy tắc CI/CD và kiểm chứng
+
+- CI là bằng chứng cuối cùng cho commit được kiểm tra. Sau khi push, đối chiếu workflow run với đúng SHA mới nhất; không dùng run của commit cũ hoặc chỉ rerun workflow cũ để kết luận thay đổi mới đã xanh.
+- Chỉ báo CI thành công khi mọi job và bước bắt buộc của đúng commit đều hoàn tất thành công. Kiểm tra các bước bị bỏ qua; không xem lỗi hoặc test chưa chạy là thành công.
+- Trước khi push, chạy lệnh gây lỗi và các kiểm tra liên quan tại chỗ nếu môi trường cho phép. Sau khi sửa, chạy lint, typecheck, unit tests và build theo phạm vi workflow; ghi rõ những kiểm tra bị chặn bởi môi trường.
+- Giữ runner và phiên bản browser ổn định theo phiên bản đã được kiểm chứng. Khi thay đổi runner, browser hoặc bước cài dependency, xác nhận run mới thực sự dùng cấu hình đó.
+- Đặt timeout đủ cho toàn bộ workflow và các bước cài đặt chậm, dựa trên thời gian quan sát được. Khi tăng timeout, nêu rõ bước nào cần thời gian; không dùng timeout lớn để che một bước bị treo.
+- Với Playwright, đăng ký `waitForResponse` trước thao tác kích hoạt request. Dùng assertion chờ trạng thái giao diện cuối cùng thay vì đọc ngay sau click, reload hoặc animation.
+- So sánh kết quả với nguồn dữ liệu có độ chính xác tương ứng. Ví dụ, input phần trăm có thể làm tròn còn layout trong database giữ số thập phân; không so hai giá trị bằng nhau nếu khác độ chính xác.
+- Giữ fixture hợp lệ cho luồng thành công. Chỉ đưa nội dung tràn trang hoặc tài nguyên lỗi vào fixture của bài kiểm tra chuyên về lỗi đó.
+- Không che CI đỏ bằng cách bỏ test, thêm skip, retry mù hoặc nới kỳ vọng. Sửa nguyên nhân gốc, giữ regression test cho lỗi đã gặp và chạy lại trên commit mới.
+- Không thể bảo đảm mọi lần chạy CI đều thành công vì runner và dịch vụ bên ngoài có thể lỗi tạm thời. Quy tắc này yêu cầu lỗi phải được nhìn thấy, truy đúng commit, sửa hoặc ghi rõ giới hạn; không báo xanh khi chưa có bằng chứng.

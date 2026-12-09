@@ -13,10 +13,10 @@ type TrashedItem = {
   expires_at: string;
 };
 
-const moduleLabel = (m: string) => {
-  switch (m) {
+const moduleLabel = (item: Pick<TrashedItem, "source_module" | "source_type">) => {
+  switch (item.source_module) {
     case "M01":
-      return "Ảnh ảnh";
+      return item.source_type === "photobook" ? "Photobook" : "Nhật ký";
     case "M02":
       return "Thư viện phương tiện";
     case "M03":
@@ -34,7 +34,7 @@ const moduleLabel = (m: string) => {
     case "M09":
       return "Tương tác đôi";
     default:
-      return m;
+      return item.source_module;
   }
 };
 
@@ -315,7 +315,7 @@ export default function TrashPanel() {
                     <div>
                       <strong>{item.title_key}</strong>
                       <span style={{ opacity: 0.7, marginLeft: "0.5rem" }}>
-                        {moduleLabel(item.source_module)}
+                      {moduleLabel(item)}
                       </span>
                     </div>
                     <div style={{ fontSize: "0.875rem", opacity: 0.7 }}>
@@ -341,7 +341,13 @@ export default function TrashPanel() {
                     <button
                       type="button"
                       className="button"
-                      disabled={busy || !!pending}
+                      disabled={
+                        busy ||
+                        !!pending ||
+                        (item.source_module === "M01" &&
+                          item.source_type === "photobook" &&
+                          new Date(item.expires_at) > new Date())
+                      }
                       onClick={() => mutate("purge", item.id)}
                     >
                       Xóa vĩnh viễn
