@@ -1399,7 +1399,7 @@
 - Related Task: OS-VPECKN (pending text draft protection); OS-70CH41 and OS-FCEFVP (canvas conflict protection)
 - Related BRD: M01 §§5.8, 5.10, 14.3
 - Severity: MEDIUM
-- Status: OPEN
+- Status: FIXED_PENDING_REVIEW
 - Affected files: `src/modules/photobooks/features/books/editor/detail.tsx`, `src/modules/photobooks/features/books/editor/advanced-layout-editor.tsx`
 - Evidence: In `detail.tsx`, `onAdvancedEditorDirtyChange` records `advancedEditorDirty.current` (around line 571), and `advanced-layout-editor.tsx` derives dirty state from local, unsubmitted canvas drafts (around lines 311–352). However, Page Manager's `onSelectPage` checks only `collaborationPending.current` (around lines 967–973) before calling `setSelectedPageId`. The Advanced Editor is keyed by the selected Page ID, so switching Pages unmounts its component and discards its local draft state.
 - Actual behavior: With an unsaved canvas edit, selecting another Page succeeds because the text-collaboration pending guard is false; the editor unmounts and the local canvas draft is lost. The browser `beforeunload` handler does not run for this in-app navigation.
@@ -1409,4 +1409,7 @@
 - Recommended fix: Apply the Advanced Editor dirty state to Page Manager navigation and other state-replacing refresh paths; preserve or explicitly resolve drafts before changing the selected Page.
 - Verification criteria: A two-Page regression creates an unsaved canvas layout/text/transform draft, attempts navigation, and confirms the draft is retained or the user explicitly chooses to discard it; a saved draft still permits navigation.
 - First detected commit: `1768f4e18ebd7d1946acdf1a61e9840d2e6bf3af` (current implementation review)
-- Last reviewed commit: `1768f4e18ebd7d1946acdf1a61e9840d2e6bf3af`
+- Last reviewed commit: `51eab89a2a8826ae7b865646fe15070d9e686bdb`
+- Resolution: The Page Manager selection callback checks `advancedEditorDirty.current` before changing the selected Page and keeps the editor mounted with a clear save-or-revert message. Manual Page selection and template-create auto-selection use that callback. `loadBook` also guards both before fetching and after the response, preventing a remote refresh from replacing a dirty editor.
+- Verification: The PB-08 desktop/mobile regression now creates an unsaved X=22 layout draft at 390px, attempts Page 2 navigation, confirms Page 1 and the draft remain, then saves and navigates successfully. The focused Playwright run passed 2/2 on desktop and mobile; lint, typecheck, and the 108-route production build passed on commit `51eab89`.
+- Review state: `FIXED_PENDING_REVIEW`; task OS-7HRAJG remains in review pending independent review and CI confirmation.
