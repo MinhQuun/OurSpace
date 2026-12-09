@@ -933,6 +933,10 @@ export class PhotobookService {
       return { pageId };
     } catch (error) {
       if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (reason === "denied") throw new AuthProviderError("denied");
+      if (reason === "conflict") throw new AuthProviderError("conflict");
+      if (reason === "invalid_input") throw new AuthProviderError("invalid_input");
       const code = (error as { code?: string }).code;
       if (code === "22023" || code === "22003") throw new AuthProviderError("invalid_input");
       if (code === "40001") throw new AuthProviderError("conflict");
@@ -1112,7 +1116,7 @@ export class PhotobookService {
     const value = input as Record<string, unknown>;
     if (
       Object.keys(value).some(
-        (key) => !["commandId", "expectedVersion", "text", "confirmed"].includes(key),
+        (key) => !["commandId", "expectedVersion", "text", "confirmed", "leaseToken"].includes(key),
       ) ||
       !uuid(value.commandId) ||
       !Number.isSafeInteger(value.expectedVersion) ||
@@ -1121,9 +1125,10 @@ export class PhotobookService {
       value.confirmed !== true
     )
       throw new AuthProviderError("invalid_input");
+    const leaseHash = leaseTokenDigest({ leaseToken: value.leaseToken });
     try {
       const result = await this.db.query<{ edit_photobook_canvas_text: string }>(
-        "SELECT app_internal.edit_photobook_canvas_text($1,$2,$3,$4,$5,$6,$7,$8)",
+        "SELECT app_internal.edit_photobook_canvas_text($1,$2,$3,$4,$5,$6,$7,$8,$9)",
         [
           tokenHash,
           value.commandId,
@@ -1133,6 +1138,7 @@ export class PhotobookService {
           elementId,
           value.text,
           value.confirmed,
+          leaseHash,
         ],
       );
       if (result.rows[0]?.edit_photobook_canvas_text !== pageId)
@@ -1178,6 +1184,7 @@ export class PhotobookService {
             "color",
             "textAlign",
             "confirmed",
+            "leaseToken",
           ].includes(key),
       ) ||
       !uuid(value.commandId) ||
@@ -1194,9 +1201,10 @@ export class PhotobookService {
       value.confirmed !== true
     )
       throw new AuthProviderError("invalid_input");
+    const leaseHash = leaseTokenDigest({ leaseToken: value.leaseToken });
     try {
       const result = await this.db.query<{ edit_photobook_canvas_typography: string }>(
-        "SELECT app_internal.edit_photobook_canvas_typography($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+        "SELECT app_internal.edit_photobook_canvas_typography($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
         [
           tokenHash,
           value.commandId,
@@ -1209,6 +1217,7 @@ export class PhotobookService {
           value.color,
           value.textAlign,
           value.confirmed,
+          leaseHash,
         ],
       );
       if (result.rows[0]?.edit_photobook_canvas_typography !== pageId)

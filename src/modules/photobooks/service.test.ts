@@ -648,13 +648,14 @@ describe("PhotobookService", () => {
   it("validates canvas text edits and sends the selected element to PostgreSQL", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";
+    const leaseToken = "A".repeat(43);
     query.mockResolvedValue({ rows: [{ edit_photobook_canvas_text: pageId }] });
-    const input = { commandId, expectedVersion: 3, text: "Our first journey", confirmed: true };
+    const input = { commandId, expectedVersion: 3, text: "Our first journey", confirmed: true, leaseToken };
     await expect(
       service.editPageCanvasText(token, bookId, pageId, elementId, input),
     ).resolves.toEqual({ pageId });
     expect(query).toHaveBeenCalledWith(
-      "SELECT app_internal.edit_photobook_canvas_text($1,$2,$3,$4,$5,$6,$7,$8)",
+      "SELECT app_internal.edit_photobook_canvas_text($1,$2,$3,$4,$5,$6,$7,$8,$9)",
       [
         createHash("sha256").update(token).digest("hex"),
         commandId,
@@ -664,6 +665,7 @@ describe("PhotobookService", () => {
         elementId,
         "Our first journey",
         true,
+        createHash("sha256").update(leaseToken).digest("hex"),
       ],
     );
     query.mockReset();
@@ -676,6 +678,7 @@ describe("PhotobookService", () => {
   it("validates canvas typography and sends a constrained style command to PostgreSQL", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";
+    const leaseToken = "A".repeat(43);
     query.mockResolvedValue({ rows: [{ edit_photobook_canvas_typography: pageId }] });
     const input = {
       commandId,
@@ -685,12 +688,13 @@ describe("PhotobookService", () => {
       color: "#aabbcc",
       textAlign: "center",
       confirmed: true,
+      leaseToken,
     };
     await expect(
       service.editPageCanvasTypography(token, bookId, pageId, elementId, input),
     ).resolves.toEqual({ pageId });
     expect(query).toHaveBeenCalledWith(
-      "SELECT app_internal.edit_photobook_canvas_typography($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+      "SELECT app_internal.edit_photobook_canvas_typography($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
       [
         createHash("sha256").update(token).digest("hex"),
         commandId,
@@ -703,6 +707,7 @@ describe("PhotobookService", () => {
         "#aabbcc",
         "center",
         true,
+        createHash("sha256").update(leaseToken).digest("hex"),
       ],
     );
     query.mockReset();

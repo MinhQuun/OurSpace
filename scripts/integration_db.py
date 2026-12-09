@@ -5243,10 +5243,10 @@ COMMIT;""",self.database)
         book=sql(f"SELECT app_internal.register_photobook('{session_hashes[0]}','{uuid.uuid4()}','Exclusive drag lease',NULL,'portrait');",self.database)
         page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
         elements=[str(uuid.uuid4()) for _ in range(5)]
-        sql(f"UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{elements[0]}','type','image','locked',false),jsonb_build_object('id','{elements[1]}','type','text','locked',false),jsonb_build_object('id','{elements[2]}','type','image','locked',false),jsonb_build_object('id','{elements[3]}','type','sticker','locked',false),jsonb_build_object('id','{elements[4]}','type','shape','locked',false))) WHERE id='{page}';",self.database)
+        sql(f"UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{elements[0]}','type','image','locked',false),jsonb_build_object('id','{elements[1]}','type','text','role','canvas','text','Initial canvas text','locked',false),jsonb_build_object('id','{elements[2]}','type','image','locked',false),jsonb_build_object('id','{elements[3]}','type','sticker','locked',false),jsonb_build_object('id','{elements[4]}','type','shape','locked',false))) WHERE id='{page}';",self.database)
         sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{book}','{owner}','{editor}','{space}','editor');",self.database)
         role='photobook_element_lease_probe_'+uuid.uuid4().hex
-        functions="app_internal.acquire_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.renew_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.release_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean,text),app_internal.set_photobook_page_image_crop(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean,text),app_internal.update_photobook_page_element_transform(text,uuid,uuid,uuid,bigint,uuid,numeric,text,boolean,text)"
+        functions="app_internal.acquire_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.renew_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.release_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean,text),app_internal.set_photobook_page_image_crop(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean,text),app_internal.update_photobook_page_element_transform(text,uuid,uuid,uuid,bigint,uuid,numeric,text,boolean,text),app_internal.edit_photobook_canvas_text(text,uuid,uuid,uuid,bigint,uuid,text,boolean,text),app_internal.edit_photobook_canvas_typography(text,uuid,uuid,uuid,bigint,uuid,text,integer,text,text,boolean,text)"
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION {functions} TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         raw_lease_tokens=[secrets.token_urlsafe(32) for _ in range(4)]
@@ -5351,6 +5351,33 @@ COMMIT;""",self.database)
         self.assertEqual(sql(transform_sql.replace('{lease}',crop_hash),self.database),page)
         self.assertEqual(sql(transform_sql.replace('{lease}','1'*64),self.database),page)
         self.assertEqual(sql(f"SELECT (content->'elements'->0->>'rotation')::numeric FROM m01.pages WHERE id='{page}';",self.database),'15')
+        self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.edit_photobook_canvas_text(text,uuid,uuid,uuid,bigint,uuid,text,boolean)','EXECUTE');",self.database),'f')
+        self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.edit_photobook_canvas_text(text,uuid,uuid,uuid,bigint,uuid,text,boolean,text)','EXECUTE');",self.database),'t')
+        self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.edit_photobook_canvas_typography(text,uuid,uuid,uuid,bigint,uuid,text,integer,text,text,boolean)','EXECUTE');",self.database),'f')
+        self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.edit_photobook_canvas_typography(text,uuid,uuid,uuid,bigint,uuid,text,integer,text,text,boolean,text)','EXECUTE');",self.database),'t')
+        text_token=secrets.token_urlsafe(32)
+        text_hash=hashlib.sha256(text_token.encode()).hexdigest()
+        self.assertEqual(acquire(crop_session,elements[1],text_hash),'t')
+        text_command=str(uuid.uuid4())
+        text_version=sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database)
+        text_sql=f"SET ROLE {role}; SELECT app_internal.edit_photobook_canvas_text('{crop_session}','{text_command}','{book}','{page}',{text_version},'{elements[1]}','Updated text',true,'{{lease}}');"
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(text_sql.replace('{lease}','0'*64),self.database)
+        self.assertEqual(sql(text_sql.replace('{lease}',text_hash),self.database),page)
+        self.assertEqual(sql(text_sql.replace('{lease}','1'*64),self.database),page)
+        self.assertEqual(sql(f"SELECT content->'elements'->1->>'text' FROM m01.pages WHERE id='{page}';",self.database),'Updated text')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.release_photobook_element_edit_lease('{crop_session}','{book}','{page}','{elements[1]}','{text_hash}')::text;",self.database),'true')
+        typography_token=secrets.token_urlsafe(32)
+        typography_hash=hashlib.sha256(typography_token.encode()).hexdigest()
+        self.assertEqual(acquire(crop_session,elements[1],typography_hash),'t')
+        typography_command=str(uuid.uuid4())
+        typography_version=sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database)
+        typography_sql=f"SET ROLE {role}; SELECT app_internal.edit_photobook_canvas_typography('{crop_session}','{typography_command}','{book}','{page}',{typography_version},'{elements[1]}','Georgia',24,'#aabbcc','center',true,'{{lease}}');"
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(typography_sql.replace('{lease}','0'*64),self.database)
+        self.assertEqual(sql(typography_sql.replace('{lease}',typography_hash),self.database),page)
+        self.assertEqual(sql(typography_sql.replace('{lease}','1'*64),self.database),page)
+        self.assertEqual(sql(f"SELECT content->'elements'->1->'typography'->>'fontFamily' FROM m01.pages WHERE id='{page}';",self.database),'Georgia')
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
