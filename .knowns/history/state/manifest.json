@@ -1509,9 +1509,9 @@
       "entityType": "task",
       "entityId": "OS-R6FW5Z",
       "path": "tasks/OS-R6FW5Z.md",
-      "hash": "53720d679650b7338da8eb6ddd6854679c4827c1382ac131bcc5098d204dadb3",
-      "revision": 5,
-      "headHash": "53720d679650b7338da8eb6ddd6854679c4827c1382ac131bcc5098d204dadb3"
+      "hash": "dae4efdaca498204a1178e893f6283ef14723654e76cf9f5f697f24d524946b5",
+      "revision": 7,
+      "headHash": "dae4efdaca498204a1178e893f6283ef14723654e76cf9f5f697f24d524946b5"
     },
     "task:OS-R815QS": {
       "entityType": "task",

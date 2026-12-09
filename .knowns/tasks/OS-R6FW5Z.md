@@ -1,7 +1,7 @@
 ---
 id: OS-R6FW5Z
 title: Stage05.63c — fence Photobook text and typography mutations with leases
-status: in-progress
+status: in-review
 priority: high
 labels:
   - stage05
@@ -13,8 +13,8 @@ labels:
   - typography
   - e2e
 createdAt: '2026-12-09T05:21:01.412Z'
-updatedAt: '2026-12-09T06:00:03.907Z'
-timeSpent: 726
+updatedAt: '2026-12-09T08:17:19.846Z'
+timeSpent: 8657
 parent: OS-0R24VX
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -31,10 +31,10 @@ Require a live session-bound element lease for edits to existing Photobook canva
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Text/typography database mutation boundaries require an active lease for the same authenticated actor/session, Page and element; legacy unfenced signatures are unavailable to the runtime role.
-- [ ] #2 Fresh PostgreSQL rejects missing/wrong/released leases and accepts valid updates plus same-command replay.
-- [ ] #3 The full editor's text-creation 503 is explained and fixed or explicitly isolated to a different verified blocker; focused desktop/mobile text and typography E2E plus validation gates pass.
-- [ ] #4 Text/typography Save and retry acquire, renew and release leases, forward only the lease token, and preserve unsaved drafts and the existing history behavior on denial.
+- [x] #1 Text/typography database mutation boundaries require an active lease for the same authenticated actor/session, Page and element; legacy unfenced signatures are unavailable to the runtime role.
+- [x] #2 Fresh PostgreSQL rejects missing/wrong/released leases and accepts valid updates plus same-command replay.
+- [x] #3 The full editor's text-creation 503 is explained and fixed or explicitly isolated to a different verified blocker; focused desktop/mobile text and typography E2E plus validation gates pass.
+- [x] #4 Text/typography Save and retry acquire, renew and release leases, forward only the lease token, and preserve unsaved drafts and the existing history behavior on denial.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -51,5 +51,7 @@ Implemented additive migration 0236 with text/typography lease wrappers, legacy 
 
 
 2026-12-09 follow-up: Added one bounded Page-version rebase for new text append and hardened the Page-version parser for positive safe integer strings. Text, typography and transform Save paths release their element lease before refresh (`onSaved`) so follow-up edits do not race a still-held lease. `npm run lint`, `npm run typecheck`, `npm run build` (108 routes), and Photobook service + ElementEditLeaseClient tests passed (32/32). Full-editor Playwright rerun is currently environment-blocked before the text step: media placement returns HTTP 503 and realtime reports disconnected; Docker daemon access is denied. No passing E2E is claimed for this rerun. Keep the task in progress until desktop and mobile editor flows reach the text/typography acceptance points in a working isolated test environment.
+
+Follow-up acceptance completed on 2026-12-09: the editor text append uses up to two bounded latest-Page-version rebases with fresh command IDs; successful lease-backed layout/transform/state writes release leases transactionally. Current full Photobook editor E2E passed desktop/mobile (2/2), including append/edit/typography and layout save; focused PostgreSQL exclusive-lease/state integration passed 2/2; lint, typecheck, all unit tests (225), requirements (18), build (108 routes), and Python compile passed. Follow-up code is in ae2c2c78524a193117e4cea96dc675950bf85fe3 and pushed to origin/master; report/audit commits follow. No production/CI claim.
 <!-- SECTION:NOTES:END -->
 
