@@ -36,6 +36,16 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
       [hashes[0], randomUUID()],
     );
     privateEventIds.push(timed.rows[0].id);
+    const overlapping = await db.query<{ id: string }>(
+      "SELECT app_internal.register_calendar_event($1,$2,'Overlapping appointment','appointment',NULL,'confirmed',false,'2028-02-29'::date,NULL,'Europe/Paris','2028-02-29T18:45'::timestamp,('2028-02-29T18:45'::timestamp AT TIME ZONE 'UTC')-interval '60 minutes',60::smallint,'2028-02-29T20:00'::timestamp,('2028-02-29T20:00'::timestamp AT TIME ZONE 'UTC')-interval '60 minutes',60::smallint) AS id",
+      [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(overlapping.rows[0].id);
+    const overnight = await db.query<{ id: string }>(
+      "SELECT app_internal.register_calendar_event($1,$2,'Overnight return','trip',NULL,'confirmed',false,'2028-02-29'::date,NULL,'UTC','2028-02-29T23:30'::timestamp,'2028-02-29T23:30'::timestamp AT TIME ZONE 'UTC',0::smallint,'2028-03-01T01:00'::timestamp,'2028-03-01T01:00'::timestamp AT TIME ZONE 'UTC',0::smallint) AS id",
+      [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(overnight.rows[0].id);
     const outsider = await db.query<{ id: string }>(
       "SELECT app_internal.register_calendar_event($1,$2,'Partner private plan','personal',NULL,'confirmed',true,'2028-02-29'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL) AS id",
       [hashes[1], randomUUID()],
@@ -77,8 +87,8 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
       page.getByRole("region", { name: /Thứ Ba, 29 tháng 2, 2028/i }).getByText("Our anniversary", { exact: true }),
     ).toBeVisible();
     await expect(page.getByText("Partner private plan", { exact: true })).toHaveCount(0);
-    await expect(page.getByText("2 sự kiện có quyền xem", { exact: true })).toBeVisible();
-    await expect(page.getByText("Cả ngày", { exact: true })).toBeVisible();
+    await expect(page.getByText("4 sự kiện có quyền xem", { exact: true })).toBeVisible();
+    await expect(page.getByText("Cả ngày", { exact: true }).first()).toBeVisible();
     await expect(page.getByText("18:30", { exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "Tạo sự kiện ngày này" }).click();
@@ -131,7 +141,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
       [owners[0], retryTitle],
     );
     expect(duplicateCount.rows[0].count).toBe("1");
-    await expect(page.getByText("3 sự kiện có quyền xem", { exact: true })).toBeVisible();
+    await expect(page.getByText("5 sự kiện có quyền xem", { exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "Tạo sự kiện ngày này" }).click();
     await page.getByRole("radio", { name: "Sự kiện có giờ" }).check();
@@ -158,7 +168,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
       start_offset_minutes: 60,
     });
     expect(timedRecord.rows[0].start_local).toContain("2028-02-29 18:30");
-    await expect(page.getByText("4 sự kiện có quyền xem", { exact: true })).toBeVisible();
+    await expect(page.getByText("6 sự kiện có quyền xem", { exact: true })).toBeVisible();
     await expect(page.getByText("18:30", { exact: true })).toHaveCount(2);
 
     await page.getByLabel("Đến ngày").fill("2028-11-01");
@@ -217,6 +227,40 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     });
     await page.getByRole("button", { name: "Hôm nay" }).click();
     await expect(page.getByLabel("Đến ngày")).toHaveValue(todayKey);
+
+    await page.goto("/calendar/week");
+    const weekRead = page.waitForResponse((response) =>
+      response.url().includes("/api/calendar/events?from=2028-02-28&through=2028-03-05") &&
+      response.request().method() === "GET",
+    );
+    await page.getByLabel("Đến ngày").fill("2028-02-29");
+    const weekResponse = await weekRead;
+    expect(weekResponse.status()).toBe(200);
+    await expect(page.getByRole("heading", { name: /28.*2.*5.*3.*2028/ })).toBeVisible();
+    await expect(page.getByText("Our anniversary", { exact: true })).toBeVisible();
+    await expect(page.getByText("Dinner together", { exact: true })).toBeVisible();
+    await expect(page.getByText("Overlapping appointment", { exact: true })).toBeVisible();
+    await expect(page.getByText("Overnight return", { exact: true })).toHaveCount(2);
+    await expect(page.getByText("Partner private plan", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Cả ngày", { exact: true }).first()).toBeVisible();
+    await expect(page.getByText("23:30–01:00", { exact: true })).toBeVisible();
+    await expect(page.getByText("Tiếp diễn · đến 01:00", { exact: true })).toBeVisible();
+    await expect(page.locator("html")).toHaveJSProperty(
+      "scrollWidth",
+      await page.locator("html").evaluate((node) => node.clientWidth),
+    );
+    const nextWeekRead = page.waitForResponse((response) =>
+      response.url().includes("/api/calendar/events?from=2028-03-06&through=2028-03-12") &&
+      response.request().method() === "GET",
+    );
+    await page.getByRole("button", { name: "Tuần sau" }).click();
+    expect((await nextWeekRead).status()).toBe(200);
+    await expect(page.getByLabel("Đến ngày")).toHaveValue("2028-03-07");
+    await page.getByRole("button", { name: "Tuần trước" }).click();
+    await expect(page.getByLabel("Đến ngày")).toHaveValue("2028-02-29");
+    await expect(page.getByText("Overnight return", { exact: true })).toHaveCount(2);
+    await page.goto("/calendar");
+    await expect(page.getByRole("heading", { name: "Lịch của chúng mình" })).toBeVisible();
     await page.getByLabel("Đến ngày").fill("2028-02-29");
     await expect(page.getByRole("heading", { name: "tháng 2 năm 2028" })).toBeVisible();
 

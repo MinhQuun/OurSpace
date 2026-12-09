@@ -181,6 +181,10 @@ export default function MonthView() {
       </header>
 
       <section className={styles.calendar} aria-labelledby="calendar-title" aria-busy={loading}>
+        <nav className={styles.viewSwitch} aria-label="Chế độ xem lịch">
+          <Link href="/calendar" aria-current="page">Tháng</Link>
+          <Link href="/calendar/week">Tuần</Link>
+        </nav>
         <div className={styles.toolbar}>
           <div className={styles.monthTitle}>
             <h2 aria-live="polite">{formatMonth(month)}</h2>
