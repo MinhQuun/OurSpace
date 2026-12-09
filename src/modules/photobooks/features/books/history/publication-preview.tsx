@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import PhotobookReaderCanvas from "../reader/page-canvas";
+import PublicationComparison from "./publication-comparison";
 
-type Snapshot = {
+export type Snapshot = {
   title: string;
   description: string | null;
   orientation: "portrait" | "landscape";
@@ -23,6 +24,7 @@ export default function PublicationPreview({ bookId, publicationId, version, onC
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [error, setError] = useState("");
   const [index, setIndex] = useState(0);
+  const [comparing, setComparing] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
@@ -44,6 +46,9 @@ export default function PublicationPreview({ bookId, publicationId, version, onC
     return () => controller.abort();
   }, [bookId, publicationId]);
 
+  if (snapshot && comparing) return <PublicationComparison bookId={bookId} snapshot={snapshot}
+    onClose={() => setComparing(false)} />;
+
   const page = snapshot?.pages[index];
   return (
     <section aria-label={`Xem trước bản xuất bản ${version}`}>
@@ -51,6 +56,7 @@ export default function PublicationPreview({ bookId, publicationId, version, onC
       {error ? <p role="alert">{error}</p> : !snapshot ? <p role="status">Đang tải bản xuất bản…</p> : (
         <>
           <h3>{snapshot.title} · Bản {version}</h3>
+          <button type="button" onClick={() => setComparing(true)}>So sánh với bản nháp</button>
           {snapshot.description && <p>{snapshot.description}</p>}
           {page ? <>
             <h4>{page.title}</h4>

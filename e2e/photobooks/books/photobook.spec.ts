@@ -33,6 +33,11 @@ test("PB-11 publication history reads only the owner's milestones", async ({ req
       await db.query("SELECT app_internal.publish_photobook($1,$2,$3,$4,true)",
         [hashes[0], randomUUID(), book.id, version + 1]);
     }
+    const currentVersion = (await db.query("SELECT version FROM m01.photobooks WHERE id=$1", [book.id])).rows[0].version;
+    await db.query("SELECT app_internal.create_photobook_page($1,$2,$3,$4,NULL,NULL)",
+      [hashes[0], randomUUID(), book.id, currentVersion]);
+    await db.query("UPDATE m10.resources SET deleted_at=now() WHERE id IN (SELECT id FROM m01.pages WHERE book_id=$1 AND page_order=2)", [book.id]);
+    await db.query("UPDATE m01.photobooks SET title='Draft changed',status='draft' WHERE id=$1", [book.id]);
     const path = `/api/photobooks/${book.id}/history`;
     const headers = (i: number) => ({ cookie: `ourspace_session=${sessions[i]}:${tokens[i]}` });
     expect((await request.get(path)).status()).toBe(401);
@@ -80,6 +85,20 @@ test("PB-11 publication history reads only the owner's milestones", async ({ req
     await expect(preview.getByText("Trang 2 / 2")).toBeVisible();
     await preview.getByRole("button", { name: "Trang trước" }).click();
     await expect(preview.getByText("Nội dung lần xuất bản 1")).toBeVisible();
+    await preview.getByRole("button", { name: "So sánh với bản nháp" }).click();
+    const comparison = page.getByRole("region", { name: "So sánh với bản nháp", exact: true });
+    await expect(comparison.getByText("Trang đã thay đổi", { exact: true })).toBeVisible();
+    await expect(comparison.getByText("Trang chỉ có trong bản nháp", { exact: true })).toBeVisible();
+    await expect(comparison.getByText("Trang chỉ có trong bản xuất bản", { exact: true })).toBeVisible();
+    await expect(comparison.getByText("Nội dung lần xuất bản 1", { exact: true })).toBeVisible();
+    await expect(comparison.getByText("Nội dung lần xuất bản 2", { exact: true })).toBeVisible();
+    await expect(comparison.getByText("Bản nháp — Draft changed, khổ dọc", { exact: true })).toBeVisible();
+    await comparison.getByRole("button", { name: "Quay lại bản xuất bản" }).click();
+    await page.route(`**/api/photobooks/${book.id}`, route => route.fulfill({ status: 403 }), { times: 1 });
+    await preview.getByRole("button", { name: "So sánh với bản nháp" }).click();
+    await expect(comparison.getByRole("alert")).toBeVisible();
+    await expect(comparison.getByRole("article")).toHaveCount(0);
+    await comparison.getByRole("button", { name: "Quay lại bản xuất bản" }).click();
     await preview.getByRole("button", { name: "Quay lại lịch sử" }).click();
     await panel.getByRole("button", { name: "Các bản mới hơn" }).click();
     await expect(panel.getByText("Bản xuất bản 26", { exact: true })).toBeVisible();
