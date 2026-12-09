@@ -694,6 +694,23 @@ test("photobook library creates a private book and hides it from another account
     await page.getByRole("button", { name: "Lưu bố cục" }).click();
     expect((await draftLayoutResponse).status()).toBe(200);
     await draftLayoutRefresh;
+    await page.locator(`[data-element-type="text"][data-element-id="${textElementId}"]`).click();
+    await page.getByLabel("X (%)").fill("22");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "Mở trang 2 trong trình sửa" }).click();
+    await expect(page.getByRole("heading", { name: "Page 1", exact: true })).toBeVisible();
+    await expect(page.getByText("Có chỉnh sửa Canvas chưa lưu. Hãy lưu hoặc hoàn tác trước khi chuyển trang.", { exact: true })).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(page.getByLabel("X (%)")).toHaveValue("22");
+    const mobileDraftResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${textElementId}/layout`) && response.request().method() === "PATCH",
+    );
+    const mobileDraftRefresh = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET",
+    );
+    await page.getByRole("button", { name: "Lưu bố cục" }).click();
+    expect((await mobileDraftResponse).status()).toBe(200);
+    await mobileDraftRefresh;
     await page.getByRole("button", { name: "Mở trang 2 trong trình sửa" }).click();
     await expect(page.getByRole("heading", { name: "Page mới", exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Quản lý trang" }).locator("xpath=../..").getByText("Trang 2: Page mới", { exact: true })).toBeVisible();
