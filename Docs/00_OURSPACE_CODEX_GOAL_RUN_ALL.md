@@ -16,7 +16,7 @@ Tại thời điểm bàn giao, toàn bộ tài liệu gói mới nằm **cùng 
 - `Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md` — bản hợp nhất 10 BRD và phụ lục chính sách, giữ nguyên nội dung từng tệp.
 - `Docs/02_OURSPACE_SOURCE_ARCHIVE.zip` — **bản nguyên trạng** `OurSpace.zip` do người dùng đưa, chứa BRD gốc, policy gốc, Reviews CSV/MD và video tham chiếu.
 - `Docs/04_OURSPACE_REVIEW_FINDINGS.md` — đầu vào review bắt buộc phải đọc trước khi tiếp tục sửa lỗi hoặc chuyển sang lát cắt mới; đây là kết quả kiểm tra, không phải nguồn thay đổi nghiệp vụ đã duyệt.
-- `Docs/05_OURSPACE_CODE_RULES.md` — quy tắc đặt tên thư mục theo nghiệp vụ, format-on-save, alias import, ranh giới module và cách giữ lịch sử tài liệu.
+- `Docs/05_OURSPACE_CODE_RULES.md` — quy tắc đặt tên thư mục theo nghiệp vụ, tổ chức E2E theo feature, format-on-save, alias import, ranh giới module và cách giữ lịch sử tài liệu.
 
 Chỉ `01_OURSPACE_MASTER_SPEC_APPROVED.md` và 11 tệp chính thức tương ứng trong archive mang tính **approved**. Các tài liệu `Reviews/**` có trạng thái DRAFT/PROPOSAL là tài liệu hỗ trợ, **không tự nâng thành chính sách**. Trong ZIP hiện tại **không có** `OUR_SPACE_PROJECT_HANDOFF_V2.0.md`; đừng bịa nguồn.
 

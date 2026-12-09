@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 import sharp from "sharp";
-import { localStorageToken } from "./support/local-storage";
+import { localStorageToken } from "../../support/local-storage";
 
 test("M02 editor previews, resets, saves an immutable version, and lets the viewer choose it", async ({ page, context, request }) => {
   test.setTimeout(60_000);

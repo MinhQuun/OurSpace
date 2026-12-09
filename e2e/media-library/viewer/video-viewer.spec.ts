@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Pool } from "pg";
-import { localStorageToken } from "./support/local-storage";
+import { localStorageToken } from "../../support/local-storage";
 
 test("M02 Viewer securely plays a synthetic WebM on desktop and mobile", async ({
   page,

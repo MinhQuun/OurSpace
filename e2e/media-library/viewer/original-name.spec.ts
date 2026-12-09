@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import sharp from "sharp";
 import { Pool } from "pg";
-import { localStorageToken } from "./support/local-storage";
+import { localStorageToken } from "../../support/local-storage";
 
 test("viewer preserves the original filename independently from editable title", async ({
   page,

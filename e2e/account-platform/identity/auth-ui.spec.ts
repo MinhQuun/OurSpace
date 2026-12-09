@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { AuthProvider } from "../src/modules/account-platform/auth/provider.server";
-import { localTotp } from "../integration/local-totp";
+import { AuthProvider } from "@/modules/account-platform/auth/provider.server";
+import { localTotp } from "../../support/local-totp";
 
 test("signup, verify, login, reload and logout work in the browser", async ({
   page,

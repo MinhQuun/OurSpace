@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { localTotp } from "../integration/local-totp";
+import { localTotp } from "../../support/local-totp";
 
 test("email recovery link and reload-safe reset work on each viewport", async ({
   page,

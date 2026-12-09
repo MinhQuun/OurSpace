@@ -2,8 +2,8 @@ import { Pool } from "pg";
 import { readFileSync } from "node:fs";
 import { test, expect } from "@playwright/test";
 import { randomBytes, createHash, randomUUID } from "node:crypto";
-import { AuthProvider } from "../src/modules/account-platform/auth/provider.server";
-import { localTotp } from "../integration/local-totp";
+import { AuthProvider } from "@/modules/account-platform/auth/provider.server";
+import { localTotp } from "../../support/local-totp";
 
 test("MFA HTTP lifecycle protects receipts and replaces sessions", async ({
   request,

@@ -66,7 +66,7 @@ test("rejects unsupported or spoofed payloads and invalid configuration", async 
 });
 
 test("decodes a real CC0 HEIC fixture while preserving the exact original bytes", async () => {
-  const bytes = readFileSync("e2e/fixtures/heic-cc0-chart.heic");
+  const bytes = readFileSync("e2e/media-library/fixtures/heic-cc0-chart.heic");
   const heicLimits = { maxBytes: 300_000, maxPixels: 2_000_000, timeoutSeconds: 5 };
   const result = await validateImage(bytes, "image/heic", heicLimits);
   expect(result).toMatchObject({

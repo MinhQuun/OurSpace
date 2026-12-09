@@ -3,7 +3,7 @@ import { createHash,randomUUID,randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 import sharp from "sharp";
-import { localStorageToken } from "./support/local-storage";
+import { localStorageToken } from "../../support/local-storage";
 test("album library cards search page and open",async({page,context})=>{
  const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
  const user=randomUUID(),session=randomUUID(),token=randomBytes(32).toString("base64url"),hash=createHash("sha256").update(token).digest("hex");
@@ -763,7 +763,7 @@ test("HEIC upload queue preserves the original and shows its private preview on 
     await context.addCookies([{ name: "ourspace_session", value: session + ":" + token, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
     await page.goto("/media");
     await page.getByRole("link", { name: "Tải ảnh lên", exact: true }).click();
-    const bytes = readFileSync("e2e/fixtures/heic-cc0-chart.heic");
+    const bytes = readFileSync("e2e/media-library/fixtures/heic-cc0-chart.heic");
     const chooser = page.getByLabel("Chọn ảnh hoặc video");
     const accept = await chooser.getAttribute("accept");
     expect(accept).toContain("image/heic");

@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import jsQR from "jsqr";
 import { randomUUID } from "node:crypto";
-import { localTotp } from "../integration/local-totp";
+import { localTotp } from "../../support/local-totp";
 
 test("MFA settings recovers interrupted setup and codes then enables and disables on each viewport", async ({
   page,

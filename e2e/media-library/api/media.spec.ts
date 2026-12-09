@@ -3,7 +3,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 import sharp from "sharp";
-import { localStorageToken } from "./support/local-storage";
+import { localStorageToken } from "../../support/local-storage";
 
 function mp4Box(type: string, payload: Buffer) {
   const header = Buffer.alloc(8);
@@ -107,7 +107,7 @@ test("HEIC upload HTTP preserves the private original and serves decoded preview
       await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [users[index]]);
       await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[index], users[index], createHash("sha256").update(tokens[index]).digest("hex")]);
     }
-    const bytes = readFileSync("e2e/fixtures/heic-cc0-chart.heic");
+    const bytes = readFileSync("e2e/media-library/fixtures/heic-cc0-chart.heic");
     const intent = { commandId: randomUUID(), title: "CC0 chart", originalName: "chart.heic", mimeType: "image/heic", byteSize: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
     expect((await request.post("/api/media/upload", { headers: headers(), data: { ...intent, originalName: "chart.jpg" } })).status()).toBe(400);
     const unaffiliated = await request.post("/api/media/upload", { headers: headers(1), data: intent });

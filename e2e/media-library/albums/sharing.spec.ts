@@ -3,7 +3,7 @@ import { createHash, randomUUID, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 import sharp from "sharp";
-import { localStorageToken } from "./support/local-storage";
+import { localStorageToken } from "../../support/local-storage";
 
 test("album sharing UI grants and revokes library access", async ({
   page,

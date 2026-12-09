@@ -1,4 +1,4 @@
-import { localTotp } from "../integration/local-totp";
+import { localTotp } from "../../support/local-totp";
 import { test, expect, type APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 for (const method of ["password", "totp", "recovery"] as const) {
