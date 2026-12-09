@@ -372,7 +372,7 @@ test("photobook library creates a private book and hides it from another account
       await page.waitForTimeout(50);
       await resizeTouchSession.send("Input.dispatchTouchEvent", {
         type: "touchMove",
-        touchPoints: [{ x: touchPoint.x + 60, y: touchPoint.y + 40, id: 9, force: 1 }],
+        touchPoints: [{ x: touchPoint.x + 60, y: touchPoint.y, id: 9, force: 1 }],
       });
       await page.waitForTimeout(50);
       await resizeTouchSession.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -673,10 +673,10 @@ test("photobook library creates a private book and hides it from another account
     expect(blankPageResult.status()).toBe(201);
     const blankPageId = (await db.query("SELECT id FROM m01.pages WHERE book_id=$1 AND page_order=2", [bookId])).rows[0].id as string;
     await page.locator(`[data-element-type="text"][data-element-id="${textElementId}"]`).click();
-    await page.getByLabel("X (%)").fill("31");
+    await page.getByLabel("X (%)").fill("21");
     await page.getByRole("button", { name: "Mở trang 2 trong trình sửa" }).click();
     await expect(page.getByRole("heading", { name: "Page 1", exact: true })).toBeVisible();
-    await expect(page.getByLabel("X (%)")).toHaveValue("31");
+    await expect(page.getByLabel("X (%)")).toHaveValue("21");
     await expect(page.getByText("Có chỉnh sửa Canvas chưa lưu. Hãy lưu hoặc hoàn tác trước khi chuyển trang.", { exact: true })).toBeVisible();
     const draftLayoutResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${textElementId}/layout`) && response.request().method() === "PATCH",
@@ -850,7 +850,7 @@ test("photobook library creates a private book and hides it from another account
       { id: stickerId, type: "sticker", emoji: "❤️", rotation: 0, layout: { x: 0.43, y: 0.38, width: 0.14, height: 0.14 } },
       { id: ellipseId, type: "shape", role: "canvas", shape: "ellipse", fillColor: "#CC3344", borderColor: "#112233", borderWidth: 4, opacity: 0.7, layout: { x: 0.32, y: 0.34, width: 0.36, height: 0.24 }, rotation: 0 },
       { id: rectangleId, type: "shape", role: "canvas", shape: "rectangle", fillColor: "#CC3344", borderColor: "#112233", borderWidth: 4, opacity: 0.7, layout: { x: 0.4, y: 0.34, width: 0.36, height: 0.24 }, rotation: 15 },
-      { id: textElementId, type: "text", text: "Ngày đầu tiên cùng nhau ở Đà Lạt", role: "canvas", rotation: 0, layout: { x: 0.31, y: 0.18, width: 0.76, height: 0.2 }, typography: { fontFamily: "Georgia", fontSize: 26, color: "#336699", textAlign: "center" } },
+      { id: textElementId, type: "text", text: "Ngày đầu tiên cùng nhau ở Đà Lạt", role: "canvas", rotation: 0, layout: { x: 0.21, y: 0.18, width: 0.76, height: 0.2 }, typography: { fontFamily: "Georgia", fontSize: 26, color: "#336699", textAlign: "center" } },
       { id: expect.any(String), type: "text", text: "Published text", role: "body" },
     ]);
 

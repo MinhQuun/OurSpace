@@ -1534,7 +1534,7 @@ export default function PhotobookAdvancedLayoutEditor({
       textEditSaving ||
       textEditPending ||
       element.locked ||
-      event.button !== 0
+      (event.pointerType !== "touch" && event.button !== 0)
     )
       return;
     const canvas = canvasRef.current;
