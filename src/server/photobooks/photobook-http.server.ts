@@ -73,6 +73,7 @@ export function photobookHttpHandler(deps: {
     Partial<
       Pick<
         PhotobookService,
+        | "publicationHistory"
         | "publish"
         | "transitionLifecycle"
         | "setPublishGrant"
@@ -185,6 +186,20 @@ export function photobookHttpHandler(deps: {
         return failure(error);
       }
     },
+    async historyGET(request: NextRequest, bookId: string) {
+      try {
+        const access = await authorize(request, false);
+        if (access.kind === "denied") return access.response;
+        const params = request.nextUrl.searchParams;
+        if (params.size && (params.size !== 1 || !params.has("before")))
+          return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.publicationHistory) return json({ error: "unavailable" }, 503);
+        return json(await deps.photobooks.publicationHistory(access.session, bookId, params.get("before")));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+
     async detailGET(request: NextRequest, bookId: string) {
       try {
         const access = await authorize(request, false);

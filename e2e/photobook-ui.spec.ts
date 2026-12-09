@@ -4,6 +4,65 @@ import { readFileSync } from "node:fs";
 import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
 import { Pool } from "pg";
 
+test("PB-11 publication history reads only the owner's milestones", async ({ request }) => {
+  const db = new Pool({
+    host: "127.0.0.1", port: 55432, database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(),
+    max: 1,
+  });
+  const accounts = [randomUUID(), randomUUID()];
+  const sessions = [randomUUID(), randomUUID()];
+  const tokens = accounts.map(() => randomBytes(32).toString("base64url"));
+  const hashes = tokens.map(token => createHash("sha256").update(token).digest("hex"));
+  const book = { id: "" };
+  try {
+    for (const [i, account] of accounts.entries()) {
+      await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [account]);
+      await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        [sessions[i], account, hashes[i]]);
+    }
+    book.id = (await db.query("SELECT app_internal.register_photobook($1,$2,'History',NULL,'portrait') AS id",
+      [hashes[0], randomUUID()])).rows[0].id;
+    for (let version = 1; version <= 26; version++) {
+      await db.query("SELECT app_internal.publish_photobook($1,$2,$3,$4,true)",
+        [hashes[0], randomUUID(), book.id, version]);
+    }
+    const path = `/api/photobooks/${book.id}/history`;
+    const headers = (i: number) => ({ cookie: `ourspace_session=${sessions[i]}:${tokens[i]}` });
+    expect((await request.get(path)).status()).toBe(401);
+    const response = await request.get(path, { headers: headers(0) });
+    expect(response.status()).toBe(200);
+    expect(response.headers()["cache-control"]).toBe("no-store");
+    const { publications, nextBefore } = await response.json();
+    expect(publications).toHaveLength(25);
+    expect(Object.keys(publications[0]).sort()).toEqual(["id", "publication_version", "published_at", "published_by"]);
+    expect(publications[0]).toMatchObject({ publication_version: "26", published_by: accounts[0] });
+    expect(nextBefore).toBe("2");
+    const next = await request.get(`${path}?before=${nextBefore}`, { headers: headers(0) });
+    expect(await next.json()).toEqual({ publications: [expect.objectContaining({ publication_version: "1" })], nextBefore: null });
+    const other = await request.get(path, { headers: headers(1) });
+    expect(other.status()).toBe(200);
+    expect(await other.json()).toEqual({ publications: [], nextBefore: null });
+    for (const query of ["before=0", "before=9223372036854775808", "before=1&before=2", "owner=me"]) {
+      expect((await request.get(`${path}?${query}`, { headers: headers(0) })).status()).toBe(400);
+    }
+    await db.query(`UPDATE app_internal.pairing_request_budgets b SET
+      requests=p.max_requests, window_started_at=clock_timestamp()
+      FROM app_internal.pairing_request_policies p
+      WHERE b.account_id=$1 AND b.action=p.action AND p.action='photobook_read'`, [accounts[0]]);
+    const limited = await request.get(path, { headers: headers(0) });
+    expect(limited.status()).toBe(429);
+    expect(Number(limited.headers()["retry-after"])).toBeGreaterThan(0);
+  } finally {
+    try {
+      if (book.id) await db.query("UPDATE m10.resources SET deleted_at=now() WHERE id=$1", [book.id]);
+      await db.query("UPDATE m10.sessions SET revoked_at=now() WHERE id=ANY($1::uuid[])", [sessions]);
+    } finally {
+      await db.end();
+    }
+  }
+});
+
 test("Photobook CI failure propagation probe", async () => {
   test.skip(process.env.OURSPACE_CI_FAILURE_PROBE !== "1");
   console.info("CI_FAILURE_PROBE_ASSERTION_REACHED");

@@ -148,6 +148,27 @@ export class PhotobookService {
     return result.rows;
   }
 
+  async publicationHistory(session: string, bookId: string, before: string | null) {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId) || (before !== null && (
+      !/^[1-9][0-9]{0,18}$/.test(before) ||
+      (before.length === 19 && before > "9223372036854775807")
+    ))) throw new AuthProviderError("invalid_input");
+
+    const { rows } = await this.db.query<{
+      id: string;
+      publication_version: string;
+      published_at: Date;
+      published_by: string;
+    }>(
+      "SELECT id, publication_version::text, published_at, published_by FROM app_internal.list_owned_photobook_publications($1,$2,$3)",
+      [tokenHash, bookId, before],
+    );
+    const oldest = rows.at(-1)?.publication_version;
+    const nextBefore = rows.length === 25 && oldest && oldest !== "1" ? oldest : null;
+    return { publications: rows, nextBefore };
+  }
+
   async detail(session: string, bookId: string): Promise<PhotobookDetail | null> {
     const tokenHash = sessionDigest(session);
     if (!uuid(bookId)) throw new AuthProviderError("invalid_input");
