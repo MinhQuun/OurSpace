@@ -78,6 +78,7 @@
   object-fit: contain;
 }
 .imageFrame {
+  pointer-events: none;
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -97,6 +98,7 @@
 
 .resizeHandle {
   position: absolute;
+  z-index: 1;
   right: 0;
   bottom: 0;
   display: grid;
@@ -105,8 +107,8 @@
   height: 2.75rem;
   padding: 0;
   border: 0;
-  border-radius: 50%;
-  background: transparent;
+  border-radius: 0;
+  background: rgb(255 255 255 / 1%);
   cursor: nwse-resize;
   touch-action: none;
 }

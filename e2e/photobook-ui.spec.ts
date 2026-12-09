@@ -111,7 +111,7 @@ test("Photobook owner can archive, move to Trash, and restore a book", async ({ 
 test("photobook library creates a private book and hides it from another account", async ({ page, context }) => {
   page.on("dialog", (dialog) => { if (dialog.type() === "beforeunload") void dialog.accept(); });
   // This scenario covers the full editor, privacy, and PDF export flow on desktop and mobile.
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,
@@ -353,12 +353,13 @@ test("photobook library creates a private book and hides it from another account
       const layoutBeforeTouchResize = (await db.query("SELECT value->'layout' AS layout FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, placedElement!.id])).rows[0].layout as { width: number; height: number };
       const touchResizeHandle = await page.getByRole("button", { name: "Đổi kích thước phần tử đã chọn" }).boundingBox();
       expect(touchResizeHandle).not.toBeNull();
-      const touchPoint = { x: touchResizeHandle!.x + touchResizeHandle!.width / 2 - 16, y: touchResizeHandle!.y + touchResizeHandle!.height / 2 };
+      const touchPoint = { x: touchResizeHandle!.x + touchResizeHandle!.width / 2, y: touchResizeHandle!.y + touchResizeHandle!.height / 2 };
       const touchHitLabel = await page.evaluate(({ x, y }) => {
         const hit = document.elementFromPoint(x, y);
         return hit?.closest("button")?.getAttribute("aria-label");
       }, touchPoint);
       expect(touchHitLabel).toBe("Đổi kích thước phần tử đã chọn");
+
       const touchResizeResponse = page.waitForResponse((response) =>
         response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/layout`) &&
         response.request().method() === "PATCH",
@@ -376,6 +377,7 @@ test("photobook library creates a private book and hides it from another account
       });
       await page.waitForTimeout(50);
       await resizeTouchSession.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+
       expect((await touchResizeResponse).status()).toBe(200);
       await touchResizeRefresh;
       await resizeTouchSession.detach();
@@ -440,6 +442,9 @@ test("photobook library creates a private book and hides it from another account
     await imageLayer.getByRole("button", { name: "Hiện lớp" }).click();
     expect((await shownResponse).status()).toBe(200);
     await shownRefresh;
+    await page.reload();
+    const refreshedImageLayer = page.getByRole("group", { name: "Các lớp trên trang" }).getByRole("group", { name: "Lớp Ảnh" });
+    await refreshedImageLayer.getByRole("button", { name: /Ảnh · Đã khóa/ }).click();
     const unlockedResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/state`) && response.request().method() === "PATCH",
     );
@@ -547,6 +552,8 @@ test("photobook library creates a private book and hides it from another account
     expect((await shapeTransformResponse).status()).toBe(200);
     await shapeTransformRefresh;
     expect((await db.query("SELECT value FROM m01.pages, jsonb_array_elements(content->'elements') AS value WHERE m01.pages.id=$1 AND value->>'id'=$2", [pageId, rectangleId])).rows[0].value).toMatchObject({ rotation: 15, layout: { x: 0.4, y: 0.34, width: 0.36, height: 0.24 } });
+    await page.reload();
+    await page.getByLabel("Các lớp trên trang").locator(`[data-element-id="${rectangleId}"]`).getByRole("button", { name: /Hình · chữ nhật/ }).click();
     const shapeLayerResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${rectangleId}/transform`) && response.request().method() === "PATCH");
     const shapeLayerRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
     await page.getByRole("button", { name: "Đưa lên đầu lớp" }).click();
