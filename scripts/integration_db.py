@@ -4115,6 +4115,40 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'draft')
         self.assertEqual(sql(f"SELECT jsonb_array_length(pages) FROM m01.photobook_publications WHERE id='{publication}';",self.database),published_page_count)
         self.assertEqual(sql(f"SELECT count(*) FROM jsonb_array_elements((SELECT pages FROM m01.photobook_publications WHERE id='{publication}')) page(value) WHERE page.value->>'id'='{revision_page}';",self.database),'0')
+    def test_m01_owner_publication_milestones(self):
+        migrate(database=self.database)
+        seed(self.database)
+        def query(statement):
+            return sql(statement, self.database)
+        query("UPDATE m10.accounts SET state='active'")
+        for slot, token in [(1, 'a'), (2, 'b')]:
+            account = f"10000000-0000-4000-8000-00000000000{slot}"
+            query(f"""INSERT INTO m10.sessions(id,account_id,token_hash,expires_at)
+                VALUES(gen_random_uuid(),'{account}',repeat('{token}',64),now()+interval '1 hour')""")
+        book = query("""SELECT app_internal.register_photobook(
+            repeat('a',64),gen_random_uuid(),'History test',NULL,'portrait')""")
+        for version in range(1, 28):
+            query(f"""SELECT app_internal.publish_photobook(
+                repeat('a',64),gen_random_uuid(),'{book}',{version},true)""")
+        signature = 'app_internal.list_owned_photobook_publications(text,uuid,bigint)'
+        public_execute = query(f"""SELECT EXISTS (
+            SELECT FROM pg_proc p, aclexplode(p.proacl) a
+            WHERE p.oid='{signature}'::regprocedure AND a.grantee=0
+              AND a.privilege_type='EXECUTE')""")
+        self.assertEqual(public_execute, 'f')
+        def history(token, before="NULL"):
+            return query(f"""SELECT publication_version FROM app_internal.list_owned_photobook_publications(
+                repeat('{token}',64),'{book}',{before})""").splitlines()
+        self.assertEqual(history('a'), [str(v) for v in range(27, 2, -1)])
+        self.assertEqual(history('a', '3'), ['2', '1'])
+        self.assertEqual(history('b'), [])
+        self.assertEqual(history('x'), [])
+        query(f"UPDATE m10.resources SET deleted_at=now() WHERE id='{book}'")
+        self.assertEqual(history('a'), [])
+        query(f"UPDATE m10.resources SET deleted_at=NULL WHERE id='{book}'")
+        query("UPDATE m10.sessions SET revoked_at=now() WHERE token_hash=repeat('a',64)")
+        self.assertEqual(history('a'), [])
+
     def test_m01_photobook_private_create_list_and_opening_page(self):
         migrate(database=self.database)
         seed(self.database)
