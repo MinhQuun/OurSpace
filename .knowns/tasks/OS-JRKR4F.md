@@ -11,7 +11,7 @@ labels:
   - canvas
   - object-lease
 createdAt: '2026-12-09T03:36:09.732Z'
-updatedAt: '2026-12-09T04:11:58.081Z'
+updatedAt: '2026-12-09T04:16:00.107Z'
 timeSpent: 2134
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -32,7 +32,7 @@ Use the real M01 element lease client in Advanced Canvas pointer move/resize: wa
 - [x] #1 Pointer move and resize wait for an acquired object lease; busy, denied, or failed acquisition cannot change local layout and presents clear feedback.
 - [x] #2 A long held drag renews before the 15-second expiry. Lost ownership stops movement and preserves the prior draft rather than committing an unauthorized write.
 - [x] #3 Pointer up, cancel, no-move, and component unmount release or cancel the lease; a successful drag holds it through its layout save.
-- [ ] #4 Focused desktop/mobile two-session browser regression covers competing drags; lint, typecheck, build and related unit tests pass before a scoped commit/push with remote SHA.
+- [x] #4 Focused desktop/mobile two-session browser regression covers competing drags; lint, typecheck, build and related unit tests pass before a scoped commit/push with remote SHA.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -45,5 +45,7 @@ Inspect Advanced Canvas pointer and submit flow; add lease state and cleanup wit
 
 <!-- SECTION:NOTES:BEGIN -->
 Implemented pointer drag/resize lease acquisition only after actual movement, buffered fast pointer-up until acquisition, 5s renewal, busy/denied feedback, cancel/multitouch/unmount cleanup, and release after layout save. Browser default fetch binding bug found by E2E and fixed. Additive migration 0232 extends lease from image/text to sticker/shape. Verified PostgreSQL lease contention/ACL test, desktop and mobile full photobook E2E (1 each), desktop/mobile two-session competing drag E2E (2), 45 Vitest files / 224 tests, 18 requirement tests, lint, typecheck, build 108 routes. Local default DB has historical checksum mismatch at migration 0161; isolated E2E DB and fresh integration DB passed. Server-side layout-write fencing remains next slice; Stage05/M01 P0 not signed off.
+
+Implementation commit d3132f5e360fed9184c78cd506d550089b7f34a5 pushed to origin/master; git ls-remote verified exact remote SHA. UI lease contention and 5s renewal passed on desktop/mobile. Knowns task stays in-review pending broader Stage05 acceptance and next SQL write-fencing slice.
 <!-- SECTION:NOTES:END -->
 

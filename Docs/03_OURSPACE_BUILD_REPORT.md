@@ -1,6 +1,6 @@
 # Our Space — Build Report
 
-Updated: 2026-12-08 (Asia/Saigon). This report records implementation evidence, not product acceptance.
+Updated: 2026-12-09 (Asia/Saigon). This report records implementation evidence, not product acceptance.
 
 ## Workspace and authority
 
@@ -18,7 +18,7 @@ Updated: 2026-12-08 (Asia/Saigon). This report records implementation evidence, 
 | 01 | DONE | Local app/DB/Auth, seed, migrations, policy/ownership foundations and hosted CI verified |
 | 02 | DONE (POC gate) | Real Auth/MFA/pairing/ACL/storage/realtime security evidence and full regression; see STAGE02_SECURITY_REVIEW.md. Full M10/domain P0 remains later stages |
 | 03 | DONE | Shared-platform/M10 journeys complete: own profile, field sharing, Couple Profile, preferences, notification center/preferences/Quiet Hours, personalized home, Privacy Inspector, Trash Center, export section artifacts, backup/restore center schemas, notification source ACL. Remaining: domain integration in Stage 13; full export/backup/restore artifact workflows depend on domain modules |
-| 04 | IN_PROGRESS | M02 implementation is recorded complete; formal sign-off remains open pending reviewer-owned `REV-0015` production recurring-schedule and monitor/retry evidence. No production schedule/service was configured |
+| 04 | IN_PROGRESS | M02 implementation is recorded complete; formal sign-off remains open for REV-0004/0007/0008 production evidence and reviewer-owned REV-0015 recurring-schedule/monitor/retry evidence. No production schedule/service was configured |
 | 05 | IN_PROGRESS | M01: private Photobook domain/API, library/create UI, PB-08 ten-template catalogue/new-page creation and current-Page comparison, Advanced Editor zoom/pan, and mobile tool drawer; remaining P0 still open |
 | 06 | IN_PROGRESS | M05 Month View and private Event creation slices pushed; Week/Day/Agenda, detail/RSVP and other M05 P0 remain open |
 | 07 | NOT_STARTED | M03 |
@@ -3735,3 +3735,11 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Verification passed: focused Vitest 4/4 for independent tokens, encoded route and request contract, busy/denied/lost renewal, repeated release and late cancellation; targeted ESLint, `npm run typecheck`, full `npm run lint` before the final test-only edit, and `npm run build` (108 routes). Targeted ESLint and typecheck passed after that edit. Source secret-pattern scan found no matches; only the standard Knowns-generated task EOF blank line appeared in the staged whitespace check.
 - Source/task commit `be0f6802e930f0cf0c7d0528bc0fd91ef26ce216` (`feat(m01): add browser element lease client`) was pushed to `origin/master`; `git ls-remote` returned the exact SHA. Knowns task `OS-CTCTJ8` is in review. Quality Gates automatic push trigger was intentionally paused in commit `a06ea53` before this task; no new CI pass is claimed.
 - The client is not yet attached to the Advanced Editor pointer lifecycle, and PostgreSQL layout writes are not yet fenced by the lease. Those are required before simultaneous drag P0 can be accepted; Stage 05 and the Goal remain in progress.
+
+## Stage 05.61 — Coordinate Advanced Canvas drags with element leases — 2026-12-09
+
+- The Advanced Canvas now requests an object lease only after the pointer moves far enough to start a drag. It waits for acquisition before changing the draft, buffers a fast pointer-up, renews the lease every five seconds, and releases it after a saved drag or on cancellation, no movement, multi-touch navigation, or unmount. A competing editor sees a busy message without sending a layout write. The browser lease client now invokes the default `fetch` with the required `Window` binding; the earlier unbound call caused `Illegal invocation` before any HTTP request.
+- Additive migration `0232_m01_lease_all_canvas_element_types.sql` extends the existing lease operation to image, text, sticker and shape elements without editing an applied migration. A fresh PostgreSQL integration verified simultaneous two-session contention, ACL denials and acquisition for sticker and shape. The isolated `ourspace_codex_test` migration applied successfully. The default local `ourspace` database still has an older checksum mismatch for migration `0161_m02_media_export_requests.sql`; its migration did not proceed and its history was not altered.
+- Verification passed: `npm run lint`, `npm run typecheck`, `npm run build` (108 routes), `npm test -- --run` (45 files, 224 tests), `npm run test:requirements` (18 tests), focused fresh-PostgreSQL lease test (1/1), full Photobook desktop/mobile E2E (2/2), and a new desktop/mobile two-session drag E2E (2/2). The browser test verifies competing acquisition returns 409, the loser makes no layout write, the winner renews during a held drag, then releases and the other session saves. Changed-source secret-pattern scan found no matches. The standard Knowns task Markdown has a trailing EOF blank line; product diff whitespace check passed.
+- Source/test/task commit `d3132f5e360fed9184c78cd506d550089b7f34a5` (`feat(m01): coordinate canvas drags with leases`) was pushed to `origin/master`; `git ls-remote` matched the exact SHA. Knowns task `OS-JRKR4F` is in review. The external `a06ea53` commit still pauses automatic Quality Gates on push, so no CI result is claimed for this source SHA.
+- PostgreSQL layout writes are not yet fenced by a lease token; a caller bypassing the pointer UI can still submit an unfenced layout command, and the lease can expire between pointer-up and persistence. The next Stage 05 slice must enforce the token at the database write boundary and test that race. M01 realtime P0, Stage 05 and the full Goal remain in progress. Stage 04 still awaits production evidence and independent review for REV-0004/0007/0008/0015.
