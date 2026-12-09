@@ -173,7 +173,7 @@ async function readCurrentLayoutTarget(bookId: string, pageId: string, elementId
     const version = readCurrentPageVersion(page?.version);
     if (!page || version === null || !Array.isArray(page.content?.elements)) return null;
     const element = getElements(page.content.elements).find((candidate) => candidate.id === elementId);
-    return { version, element };
+    return { version, element, elements: getElements(page.content.elements) };
   } catch {
     return null;
   }
@@ -236,6 +236,8 @@ export default function PhotobookAdvancedLayoutEditor({
   const latestLayouts = useRef<Record<string, Layout>>({});
   const pendingRequest = useRef<Command | null>(null);
   const pendingTransformRequest = useRef<TransformCommand | null>(null);
+  const [savedTransforms, setSavedTransforms] = useState<Record<string, { rotation: number; layerOrder: number }>>({});
+  const [savedLayouts, setSavedLayouts] = useState<Record<string, Layout>>({});
   const pendingStateRequest = useRef<ElementStateCommand | null>(null);
   const pendingStickerRequest = useRef<StickerCommand | null>(null);
   const pendingTextElementRequest = useRef<TextElementCommand | null>(null);
@@ -302,7 +304,9 @@ export default function PhotobookAdvancedLayoutEditor({
   const selectedLayout = selected
     ? (layouts[selected.id] ?? selected.layout ?? selected.fallback)
     : null;
-  const selectedRotation = selected ? (rotations[selected.id] ?? selected.rotation) : null;
+  const selectedRotation = selected
+    ? (rotations[selected.id] ?? savedTransforms[selected.id]?.rotation ?? selected.rotation)
+    : null;
   const selectedImageCrop = selected?.type === "image"
     ? imageCropDrafts[selected.id] ?? selected.crop
     : null;
@@ -471,7 +475,7 @@ export default function PhotobookAdvancedLayoutEditor({
           setFeedback("Không thể kiểm tra phiên bản trang mới nhất trước khi lưu.");
           return false;
         }
-        const originalLayout = element.layout ?? element.fallback;
+        const originalLayout = savedLayouts[element.id] ?? element.layout ?? element.fallback;
         const latestLayout = current.element?.layout ?? current.element?.fallback;
         if (!current.element || current.element.locked || !latestLayout ||
           latestLayout.x !== originalLayout.x || latestLayout.y !== originalLayout.y ||
@@ -538,8 +542,18 @@ export default function PhotobookAdvancedLayoutEditor({
         }
         return false;
       }
+      if (renewalTimer !== null) {
+        window.clearInterval(renewalTimer);
+        renewalTimer = null;
+      }
+      if (ownedLease) {
+        await ownedLease.release();
+        ownedLease = null;
+      }
+      if (heldLease) await heldLease.release();
       pendingRequest.current = null;
       setPending(false);
+      setSavedLayouts((current) => ({ ...current, [element.id]: layout }));
       setFeedback("Đã lưu bố cục.");
       await onSaved();
       if (trackHistory && pendingLayoutHistory.current) recordHistory(pendingLayoutHistory.current);
@@ -617,6 +631,7 @@ export default function PhotobookAdvancedLayoutEditor({
       }
       renewalTimer = window.setInterval(() => { void lease.renew(); }, 5_000);
       let requestCommand = command;
+      let savedLayerOrder = savedTransforms[element.id]?.layerOrder ?? element.layerOrder;
       if (!retry && trackHistory) {
         const current = await readCurrentLayoutTarget(bookId, pageId, element.id);
         if (!current) {
@@ -625,15 +640,22 @@ export default function PhotobookAdvancedLayoutEditor({
           setFeedback("Không thể kiểm tra phiên bản trang mới nhất trước khi lưu.");
           return false;
         }
+        const expected = savedTransforms[element.id] ?? {
+          rotation: element.rotation,
+          layerOrder: element.layerOrder,
+        };
         if (!current.element || current.element.locked ||
-          current.element.rotation !== element.rotation || current.element.layerOrder !== element.layerOrder) {
+          current.element.rotation !== expected.rotation || current.element.layerOrder !== expected.layerOrder) {
           pendingTransformRequest.current = null;
           pendingTransformHistory.current = null;
           setFeedback("Lớp đã thay đổi ở nơi khác. Bản chỉnh sửa xoay được giữ; hãy tải lại và kiểm tra trước khi lưu.");
           return false;
         }
         requestCommand = { ...command, expectedVersion: current.version };
+        savedLayerOrder = orderAfterAction(current.elements, element.id, command.layerAction);
         pendingTransformRequest.current = requestCommand;
+      } else if (retry && trackHistory) {
+        savedLayerOrder = orderAfterAction(canvasElements, element.id, command.layerAction);
       }
       const response = await fetch(
         `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(command.elementId)}/transform`,
@@ -669,6 +691,12 @@ export default function PhotobookAdvancedLayoutEditor({
         return false;
       }
       await releaseLease();
+      if (trackHistory) {
+        setSavedTransforms((current) => ({
+          ...current,
+          [element.id]: { rotation: requestCommand.rotation, layerOrder: savedLayerOrder },
+        }));
+      }
       pendingTransformRequest.current = null;
       setTransformPending(false);
       setFeedback("Đã lưu xoay và thứ tự lớp.");
@@ -1129,18 +1157,18 @@ export default function PhotobookAdvancedLayoutEditor({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(value),
         });
-      let response = await sendTextElement(command);
-      if (response.status === 409) {
-        const current = await readCurrentLayoutTarget(bookId, pageId, command.elementId);
-        if (current && current.version > command.expectedVersion) {
-          const rebasedCommand = {
-            ...command,
-            commandId: crypto.randomUUID(),
-            expectedVersion: current.version,
-          };
-          pendingTextElementRequest.current = rebasedCommand;
-          response = await sendTextElement(rebasedCommand);
-        }
+      let requestCommand = command;
+      let response = await sendTextElement(requestCommand);
+      for (let rebase = 0; response.status === 409 && rebase < 2; rebase += 1) {
+        const current = await readCurrentLayoutTarget(bookId, pageId, requestCommand.elementId);
+        if (!current || current.version <= requestCommand.expectedVersion) break;
+        requestCommand = {
+          ...requestCommand,
+          commandId: crypto.randomUUID(),
+          expectedVersion: current.version,
+        };
+        pendingTextElementRequest.current = requestCommand;
+        response = await sendTextElement(requestCommand);
       }
       if (!response.ok) {
         if (

@@ -770,7 +770,7 @@ test("photobook library creates a private book and hides it from another account
     await mobileToolsToggle.click();
     await page.getByLabel("Nội dung văn bản mới").fill("Ngày đầu tiên cùng nhau");
     const textElementResponse = page.waitForResponse((response) =>
-      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/text-elements`) && response.request().method() === "POST",
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/text-elements`) && response.request().method() === "POST" && response.status() === 201,
     );
     const textElementRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
     await page.getByRole("button", { name: "Thêm văn bản" }).click();
@@ -901,6 +901,7 @@ test("photobook library creates a private book and hides it from another account
     await page.getByRole("button", { name: "Lưu bố cục" }).click();
     expect((await draftLayoutResponse).status()).toBe(200);
     await draftLayoutRefresh;
+    expect(Number((await db.query("SELECT count(*)::int AS count FROM m01.photobook_element_edit_leases WHERE element_id=$1 AND expires_at>clock_timestamp()", [textElementId])).rows[0].count)).toBe(0);
     await page.reload();
     await page.locator(`[data-element-type="text"][data-element-id="${textElementId}"]`).click();
     await page.getByLabel("X (%)").fill("22");
@@ -2191,7 +2192,12 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await ownerPage.getByRole("button", { name: "Thử lại lần lưu xoay/lớp" }).click();
     await expect(ownerPage.getByRole("status").filter({ hasText: "Đã lưu xoay và thứ tự lớp" })).toBeVisible();
     expect(transformCommands).toHaveLength(2);
-    expect(transformCommands[1]).toEqual(transformCommands[0]);
+    const firstTransformCommand = transformCommands[0] as Record<string, unknown>;
+    const retryTransformCommand = transformCommands[1] as Record<string, unknown>;
+    const { leaseToken: firstTransformLease, ...firstTransformPayload } = firstTransformCommand;
+    const { leaseToken: retryTransformLease, ...retryTransformPayload } = retryTransformCommand;
+    expect(retryTransformPayload).toEqual(firstTransformPayload);
+    expect(retryTransformLease).not.toBe(firstTransformLease);
     expect(Number((await db.query("SELECT version FROM m01.pages WHERE id = " + String.fromCharCode(36) + "1", [pageId])).rows[0].version)).toBe(versionBeforeRetry + 1);
     await ownerPage.unroute("**/elements/*/transform");
 
@@ -2211,7 +2217,12 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await ownerPage.getByRole("button", { name: "Thử lại lần lưu khóa/hiển thị" }).click();
     await expect(ownerPage.getByRole("status").filter({ hasText: "Đã lưu trạng thái khóa và hiển thị của lớp" })).toBeVisible();
     expect(stateCommands).toHaveLength(2);
-    expect(stateCommands[1]).toEqual(stateCommands[0]);
+    const firstStateCommand = stateCommands[0] as Record<string, unknown>;
+    const retryStateCommand = stateCommands[1] as Record<string, unknown>;
+    const { leaseToken: firstStateLease, ...firstStatePayload } = firstStateCommand;
+    const { leaseToken: retryStateLease, ...retryStatePayload } = retryStateCommand;
+    expect(retryStatePayload).toEqual(firstStatePayload);
+    expect(retryStateLease).not.toBe(firstStateLease);
     expect(Number((await db.query("SELECT version FROM m01.pages WHERE id = " + String.fromCharCode(36) + "1", [pageId])).rows[0].version)).toBe(versionBeforeStateRetry + 1);
     await ownerPage.unroute("**/elements/*/state");
 

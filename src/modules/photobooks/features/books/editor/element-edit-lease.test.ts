@@ -38,6 +38,7 @@ describe("ElementEditLeaseClient", () => {
     const request = vi.fn()
       .mockResolvedValueOnce(reply(409, { acquired: false, expiresAt }))
       .mockResolvedValueOnce(reply(200, { acquired: true, expiresAt }))
+      .mockResolvedValueOnce(reply(403, { error: "denied" }))
       .mockResolvedValueOnce(reply(403, { error: "denied" }));
     const lease = new ElementEditLeaseClient(bookId, pageId, elementId, request as typeof fetch);
     expect(await lease.acquire()).toEqual({ kind: "busy", expiresAt });
@@ -46,7 +47,7 @@ describe("ElementEditLeaseClient", () => {
     expect(await lease.renew()).toBe(false);
     expect(lease.heldToken).toBeNull();
     expect(await lease.release()).toBe(false);
-    expect(request).toHaveBeenCalledTimes(3);
+    expect(request).toHaveBeenCalledTimes(4);
   });
 
   it("releases only a held lease once and denies a later unauthorized acquisition", async () => {
@@ -62,6 +63,20 @@ describe("ElementEditLeaseClient", () => {
     expect(lease.heldToken).toBeNull();
     expect(request.mock.calls.map((call) => (call[1] as RequestInit).method))
       .toEqual(["POST", "DELETE", "POST"]);
+  });
+
+  it("attempts cleanup after renewal loses local lease state", async () => {
+    const request = vi.fn()
+      .mockResolvedValueOnce(reply(200, { acquired: true, expiresAt }))
+      .mockResolvedValueOnce(reply(503, { error: "temporarily_unavailable" }))
+      .mockResolvedValueOnce(reply(200, { released: true }));
+    const lease = new ElementEditLeaseClient(bookId, pageId, elementId, request as typeof fetch);
+    await expect(lease.acquire()).resolves.toEqual({ kind: "acquired", expiresAt });
+    await expect(lease.renew()).rejects.toThrow("Element lease renewal failed (503)");
+    expect(lease.heldToken).toBeNull();
+    await expect(lease.release()).resolves.toBe(true);
+    expect(request.mock.calls.map((call) => (call[1] as RequestInit).method))
+      .toEqual(["POST", "PATCH", "DELETE"]);
   });
 
   it("releases once and cleans up an acquisition cancelled before its response", async () => {
