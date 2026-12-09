@@ -13,7 +13,7 @@ labels:
   - authorization
   - database
 createdAt: '2026-12-09T02:31:31.558Z'
-updatedAt: '2026-12-09T02:42:51.756Z'
+updatedAt: '2026-12-09T02:44:43.522Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -47,5 +47,7 @@ Add the PostgreSQL authority primitive for exclusive drag/resize sessions on one
 
 <!-- SECTION:NOTES:BEGIN -->
 Added additive migration 0231 with a private per-Page/element lease table and SECURITY DEFINER acquire/renew/release functions. A fixed 15-second expiry, per-object transaction advisory serialization, hashed opaque tab tokens, current collaboration ACL checks, expired-row cleanup, and runtime least-privilege grants are implemented. Fresh randomized PostgreSQL integration passed 1/1 with two concurrent psql sessions: one contender wins, competing same-tab/different-tab tokens lose, independent objects proceed, release and expiry permit another lease, expired and revoked sessions cannot renew, private Page ACL is enforced, an explicitly granted Editor can acquire, an unrelated account is denied, and runtime has no direct table privileges or raw-token rows. Lint, typecheck, unit tests (44 files/218 tests), requirements (18/18), build (108 routes), and Python compile passed. This is the DB authority slice only; the HTTP API and editor interaction remain follow-up work.
+
+Commit `9e5fa9c1cfc565d900f61c7119a78b8e117e1663` (`feat(m01): add atomic element edit leases`) was pushed to origin/master and `git ls-remote` matched the full SHA. GitHub Actions Quality gates run #680 (`48215421362`) is pending. The task is in review; lease API/fencing and editor wiring remain separate follow-up work.
 <!-- SECTION:NOTES:END -->
 
