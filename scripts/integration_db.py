@@ -5246,7 +5246,7 @@ COMMIT;""",self.database)
         sql(f"UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{elements[0]}','type','image','locked',false),jsonb_build_object('id','{elements[1]}','type','text','locked',false),jsonb_build_object('id','{elements[2]}','type','image','locked',false),jsonb_build_object('id','{elements[3]}','type','sticker','locked',false),jsonb_build_object('id','{elements[4]}','type','shape','locked',false))) WHERE id='{page}';",self.database)
         sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{book}','{owner}','{editor}','{space}','editor');",self.database)
         role='photobook_element_lease_probe_'+uuid.uuid4().hex
-        functions="app_internal.acquire_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.renew_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.release_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean,text),app_internal.set_photobook_page_image_crop(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean,text)"
+        functions="app_internal.acquire_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.renew_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.release_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean,text),app_internal.set_photobook_page_image_crop(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean,text),app_internal.update_photobook_page_element_transform(text,uuid,uuid,uuid,bigint,uuid,numeric,text,boolean,text)"
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION {functions} TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         raw_lease_tokens=[secrets.token_urlsafe(32) for _ in range(4)]
@@ -5341,6 +5341,16 @@ COMMIT;""",self.database)
         self.assertEqual(sql(crop_sql.replace('{lease}',crop_hash),self.database),page)
         self.assertEqual(sql(crop_sql.replace('{lease}','1'*64),self.database),page)
         self.assertEqual(sql(f"SELECT content->'elements'->0->'crop'->>'zoom' FROM m01.pages WHERE id='{page}';",self.database),'2')
+        self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.update_photobook_page_element_transform(text,uuid,uuid,uuid,bigint,uuid,numeric,text,boolean)','EXECUTE');",self.database),'f')
+        self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.update_photobook_page_element_transform(text,uuid,uuid,uuid,bigint,uuid,numeric,text,boolean,text)','EXECUTE');",self.database),'t')
+        transform_command=str(uuid.uuid4())
+        transform_version=sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database)
+        transform_sql=f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_transform('{crop_session}','{transform_command}','{book}','{page}',{transform_version},'{elements[0]}',15,'none',true,'{{lease}}');"
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(transform_sql.replace('{lease}','0'*64),self.database)
+        self.assertEqual(sql(transform_sql.replace('{lease}',crop_hash),self.database),page)
+        self.assertEqual(sql(transform_sql.replace('{lease}','1'*64),self.database),page)
+        self.assertEqual(sql(f"SELECT (content->'elements'->0->>'rotation')::numeric FROM m01.pages WHERE id='{page}';",self.database),'15')
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

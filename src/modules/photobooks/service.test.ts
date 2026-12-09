@@ -393,6 +393,7 @@ describe("PhotobookService", () => {
   it("validates rotation and layer commands before using the current Page version", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";
+    const leaseToken = "A".repeat(43);
     query.mockResolvedValue({ rows: [{ update_photobook_page_element_transform: pageId }] });
     const input = {
       commandId,
@@ -401,6 +402,7 @@ describe("PhotobookService", () => {
       rotation: -45,
       layerAction: "front",
       confirmed: true,
+      leaseToken,
     };
     await expect(service.updatePageTransform(token, bookId, pageId, input)).resolves.toEqual({
       pageId,
@@ -409,7 +411,7 @@ describe("PhotobookService", () => {
       service.updatePageTransform(token, bookId, pageId, { ...input, layerAction: "set:2" }),
     ).resolves.toEqual({ pageId });
     expect(query).toHaveBeenCalledWith(
-      "SELECT app_internal.update_photobook_page_element_transform($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+      "SELECT app_internal.update_photobook_page_element_transform($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
       [
         createHash("sha256").update(token).digest("hex"),
         commandId,
@@ -420,6 +422,7 @@ describe("PhotobookService", () => {
         -45,
         "front",
         true,
+        createHash("sha256").update(leaseToken).digest("hex"),
       ],
     );
     query.mockReset();

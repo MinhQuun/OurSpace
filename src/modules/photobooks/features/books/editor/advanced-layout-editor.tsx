@@ -592,7 +592,18 @@ export default function PhotobookAdvancedLayoutEditor({
     }
     setTransformSaving(true);
     setFeedback("");
+    const lease = new ElementEditLeaseClient(bookId, pageId, command.elementId);
+    let renewalTimer: number | null = null;
     try {
+      const acquired = await lease.acquire();
+      if (acquired.kind !== "acquired") {
+        setTransformPending(true);
+        setFeedback(acquired.kind === "busy"
+          ? "Lớp đang được chỉnh sửa ở phiên khác. Thay đổi vẫn được giữ."
+          : "Không thể xác nhận quyền sửa lớp. Thay đổi vẫn được giữ.");
+        return false;
+      }
+      renewalTimer = window.setInterval(() => { void lease.renew(); }, 5_000);
       let requestCommand = command;
       if (!retry && trackHistory) {
         const current = await readCurrentLayoutTarget(bookId, pageId, element.id);
@@ -618,7 +629,7 @@ export default function PhotobookAdvancedLayoutEditor({
           method: "PATCH",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(requestCommand),
+          body: JSON.stringify({ ...requestCommand, leaseToken: lease.heldToken }),
         },
       );
       if (!response.ok) {
@@ -663,6 +674,8 @@ export default function PhotobookAdvancedLayoutEditor({
       setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh xoay/thứ tự lớp.");
       return false;
     } finally {
+      if (renewalTimer !== null) window.clearInterval(renewalTimer);
+      await lease.release().catch(() => false);
       setTransformSaving(false);
     }
   };
@@ -887,7 +900,7 @@ export default function PhotobookAdvancedLayoutEditor({
         return;
       }
       const target = direction === "undo" ? entry.before : entry.after;
-      if (entry.kind === "layout") {
+      if (entry.kind === "layout" || entry.kind === "crop" || entry.kind === "transform") {
         historyLayoutLease = new ElementEditLeaseClient(bookId, pageId, entry.elementId);
         const acquired = await historyLayoutLease.acquire();
         if (acquired.kind !== "acquired") {
@@ -921,9 +934,9 @@ export default function PhotobookAdvancedLayoutEditor({
         entry.kind === "layout"
           ? { ...command, layout: target.layout, leaseToken: historyLayoutLease!.heldToken }
           : entry.kind === "crop"
-            ? { ...command, crop: target.crop ?? null }
+            ? { ...command, crop: target.crop ?? null, leaseToken: historyLayoutLease!.heldToken }
             : entry.kind === "transform"
-            ? { ...command, rotation: target.rotation, layerAction: `set:${target.layerOrder}` }
+            ? { ...command, rotation: target.rotation, layerAction: `set:${target.layerOrder}`, leaseToken: historyLayoutLease!.heldToken }
             : { ...command, hidden: target.hidden, locked: target.locked };
       const response = await fetch(endpoint, {
         method: "PATCH",

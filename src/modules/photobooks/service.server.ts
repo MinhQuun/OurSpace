@@ -660,6 +660,7 @@ export class PhotobookService {
             "rotation",
             "layerAction",
             "confirmed",
+            "leaseToken",
           ].includes(key),
       ) ||
       !uuid(value.commandId) ||
@@ -678,12 +679,13 @@ export class PhotobookService {
       value.confirmed !== true
     )
       throw new AuthProviderError("invalid_input");
+    const leaseHash = leaseTokenDigest({ leaseToken: value.leaseToken });
 
     try {
       const result = await this.db.query<{
         update_photobook_page_element_transform: string;
       }>(
-        "SELECT app_internal.update_photobook_page_element_transform($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+        "SELECT app_internal.update_photobook_page_element_transform($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
         [
           tokenHash,
           value.commandId,
@@ -694,6 +696,7 @@ export class PhotobookService {
           value.rotation,
           value.layerAction,
           value.confirmed,
+          leaseHash,
         ],
       );
       if (result.rows[0]?.update_photobook_page_element_transform !== pageId)
