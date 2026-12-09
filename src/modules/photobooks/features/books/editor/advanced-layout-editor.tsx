@@ -1495,10 +1495,20 @@ export default function PhotobookAdvancedLayoutEditor({
     if (!retry) pendingImageCropRequest.current = { elementId, command };
     setImageCropSaving(true);
     setFeedback("");
+    const lease = new ElementEditLeaseClient(bookId, pageId, elementId);
+    let renewalTimer: number | null = null;
     try {
+      const acquired = await lease.acquire();
+      if (acquired.kind !== "acquired") {
+        setFeedback(acquired.kind === "busy"
+          ? "Lớp ảnh đang được chỉnh sửa ở phiên khác. Bản nháp vẫn được giữ."
+          : "Không thể xác nhận quyền sửa lớp ảnh. Bản nháp vẫn được giữ.");
+        return;
+      }
+      renewalTimer = window.setInterval(() => { void lease.renew(); }, 5_000);
       const response = await fetch(
         `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(elementId)}/crop`,
-        { method: "PATCH", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) },
+        { method: "PATCH", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...command, leaseToken: lease.heldToken }) },
       );
       if (!response.ok) {
         if ([400, 403, 404, 409].includes(response.status)) {
@@ -1532,6 +1542,8 @@ export default function PhotobookAdvancedLayoutEditor({
       setImageCropPending(true);
       setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh lưu khung cắt.");
     } finally {
+      if (renewalTimer !== null) window.clearInterval(renewalTimer);
+      await lease.release().catch(() => false);
       setImageCropSaving(false);
     }
   };

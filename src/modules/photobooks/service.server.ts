@@ -590,10 +590,11 @@ export class PhotobookService {
     ) throw new AuthProviderError("invalid_input");
     const value = input as Record<string, unknown>;
     if (
-      Object.keys(value).some((key) => !["commandId", "expectedVersion", "elementId", "crop", "confirmed"].includes(key)) ||
+      Object.keys(value).some((key) => !["commandId", "expectedVersion", "elementId", "crop", "confirmed", "leaseToken"].includes(key)) ||
       !uuid(value.commandId) || !Number.isSafeInteger(value.expectedVersion) || Number(value.expectedVersion) < 1 ||
       !uuid(value.elementId) || !Object.hasOwn(value, "crop") || value.confirmed !== true
     ) throw new AuthProviderError("invalid_input");
+    const leaseHash = leaseTokenDigest({ leaseToken: value.leaseToken });
     let crop: { zoom: number; x: number; y: number } | null = null;
     if (value.crop !== null) {
       if (!value.crop || typeof value.crop !== "object" || Array.isArray(value.crop))
@@ -609,9 +610,9 @@ export class PhotobookService {
 
     try {
       const result = await this.db.query<{ set_photobook_page_image_crop: string }>(
-        "SELECT app_internal.set_photobook_page_image_crop($1,$2,$3,$4,$5,$6,$7::jsonb,$8)",
+        "SELECT app_internal.set_photobook_page_image_crop($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9)",
         [tokenHash, value.commandId, bookId, pageId, value.expectedVersion, value.elementId,
-          crop === null ? null : JSON.stringify(crop), value.confirmed],
+          crop === null ? null : JSON.stringify(crop), value.confirmed, leaseHash],
       );
       if (result.rows[0]?.set_photobook_page_image_crop !== pageId)
         throw new AuthProviderError("denied");
