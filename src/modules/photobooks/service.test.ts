@@ -319,6 +319,45 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it("hashes per-tab lease tokens and never sends raw tokens to PostgreSQL", async () => {
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const elementId = "50000000-0000-4000-8000-000000000001";
+    const leaseToken = "B".repeat(42) + "A";
+    const leaseHash = createHash("sha256").update(leaseToken).digest("hex");
+    const expiresAt = new Date("2026-12-09T03:00:00.000Z");
+    query.mockResolvedValue({ rows: [{ acquired: true, expires_at: expiresAt }] });
+    await expect(service.acquirePageElementEditLease(token, bookId, pageId, elementId, { leaseToken }))
+      .resolves.toEqual({ acquired: true, expiresAt: expiresAt.toISOString() });
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT acquired, expires_at FROM app_internal.acquire_photobook_element_edit_lease($1,$2,$3,$4,$5)",
+      [createHash("sha256").update(token).digest("hex"), bookId, pageId, elementId, leaseHash],
+    );
+    expect(JSON.stringify(query.mock.calls)).not.toContain(leaseToken);
+
+    query.mockResolvedValue({ rows: [{ renewed: false }] });
+    await expect(service.renewPageElementEditLease(token, bookId, pageId, elementId, { leaseToken }))
+      .resolves.toEqual({ renewed: false });
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT app_internal.renew_photobook_element_edit_lease($1,$2,$3,$4,$5) AS renewed",
+      [createHash("sha256").update(token).digest("hex"), bookId, pageId, elementId, leaseHash],
+    );
+
+    query.mockResolvedValue({ rows: [{ released: true }] });
+    await expect(service.releasePageElementEditLease(token, bookId, pageId, elementId, { leaseToken }))
+      .resolves.toEqual({ released: true });
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT app_internal.release_photobook_element_edit_lease($1,$2,$3,$4,$5) AS released",
+      [createHash("sha256").update(token).digest("hex"), bookId, pageId, elementId, leaseHash],
+    );
+
+    query.mockReset();
+    await expect(service.acquirePageElementEditLease(token, bookId, pageId, elementId, { leaseToken: "bad" }))
+      .rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(service.acquirePageElementEditLease(token, bookId, pageId, elementId, { leaseToken, extra: true }))
+      .rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it("validates and persists a non-destructive image crop command", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";

@@ -67,6 +67,29 @@ function sessionDigest(session: string) {
   return createHash("sha256").update(session).digest("hex");
 }
 
+function leaseTokenDigest(input: unknown) {
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw new AuthProviderError("invalid_input");
+  const value = input as Record<string, unknown>;
+  if (
+    Object.keys(value).length !== 1 ||
+    !Object.hasOwn(value, "leaseToken") ||
+    typeof value.leaseToken !== "string" ||
+    !/^[A-Za-z0-9_-]{43}$/.test(value.leaseToken) ||
+    Buffer.from(value.leaseToken, "base64url").toString("base64url") !== value.leaseToken
+  )
+    throw new AuthProviderError("invalid_input");
+  return createHash("sha256").update(value.leaseToken).digest("hex");
+}
+
+function mapLeaseDatabaseError(error: unknown): never {
+  if (error instanceof AuthProviderError) throw error;
+  const code = (error as { code?: string }).code;
+  if (code === "22023") throw new AuthProviderError("invalid_input");
+  if (code === "42501") throw new AuthProviderError("denied");
+  throw error;
+}
+
 function databaseFailureReason(error: unknown): string | null {
   if (!error || typeof error !== "object") return null;
   const reason = (error as { reason?: unknown }).reason;
@@ -472,6 +495,83 @@ export class PhotobookService {
       if (code === "40001") throw new AuthProviderError("conflict");
       if (code === "42501") throw new AuthProviderError("denied");
       throw error;
+    }
+  }
+
+  async acquirePageElementEditLease(
+    session: string,
+    bookId: string,
+    pageId: string,
+    elementId: string,
+    input: unknown,
+  ): Promise<{ acquired: boolean; expiresAt: string }> {
+    const sessionHash = sessionDigest(session);
+    const leaseHash = leaseTokenDigest(input);
+    if (!uuid(bookId) || !uuid(pageId) || !uuid(elementId))
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{
+        acquired: boolean;
+        expires_at: Date | string;
+      }>(
+        "SELECT acquired, expires_at FROM app_internal.acquire_photobook_element_edit_lease($1,$2,$3,$4,$5)",
+        [sessionHash, bookId, pageId, elementId, leaseHash],
+      );
+      const row = result.rows[0];
+      if (!row || typeof row.acquired !== "boolean" || !row.expires_at)
+        throw new AuthProviderError("denied");
+      return {
+        acquired: row.acquired,
+        expiresAt: row.expires_at instanceof Date ? row.expires_at.toISOString() : row.expires_at,
+      };
+    } catch (error) {
+      return mapLeaseDatabaseError(error);
+    }
+  }
+
+  async renewPageElementEditLease(
+    session: string,
+    bookId: string,
+    pageId: string,
+    elementId: string,
+    input: unknown,
+  ): Promise<{ renewed: boolean }> {
+    const sessionHash = sessionDigest(session);
+    const leaseHash = leaseTokenDigest(input);
+    if (!uuid(bookId) || !uuid(pageId) || !uuid(elementId))
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ renewed: boolean }>(
+        "SELECT app_internal.renew_photobook_element_edit_lease($1,$2,$3,$4,$5) AS renewed",
+        [sessionHash, bookId, pageId, elementId, leaseHash],
+      );
+      if (typeof result.rows[0]?.renewed !== "boolean") throw new AuthProviderError("denied");
+      return { renewed: result.rows[0].renewed };
+    } catch (error) {
+      return mapLeaseDatabaseError(error);
+    }
+  }
+
+  async releasePageElementEditLease(
+    session: string,
+    bookId: string,
+    pageId: string,
+    elementId: string,
+    input: unknown,
+  ): Promise<{ released: boolean }> {
+    const sessionHash = sessionDigest(session);
+    const leaseHash = leaseTokenDigest(input);
+    if (!uuid(bookId) || !uuid(pageId) || !uuid(elementId))
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ released: boolean }>(
+        "SELECT app_internal.release_photobook_element_edit_lease($1,$2,$3,$4,$5) AS released",
+        [sessionHash, bookId, pageId, elementId, leaseHash],
+      );
+      if (typeof result.rows[0]?.released !== "boolean") throw new AuthProviderError("denied");
+      return { released: result.rows[0].released };
+    } catch (error) {
+      return mapLeaseDatabaseError(error);
     }
   }
 
