@@ -3829,3 +3829,9 @@ Updated: 2026-10-29 (Asia/Saigon)
 - Local lint, typecheck, 227 unit tests, 18 requirements checks and production build passed. Playwright using the tracked `playwright.media.config.ts` and a freshly migrated synthetic database passed 2/2 on the final build. Both projects checked week navigation, private-event filtering, overlapping entries and overnight continuation.
 - The pre-push heuristic scan covered 4,140 historical blobs and the staged files with zero credential-pattern findings. Binary review identified the previously approved reference video and contact sheet.
 - The task is in review. Day, Agenda, Event detail and recurring occurrences still need their own implementation or acceptance evidence. Stage 05 remains open pending the M01 family checks. Stage 04 continues to await the production and independent evidence listed above.
+
+## Stage 05.64a — Owner publication history query — 2026-12-09
+
+- PB-11 and M01 §8.9 require identifiable revision milestones. Migration 0244 reads publication IDs, version numbers, timestamps and authors from existing immutable snapshots. It checks the owner session and current resource visibility on every call and uses an exclusive version cursor with a 25-row limit.
+- Fresh PostgreSQL regression `MigrationIntegrationTests.test_m01_owner_publication_milestones` passed. It created 27 publications, checked both pages in descending order, verified PUBLIC lacks EXECUTE and checked unrelated, invalid and revoked sessions plus resource deletion. Lint, typecheck and 18 requirements tests passed. The staged credential scan returned no findings. The generated Knowns Markdown triggered its usual trailing blank line warning.
+- Source commit `0bae6e8cbdcf1b8692ae2d3685f7ab8af9e34c9f` was pushed and verified on `origin/master`. Task `OS-NMH3YD` is in review. M01 still needs an authenticated history API, desktop/mobile history and preview, and coordinated restore that preserves prior versions and ongoing edits.
