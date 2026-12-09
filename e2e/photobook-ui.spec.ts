@@ -108,6 +108,133 @@ test("Photobook owner can archive, move to Trash, and restore a book", async ({ 
   }
 });
 
+test("two Photobook browser sessions serialize canvas drags by element lease", async ({ browser }) => {
+  test.setTimeout(45_000);
+  const db = new Pool({
+    host: "127.0.0.1",
+    port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner",
+    password: readFileSync(".local/db-password", "utf8").trim(),
+    max: 2,
+  });
+  const owner = randomUUID();
+  const editor = randomUUID();
+  const ownerSession = randomUUID();
+  const editorSession = randomUUID();
+  const ownerToken = randomBytes(32).toString("base64url");
+  const editorToken = randomBytes(32).toString("base64url");
+  const ownerHash = createHash("sha256").update(ownerToken).digest("hex");
+  const editorHash = createHash("sha256").update(editorToken).digest("hex");
+  const ownerContext = await browser.newContext();
+  const editorContext = await browser.newContext();
+  const ownerPage = await ownerContext.newPage();
+  const editorPage = await editorContext.newPage();
+  let bookId = "";
+  try {
+    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')", [owner, editor]);
+    await db.query(
+      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
+      [ownerSession, owner, ownerHash, editorSession, editor, editorHash],
+    );
+    const invitation = randomUUID();
+    const space = randomUUID();
+    const pairing = await db.connect();
+    try {
+      await pairing.query("BEGIN");
+      await pairing.query("INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, owner, createHash("sha256").update(randomBytes(32)).digest("hex")]);
+      await pairing.query("UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, editor]);
+      await pairing.query("UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+      await pairing.query("INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
+      await pairing.query("INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, owner, editor]);
+      await pairing.query("COMMIT");
+    } catch (error) {
+      await pairing.query("ROLLBACK");
+      throw error;
+    } finally {
+      pairing.release();
+    }
+    bookId = (await db.query("SELECT app_internal.register_photobook($1,$2,'Lease E2E',NULL,'portrait') AS id", [ownerHash, randomUUID()])).rows[0].id as string;
+    const pageId = (await db.query("SELECT id FROM m01.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])).rows[0].id as string;
+    const elementId = randomUUID();
+    await db.query(
+      "UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2::text,'type','text','role','canvas','text','Drag me','layout',jsonb_build_object('x',0.2,'y',0.2,'width',0.3,'height',0.3)))) WHERE id=$1",
+      [pageId, elementId],
+    );
+    await db.query(
+      "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",
+      [randomUUID(), bookId, owner, editor, space],
+    );
+    const origin = new URL(test.info().project.use.baseURL as string).origin;
+    await ownerContext.addCookies([{ name: "ourspace_session", value: `${ownerSession}:${ownerToken}`, url: origin, httpOnly: true, sameSite: "Lax" }]);
+    await editorContext.addCookies([{ name: "ourspace_session", value: `${editorSession}:${editorToken}`, url: origin, httpOnly: true, sameSite: "Lax" }]);
+    await Promise.all([
+      ownerPage.goto(`/photobooks/${bookId}`),
+      editorPage.goto(`/photobooks/${bookId}`),
+    ]);
+    const ownerElement = ownerPage.locator(`[data-element-id="${elementId}"][data-element-type]`);
+    const editorElement = editorPage.locator(`[data-element-id="${elementId}"][data-element-type]`);
+    await Promise.all([expect(ownerElement).toBeVisible(), expect(editorElement).toBeVisible()]);
+    await Promise.all([ownerElement.scrollIntoViewIfNeeded(), editorElement.scrollIntoViewIfNeeded()]);
+    const ownerBox = await ownerElement.boundingBox();
+    const editorBox = await editorElement.boundingBox();
+    expect(ownerBox).not.toBeNull();
+    expect(editorBox).not.toBeNull();
+    const ownerX = ownerBox!.x + ownerBox!.width / 3;
+    const ownerY = ownerBox!.y + ownerBox!.height / 2;
+    const editorX = editorBox!.x + editorBox!.width / 3;
+    const editorY = editorBox!.y + editorBox!.height / 2;
+    expect(await ownerPage.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-element-id]")?.dataset.elementId, { x: ownerX, y: ownerY })).toBe(elementId);
+    expect(await editorPage.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-element-id]")?.dataset.elementId, { x: editorX, y: editorY })).toBe(elementId);
+    const ownerLease = ownerPage.waitForResponse((response) => response.url().endsWith(`/elements/${elementId}/lease`) && response.request().method() === "POST");
+    const ownerRenewal = ownerPage.waitForResponse((response) => response.url().endsWith(`/elements/${elementId}/lease`) && response.request().method() === "PATCH");
+    await ownerPage.mouse.move(ownerX, ownerY);
+    await ownerPage.mouse.down();
+    await ownerPage.mouse.move(ownerX + 20, ownerY + 8, { steps: 3 });
+    expect((await ownerLease).status()).toBe(200);
+
+    let editorLayoutWrites = 0;
+    editorPage.on("request", (request) => {
+      if (request.url().endsWith(`/elements/${elementId}/layout`) && request.method() === "PATCH") editorLayoutWrites += 1;
+    });
+    const busyLease = editorPage.waitForResponse((response) => response.url().endsWith(`/elements/${elementId}/lease`) && response.request().method() === "POST");
+    await editorPage.mouse.move(editorX, editorY);
+    await editorPage.mouse.down();
+    await editorPage.mouse.move(editorX + 20, editorY + 8, { steps: 3 });
+    expect((await busyLease).status()).toBe(409);
+    await editorPage.mouse.up();
+    await expect(editorPage.getByRole("status").filter({ hasText: "đang được chỉnh sửa ở phiên khác" })).toBeVisible();
+    expect(editorLayoutWrites).toBe(0);
+    expect((await ownerRenewal).status()).toBe(200);
+
+    const ownerLayout = ownerPage.waitForResponse((response) => response.url().endsWith(`/elements/${elementId}/layout`) && response.request().method() === "PATCH");
+    const ownerRelease = ownerPage.waitForResponse((response) => response.url().endsWith(`/elements/${elementId}/lease`) && response.request().method() === "DELETE");
+    await ownerPage.mouse.up();
+    expect((await ownerLayout).status()).toBe(200);
+    expect((await ownerRelease).status()).toBe(200);
+    await expect.poll(async () => Number((await db.query("SELECT (value->'layout'->>'x')::numeric AS x FROM m01.pages, jsonb_array_elements(content->'elements') value WHERE id=$1 AND value->>'id'=$2", [pageId, elementId])).rows[0]?.x)).toBeGreaterThan(0.2);
+    await expect.poll(async () => editorElement.evaluate((element) => Number.parseFloat((element as HTMLElement).style.left))).toBeGreaterThan(20);
+    const retryBox = await editorElement.boundingBox();
+    expect(retryBox).not.toBeNull();
+    const retryX = retryBox!.x + retryBox!.width / 3;
+    const retryY = retryBox!.y + retryBox!.height / 2;
+    const retryLease = editorPage.waitForResponse((response) => response.url().endsWith(`/elements/${elementId}/lease`) && response.request().method() === "POST");
+    const retryLayout = editorPage.waitForResponse((response) => response.url().endsWith(`/elements/${elementId}/layout`) && response.request().method() === "PATCH");
+    await editorPage.mouse.move(retryX, retryY);
+    await editorPage.mouse.down();
+    await editorPage.mouse.move(retryX + 18, retryY + 6, { steps: 3 });
+    await editorPage.mouse.up();
+    expect((await retryLease).status()).toBe(200);
+    expect((await retryLayout).status()).toBe(200);
+    expect(editorLayoutWrites).toBe(1);
+  } finally {
+    if (bookId) await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1", [bookId]);
+    await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id IN ($1,$2)", [ownerSession, editorSession]);
+    await Promise.all([ownerContext.close(), editorContext.close()]);
+    await db.end();
+  }
+});
+
 test("photobook library creates a private book and hides it from another account", async ({ page, context }) => {
   page.on("dialog", (dialog) => { if (dialog.type() === "beforeunload") void dialog.accept(); });
   // This scenario covers the full editor, privacy, and PDF export flow on desktop and mobile.

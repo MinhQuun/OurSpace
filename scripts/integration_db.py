@@ -5242,8 +5242,8 @@ COMMIT;""",self.database)
             sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{session_id}','{account}','{token_hash}',now()+interval '1 hour');",self.database)
         book=sql(f"SELECT app_internal.register_photobook('{session_hashes[0]}','{uuid.uuid4()}','Exclusive drag lease',NULL,'portrait');",self.database)
         page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
-        elements=[str(uuid.uuid4()) for _ in range(3)]
-        sql(f"UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{elements[0]}','type','image','locked',false),jsonb_build_object('id','{elements[1]}','type','text','locked',false),jsonb_build_object('id','{elements[2]}','type','image','locked',false))) WHERE id='{page}';",self.database)
+        elements=[str(uuid.uuid4()) for _ in range(5)]
+        sql(f"UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{elements[0]}','type','image','locked',false),jsonb_build_object('id','{elements[1]}','type','text','locked',false),jsonb_build_object('id','{elements[2]}','type','image','locked',false),jsonb_build_object('id','{elements[3]}','type','sticker','locked',false),jsonb_build_object('id','{elements[4]}','type','shape','locked',false))) WHERE id='{page}';",self.database)
         sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{book}','{owner}','{editor}','{space}','editor');",self.database)
         role='photobook_element_lease_probe_'+uuid.uuid4().hex
         functions="app_internal.acquire_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.renew_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.release_photobook_element_edit_lease(text,uuid,uuid,uuid,text)"
@@ -5253,6 +5253,8 @@ COMMIT;""",self.database)
         lease_hashes=[hashlib.sha256(token.encode()).hexdigest() for token in raw_lease_tokens]
         def acquire(session_hash,element_id,lease_hash):
             return sql(f"SET ROLE {role}; SELECT CASE WHEN acquired THEN 't' ELSE 'f' END FROM app_internal.acquire_photobook_element_edit_lease('{session_hash}','{book}','{page}','{element_id}','{lease_hash}');",self.database)
+        self.assertEqual(acquire(session_hashes[0],elements[3],lease_hashes[2]),'t')
+        self.assertEqual(acquire(session_hashes[0],elements[4],lease_hashes[3]),'t')
         gate=Barrier(2)
         def contend(session_hash,element_id,lease_hash):
             gate.wait(timeout=10)

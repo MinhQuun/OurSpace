@@ -31,7 +31,7 @@ export class ElementEditLeaseClient {
     bookId: string,
     pageId: string,
     elementId: string,
-    private readonly request: typeof fetch = fetch,
+    private readonly request: typeof fetch = (...args) => globalThis.fetch(...args),
   ) {
     this.url = `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(elementId)}/lease`;
   }

@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
+import { ElementEditLeaseClient } from "./element-edit-lease";
 import styles from "./advanced-layout-editor.module.css";
 import {
   matchesCanvasHistoryTarget,
@@ -118,6 +119,14 @@ type PointerDrag = {
   rect: DOMRect;
   layout: Layout;
   moved: boolean;
+  lease: ElementEditLeaseClient;
+  ready: boolean;
+  acquiring: boolean;
+  captureTarget: HTMLElement;
+  renewTimer: number | null;
+  lastX: number;
+  lastY: number;
+  finished: boolean;
 };
 
 function isElement(value: unknown): value is Record<string, unknown> {
@@ -218,6 +227,7 @@ export default function PhotobookAdvancedLayoutEditor({
   const [viewportZoom, setViewportZoom] = useState(1);
   const [viewportPan, setViewportPan] = useState({ x: 0, y: 0 });
   const pointerDrag = useRef<PointerDrag | null>(null);
+  const activeDragLeases = useRef(new Set<ElementEditLeaseClient>());
   const latestLayouts = useRef<Record<string, Layout>>({});
   const pendingRequest = useRef<Command | null>(null);
   const pendingTransformRequest = useRef<TransformCommand | null>(null);
@@ -351,6 +361,14 @@ export default function PhotobookAdvancedLayoutEditor({
     lastReportedDirty.current = editorDirty;
     onDirtyChange(editorDirty);
   }, [editorDirty, onDirtyChange]);
+
+  useEffect(() => {
+    const leases = activeDragLeases.current;
+    return () => {
+      for (const lease of leases) void lease.release().catch(() => undefined);
+      leases.clear();
+    };
+  }, []);
 
   const syncHistoryAvailability = () =>
     setHistoryAvailability({
@@ -1480,7 +1498,13 @@ export default function PhotobookAdvancedLayoutEditor({
     if (!canvas) return;
     navigationPointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (navigationPointers.current.size >= 2) {
-      pointerDrag.current = null;
+      const drag = pointerDrag.current;
+      if (drag) {
+        pointerDrag.current = null;
+        latestLayouts.current = { ...latestLayouts.current, [drag.elementId]: drag.layout };
+        setLayouts(latestLayouts.current);
+        releaseDragLease(drag);
+      }
       panGesture.current = null;
       const [first, second] = [...navigationPointers.current.values()];
       pinchGesture.current = { distance: Math.max(1, Math.hypot(second.x - first.x, second.y - first.y)), zoom: viewportZoom };
@@ -1519,6 +1543,21 @@ export default function PhotobookAdvancedLayoutEditor({
     }
   };
 
+  const releaseDragLease = (drag: PointerDrag) => {
+    if (drag.renewTimer !== null) window.clearInterval(drag.renewTimer);
+    activeDragLeases.current.delete(drag.lease);
+    void drag.lease.release().catch(() => undefined);
+  };
+
+  const stopDragAfterLeaseLoss = (drag: PointerDrag) => {
+    if (pointerDrag.current !== drag) return;
+    pointerDrag.current = null;
+    latestLayouts.current = { ...latestLayouts.current, [drag.elementId]: drag.layout };
+    setLayouts(latestLayouts.current);
+    setFeedback("Quyền kéo lớp đã hết hiệu lực. Bản nháp trước khi kéo vẫn được giữ.");
+    releaseDragLease(drag);
+  };
+
   const startPointer = (
     event: React.PointerEvent<HTMLElement>,
     element: LayoutElement,
@@ -1534,6 +1573,7 @@ export default function PhotobookAdvancedLayoutEditor({
       textEditSaving ||
       textEditPending ||
       element.locked ||
+      pointerDrag.current !== null ||
       (event.pointerType !== "touch" && event.button !== 0)
     )
       return;
@@ -1542,7 +1582,8 @@ export default function PhotobookAdvancedLayoutEditor({
     const layout = layouts[element.id] ?? element.layout ?? element.fallback;
     event.preventDefault();
     setSelectedId(element.id);
-    pointerDrag.current = {
+    const lease = new ElementEditLeaseClient(bookId, pageId, element.id);
+    const drag: PointerDrag = {
       pointerId: event.pointerId,
       elementId: element.id,
       mode,
@@ -1551,16 +1592,58 @@ export default function PhotobookAdvancedLayoutEditor({
       rect: canvas.getBoundingClientRect(),
       layout,
       moved: false,
+      lease,
+      ready: false,
+      acquiring: false,
+      captureTarget: event.currentTarget,
+      renewTimer: null,
+      lastX: event.clientX,
+      lastY: event.clientY,
+      finished: false,
     };
-    event.currentTarget.setPointerCapture(event.pointerId);
+    pointerDrag.current = drag;
+    activeDragLeases.current.add(lease);
+    drag.captureTarget.setPointerCapture(event.pointerId);
   };
 
-  const movePointer = (event: React.PointerEvent<HTMLDivElement>) => {
-    const drag = pointerDrag.current;
-    if (!drag || event.pointerId !== drag.pointerId) return;
-    const deltaX = (event.clientX - drag.x) / drag.rect.width;
-    const deltaY = (event.clientY - drag.y) / drag.rect.height;
-    if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 3) return;
+  const acquireDragLease = (drag: PointerDrag) => {
+    drag.acquiring = true;
+    void drag.lease.acquire().then((result) => {
+      if (pointerDrag.current !== drag) {
+        releaseDragLease(drag);
+        return;
+      }
+      if (result.kind !== "acquired") {
+        pointerDrag.current = null;
+        releaseDragLease(drag);
+        if (drag.captureTarget.hasPointerCapture(drag.pointerId))
+          drag.captureTarget.releasePointerCapture(drag.pointerId);
+        setFeedback(result.kind === "busy"
+          ? "Lớp này đang được chỉnh sửa ở phiên khác. Hãy thử lại sau."
+          : "Không thể lấy quyền kéo lớp. Hãy kiểm tra quyền và kết nối rồi thử lại.");
+        return;
+      }
+      drag.ready = true;
+      drag.renewTimer = window.setInterval(() => {
+        void drag.lease.renew().then((renewed) => {
+          if (!renewed) stopDragAfterLeaseLoss(drag);
+        }).catch(() => stopDragAfterLeaseLoss(drag));
+      }, 5_000);
+      applyPointerPosition(drag, drag.lastX, drag.lastY);
+      if (drag.finished) commitPointerDrag(drag);
+    }).catch(() => {
+      if (pointerDrag.current === drag) {
+        pointerDrag.current = null;
+        setFeedback("Không thể kết nối để lấy quyền kéo lớp. Hãy thử lại.");
+      }
+      releaseDragLease(drag);
+    });
+  };
+
+  const applyPointerPosition = (drag: PointerDrag, x: number, y: number) => {
+    const deltaX = (x - drag.x) / drag.rect.width;
+    const deltaY = (y - drag.y) / drag.rect.height;
+    if (!drag.moved && Math.hypot(x - drag.x, y - drag.y) < 3) return;
     drag.moved = true;
     const next =
       drag.mode === "move"
@@ -1578,14 +1661,58 @@ export default function PhotobookAdvancedLayoutEditor({
     setLayouts(latestLayouts.current);
   };
 
+  const movePointer = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = pointerDrag.current;
+    if (!drag || event.pointerId !== drag.pointerId || drag.finished) return;
+    drag.lastX = event.clientX;
+    drag.lastY = event.clientY;
+    if (!drag.ready && !drag.acquiring && Math.hypot(drag.lastX - drag.x, drag.lastY - drag.y) >= 3)
+      acquireDragLease(drag);
+    if (drag.ready) applyPointerPosition(drag, drag.lastX, drag.lastY);
+  };
+
+  const commitPointerDrag = (drag: PointerDrag) => {
+    if (pointerDrag.current !== drag) return;
+    pointerDrag.current = null;
+    if (!drag.moved) {
+      releaseDragLease(drag);
+      return;
+    }
+    const element = canvasElements.find((item) => item.id === drag.elementId);
+    const layout = latestLayouts.current[drag.elementId] ?? drag.layout;
+    if (element && validLayout(layout)) {
+      void submitLayout(element, layout).finally(() => releaseDragLease(drag));
+    } else {
+      releaseDragLease(drag);
+    }
+  };
+
   const finishPointer = (event: React.PointerEvent<HTMLDivElement>) => {
     const drag = pointerDrag.current;
     if (!drag || event.pointerId !== drag.pointerId) return;
+    drag.lastX = event.clientX;
+    drag.lastY = event.clientY;
+    drag.finished = true;
+    if (!drag.acquiring && !drag.ready && Math.hypot(drag.lastX - drag.x, drag.lastY - drag.y) >= 3)
+      acquireDragLease(drag);
+    if (!drag.acquiring && !drag.ready) {
+      pointerDrag.current = null;
+      releaseDragLease(drag);
+      return;
+    }
+    if (drag.ready) {
+      applyPointerPosition(drag, drag.lastX, drag.lastY);
+      commitPointerDrag(drag);
+    }
+  };
+
+  const cancelPointer = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = pointerDrag.current;
+    if (!drag || event.pointerId !== drag.pointerId) return;
     pointerDrag.current = null;
-    if (!drag.moved) return;
-    const element = canvasElements.find((item) => item.id === drag.elementId);
-    const layout = latestLayouts.current[drag.elementId] ?? drag.layout;
-    if (element && validLayout(layout)) void submitLayout(element, layout);
+    latestLayouts.current = { ...latestLayouts.current, [drag.elementId]: drag.layout };
+    setLayouts(latestLayouts.current);
+    releaseDragLease(drag);
   };
 
   const changeSelected = (field: keyof Layout, value: string) => {
@@ -1869,7 +1996,7 @@ export default function PhotobookAdvancedLayoutEditor({
         onPointerMove={(event) => { movePointer(event); moveCanvasNavigation(event); }}
         onPointerUp={(event) => { finishPointer(event); finishCanvasNavigation(event); }}
         onPointerCancel={(event) => {
-          if (pointerDrag.current?.pointerId === event.pointerId) pointerDrag.current = null;
+          cancelPointer(event);
           finishCanvasNavigation(event);
         }}
       >
