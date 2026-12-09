@@ -1,7 +1,7 @@
 ---
 id: OS-0R24VX
 title: Stage05.63 — require element leases for every canvas object mutation
-status: in-progress
+status: in-review
 priority: high
 labels:
   - stage05
@@ -12,7 +12,7 @@ labels:
   - object-lease
   - authorization
 createdAt: '2026-12-09T04:54:57.083Z'
-updatedAt: '2026-12-09T05:06:57.569Z'
+updatedAt: '2026-12-09T09:22:12.028Z'
 timeSpent: 197
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -29,10 +29,10 @@ Apply the session-bound per-object lease invariant to all persisted canvas objec
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Existing element mutations are enumerated and each server/database boundary requires an active lease for the same authenticated session, page, element, and token.
-- [ ] #2 Token forwarding and release are wired for the user-facing text, typography, style, transform, crop, and state edits; retries preserve command idempotency and unsaved drafts.
-- [ ] #3 Fresh PostgreSQL tests reject absent/wrong/released/expired/revoked leases for representative mutation types and allow valid leased writes.
-- [ ] #4 Lint, typecheck, unit/requirements tests, build, and focused desktop/mobile same-element conflict coverage pass before commit and push.
+- [x] #1 Existing element mutations are enumerated and each server/database boundary requires an active lease for the same authenticated session, page, element, and token.
+- [x] #2 Token forwarding and release are wired for the user-facing text, typography, style, transform, crop, and state edits; retries preserve command idempotency and unsaved drafts.
+- [x] #3 Fresh PostgreSQL tests reject absent/wrong/released/expired/revoked leases for representative mutation types and allow valid leased writes.
+- [x] #4 Lint, typecheck, unit/requirements tests, build, and focused desktop/mobile same-element conflict coverage pass before commit and push.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -45,5 +45,7 @@ Inspect existing lease SQL and all element mutation service/API/UI paths. Define
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-09: Stage 05.62 is pushed. This follow-up extends its object lease boundary to non-layout mutations; code changes not started.
+
+Reconciled the parent acceptance against all Stage05.63a-g child changes plus 05.63h E2E fix. Each persisted canvas element mutation path is lease-fenced at database boundaries; text, typography, style, transform, crop, layout, state, delete and restore token flows are covered with stable retry behavior. Fresh PostgreSQL lease integration was previously green (full suite 96/96 plus focused lease cases). This checkpoint reran lint, typecheck, unit 225/225, requirements 18/18, build 108 routes, and the full editor desktop/mobile E2E 2/2. The competing-editor drag conflict test also passed desktop/mobile in the immediately preceding slice. All parent ACs are now checked; moved to in-review pending independent review.
 <!-- SECTION:NOTES:END -->
 
