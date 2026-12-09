@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import PublicationPreview from "./publication-preview";
 
 type Milestone = {
   id: string;
@@ -14,6 +15,7 @@ function HistoryPage({ bookId }: { bookId: string }) {
   const [attempt, setAttempt] = useState(0);
   const [page, setPage] = useState<{ publications: Milestone[]; nextBefore: string | null } | null>(null);
   const [error, setError] = useState("");
+  const [selected, setSelected] = useState<Milestone | null>(null);
   const before = cursors.at(-1);
 
   useEffect(() => {
@@ -44,6 +46,9 @@ function HistoryPage({ bookId }: { bookId: string }) {
     setCursors(next);
   }
 
+  if (selected) return <PublicationPreview key={selected.id} bookId={bookId} publicationId={selected.id}
+    version={selected.publication_version} onClose={() => setSelected(null)} />;
+
   return (
     <section aria-label="Các lần xuất bản">
       {error ? (
@@ -58,6 +63,7 @@ function HistoryPage({ bookId }: { bookId: string }) {
               {page.publications.map(item => (
                 <li key={item.id}>
                   <strong>Bản xuất bản {item.publication_version}</strong>
+                  <button type="button" aria-label={`Xem trước bản ${item.publication_version}`} onClick={() => setSelected(item)}>Xem trước</button>
                   <div><time dateTime={item.published_at}>{new Date(item.published_at).toLocaleString("vi-VN")}</time></div>
                   <div>Tài khoản xuất bản: <span style={{ overflowWrap: "anywhere" }}>{item.published_by}</span></div>
                 </li>

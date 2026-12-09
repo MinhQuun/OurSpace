@@ -74,6 +74,7 @@ export function photobookHttpHandler(deps: {
       Pick<
         PhotobookService,
         | "publicationHistory"
+        | "publicationPreview"
         | "publish"
         | "transitionLifecycle"
         | "setPublishGrant"
@@ -195,6 +196,19 @@ export function photobookHttpHandler(deps: {
           return json({ error: "invalid_input" }, 400);
         if (!deps.photobooks.publicationHistory) return json({ error: "unavailable" }, 503);
         return json(await deps.photobooks.publicationHistory(access.session, bookId, params.get("before")));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+
+    async publicationGET(request: NextRequest, bookId: string, publicationId: string) {
+      try {
+        const access = await authorize(request, false);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.publicationPreview) return json({ error: "unavailable" }, 503);
+        const publication = await deps.photobooks.publicationPreview(access.session, bookId, publicationId);
+        return publication ? json({ publication }) : json({ error: "not_found" }, 404);
       } catch (error) {
         return failure(error);
       }

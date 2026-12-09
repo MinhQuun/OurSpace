@@ -23,9 +23,15 @@ test("PB-11 publication history reads only the owner's milestones", async ({ req
     }
     book.id = (await db.query("SELECT app_internal.register_photobook($1,$2,'History',NULL,'portrait') AS id",
       [hashes[0], randomUUID()])).rows[0].id;
+    const firstPage = (await db.query("SELECT id FROM m01.pages WHERE book_id=$1", [book.id])).rows[0].id;
+    await db.query("SELECT app_internal.create_photobook_page($1,$2,$3,1,NULL,NULL)", [hashes[0], randomUUID(), book.id]);
     for (let version = 1; version <= 26; version++) {
+      if (version <= 2) {
+        const content = { elements: [{ id: randomUUID(), type: "text", text: `Nội dung lần xuất bản ${version}` }] };
+        await db.query("UPDATE m01.pages SET content=$1::jsonb WHERE id=$2", [JSON.stringify(content), firstPage]);
+      }
       await db.query("SELECT app_internal.publish_photobook($1,$2,$3,$4,true)",
-        [hashes[0], randomUUID(), book.id, version]);
+        [hashes[0], randomUUID(), book.id, version + 1]);
     }
     const path = `/api/photobooks/${book.id}/history`;
     const headers = (i: number) => ({ cookie: `ourspace_session=${sessions[i]}:${tokens[i]}` });
@@ -38,6 +44,14 @@ test("PB-11 publication history reads only the owner's milestones", async ({ req
     expect(Object.keys(publications[0]).sort()).toEqual(["id", "publication_version", "published_at", "published_by"]);
     expect(publications[0]).toMatchObject({ publication_version: "26", published_by: accounts[0] });
     expect(nextBefore).toBe("2");
+    const previewUrl = `${path}/${publications[0].id}`;
+    expect((await request.get(previewUrl)).status()).toBe(401);
+    const deniedPreview = await request.get(previewUrl, { headers: headers(1) });
+    const missingPreview = await request.get(`${path}/${randomUUID()}`, { headers: headers(0) });
+    expect(deniedPreview.status()).toBe(404);
+    expect(missingPreview.status()).toBe(404);
+    expect(await deniedPreview.json()).toEqual(await missingPreview.json());
+    expect((await request.get(`${path}/invalid`, { headers: headers(0) })).status()).toBe(400);
     const next = await request.get(`${path}?before=${nextBefore}`, { headers: headers(0) });
     expect(await next.json()).toEqual({ publications: [expect.objectContaining({ publication_version: "1" })], nextBefore: null });
     const other = await request.get(path, { headers: headers(1) });
@@ -58,6 +72,15 @@ test("PB-11 publication history reads only the owner's milestones", async ({ req
     await expect(panel.locator("time").first()).toHaveAttribute("datetime", publications[0].published_at);
     await panel.getByRole("button", { name: "Các bản cũ hơn" }).click();
     await expect(panel.getByText("Bản xuất bản 1", { exact: true })).toBeVisible();
+    await panel.getByRole("button", { name: "Xem trước bản 1", exact: true }).click();
+    const preview = page.getByRole("region", { name: "Xem trước bản xuất bản 1", exact: true });
+    await expect(preview.getByText("Nội dung lần xuất bản 1")).toBeVisible();
+    await expect(preview.getByText("Nội dung lần xuất bản 2")).toHaveCount(0);
+    await preview.getByRole("button", { name: "Trang sau" }).click();
+    await expect(preview.getByText("Trang 2 / 2")).toBeVisible();
+    await preview.getByRole("button", { name: "Trang trước" }).click();
+    await expect(preview.getByText("Nội dung lần xuất bản 1")).toBeVisible();
+    await preview.getByRole("button", { name: "Quay lại lịch sử" }).click();
     await panel.getByRole("button", { name: "Các bản mới hơn" }).click();
     await expect(panel.getByText("Bản xuất bản 26", { exact: true })).toBeVisible();
     await toggle.click();
@@ -73,6 +96,7 @@ test("PB-11 publication history reads only the owner's milestones", async ({ req
       requests=p.max_requests, window_started_at=clock_timestamp()
       FROM app_internal.pairing_request_policies p
       WHERE b.account_id=$1 AND b.action=p.action AND p.action='photobook_read'`, [accounts[0]]);
+    expect((await request.get(previewUrl, { headers: headers(0) })).status()).toBe(429);
     const limited = await request.get(path, { headers: headers(0) });
     expect(limited.status()).toBe(429);
     expect(Number(limited.headers()["retry-after"])).toBeGreaterThan(0);

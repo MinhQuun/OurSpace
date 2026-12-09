@@ -169,6 +169,23 @@ export class PhotobookService {
     return { publications: rows, nextBefore };
   }
 
+  async publicationPreview(session: string, bookId: string, publicationId: string) {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId) || !uuid(publicationId)) throw new AuthProviderError("invalid_input");
+    const { rows } = await this.db.query<{
+      id: string;
+      publication_version: string;
+      title: string;
+      description: string | null;
+      orientation: "portrait" | "landscape";
+      pages: PhotobookPage[];
+    }>(
+      "SELECT id, publication_version::text, title, description, orientation, pages FROM app_internal.read_owned_photobook_publication($1,$2,$3)",
+      [tokenHash, bookId, publicationId],
+    );
+    return rows[0] ?? null;
+  }
+
   async detail(session: string, bookId: string): Promise<PhotobookDetail | null> {
     const tokenHash = sessionDigest(session);
     if (!uuid(bookId)) throw new AuthProviderError("invalid_input");
