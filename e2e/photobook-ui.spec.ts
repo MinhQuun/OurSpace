@@ -340,6 +340,12 @@ test("photobook library creates a private book and hides it from another account
   let textElementId = "";
   let failPdfVariantOnce = false;
   let allowOtherActorMedia = false;
+  const beginFreshPhotobookEditBudgetWindow = async () => {
+    await db.query(
+      "UPDATE app_internal.pairing_request_budgets SET window_started_at=clock_timestamp()-interval '61 seconds' WHERE account_id=$1 AND action='photobook_edit'",
+      [owner],
+    );
+  };
   try {
     await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')", [owner, other]);
     await db.query(
@@ -1061,6 +1067,7 @@ test("photobook library creates a private book and hides it from another account
     await context.addCookies([{ name: "ourspace_session", value: `${session}:${token}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
     await page.reload();
     page.once("dialog", (dialog) => dialog.accept());
+    await beginFreshPhotobookEditBudgetWindow();
     const inheritedPageResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/access`) && response.request().method() === "PATCH",
     );
@@ -1170,6 +1177,7 @@ test("photobook library creates a private book and hides it from another account
     await db.query("UPDATE m01.photobooks SET title=$2,description=$3 WHERE id=$1", [bookId, title, description.trim()]);
     await page.reload();
     page.once("dialog", (dialog) => dialog.accept());
+    await beginFreshPhotobookEditBudgetWindow();
     const unlinkResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/media/${placedElement!.id}`) && response.request().method() === "DELETE",
     );
