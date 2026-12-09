@@ -1,7 +1,7 @@
 ---
 id: OS-PSYPXN
 title: Fix intermittent Photobook mobile touch resize E2E failure
-status: in-progress
+status: done
 priority: high
 labels:
   - m01
@@ -10,7 +10,8 @@ labels:
   - playwright
   - mobile
 createdAt: '2026-12-09T00:19:40.900Z'
-updatedAt: '2026-12-09T02:02:05.197Z'
+updatedAt: '2026-12-09T02:18:36.316Z'
+completedAt: '2026-12-09T02:18:36.316Z'
 timeSpent: 0
 ---
 # Fix intermittent Photobook mobile touch resize E2E failure
@@ -25,7 +26,7 @@ The mobile Photobook Playwright test receives a successful layout PATCH but pers
 <!-- AC:BEGIN -->
 - [x] #1 Before the mobile touch resize, the selected element is positioned so the resize gesture has room inside the mobile viewport.
 - [x] #2 The test still verifies the touch resize increases and persists element width.
-- [ ] #3 Focused mobile Playwright E2E passes in an environment with its media/realtime services available.
+- [x] #3 Focused mobile Playwright E2E passes in an environment with its media/realtime services available.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -42,5 +43,9 @@ Reset the element X position to 0 and await its successful layout PATCH plus ref
 
 
 Current verification (2026-12-09): `npm run build`, ESLint, `tsc --noEmit`, and `git diff --check` pass. The mobile E2E now reaches and passes the persisted touch-resize assertion and the canvas layer tools. It then encounters a 503 or a stalled response while adding a text element, so the full scenario is not yet green.
+
+
+
+CI confirmation: GitHub Actions verification run #676 succeeded after commit 1a236e1 was pushed to origin/master.
 <!-- SECTION:NOTES:END -->
 
