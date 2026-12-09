@@ -1038,7 +1038,7 @@ export class PhotobookService {
       throw new AuthProviderError("invalid_input");
     const value = input as Record<string, unknown>;
     if (
-      Object.keys(value).some((key) => !["commandId", "expectedVersion", "fillColor", "borderColor", "borderWidth", "opacity", "confirmed"].includes(key)) ||
+      Object.keys(value).some((key) => !["commandId", "expectedVersion", "fillColor", "borderColor", "borderWidth", "opacity", "confirmed", "leaseToken"].includes(key)) ||
       !uuid(value.commandId) || !Number.isSafeInteger(value.expectedVersion) || Number(value.expectedVersion) < 1 ||
       typeof value.fillColor !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value.fillColor) ||
       typeof value.borderColor !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value.borderColor) ||
@@ -1046,10 +1046,11 @@ export class PhotobookService {
       typeof value.opacity !== "number" || !Number.isFinite(value.opacity) || value.opacity < 0 || value.opacity > 1 ||
       value.confirmed !== true
     ) throw new AuthProviderError("invalid_input");
+    const leaseHash = leaseTokenDigest({ leaseToken: value.leaseToken });
     try {
       const result = await this.db.query<{ set_photobook_canvas_shape_style: string }>(
-        "SELECT app_internal.set_photobook_canvas_shape_style($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
-        [tokenHash, value.commandId, bookId, pageId, value.expectedVersion, elementId, value.fillColor, value.borderColor, value.borderWidth, value.opacity, value.confirmed],
+        "SELECT app_internal.set_photobook_canvas_shape_style($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+        [tokenHash, value.commandId, bookId, pageId, value.expectedVersion, elementId, value.fillColor, value.borderColor, value.borderWidth, value.opacity, value.confirmed, leaseHash],
       );
       if (result.rows[0]?.set_photobook_canvas_shape_style !== pageId) throw new AuthProviderError("denied");
       return { pageId };

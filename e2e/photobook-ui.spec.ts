@@ -131,6 +131,8 @@ test("two Photobook browser sessions serialize canvas drags by element lease", a
   const ownerPage = await ownerContext.newPage();
   const editorPage = await editorContext.newPage();
   let bookId = "";
+  const shapeId = randomUUID();
+  let releaseStyleRequest: (() => void) | undefined;
   try {
     await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')", [owner, editor]);
     await db.query(
@@ -158,8 +160,8 @@ test("two Photobook browser sessions serialize canvas drags by element lease", a
     const pageId = (await db.query("SELECT id FROM m01.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])).rows[0].id as string;
     const elementId = randomUUID();
     await db.query(
-      "UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2::text,'type','text','role','canvas','text','Drag me','layout',jsonb_build_object('x',0.2,'y',0.2,'width',0.3,'height',0.3)))) WHERE id=$1",
-      [pageId, elementId],
+      "UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2::text,'type','text','role','canvas','text','Drag me','layout',jsonb_build_object('x',0.2,'y',0.2,'width',0.3,'height',0.3)),jsonb_build_object('id',$3::text,'type','shape','role','canvas','shape','rectangle','fillColor','#112233','borderColor','#000000','borderWidth',1,'opacity',1,'layout',jsonb_build_object('x',0.58,'y',0.2,'width',0.24,'height',0.24)))) WHERE id=$1",
+      [pageId, elementId, shapeId],
     );
     await db.query(
       "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",
@@ -227,7 +229,51 @@ test("two Photobook browser sessions serialize canvas drags by element lease", a
     expect((await retryLease).status()).toBe(200);
     expect((await retryLayout).status()).toBe(200);
     expect(editorLayoutWrites).toBe(1);
+
+    await Promise.all([ownerPage.reload(), editorPage.reload()]);
+    if (test.info().project.name.includes("mobile")) {
+      await Promise.all([
+        ownerPage.getByRole("button", { name: "Công cụ chỉnh sửa" }).click(),
+        editorPage.getByRole("button", { name: "Công cụ chỉnh sửa" }).click(),
+      ]);
+    }
+    const ownerShape = ownerPage.locator(`[data-element-type="shape"][data-element-id="${shapeId}"]`);
+    const editorShape = editorPage.locator(`[data-element-type="shape"][data-element-id="${shapeId}"]`);
+    await Promise.all([expect(ownerShape).toBeVisible(), expect(editorShape).toBeVisible()]);
+    await Promise.all([ownerShape.click(), editorShape.click()]);
+    await ownerPage.getByLabel("Màu nền hình đã chọn").fill("#cc3344");
+    await editorPage.getByLabel("Màu nền hình đã chọn").fill("#445566");
+
+    let signalOwnerStyleRequest!: () => void;
+    const ownerStyleRequestStarted = new Promise<void>((resolve) => { signalOwnerStyleRequest = resolve; });
+    const ownerStyleGate = new Promise<void>((resolve) => { releaseStyleRequest = resolve; });
+    await ownerPage.route(`**/api/photobooks/${bookId}/pages/${pageId}/elements/${shapeId}/style`, async (route) => {
+      signalOwnerStyleRequest();
+      await ownerStyleGate;
+      await route.continue();
+    });
+    const ownerShapeLease = ownerPage.waitForResponse((response) => response.url().endsWith(`/elements/${shapeId}/lease`) && response.request().method() === "POST");
+    const ownerShapeStyle = ownerPage.waitForResponse((response) => response.url().endsWith(`/elements/${shapeId}/style`) && response.request().method() === "PATCH");
+    await ownerPage.getByRole("button", { name: "Lưu kiểu hình" }).click();
+    expect((await ownerShapeLease).status()).toBe(200);
+    await ownerStyleRequestStarted;
+
+    let editorStyleWrites = 0;
+    editorPage.on("request", (request) => {
+      if (request.url().endsWith(`/elements/${shapeId}/style`) && request.method() === "PATCH") editorStyleWrites += 1;
+    });
+    const editorShapeLease = editorPage.waitForResponse((response) => response.url().endsWith(`/elements/${shapeId}/lease`) && response.request().method() === "POST");
+    await editorPage.getByRole("button", { name: "Lưu kiểu hình" }).click();
+    expect((await editorShapeLease).status()).toBe(409);
+    await expect(editorPage.getByRole("status").filter({ hasText: "đang được chỉnh sửa ở phiên khác" })).toBeVisible();
+    expect(editorStyleWrites).toBe(0);
+
+    releaseStyleRequest?.();
+    expect((await ownerShapeStyle).status()).toBe(200);
+    await ownerPage.unroute(`**/api/photobooks/${bookId}/pages/${pageId}/elements/${shapeId}/style`);
+    await expect.poll(async () => (await db.query("SELECT value->>'fillColor' AS fill FROM m01.pages, jsonb_array_elements(content->'elements') value WHERE id=$1 AND value->>'id'=$2", [pageId, shapeId])).rows[0]?.fill).toBe("#CC3344");
   } finally {
+    releaseStyleRequest?.();
     if (bookId) await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1", [bookId]);
     await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id IN ($1,$2)", [ownerSession, editorSession]);
     await Promise.all([ownerContext.close(), editorContext.close()]);

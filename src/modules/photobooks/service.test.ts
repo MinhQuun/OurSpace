@@ -591,11 +591,12 @@ describe("PhotobookService", () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";
     query.mockResolvedValue({ rows: [{ set_photobook_canvas_shape_style: pageId }] });
-    const input = { commandId, expectedVersion: 4, fillColor: "#010203", borderColor: "#aabbcc", borderWidth: 2, opacity: 0.6, confirmed: true };
+    const leaseToken = "A".repeat(43);
+    const input = { commandId, expectedVersion: 4, fillColor: "#010203", borderColor: "#aabbcc", borderWidth: 2, opacity: 0.6, confirmed: true, leaseToken };
     await expect(service.setPageShapeStyle(token, bookId, pageId, elementId, input)).resolves.toEqual({ pageId });
     expect(query).toHaveBeenCalledWith(
-      "SELECT app_internal.set_photobook_canvas_shape_style($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
-      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 4, elementId, "#010203", "#aabbcc", 2, 0.6, true],
+      "SELECT app_internal.set_photobook_canvas_shape_style($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 4, elementId, "#010203", "#aabbcc", 2, 0.6, true, createHash("sha256").update(leaseToken).digest("hex")],
     );
     query.mockReset();
     await expect(service.setPageShapeStyle(token, bookId, pageId, elementId, { ...input, borderWidth: 25 })).rejects.toMatchObject({ kind: "invalid_input" });
