@@ -3842,3 +3842,9 @@ Updated: 2026-10-29 (Asia/Saigon)
 - The Playwright PB-11 HTTP regression passed twice against a fresh synthetic PostgreSQL database and the production build. With 26 real publications it checked 25 + 1 pagination, allowed metadata fields, a second account, anonymous access, malformed cursors and rate limiting. These runs exercised HTTP in both configured projects. Browser interactions follow in a separate task.
 - Lint, typecheck, unit tests (227), requirements checks (18) and build passed. Staged credential scan returned no findings. The only diff whitespace warning came from generated Knowns Markdown.
 - Source `a7728675fd9c873883c756618fbaa0e3b6130fa3` was pushed to origin/master and the remote SHA matched. Task OS-S98Z2H is in review. PB-11 still needs the owner interface, authorized preview and coordinated restore.
+
+## Stage 05.64c — Browse publication milestones — 2026-12-09
+
+- The Photobook owner can open publication history in the editor, read the publication number, timestamp and publishing account ID, and navigate older or newer results. Closing the panel keeps the editor mounted. Reopening it requests the latest page.
+- The PB-11 regression passed on desktop and mobile (2/2) with real API and PostgreSQL reads. It exercised pagination in both directions, author and timestamp display, closing and reopening, and retry after one injected HTTP 503. Lint, typecheck, 227 unit tests, 18 requirements checks and production build passed. No staged credential-pattern findings.
+- Source `c98fb067125e1fd6cd3d4ace919ca5544e934655` matched origin/master after push. Task OS-4C2F6D is in review. Historical content preview and coordinated restore remain outstanding in Stage 05.
