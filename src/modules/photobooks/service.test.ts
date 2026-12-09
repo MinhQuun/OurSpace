@@ -442,6 +442,7 @@ describe("PhotobookService", () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";
     query.mockResolvedValue({ rows: [{ set_photobook_page_element_state: pageId }] });
+    const leaseToken = "A".repeat(43);
     const input = {
       commandId,
       expectedVersion: 4,
@@ -449,12 +450,13 @@ describe("PhotobookService", () => {
       hidden: true,
       locked: true,
       confirmed: true,
+      leaseToken,
     };
     await expect(service.updatePageElementState(token, bookId, pageId, input)).resolves.toEqual({
       pageId,
     });
     expect(query).toHaveBeenCalledWith(
-      "SELECT app_internal.set_photobook_page_element_state($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+      "SELECT app_internal.set_photobook_page_element_state($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
       [
         createHash("sha256").update(token).digest("hex"),
         commandId,
@@ -465,6 +467,7 @@ describe("PhotobookService", () => {
         true,
         true,
         true,
+        createHash("sha256").update(leaseToken).digest("hex"),
       ],
     );
     query.mockReset();

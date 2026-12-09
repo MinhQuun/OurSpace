@@ -5420,5 +5420,39 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}';",self.database),'1')
 
+    def test_m01_photobook_element_state_requires_live_element_lease(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        session=secrets.token_urlsafe(32)
+        session_hash=hashlib.sha256(session.encode()).hexdigest()
+        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}','{session_hash}',now()+interval '1 hour');",self.database)
+        role='photobook_element_state_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.add_photobook_page_text_element(text,uuid,uuid,uuid,bigint,uuid,text,boolean),app_internal.acquire_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.release_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.set_photobook_page_element_state(text,uuid,uuid,uuid,bigint,uuid,boolean,boolean,boolean,text) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};','ourspace'))
+        book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook('{session_hash}','{uuid.uuid4()}','Leased state book',NULL,'portrait');",self.database)
+        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        element=str(uuid.uuid4())
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.add_photobook_page_text_element('{session_hash}','{uuid.uuid4()}','{book}','{page}',1,'{element}','Protected state',true);",self.database),page)
+        self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.set_photobook_page_element_state(text,uuid,uuid,uuid,bigint,uuid,boolean,boolean,boolean)','EXECUTE');",self.database),'f')
+        self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.set_photobook_page_element_state(text,uuid,uuid,uuid,bigint,uuid,boolean,boolean,boolean,text)','EXECUTE');",self.database),'t')
+        command=str(uuid.uuid4())
+        lease_hash='c'*64
+        statement=f"SET ROLE {role}; SELECT app_internal.set_photobook_page_element_state('{session_hash}','{command}','{book}','{page}',2,'{element}',true,true,true,'{{lease}}');"
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_element_state('{session_hash}','{uuid.uuid4()}','{book}','{page}',2,'{element}',true,true,true);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(statement.replace('{lease}','d'*64),self.database)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT acquired::text FROM app_internal.acquire_photobook_element_edit_lease('{session_hash}','{book}','{page}','{element}','{lease_hash}');",self.database),'true')
+        self.assertEqual(sql(statement.replace('{lease}',lease_hash),self.database),page)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.release_photobook_element_edit_lease('{session_hash}','{book}','{page}','{element}','{lease_hash}')::text;",self.database),'true')
+        self.assertEqual(sql(statement.replace('{lease}',lease_hash),self.database),page)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(statement.replace("'{lease}'","'"+'d'*64+"'").replace("true,true,true","false,true,true"),self.database)
+        self.assertEqual(sql(f"SELECT version::text||':'||(content->'elements'->0->>'hidden')||':'||(content->'elements'->0->>'locked') FROM m01.pages WHERE id='{page}';",self.database),'3:true:true')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}';",self.database),'1')
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

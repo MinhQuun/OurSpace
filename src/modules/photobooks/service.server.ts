@@ -782,7 +782,7 @@ export class PhotobookService {
     if (
       Object.keys(value).some(
         (key) =>
-          !["commandId", "expectedVersion", "elementId", "hidden", "locked", "confirmed"].includes(
+          !["commandId", "expectedVersion", "elementId", "hidden", "locked", "confirmed", "leaseToken"].includes(
             key,
           ),
       ) ||
@@ -795,9 +795,10 @@ export class PhotobookService {
       value.confirmed !== true
     )
       throw new AuthProviderError("invalid_input");
+    const leaseHash = leaseTokenDigest({ leaseToken: value.leaseToken });
     try {
       const result = await this.db.query<{ set_photobook_page_element_state: string }>(
-        "SELECT app_internal.set_photobook_page_element_state($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+        "SELECT app_internal.set_photobook_page_element_state($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
         [
           tokenHash,
           value.commandId,
@@ -808,6 +809,7 @@ export class PhotobookService {
           value.hidden,
           value.locked,
           value.confirmed,
+          leaseHash,
         ],
       );
       if (result.rows[0]?.set_photobook_page_element_state !== pageId)

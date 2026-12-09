@@ -133,6 +133,7 @@ test("two Photobook browser sessions serialize canvas drags by element lease", a
   let bookId = "";
   const shapeId = randomUUID();
   let releaseStyleRequest: (() => void) | undefined;
+  let releaseStateRequest: (() => void) | undefined;
   try {
     await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')", [owner, editor]);
     await db.query(
@@ -272,8 +273,41 @@ test("two Photobook browser sessions serialize canvas drags by element lease", a
     expect((await ownerShapeStyle).status()).toBe(200);
     await ownerPage.unroute(`**/api/photobooks/${bookId}/pages/${pageId}/elements/${shapeId}/style`);
     await expect.poll(async () => (await db.query("SELECT value->>'fillColor' AS fill FROM m01.pages, jsonb_array_elements(content->'elements') value WHERE id=$1 AND value->>'id'=$2", [pageId, shapeId])).rows[0]?.fill).toBe("#CC3344");
+
+    const ownerText = ownerPage.locator(`[data-element-type="text"][data-element-id="${elementId}"]`);
+    const editorText = editorPage.locator(`[data-element-type="text"][data-element-id="${elementId}"]`);
+    await Promise.all([ownerText.click(), editorText.click()]);
+    let signalOwnerStateRequest!: () => void;
+    const ownerStateRequestStarted = new Promise<void>((resolve) => { signalOwnerStateRequest = resolve; });
+    const ownerStateGate = new Promise<void>((resolve) => { releaseStateRequest = resolve; });
+    await ownerPage.route(`**/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}/state`, async (route) => {
+      signalOwnerStateRequest();
+      await ownerStateGate;
+      await route.continue();
+    });
+    const ownerStateLease = ownerPage.waitForResponse((response) => response.url().endsWith(`/elements/${elementId}/lease`) && response.request().method() === "POST");
+    const ownerStateWrite = ownerPage.waitForResponse((response) => response.url().endsWith(`/elements/${elementId}/state`) && response.request().method() === "PATCH");
+    await ownerPage.getByRole("group", { name: "Lớp văn bản" }).getByRole("button", { name: "Ẩn lớp" }).click();
+    expect((await ownerStateLease).status()).toBe(200);
+    await ownerStateRequestStarted;
+
+    let editorStateWrites = 0;
+    editorPage.on("request", (request) => {
+      if (request.url().endsWith(`/elements/${elementId}/state`) && request.method() === "PATCH") editorStateWrites += 1;
+    });
+    const editorStateLease = editorPage.waitForResponse((response) => response.url().endsWith(`/elements/${elementId}/lease`) && response.request().method() === "POST");
+    await editorPage.getByRole("group", { name: "Lớp văn bản" }).getByRole("button", { name: "Ẩn lớp" }).click();
+    expect((await editorStateLease).status()).toBe(409);
+    await expect(editorPage.getByRole("status").filter({ hasText: "phiên khác" })).toBeVisible();
+    expect(editorStateWrites).toBe(0);
+
+    releaseStateRequest?.();
+    expect((await ownerStateWrite).status()).toBe(200);
+    await ownerPage.unroute(`**/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}/state`);
+    await expect.poll(async () => (await db.query("SELECT value->>'hidden' AS hidden FROM m01.pages, jsonb_array_elements(content->'elements') value WHERE id=$1 AND value->>'id'=$2", [pageId, elementId])).rows[0]?.hidden).toBe("true");
   } finally {
     releaseStyleRequest?.();
+    releaseStateRequest?.();
     if (bookId) await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1", [bookId]);
     await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id IN ($1,$2)", [ownerSession, editorSession]);
     await Promise.all([ownerContext.close(), editorContext.close()]);
