@@ -489,6 +489,14 @@
       "revision": 3,
       "headHash": "0057086d2b68ac38f2d9a56b268c0cd0b495b46f02b21c813af9406d93b80de3"
     },
+    "task:OS-797QGY": {
+      "entityType": "task",
+      "entityId": "OS-797QGY",
+      "path": "tasks/OS-797QGY.md",
+      "hash": "cc30c52a68a9279805fd222642ab06cf4b85c8f47531f3bbe8b3fb2175e84f15",
+      "revision": 4,
+      "headHash": "cc30c52a68a9279805fd222642ab06cf4b85c8f47531f3bbe8b3fb2175e84f15"
+    },
     "task:OS-7CVRDB": {
       "entityType": "task",
       "entityId": "OS-7CVRDB",

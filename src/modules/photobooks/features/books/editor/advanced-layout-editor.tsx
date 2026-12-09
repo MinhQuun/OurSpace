@@ -401,25 +401,55 @@ export default function PhotobookAdvancedLayoutEditor({
     }
     setSaving(true);
     setFeedback("");
-    const commandId = crypto.randomUUID();
+    const lease = new ElementEditLeaseClient(bookId, pageId, element.id);
+    let renewalTimer: number | null = null;
+    let leaseReleased = false;
     try {
+      const acquired = await lease.acquire();
+      if (acquired.kind !== "acquired") {
+        setFeedback(acquired.kind === "busy"
+          ? "Lớp đang được chỉnh sửa ở phiên khác. Thao tác xóa chưa được lưu."
+          : "Không thể lấy quyền sửa lớp. Thao tác xóa chưa được lưu.");
+        return;
+      }
+      renewalTimer = window.setInterval(() => {
+        void lease.renew().catch(() => setFeedback("Quyền sửa lớp đã hết hiệu lực."));
+      }, 5_000);
+      const leaseToken = lease.heldToken;
+      if (!leaseToken) {
+        setFeedback("Quyền sửa lớp đã hết hiệu lực. Thao tác xóa chưa được lưu.");
+        return;
+      }
+      const commandId = crypto.randomUUID();
       const response = await fetch(`/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(element.id)}`, {
         method: "DELETE", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ commandId, expectedVersion: pageVersion, confirmed: true }),
+        body: JSON.stringify({ commandId, expectedVersion: pageVersion, confirmed: true, leaseToken }),
       });
       if (!response.ok) {
-        setFeedback(response.status === 409 ? "Trang vừa thay đổi. Đã giữ nguyên lớp; hãy tải lại rồi thử lại." : "Không thể xóa lớp Canvas.");
+        setFeedback(response.status === 409
+          ? "Trang vừa thay đổi. Đã giữ nguyên lớp; hãy tải lại rồi thử lại."
+          : response.status === 403
+            ? "Lớp đang được chỉnh sửa ở phiên khác. Thao tác xóa chưa được lưu."
+            : "Không thể xóa lớp Canvas.");
         if (response.status === 409) await onSaved();
         return;
       }
       const snapshot = snapshotElement(element);
       recordHistory({ elementId: element.id, kind: "delete", before: snapshot, after: snapshot, elementPayload: rawElement, deleteCommandId: commandId });
       setSelectedId(null);
+      if (renewalTimer !== null) {
+        window.clearInterval(renewalTimer);
+        renewalTimer = null;
+      }
+      await lease.release();
+      leaseReleased = true;
       await onSaved();
       setFeedback("Đã xóa lớp Canvas. Có thể hoàn tác trong phiên này.");
     } catch {
       setFeedback("Không thể kết nối để xóa lớp Canvas.");
     } finally {
+      if (renewalTimer !== null) window.clearInterval(renewalTimer);
+      if (!leaseReleased) void lease.release().catch(() => undefined);
       setSaving(false);
     }
   };
@@ -905,20 +935,45 @@ export default function PhotobookAdvancedLayoutEditor({
           setFeedback("Lớp đã thay đổi ở nơi khác. Không thể áp dụng lịch sử cũ một cách an toàn.");
           return;
         }
+        historyLayoutLease = new ElementEditLeaseClient(bookId, pageId, entry.elementId);
+        const acquired = await historyLayoutLease.acquire();
+        if (acquired.kind !== "acquired") {
+          setFeedback(acquired.kind === "busy"
+            ? "Lớp đang được chỉnh sửa ở phiên khác. Lịch sử vẫn được giữ."
+            : "Không thể lấy quyền sửa lớp để áp dụng lịch sử. Lịch sử vẫn được giữ.");
+          return;
+        }
+        historyLeaseRenewal = window.setInterval(() => {
+          void historyLayoutLease?.renew().catch(() => undefined);
+        }, 5_000);
+        const leaseToken = historyLayoutLease.heldToken;
+        if (!leaseToken) {
+          setFeedback("Quyền sửa lớp đã hết hiệu lực. Lịch sử vẫn được giữ.");
+          return;
+        }
         const commandId = crypto.randomUUID();
         const endpoint = direction === "undo"
           ? `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/restore`
           : `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(entry.elementId)}`;
         const response = await fetch(endpoint, {
-          method: direction === "undo" ? "POST" : "DELETE", credentials: "same-origin",
+          method: direction === "undo" ? "POST" : "DELETE",
+          credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(direction === "undo"
-            ? { commandId, expectedVersion: page.version, deleteCommandId: entry.deleteCommandId, confirmed: true }
-            : { commandId, expectedVersion: page.version, confirmed: true }),
+            ? { commandId, expectedVersion: page.version, deleteCommandId: entry.deleteCommandId, elementId: entry.elementId, confirmed: true, leaseToken }
+            : { commandId, expectedVersion: page.version, confirmed: true, leaseToken }),
         });
+        if (historyLeaseRenewal !== null) {
+          window.clearInterval(historyLeaseRenewal);
+          historyLeaseRenewal = null;
+        }
+        await historyLayoutLease.release().catch(() => false);
+        historyLayoutLease = null;
         if (!response.ok) {
           if (response.status === 409) await onSaved();
-          setFeedback(response.status === 409 ? "Trang vừa thay đổi trong lúc hoàn tác. Đã tải lại; lịch sử được giữ." : "Không thể lưu thao tác hoàn tác. Lịch sử vẫn được giữ để thử lại.");
+          setFeedback(response.status === 409
+            ? "Trang vừa thay đổi trong lúc hoàn tác. Đã tải lại; lịch sử được giữ."
+            : "Không thể lưu thao tác hoàn tác. Lịch sử vẫn được giữ để thử lại.");
           return;
         }
         if (direction === "redo") {
@@ -988,16 +1043,16 @@ export default function PhotobookAdvancedLayoutEditor({
           : entry.kind === "crop"
             ? `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(entry.elementId)}/crop`
             : entry.kind === "transform"
-            ? `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(entry.elementId)}/transform`
-            : `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(entry.elementId)}/state`;
+              ? `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(entry.elementId)}/transform`
+              : `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(entry.elementId)}/state`;
       const body =
         entry.kind === "layout"
           ? { ...command, layout: target.layout, leaseToken: historyLayoutLease!.heldToken }
           : entry.kind === "crop"
             ? { ...command, crop: target.crop ?? null, leaseToken: historyLayoutLease!.heldToken }
             : entry.kind === "transform"
-            ? { ...command, rotation: target.rotation, layerAction: `set:${target.layerOrder}`, leaseToken: historyLayoutLease!.heldToken }
-            : { ...command, hidden: target.hidden, locked: target.locked, leaseToken: historyLayoutLease!.heldToken };
+              ? { ...command, rotation: target.rotation, layerAction: `set:${target.layerOrder}`, leaseToken: historyLayoutLease!.heldToken }
+              : { ...command, hidden: target.hidden, locked: target.locked, leaseToken: historyLayoutLease!.heldToken };
       const response = await fetch(endpoint, {
         method: "PATCH",
         credentials: "same-origin",

@@ -5423,6 +5423,61 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}';",self.database),'1')
 
+    def test_m01_photobook_element_delete_restore_requires_live_element_lease(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        session=secrets.token_urlsafe(32)
+        session_hash=hashlib.sha256(session.encode()).hexdigest()
+        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}','{session_hash}',now()+interval '1 hour');",self.database)
+        role='photobook_element_recovery_'+uuid.uuid4().hex
+        functions=(
+            "app_internal.register_photobook(text,uuid,text,text,text),"
+            "app_internal.add_photobook_page_text_element(text,uuid,uuid,uuid,bigint,uuid,text,boolean),"
+            "app_internal.acquire_photobook_element_edit_lease(text,uuid,uuid,uuid,text),"
+            "app_internal.release_photobook_element_edit_lease(text,uuid,uuid,uuid,text),"
+            "app_internal.delete_photobook_canvas_element(text,uuid,uuid,uuid,bigint,uuid,boolean,text),"
+            "app_internal.restore_photobook_canvas_element(text,uuid,uuid,uuid,bigint,uuid,boolean,uuid,text)"
+        )
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION {functions} TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};','ourspace'))
+        book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook('{session_hash}','{uuid.uuid4()}','Leased recovery book',NULL,'portrait');",self.database)
+        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        element=str(uuid.uuid4())
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.add_photobook_page_text_element('{session_hash}','{uuid.uuid4()}','{book}','{page}',1,'{element}','Recoverable text',true);",self.database),page)
+        self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.delete_photobook_canvas_element(text,uuid,uuid,uuid,bigint,uuid,boolean)','EXECUTE');",self.database),'f')
+        self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.delete_photobook_canvas_element(text,uuid,uuid,uuid,bigint,uuid,boolean,text)','EXECUTE');",self.database),'t')
+        self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.restore_photobook_canvas_element(text,uuid,uuid,uuid,bigint,uuid,boolean)','EXECUTE');",self.database),'f')
+        self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.restore_photobook_canvas_element(text,uuid,uuid,uuid,bigint,uuid,boolean,uuid,text)','EXECUTE');",self.database),'t')
+        command=str(uuid.uuid4())
+        lease_token=secrets.token_urlsafe(32)
+        lease_hash=hashlib.sha256(lease_token.encode()).hexdigest()
+        version=sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database)
+        delete_sql=f"SET ROLE {role}; SELECT app_internal.delete_photobook_canvas_element('{session_hash}','{command}','{book}','{page}',{version},'{element}',true,'{{lease}}');"
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(delete_sql.replace('{lease}','d'*64),self.database)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT acquired::text FROM app_internal.acquire_photobook_element_edit_lease('{session_hash}','{book}','{page}','{element}','{lease_hash}');",self.database),'true')
+        self.assertEqual(sql(delete_sql.replace('{lease}',lease_hash),self.database),page)
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_element_edit_leases WHERE page_id='{page}' AND element_id='{element}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.pages p CROSS JOIN LATERAL jsonb_array_elements(p.content->'elements') item(value) WHERE p.id='{page}' AND item.value->>'id'='{element}';",self.database),'0')
+        self.assertEqual(sql(delete_sql.replace('{lease}','0'*64),self.database),page)
+        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),'3')
+        restore_token=secrets.token_urlsafe(32)
+        restore_hash=hashlib.sha256(restore_token.encode()).hexdigest()
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT acquired::text FROM app_internal.acquire_photobook_element_edit_lease('{session_hash}','{book}','{page}','{element}','{restore_hash}');",self.database),'true')
+        delete_command=command
+        restore_command=str(uuid.uuid4())
+        restore_sql=f"SET ROLE {role}; SELECT app_internal.restore_photobook_canvas_element('{session_hash}','{restore_command}','{book}','{page}',3,'{delete_command}',true,'{{element}}','{{lease}}');"
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(restore_sql.replace('{element}',str(uuid.uuid4())).replace('{lease}',restore_hash),self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(restore_sql.replace('{element}',element).replace('{lease}','e'*64),self.database)
+        self.assertEqual(sql(restore_sql.replace('{element}',element).replace('{lease}',restore_hash),self.database),page)
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_element_edit_leases WHERE page_id='{page}' AND element_id='{element}';",self.database),'0')
+        self.assertEqual(sql(restore_sql.replace('{element}',element).replace('{lease}','1'*64),self.database),page)
+        self.assertEqual(sql(f"SELECT version::text||':'||(SELECT count(*) FROM jsonb_array_elements(content->'elements') item(value) WHERE item.value->>'id'='{element}') FROM m01.pages WHERE id='{page}';",self.database),'4:1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id IN ('{command}','{restore_command}');",self.database),'2')
+
     def test_m01_photobook_element_state_requires_live_element_lease(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
