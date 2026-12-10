@@ -11,7 +11,7 @@ test("Gallery filters by captured local date without fabricating missing dates",
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,

@@ -11,7 +11,7 @@ test("Gallery multi-select favorites report partial failures and retry only fail
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -216,9 +216,13 @@ test("Gallery multi-select favorites report partial failures and retry only fail
       }
       await route.continue();
     });
-    await page
-      .getByRole("button", { name: "Gắn nhãn đã chọn", exact: true })
-      .click();
+    const addTagButton = page.getByRole("button", {
+      name: "Gắn nhãn đã chọn",
+      exact: true,
+    });
+    await tagInput.press("Tab");
+    await expect(addTagButton).toBeFocused();
+    await addTagButton.press("Enter");
     await expect(
       page
         .getByRole("status")

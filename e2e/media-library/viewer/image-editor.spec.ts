@@ -7,7 +7,7 @@ import { localStorageToken } from "../../support/local-storage";
 
 test("M02 editor previews, resets, saves an immutable version, and lets the viewer choose it", async ({ page, context, request }) => {
   test.setTimeout(60_000);
-  const db = new Pool({ host: "127.0.0.1", port: 55432, database: "ourspace", user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1 });
+  const db = new Pool({ host: "127.0.0.1", port: 55432, database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace", user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1 });
   const users = [randomUUID(), randomUUID()];
   const sessions = users.map(() => randomUUID());
   const tokens = users.map(() => randomBytes(32).toString("base64url"));
