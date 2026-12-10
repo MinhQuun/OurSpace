@@ -613,9 +613,9 @@
       "entityType": "task",
       "entityId": "OS-860E0F",
       "path": "tasks/OS-860E0F.md",
-      "hash": "df79a41a85b1bf958a0e82bd41bea15ebc110c5ebcafaeddadb7e54b3f708866",
-      "revision": 6,
-      "headHash": "df79a41a85b1bf958a0e82bd41bea15ebc110c5ebcafaeddadb7e54b3f708866"
+      "hash": "4c0d734f1f28cb9a51b51f52dae8036b46af2f26a5bbba1556b4a8cab1629672",
+      "revision": 7,
+      "headHash": "4c0d734f1f28cb9a51b51f52dae8036b46af2f26a5bbba1556b4a8cab1629672"
     },
     "task:OS-86G1M7": {
       "entityType": "task",
