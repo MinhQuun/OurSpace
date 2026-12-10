@@ -10,7 +10,7 @@ function setup() {
   const query = vi.fn(async (sql: string, values: unknown[] = []) => {
     void sql;
     void values;
-    return { rows: [{ id: eventId }] };
+    return { rows: [{ id: eventId } as Record<string, unknown>] };
   });
   const service = new CoupleCalendarService({ query } as never);
   return { query, service };
@@ -130,5 +130,49 @@ describe("M05 canonical Event service", () => {
     await expect(
       service.list("A".repeat(43), "2026-02-30", "2026-03-01"),
     ).rejects.toBeInstanceOf(AuthProviderError);
+  });
+
+  it("reads a permission-filtered Event detail with its participant responses", async () => {
+    const attendee = {
+      participant_id: "10000000-0000-4000-8000-000000000001",
+      response: "no_response",
+      responded_at: null,
+      is_self: true,
+      is_owner: true,
+    };
+    query.mockResolvedValueOnce({
+      rows: [
+        {
+          id: eventId,
+          title: "Dinner",
+          attendees: [attendee],
+        },
+      ],
+    });
+
+    const result = await service.detail("A".repeat(43), eventId);
+
+    expect(result).toMatchObject({ id: eventId, title: "Dinner", attendees: [attendee] });
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining("app_internal.read_calendar_event_detail"),
+      [expect.stringMatching(/^[0-9a-f]{64}$/), eventId],
+    );
+  });
+
+  it("writes only an allowed response for a valid Event reference", async () => {
+    query.mockResolvedValueOnce({ rows: [{ response: "maybe" }] });
+
+    await expect(
+      service.respond("A".repeat(43), eventId, "maybe"),
+    ).resolves.toEqual({ response: "maybe" });
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining("app_internal.set_calendar_event_attendance"),
+      [expect.stringMatching(/^[0-9a-f]{64}$/), eventId, "maybe"],
+    );
+
+    await expect(
+      service.respond("A".repeat(43), eventId, "owner_is_going"),
+    ).rejects.toBeInstanceOf(AuthProviderError);
+    expect(query).toHaveBeenCalledOnce();
   });
 });

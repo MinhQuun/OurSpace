@@ -298,7 +298,9 @@ export default function MonthView() {
                 <li key={event.id}>
                   <time>{eventTime(event)}</time>
                   <div>
-                    <strong>{event.title}</strong>
+                    <Link className={styles.eventLink} href={`/calendar/events/${event.id}`}>
+                      <strong>{event.title}</strong>
+                    </Link>
                     <span>{event.status === "cancelled" ? "Đã hủy" : event.category}</span>
                   </div>
                 </li>

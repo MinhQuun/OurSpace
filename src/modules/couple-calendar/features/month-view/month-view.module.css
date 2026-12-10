@@ -325,6 +325,12 @@
   list-style: none;
 }
 
+.eventLink {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
 .eventList li {
   display: grid;
   grid-template-columns: minmax(5rem, 7rem) minmax(0, 1fr);

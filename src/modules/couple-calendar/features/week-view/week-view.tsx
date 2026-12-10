@@ -89,7 +89,9 @@ function EventCard({ event, date }: { event: WeekEvent; date: Date }) {
   return (
     <li className={styles.event}>
       <time>{formatEventTime(event, date)}</time>
-      <strong>{event.title}</strong>
+      <Link className={styles.eventLink} href={`/calendar/events/${event.id}`}>
+        <strong>{event.title}</strong>
+      </Link>
       <span>{continues ? "Sự kiện kéo dài qua ngày" : event.status === "cancelled" ? "Đã hủy" : event.category}</span>
     </li>
   );

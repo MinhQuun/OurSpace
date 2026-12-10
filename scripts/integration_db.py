@@ -3633,7 +3633,7 @@ COMMIT;""",self.database)
         for actor,token in [(owner,'a'),(partner,'b')]:
             sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='calendar_event_probe_'+uuid.uuid4().hex
-        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_calendar_event(text,uuid,text,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint),app_internal.list_calendar_events(text,date,date) TO {role};",self.database)
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_calendar_event(text,uuid,text,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint),app_internal.list_calendar_events(text,date,date),app_internal.read_calendar_event_detail(text,uuid),app_internal.set_calendar_event_attendance(text,uuid,text) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         command=str(uuid.uuid4())
         def register(token='a',command_id=command,title='Anniversary',all_day='true',start_date='2026-02-28',time_zone='NULL',start_local='NULL',start_at='NULL',offset='NULL'):
@@ -3653,6 +3653,8 @@ COMMIT;""",self.database)
         self.assertEqual({entry['id'] for entry in listing()},{event,timed})
         self.assertEqual(listing('b'),[])
         with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.set_calendar_event_attendance(repeat('b',64),'{event}','going');",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
             sql(f"DELETE FROM m10.resources WHERE id='{event}';",self.database)
         invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
         sql(f"""BEGIN;
@@ -3664,8 +3666,47 @@ INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','
 INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{event}','{owner}','{partner}','{space}','viewer');
 COMMIT;""",self.database)
         self.assertIn(event,{entry['id'] for entry in listing('b')})
+        # Read sharing is not an attendance invitation.
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.set_calendar_event_attendance(repeat('b',64),'{event}','going');",self.database)
+        sql(f"GRANT EXECUTE ON FUNCTION app_internal.invite_calendar_participant(text,uuid,uuid,boolean) TO {role};",self.database)
+        for participant in [owner,partner]:
+            sql(f"SET ROLE {role}; SELECT app_internal.invite_calendar_participant(repeat('a',64),'{event}','{participant}',true);",self.database)
+        partner_detail=json.loads(sql(f"SET ROLE {role}; SELECT row_to_json(e) FROM app_internal.read_calendar_event_detail(repeat('b',64),'{event}') e;",self.database))
+        self.assertEqual({person['response'] for person in partner_detail['attendees']},{'no_response'})
+        self.assertEqual(sum(person['is_self'] for person in partner_detail['attendees']),1)
+        self.assertEqual(sum(person['is_owner'] for person in partner_detail['attendees']),1)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.set_calendar_event_attendance(repeat('b',64),'{event}','going');",self.database),'going')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.set_calendar_event_attendance(repeat('b',64),'{event}','maybe');",self.database),'maybe')
+        partner_detail=json.loads(sql(f"SET ROLE {role}; SELECT row_to_json(e) FROM app_internal.read_calendar_event_detail(repeat('b',64),'{event}') e;",self.database))
+        self.assertEqual({person['response'] for person in partner_detail['attendees'] if person['is_self']},{'maybe'})
+        self.assertEqual({person['response'] for person in partner_detail['attendees'] if person['is_owner']},{'no_response'})
+        sql(f"SET ROLE {role}; SELECT app_internal.invite_calendar_participant(repeat('a',64),'{event}','{partner}',true);",self.database)
+        self.assertEqual(sql(f"SELECT response FROM m05.event_attendance WHERE event_id='{event}' AND participant_id='{partner}';",self.database),'maybe')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.invite_calendar_participant(repeat('b',64),'{event}','{owner}',true);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.set_calendar_event_attendance(repeat('a',64),'{event}',NULL);",self.database)
+        self.assertEqual(sql(f"SELECT version::text FROM m10.resources WHERE id='{event}';",self.database),'1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT * FROM m05.event_attendance;",self.database)
         sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
         self.assertEqual(listing('b'),[])
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_calendar_event_detail(repeat('b',64),'{event}');",self.database),'0')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.set_calendar_event_attendance(repeat('b',64),'{event}','going');",self.database)
+
+        # Regranting read access must not resurrect an old invitation or answer.
+        renewed_grant=str(uuid.uuid4())
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{renewed_grant}','{event}','{owner}','{partner}','{space}','viewer');",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.set_calendar_event_attendance(repeat('b',64),'{event}','going');",self.database)
+        sql(f"SET ROLE {role}; SELECT app_internal.invite_calendar_participant(repeat('a',64),'{event}','{partner}',true);",self.database)
+        self.assertEqual(sql(f"SELECT response FROM m05.event_attendance WHERE event_id='{event}' AND participant_id='{partner}';",self.database),'no_response')
+        sql(f"UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}';",self.database)
+        for token in ['a','b']:
+            with self.assertRaises(subprocess.CalledProcessError):
+                sql(f"SET ROLE {role}; SELECT app_internal.set_calendar_event_attendance(repeat('{token}',64),'{event}','going');",self.database)
 
     def test_m01_diary_private_owner_event_date_and_version_conflicts(self):
         migrate(database=self.database)

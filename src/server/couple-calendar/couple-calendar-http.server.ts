@@ -45,7 +45,7 @@ async function body(request: NextRequest) {
     );
     if (!value || typeof value !== "object" || Array.isArray(value))
       throw new Error("request must be an object");
-    return value;
+    return value as Record<string, unknown>;
   } catch {
     throw new AuthProviderError("invalid_input");
   } finally {
@@ -57,9 +57,13 @@ export function coupleCalendarHttpHandler(deps: {
   origin: string;
   sessions: Pick<SessionService, "actor">;
   budgets: Pick<PairingService, "consumeRequest">;
-  calendar: Pick<CoupleCalendarService, "create" | "list">;
+  calendar: Pick<CoupleCalendarService, "create" | "list" | "detail" | "respond" | "invite">;
 }) {
-  async function authorize(request: NextRequest, write: boolean) {
+  async function authorize(
+    request: NextRequest,
+    action: "read" | "create" | "respond",
+  ) {
+    const write = action !== "read";
     const origin = request.headers.get("origin");
     if (
       request.headers.get("sec-fetch-site") === "cross-site" ||
@@ -75,7 +79,11 @@ export function coupleCalendarHttpHandler(deps: {
       return { response: json({ error: "unauthenticated" }, 401) } as const;
     const budget = await deps.budgets.consumeRequest(
       match[1],
-      write ? "calendar_event_create" : "calendar_event_read",
+      action === "create"
+        ? "calendar_event_create"
+        : action === "respond"
+          ? "calendar_event_respond"
+          : "calendar_event_read",
     );
     if (!budget.allowed)
       return {
@@ -102,7 +110,7 @@ export function coupleCalendarHttpHandler(deps: {
   return {
     async GET(request: NextRequest): Promise<NextResponse> {
       try {
-        const access = await authorize(request, false);
+        const access = await authorize(request, "read");
         if ("response" in access) return access.response!;
         const params = request.nextUrl.searchParams;
         if (
@@ -126,13 +134,62 @@ export function coupleCalendarHttpHandler(deps: {
     },
     async POST(request: NextRequest): Promise<NextResponse> {
       try {
-        const access = await authorize(request, true);
+        const access = await authorize(request, "create");
         if ("response" in access) return access.response!;
         if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
         return json(
           { event: await deps.calendar.create(access.session, await body(request)) },
           201,
         );
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async GET_DETAIL(request: NextRequest, eventId: string): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "read");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        return json({
+          event: await deps.calendar.detail(access.session, eventId),
+        });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async POST_INVITATION(request: NextRequest, eventId: string): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "respond");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json({ event: await deps.calendar.invite(access.session, eventId, await body(request)) });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async PATCH_ATTENDANCE(
+      request: NextRequest,
+      eventId: string,
+    ): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "respond");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        const input = await body(request);
+        if (
+          Object.keys(input).length !== 1 ||
+          !Object.hasOwn(input, "response")
+        )
+          return json({ error: "invalid_input" }, 400);
+        return json({
+          attendance: await deps.calendar.respond(
+            access.session,
+            eventId,
+            input.response,
+          ),
+        });
       } catch (error) {
         return failure(error);
       }

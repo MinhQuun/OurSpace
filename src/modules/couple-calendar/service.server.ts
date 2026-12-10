@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import type { createDatabase } from "@/server/shared/database.server";
+import { DatabaseUnavailableError, type createDatabase } from "@/server/shared/database.server";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
 import { InvalidCalendarTimeError, resolveLocalDateTime } from "./time";
 
@@ -23,6 +23,20 @@ export type CalendarEvent = {
   created_at: Date;
   updated_at: Date;
   version: string;
+};
+
+export type CalendarEventAttendee = {
+  participant_id: string;
+  response: "going" | "maybe" | "not_going" | "no_response";
+  responded_at: Date | null;
+  is_self: boolean;
+  is_owner: boolean;
+};
+
+export type CalendarEventDetail = CalendarEvent & {
+  attendees: CalendarEventAttendee[];
+  is_owner: boolean;
+  invitation_options: Array<{ participant_id: string; is_self: boolean }>;
 };
 
 const uuid = (value: unknown): value is string =>
@@ -58,6 +72,7 @@ function onlyKeys(value: Record<string, unknown>, keys: string[]) {
 
 function mapCalendarError(error: unknown): never {
   if (error instanceof AuthProviderError) throw error;
+  if (error instanceof DatabaseUnavailableError) throw new AuthProviderError(error.reason);
   if (error instanceof InvalidCalendarTimeError)
     throw new AuthProviderError("invalid_input");
   const code = (error as { code?: string } | null)?.code;
@@ -242,6 +257,70 @@ export class CoupleCalendarService {
         [tokenHash, from, through],
       );
       return result.rows;
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
+  async detail(session: string, eventId: string): Promise<CalendarEventDetail> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(eventId)) throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<CalendarEventDetail>(
+        `SELECT id,title,category,description,status,is_all_day,
+          start_date::text AS start_date,end_date::text AS end_date,time_zone,
+          start_local::text AS start_local,start_at,start_offset_minutes,
+          end_local::text AS end_local,end_at,end_offset_minutes,created_at,updated_at,version,attendees,is_owner,invitation_options
+          FROM app_internal.read_calendar_event_detail($1,$2)`,
+        [tokenHash, eventId],
+      );
+      const event = result.rows[0];
+      if (!event) throw new AuthProviderError("denied");
+      return event;
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
+  async invite(session: string, eventId: string, input: unknown) {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(eventId) || !object(input) ||
+        !onlyKeys(input, ["participantId", "confirmed"]) ||
+        !uuid(input.participantId) || input.confirmed !== true)
+      throw new AuthProviderError("invalid_input");
+    try {
+      await this.db.query(
+        "SELECT app_internal.invite_calendar_participant($1,$2,$3,$4)",
+        [tokenHash, eventId, input.participantId, true],
+      );
+      return await this.detail(session, eventId);
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
+  async respond(
+    session: string,
+    eventId: string,
+    response: unknown,
+  ): Promise<{ response: "going" | "maybe" | "not_going" | "no_response" }> {
+    const tokenHash = sessionDigest(session);
+    if (
+      !uuid(eventId) ||
+      !["going", "maybe", "not_going", "no_response"].includes(
+        response as string,
+      )
+    )
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{
+        response: "going" | "maybe" | "not_going" | "no_response";
+      }>(
+        "SELECT app_internal.set_calendar_event_attendance($1,$2,$3) AS response",
+        [tokenHash, eventId, response],
+      );
+      if (!result.rows[0]?.response) throw new AuthProviderError("denied");
+      return { response: result.rows[0].response };
     } catch (error) {
       mapCalendarError(error);
     }

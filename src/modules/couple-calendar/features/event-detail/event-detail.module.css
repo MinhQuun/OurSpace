@@ -1,0 +1,171 @@
+.page {
+  width: min(100% - 2rem, 58rem);
+  margin: 0 auto;
+  padding: 1.5rem 0 3rem;
+  color: #282522;
+}
+
+.breadcrumbs {
+  margin-bottom: 1rem;
+}
+
+.breadcrumbs a,
+.eventLink {
+  color: #735340;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.card,
+.error {
+  border: 1px solid #e7ded6;
+  border-radius: 1rem;
+  background: #fffdfb;
+  padding: clamp(1rem, 4vw, 2rem);
+  box-shadow: 0 1rem 3rem rgb(52 37 25 / 7%);
+}
+
+.header {
+  border-bottom: 1px solid #eee5dd;
+  padding-bottom: 1.25rem;
+}
+
+.header h1 {
+  margin: 0.35rem 0;
+  font-size: clamp(1.75rem, 5vw, 2.5rem);
+  overflow-wrap: anywhere;
+}
+
+.header p:last-child {
+  margin-bottom: 0;
+  color: #665d55;
+  text-transform: capitalize;
+}
+
+.eyebrow {
+  margin: 0;
+  color: #8a6045;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+
+.details {
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+
+.details > div,
+.attendeeList li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  border-bottom: 1px solid #f0e9e3;
+  padding: 0.9rem 0;
+}
+
+.details dt {
+  color: #665d55;
+  font-weight: 600;
+}
+
+.details dd {
+  margin: 0;
+  max-width: 65%;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.attendance {
+  margin-top: 1.5rem;
+}
+
+.attendance h2 {
+  font-size: 1.2rem;
+}
+
+.attendeeList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.attendeeList li strong {
+  text-align: right;
+}
+
+.responseForm {
+  margin-top: 1.25rem;
+  border-radius: 0.75rem;
+  background: #f7f2ed;
+  padding: 1rem;
+}
+
+.responseForm > p:first-child {
+  margin: 0 0 0.75rem;
+  font-weight: 700;
+}
+
+.responseOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.responseOptions button,
+.error button {
+  min-height: 2.75rem;
+  border: 1px solid #8a6045;
+  border-radius: 999px;
+  background: white;
+  color: #593c2b;
+  padding: 0.5rem 0.9rem;
+  font: inherit;
+  cursor: pointer;
+}
+
+.responseOptions button[aria-pressed="true"] {
+  background: #735340;
+  color: white;
+}
+
+.responseOptions button:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.feedback {
+  min-height: 1.5rem;
+  margin: 0.65rem 0 0;
+  color: #4c463f;
+}
+
+.notice,
+.error {
+  color: #6d3029;
+}
+
+@media (max-width: 40rem) {
+  .page {
+    width: min(100% - 1.25rem, 58rem);
+    padding-top: 1rem;
+  }
+
+  .details > div,
+  .attendeeList li {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .details dd {
+    max-width: 100%;
+    text-align: left;
+  }
+
+  .responseOptions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

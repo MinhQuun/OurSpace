@@ -20,7 +20,9 @@ function EventItem({ event, keyDate }: { event: WeekEvent; keyDate: string }) {
   return (
     <li className={styles.event}>
       <time>{formatDayEventTime(event, keyDate)}</time>
-      <strong>{event.title}</strong>
+      <Link className={styles.eventLink} href={`/calendar/events/${event.id}`}>
+        <strong>{event.title}</strong>
+      </Link>
       <span>{dayEventDescription(event, keyDate)}</span>
     </li>
   );

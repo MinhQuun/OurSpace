@@ -26,6 +26,11 @@ END $$;""")
     sql(f'GRANT CONNECT ON DATABASE {database} TO ourspace_runtime;')
     sql('''GRANT USAGE ON SCHEMA app_internal TO ourspace_runtime;
 GRANT EXECUTE ON FUNCTION app_internal.session_actor(text),
+    app_internal.register_calendar_event(text,uuid,text,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint),
+    app_internal.list_calendar_events(text,date,date),
+    app_internal.read_calendar_event_detail(text,uuid),
+    app_internal.invite_calendar_participant(text,uuid,uuid,boolean),
+    app_internal.set_calendar_event_attendance(text,uuid,text),
     app_internal.revoke_session(text, uuid),
     app_internal.issue_verified_session(text,text,uuid,text),
     app_internal.list_sessions(text), app_internal.revoke_other_sessions(text),

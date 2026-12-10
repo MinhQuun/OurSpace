@@ -32,7 +32,9 @@ function EventList({ events, day }: { events: WeekEvent[]; day: AgendaDay }) {
       {events.map((event) => (
         <li className={styles.event} key={event.id}>
           <time>{formatDayEventTime(event, day.key)}</time>
-          <strong>{event.title}</strong>
+          <Link className={styles.eventLink} href={`/calendar/events/${event.id}`}>
+            <strong>{event.title}</strong>
+          </Link>
           <span>{dayEventDescription(event, day.key)}</span>
         </li>
       ))}
