@@ -186,6 +186,48 @@ export class PhotobookService {
     return rows[0] ?? null;
   }
 
+  async restorePublication(session: string, bookId: string, publicationId: string, input: unknown) {
+    const tokenHash = sessionDigest(session);
+    if (
+      !uuid(bookId) ||
+      !uuid(publicationId) ||
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input)
+    ) throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some((key) => !["commandId", "expectedVersion", "confirmed"].includes(key)) ||
+      !uuid(value.commandId) ||
+      !Number.isSafeInteger(value.expectedVersion) ||
+      Number(value.expectedVersion) < 1 ||
+      value.confirmed !== true
+    ) throw new AuthProviderError("invalid_input");
+
+    try {
+      const result = await this.db.query<{ revision_id: string }>(
+        "SELECT app_internal.restore_photobook_publication($1,$2,$3,$4,$5,$6) AS revision_id",
+        [
+          tokenHash,
+          value.commandId,
+          bookId,
+          publicationId,
+          value.expectedVersion,
+          value.confirmed,
+        ],
+      );
+      if (!result.rows[0]?.revision_id) throw new AuthProviderError("denied");
+      return { revisionId: result.rows[0].revision_id };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const code = (error as { code?: string }).code;
+      if (code === "22023" || code === "22003") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
   async detail(session: string, bookId: string): Promise<PhotobookDetail | null> {
     const tokenHash = sessionDigest(session);
     if (!uuid(bookId)) throw new AuthProviderError("invalid_input");

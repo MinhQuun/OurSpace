@@ -4239,6 +4239,120 @@ COMMIT;""",self.database)
         query("UPDATE m10.sessions SET revoked_at=now() WHERE token_hash=repeat('a',64)")
         self.assertIsNone(preview())
 
+    def test_m01_owner_publication_restore_is_atomic_and_fenced(self):
+        migrate(database=self.database)
+        seed(self.database)
+
+        def query(statement):
+            return sql(statement, self.database)
+
+        owner = '10000000-0000-4000-8000-000000000001'
+        partner = '10000000-0000-4000-8000-000000000002'
+        space, invitation = uuid.uuid4(), uuid.uuid4()
+        query(f"""BEGIN;
+            UPDATE m10.accounts SET state='active';
+            INSERT INTO m10.pairing_invitations(id,creator_id,token_hash)
+                VALUES ('{invitation}','{owner}',repeat('a',64));
+            UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',
+                accepted_at=now() WHERE id='{invitation}';
+            UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=now(),ended_at=now()
+                WHERE id='{invitation}';
+            INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+            INSERT INTO m10.couple_memberships(space_id,account_id,slot)
+                VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+            INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES
+                (gen_random_uuid(),'{owner}',repeat('a',64),now()+interval '1 hour'),
+                (gen_random_uuid(),'{partner}',repeat('b',64),now()+interval '1 hour');
+            COMMIT;""")
+        query('GRANT USAGE ON SCHEMA app_internal TO ourspace_runtime')
+
+        book = query("""SELECT app_internal.register_photobook(
+            repeat('a',64),gen_random_uuid(),'Restorable book','Before description','portrait')""")
+        page = query(f"SELECT id FROM m01.pages WHERE book_id='{book}'")
+        second_page = query(f"""SELECT app_internal.create_photobook_page(
+            repeat('a',64),gen_random_uuid(),'{book}',1,NULL,NULL)""")
+        query(f"UPDATE m01.pages SET content='{{\"elements\":[{{\"id\":\"{uuid.uuid4()}\",\"type\":\"text\",\"text\":\"Second page\"}}]}}'::jsonb WHERE id='{second_page}'")
+        media = query(f"""SELECT app_internal.register_media(repeat('b',64),'{uuid.uuid4()}',
+            'Shared illustration','image/jpeg','media','{uuid.uuid4()}',3,repeat('c',64))""")
+        query(f"""INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+            VALUES (gen_random_uuid(),'{media}','{partner}','{owner}','{space}','viewer'),
+                   (gen_random_uuid(),'{book}','{owner}','{partner}','{space}','editor')""")
+
+        element = str(uuid.uuid4())
+        content = {'elements': [
+            {'id': element, 'type': 'text', 'text': 'Published text'},
+            {'id': str(uuid.uuid4()), 'type': 'image', 'mediaId': media, 'variantId': None},
+        ]}
+        image_element = content['elements'][1]
+        query(f"""SELECT app_internal.register_media_usage_link(
+            repeat('a',64),'{uuid.uuid4()}','{media}',NULL,'M01','{page}','{image_element['id']}','photobook_page',true)""")
+        query(f"UPDATE m01.pages SET content='{json.dumps(content)}'::jsonb WHERE id='{page}'")
+        publication = query(f"""SELECT app_internal.publish_photobook(
+            repeat('a',64),'{uuid.uuid4()}','{book}',2,true)""")
+        publication_pages = query(f"SELECT pages FROM m01.photobook_publications WHERE id='{publication}'")
+        query(f"""SELECT app_internal.delete_photobook_page(
+            repeat('a',64),'{uuid.uuid4()}','{book}','{second_page}',3,1,true)""")
+        third_page = query(f"""SELECT app_internal.create_photobook_page(
+            repeat('a',64),gen_random_uuid(),'{book}',4,NULL,NULL)""")
+
+        later = {'elements': [{'id': element, 'type': 'text', 'text': 'Unsaved draft text'}]}
+        query(f"""UPDATE m01.pages SET content='{json.dumps(later)}'::jsonb,version=version+1 WHERE id='{page}';
+            UPDATE m01.photobooks SET title='Current Draft title',description='Current Draft description',
+                status='draft',version=version+1 WHERE id='{book}';
+            UPDATE m02.media_usage_links SET revoked_at=now(),revoked_by='{owner}'
+                WHERE consumer_module='M01' AND consumer_resource_id='{page}' AND revoked_at IS NULL;
+            UPDATE m10.resource_grants SET revoked_at=now()
+                WHERE resource_id='{media}' AND grantee_id='{owner}' AND revoked_at IS NULL;""")
+        expected_version = query(f"SELECT version FROM m01.photobooks WHERE id='{book}'")
+        command = str(uuid.uuid4())
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            query(f"""SET ROLE ourspace_runtime; SELECT app_internal.restore_photobook_publication(
+                repeat('a',64),'{command}','{book}','{publication}',{expected_version},true)""")
+        self.assertEqual(query(f"SELECT version FROM m01.photobooks WHERE id='{book}'"), expected_version)
+        self.assertEqual(query(f"SELECT title FROM m01.photobooks WHERE id='{book}'"), 'Current Draft title')
+        self.assertEqual(query(f"SELECT count(*) FROM m01.photobook_draft_revisions WHERE book_id='{book}'"), '0')
+        self.assertEqual(query(f"SELECT count(*) FROM m10.resources WHERE id IN ('{second_page}','{third_page}') AND deleted_at IS NULL"), '1')
+
+        query(f"""INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+            VALUES (gen_random_uuid(),'{media}','{partner}','{owner}','{space}','viewer')""")
+        restored_revision = query(f"""SET ROLE ourspace_runtime; SELECT app_internal.restore_photobook_publication(
+            repeat('a',64),'{command}','{book}','{publication}',{expected_version},true)""")
+
+        self.assertEqual(query(f"SELECT title||':'||status FROM m01.photobooks WHERE id='{book}'"),
+                         'Restorable book:draft')
+        self.assertEqual(json.loads(query(f"SELECT content FROM m01.pages WHERE id='{page}'")), content)
+        self.assertEqual(query(f"SELECT collaboration_generation FROM m01.pages WHERE id='{page}'"), '2')
+        self.assertEqual(query(f"SELECT collaboration_generation FROM m01.pages WHERE id='{second_page}'"), '2')
+        self.assertEqual(query(f"SELECT count(*) FROM m10.resources WHERE id IN ('{page}','{second_page}') AND deleted_at IS NULL"), '2')
+        self.assertEqual(query(f"SELECT deleted_at IS NOT NULL FROM m10.resources WHERE id='{third_page}'"), 't')
+        self.assertEqual(query(f"SELECT restored_at IS NOT NULL FROM m01.page_recoveries WHERE page_id='{second_page}'"), 't')
+        self.assertEqual(query(f"SELECT restored_at IS NULL FROM m01.page_recoveries WHERE page_id='{third_page}'"), 't')
+        self.assertEqual(query(f"SELECT generation FROM m01.photobook_collaboration_archives WHERE page_id='{page}'"), '1')
+        self.assertEqual(query(f"SELECT count(*) FROM m01.photobook_collaboration_archives WHERE page_id='{second_page}'"), '1')
+        self.assertEqual(query(f"""SELECT count(*) FROM m02.media_usage_links
+            WHERE consumer_resource_id='{page}' AND placement_id='{image_element['id']}'
+              AND revoked_at IS NULL"""), '1')
+        self.assertEqual(query(f"""SELECT string_agg(reason,',' ORDER BY revision_number)
+            FROM m01.photobook_draft_revisions WHERE book_id='{book}'"""), 'before_restore,restore')
+        self.assertIn('Unsaved draft text', query(f"""SELECT snapshot FROM m01.photobook_draft_revisions
+            WHERE book_id='{book}' AND reason='before_restore'"""))
+        self.assertIn(second_page, query(f"""SELECT snapshot FROM m01.photobook_draft_revisions
+            WHERE book_id='{book}' AND reason='before_restore'"""))
+        self.assertEqual(query(f"""SELECT count(*) FROM m01.photobook_publications
+            WHERE id='{publication}' AND pages='{publication_pages}'::jsonb"""), '1')
+        self.assertEqual(query(f"""SET ROLE ourspace_runtime;
+            SELECT app_internal.restore_photobook_publication(
+              repeat('a',64),'{command}','{book}','{publication}',{expected_version},true)"""), restored_revision)
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            query(f"""SET ROLE ourspace_runtime; SELECT app_internal.restore_photobook_publication(
+                repeat('b',64),'{uuid.uuid4()}','{book}','{publication}',{expected_version},true)""")
+        with self.assertRaises(subprocess.CalledProcessError):
+            query(f"UPDATE m01.photobook_publications SET title='changed' WHERE id='{publication}'")
+        with self.assertRaises(subprocess.CalledProcessError):
+            query(f"UPDATE m01.photobook_draft_revisions SET snapshot='{{}}' WHERE id='{restored_revision}'")
+
     def test_m01_owner_publication_milestones(self):
         migrate(database=self.database)
         seed(self.database)

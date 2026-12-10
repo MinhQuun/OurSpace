@@ -25,6 +25,7 @@ function createHandler(options?: {
     create: vi.fn(async () => ({ id: bookId })),
     list: vi.fn(async () => [{ id: bookId }]),
     detail: vi.fn(async () => ({ id: bookId, pages: [{ id: "page-1" }] })),
+    restorePublication: vi.fn(async () => ({ revisionId: bookId })),
     setPublishGrant: vi.fn(async () => undefined),
     transitionLifecycle: vi.fn(async (_session, id, input) => ({ bookId: id, action: input.action })),
     updatePageText: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
@@ -872,5 +873,38 @@ describe("photobook HTTP boundary", () => {
     );
     expect(denied.status).toBe(429);
     expect(limited.photobooks.transitionLifecycle).not.toHaveBeenCalled();
+  });
+  it("routes confirmed publication restore through same-origin edit authorization and budget", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const publicationId = "30000000-0000-4000-8000-000000000001";
+    const input = { commandId: bookId, expectedVersion: 5, confirmed: true };
+    const path = "/api/photobooks/" + bookId + "/history/" + publicationId;
+    const response = await handler.publicationRestorePOST(
+      request(path, { method: "POST", body: input }), bookId, publicationId,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ revisionId: bookId });
+    expect(photobooks.restorePublication).toHaveBeenCalledWith("A".repeat(43), bookId, publicationId, input);
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+
+    const crossSite = await handler.publicationRestorePOST(
+      request(path, { method: "POST", body: input, headers: { origin: "https://example.invalid" } }),
+      bookId, publicationId,
+    );
+    expect(crossSite.status).toBe(403);
+    expect(photobooks.restorePublication).toHaveBeenCalledTimes(1);
+
+    const invalid = await handler.publicationRestorePOST(
+      request(path + "?next=1", { method: "POST", body: input }), bookId, publicationId,
+    );
+    expect(invalid.status).toBe(400);
+    expect(photobooks.restorePublication).toHaveBeenCalledTimes(1);
+
+    const limited = createHandler({ allowed: false });
+    const denied = await limited.handler.publicationRestorePOST(
+      request(path, { method: "POST", body: input }), bookId, publicationId,
+    );
+    expect(denied.status).toBe(429);
+    expect(limited.photobooks.restorePublication).not.toHaveBeenCalled();
   });
 });

@@ -102,6 +102,41 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it("restores an owner publication through a confirmed versioned database command", async () => {
+    const publicationId = "30000000-0000-4000-8000-000000000002";
+    const revisionId = "40000000-0000-4000-8000-000000000002";
+    query.mockResolvedValue({ rows: [{ revision_id: revisionId }] });
+
+    await expect(
+      service.restorePublication(token, bookId, publicationId, {
+        commandId,
+        expectedVersion: 9,
+        confirmed: true,
+      }),
+    ).resolves.toEqual({ revisionId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.restore_photobook_publication($1,$2,$3,$4,$5,$6) AS revision_id",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, publicationId, 9, true],
+    );
+
+    query.mockReset();
+    await expect(
+      service.restorePublication(token, bookId, publicationId, {
+        commandId,
+        expectedVersion: 9,
+        confirmed: false,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.restorePublication(token, bookId, publicationId, {
+        commandId,
+        expectedVersion: "9",
+        confirmed: true,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it("sets a separately confirmed publish permission through the owner-scoped command", async () => {
     query.mockResolvedValue({ rows: [{ set_photobook_publish_grant: true }] });
     const granteeId = "30000000-0000-4000-8000-000000000001";
@@ -144,7 +179,7 @@ describe("PhotobookService", () => {
 
   it("issues a random short-lived Book/Page ticket without returning a session token", async () => {
     const expiresAt = new Date("2026-12-04T04:00:00.000Z");
-    query.mockResolvedValue({ rows: [{ expires_at: expiresAt }] });
+    query.mockResolvedValue({ rows: [{ expires_at: expiresAt, generation: "1" }] });
 
     const ticket = await service.issueCollaborationTicket(
       token,
@@ -155,8 +190,9 @@ describe("PhotobookService", () => {
     expect(ticket.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(ticket.token).not.toBe(token);
     expect(ticket.expiresAt).toBe(expiresAt.toISOString());
+    expect(ticket.generation).toBe("1");
     expect(query).toHaveBeenCalledWith(
-      "SELECT app_internal.issue_photobook_collaboration_ticket($1,$2,$3,$4) AS expires_at",
+      "SELECT * FROM app_internal.issue_photobook_generation_ticket($1,$2,$3,$4)",
       [
         createHash("sha256").update(token).digest("hex"),
         bookId,
