@@ -259,6 +259,38 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await page.getByRole("button", { name: "Tuần trước" }).click();
     await expect(page.getByLabel("Đến ngày")).toHaveValue("2028-02-29");
     await expect(page.getByText("Overnight return", { exact: true })).toHaveCount(2);
+
+    await page.goto("/calendar/day");
+    const dayReadResponsePromise = page.waitForResponse((response) =>
+      response.url().includes("/api/calendar/events?from=2028-02-29&through=2028-02-29") &&
+      response.request().method() === "GET",
+    );
+    await page.getByLabel("Đến ngày").fill("2028-02-29");
+    await expect(page.getByRole("heading", { name: /thứ ba, 29 tháng 2, 2028/i })).toBeVisible();
+    const dayReadResponse = await dayReadResponsePromise;
+    expect(dayReadResponse.status()).toBe(200);
+    await expect(page.getByText("6 sự kiện có quyền xem", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Sự kiện cả ngày" }).getByText("Our anniversary", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Sự kiện theo giờ" }).getByText("Dinner together", { exact: true })).toBeVisible();
+    await expect(page.getByText("Overnight return", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("23:30–01:00", { exact: true })).toBeVisible();
+    await expect(page.getByText("Partner private plan", { exact: true })).toHaveCount(0);
+    await expect(page.locator("html")).toHaveJSProperty(
+      "scrollWidth",
+      await page.locator("html").evaluate((node) => node.clientWidth),
+    );
+    const nextDayRead = page.waitForResponse((response) =>
+      response.url().includes("/api/calendar/events?from=2028-03-01&through=2028-03-01") &&
+      response.request().method() === "GET",
+    );
+    await page.getByRole("button", { name: "Ngày sau" }).click();
+    expect((await nextDayRead).status()).toBe(200);
+    await expect(page.getByLabel("Đến ngày")).toHaveValue("2028-03-01");
+    await expect(page.getByText("Overnight return", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("Tiếp diễn · đến 01:00", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Ngày trước" }).click();
+    await expect(page.getByLabel("Đến ngày")).toHaveValue("2028-02-29");
+
     await page.goto("/calendar");
     await expect(page.getByRole("heading", { name: "Lịch của chúng mình" })).toBeVisible();
     await page.getByLabel("Đến ngày").fill("2028-02-29");
