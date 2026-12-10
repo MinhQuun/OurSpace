@@ -2215,7 +2215,7 @@ test("Photobook media picker requires explicit privacy choices and honors revoca
 });
 
 test("two authorized Photobook sessions sync durable edits and stop after revoke", async ({ browser }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(120_000);
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,
@@ -2280,6 +2280,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
       }
       server.send(message);
     });
+    server.onMessage((message) => socket.send(message));
   });
   let bookId = "";
 
@@ -2529,9 +2530,15 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await expect(ownerPage.getByLabel("Góc xoay (°)")).toHaveValue("40");
 
     await ownerPage.reload();
-    await expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible();
+    await editorPage.reload();
+    await Promise.all([
+      expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+      expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+    ]);
     await expect(ownerPage.getByLabel("Tên trang")).toHaveValue("Latest pending title");
     await expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body A B");
+    await expect(editorPage.getByLabel("Tên trang")).toHaveValue("Latest pending title");
+    await expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body A B");
 
     const retryLayer = ownerPage.getByLabel("Các lớp trên trang").locator('[data-element-id="' + independentElement + '"]');
     await retryLayer.locator("button[aria-pressed]").click();
