@@ -12,7 +12,7 @@ labels:
   - authorization
   - m10
 createdAt: '2026-12-10T05:37:25.444Z'
-updatedAt: '2026-12-10T06:22:33.516Z'
+updatedAt: '2026-12-10T06:24:33.100Z'
 completedAt: '2026-12-10T06:22:33.516Z'
 timeSpent: 0
 parent: OS-860E0F
@@ -49,6 +49,6 @@ Add a dedicated Hocuspocus channel for the session-bound Book-presence ticket. I
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Implemented the dedicated in-memory Hocuspocus room and accessible M10-safe participant UI. Migration 0252 emits access-change invalidations for Book/resource grants, profile grants, sessions, accounts, Couple Space state and Page privacy changes. The real randomized DB/WebSocket test passes all presence checks, including tab disconnect cleanup and zero rows in photobook_collaboration_updates. Authenticated two-account Playwright presence/revocation E2E passed desktop and Pixel 7 mobile (2/2). Focused Photobook module/server tests pass 94/94; lint, typecheck, requirements 18/18 and production build (109 routes) pass. The ticket endpoint is supplied by dependency OS-F73FKA.
+Implemented the dedicated in-memory Hocuspocus room and accessible M10-safe participant UI. Migration 0252 emits access-change invalidations for Book/resource grants, profile grants, sessions, accounts, Couple Space state and Page privacy changes. The randomized PostgreSQL/WebSocket test passes same-account tabs, cross-Page intent, private Page projection, M10 profile grant revocation, Book grant revocation, explicit tab disconnect cleanup, and zero rows persisted in photobook_collaboration_updates. Authenticated two-account Photobook editor E2E passed desktop and Pixel 7 mobile (2/2). Focused Photobook module/server tests pass 94/94; lint, typecheck, requirements 18/18 and production build (109 routes) pass. Commit c1b60de3487408bf77c9988cb4a6e06011cbb1b8 was pushed to origin/master and the remote SHA matched. Synthetic DB was dropped; no production service or credential was used.
 <!-- SECTION:NOTES:END -->
 
