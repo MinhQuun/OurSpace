@@ -8,10 +8,22 @@ import styles from "../photobook-shared.module.css";
 import { createPageUndoManager, PAGE_EDIT_ORIGIN } from "./collaboration-undo";
 
 type TicketResponse = { token: string; expiresAt: string; websocketUrl: string; generation: string };
+type PresenceTicketResponse = { token: string; expiresAt: string; websocketUrl: string };
+type PresenceParticipant = {
+  displayName: string | null;
+  pageOrder: number | null;
+  pageTitle: string | null;
+  sessionNumber: number;
+  isSelf: boolean;
+};
 type EditorStatus = "connecting" | "offline" | "saving" | "saved" | "error";
 
 function collaborationPath(bookId: string, pageId: string) {
   return `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/collaboration`;
+}
+
+function presencePath(bookId: string) {
+  return `/api/photobooks/${encodeURIComponent(bookId)}/presence`;
 }
 
 function replaceText(sharedText: Y.Text, value: string) {
@@ -59,7 +71,7 @@ export default function PhotobookCollaborationEditor({
   const [pageText, setPageText] = useState(text);
   const [status, setStatus] = useState<EditorStatus>("connecting");
   const [synced, setSynced] = useState(false);
-  const [collaborators, setCollaborators] = useState<string[]>([]);
+  const [presenceRoster, setPresenceRoster] = useState<{ bookId: string; pageId: string; participants: PresenceParticipant[] } | null>(null);
   const [message, setMessage] = useState("");
   const [historyMessage, setHistoryMessage] = useState("");
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
@@ -70,6 +82,77 @@ export default function PhotobookCollaborationEditor({
   const onGenerationChangedRef = useRef(onGenerationChanged);
   const documentRef = useRef<Y.Doc | null>(null);
   const undoManagerRef = useRef<Y.UndoManager | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    let document: Y.Doc | undefined;
+    let provider: HocuspocusProvider | undefined;
+    let websocket: HocuspocusProviderWebsocket | undefined;
+    const getTicket = async (): Promise<PresenceTicketResponse> => {
+      const response = await fetch(presencePath(bookId), {
+        method: "POST",
+        cache: "no-store",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      if (!response.ok) throw new Error("Presence ticket unavailable");
+      return response.json() as Promise<PresenceTicketResponse>;
+    };
+    const start = async () => {
+      try {
+        const ticket = await getTicket();
+        if (!active) return;
+        document = new Y.Doc();
+        websocket = new HocuspocusProviderWebsocket({ url: ticket.websocketUrl });
+        let nextToken: string | null = ticket.token;
+        provider = new HocuspocusProvider({
+          name: `photobook:${bookId}:presence`,
+          document,
+          websocketProvider: websocket,
+          token: async () => {
+            const current = nextToken;
+            nextToken = null;
+            if (current) return current;
+            return (await getTicket()).token;
+          },
+        });
+        provider.on("authenticated", () => {
+          if (active) provider?.sendStateless(JSON.stringify({ type: "presence-page", pageId }));
+        });
+        provider.on("stateless", ({ payload }: { payload: string }) => {
+          if (!active) return;
+          try {
+            const message = JSON.parse(payload) as { type?: string; participants?: PresenceParticipant[] };
+            if (message.type === "book-presence" && Array.isArray(message.participants)) {
+              setPresenceRoster({
+                bookId,
+                pageId,
+                participants: message.participants.filter((participant) =>
+                  participant && (typeof participant.displayName === "string" || participant.displayName === null),
+                ),
+              });
+            }
+          } catch {
+            // Ignore messages that do not match the Book-presence protocol.
+          }
+        });
+        provider.on("authenticationFailed", () => {
+          if (active) setPresenceRoster({ bookId, pageId, participants: [] });
+        });
+        provider.attach();
+      } catch {
+        if (active) setPresenceRoster({ bookId, pageId, participants: [] });
+      }
+    };
+    void start();
+    return () => {
+      active = false;
+      provider?.destroy();
+      websocket?.destroy();
+      document?.destroy();
+    };
+  }, [bookId, pageId]);
 
   useEffect(() => {
     onSavedRef.current = onSaved;
@@ -250,17 +333,6 @@ export default function PhotobookCollaborationEditor({
           }
         });
 
-        provider.setAwarenessField("user", { role, pageId });
-        const awareness = provider.awareness;
-        const syncCollaborators = () => {
-          if (!active || !awareness) return;
-          const others = [...awareness.getStates().entries()]
-            .filter(([clientId, state]) => clientId !== document?.clientID && !!state.user)
-            .map(([, state]) => `${String(state.user.role)} · ${String(state.user.pageId)}`);
-          setCollaborators(others);
-        };
-        awareness?.on("change", syncCollaborators);
-        syncCollaborators();
         provider.attach();
       } catch (error) {
         if (active) {
@@ -309,6 +381,9 @@ export default function PhotobookCollaborationEditor({
     setHistory({ canUndo: manager.canUndo(), canRedo: manager.canRedo() });
   };
 
+  const collaborators = presenceRoster?.bookId === bookId && presenceRoster.pageId === pageId
+    ? presenceRoster.participants
+    : [];
   const statusLabel = status === "connecting" ? "Đang kết nối"
     : status === "offline" ? "Ngoại tuyến · Đang kết nối lại"
       : status === "saving" ? "Đang lưu"
@@ -321,8 +396,17 @@ export default function PhotobookCollaborationEditor({
       <p role="status" aria-live="polite" data-collaboration-status={status}>{statusLabel}</p>
       {message && <p role="alert" className={styles.error}>{message}</p>}
       <div aria-label="Người đang chỉnh sửa" role="list">
-        <p>{role} · Trang {pageId.slice(0, 8)}</p>
-        {collaborators.map((collaborator, index) => <p role="listitem" key={`${collaborator}-${index}`}>{collaborator}</p>)}
+        {collaborators.map((participant, index) => {
+          const name = participant.displayName ?? (participant.isSelf ? role : "Người đang chỉnh sửa");
+          const page = participant.pageOrder === null
+            ? "Trang riêng tư"
+            : `Trang ${participant.pageOrder}${participant.pageTitle ? ` · ${participant.pageTitle}` : ""}`;
+          return (
+            <p role="listitem" key={`${index}-${participant.sessionNumber}`}>
+              {name} · {page} · Phiên {participant.sessionNumber}
+            </p>
+          );
+        })}
       </div>
       <div className={styles.historyActions} role="group" aria-label="Lịch sử chỉnh sửa">
         <button

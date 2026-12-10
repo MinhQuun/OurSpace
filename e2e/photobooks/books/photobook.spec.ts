@@ -2425,7 +2425,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
       expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body"),
       expect(editorPage.getByLabel("Tên trang")).toHaveValue("Latest pending title"),
     ]);
-    await expect(ownerPage.getByLabel("Người đang chỉnh sửa").getByRole("listitem").filter({ hasText: "Editor" })).toBeVisible();
+    await expect(ownerPage.getByLabel("Người đang chỉnh sửa").getByRole("listitem").filter({ hasText: "Người đang chỉnh sửa" })).toBeVisible();
     const canonical = (await db.query("SELECT title,content,version FROM m01.pages WHERE id=$1", [pageId])).rows[0];
     expect(canonical.title).toBe("Latest pending title");
     expect(canonical.content.elements).toEqual([

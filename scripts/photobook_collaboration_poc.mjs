@@ -15,6 +15,12 @@ export function parseDocumentName(documentName) {
   return { bookId: match[1], pageId: match[2], generation: match[3] ?? "1" };
 }
 
+export function parsePresenceDocumentName(documentName) {
+  const match = /^photobook:([0-9a-f-]{36}):presence$/i.exec(documentName);
+  if (!match) return null;
+  return { bookId: match[1] };
+}
+
 function seedDocument(document, pageId, baseline, generation) {
   const identity = generation === "1" ? pageId.replaceAll("-", "").slice(-8) :
     createHash("sha256").update(`${pageId}:${generation}`).digest("hex").slice(0, 8);
@@ -75,6 +81,77 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
     return access;
   };
 
+  const authorizePresenceTicket = async (token, bookId) => {
+    if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
+      throw new Error("Authentication required.");
+    }
+    const ticketHash = createHash("sha256").update(token).digest("hex");
+    const result = await pool.query(
+      "SELECT * FROM app_internal.resolve_photobook_presence_ticket($1,$2)",
+      [ticketHash, bookId],
+    );
+    const access = result.rows[0];
+    if (!access?.session_hash || !access.actor_id) {
+      throw new Error("Photobook presence access denied.");
+    }
+    return { sessionHash: access.session_hash, actorId: access.actor_id, bookId, presence: true };
+  };
+
+  const presenceConnections = new Map();
+  const broadcastPresence = async (bookId) => {
+    const documentName = `photobook:${bookId}:presence`;
+    const document = server.hocuspocus.documents.get(documentName);
+    if (!document) return;
+    const recipients = document.getConnections();
+    const live = recipients.map((connection) => ({
+      connection,
+      state: presenceConnections.get(connection.socketId),
+    })).filter((entry) => entry.state && entry.state.pageId);
+    if (recipients.length > 20) {
+      for (const connection of recipients.slice(20)) connection.close({ code: 4429, reason: "Too many Photobook presence sessions." });
+    }
+
+    for (const { connection: recipient, state: viewer } of live) {
+      try {
+        const viewerCheck = await pool.query(
+          "SELECT actor_id FROM app_internal.read_photobook_presence_projection($1,$1,$2,$3)",
+          [viewer.sessionHash, bookId, viewer.pageId],
+        );
+        if (viewerCheck.rows[0]?.actor_id !== viewer.actorId) throw new Error("Presence authorization changed.");
+
+        const participants = [];
+        const tabNumbers = new Map();
+        for (const { connection: targetConnection, state: target } of live) {
+          try {
+            const projection = await pool.query(
+              "SELECT display_name,page_order,page_title,actor_id FROM app_internal.read_photobook_presence_projection($1,$2,$3,$4)",
+              [viewer.sessionHash, target.sessionHash, bookId, target.pageId],
+            );
+            const row = projection.rows[0];
+            if (!row || row.actor_id !== target.actorId) {
+              targetConnection.close({ code: 4403, reason: "Photobook presence access changed." });
+              continue;
+            }
+            const tabNumber = (tabNumbers.get(target.actorId) ?? 0) + 1;
+            tabNumbers.set(target.actorId, tabNumber);
+            participants.push({
+              displayName: row.display_name ?? null,
+              pageOrder: row.page_order ?? null,
+              pageTitle: row.page_title ?? null,
+              sessionNumber: tabNumber,
+              isSelf: target.sessionHash === viewer.sessionHash,
+            });
+          } catch {
+            targetConnection.close({ code: 4403, reason: "Photobook presence access changed." });
+          }
+        }
+        recipient.sendStateless(JSON.stringify({ type: "book-presence", participants }));
+      } catch {
+        recipient.close({ code: 4403, reason: "Photobook presence access changed." });
+      }
+    }
+  };
+
   let listenerClient;
   let listenerRetry;
   let listenerStopped = false;
@@ -133,6 +210,13 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
       listenerClient = client;
       client.on("notification", (message) => {
         if (!message.payload) return;
+        if (message.channel === "photobook_presence_access_changed") {
+          for (const name of server.hocuspocus.documents.keys()) {
+            const room = parsePresenceDocumentName(name);
+            if (room) void broadcastPresence(room.bookId).catch(() => {});
+          }
+          return;
+        }
         if (message.channel === "photobook_page_list_changed") {
           const bookId = message.payload;
           for (const name of server.hocuspocus.documents.keys()) {
@@ -140,6 +224,7 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
             try { room = parseDocumentName(name); } catch { continue; }
             if (room.bookId === bookId) void broadcastPageChange(room).catch(() => {});
           }
+          void broadcastPresence(bookId).catch(() => {});
           return;
         }
         if (message.channel !== "photobook_page_changed") return;
@@ -153,6 +238,7 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
         void broadcastPageChange(page).catch(() => {
           // A later committed Page update can deliver another invalidation.
         });
+        void broadcastPresence(page.bookId).catch(() => {});
       });
       client.on("error", (error) => {
         releaseListener(client, error);
@@ -165,9 +251,15 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
       await client.query("SET application_name = 'ourspace_photobook_page_listener'");
       await client.query("LISTEN photobook_page_changed");
       await client.query("LISTEN photobook_page_list_changed");
+      await client.query("LISTEN photobook_presence_access_changed");
       // Notifications are not retained while LISTEN is disconnected. Revalidate each
       // active room and ask its authorized sessions to fetch the current Page.
       for (const name of server.hocuspocus.documents.keys()) {
+        const presenceRoom = parsePresenceDocumentName(name);
+        if (presenceRoom) {
+          try { await broadcastPresence(presenceRoom.bookId); } catch { /* Other rooms still need a chance to refresh. */ }
+          continue;
+        }
         try {
           await broadcastPageChange(parseDocumentName(name));
         } catch {
@@ -188,13 +280,19 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
     debounce: 0,
     maxDebounce: 0,
     unloadImmediately: true,
-    async onAuthenticate({ documentName, token }) {
+    async onAuthenticate({ documentName, token, connectionConfig }) {
+      const presenceRoom = parsePresenceDocumentName(documentName);
+      if (presenceRoom) {
+        connectionConfig.readOnly = true;
+        return await authorizePresenceTicket(token, presenceRoom.bookId);
+      }
       const { bookId, pageId, generation } = parseDocumentName(documentName);
       const access = await authorizeTicket(token, bookId, pageId);
       if (String(access.generation) !== generation) throw new Error("Photobook collaboration generation changed.");
       return { ...access, bookId, pageId };
     },
     async onLoadDocument({ context, documentName }) {
+      if (context.presence === true && parsePresenceDocumentName(documentName)) return new Y.Doc();
       const { bookId, pageId } = parseDocumentName(documentName);
       const sessionHash = context.sessionHash;
       await authorizeSession(sessionHash, bookId, pageId, context.generation);
@@ -216,6 +314,19 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
       }
     },
     async beforeHandleMessage({ context, document: sharedDocument, documentName, update, connection }) {
+      if (context.presence === true && parsePresenceDocumentName(documentName)) {
+        const decoder = createDecoder(update);
+        if (readVarString(decoder) !== documentName || readVarUint(decoder) !== 0) return;
+        const syncType = readVarUint(decoder);
+        if (syncType === 0) return;
+        if (syncType !== 1 && syncType !== 2) throw new Error("Invalid Book-presence sync message.");
+        const yUpdate = readVarUint8Array(decoder);
+        const decodedUpdate = Y.decodeUpdate(yUpdate);
+        if (decodedUpdate.structs.length > 0 || decodedUpdate.ds.clients.size > 0) {
+          throw new Error("Book-presence documents are read-only.");
+        }
+        return;
+      }
       const { bookId, pageId } = parseDocumentName(documentName);
       const sessionHash = context.sessionHash;
       await authorizeSession(sessionHash, bookId, pageId, context.generation);
@@ -278,6 +389,58 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
         }),
       );
     },
+    async connected({ context, documentName, connection }) {
+      const room = parsePresenceDocumentName(documentName);
+      if (!room || context.presence !== true) return;
+      presenceConnections.set(connection.socketId, {
+        sessionHash: context.sessionHash,
+        actorId: context.actorId,
+        bookId: room.bookId,
+        pageId: null,
+        connection,
+        lastIntentAt: 0,
+      });
+      await broadcastPresence(room.bookId);
+    },
+    async onStateless({ documentName, connection, payload }) {
+      const room = parsePresenceDocumentName(documentName);
+      if (!room || connection.context.presence !== true) return;
+      const state = presenceConnections.get(connection.socketId);
+      if (!state || Buffer.byteLength(payload, "utf8") > 1024) {
+        connection.close({ code: 4400, reason: "Invalid Photobook presence message." });
+        return;
+      }
+      let message;
+      try { message = JSON.parse(payload); } catch {
+        connection.close({ code: 4400, reason: "Invalid Photobook presence message." });
+        return;
+      }
+      if (!message || message.type !== "presence-page" || Object.keys(message).some((key) => !["type", "pageId"].includes(key)) ||
+          typeof message.pageId !== "string" || !/^[0-9a-f-]{36}$/i.test(message.pageId)) {
+        connection.close({ code: 4400, reason: "Invalid Photobook presence message." });
+        return;
+      }
+      const now = Date.now();
+      if (now - state.lastIntentAt < 500 && message.pageId === state.pageId) return;
+      state.lastIntentAt = now;
+      try {
+        const projection = await pool.query(
+          "SELECT actor_id FROM app_internal.read_photobook_presence_projection($1,$1,$2,$3)",
+          [state.sessionHash, room.bookId, message.pageId],
+        );
+        if (projection.rows[0]?.actor_id !== state.actorId) throw new Error("Photobook presence access denied.");
+        state.pageId = message.pageId;
+        await broadcastPresence(room.bookId);
+      } catch {
+        connection.close({ code: 4403, reason: "Photobook presence access changed." });
+      }
+    },
+    async onDisconnect({ context, documentName, socketId }) {
+      const room = parsePresenceDocumentName(documentName);
+      if (!room || context.presence !== true) return;
+      presenceConnections.delete(socketId);
+      await broadcastPresence(room.bookId);
+    },
   });
 
   const originalListen = server.listen.bind(server);
@@ -297,6 +460,7 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
       try {
         await client.query("UNLISTEN photobook_page_changed");
         await client.query("UNLISTEN photobook_page_list_changed");
+        await client.query("UNLISTEN photobook_presence_access_changed");
         await client.query("RESET application_name");
       } finally {
         releaseListener(client);

@@ -4227,6 +4227,37 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.resolve_photobook_presence_ticket('{revoked_ticket}','{book}');",self.database),'0')
         self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.issue_photobook_presence_ticket(text,uuid,text)','EXECUTE')::text||':'||has_function_privilege('ourspace_runtime','app_internal.resolve_photobook_presence_ticket(text,uuid)','EXECUTE')::text||':'||has_function_privilege('ourspace_runtime','app_internal.read_photobook_presence_projection(text,text,uuid,uuid)','EXECUTE')::text;",self.database),'true:true:true')
         self.assertEqual(sql("SELECT has_table_privilege('ourspace_runtime','m01.photobook_presence_tickets','SELECT');",self.database),'f')
+
+        # Exercise the read-only ephemeral room with real owner/editor sessions and two owner tabs.
+        presence_grant=str(uuid.uuid4())
+        presence_name_grant=str(uuid.uuid4())
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{presence_grant}','{book}','{owner}','{editor}','{space}','editor'); INSERT INTO m10.profile_field_grants(id,profile_id,field,grantee_id,space_id) VALUES ('{presence_name_grant}','{owner}','display_name','{editor}','{space}'); UPDATE m01.pages SET access_mode='inherited' WHERE id='{page}';",self.database)
+        book_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        page_two=sql(f"SELECT app_internal.create_photobook_page('{owner_hash}','{uuid.uuid4()}','{book}',{book_version},NULL,NULL);",self.database)
+        sql(f"UPDATE m01.pages SET title='Page 2',access_mode='inherited' WHERE id='{page_two}';",self.database)
+        owner_presence_ticket=base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('=')
+        owner_presence_ticket_2=base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('=')
+        editor_presence_ticket=base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('=')
+        sql(f"SELECT app_internal.issue_photobook_presence_ticket('{owner_hash}','{book}','{hashlib.sha256(owner_presence_ticket.encode()).hexdigest()}'); SELECT app_internal.issue_photobook_presence_ticket('{owner_hash}','{book}','{hashlib.sha256(owner_presence_ticket_2.encode()).hexdigest()}'); SELECT app_internal.issue_photobook_presence_ticket('{editor_hash}','{book}','{hashlib.sha256(editor_presence_ticket.encode()).hexdigest()}');",self.database)
+        password=(ROOT/'.local/db-password').read_text(encoding='utf-8').strip()
+        from urllib.parse import quote
+        database_url=f"postgresql://ourspace_owner:{quote(password,safe='')}@127.0.0.1:55432/{self.database}"
+        env={**__import__('os').environ,'DATABASE_URL':database_url,'BOOK_ID':book,'PAGE_ID':page,'PAGE2_ID':page_two,'OWNER_PRESENCE_TICKET':owner_presence_ticket,'OWNER_PRESENCE_TICKET_2':owner_presence_ticket_2,'EDITOR_PRESENCE_TICKET':editor_presence_ticket,'OWNER_ID':owner,'EDITOR_ID':editor,'GRANT_ID':presence_grant,'DISPLAY_NAME_GRANT_ID':presence_name_grant}
+        try:
+            result=subprocess.run(['node',str(ROOT/'scripts/photobook_presence_probe.mjs')],cwd=ROOT,env=env,text=True,capture_output=True,timeout=45)
+        except subprocess.TimeoutExpired as error:
+            self.fail('The Photobook presence WebSocket probe exceeded 45 seconds. stdout='+str(error.stdout)+' stderr='+str(error.stderr))
+        self.assertEqual(result.returncode,0,'The real multi-tab Book-presence WebSocket probe failed: '+result.stderr[-5000:])
+        measured=json.loads(result.stdout.strip().splitlines()[-1])
+        self.assertEqual(measured['result'],'passed')
+        self.assertTrue(measured['twoTabs'])
+        self.assertTrue(measured['crossPage'])
+        self.assertTrue(measured['privatePageHidden'])
+        self.assertTrue(measured['revokedProfileHidden'])
+        self.assertTrue(measured['revokedBookClosed'])
+        self.assertTrue(measured['disconnectCleanup'])
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_collaboration_updates WHERE book_id='{book}';",self.database),'0')
+        print('M01 Book-presence WebSocket:',json.dumps(measured,sort_keys=True))
     def test_m01_owner_publication_preview(self):
         migrate(database=self.database)
         seed(self.database)

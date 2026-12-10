@@ -1,7 +1,7 @@
 ---
 id: OS-JJR7JW
 title: Stage05.69a — add secure Photobook presence tickets and projection
-status: in-review
+status: done
 priority: high
 labels:
   - stage05
@@ -12,7 +12,8 @@ labels:
   - authorization
   - m10
 createdAt: '2026-12-10T05:23:59.096Z'
-updatedAt: '2026-12-10T05:35:15.424Z'
+updatedAt: '2026-12-10T05:46:26.908Z'
+completedAt: '2026-12-10T05:46:26.908Z'
 timeSpent: 0
 parent: OS-860E0F
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -48,5 +49,7 @@ Build the database boundary for the forthcoming realtime Book presence stream. S
 
 <!-- SECTION:NOTES:BEGIN -->
 Implemented and verified in source commit 6e2289960e4d3b8423d9a2db1412018c9f3b2b1a; Build Report appended and pushed in 8b2d9b5f15cf338f0892f0323636d84703ff9d41. Targeted randomized PostgreSQL integration passed; lint/typecheck/requirements/Python compilation passed. All child acceptance criteria are met; parent realtime/API work remains open.
+
+Report commit 8b2d9b5f15cf338f0892f0323636d84703ff9d41 was pushed and verified on origin/master.
 <!-- SECTION:NOTES:END -->
 
