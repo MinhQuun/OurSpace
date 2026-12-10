@@ -1125,9 +1125,9 @@
       "entityType": "task",
       "entityId": "OS-GW3T44",
       "path": "tasks/OS-GW3T44.md",
-      "hash": "cdc564747a440bce90ffae81ff7c0899140db377ca43ed8daf56fe983c044612",
-      "revision": 2,
-      "headHash": "cdc564747a440bce90ffae81ff7c0899140db377ca43ed8daf56fe983c044612"
+      "hash": "28e9e77739741ec07ae8d6e2554135ab4c6ee71d729d38467c583989fda3872e",
+      "revision": 5,
+      "headHash": "28e9e77739741ec07ae8d6e2554135ab4c6ee71d729d38467c583989fda3872e"
     },
     "task:OS-GWGMBP": {
       "entityType": "task",
