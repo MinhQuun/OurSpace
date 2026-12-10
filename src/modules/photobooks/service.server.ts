@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
+import { DatabaseUnavailableError } from "@/server/shared/database.server";
 import type { createDatabase } from "@/server/shared/database.server";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
 import { getPhotobookTemplate } from "@/modules/photobooks/features/books/templates/catalog";
@@ -220,6 +221,10 @@ export class PhotobookService {
       return { revisionId: result.rows[0].revision_id };
     } catch (error) {
       if (error instanceof AuthProviderError) throw error;
+      if (
+        error instanceof DatabaseUnavailableError &&
+        ["conflict", "denied", "invalid_input"].includes(error.reason)
+      ) throw new AuthProviderError(error.reason as "conflict" | "denied" | "invalid_input");
       const code = (error as { code?: string }).code;
       if (code === "22023" || code === "22003") throw new AuthProviderError("invalid_input");
       if (code === "40001") throw new AuthProviderError("conflict");

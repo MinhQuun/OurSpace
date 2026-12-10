@@ -10,7 +10,7 @@ type Milestone = {
   published_by: string;
 };
 
-function HistoryPage({ bookId }: { bookId: string }) {
+function HistoryPage({ bookId, hasUnconfirmedChanges, onRestored }: { bookId: string; hasUnconfirmedChanges: boolean; onRestored: () => Promise<void> }) {
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const [attempt, setAttempt] = useState(0);
   const [page, setPage] = useState<{ publications: Milestone[]; nextBefore: string | null } | null>(null);
@@ -47,7 +47,7 @@ function HistoryPage({ bookId }: { bookId: string }) {
   }
 
   if (selected) return <PublicationPreview key={selected.id} bookId={bookId} publicationId={selected.id}
-    version={selected.publication_version} onClose={() => setSelected(null)} />;
+    version={selected.publication_version} hasUnconfirmedChanges={hasUnconfirmedChanges} onRestored={onRestored} onClose={() => setSelected(null)} />;
 
   return (
     <section aria-label="Các lần xuất bản">
@@ -78,12 +78,12 @@ function HistoryPage({ bookId }: { bookId: string }) {
   );
 }
 
-export default function PublicationHistory({ bookId }: { bookId: string }) {
+export default function PublicationHistory({ bookId, hasUnconfirmedChanges, onRestored }: { bookId: string; hasUnconfirmedChanges: boolean; onRestored: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
   return (
     <div>
       <button type="button" aria-expanded={open} onClick={() => setOpen(value => !value)}>Lịch sử xuất bản</button>
-      {open && <HistoryPage bookId={bookId} />}
+      {open && <HistoryPage bookId={bookId} hasUnconfirmedChanges={hasUnconfirmedChanges} onRestored={onRestored} />}
     </div>
   );
 }

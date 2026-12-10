@@ -36,7 +36,11 @@ test("PB-11 publication history reads only the owner's milestones", async ({ req
     const currentVersion = (await db.query("SELECT version FROM m01.photobooks WHERE id=$1", [book.id])).rows[0].version;
     await db.query("SELECT app_internal.create_photobook_page($1,$2,$3,$4,NULL,NULL)",
       [hashes[0], randomUUID(), book.id, currentVersion]);
-    await db.query("UPDATE m10.resources SET deleted_at=now() WHERE id IN (SELECT id FROM m01.pages WHERE book_id=$1 AND page_order=2)", [book.id]);
+    const pageToDelete = (await db.query("SELECT id,version FROM m01.pages WHERE book_id=$1 AND page_order=2", [book.id])).rows[0];
+    const deleteBookVersion = (await db.query("SELECT version FROM m01.photobooks WHERE id=$1", [book.id])).rows[0].version;
+    await db.query("SELECT app_internal.delete_photobook_page($1,$2,$3,$4,$5,$6,true)", [
+      hashes[0], randomUUID(), book.id, pageToDelete.id, deleteBookVersion, pageToDelete.version,
+    ]);
     await db.query("UPDATE m01.photobooks SET title='Draft changed',status='draft' WHERE id=$1", [book.id]);
     const path = `/api/photobooks/${book.id}/history`;
     const headers = (i: number) => ({ cookie: `ourspace_session=${sessions[i]}:${tokens[i]}` });
@@ -67,6 +71,19 @@ test("PB-11 publication history reads only the owner's milestones", async ({ req
     }
     await context.addCookies([{ name: "ourspace_session", value: `${sessions[0]}:${tokens[0]}`,
       url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
+    let holdClientUpdates = false;
+    const heldClientUpdates: Array<{ route: import("@playwright/test").WebSocketRoute; message: string | Buffer }> = [];
+    await page.routeWebSocket(() => true, socket => {
+      const server = socket.connectToServer();
+      socket.onMessage(message => {
+        if (holdClientUpdates) {
+          heldClientUpdates.push({ route: server, message });
+          return;
+        }
+        server.send(message);
+      });
+      server.onMessage(message => socket.send(message));
+    });
     await page.goto(`/photobooks/${book.id}`);
     const toggle = page.getByRole("button", { name: "Lịch sử xuất bản" });
     await toggle.click();
@@ -110,6 +127,63 @@ test("PB-11 publication history reads only the owner's milestones", async ({ req
     await expect(panel.getByRole("listitem")).toHaveCount(0);
     await panel.getByRole("button", { name: "Thử tải lại" }).click();
     await expect(panel.getByRole("listitem")).toHaveCount(25);
+    await panel.getByRole("button", { name: "Các bản cũ hơn" }).click();
+    await panel.getByRole("button", { name: "Xem trước bản 1", exact: true }).click();
+    const restorePreview = page.getByRole("region", { name: "Xem trước bản xuất bản 1", exact: true });
+    const beforeRestoreRevisions = Number((await db.query("SELECT count(*)::int AS count FROM m01.photobook_draft_revisions WHERE book_id=$1", [book.id])).rows[0].count);
+    await restorePreview.getByRole("button", { name: "Khôi phục thành bản nháp" }).click();
+    const confirmation = page.getByRole("alertdialog", { name: "Khôi phục bản xuất bản 1?" });
+    await expect(confirmation).toContainText("sẽ được giữ trong lịch sử");
+    await confirmation.getByRole("button", { name: "Hủy" }).click();
+    expect(Number((await db.query("SELECT count(*)::int AS count FROM m01.photobook_draft_revisions WHERE book_id=$1", [book.id])).rows[0].count)).toBe(beforeRestoreRevisions);
+
+    const restoreAction = restorePreview.getByRole("button", { name: "Khôi phục thành bản nháp" });
+    const draftText = page.getByLabel("Nội dung chữ");
+    holdClientUpdates = true;
+    await draftText.fill("Nội dung chưa đồng bộ phải được bảo vệ");
+    await expect.poll(() => heldClientUpdates.length).toBeGreaterThan(0);
+    await expect(restoreAction).toBeDisabled();
+    await expect(restorePreview.getByRole("status").filter({ hasText: "Hãy lưu hoặc hủy chỉnh sửa" })).toBeVisible();
+    for (const update of heldClientUpdates.splice(0)) update.route.send(update.message);
+    holdClientUpdates = false;
+    await expect.poll(async () => (await db.query("SELECT content->'elements'->0->>'text' AS text FROM m01.pages WHERE id=$1", [firstPage])).rows[0]?.text)
+      .toBe("Nội dung chưa đồng bộ phải được bảo vệ");
+    await expect(restoreAction).toBeEnabled();
+    await draftText.fill("Nội dung lần xuất bản 2");
+    await expect.poll(async () => (await db.query("SELECT content->'elements'->0->>'text' AS text FROM m01.pages WHERE id=$1", [firstPage])).rows[0]?.text)
+      .toBe("Nội dung lần xuất bản 2");
+    await expect(restoreAction).toBeEnabled();
+
+    let makeVersionStale = true;
+    await page.route(`**/api/photobooks/${book.id}/history/**`, async route => {
+      if (route.request().method() === "POST" && makeVersionStale) {
+        makeVersionStale = false;
+        await db.query("UPDATE m01.photobooks SET version=version+1 WHERE id=$1", [book.id]);
+      }
+      await route.continue();
+    });
+    await restorePreview.getByRole("button", { name: "Khôi phục thành bản nháp" }).click();
+    const staleResponse = page.waitForResponse(response =>
+      response.url().includes(`/history/`) && response.request().method() === "POST");
+    await confirmation.getByRole("button", { name: "Xác nhận khôi phục" }).click();
+    expect((await staleResponse).status()).toBe(409);
+    await expect(confirmation.getByRole("alert")).toContainText("Bản nháp đã thay đổi");
+    expect(Number((await db.query("SELECT count(*)::int AS count FROM m01.photobook_draft_revisions WHERE book_id=$1", [book.id])).rows[0].count)).toBe(beforeRestoreRevisions);
+    await page.unroute(`**/api/photobooks/${book.id}/history/**`);
+
+    const beforeRestoreVersion = Number((await db.query("SELECT version FROM m01.photobooks WHERE id=$1", [book.id])).rows[0].version);
+    await restorePreview.getByRole("button", { name: "Khôi phục thành bản nháp" }).click();
+    const restoredResponse = page.waitForResponse(response =>
+      response.url().includes(`/history/`) && response.request().method() === "POST");
+    await confirmation.getByRole("button", { name: "Xác nhận khôi phục" }).click();
+    expect((await restoredResponse).status()).toBe(200);
+    await expect(restorePreview.getByText(/Đã khôi phục bản xuất bản 1 thành bản nháp mới/)).toBeVisible();
+    await expect.poll(async () => Number((await db.query("SELECT version FROM m01.photobooks WHERE id=$1", [book.id])).rows[0].version)).toBe(beforeRestoreVersion + 1);
+    expect(Number((await db.query("SELECT count(*)::int AS count FROM m01.photobook_draft_revisions WHERE book_id=$1 AND reason='before_restore'", [book.id])).rows[0].count)).toBe(1);
+    expect(Number((await db.query("SELECT count(*)::int AS count FROM m01.photobook_draft_revisions WHERE book_id=$1 AND reason='restore'", [book.id])).rows[0].count)).toBe(1);
+    expect((await db.query("SELECT snapshot->>'title' AS title FROM m01.photobook_draft_revisions WHERE book_id=$1 AND reason='before_restore'", [book.id])).rows[0].title).toBe("Draft changed");
+    expect((await db.query("SELECT title FROM m01.photobooks WHERE id=$1", [book.id])).rows[0].title).toBe("History");
+    expect(Number((await db.query("SELECT count(*)::int AS count FROM m01.photobook_publications WHERE book_id=$1", [book.id])).rows[0].count)).toBe(26);
 
     await db.query(`UPDATE app_internal.pairing_request_budgets b SET
       requests=p.max_requests, window_started_at=clock_timestamp()

@@ -6,6 +6,7 @@ vi.mock("server-only", () => ({}));
 import { PhotobookService } from "./service.server";
 import { getPhotobookTemplate } from "./features/books/templates/catalog";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
+import { DatabaseUnavailableError } from "@/server/shared/database.server";
 
 const token = "A".repeat(43);
 const commandId = "10000000-0000-4000-8000-000000000001";
@@ -135,6 +136,23 @@ describe("PhotobookService", () => {
       }),
     ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
+  });
+
+  it("maps restore conflicts and authorization failures from the database boundary", async () => {
+    for (const [reason, kind] of [
+      ["conflict", "conflict"],
+      ["denied", "denied"],
+      ["invalid_input", "invalid_input"],
+    ] as const) {
+      query.mockRejectedValueOnce(new DatabaseUnavailableError(reason));
+      await expect(
+        service.restorePublication(token, bookId, "30000000-0000-4000-8000-000000000002", {
+          commandId,
+          expectedVersion: 9,
+          confirmed: true,
+        }),
+      ).rejects.toMatchObject({ kind });
+    }
   });
 
   it("sets a separately confirmed publish permission through the owner-scoped command", async () => {
