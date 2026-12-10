@@ -780,8 +780,8 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
             Quản lý chia sẻ photobook <span aria-hidden="true">→</span>
           </Link>
         )}
-        {book.can_manage_page_access && <PublicationHistory key={book.id} bookId={book.id} hasUnconfirmedChanges={hasPendingText || hasCanvasDraft} onRestored={loadBook} />}
-        {book.can_manage_page_access && <PhotobookPublishPermissionManager key={book.id} bookId={book.id} />}
+        {book.can_manage_page_access && <PublicationHistory key={`history:${book.id}`} bookId={book.id} hasUnconfirmedChanges={hasPendingText || hasCanvasDraft} onRestored={loadBook} />}
+        {book.can_manage_page_access && <PhotobookPublishPermissionManager key={`publish-permission:${book.id}`} bookId={book.id} />}
         {book.status === "draft" && (
           <>
             <button type="button" onClick={publish} disabled={publishing || changingPageAccess || !canPublish}>
