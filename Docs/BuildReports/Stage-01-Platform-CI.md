@@ -1,0 +1,109 @@
+# Stage 01 — Skeleton, local environment and CI
+
+**Chỉ mục:** [OurSpace Build Report](../03_OURSPACE_BUILD_REPORT.md)
+**Trạng thái:** Xem bảng trạng thái trong chỉ mục.
+
+---
+
+## Task 01.1 — Runnable Next.js scaffold
+
+Acceptance: a real local Next.js server and build, strict TypeScript, lint/test commands, a non-sensitive health endpoint; no product acceptance inferred from scaffold UI.
+
+- Commit `f005fd045330c6e50b9c056e86600910b2a6e49c` PUSHED; remote master SHA matches local HEAD. Scaffold task complete; Stage 01 remains IN_PROGRESS.
+
+- Workflow amendment `7a5acc8679ce18f238e68701371774c58d126cb6` PUSHED and remote master verified.
+- Next.js 16.4.2 / React 19.3.1 / TypeScript 5.9.3 / Vitest 4.1.12 pinned with lockfile. Registry metadata and official installation docs checked; local Next.js bundled guides also consulted. Node 20.20.2 meets engines.
+- npm 10.8.2 peer resolver crashed with `edgesOut`; installing dev dependencies with `--legacy-peer-deps` completed. ESLint 9.39.5 retained because installed React and accessibility plugins exclude ESLint 10 in their peer ranges; follow-up toolchain upgrade needed.
+- PASS: lint, strict typecheck, 1 endpoint unit test, production build; live dev server on `127.0.0.1:3100` returned HTTP 200 for `/` and `/api/health`, exact health payload `{"status":"ok"}`. Typecheck generates route types for fresh checkouts.
+- Dependency risk OPEN: npm audit reports 5 high entries in one dev-only chain: eslint-config-next → next lint plugin → fast-glob → micromatch → braces (GHSA-vfj7-8cjw-p6xm). Registry latest braces is 3.0.3, still affected. No forced downgrade or disabling checks; production direct dependency installation audit had zero findings. Recheck before release; this does not meet Stage 14 dependency hardening gate.
+- UI is a preparation page with no private data and no claimed P0 business functionality. Auth/database/domain modules/E2E/CI remain for subsequent tasks.
+- Run: `npm install --legacy-peer-deps`, `npm run dev`, `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`. No environment secrets needed for scaffold. No production deployment performed.
+- Next task: local PostgreSQL configuration and migration runner with database integration tests, followed by CI and module service boundaries.
+
+## Task 01.2 — Local PostgreSQL and transactional migrations
+
+Acceptance: isolated persistent local database; no checked-in password; repeatable migration runner with checksum drift rejection, concurrency lock and atomic failure rollback; demonstrate on real PostgreSQL.
+
+- Added `compose.yaml` scoped to project `ourspace-local`, bound to `127.0.0.1:55432`. Password generated only in ignored `.local/db-password`; named data volume persists on stop. No destructive reset command.
+- `python scripts/local_db.py start|stop|status` manages only this Compose project. `python scripts/migrate_db.py` applies local SQL migrations with transactional advisory lock and SHA-256 history.
+- Initial migration creates private module schemas M01-M10 and removes PUBLIC create rights. These schemas are technical boundaries, not implemented domains or verified end-user ACL.
+- `python scripts/integration_db.py` uses fresh UUID-named disposable test databases, never resets the application database. Acceptance cases: repeated/concurrent runs, checksum drift rejected, schema/history rolled back on SQL failure.
+- Validation PASS: lint/typecheck and existing unit test; Python compilation and diff whitespace; all 3 real PostgreSQL integration tests (concurrency/repeatability, drift rejection, failure rollback). PostgreSQL 17.11 healthy; base migration applied. Docker image pinned to verified digest `sha256:eee6c6e1b0894fa4fe0075eb054af9fd1cf39a35321c2d4110626cfe506411fb`.
+- Local recovery: stop/start preserves volume; failed migration transaction rolls back. Correct an unapplied migration then rerun; never modify an applied migration, add a forward migration instead. Production migration/backup credentials and deployment remain out of scope for this local task.
+- Commit `5e29ee763f6054da6be1f67edeff3f01f3aee2d4` PUSHED and remote master SHA verified.
+
+## Task 01.3 — Continuous quality gates
+
+Acceptance: every master push runs source audit, lint, typecheck, unit/source tests, production dependency audit, build, migration and real DB integration tests; no deployment or account secrets.
+
+- Workflow `.github/workflows/quality.yml` uses read-only repository permission and official Actions pinned to verified v6 commit SHAs. Local credentials are generated ephemerally, never uploaded as artifacts. Production dependency audit blocks high findings; known development lint-chain findings remain explicitly open in Task 01.1.
+- All constituent code checks ran locally in Tasks 01.1/01.2. Hosted CI is NOT_RUN until this workflow is pushed and its run is observed; adding a YAML file is not evidence of hosted success.
+- Five pre-existing source formatting changes appeared during Task 01.2; preserved unstaged and excluded from database/CI commits.
+- Commit `e083033c0acba6a04d0d076b98f049935c7763f5` PUSHED; remote master verified. Hosted run `39917391288` exists and is QUEUED (last verified via GitHub API); no jobs started yet. Continue observing this run, do not dispatch duplicate runs or claim CI PASS: https://github.com/MinhQuun/OurSpace/actions/runs/39917391288.
+
+### Task 01.3a — Fix scanner fixture false positive
+
+- Run `39917391288` completed FAILURE at history secret scan; lint/typecheck/unit/source tests succeeded. Reproduced locally: bare private-key header string in `scripts/test_audit.py` triggered the key rule, without any actual key bytes.
+- Detection now requires base64 key material following the header. It still catches truncated keys without an end marker. Added regressions for documentation-only headers and real-shaped synthetic key material in ZIP/direct files. No path exclusion, history rewrite or CI bypass.
+- User commit `cf831c9` formats the preserved source files and includes the prior report checkpoint; retained intact.
+- Fix commit `e34fd0f017683d90b0678282763107a9218ce856` PUSHED and remote SHA verified. Ten Python tests, history scan, lint, typecheck and unit test PASS locally. Hosted CI run `39927893483` completed SUCCESS, verified via GitHub API: https://github.com/MinhQuun/OurSpace/actions/runs/39927893483.
+
+## Task 01.4 — Desktop/mobile browser test harness
+
+Acceptance: launch the production build in an isolated local server, exercise real Chromium desktop/mobile viewports, fail on browser exceptions or horizontal overflow, keep E2E separate from unit discovery, run in CI.
+
+- Added pinned Playwright 1.64.1, desktop Chrome and Pixel 7 projects, no retries and no reuse of unrelated servers. Tests cover scaffold rendering, language metadata and minimal/non-cacheable health endpoint. These are infrastructure smoke tests, not P0 business evidence or physical-device validation.
+- Validation PASS: lint, typecheck, unit test, production build, 4/4 Playwright smoke tests across real desktop/mobile Chromium contexts. No page exceptions or horizontal overflow. Browser binaries downloaded locally; no personal browser profile used. Stage 01 still requires domain service boundaries, test-account seeding and remaining platform foundations before completion.
+- Windows sandbox initially prevented test-server process-tree cleanup after assertions passed; scoped cleanup of the verified test server completed. Re-ran the entire suite with authorized process permissions: 4 PASS in 2.8 seconds, exit 0 and automatic cleanup successful. No assertion or retry settings weakened.
+- Commit `23928505b0e3ef8d108384c87bb1fd5584332b81` PUSHED and remote master SHA verified. Next: observe its hosted CI, then implement remaining Stage 01 domain boundaries, test seeds and shared infrastructure.
+
+## Task 01.5 — Account data foundation and safe local fixtures
+
+Acceptance: M10 ENT-01/02 data foundation, required display name, no cascading account deletion, deny-by-default RLS and two repeatable synthetic local fixtures without credentials. Related M10 D01/D07/D09/D13; this task does not implement authentication or claim their full P0 acceptance.
+
+- Migration 0002 creates accounts with approved lifecycle vocabulary (default Pending Verification) and profiles with required display name. 120-character limit is a technical validation choice, not an approved product decision. Owner IDs are stable UUIDs; provider integration follows in Stage 02.
+- RLS enabled and forced on both tables, no permissive policies; PUBLIC privileges revoked. Local migration owner is privileged and must never be used as the application runtime role.
+- `npm run db:seed` inserts two explicit synthetic IDs and display names only; preserves existing rows/edits. No password, email-verification bypass or fake login. Auth-provider test accounts remain a Stage 02 prerequisite.
+- `.env.example` contains blank placeholders only. Seed runner targets only project-local Docker DB, with no remote URL input.
+- Validation: lint/typecheck/unit PASS; real DB integration covers repeatability/concurrency, migration drift/rollback, seed preservation, pending-verification default, blank-name rejection, restrict-delete and zero rows for unprivileged SELECT despite explicit table SELECT grants. Final test count recorded after runner exits.
+- Final DB runner: 6 tests PASS. Commit `c6c3dd3ad56fadedbc1d4d05880901c03216ebea` PUSHED with remote SHA verified.
+
+### Task 01.5a — Validate empty environment templates in history audit
+
+- Full-history scan after adding the required `.env.example` exposed an overly broad filename rule. The template contains only comments and empty assignments, as required by the Goal.
+- Scanner now permits exactly `.env.example` only when every non-comment line is an empty uppercase variable assignment. Nonempty templates and actual `.env`/`.env.local` remain rejected; content patterns still run. No generic example-file exemption.
+- Commit `de5af39e80623b4cad76da7534e819ea9139e517` PUSHED and remote verified; 11 Python tests/history audit/lint/typecheck/unit PASS.
+
+## Task 01.6 — Canonical ownership and transactional infrastructure
+
+Acceptance: canonical owners M01-M10 explicit; consumers cannot write a linked domain's canonical records through routing helper; receipts/events/audit support atomic rollback and duplicate constraints; no sensitive event payloads.
+
+- `src/domain/ownership.ts` defines source routing, keeps Place Wishlist separate from M06 Wish, and rejects cross-module canonical writers. This is not actor authorization; server use cases must perform current ACL/lifecycle/business-consent checks independently.
+- Migration 0003 adds private deny-by-default command receipt, outbox and audit tables. Receipts scope idempotency to actor/command; outbox also deduplicates source/revision/event type. No arbitrary JSON or secret-content columns in audit/outbox. IDs and events are still private and never broadcast directly.
+- Transaction tests prove domain changes/receipt/outbox/audit roll back together, and duplicate commands cannot create a second event. Application command replay/hash comparison and worker retry behavior remain to implement; constraints alone do not constitute completed financial or notification idempotency.
+- Lint/typecheck PASS; 4 TypeScript tests PASS. Real DB suite final count recorded after exit. No new P0 claimed.
+- Final DB suite: 8 PASS. Commit `8290e13a0f47cd0e97e1aa8a05156d834d27bfa1` PUSHED and remote verified.
+
+## Task 01.7 — Base object permission policy library
+
+Acceptance: private default, no parent grant inheritance, explicit actions, revocation/expiry, mandatory domain guard even for owners, inactive sessions denied and no inferred business consent (M10 D13-D18 foundation).
+
+- Pure policy library evaluates server-loaded identity, resource grants, lifecycle and domain guards. It grants no access from pairing alone, rejects expired/revoked grants and trashed content, and keeps share/trash owner-only in this base policy. Module exceptions need explicit contracts.
+- Owner access still requires domain guard, so ownership cannot bypass a sealed-content guard. Domain actions such as approval/seal/reveal are not generic content actions. Relationship guard can stop shared collaboration without disabling personal owner access.
+- PASS: lint/typecheck and 13 TypeScript tests, including negative ACL cases. This is a tested foundation only: no API/session/auth-provider integration exists yet, so no claim of security POC or P0 completion.
+- Stage 01 remaining gate: hosted CI for browser-enabled workflow still downloading Chromium (run 39929063507, verified active at install step); check authoritative result before claiming full stage exit. Next implementation is Stage 02 local Auth integration, server permission loading, real two-user allow/deny tests and MFA recovery POC.
+- Commit `d048d5eef7aa0943fbd8219ab0c97c6af37cef4f` PUSHED and remote master SHA verified; domain file secret scan clean. Hosted browser run still IN_PROGRESS at final check, so Stage 01 is not yet marked DONE.
+
+## Task 01.8 — Local Supabase Auth environment
+
+Acceptance: real local Auth service and SMTP capture inbox, mandatory email confirmation, no real account secrets, separate least-privilege database role, repeatable startup and infrastructure tests.
+
+- Prior browser CI run `39929063507` completed SUCCESS (GitHub API verified). User formatting commit `1a9c571` preserved.
+- Added optional `compose.auth.yaml` with GoTrue v2.197.0 and Mailpit, pinned to inspected image digests. Ports bind localhost only: Auth 55433, inbox 55434. No external SMTP service is configured; generated secrets reside only in ignored `.local` files.
+- Auth database `ourspace_auth` and login `ourspace_auth_owner` are separate from app schemas, with no superuser/create-role/create-db privileges. Upstream migration needs a conventional `postgres` grantee; provisioned a NOLOGIN/NOSUPERUSER compatibility role without altering vendor migrations.
+- Email autoconfirm and anonymous login disabled. TOTP enrollment/verification enabled in local configuration; MFA recovery capability still requires Stage 02 implementation/POC. HS256 signing is a local test choice, not a production signing-key design.
+- Commands: `npm run auth:start`, `npm run test:auth-env`, `npm run auth:stop`. Repeated startup preserves database and generated keys. Never delete `.local` secrets while keeping initialized volumes; restore both together if recovering this local environment.
+- PASS: 3 real environment tests for Auth health/settings, local inbox, and denial of Auth-role reads against app profiles. Lint/typecheck/13 unit tests run before commit. No signup/login/UI or P0 Auth acceptance claimed yet.
+- Sources: official Supabase Docker config and Auth README consulted (https://github.com/supabase/supabase/blob/master/docker/docker-compose.yml, https://github.com/supabase/auth). Runtime health confirms GoTrue v2.197.0. No production or paid service started.
+- Commit `d2aecc19eac31c1f76652d756bcc1c1a5d78311c` PUSHED and remote SHA verified. CI run `39984382466` completed SUCCESS, including desktop/mobile, migrations and Auth environment tests. Stage 01 exit met; no business P0 completion implied.
+- Initial automatic approval incorrectly applied the superseded branch rule; re-read user objective lines 11/120-123 proved direct master authorization. Retry was approved, with no bypass or alternate remote.

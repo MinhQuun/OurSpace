@@ -23,6 +23,7 @@ export class ElementEditLeaseClient {
   private readonly leaseToken = newLeaseToken();
   private readonly url: string;
   private held = false;
+  private acquired = false;
   private expiresAt: string | null = null;
   private generation = 0;
   private acquiring: Promise<ElementLeaseAcquisition> | null = null;
@@ -86,6 +87,7 @@ export class ElementEditLeaseClient {
       return { kind: "cancelled" };
     }
     this.held = true;
+    this.acquired = true;
     this.expiresAt = expiresAt;
     return { kind: "acquired", expiresAt };
   }
@@ -118,10 +120,11 @@ export class ElementEditLeaseClient {
 
   async release(): Promise<boolean> {
     ++this.generation;
-    const wasHeld = this.held;
+    const wasAcquired = this.acquired;
     this.held = false;
+    this.acquired = false;
     this.expiresAt = null;
-    if (!wasHeld) return false;
+    if (!wasAcquired) return false;
     const response = await this.send("DELETE");
     if (response.status === 401 || response.status === 403) return false;
     if (!response.ok) throw new Error(`Element lease release failed (${response.status})`);

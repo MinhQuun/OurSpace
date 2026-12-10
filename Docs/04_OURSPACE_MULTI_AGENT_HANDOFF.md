@@ -17,18 +17,18 @@ Cả hai AI phải sử dụng cùng một workspace và tham chiếu:
 
 1. Git và code hiện tại — nguồn xác minh trạng thái triển khai.
 2. BRD, Approved Policies và Goal — nguồn yêu cầu chính thức.
-3. `Docs/03_OURSPACE_BUILD_REPORT.md` — bằng chứng tiến độ và checkpoint.
+3. `Docs/03_OURSPACE_BUILD_REPORT.md` — chỉ mục trạng thái chung; báo cáo stage có nội dung nằm tại `Docs/BuildReports/Stage-XX-<ten-nghiep-vu>.md` và được liên kết trong bảng stage.
 4. `Docs/04_OURSPACE_REVIEW_FINDINGS.md` — review findings cần đọc trước mỗi lượt sửa/fix; đây là kết quả review, không thay thế quyết định nghiệp vụ approved.
 5. Knowns MCP — quản lý task, trạng thái, quyết định kỹ thuật và ngữ cảnh.
 
-Trước khi sửa lỗi hoặc bắt đầu lát cắt mới, agent phải đọc Build Report và toàn bộ Review Findings hiện có, xác minh finding còn mở với code/test và ưu tiên xử lý finding đã xác nhận. Nếu review không có finding đã xác nhận, agent tiếp tục từ stage chưa đạt; không dừng chỉ để xin xác nhận thường lệ.
+Trước khi sửa lỗi hoặc bắt đầu lát cắt mới, agent phải đọc chỉ mục Build Report, báo cáo của stage đang triển khai hoặc stage gần nhất chưa đạt, và toàn bộ Review Findings hiện có. Xác minh finding còn mở với code/test và ưu tiên xử lý finding đã xác nhận. Nếu review không có finding đã xác nhận, agent tiếp tục từ stage chưa đạt; không dừng chỉ để xin xác nhận thường lệ. Nếu stage bắt đầu chưa có báo cáo, tạo file chi tiết theo mã và tên nghiệp vụ của stage, rồi liên kết từ chỉ mục.
 
 Không được coi lịch sử chat riêng của một AI là nguồn tiến độ duy nhất.
 
 ## Quy tắc luân phiên
 
 - Chỉ một AI được phép chỉnh sửa workspace tại một thời điểm.
-- Trước khi tiếp quản, phải xác minh Git status, commit gần nhất, Build Report và Knowns.
+- Trước khi tiếp quản, phải xác minh Git status, commit gần nhất, chỉ mục Build Report, báo cáo stage gần nhất có hoạt động và Knowns.
 - Không viết lại những chức năng đã hoàn thành và được kiểm chứng.
 - Không xóa hoặc ghi đè công việc chưa commit của AI trước.
 - Không tự tạo nhánh mới; tuân thủ quy trình phát triển trên master đã được duyệt.
@@ -38,15 +38,16 @@ Không được coi lịch sử chat riêng của một AI là nguồn tiến đ
 
 ## Checkpoint bắt buộc
 
-Sau mỗi task nhỏ hoặc checkpoint hợp lý:
+Trong khi làm, cập nhật riêng trạng thái từng task trong Knowns và ghi kết quả kiểm tra. Git commit theo mốc tính năng đầu-cuối, thường gom 2–5 task liên quan; không tạo commit riêng cho mỗi task con hoặc mỗi bản ghi báo cáo.
 
-1. Cập nhật task tương ứng trong Knowns.
-2. Ghi các kết quả kiểm thử thực tế.
-3. Commit và push khi đủ điều kiện.
-4. Cập nhật Build Report tại checkpoint phù hợp.
-5. Ghi công việc đang dở, các file chưa commit, blocker và bước tiếp theo.
+1. Chọn capability, task liên quan, phạm vi file và tiêu chí nghiệm thu.
+2. Hoàn thiện cùng luồng từ persistence/service/API tới UI và regression tests khi các phần phụ thuộc nhau.
+3. Khi cả mốc đạt quality gate, stage đúng file, commit và push một lần; vẫn tách tính năng độc lập, ranh giới bảo mật khác hoặc diff khó review.
+4. Xác minh SHA remote và ghi kết quả trong báo cáo stage của working tree; gom phần báo cáo vào commit tính năng kế tiếp.
+5. Nếu stage kết thúc hoặc công việc tạm dừng trước mốc kế tiếp, tạo một commit checkpoint tổng hợp. Cập nhật chỉ mục khi trạng thái chung hoặc bước tiếp theo đổi.
+6. Ghi công việc đang dở, file chưa commit, blocker và bước tiếp theo để agent nhận bàn giao khôi phục được.
 
-Không tạo commit vô nghĩa chỉ để ghi checkpoint.
+Không tạo commit chỉ để ghi từng checkpoint hoặc trạng thái một task con. Không viết lại lịch sử commit đã push.
 
 Nếu hết token đột ngột, AI kế tiếp phải kiểm tra code và Git thực tế để khôi phục phần công việc chưa được ghi lại.
 
@@ -64,7 +65,7 @@ Nếu cả hai hết hạn mức, không tiếp tục chạy tác vụ lập tr�
 
 - Chỉ đọc những tài liệu liên quan đến task hiện tại.
 - Không nạp lại toàn bộ BRD khi không cần thiết.
-- Ưu tiên task nhỏ, có Acceptance Criteria rõ ràng.
+- Giữ task có Acceptance Criteria rõ ràng; gom Git commit theo capability đầu-cuối thay vì theo từng task con.
 - Không tạo trùng task hoặc tài liệu trong Knowns.
 - Không dành toàn bộ phiên chỉ để lập báo cáo.
 - Ưu tiên thực hiện code và kiểm thử.

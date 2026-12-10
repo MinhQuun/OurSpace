@@ -51,6 +51,14 @@ Giữ mã `Mxx` trong tài liệu yêu cầu, nhãn task, schema database và t�
 - Tránh lặp lại tên thư mục cha trong tên con, trừ khi tên con cần thiết khi đọc độc lập.
 - Không dùng tên chỉ có số, chữ viết tắt khó hiểu hoặc tên chung chung như `misc`, `common2`, `new-folder`.
 
+### Quy tắc tổ chức kiểm thử E2E
+
+- Áp dụng nguyên tắc chia theo feature cho toàn bộ `e2e/`, không để tất cả spec phẳng ở thư mục gốc. Nhóm theo phân hệ và nghiệp vụ con, ví dụ `account-platform/identity/`, `media-library/albums/`, `photobooks/books/`.
+- Khi một nhóm E2E có khoảng 10 spec trực tiếp trở lên, rà soát các nghiệp vụ con để chia tiếp nếu có ranh giới rõ. Đây là ngưỡng xem xét, không phải yêu cầu phải chia; không tạo thư mục rỗng hoặc chia chỉ để giảm số file.
+- Tên thư mục phải mô tả phân hệ/feature. Khi thư mục cha đã nêu domain, bỏ tiền tố lặp trong tên spec, ví dụ `media-library/viewer/image-editor.spec.ts` thay cho `media-image-editor-ui.spec.ts`.
+- Giữ test helper dùng chung trong `e2e/support/`; đặt fixture riêng của feature trong thư mục feature đó. Cập nhật tất cả test match của Playwright, CI và đường dẫn fixture khi di chuyển.
+- Không đổi assertion, dữ liệu nghiệp vụ, project desktop/mobile hay phạm vi suite chỉ vì sắp xếp lại file. Giữ nguyên `testDir` phù hợp và dùng đường dẫn tương đối từ `e2e/` trong `testMatch`.
+
 ### Tham khảo cách tổ chức từ QLVB
 
 Project mẫu `D:/MinhQuun/HUIT/Work/QLVB` dùng `FE-EOffice/src/app/core`, `features`, `layout`, `shared` để tách nền tảng, feature, vỏ giao diện và phần tái sử dụng. Bên API .NET, `QLVanBanAPI` tách `Controllers`, `Business`, `Services`, `Model`, `Filters`, `Consumers` và một số nhóm theo nghiệp vụ. Những phần này cho thấy lợi ích của việc đặt code gần feature sở hữu và đặt tên theo trách nhiệm.

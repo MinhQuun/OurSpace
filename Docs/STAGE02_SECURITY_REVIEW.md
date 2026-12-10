@@ -6,9 +6,9 @@ This review does not promote the requirement registry to implemented status.
 
 | Required gate | Authoritative evidence | Scope and limits |
 |---|---|---|
-| Signup, email verification, login/logout, independent accounts | `integration/auth-provider.test.ts`; `e2e/auth-ui.spec.ts`; `e2e/auth-http.spec.ts` | Real local GoTrue, Mailpit and application sessions; copied logout cookie denied |
-| TOTP and recovery codes, no bypass recovery | Auth integration; `e2e/mfa-ui.spec.ts`; `e2e/recovery-ui.spec.ts` | Real provider proofs, activation acknowledgment, session replacement, reset/replay negatives; desktop/mobile |
-| Pairing with both parties' consent | Auth integration; `e2e/pairing-ui.spec.ts`; DB pairing tests | Verified accounts and explicit acceptance/confirmation; pairing creates no object grant |
+| Signup, email verification, login/logout, independent accounts | `integration/auth-provider.test.ts`; `e2e/account-platform/identity/auth-ui.spec.ts`; `e2e/account-platform/identity/auth-http.spec.ts` | Real local GoTrue, Mailpit and application sessions; copied logout cookie denied |
+| TOTP and recovery codes, no bypass recovery | Auth integration; `e2e/account-platform/identity/mfa-ui.spec.ts`; `e2e/account-platform/identity/recovery-ui.spec.ts` | Real provider proofs, activation acknowledgment, session replacement, reset/replay negatives; desktop/mobile |
+| Pairing with both parties' consent | Auth integration; `e2e/account-platform/identity/pairing-ui.spec.ts`; DB pairing tests | Verified accounts and explicit acceptance/confirmation; pairing creates no object grant |
 | Disconnect/frozen foundation | DB disconnect/space gates; pairing browser tests | Fresh password/TOTP/recovery proof, atomic state/receipt/outbox, write freeze; domain-specific D35 retention/jobs still later |
 | Private default, object ACL, Inspector | `scripts/integration_db.py` object registry test; `integration/database.test.ts`; permission HTTP/UI tests | Execute-only runtime, forced RLS, no parent inheritance, owner consent, stale-version conflict, grant/revoke |
 | Private child via API/links/preview/storage | DB binary/link resolver negatives; `integration/storage.test.ts`; `scripts/integration_storage.py` | Original/preview identities differ; private buckets deny unprivileged access; real bytes verified by size/hash |

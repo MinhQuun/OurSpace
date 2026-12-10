@@ -25,7 +25,9 @@ function createHandler(options?: {
     create: vi.fn(async () => ({ id: bookId })),
     list: vi.fn(async () => [{ id: bookId }]),
     detail: vi.fn(async () => ({ id: bookId, pages: [{ id: "page-1" }] })),
+    restorePublication: vi.fn(async () => ({ revisionId: bookId })),
     setPublishGrant: vi.fn(async () => undefined),
+    publishGrantState: vi.fn(async () => ({ version: "7", grants: [] })),
     transitionLifecycle: vi.fn(async (_session, id, input) => ({ bookId: id, action: input.action })),
     updatePageText: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     updatePageLayout: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
@@ -54,6 +56,10 @@ function createHandler(options?: {
     issueCollaborationTicket: vi.fn(async () => ({
       token: "A".repeat(43),
       expiresAt: "2026-12-04T04:00:00.000Z",
+    })),
+    issuePresenceTicket: vi.fn(async () => ({
+      token: "B".repeat(43),
+      expiresAt: "2026-12-04T04:10:00.000Z",
     })),
   };
   return {
@@ -223,6 +229,28 @@ describe("photobook HTTP boundary", () => {
     expect(denied.status).toBe(429);
     expect(limited.photobooks.setPublishGrant).not.toHaveBeenCalled();
   });
+
+  it("authenticates, budgets, and returns non-cacheable publish-permission state", async () => {
+    const { handler, budgets, photobooks } = createHandler();
+    const response = await handler.publishGrantGET(request(`/api/photobooks/${bookId}/publish-permission`), bookId);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ version: "7", grants: [] });
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_read");
+    expect(photobooks.publishGrantState).toHaveBeenCalledWith("A".repeat(43), bookId);
+
+    const unauthenticated = createHandler({ authenticated: false });
+    expect((await unauthenticated.handler.publishGrantGET(request(`/api/photobooks/${bookId}/publish-permission`), bookId)).status).toBe(401);
+    expect(unauthenticated.photobooks.publishGrantState).not.toHaveBeenCalled();
+
+    const forbidden = createHandler();
+    const denied = await forbidden.handler.publishGrantGET(
+      request(`/api/photobooks/${bookId}/publish-permission`, { headers: { origin: "https://attacker.example" } }),
+      bookId,
+    );
+    expect(denied.status).toBe(403);
+    expect(forbidden.photobooks.publishGrantState).not.toHaveBeenCalled();
+  });
   it("issues a scoped collaboration ticket only after authenticated same-origin authorization", async () => {
     const { handler, photobooks, budgets } = createHandler();
     const pageId = "40000000-0000-4000-8000-000000000002";
@@ -277,6 +305,57 @@ describe("photobook HTTP boundary", () => {
     );
     expect(invalidEndpoint.status).toBe(503);
     expect(unsafeEndpoint.photobooks.issueCollaborationTicket).not.toHaveBeenCalled();
+  });
+
+  it("issues a privacy-safe Book presence ticket only for authenticated same-origin callers", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const response = await handler.presenceTicketPOST(
+      request(`/api/photobooks/${bookId}/presence`, { method: "POST" }),
+      bookId,
+    );
+    expect(response.status).toBe(201);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({
+      token: "B".repeat(43),
+      expiresAt: "2026-12-04T04:10:00.000Z",
+      websocketUrl: "wss://collaboration.example/ws",
+    });
+    expect(photobooks.issuePresenceTicket).toHaveBeenCalledWith("A".repeat(43), bookId);
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+
+    const malformed = await handler.presenceTicketPOST(
+      request(`/api/photobooks/${bookId}/presence?unexpected=1`, { method: "POST" }),
+      bookId,
+    );
+    expect(malformed.status).toBe(400);
+    expect(photobooks.issuePresenceTicket).toHaveBeenCalledTimes(1);
+
+    const anonymous = createHandler({ authenticated: false });
+    expect((await anonymous.handler.presenceTicketPOST(
+      request(`/api/photobooks/${bookId}/presence`, { method: "POST" }), bookId,
+    )).status).toBe(401);
+    expect(anonymous.photobooks.issuePresenceTicket).not.toHaveBeenCalled();
+
+    const crossSite = createHandler();
+    expect((await crossSite.handler.presenceTicketPOST(
+      request(`/api/photobooks/${bookId}/presence`, {
+        method: "POST",
+        headers: { origin: "https://outside.example", "sec-fetch-site": "cross-site" },
+      }), bookId,
+    )).status).toBe(403);
+    expect(crossSite.photobooks.issuePresenceTicket).not.toHaveBeenCalled();
+
+    const limited = createHandler({ allowed: false });
+    expect((await limited.handler.presenceTicketPOST(
+      request(`/api/photobooks/${bookId}/presence`, { method: "POST" }), bookId,
+    )).status).toBe(429);
+    expect(limited.photobooks.issuePresenceTicket).not.toHaveBeenCalled();
+
+    const missingEndpoint = createHandler({ omitCollaborationWebSocketUrl: true });
+    expect((await missingEndpoint.handler.presenceTicketPOST(
+      request(`/api/photobooks/${bookId}/presence`, { method: "POST" }), bookId,
+    )).status).toBe(503);
+    expect(missingEndpoint.photobooks.issuePresenceTicket).not.toHaveBeenCalled();
   });
 
   it("authenticates and rate-limits Page media placement commands", async () => {
@@ -872,5 +951,38 @@ describe("photobook HTTP boundary", () => {
     );
     expect(denied.status).toBe(429);
     expect(limited.photobooks.transitionLifecycle).not.toHaveBeenCalled();
+  });
+  it("routes confirmed publication restore through same-origin edit authorization and budget", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const publicationId = "30000000-0000-4000-8000-000000000001";
+    const input = { commandId: bookId, expectedVersion: 5, confirmed: true };
+    const path = "/api/photobooks/" + bookId + "/history/" + publicationId;
+    const response = await handler.publicationRestorePOST(
+      request(path, { method: "POST", body: input }), bookId, publicationId,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ revisionId: bookId });
+    expect(photobooks.restorePublication).toHaveBeenCalledWith("A".repeat(43), bookId, publicationId, input);
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+
+    const crossSite = await handler.publicationRestorePOST(
+      request(path, { method: "POST", body: input, headers: { origin: "https://example.invalid" } }),
+      bookId, publicationId,
+    );
+    expect(crossSite.status).toBe(403);
+    expect(photobooks.restorePublication).toHaveBeenCalledTimes(1);
+
+    const invalid = await handler.publicationRestorePOST(
+      request(path + "?next=1", { method: "POST", body: input }), bookId, publicationId,
+    );
+    expect(invalid.status).toBe(400);
+    expect(photobooks.restorePublication).toHaveBeenCalledTimes(1);
+
+    const limited = createHandler({ allowed: false });
+    const denied = await limited.handler.publicationRestorePOST(
+      request(path, { method: "POST", body: input }), bookId, publicationId,
+    );
+    expect(denied.status).toBe(429);
+    expect(limited.photobooks.restorePublication).not.toHaveBeenCalled();
   });
 });

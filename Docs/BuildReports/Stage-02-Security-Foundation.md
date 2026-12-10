@@ -1,0 +1,1011 @@
+# Stage 02 — Security POC and M10 foundation
+
+**Chỉ mục:** [OurSpace Build Report](../03_OURSPACE_BUILD_REPORT.md)
+**Trạng thái:** Xem bảng trạng thái trong chỉ mục.
+
+---
+
+## Task 02.1 — Verified email/password provider transport
+
+Acceptance: real Auth provider signup requires email confirmation; two independent users can confirm through local SMTP and log in; incorrect credentials/token denied; no provider detail leaks, cached responses or browser token persistence. Related M10 D01/D09 foundation.
+
+- Added server transport with HTTPS (loopback HTTP only for local), bounded requests, sanitized errors, input validation and explicit confirmed-email identity checks. Signup intentionally returns no ID or account-existence details.
+- Real integration performs signup → denial before confirmation → retrieves local capture email → follows actual provider verification URL → login/get-user for A and B → rejects wrong passwords/invalid token. It uses generated credentials and `.test` addresses only; these are local ephemeral test records, never source fixtures with passwords.
+- Found and fixed Auth runtime search_path during real signup. Keep `public, auth` to preserve existing vendor migration ledger resolution and find auth tables. No database was dropped or vendor migration edited. Local-only email limit is 100/hour to permit repeated capture tests; not a production policy.
+- Integration PASS against GoTrue, without mocks. Application session revocation, API routes/UI, MFA/recovery, pairing and object ACL remain outstanding; transport identity validation alone does not prove immediate JWT revocation.
+- Commit `d51e4f91f4ccb54c091380aec5e1f43488e2bde6` PUSHED and remote SHA verified. Final checks: lint/typecheck/build, 18 unit tests, real two-user Auth integration and 3 environment tests PASS. Next task: application-owned revocable sessions and least-privilege server database adapter, followed by login/signup UI and two-browser E2E.
+
+## Task 02.2a — Private application session storage
+
+Acceptance: M10 D11 storage persists only unique SHA-256 token hashes, constrains expiry/revocation timestamps, preserves account references and denies unprivileged reads even with table SELECT grants.
+
+- Added forward-only migration 0004 with FORCE RLS and no client policies/runtime grants. No raw bearer tokens or provider credentials are stored.
+- PASS: local migration; all 9 real PostgreSQL integration tests (including invalid hash, duplicate hash, invalid expiry/revocation and private reads); lint/typecheck; 18 unit tests; 11 requirement/audit tests; diff check and history scanner (no secret findings). Previously reviewed historical media remain explicitly authorized for public release by the user.
+- Scope is storage only. Request-time session authentication, immediate revocation enforcement, MFA gating, least-privilege server adapter and UI remain outstanding. No P0 Auth acceptance claimed.
+- Git checkpoint BLOCKED: automatic approval review rejected direct master commit/push again after the replacement objective was read in full. Reviewer still applies the original codex/ourspace-build rule and requires an explicit branch confirmation in conversation. No commit/push command executed, no workaround attempted. Pending branch clarification; retain all tested changes. Task 02.2a is implemented/tested but not committed or pushed. Next task must wait for this Git-first checkpoint.
+- Branch blocker resolved by explicit user reply: confirmed direct commit/push to master. Proceed with the tested checkpoint; original feature-branch instruction is superseded.
+- Commit 14b7c7ca834400e15d1d8e91137a5f461335502e PUSHED; HEAD and remote refs/heads/master verified identical. Next: least-privilege server adapter and request-time revocable session enforcement.
+
+## Task 02.2b — Least-privilege PostgreSQL server adapter
+
+Acceptance: separate runtime login, parameterized queries, bounded connection pool, same-connection transaction/rollback, sanitized failures and denial of private table/schema access.
+
+- Added pinned pg 8.23.1, its matching TypeScript definitions, and server-only import protection. Local provisioning generates an ignored runtime password and grants only database CONNECT. No owner credential is used by the adapter.
+- Each transaction checks runtime role identity, elevated flags and membership; errors omit SQL, parameters and credentials. Remote database connections require verified TLS; loopback supports local Docker. Client connections are released after success/failure.
+- Four adapter integration tests PASS on real PostgreSQL: parameterization/transaction identity, rollback and pool reuse, private table/schema/role denial, sanitized invalid configuration. Vitest resolves server-only to its actual server entry point; database operations are not mocked.
+- PASS lint/typecheck/build, 18 unit tests, full npm audit (0 vulnerabilities), diff check, history audit (no secret findings). Prior development dependency audit finding is no longer reported by the current registry advisory response; no unrelated dependency upgrade was performed.
+- Added runtime provisioning and adapter tests to CI. Read official driver docs: https://node-postgres.com/features/queries and https://node-postgres.com/features/pooling, plus installed Next server/client boundary documentation.
+- Session issuance, verified account provisioning, request authorization and revocation are next; this task grants no application data access and does not complete Auth P0.
+- Commit b85bd2e80f61570e7f5d2d005e38664d3a0b0765 PUSHED; HEAD and remote master SHA match. CI result pending.
+
+## Task 02.2c — Database session authentication and atomic revocation
+
+Acceptance: M10 D11 / ENT-M10-14 rejects expired/revoked sessions and non-active accounts; valid caller can revoke only own sessions; revocation and token-free audit commit/rollback atomically; subsequent connections observe denial.
+
+- Added migration 0005 with private revocation records and two narrowly granted SECURITY DEFINER functions. Fixed search_path, qualified tables, revoked PUBLIC execution and no runtime table grants. Server supplies token hash; caller cannot select an actor ID.
+- PASS: 10 PostgreSQL integration tests, plus expanded concurrent-revocation check (one success, one no-op, one audit record) and fresh-connection denial; all five non-active account states rejected. Cross-account revoke denied; expired/unknown token denied; transaction rollback restores revocation/audit together.
+- PASS: lint/typecheck, 18 unit tests, 4 real adapter tests, diff check/history scan. An initial targeted unittest command used the wrong import root; rerun from scripts succeeded. Prior interrupted patch had only created migration 0005; inspected state and completed remaining edits before testing.
+- CI for 14b7c7c (39986480870) and b85bd2e (39987306872) verified SUCCESS.
+- PostgreSQL security-definer guidance consulted: https://www.postgresql.org/docs/17/sql-createfunction.html. No session TTL policy introduced: tests use synthetic intervals only.
+- Scope: database boundary only. HTTP request integration, session issuance, listing/UI, other-device logout, MFA and account lifecycle invalidation remain; no full D11/P0 acceptance claimed.
+- Commit 30753a91bfa959c4d848f96a063cbd9018e07eba PUSHED and remote master SHA verified. Next: server session service and verified-login issuance, then HTTP/UI integration.
+
+## Task 02.2d — Provider-signed database session issuance
+
+Acceptance: issue an application session only from a cryptographically verified local provider JWT; derive identity and expiry from signed claims; reject tampering/expiry/issuer/audience/role/anonymous violations; never reactivate deactivated accounts; profile/session/account writes are atomic.
+
+- Initial arbitrary-account-ID issuance draft was rejected by automatic approval review before execution. Replaced it with database signature verification and no caller-selected account ID; safer revised action was approved. No bypass or permission workaround used.
+- Migration 0006 uses pgcrypto HMAC for the existing local HS256 Auth configuration. Private verifier table has FORCE RLS and no runtime access; generated local key is loaded over SQL stdin by local Auth provisioning, never committed/logged. Provider token is not persisted. Runtime receives only explicit issuance execution rights.
+- Added explicit GOTRUE_JWT_ISSUER: real integration initially exposed absent iss; configured it and retained fail-closed issuer checking. Official references: https://www.postgresql.org/docs/17/pgcrypto.html, https://supabase.com/docs/guides/auth/jwt-fields, https://github.com/supabase/supabase/blob/master/docker/CONFIG.md.
+- PASS: 11 PostgreSQL tests including forged signatures, wrong algorithm/issuer/role, expired/anonymous token, missing profile rollback and inactive-account denial. Rechecked denial with unique hashes to exclude duplicate-constraint false positives. Real GoTrue integration confirms two verified users receive correctly bound app sessions; forged subject rejected; runtime cannot read signing key.
+- PASS lint/typecheck, 18 unit tests, 4 adapter tests, diff/history scan. No production service or real account credentials used.
+- This is the local HS256 security profile, not approval of production signing/rotation. Current provider identity revalidation, MFA gating, server service, cookies/routes/UI and lifecycle-wide revocation remain required before P0 Auth acceptance. No user-facing login endpoint exposed yet.
+- Commit 04f05d1aa9089910701d7c7566dada5de8de73dc PUSHED; remote master matches HEAD. Next: server session service with current identity/MFA guard, then HTTP cookies and login UI.
+
+## Task 02.2e — Server session service and password-only MFA guard
+
+Acceptance: verified provider login produces a fresh opaque application token; only its SHA-256 hash reaches storage; identity resolution reloads database state each call; revoke enforces ownership; enabled MFA must deny password-only issuance.
+
+- Added server-only SessionService composing real Auth transport and signed-proof DB issuance. Each login generates 32 random bytes and a UUID. Provider access/refresh tokens are not returned by the service or persisted. Actor lookups are uncached; malformed token resolves to no actor. Cookie expiry hint is conservatively bounded by provider lifetime; database expiry remains authoritative.
+- Provider identity includes validated MFA factor metadata; password-only login denies any factor not explicitly unverified. MFA challenge/recovery login flow is still outstanding.
+- Real integration PASS: email-unverified denial; two users; repeated independent sessions; revoke own other/current sessions; immediate subsequent denial; cross-account revoke denied. Enrolled and verified a real local GoTrue TOTP factor using an in-memory test authenticator, then confirmed password-only SessionService login is denied.
+- PASS lint/typecheck/build, 18 unit tests, real expanded Auth/session integration, diff/history scan. No cookies/routes or product UI exposed yet. Existing-session invalidation on MFA enrollment and lifecycle changes remains required before acceptance.
+- Official GoTrue OpenAPI consulted: https://raw.githubusercontent.com/supabase/auth/master/openapi.yaml. Current upstream now documents recovery-code endpoints; verify support against pinned v2.197.0 before choosing custom recovery implementation (earlier absence assumption is not conclusive).
+- Commit 6360a63c4440fd8b210bd10eafbbb90a0c83bc97 PUSHED; HEAD and remote master SHA identical. Next: HTTP cookie/auth endpoints and desktop/mobile login flow, followed by full MFA/recovery and session lifecycle.
+
+## Task 02.3 — HTTP authentication boundary
+
+Acceptance: signup requires display name/email verification; login issues only HttpOnly/SameSite cookie; current session is uncached; logout invalidates copied cookies; state-changing requests require configured Origin and reject cross-site fetches; input body is bounded.
+
+- Added Node route handlers for POST signup/login/logout and GET session. Infrastructure configuration is server-only and lazy; failures are sanitized. Cookie has HttpOnly, SameSite Strict, Path /, no Domain, provider-bounded expiry; Secure is enabled for configured HTTPS, with loopback HTTP allowed for local tests. No token is returned in login JSON.
+- Signup stores display-name metadata; server validates it again before initial profile provisioning. Existing profiles remain unchanged on subsequent login. JSON streaming limits body to 4096 bytes; malformed/array/null bodies rejected.
+- PASS: two real production-server HTTP tests covering full email verification/login/logout, replay of copied revoked cookie, missing/wrong Origin, cross-site requests, malformed/oversized input and unknown action. Auth Playwright traces disabled to avoid capturing ephemeral credentials. Four desktop/mobile scaffold E2E and real Auth/session integration also PASS.
+- PASS lint/typecheck/build, 18 unit tests, diff/history scan. CI includes test:auth-http after local Auth setup. Blank server env names added to .env.example; generated runtime credentials stay ignored and are supplied only to the local test server process.
+- Limitations: this is HTTP transport, not desktop/mobile Auth UI acceptance. Production HTTPS cookie behavior, rate-limit policy, full MFA/recovery, session listing, password reset and lifecycle invalidation remain. Existing scaffold remains honest about incomplete UI.
+- Commit 072dd0e6baeaa1d5c86c83cacfb54b74288ecbfc PUSHED; remote master SHA matches HEAD. Next: accessible signup/login/logout UI and real desktop/mobile flows.
+
+## Task 02.4 — Desktop/mobile account UI
+
+Acceptance: users can register with display name, receive verification instructions, log in only after email confirmation, retain session across reload and log out on desktop/mobile; labeled keyboard-accessible fields, visible errors/busy states and no browser token storage.
+
+- Added /account signup/login/logout interface with Vietnamese labels, autocomplete hints, native input validation, accessible status/alert messages, disabled submission while pending, focus indicators and responsive form sizing. Home now links to the working account flow and accurately states remaining features are unfinished.
+- PASS real Chromium desktop and Pixel 7 flows: browser signup, refusal before verification, actual Mailpit verification link, browser login, authenticated reload, logout/reload, HttpOnly invisibility in document.cookie, empty local/sessionStorage, no browser exceptions or horizontal overflow. No mocked auth/network.
+- PASS both HTTP security tests and four desktop/mobile scaffold checks (8 Playwright cases total), lint/typecheck/build and 18 unit tests. Fixed initial Next Link lint error and scoped alert assertion to the account form to exclude Next route announcer; reruns passed.
+- Inspected desktop/mobile screenshots of the empty login form in ignored .local/auth-desktop.png and .local/auth-mobile.png; no credentials captured. Diff/history scan clean.
+- This completes the basic email/password UI slice only. MFA/recovery, reset password, session management screen, pairing and remaining Stage 02 acceptance are still outstanding. No claim of full M10 or P0 Auth completion.
+- Commit 2a59ea80c6cf8f8fddc8be0df377c200c935abb1 PUSHED; remote master SHA verified. Next: session listing/revoke-other-devices and MFA/recovery capability verification against pinned Auth.
+
+## Task 02.5a — Session management backend
+
+Acceptance: M10 D11 own-session listing without secrets; revoke a selected own session or all other active sessions; preserve current session; isolate accounts and audit revocations atomically.
+
+- Added narrowly granted list_sessions/revoke_other_sessions database functions, SessionService methods and authenticated HTTP endpoints. Listing returns only ID, creation/expiry/revocation timestamps and current-session flag. Other-session revocation uses one transactional update/audit operation and excludes expired/revoked/current sessions.
+- PASS real integration: independent sessions, own-session/current flag, repeat revoke-other no-op, immediate denial, account A cannot list/revoke account B. Real HTTP test uses independent cookie contexts, verifies exact listing fields and rejects subsequent list/session requests from the revoked context.
+- PASS 11 PostgreSQL tests, expanded Auth integration, 4 Auth HTTP/desktop/mobile cases, lint/typecheck/build, 18 unit tests, diff/history scan. No runtime table grants added.
+- GitHub CI verified SUCCESS for 30753a9, 04f05d1, 6360a63, 072dd0e and 2a59ea8 (latest run 40045668349).
+- Next task is the session-management screen and desktop/mobile revocation controls. Full D11 still needs that UI and remaining session metadata/lifecycle checks; Stage 02 remains in progress.
+- Commit 545dda1ba2c58b28d796eef75a37aab28610df40 PUSHED; HEAD and remote master SHA verified identical. Continue with task 02.5b session-management UI.
+
+## Task 02.5b — Session management interface
+
+Acceptance: desktop/mobile users can inspect own sessions, distinguish current/revoked/expired state, cancel or confirm selected/all-other/current revocation, and return to login after current session ends.
+
+- Added responsive session panel with dates, current marker, refresh, per-session revoke and revoke-other controls. Confirmation cancellation performs no mutation. Expiration display updates periodically; server remains authoritative. Current-session denial/revocation resets account UI without unsafe navigation or stale signed-in state.
+- Preserved concurrent workspace formatting changes; unrelated account/page.tsx formatting remains unstaged. Corrected the effect callback structure and internal navigation lint violations before acceptance.
+- PASS: full desktop/mobile browser flows now exercise cancel, revoke others, selected revoke and self-revoke, checking independent cookie contexts lose access. All 8 Playwright HTTP/UI/scaffold cases, lint/typecheck/build and 18 unit tests PASS. Diff/history scan has no secret findings.
+- Inspected mobile session-management screenshot in ignored .local/sessions-mobile.png. Dates/controls fit; no credentials or real personal data are present. Desktop screenshot also generated for review.
+- D11 UI slice is implemented; last-seen metadata, lifecycle invalidation, full MFA/recovery and remaining Stage 02 requirements still need completion. No complete P0 Auth claim.
+- Commit 182e9d7bc78e4e4887ffb35d9b83e3ea4c6ef462 PUSHED; remote master SHA matches HEAD. Next: last-seen/session lifecycle coverage and pinned-provider MFA/recovery capability verification.
+
+## Task 02.5c — Last-seen and account-state session invalidation
+
+Acceptance: ENT-M10-13 last-seen reflects successful session use; changing account to a non-active state revokes existing sessions atomically with audit; reactivation cannot resurrect old tokens.
+
+- Added forward migration 0008: last_seen initialized from creation for existing sessions; authenticated lookups update it using trusted database time. Session listing/UI expose last-seen without adding token/hash fields.
+- Account state-change trigger permanently revokes outstanding sessions and records account_inactive evidence in the same transaction. Returning state to active does not clear revocations. No account lifecycle UI or deletion workflow is claimed complete by this trigger.
+- PASS 12 real PostgreSQL tests, including last-seen movement, deactivate/reactivate denial and no duplicate audit on later state changes; all non-active states still deny lookup. Expanded Auth integration, 4 HTTP/desktop/mobile session-management cases, lint/typecheck/build and 18 unit tests PASS. Diff/history scan clean.
+- Function return-shape migration replaces only list_sessions definition, then local provisioning reapplies its explicit grant. No tables or user records dropped; migrations remain immutable after application. Unrelated account/page.tsx formatting preserved unstaged.
+- Next: verify pinned-provider MFA/recovery support, implement complete MFA challenge/recovery and security lifecycle handling. Stage 02 remains incomplete.
+- Commit 9c91653df64150f46666a40e7a06cb7545a0aa9e PUSHED; HEAD and remote master SHA match. Continue with MFA/recovery provider verification and implementation.
+
+## Task 02.6a — Real TOTP provider transport
+
+Acceptance: enroll a TOTP factor, create challenge, reject incorrect code, verify correct code with same identity and AAL2, reject replay; return sanitized failures and no token logging.
+
+- Added enrollment/challenge/verification methods to AuthProvider with UUID/code/response validation, current identity checks and AAL2 verification after provider validation. Reused the server session response parser. No MFA browser endpoint or storage of provider tokens introduced.
+- PASS real GoTrue integration: enrollment, incorrect code denial, correct verification, same user, replay denial and continued password-only application login denial. Lint/typecheck and 18 unit tests PASS; diff/history scan clean.
+- Recovery evidence corrected: tagged v2.197.0 OpenAPI omits recovery-codes, but tagged source api.go includes status/generate/verify/regenerate/delete routes. Authenticated status returned 404 with error_code=mfa_factor_not_found, proving no enrolled factor rather than a missing route. Earlier absence inference must not drive a custom implementation.
+- GitHub latest release is still v2.197.0 and its release notes explicitly include recovery endpoints. Next task: enable/verify native recovery configuration and test one-use/rotation behavior before integrating full MFA UI.
+- Sources: https://raw.githubusercontent.com/supabase/auth/v2.197.0/internal/api/api.go and https://github.com/supabase/auth/releases/tag/v2.197.0. Full M10 D10 remains incomplete.
+- Commit 3ccc5884527dceb136a245fdf1a7d5134276851d PUSHED; remote master matches HEAD. Next: native recovery generation/verification/rotation capability and full MFA orchestration.
+
+## Task 02.6b — Native recovery-code provider transport
+
+Acceptance: verified AAL2 required for code generation; status exposes counts only; codes are single-use, concurrency-safe, account-bound and invalidated by rotation; recovered session retains identity and AAL2.
+
+- Enabled GoTrue native recovery enrollment/verification in localhost configuration. Kept provider defaults for count/length/lockout; these are local infrastructure defaults, not newly approved product policy. No custom recovery-code store or provider upgrade needed.
+- Added generate/regenerate, status and redemption transport with bounded response/input validation and shared elevated-session identity/AAL2 checks. Plaintext codes live only in method results/test memory, are never logged or persisted by the application; status rejects any unexpected code payload.
+- PASS actual pinned GoTrue: AAL1 generation denied; AAL2 generation succeeds; status count decreases on use; replay rejected; simultaneous redemption yields exactly one success; rotation rejects an old unused code and accepts a new code; account B cannot redeem A's code.
+- PASS lint/typecheck, 18 unit tests, expanded real Auth/TOTP/recovery integration, diff/history scan. No browser recovery flow or full D10 acceptance claimed.
+- Sources: tagged internal/api/recovery_codes.go and internal/conf/configuration.go under https://github.com/supabase/auth/tree/v2.197.0. Next: MFA enrollment/login orchestration with safe pending-state handling, recovery display/acknowledgment and existing-session invalidation.
+- Commit fad2d06cec4af2af54971b11130b69ccbc77c483 PUSHED; remote master SHA verified identical. Continue with MFA/recovery application orchestration and UI.
+
+## Task 02.6c — MFA-aware application login
+
+Acceptance: password-only attempts on MFA accounts yield no app session; correct TOTP or unused recovery code yields an account-bound app session; wrong factor/replayed recovery denied; no provider credentials returned to browser.
+
+- SessionService now reauthenticates email/password for each attempt, inspects verified provider factors, challenges an authorized TOTP factor or redeems native recovery, and only then passes the elevated provider proof to DB issuance. Optional factor selection is constrained to the user's verified TOTP IDs.
+- HTTP login accepts a validated secondFactor object and returns mfa_required after successful password verification when needed. No pending provider-token cookie, client JWT or persistent password state was introduced; each request is self-contained.
+- PASS real integration: missing factor denied, unauthorized factor ID denied, TOTP and recovery app sessions succeed, used recovery rejected. HTTP tests verify mfa_required leaves client unauthenticated, TOTP/recovery set working cookies, replay after logout leaves no valid session.
+- PASS lint/typecheck/build, 18 unit tests, expanded Auth integration and all 4 Auth HTTP/desktop/mobile cases; diff/history scan clean. UI second-factor inputs and enrollment/recovery acknowledgment are next.
+- Limits: application enrollment must still coordinate DB MFA policy and existing-session invalidation. Direct local provider enrollment in tests is a capability fixture, not a completed product enrollment flow. Full D10 remains incomplete.
+- Commit f84134bb1ad2a8da12f79d4063e62f9ae39e963d PUSHED; remote master SHA matches HEAD. Next: second-factor login UI, then MFA enrollment with recovery acknowledgment and lifecycle invalidation.
+
+## Task 02.6d — Desktop/mobile second-factor login
+
+Acceptance: provider-required MFA reveals accessible TOTP/recovery inputs; either method can establish a real app session; used recovery codes remain denied; switching methods clears the code and no credentials persist in browser storage.
+
+- Added progressive second-factor entry after the server's mfa_required response. Each attempt re-sends credentials to the existing server flow; no provider token or password is persisted. Numeric six-digit TOTP input and recovery input have labels, validation and one-time-code autocomplete. Method changes unmount the old code input.
+- PASS lint, typecheck, production build and all 4 real Auth HTTP/desktop/mobile cases. Expanded browser tests cover TOTP success, recovery success, method-switch clearing, replay denial with unauthenticated session, no local/session storage and reload clearing. Desktop/mobile screenshots inspected after clearing all credentials; no horizontal overflow.
+- Diff/history heuristic scan: no findings across 200 historical blobs. Historical media remains covered by the user's public-release authorization. Unrelated account/page.tsx formatting remains unstaged.
+- Stage 02 remains IN_PROGRESS. Product MFA enrollment, recovery acknowledgment, database MFA policy and existing-session invalidation are still outstanding; this task completes only the login UI.
+- Commit 525017faa842c116f66cf348cf78ac3ca2d3b1c7 PUSHED; HEAD and origin/master SHA verified identical. Next: MFA enrollment/recovery acknowledgment and database policy/session invalidation.
+
+## Task 02.6e — MFA cancellation/removal provider boundary
+
+Acceptance: cancel unverified enrollment without enabling MFA; removal of verified factors/recovery requires provider step-up; another account cannot remove a factor; removed factors/codes cannot authenticate.
+
+- Added server transport for factor unenrollment and recovery deletion with response validation and existing sanitized error handling. No public application endpoint added before lifecycle coordination is ready.
+- PASS lint/typecheck and 2 real provider integration scenarios: cancellation then re-enrollment; repeated cancellation denied; password-only removal denied for both TOTP/recovery; foreign-account removal denied; elevated removal succeeds; deleted recovery code and removed TOTP challenge rejected; fresh identity has no enabled factor.
+- Diff/history audit: no findings across 203 blobs; previously authorized media unchanged. Unrelated account/page.tsx formatting remains unstaged.
+- Native API behavior verified against pinned source: https://github.com/supabase/auth/blob/v2.197.0/internal/api/mfa.go and https://github.com/supabase/auth/blob/v2.197.0/internal/api/recovery_codes.go.
+- UC-M10-10 still requires a durable pending enrollment and recovery acknowledgment before product activation. Provider verification activates its factor immediately, so orchestration must represent that intermediate state explicitly and recover safely after interruptions. App session invalidation is not implied by provider session downgrade. These remain next work; no complete D10 claim.
+- Commit ae828a401fd13366fea4ec9f8ba01f95a718c0fb PUSHED; remote master SHA matches HEAD. Next: durable MFA enrollment transitions, recovery acknowledgment and application session invalidation.
+
+## Task 02.6f — Durable MFA enrollment lifecycle schema
+
+Acceptance: product activation requires verification and recovery acknowledgment; one live enrollment per account even under concurrent writes; cancellation/disable can remain resumable; terminal records cannot resurrect; metadata remains private.
+
+- Migration 0009 adds m10.mfa_enrollments with pending/verified/enabled and two-phase cancelling/cancelled, disabling/disabled states. Stores provider factor identity and milestone timestamps only, never tokens, TOTP secrets or recovery values. Immutable identity/milestones and monotonically advancing version protect transition history.
+- Database constraints require verified factor and issued/acknowledged recovery before enabling. Partial unique index includes interrupted cleanup states. Terminal records remain preserved; replacement enrollment gets a new ID. RLS FORCE, no policies/runtime grants; authenticated orchestration must supply validated provider proof in the next task.
+- PASS 13 PostgreSQL integration cases, then targeted expanded MFA test with two concurrent inserts (exactly one accepted). Covered invalid activation, missing acknowledgment, identity/milestone tampering, RLS denial, blocked replacement during disabling, terminal replay and successful replacement after completion. Local migration applied and checksums verified. Lint/typecheck and diff/history audit PASS (206 historical blobs, no findings).
+- Schema is foundational evidence only: provider reconciliation, signed-proof transition functions, session invalidation and desktop/mobile settings flow remain incomplete. Stage 02 stays IN_PROGRESS; no full D10 acceptance claimed.
+- Commit 3ff2d16933f914f66884e1000d4233a5ee5bd49e PUSHED; HEAD and remote master SHA verified identical. Next: authenticated enrollment orchestration and app-session invalidation, followed by settings UI.
+
+## Task 02.6g — Atomic application-session revocation on MFA transitions
+
+Acceptance: changing enrollment security state permanently revokes that account's existing application sessions and records the reason atomically; another account remains unaffected; rollback preserves both prior state and sessions.
+
+- Migration 0010 adds mfa_changed revocation evidence and a private trigger for enrollment state transitions. Already revoked sessions are not updated or audited twice. Metadata-only updates leave sessions unchanged. Provider session downgrade is not treated as application cookie revocation.
+- PASS all 14 real PostgreSQL integration cases. New case covers forced rollback, two sessions revoked on verification, partner isolation, acknowledgment/activation revocation, disabling/disabled revocation and exact audit count. Lint/typecheck and diff/history audit PASS (209 blobs, no findings). Local migration applied and checksums verified.
+- Scope: trigger handles existing session invalidation only. Signed-proof orchestration and issuance policy must still serialize concurrent login/MFA changes and enforce required assurance before the product MFA flow is exposed. No new runtime grants or browser endpoints; Stage 02 and D10 remain incomplete.
+- Commit 773cdb5b449212dd27f88349adcf6315826e3b2a PUSHED; remote master SHA matches HEAD. Next: signed-proof enrollment functions and serialized MFA-aware session issuance.
+
+## Task 02.6h — Database MFA assurance at session issuance
+
+Acceptance: a verified live enrollment requires signature-validated AAL2 at database issuance; pending enrollment does not silently enable MFA; login racing verification cannot leave an active password-only session.
+
+- Migration 0011 replaces issuance with the same function signature/grants, adding assurance checks against durable enrollment state. Verified cancellation/disable-in-progress retains the requirement until cleanup completes. Unknown/missing assurance fails closed. Existing provider signature/identity and account-state checks remain.
+- Enrollment state transitions update account security_version, sharing the row lock already used by issuance. The transaction that follows verification observes its assurance requirement; issuance that precedes verification is revoked by the transition trigger.
+- PASS 14 PostgreSQL cases including expanded signed-token assurance and concurrent login/verification; 2 real Auth provider scenarios after local migration; lint/typecheck and diff/history audit (212 blobs, no findings). Tested pending login, missing/aal1/unknown assurance denial, aal2 issuance, cancellation-in-progress denial and completed cancellation behavior.
+- Scope remains local signed-provider profile. Authenticated enrollment mutation functions, safe provider reconciliation, recovery acknowledgment UI and production signing/rotation remain outstanding. Full D10/Stage 02 are not complete.
+- Commit f66b68749f50c09cf633a3bf988cc9e6f449d394 PUSHED; HEAD and remote master SHA match. Next: authenticated enrollment mutation functions and provider orchestration.
+
+## Task 02.6i — Authenticated enrollment initiation/status
+
+Acceptance: enrollment initiation requires a valid application session and signed provider identity for the same account; retrying the same request is idempotent; competing enrollment is rejected; status exposes only the caller's metadata.
+
+- Migration 0012 adds begin_mfa_enrollment and current_mfa_enrollment. Actor comes from the session, is compared to verified JWT subject and rechecked after acquiring account lock. A repeated pending enrollment ID returns the same record without version change; another live ID fails. Status omits provider factor identifiers and all secret material.
+- Runtime provisioning grants only these two functions, without table access. Local migration and grants applied. PASS 2 expanded real-provider integration scenarios: cross-identity denial, concurrent same-ID retry, different-ID conflict, metadata-only result, revoked-session initiation/status denial and direct-table denial.
+- PASS all 14 PostgreSQL migration/integration cases, lint/typecheck, diff/history audit (215 blobs, no findings). User account/page.tsx formatting preserved unstaged.
+- No settings endpoint exposed yet. Next: provider-factor binding, verified transition with signed assurance, recovery issuance/acknowledgment orchestration and UI. Full D10 and Stage 02 remain incomplete.
+- Commit 1391369f40a66adb69af570c69460136b0a0d60b PUSHED; HEAD and remote master SHA verified identical. Next: authenticated factor binding and verification/acknowledgment transitions.
+
+## Task 02.6j — Versioned factor binding and signed verification transition
+
+Acceptance: only the session's signed identity can bind a factor; bound identity cannot be replaced; verification requires signed AAL2 and current version; concurrent verification changes state once and revokes old application sessions.
+
+- Migration 0013 adds a narrowly granted server function for pending factor binding/verification. Account lock precedes enrollment lock, session is rechecked, version is compared, and verification requires prior binding. Binding retry at current version is a no-op. Verification leaves product state verified, not enabled.
+- PASS 3 real provider integration scenarios, including new enrollment/factor binding, stale-version rejection, factor substitution rejection, AAL1 denial, actual TOTP verification, concurrent transition (one success), old-cookie invalidation, fresh MFA login and status verified/version 3 with enabled_at null. Cross-identity mutation denial added and re-run PASS. Local migration/grants applied; lint/typecheck and diff/history scan PASS (219 blobs, no findings).
+- Boundary: signed JWT proves identity/assurance, not a specific factor ID. Trusted server orchestration must source factor IDs from authenticated provider responses and check current factor ownership before invoking this function; no public endpoint accepts this mutation yet. Recovery issuance/acknowledgment and interrupted-operation handling remain next, so D10/Stage 02 remain incomplete.
+- Commit c5557eb933a6616b05d010da5922cbeb3ad466dc PUSHED; HEAD and remote master SHA match. Next: recovery issuance/acknowledgment transitions and server orchestration.
+
+## Task 02.6k — Recovery acknowledgment gates product activation
+
+Acceptance: verified enrollment cannot activate before recovery issuance; acknowledgment requires the matching issuance receipt, live session, signed same-account AAL2 and current version; concurrent acknowledgment activates once and revokes existing sessions.
+
+- Migration 0014 adds a private SHA-256 receipt digest and a narrowly granted recovery transition function. Issuance records only metadata; acknowledgment matches the digest, records timestamps, enables MFA and clears the digest in one transaction. Same-receipt issuance retry is a no-op. Different issuance is rejected pending an explicit rotation/reconciliation workflow.
+- PASS 3 real Auth scenarios with expanded recovery lifecycle: pre-issuance acknowledgment denied, AAL1 denied, real provider code generation, stale version/wrong receipt denied, concurrent acknowledgment exactly one success, session revoked, recovery login succeeds and status reports enabled/version 5 without receipt digest.
+- PASS 14 PostgreSQL migration/integration cases, lint/typecheck and diff/history audit (223 blobs, no findings). Local migration and least-privilege grants applied. No codes, JWTs or receipt plaintext written to source/database/report.
+- Still required: server orchestration must generate receipt randomness, deliver it only alongside actual provider-generated codes, recheck provider ownership/status and reconcile interrupted delivery/rotation. No browser endpoint exposed yet; D10/Stage 02 remain incomplete.
+- Commit f588fa62c2ec8ac2db94aae6274edd3ac3217cd0 PUSHED; HEAD and remote master SHA match. Earlier automatic approval review could not run due to usage limit; retry succeeded without bypassing review. Next: server MFA orchestration with safe resumption and recovery delivery.
+
+## Task 02.6l — Server enrollment and verification orchestration
+
+Acceptance: reauthenticate the current account before setup; resolve factor identity from private DB state; verify against provider; commit verified state and replacement app session together while old sessions are revoked.
+
+- Added server-only MfaService.start/verify. Start serializes application enroll requests with account locking and returns only enrollment/version plus provider TOTP setup material. Verify rejects stale versions before provider mutation, resolves the bound factor internally and checks the verified factor belongs to the same provider identity.
+- Migration 0015 provides a caller-scoped bound-factor lookup with an explicit runtime function grant, no table grant. Verification transition and replacement opaque session issuance share one DB transaction. Provider JWTs remain request-local and are not returned or persisted.
+- PASS 4 real provider integration scenarios including service enrollment, stale verification rejection, TOTP verification, invalidation of both prior app sessions, valid replacement and revoked-session replay denial. Typecheck and diff/history scan PASS (227 blobs, no findings). Local migration/grants applied.
+- Limits: provider side effects cannot roll back with a database transaction. Interrupted initial enrollment must be reconciled before retry; recovery generation/acknowledgment and cancellation are not yet wired into this service. No public route is exposed until these paths are handled. Stage 02 remains IN_PROGRESS.
+- Lint completed successfully (exit 0); all task checks above passed.
+- Commit 016c26a650cb9f67a27782c5c45ad1859ea23ad4 PUSHED; HEAD and remote master SHA match. Formatter also expanded the edited integration test/service layout. Next: recovery orchestration and interrupted setup reconciliation before settings routes/UI.
+
+## Task 02.6m — Recovery issuance and acknowledgment service
+
+Acceptance: require fresh password/TOTP proof and the bound verified factor; return real provider recovery codes with a random receipt; activate only with matching receipt/current version and replace revoked session atomically.
+
+- Added MfaService.issueRecovery/acknowledgeRecovery. Issuance locks/checks DB state before calling provider, returns plaintext codes only in the explicit one-time result, and persists only receipt digest. Acknowledgment checks provider recovery availability, records activation and issues the replacement opaque session in one transaction.
+- PASS 4 real Auth integration scenarios. Expanded service test covers complete start/verify/issue/acknowledge path, wrong receipt denial preserving the current session, successful activation invalidating it, working replacement and actual recovery-code login. Lint/typecheck and diff/history audit PASS (232 blobs, no findings).
+- Recovery material/token payloads are not logged, cached or committed. Provider side effects and response delivery still require reconciliation after interruptions; no public endpoint/UI exposed yet. Next: recover safely from lost enrollment/recovery responses and allow cancellation before exposing setup. Stage 02/D10 remain incomplete.
+- Commit 79e7a4a7ae141f67098b1433b25394e075b87ad5 PUSHED; HEAD and remote master SHA match. Next: interrupted recovery delivery reconciliation and setup cancellation.
+
+## Task 02.6n — Recovery redelivery invalidates stale acknowledgment
+
+Acceptance: after losing an issuance response, authenticated user can replace the recovery set; old receipt cannot acknowledge new codes; old codes no longer authenticate; current status provides the version needed to resume.
+
+- Migration 0016 and MfaService.replaceRecovery reserve/commit a new receipt digest before provider rotation. A second transaction rechecks the reservation/version and holds the account lock during provider mutation. Thus an older receipt is already invalid even if rotation or delivery fails. Same reservation check is a no-op; stale versions fail before mutation.
+- Added authenticated metadata-only service status. Original issuance timestamp is preserved; replacement advances version without falsely enabling MFA. No plaintext recovery store introduced.
+- PASS 4 real Auth scenarios, including service issuance/replacement, status resume, old-receipt denial, old-code denial, new acknowledgment and new-code login. Lint/typecheck and diff/history audit PASS (235 blobs, no findings). Local migration and explicit function grant applied.
+- Limits: this path replaces an existing provider recovery set. Recovery-set absence after a failed initial generation, interrupted TOTP enrollment, cancellation and full failure-injection coverage remain to be handled before public settings endpoints. Stage 02/D10 remain incomplete.
+- Commit a048f475bcdeacbeb23c90dec18bfd8ba2768a77 PUSHED; HEAD and remote master SHA match. Next: provider recovery absence reconciliation and cancellation/resume of interrupted setup.
+
+## Task 02.6o — Reconcile missing provider recovery sets
+
+Acceptance: redelivery can recreate a missing provider set or rotate an existing set, while authentication/network errors remain failures and never imply absence.
+
+- Provider transport recognizes only GET recovery status 404 with exact mfa_factor_not_found as absence. Added optional-status method; ordinary recoveryStatus retains failure behavior. No raw provider error text is propagated.
+- Redelivery checks current provider status under its existing account lock/reservation before choosing generate or regenerate. The old receipt remains invalidated before either operation.
+- PASS 4 real Auth scenarios: test removes the synthetic user's actual recovery set after app issuance, confirms absence, recreates through service, rotates again, rejects prior codes/receipt and completes activation/new-code login. Invalid token status remains denied. Lint/typecheck and diff/history audit PASS (240 blobs, no findings).
+- Remaining before settings endpoints: interrupted TOTP setup reconciliation, cancellation/disable orchestration and broader failure/concurrency coverage. Stage 02/D10 remain incomplete.
+- Commit 235b7fd278802c85e215391aa775bbfcd2ed2d9d PUSHED; HEAD and remote master SHA match. Edited service/provider/test files also received formatter layout changes. Next: interrupted TOTP setup and cancellation/disable orchestration.
+
+## Task 02.6p — Cancel unverified TOTP setup
+
+Acceptance: authenticated owner can cancel pending setup, remove only its bound unverified factor, terminate enrollment and replace revoked app session; verified factors cannot use this path; already-removed factor permits reconciliation.
+
+- Added scoped cancellation function and MfaService.cancelPending. Account lock/version check precedes provider cleanup. Provider identity is refreshed under lock; any verified factor denies this low-assurance cancellation path. Terminal enrollment metadata is retained through cancelling/cancelled transitions; replacement app session commits with them.
+- Provider identity now exposes validated unverified TOTP IDs to server orchestration. Missing bound factor is treated as completed cleanup after interruption; authentication/provider failures remain errors.
+- PASS 5 real Auth scenarios, plus targeted re-run after adding verified-setup cancellation denial. New scenario covers cancellation, old-cookie revocation, empty active status, provider factor removal, fresh setup, external factor removal followed by reconciliation and stale-cookie replay denial. Lint/typecheck and diff/history scan PASS (244 blobs, no findings). Migration/grants applied locally.
+- Remaining: orphan initial provider factors when DB binding never committed, cancellation of verified-but-not-enabled setup, full MFA disable and public settings UI. Stage 02/D10 remain incomplete.
+- Commit 93d060f813dd695297dd848fa64dff572ba07059 PUSHED; HEAD and remote master SHA match. Next: reconcile orphan setup factors and implement elevated cancellation/disable.
+
+## Task 02.6q — Reconcile orphan unverified TOTP factors
+
+Acceptance: retry setup when provider factor creation succeeded but DB binding did not; remove only the authenticated user's unverified Our Space factors, preserving unrelated factors and refusing verified MFA.
+
+- Provider identity exposes a separately filtered list for unverified TOTP factors with exact Our Space friendly name. Start refreshes identity under the account lock, denies verified MFA, cleans only those unbound factors and then generates/binds new setup material. Existing bound enrollments still require explicit cancellation rather than silent replacement.
+- PASS 5 real Auth scenarios, plus targeted expanded test creating an actual orphan Our Space factor and a differently named factor. Retry removes the orphan (challenge denied), leaves the unrelated factor intact, supports cancellation/restart and reconciles missing bound factors. Lint/typecheck and diff/history audit PASS (250 blobs, no findings).
+- Next: elevated cancellation/disable with safe recovery after provider-side deletion, then HTTP/settings UI and desktop/mobile evidence. Stage 02/D10 remain incomplete.
+- Commit 60673e54939dcf57538199af4f6c1a8d7da63a46 PUSHED; HEAD and remote master SHA match. Next: elevated cancellation and disable, including interrupted provider cleanup.
+
+## Task 02.6r — Authorized resumable MFA removal boundary
+
+Acceptance: removal intent needs a live session plus same-account signed AAL2; finalization after provider cleanup requires signed active identity and the previously authorized random capability; wrong capability/replay fails and old sessions are revoked.
+
+- Migration 0018 adds private removal receipt digest and authorize/finish functions. Authorization chooses cancelling or disabling, clears pending recovery acknowledgment and revokes sessions. Finalization checks active account, signed subject, transitional state and receipt, then clears the receipt and preserves terminal enrollment metadata.
+- Finalization can use a fresh password-authenticated provider token plus capability because a deleted TOTP factor cannot supply another challenge. The capability must originate from AAL2 authorization; server orchestration must verify actual provider cleanup before finalizing. No public endpoint is exposed yet.
+- PASS 5 real Auth scenarios, including AAL1 authorization denial, AAL2 removal intent, session revocation, wrong receipt denial, actual recovery/TOTP deletion, fresh identity completion, replay denial and subsequent password login. PASS 14 PostgreSQL migration/integration cases, lint/typecheck, diff/history audit (271 blobs, no findings). Local migration/grants applied.
+- Preserved intervening user formatting commit d87aa8a. Next: server prepare/resume removal methods with cleanup checks and safe receipt delivery, then HTTP/settings UI. Stage 02/D10 remain incomplete.
+- Commit 2452b43a16ea01d92a45bbe3890ff5c396149d3b PUSHED; HEAD and remote master SHA match. Next: server removal prepare/resume orchestration with provider cleanup verification.
+
+## Task 02.6s — Server MFA removal prepare/resume
+
+Acceptance: step-up authorizes removal before provider mutation; capability is checked before cleanup; resume handles already-removed factor; completion checks provider state and rejects wrong/replayed capability.
+
+- Added prepareRemoval/resumeRemoval service methods and a private capability-scoped lookup that locks the account before external cleanup. Prepare accepts TOTP or recovery step-up and returns a random receipt without deleting factors. Resume requires password authentication, receipt and step-up while factors remain; after verified cleanup it finalizes the terminal state. New normal login is required afterward.
+- Cleanup removes recovery set before the bound TOTP factor, then rereads identity/status to prove both absent. Provider failures roll back DB finalization; the previously committed capability remains available for retry. No raw provider token is persisted/returned.
+- PASS 6 real Auth integration scenarios and a targeted expanded re-run covering enabled-MFA disable with recovery cleanup plus verified-setup cancellation resumed after external TOTP removal. Wrong receipt/replay denied, old sessions revoked, normal login works after completion. Lint/typecheck and diff/history audit PASS (275 blobs, no findings). Migration/grants applied locally.
+- Remaining before HTTP/UI exposure: deliver removal receipt safely across requests and recover from losing the prepare response before provider mutation; complete error mapping and browser desktop/mobile flows. Stage 02/D10 remain incomplete.
+- Commit 5cee3b3310264ab2ebbf5297ac7ff3bc1f6b5eae PUSHED; HEAD and remote master SHA match. Next: lost prepare-response recovery and safe removal receipt transport, then MFA settings routes/UI.
+
+## Task 02.6t — Renew lost removal-prepare response
+
+Acceptance: while provider factor remains, user can log in with MFA and reauthorize a pending cancellation/disable; a new receipt invalidates the old receipt and preserves intent/current-version checks.
+
+- Migration 0020 permits AAL2-authorized receipt replacement in cancelling/disabling states. Service prepareRemoval supports those states after a fresh password/second-factor check. Same-state renewal preserves lifecycle intent and advances version; terminal states remain excluded.
+- PASS 6 real Auth scenarios. Removal service test now loses/replaces the prepare capability for both cancellation and disable, proves old receipt denial, then completes with the new receipt (including cleanup already completed at provider). Lint/typecheck and diff/history audit PASS (280 blobs, no findings). Local migration applied; function signature/grant preserved.
+- Scope: renewal requires the factor still available for step-up. The next HTTP task must deliver a durable HttpOnly removal receipt before initiating provider deletion; completed cleanup resumes via that receipt. Full browser workflows remain outstanding; Stage 02/D10 not complete.
+- Commit 5f157d9c2c57d08c80235b763bd1012cf8931ff9 PUSHED; remote SHA matches HEAD. Diff check allowed only the existing extra EOF blank line in immutable applied migration 0020; other whitespace checks passed. Next: HTTP MFA actions and durable HttpOnly removal receipt.
+
+## Task 02.6u — MFA HTTP actions and protected receipts
+
+Acceptance: expose authenticated setup/verification/recovery/cancellation/removal actions with same-origin protection; provider tokens and app session tokens never appear in JSON; recovery/removal receipts are HttpOnly cookies and removal cleanup happens only on a subsequent request carrying the receipt.
+
+- Wired MfaService into runtime and Auth route. Added caller-scoped status, setup/verify/issue/replace/acknowledge/cancel/prepare/resume actions, bounded input validation and explicit confirmation flags for acknowledgment/cancellation/removal. Existing origin checks and no-store headers apply throughout.
+- Receipts are cookie-scoped to /api/auth, HttpOnly, SameSite Strict and Secure for HTTPS. Prepare delivers receipt and clears the app cookie; resume reads that cookie and clears it after completion. Setup secrets/codes are returned only where required for user enrollment; signed provider tokens and opaque app session tokens remain out of JSON.
+- PASS production build, lint/typecheck, all 5 Auth HTTP/desktop/mobile cases. New real HTTP test enables and disables MFA, verifies safe response keys/cookie flags, rejects missing origin and missing confirmation, checks revoked session, resume marker, cleared receipt/replay denial and subsequent login. Diff/history audit clean (284 blobs).
+- Receipt cookies currently use browser-session lifetime and survive reloads, not guaranteed browser data clearing/restart; persistent lifetime and recovery-proofing remain security review work. Removal-state GET is only a cookie-presence hint, never authorization. Database conflict failures still return sanitized unavailable pending refined UX handling. Settings UI and full D10 desktop/mobile acceptance remain next; Stage 02 incomplete.
+- Commit c87ddc75a6858e22ed266b7b0f5ae9977b942e83 PUSHED; HEAD and remote master SHA match. Next: MFA settings UI, recovery/removal resumption UX and full desktop/mobile lifecycle tests.
+
+## Task 02.6v — MFA settings on desktop and mobile
+
+Acceptance: authenticated users can enroll and verify TOTP, view and acknowledge recovery codes, and prepare/resume MFA removal after reload; sensitive setup material stays out of browser storage and disappears after completion.
+
+- Added /account/security with server-backed lifecycle status, reauthentication forms, explicit confirmation, transient setup key/recovery codes, cancellation/replacement controls and cookie-backed removal continuation. Account page links to security settings. Missing session clears displayed setup material.
+- PASS lint, production build, typecheck and all 7 Auth HTTP/browser cases (3 HTTP, 2 desktop, 2 mobile). Real local Auth/browser tests enroll, verify, issue codes, reject acknowledgment without confirmation, enable MFA, prepare removal, reload, finish removal and log in again. Browser storage remains empty and HttpOnly receipts are not visible to JavaScript. Desktop/mobile screenshots inspected; no horizontal overflow.
+- Diff check PASS; history/worktree audit scanned 288 blobs with no findings. Historical binary media remains manually reviewed under the owner's public-release authorization; heuristic scanning is not proof of absence of all sensitive content.
+- Remaining: QR setup, expanded cancellation/recovery-replacement browser coverage, receipt lifetime/recovery review, refined failure UX and other Stage 02 requirements. This task does not complete D10 or Stage 02. Next: test interrupted setup/recovery replacement through the UI.
+- Commit 3f3923e7b937b1ec49a97c2a6bf8f025a74dd506 PUSHED; remote master SHA matches HEAD. Next: interrupted setup/recovery replacement browser acceptance, then remaining Stage 02 work.
+
+## Task 02.6w - Interrupted MFA setup browser acceptance
+
+Acceptance: after reload loses transient setup material, a user can cancel/restart pending enrollment, replace undisplayed recovery codes and complete MFA. Replaced recovery codes must fail actual login.
+
+- Expanded real browser lifecycle coverage on desktop and mobile: reload pending setup, cancel and restart, verify TOTP, issue codes, reload to hide codes/acknowledgment, replace codes, prove old recovery code rejected from an isolated browser context, then enable and disable normally.
+- PASS both expanded browser cases (21 seconds), lint and typecheck. Existing production build used because this task changes only test coverage. Initial test failure was an encoding issue in newly inserted test strings, corrected before the successful run. No application failure observed in these scenarios.
+- Stage 02 remains incomplete. Next: QR enrollment support and remaining security lifecycle requirements; preserve full Stage 00-15 scope.
+- Diff/history audit PASS: 295 blobs, no findings; historical binary review limitations unchanged.
+- Commit 26f0e2821fcb44f1f33e503d7fab0c7a81203198 PUSHED; remote master matches HEAD. Next: QR enrollment support and remaining Stage 02 security requirements.
+
+## Task 02.6x - Local TOTP QR enrollment
+
+Acceptance: render a scannable TOTP QR without external image services, retain manual setup key, and remove QR with transient setup material after reload/completion.
+
+- Added client canvas QR rendering using pinned qrcode 1.5.4; no external QR request or persisted image. QR URI follows the same transient lifecycle as the manual secret. Canvas pixels clear on unmount; manual key remains usable if rendering fails. Library API reference: https://github.com/soldair/node-qrcode.
+- PASS lint, build, typecheck and both expanded real desktop/mobile MFA browser scenarios. Independent jsQR decoder reads actual canvas pixels and proves otpauth TOTP payload matches the real provider secret; tests verify QR disappears after reload/completion and continue through recovery replacement, enable and disable. No QR secret was written to screenshots or logs.
+- npm install audit reports zero vulnerabilities. Windows optional-package cleanup warnings did not prevent installation/build/tests. Diff reviewed; dependency lock changes correspond to QR encoder/types/test decoder.
+- Stage 02 remains incomplete. Next: review remaining MFA recovery/rotation and password reset requirements against M10 before proceeding to pairing/security foundations.
+- History/worktree heuristic audit PASS: 297 blobs, no findings; authorized historical binary review caveat unchanged.
+- Commit 4700c60bbe212716016668492ad5fe47bf1dc01a PUSHED; remote master matches HEAD. Next: remaining M10 MFA recovery/rotation and password reset requirements.
+
+## Task 02.7a - Password recovery provider transport and capability probe
+
+Acceptance: request recovery without returning account metadata, exchange emailed recovery proof, update only the authenticated identity, reject invalid/later-used proof and old password. This is a server transport task, not completed reset-password P0.
+
+- Added bounded recovery email/token validation and provider recover/verify/password-update methods. Password update has no caller-supplied target account ID and validates returned identity. No HTTP reset endpoint/UI is exposed yet. API reference: https://raw.githubusercontent.com/supabase/auth/v2.197.0/openapi.yaml.
+- Real provider probe found a concurrency limitation: two simultaneous exchanges of the same recovery token both succeeded. Sequential replay is denied. Do not rely on provider redemption alone for BR-M10-22 / UC-M10-09. Next application boundary must serialize/consume a token digest before provider exchange and keep recovery intent separate from normal login.
+- Targeted real test PASS for known/unknown-email request, invalid proof denial, password change on proven identity, old password rejection, other identity unchanged and later token replay denied. Concurrent probe records supported outcomes without claiming single-use concurrency acceptance. Lint/typecheck PASS.
+- Remaining before exposure: application one-time/concurrency guard, expiration evidence, password-change session revocation/security audit, MFA step-up, durable recovery flow, generic response and desktop/mobile UI. Stage 02 and UC-M10-09 incomplete.
+- Full Auth integration PASS: 7 scenarios (33.31 seconds). Diff/history heuristic audit PASS: 303 blobs, no findings; historical binary caveat unchanged.
+- Commit 37f8fe3a1d814d41e110d3ef85853e19660fd1bf PUSHED; remote master matches HEAD. Next: application recovery token consumption/concurrency boundary before HTTP exposure.
+
+## Task 02.7b - Application recovery token single-consumption boundary
+
+Acceptance: concurrent redemption through separate application service instances permits exactly one provider exchange; replay is denied, consumption cannot be undone by runtime table access, raw proof is not stored.
+
+- Migration 0021 adds a private RLS-forced digest ledger and a narrow SECURITY DEFINER insert-on-conflict function. Runtime receives execute only, no table grants. RecoveryService hashes the proof and commits consumption before calling Auth; no in-memory lock or provider race assumption.
+- PASS targeted real PostgreSQL/Auth test: two service instances concurrently exchange one emailed proof, exactly one succeeds, subsequent replay is denied. Invalid provider proof remains consumed; runtime direct read/delete denied. Lint/typecheck PASS; migration and runtime grant applied locally.
+- On timeout/failure after committed consumption, user must request a new email proof; this deliberately prevents ambiguous provider side effects from reopening the token. No endpoint/UI is exposed yet. Rate limiting/ledger retention and full recovery intent, expiry, MFA, password mutation revocation/audit remain required before complete reset acceptance.
+- Next: credential-change revocation/security event boundary and recovery session orchestration. Stage 02 remains incomplete.
+- PostgreSQL regression PASS: 14 tests (52.781 seconds). Diff/history heuristic audit PASS: 306 blobs, no findings; historical binary review caveat unchanged.
+- Commit 8123fb4c6b2edd8d5f687ac26fb3a6300cedb77c PUSHED; remote master matches HEAD. Next: credential-change revocation/audit and recovery orchestration before HTTP exposure.
+
+## Task 02.7c - Credential session invalidation boundary
+
+Acceptance: signed identity invalidates only its own sessions, writes a private security event atomically, and pre-boundary provider tokens cannot issue a new application session. Retrying the same event is idempotent.
+
+- Migration 0022 adds credential invalidation epoch, private security event table and a narrow signed-identity function. It locks the account, enforces AAL2 for active verified MFA, increments security version and revokes sessions with an explicit reason in one transaction. No target account ID is accepted. Same-account event retry is a no-op.
+- Session issuance checks signed iat against the cutoff under the same account row lock. JWTs issued in the cutoff second are conservatively rejected; fresh login in a later second succeeds. Existing grants/signatures and MFA checks are preserved.
+- PASS targeted real Auth/PostgreSQL test: own session denied on next request, other account unaffected, stale token issuance denied, event replay no-op, event table private and subsequent fresh login succeeds. Lint/typecheck PASS; migration/runtime grants applied locally.
+- This primitive records credential session invalidation, not a claim that provider password mutation completed. The next orchestration must coordinate pre/post invalidation around provider mutation, handle failures and prevent refreshed old provider sessions from bypassing recovery policy. No reset HTTP endpoint/UI exists yet; UC-M10-09 and Stage 02 remain incomplete.
+- Full Auth regression PASS: 9 real scenarios (35.98 seconds). Diff/history heuristic audit PASS: 311 blobs, no findings; historical binary review caveat unchanged.
+- Commit f5bfacb416bde9a7469e32a96baf9ae37451c5c5 PUSHED; remote master matches HEAD. Next: coordinate provider password mutation, recovery proof/MFA and app-session invalidation before API/UI.
+
+## Task 02.7d - Durable credential mutation gate
+
+Acceptance: once credential mutation starts, fresh as well as old JWTs cannot create application sessions until same-account capability completion; wrong identity/receipt and terminal replay are rejected.
+
+- Migration 0023 adds private pending/completed credential change records with one pending change per account. Begin locks account and atomically revokes sessions; session issuance checks the pending record under the same lock. Finish requires signed same identity, matching capability digest and active account, rechecks MFA assurance through invalidation and advances the cutoff before clearing the gate.
+- PASS targeted real Auth/PostgreSQL scenario: old session revoked, later fresh password login blocked while pending, foreign identity/wrong receipt denied, actual provider password updated, completion accepted once, fresh new-password login succeeds and old password fails. Lint/typecheck PASS; migration/runtime grants applied locally.
+- The database cannot itself prove external provider mutation; server orchestration must verify it before finish. Receipt delivery before mutation, lost-response renewal, MFA recovery and HTTP/UI remain next. No public reset endpoint is exposed. Stage 02/UC-M10-09 remain incomplete.
+- Full Auth regression PASS: 10 real scenarios (40.35 seconds). Diff/history heuristic audit PASS: 315 blobs, no findings; historical binary caveat unchanged. Preserved editor formatting in existing integration tests.
+- Commit 031e75de36ed7476d52127a4e649c809047a6cf5 PUSHED; remote master matches HEAD. AST comparison confirmed existing test behavior unchanged by formatting. Next: recovery prepare/resume service with receipt delivery before provider mutation.
+
+## Task 02.7e - Recovery prepare/complete service
+
+Acceptance: prepare revokes app sessions without changing provider password, complete validates/locks capability before mutation and verifies new credentials before clearing gate; wrong receipt/replay cause no password change; interrupted provider update is reconcilable.
+
+- Added private pending-change lookup with account-first lock, active identity/capability checks and signed MFA assurance enforcement. RecoveryService.prepare exchanges one-time email proof, performs TOTP/recovery step-up if required, creates a random receipt and opens the durable gate. Internal provider proof must be sealed by the future HTTP transport, never serialized into JSON.
+- Complete holds the account lock across provider update and same-account password verification, then finalizes the gate. A denied update (including already-set password after interruption) is not accepted alone: fresh sign-in using the chosen password must succeed for the same identity. Other errors leave the gate pending. No replacement app session is issued automatically.
+- PASS real service scenarios: normal reset, recovery after provider was already changed, and TOTP-enabled account reset preserving MFA. Wrong receipt leaves old password intact; terminal replay fails; old app session revoked; normal login with new password (and MFA when enabled) succeeds after completion. Expanded targeted test 8.90 seconds; lint/typecheck/diff check PASS. Migration/runtime grant applied locally.
+- Remaining before HTTP exposure: protected proof/receipt transport, expired/lost prepare response recovery, users not yet materialized in app DB, recovery throttling/expiry tests and desktop/mobile UI. Provider refresh-session policy also needs verification. Stage 02/UC-M10-09 incomplete.
+- History/worktree heuristic audit PASS: 319 blobs, no findings; historical binary caveat unchanged.
+- Commit 18c370dce1072c74fe15973c56a704b288c82ac1 PUSHED; remote master matches HEAD. Next: lost/expired prepare renewal, account materialization and protected reset transport.
+
+## Task 02.7f - Renew a lost password-recovery prepare response
+
+Acceptance: a new valid recovery email proof can replace a pending change receipt without opening the session gate; old receipt is invalidated and the renewed receipt can complete reset.
+
+- Migration 0025 keeps the account lock/assurance checks, rotates receipt digest for the existing pending change and returns that stable ID. RecoveryService uses the returned ID rather than the newly proposed ID. Fresh email proof is still consumed once and MFA step-up remains required by prepare.
+- Initial targeted run hit the real provider's recovery email cooldown. Test now respects 60-second cooldown rather than weakening provider configuration. Lint/typecheck/diff check PASS. Migration applied locally; existing grant preserved.
+- Remaining: first-login account materialization, protected HTTP proof/receipt transport, token expiry and browser flows. Stage 02 and reset-password P0 remain incomplete.
+- Targeted real renewal test PASS (63.71 seconds): distinct new emailed proof, stable change ID, changed receipt, old receipt denied, gate stays closed, old password unchanged until completion, new-password login succeeds afterward. History/worktree heuristic audit PASS: 324 blobs, no findings; historical binary caveat unchanged.
+- Commit c7ace5f9ae263b9dea6a0fa52cfe7231440610b1 PUSHED; remote master matches HEAD. Next: recovery for verified accounts before first app login and protected reset HTTP transport.
+
+## Task 02.7g - Recovery before first application login
+
+Acceptance: verified provider identity can reset before an application account/profile has been materialized; existing inactive/deletion states remain unchanged and denied.
+
+- Migration 0026 materializes the signed subject as an active account only when absent, or transitions pending_verification under the account lock. Existing inactive/deletion states fail and transaction rollback preserves them. Profile creation remains normal first-login behavior, using verified provider profile data; reset does not invent a display name or issue a session.
+- PASS real Auth service reset before any app login, followed by first successful new-password login and old-password denial. PASS expanded PostgreSQL signed-identity test (12.161 seconds), including all four inactive/deletion states unchanged and zero credential changes created. Lint/typecheck/diff check PASS; migration applied locally.
+- Next: protected HTTP proof/receipt transport, recovery expiry/throttling and full desktop/mobile reset flow. Stage 02/UC-M10-09 remain incomplete.
+- History/worktree heuristic audit PASS: 328 blobs, no findings; historical binary caveat unchanged.
+- Commit 3fda344ff33b30a7c8a4bf0006ee561dda3145f1 PUSHED; remote master matches HEAD. Next: protected HTTP recovery proof/receipt transport and browser reset flow.
+
+## Task 02.7h - Authenticated recovery proof envelope
+
+Acceptance: protect internal provider proof/receipt for future cookie transport, reject tampering/wrong key/wrong origin/expired envelopes and bound cookie payload size.
+
+- Added server-only AES-256-GCM codec using Node crypto, random 96-bit nonce per seal and origin/purpose/version-bound authenticated context. Strict 32-byte base64url key, UUID/receipt/token/expiry validation, canonical encoding and 3800-character envelope bound. Errors never include proof data. This envelope is not an application session and does not replace DB capability checks.
+- PASS all 21 unit tests, lint/typecheck/diff check. New tests cover randomized encryption, round trip without plaintext exposure, exact expiry boundary, nonce/tag/ciphertext modifications, cross-origin/wrong-key rejection, malformed/oversized input and invalid configuration. No live credential or persistent encryption key is created by this task.
+- HTTP cookie flags/key configuration and expiry capped by actual signed provider expiry remain the next integration task. Current codec accepts explicit caller expiry; route must derive it from trusted provider proof, not client input. Production key rotation/secret management remains a readiness gate. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 332 blobs, no findings; historical binary review caveat unchanged.
+- Commit 08e78f16d57d4e0608257dccc088aaa17a8654fc PUSHED; remote master matches HEAD. Next: reset HTTP actions with configured encryption key, signed-proof expiry and protected cookie transport.
+
+## Task 02.7i - Password reset HTTP actions with sealed cookie
+
+Acceptance: request/prepare/complete reset over same-origin bounded JSON requests, keep provider proof/receipt out of JSON, use authenticated encrypted HttpOnly cookie expiring with provider proof, require confirmation and reject missing/tampered cookie.
+
+- Added password-recovery, password-prepare and password-complete actions. Known/unknown email and provider cooldown responses share accepted JSON. Configuration is checked before consuming proof. Prepare seals the internally validated provider token/receipt, uses actual signed JWT exp, sets HttpOnly/SameSite Strict/path-scoped cookie (Secure on HTTPS), and clears the app cookie. Complete requires confirmation and clears both cookies after successful service completion.
+- Added server-only RECOVERY_COOKIE_KEY configuration placeholder; tests generate an ephemeral random key for the server process, not a committed secret. Missing/invalid configuration fails closed. No refresh token is stored in cookie; encrypted access token remains subject to DB/provider checks.
+- PASS production build, lint/typecheck and targeted real HTTP reset test: CSRF denial, equal known/unknown request response, safe JSON keys/no-store, protected cookie flags/expiry, revoked app session, confirmation requirement, tampered cookie rejection, cleared receipt/replay denial, old password rejection and new password login.
+- Remaining: email link landing/custom template and desktop/mobile reset UI, UX for MFA step-up errors, expiry/provider refresh invalidation and abuse controls. HTTP exposure here is local/development; production deployment remains unauthorized. Stage 02/UC-M10-09 incomplete.
+- Full Auth HTTP/desktop/mobile regression PASS: 8 cases (47.3 seconds). Diff/history heuristic audit PASS: 335 blobs, no findings; historical binary caveat unchanged. Preserved editor formatting in Auth route.
+- Commit 6e46fc6e48d63d2d1e66a84105a0ed523703bcd2 PUSHED; remote master matches HEAD. Next: email recovery landing/template, protected browser reset UI, then remaining Stage 02 security work.
+
+## Task 02.7j - Email landing and browser password reset
+
+Acceptance: scanner GET requests do not consume recovery proof; real email opens reset UI, prepare requires explicit submission, reload preserves the protected completion capability, and desktop/mobile can complete reset and log in with the new password.
+
+- Local GoTrue recovery URL now targets the application landing route. It validates token shape/type and redirects only to a relative reset URL, moves proof into a fragment, and emits no-store/no-referrer. Browser removes the fragment and retains proof only in memory until explicit prepare; encrypted HttpOnly cookie supports reload after prepare. State endpoint exposes only a prepared boolean.
+- Added Vietnamese request/prepare/complete/success UI with optional MFA proof, password confirmation and explicit session-revocation consent. No browser storage/provider token exposure. Account page links to recovery.
+- PASS production build, lint/typecheck; targeted HTTP/browser checks 3/3; full real Auth HTTP and desktop/mobile regression 10/10 (53.0 seconds). Reviewed both completion screenshots, with no horizontal overflow. Initial UI failures were test navigation races (Email from old account form); test now waits for recovery form before filling.
+- Remaining: MFA error/expiry browser paths, provider refresh invalidation, abuse controls and production ingress query redaction/key management. The email landing request still carries the emailed proof in its query; production logging must redact it. Stage 02 and full reset P0 remain incomplete.
+- Real provider/service recovery regression PASS: 4 selected tests, 9 unrelated skipped (74.69 seconds), including concurrent consumption and receipt renewal. History/worktree heuristic audit: 341 blobs, no findings; historical binary caveat unchanged.
+- Commit 68cd78263032f3673781d08f514ba1a6b4b5c9b1 PUSHED; remote master matches HEAD. Next: recovery error/expiry/MFA browser coverage and remaining Stage 02 security gates.
+
+## Task 02.7k - Recovery rejection and lost-cookie UX
+
+Acceptance: malformed/provider-rejected links explain failure and allow a new email request; missing recovery cookie during completion never reports success, removes password inputs and permits a fresh request.
+
+- Invalid landing marker now displays an explicit error. Completion HTTP 401 clears form data and returns to the request form. Request-new-email control is a local button (disabled while saving), with stale messages cleared.
+- PASS production build, final lint/typecheck/diff check. Real desktop/mobile cookie-loss tests PASS: missing cookie denies mutation, proposed password cannot log in, restored still-valid proof can complete. Invalid/rejected email link tests PASS 2/2 after correcting test navigation through the actual email landing URL (initial direct fragment-only navigation did not remount the page). No HTTP mocks used.
+- History/worktree heuristic audit PASS: 352 blobs, no findings; historical binary caveat unchanged. Browser-cookie loss is simulated by removing the cookie; this does not claim real provider token-expiry testing. Remaining: timed provider expiry, MFA recovery browser paths, refresh-token invalidation and abuse controls. Stage 02 remains in progress.
+- Commit a05df043860efaadb71ebe0942268d1114f27097 PUSHED; remote master matches HEAD. Next: real MFA reset browser flow and provider expiry/revocation checks.
+
+## Task 02.7l - MFA password recovery browser acceptance
+
+Acceptance: actual enabled MFA can reset using TOTP or a one-time recovery code on desktop/mobile; missing MFA cannot advance or replay the emailed token; reset preserves MFA and denies the old password/consumed code.
+
+- Added six real browser cases, with synthetic accounts enrolled/verified/acknowledged through Auth HTTP endpoints before opening actual Mailpit recovery links. Browser selects and submits the second factor and completes password reset. No mocks, secrets, screenshots of codes or provider tokens are persisted.
+- PASS 6/6 desktop/mobile cases (38.4 seconds): TOTP reset, recovery-code reset, missing-factor denial; consumed emailed proof rejected on retry; unchanged old password still works with MFA after denied prepare; completed reset requires new password plus MFA, rejects used recovery code and retains enabled enrollment.
+- Lint/typecheck/diff check PASS. History/worktree heuristic audit PASS: 355 blobs, no findings; historical binary caveat unchanged. Preserved editor formatting in the test file. Application code/build unchanged in this test-only task.
+- Remaining Stage 02 gates include actual provider expiry/refresh revocation and abuse controls. Missing-factor prepare currently consumes the email proof and requires a fresh email, as documented by the UI and tested here. Full Stage 02/P0 is not yet complete.
+- Commit 4c6c6ba5fd197f4a990ab3611e35154f6bcdccfb PUSHED; remote master matches HEAD. Next: verify provider refresh revocation and real expiry, then remaining Stage 02 gates.
+
+## Task 02.7m - Provider refresh-session revocation acceptance
+
+Acceptance: completing password reset invalidates earlier provider refresh-token families, including a rotated family, while preserving another account and allowing a fresh login with the new password.
+
+- Added a real Auth/RecoveryService integration case: two independent pre-reset logins, one rotation before reset, actual email proof/prepare/complete, then refresh attempts using original, rotated and second-session tokens. All three return 400; another account and a fresh new-password session still refresh successfully.
+- Targeted integration PASS (1 selected, 13 unrelated skipped; 1.97 seconds). Lint/typecheck/diff check PASS. No application code change or production action. No tokens logged/persisted. Existing DB issuance cutoff and per-request application-session revocation remain separate enforcement boundaries; this test proves refresh denial, not immediate cryptographic invalidation of already-issued JWTs.
+- Remaining: provider email proof expiry acceptance, abuse controls and other Stage 02 gates. Stage 02 remains in progress.
+- History/worktree heuristic audit PASS: 357 blobs, no findings; historical binary caveat unchanged.
+- Commit 7b8d3d33f7a6552cf2017af2a6e6e683152570bc PUSHED; remote master matches HEAD. Next: provider email-proof expiry acceptance.
+
+## Task 02.7n - Expired provider recovery proof acceptance
+
+Acceptance: a genuinely expired provider email proof cannot prepare/reset credentials; old credentials remain valid, and a newly issued email proof can complete reset.
+
+- Added real provider integration with a tightly scoped fixture update (matching the fresh synthetic account UUID and email) to age recovery_sent_at by two days in local Auth DB. No clock changes, provider response mocks or runtime privileges added. Test-only connection reads the existing ignored local Auth owner credential and closes in finally.
+- Targeted integration PASS (1 selected, 14 unrelated skipped; 2.22 seconds): expired proof denied, old password retained, proposed password denied, distinct fresh email proof succeeds, old password denied after completion. This verifies provider expiry evaluation using an aged persisted timestamp; it does not claim a wall-clock two-day wait or production policy approval.
+- Stage 02 remains in progress: abuse controls, invitation/pairing, disconnected/frozen states and two-account object ACL/security POC remain required before Stage 03.
+- Lint/typecheck/diff check PASS. History/worktree heuristic audit PASS: 359 blobs, no findings; historical binary caveat unchanged.
+- Commit f0157c27accdf990a6a3870bb990c1b11a55f4ee PUSHED; remote master matches HEAD. Next: finish Auth abuse-control review and begin Stage 02 invitation/pairing foundation with D01-D06 invariants.
+
+## Task 02.8a - Pairing invitation persistence and transition constraints
+
+Acceptance: persist only hashed invitation capability; fixed default 48-hour expiry; different inviter/recipient; recipient acceptance precedes creator confirmation; expired and terminal invitations cannot be reused; deny direct runtime access.
+
+- Migration 0027 adds private RLS-forced m10.pairing_invitations with restrictive account references, unique SHA-256 token digest, immutable identity/expiry/accepted-recipient bindings, consent timestamps and monotonically increasing version. Trigger rejects skipped transitions, self-pairing, early expiry and acceptance/confirmation after expiry. Terminal states cannot be reopened.
+- Targeted real PostgreSQL test PASS (6.045 seconds), including state/version progression, denial of consumed-before-acceptance, self-pairing, early expiry, reopening consumed state, deleting referenced account and backdated acceptance of an expired invitation. Fresh test DB is isolated and removed afterward. Migration applied locally with checksum verification; lint/typecheck PASS.
+- This task is persistence only, with no runtime table grants or public endpoints. Creator identity authorization, active-account/Space checks, audited commands, exact two-member Space activation and concurrency/idempotency are next tasks. A stored consumed state alone is not evidence that pairing P0 works. No data sharing or Space creation is added here; Stage 02 remains incomplete.
+- Full PostgreSQL regression PASS: 15/15 (56.710 seconds). Diff check and history/worktree heuristic audit PASS: 361 blobs, no findings; historical binary caveat unchanged.
+- Commit a676395a1fb2aafd26161f058467cd04bfcbda05 PUSHED; remote master matches HEAD. Next: Couple Space/membership invariants and atomic consent-based activation, followed by authenticated invitation commands.
+
+## Task 02.8b - Couple Space and membership invariants
+
+Acceptance: a committed Space has exactly two distinct identities matching a consumed invitation; each account belongs to at most one Active Space even under concurrent activation; memberships cannot disagree with parent state or silently replace identities.
+
+- Migration 0028 adds private RLS-forced spaces/memberships with restrictive references, unique invitation binding, two numbered member slots without privileged roles, composite state FK with update cascade and partial unique active membership index. Deferred constraint triggers enforce exact two consenting identities at transaction commit. Identity bindings are immutable; state transitions preserve historical memberships and reject blind reactivation.
+- Targeted real PostgreSQL test PASS (4.656 seconds): incomplete/wrong-recipient activation rolls back; two concurrent transactions competing for the same account yield one success and exactly one Space/two members; deletion, third slot and inconsistent state denied; parent disconnecting/frozen transitions synchronize memberships; blind return to active denied.
+- Migration applied locally with checksums verified; lint/typecheck/diff check PASS. No runtime grants/API introduced. Actor consent verification and audited command orchestration must enforce account state/current sessions and atomically consume invitation with Space creation. The schema does not grant access to existing Private content, and does not implement disconnect/reconnect business workflows yet. Stage 02 remains incomplete.
+- Full PostgreSQL regression PASS: 16/16 (60.825 seconds). History/worktree heuristic audit PASS: 364 blobs, no findings; historical binary caveat unchanged.
+- Commit 70f8508ab3e7f8d6264e9893b047fb40c557d8ee PUSHED; remote master matches HEAD. Next: authenticated audited invitation commands and atomic final confirmation/Space activation using minimum-privilege runtime tests.
+
+## Task 02.8c - Authenticated invitation creation command
+
+Acceptance: execute-only runtime can create a 48-hour invitation for the current active session/account outside an Active Space; concurrent same-command retries create one result; audit/outbox/receipt commit or roll back together; no table/token disclosure.
+
+- Migration 0029 adds security-definer create_pairing_invitation with fixed search path, account-before-session locks, live expiry/revocation recheck, active-membership denial and actor-scoped command receipt. Same ID/hash returns current invitation metadata; conflicting request hash fails. A single transaction writes invitation, receipt, redacted audit and outbox. No plaintext invite capability is accepted/stored; caller supplies its hash. Runtime receives only execute permission.
+- Targeted PostgreSQL test PASS (5.620 seconds), using a fresh NOLOGIN role with schema usage/function execute only: unknown/pending-verification sessions denied, two concurrent identical calls return same ID, all four persisted counts equal one, table reads denied, mismatched replay rejected, forced failure rolls back and revoked session cannot replay.
+- Added active-Space denial to full regression. Migration/runtime grants applied locally; lint/typecheck/diff check PASS. This is an internal command, not a complete invitation API/UI. Token generation/transport, rate limiting, list/revoke/accept/final-confirmation commands and minimum-privilege Space activation remain. Existing receipt replay returns metadata without creating a new invite or Space; Stage 02 remains incomplete.
+- Full PostgreSQL regression PASS: 17/17 (66.661 seconds), including active-Space creation denial. History/worktree heuristic audit PASS: 367 blobs, no findings; historical binary caveat unchanged.
+- Commit b4288aaa2260353a11505db4ba72eb74bee4b7ff PUSHED; remote master matches HEAD. Next: authenticated invitation inspect/accept/revoke and atomic final confirmation, then token-safe service/API/UI.
+
+## Task 02.8d - Authenticated invitation accept/reject/revoke
+
+Acceptance: only a valid non-creator capability holder may accept/reject; only creator may revoke; accepted recipient cannot be replaced; expired/terminal capabilities deny new actions; replay is idempotent and Accept/Revoke race has a valid terminal outcome.
+
+- Migration 0030 adds execute-only decision command with ordered account locks, current session recheck and invitation row lock. Accept also checks active inviter and absence of Active memberships for both identities. It records recipient consent only, never creates a Space. Reject/revoke terminate the invitation. Actor-scoped command fingerprint, audit and outbox commit with each transition; replay returns current state without duplicating side effects.
+- Targeted real PostgreSQL PASS (6.295 seconds): self-accept, non-owner revoke, wrong capability, third-person accept/reject after binding, expired accept and terminal reuse all denied; same receipt replay produces one audit; recipient rejection succeeds; concurrent accept/revoke ends revoked with zero Spaces. Test runs under a temporary execute-only role.
+- Migration/runtime grant applied locally; lint/typecheck/diff check PASS. No HTTP/browser functionality claimed. Remaining: final creator confirmation bound to exact recipient, atomic Space activation under runtime, scoped identity inspection, token transport/rate limiting and UI. Stage 02 incomplete.
+- Full PostgreSQL regression PASS: 18/18 (78.639 seconds). History/worktree heuristic audit PASS: 371 blobs, no findings; historical binary caveat unchanged.
+- Commit 843e3e29079634a497f8c28dd4e3262ef4084dfb PUSHED; remote master matches HEAD. Next: final creator confirmation of exact accepted recipient and atomic runtime Space activation.
+
+## Task 02.8e - Exact-recipient final confirmation and atomic Space activation
+
+Acceptance: only invitation creator with a current session can explicitly confirm the exact accepted recipient/version; both accounts must be active and unpaired; invitation consumption, two-member Space, receipt, audit and outbox commit atomically; retries return the original Space and competing confirmations cannot double-pair a user.
+
+- Migration 0031 adds confirm_pairing with ordered account/session/invitation locks, explicit true confirmation, recipient/version binding, active-account/membership checks and actor-scoped idempotency. It creates the two equal memberships only after recipient acceptance and creator confirmation. Deferred membership-validation trigger now runs with its owner's rights so execute-only runtime can commit without private-table grants; fixed search path and revoked function permissions remain.
+- Targeted PostgreSQL PASS (6.679 seconds): wrong actor/recipient/version and missing confirmation denied, forced transaction failure rolls back consumed state/Space/audit, two competing creators sharing one recipient yield one Space, same-command retry returns original ID, one receipt/audit/outbox and two members persist, direct runtime table read remains denied.
+- Full PostgreSQL regression PASS: 19/19 (82.259 seconds). Lint/typecheck/diff check PASS. Migration/runtime grant applied locally. History/worktree heuristic audit PASS: 375 blobs, no findings; historical binary caveat unchanged.
+- Remaining: scoped identity inspection, service/API with token-safe transport and rate limiting, two-browser pairing UI, disconnect/frozen enforcement and object ACL POC. No browser pairing completion claimed; Stage 02 remains incomplete.
+- Commit 599acafb5f6cc073691393871091ebc98275f060 PUSHED; remote master matches HEAD. Next: scoped invitation/partner identity inspection for authenticated service/API/UI.
+
+## Task 02.8f - Scoped invitation and consent identity inspection
+
+Acceptance: authenticated participants can inspect their invitation status; a nonparticipant requires the correct capability for an unexpired pending invitation; accepting binds visibility to participants; no email, token hash or unrelated profile fields are returned.
+
+- Migration 0032 adds inspect/list functions with current session checks and explicit output columns (invitation metadata, participant IDs/display names, Space ID). Capability access ends when pending state ends; participant history remains scoped. Inactive participant display names are hidden; inactive caller cannot inspect. Expired pending states are reported as expired without mutating on read. List is bounded to the most recent 100 owned/accepted invitations; history pagination remains future work.
+- Targeted real PostgreSQL test PASS (8.589 seconds), under a temporary execute-only role with three synthetic identities: wrong/absent session or capability denied, pending capability reveals only inviter, unrelated lists empty, accepted recipient visible to creator, third-party old capability denied, exact output-key allowlist, inactive caller denial/name redaction and revoked visibility restrictions.
+- No browser/API completion claimed. Next: server service/API carrying invitation tokens safely, bounded request handling/rate controls and desktop/mobile consent flow. Stage 02 remains incomplete.
+- Lint/typecheck/diff check PASS. Migration and explicit runtime grants applied locally. History/worktree heuristic audit PASS: 379 blobs, no findings; historical binary caveat unchanged.
+- Commit 2a8de59d1074850e368765826bde165a2b501952 PUSHED; remote master matches HEAD. Next: pairing service/API and safe invitation token transport before browser consent workflow.
+
+## Task 02.8g - Server pairing service with real Auth integration
+
+Acceptance: server service hashes opaque sessions/invitation capabilities, validates identifiers and explicit consent, composes authenticated DB commands and completes pairing only after both identities consent; retries preserve result and unrelated/revoked sessions cannot inspect.
+
+- Added server-only PairingService for proposal/create/list/inspect/accept/reject/revoke/confirm. Proposals use random UUID and 256-bit capability; only SHA-256 hashes enter SQL. A retained in-memory proposal enables idempotent creation retry; capability is returned only after DB commit. Decision/confirmation require explicit true consent; final confirmation uses safe integer version and exact recipient. No authorization cache or browser persistence added.
+- Real Auth/runtime integration PASS (1 selected, 15 unrelated skipped; 1.89 seconds): three verified account sessions, create retry, private list/inspect denial, token preview, accept consent requirement/retry, third-party token denial after accept, recipient display name, no Space before creator confirmation, same Space on confirm retry, paired-account new-invite denial and revoked-session read denial. Lint/typecheck/diff check PASS.
+- Remaining: HTTP transport/CSRF/no-store/body limits, stable client retry proposal handling without storage leakage, sanitized domain-error HTTP mapping, abuse controls and desktop/mobile UI. A lost create response currently requires finding/revoking the metadata-only invitation and creating a new capability; no claim of browser workflow completion. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 383 blobs, no findings; historical binary caveat unchanged.
+- Commit e8d90cb5a84038bdb65c38afa37dca216a189417 PUSHED; remote master matches HEAD. Next: pairing HTTP endpoints with protected session/capability transport and meaningful error statuses, then browser UI.
+
+## Task 02.8h - Pairing HTTP transport and sanitized error statuses
+
+Acceptance: pairing routes require current HttpOnly session, same-origin POST and bounded JSON; capabilities are transmitted in POST bodies rather than query strings; consent and participant checks remain server-side; no-store responses and safe error categories.
+
+- Added /api/pairing/{list,create,inspect,accept,reject,revoke,confirm}, composing PairingService from shared server runtime. Only list uses GET. POST enforces Origin/Sec-Fetch-Site, 4096-byte streaming limit, JSON object/type validation and explicit consent. Responses use no-store/Vary Cookie/nosniff/no-referrer. Create generates proposal server-side; lost create response is recoverable through list/revoke/new invitation, not automatic replay of creation.
+- Database wrapper retains sanitized error text and adds a strict SQLSTATE category allowlist (denied/conflict/invalid_input; all others unavailable). Pairing returns 400/403/409/503 without SQL or raw provider details. Existing Auth routes keep their prior handling.
+- PASS production build, final lint/typecheck/diff check, all 5 database adapter tests (including permission/input/unique-conflict/unavailable classification), targeted real HTTP pairing test (3.5 seconds). Test covers three verified sessions, origin/body/consent denial, capability preview, accepted-recipient scope, wrong confirmer, successful confirmation/replay, paired-account new invitation denial and logout invalidation.
+- Preserved editor formatting in existing tests. Remaining: request abuse limits, desktop/mobile pairing UI, invitation history pagination and disconnect/ACL POC. These endpoints are local/development, no production deployment authorized or performed. Stage 02 remains incomplete.
+- Full HTTP project regression PASS: 5/5 (13.8 seconds), covering Auth/MFA/reset/pairing. History/worktree heuristic audit PASS: 386 blobs, no findings; historical binary caveat unchanged.
+- Commit 7a1975950e37b0f53e15ff7bc8c6e0fdfd95840d PUSHED; remote master matches HEAD. Next: desktop/mobile pairing UI with two-party identity confirmation and safe link handling, then abuse controls and remaining security POC.
+
+## Task 02.8i - Desktop/mobile two-party pairing interface
+
+Acceptance: authenticated users create/revoke invitations, recipients inspect inviter identity and accept/reject, and creator explicitly confirms the accepted recipient before Space creation; capabilities stay out of query strings and browser storage.
+
+- Added /account/pairing with required consent checkboxes, participant names/IDs, invitation states, expiry and explicit refresh. Invitation link uses a fragment removed on opening; capability stays in memory, with lost-link guidance to revoke/recreate. Reload preserves server state, not capability. Account navigation links to pairing.
+- PASS lint, production build, typecheck and diff check. Initial React lint findings (effect invocation and render-time ref access) corrected without suppressions. Real Auth/PostgreSQL browser tests PASS desktop/mobile 2/2 (6.6 seconds): independent sessions, consent gates, B acceptance alone does not create Space, A sees B identity and confirms, both see persisted paired state, fragment cleared, no browser storage and no horizontal overflow. Desktop/mobile screenshots inspected locally.
+- Remaining: abuse controls, invitation history pagination, fuller negative-path browser coverage, disconnect/frozen workflow and object ACL security POC. UI requires explicit refresh; no realtime pairing claim. Stage 02 and overall P0 remain incomplete.
+- History/worktree heuristic audit PASS: 392 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit b3dced72f7d42b4e1e745f401fedc36df2bee462 PUSHED; remote master matches HEAD. Next: pairing abuse controls and remaining Stage 02 disconnect/object ACL security POC.
+
+## Task 02.8j - Atomic database pairing request budget
+
+Acceptance: concurrent requests share an account/action budget across sessions and server processes; valid sessions only, bounded private storage, independent revocation budget and deterministic retry interval. Thresholds are deployment security configuration, not new BRD decisions (M10 section 1 / OPEN-M10 security parameters).
+
+- Added migration 0033: private policy and budget tables, forced RLS, execute-only security-definer function with fixed search path. Account comes from session_actor, never caller-supplied identity. One row per account/action; denied requests do not grow rows/counters indefinitely. Missing policy fails closed. No thresholds seeded by migration.
+- Real PostgreSQL targeted test PASS (8.167 seconds): eight concurrent calls across two sessions share exactly three allowed requests, separate actor/action remains available, denied retry interval bounded, elapsed window resets, missing policy/invalid/revoked session denied, runtime role cannot read budget table. Expiry uses synthetic aged DB state.
+- Integration boundary: HTTP is not wired yet; caller must commit budget consumption before running protected commands so failed business operations still consume budget. Next task: local reviewed policy configuration, runtime grant/service and HTTP 429/Retry-After handling with regression tests. No production abuse protection claim. Stage 02 incomplete.
+- Lint/typecheck/diff check PASS. History/worktree heuristic scan PASS: 399 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit 02959b206ec6bf5ef76cac2b72fa49cecafd21fc PUSHED; remote master matches HEAD. Next: wire committed request budgets into pairing HTTP with explicit local policy and 429 tests.
+
+## Task 02.8k - Enforce pairing HTTP request budgets
+
+Acceptance: all authenticated pairing actions consume a committed account/action budget before body validation or domain execution; exhausted budget returns no-store 429 with Retry-After, without starving unrelated actions/accounts.
+
+- Added service consumption and route guard for GET list and all six POST actions. Consumption commits separately, so forbidden capability attempts and invalid bodies cannot refund budget. Existing origin/session checks precede budget; business authorization still rechecks session in its own transaction. Missing policy or database failure returns sanitized 503, never bypasses guard.
+- Local provisioning grants only the narrow function and inserts evaluation policies if absent: per 60-second window create/accept/reject/confirm 10, inspect 30, list 60, revoke 20. These are local engineering trial values, not approved production thresholds; existing configured policies are preserved. Independent revocation budget avoids inspection exhaustion blocking revocation.
+- Applied migration/runtime grants locally. PASS lint, typecheck, production build, diff check and real pairing HTTP + desktop/mobile regression 3/3 (9.9 seconds). HTTP exercises 30 denied inspect attempts followed by 429/positive Retry-After/no-store; same actor list and another actor inspection remain available. Existing consent, CSRF, body limits and logout checks pass.
+- Remaining: UI-specific rate-limit messaging, anonymous/edge abuse protection and production threshold review; current account budget does not claim volumetric DDoS protection. Stage 02 disconnect/frozen/object ACL POC and later stages still pending.
+- History/worktree heuristic audit PASS: 402 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit de53a62a29ea34a72d232a36837f23120bc7d8ce PUSHED; remote master matches HEAD. Editor formatting preserved. Next: rate-limit UI feedback then disconnect/frozen/object ACL foundation.
+
+## Task 02.8l - Pairing rate-limit feedback
+
+Acceptance: HTTP 429 shows a safe Vietnamese retry instruction instead of implying the invitation is invalid; other action budgets and paired state remain usable.
+
+- Added bounded numeric Retry-After handling for POST actions and list, with generic wait fallback for malformed headers. Capability inspection preserves rate-limit errors instead of replacing them with invalid-link guidance. No automatic retries or capability persistence.
+- Real desktop/mobile browser tests exhaust create budget using nine invalid requests after initial create, submit through UI, assert wait message and retained paired state, then refresh independently and clear message. PASS 2/2 (7.7 seconds). Initial test locator matched Next route announcer as well; corrected to scope pairing panel, no application suppression.
+- PASS final lint/typecheck, production build and diff review. History/worktree heuristic audit: 407 blobs, no findings; authorized historical binary caveat unchanged.
+- Stage 02 remains incomplete. Next: disconnect/frozen lifecycle and object ACL security POC; production abuse controls/threshold review remain open.
+- Commit 098d79bb6a4259a2e370db228b5c0ba60e2d93fe PUSHED; remote master matches HEAD. Next: M10 disconnect/frozen lifecycle and object ACL foundation.
+
+## Task 02.9a - Immutable disconnect origin and processing window
+
+Acceptance: M10 D33/D34 foundation records the initiating member and authoritative time once, derives the 30-day processing deadline and cannot commit a disconnect record while Space remains Active. No deletion of partner data.
+
+- Migration 0034 adds private forced-RLS space_disconnects with member/Space restrictive FKs, immutable origin trigger, UTC-derived generated deadline and deferred inactive-Space check. Existing lifecycle guard prevents blind reactivation; membership state cascades consistently. No runtime write grant or public endpoint introduced.
+- Real PostgreSQL target PASS (4.967 seconds): active-Space insertion denied/rolled back, unrelated initiator denied with transition rollback, atomic record plus Disconnecting/Frozen succeeds, two memberships remain frozen, deadline exactly 30 days under non-UTC session, duplicate/update/delete/reactivation denied, RLS hides records from probe role.
+- Initial generated expression using timestamptz arithmetic was rejected by PostgreSQL immutability requirements; corrected to explicit UTC conversion before interval addition. Final lint/typecheck/diff checks PASS.
+- Not a completed disconnect workflow: next tasks must add step-up proof, atomic command/audit/outbox/invite invalidation, read scopes and API/UI; D35 scheduler enforcement requires domain implementation later. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 410 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit 378c9059c6953ee44b4e8dacdfd8988d203c7a19 PUSHED; remote master matches HEAD. Next: step-up-authorized atomic disconnect command and shared-write security boundary.
+
+## Task 02.9b - Internal disconnect reauthentication guard
+
+Acceptance: disconnect authority must bind a live app session to independently signature-verified provider identity and fresh password evidence, plus fresh MFA when enrollment requires it; refreshed token iat alone cannot prove reauthentication.
+
+- Added internal, ungranted disconnect_actor helper. Locks active actor and live session through caller transaction, checks signed password AMR timestamp, checks AAL2 and fresh MFA AMR for verified nonterminal enrollments. Five-minute freshness is a local security profile requiring production review. No provider token storage. This is not an exposed disconnect command.
+- Real PostgreSQL signed synthetic-proof matrix PASS (6.173 seconds): fresh password accepted; missing/old/future/refresh-only AMR, wrong identity/signature, expired proof, missing/stale MFA and revoked session denied; fresh signed TOTP AAL2 accepted. MFA fixture initially reused the session correctly revoked by enrollment verification; fixed fixture to create a fresh session without weakening revocation.
+- Lint/typecheck and diff check PASS. Next: verify actual GoTrue AMR including recovery method, integrate atomic unilateral disconnect command/audit/outbox/invite invalidation, then service/API/UI. Synthetic proofs validate database enforcement only, not real provider interoperability. No P0 completion claim; Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 413 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit b83b102ce6c4ad27b814cdcdfbc5bc237eff44aa PUSHED; remote master matches HEAD. Next: real provider AMR verification before exposing disconnect command.
+
+## Task 02.9c - Real provider disconnect proof compatibility
+
+Acceptance: real local GoTrue password, TOTP and recovery-code proofs pass the internal disconnect guard; password-only proof with verified MFA and revoked app sessions fail.
+
+- Added real provider integration using synthetic verified account and actual MFA enrollment, password login, TOTP challenge and one-time recovery code. Internal helper tested with owner connection without granting it to runtime; no provider proof or code is logged/stored in repository.
+- Initial provider test found actual recovery AMR is mfa/recovery_code, not recovery_code. Added migration 0036 replacing helper allowlist using observed provider contract; preserved applied migration 0035. Applied locally and checksum verification passed.
+- PASS real provider test (2.58 seconds; 16 unrelated skipped): password before MFA accepted, password-only after verification denied, fresh TOTP and recovery proofs accepted, revoked app session denied. Synthetic signed negative-case regression PASS (6.216 seconds); lint/typecheck/diff check PASS.
+- Next: atomic disconnect command with unilateral consent, record/Space transition, invite invalidation, audit/outbox and concurrency tests, then service/API/UI. Stage 02 remains incomplete; no disconnect workflow completion claim.
+- History/worktree heuristic audit PASS: 416 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit 8d7071615e8f6f9969d937172f4660956c6f2e54 PUSHED; remote master matches HEAD. Next: atomic unilateral disconnect command and concurrency boundary.
+
+## Task 02.9d - Atomic unilateral disconnect command
+
+Acceptance: a current member with fresh signed reauthentication and explicit consent stops an Active Space without partner approval; version checks, processing origin, invitation invalidation, receipt, audit and outbox commit atomically and retries do not duplicate effects.
+
+- Migration 0037 adds ungranted internal disconnect_space command. Locks both member accounts in deterministic pairing order, then reauth/session and Space. Does not require partner active session. Transitions through Disconnecting to Frozen, records immutable 30-day window, revokes pending/awaiting invitations involving either member, writes one audit/outbox event with no private content payload.
+- Real Auth/PostgreSQL integration PASS (2.92 seconds, 16 unrelated skipped): real pair and MFA recovery proof, partner logout, false consent/stale version denied, transaction rollback retains Active and no disconnect origin, concurrent identical commands over two DB connections return same Space, Frozen state and stale invite revoked, exactly one audit/event, new conflicting command denied. Existing real password/TOTP/recovery proof checks remain passing.
+- Applied migration locally, checksums verified. Lint/typecheck/diff review PASS. No runtime grant or HTTP endpoint yet. Next: execute-only runtime negative tests, shared-write serialization boundary and scoped read/service/API/UI. D35 queued-domain enforcement remains pending domain models/jobs; no full disconnect/P0 completion claim. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 419 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit d8a8ae13ca8b762c08dd718fce5791c85e3ffa54 PUSHED; remote master matches HEAD. Next: runtime command authorization/negative tests and shared-write boundary before API/UI.
+
+## Task 02.9e - Execute-only disconnect runtime boundary
+
+Acceptance: runtime can execute authorized disconnect with deferred private-table constraints, while false consent, mismatched proof, stale/revoked session, inaccessible Space and raw table/helper access fail safely.
+
+- Local runtime provisioning grants only disconnect_space(text,text,uuid,uuid,bigint,boolean); disconnect_actor and tables remain ungranted. Existing private schema/RLS boundaries retained.
+- Real Auth/runtime integration PASS (3.03 seconds; 16 unrelated skipped): successful concurrent duplicate disconnect now executes through createDatabase with actual restricted runtime login; deferred triggers and idempotency succeed. False consent, stale version, proof from partner, revoked partner session, random nonexistent Space, conflicting command reuse and revoked-session replay denied with sanitized categories. Direct reads of Space/disconnect/invitation/audit tables and direct helper call denied.
+- Lint/typecheck/diff review PASS. Migration command rollback, state/invite and exactly-once audit/outbox assertions remain in same integration flow. No API exposure yet. Next: shared-write lifecycle serialization guard and scoped Space service/read/API/UI. Stage 02 and D35 domain integration remain incomplete.
+- History/worktree heuristic audit PASS: 422 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit 108eda02d439cec25a83b0ba9bfe12422f83b07c PUSHED; remote master matches HEAD. Next: shared-write lifecycle serialization and scoped Space service/API/UI.
+
+## Task 02.9f - Shared-write lifecycle serialization gate
+
+Acceptance: an Active member's shared mutation can retain lifecycle authorization through its transaction; disconnect cannot overtake that transaction, and new writes after Frozen fail. This gate is not object ACL authorization.
+
+- Migration 0038 adds internal lock_active_space_write with deterministic member account SHARE locks, current actor/session recheck and Space SHARE lock held through transaction completion. No public/runtime grant. Future domain commands must call it in the same transaction as object ACL and mutation; separate autocommit checks are insufficient.
+- Real Auth/PostgreSQL integration PASS (3.06 seconds, 16 unrelated skipped): owner-side lifecycle probe transaction acquires gate, restricted runtime disconnect is observed actually blocked through pg_blocking_pids, probe commit releases it, disconnect completes and subsequent gate call is denied. Nonexistent Space and direct runtime helper call denied; concurrent disconnect retry/atomic assertions still pass.
+- This is a lifecycle-lock POC, not proof that any unimplemented M01-M09 mutation is protected. Object permission, scheduled reveal and actual shared-domain writes still require integration and tests. Next: scoped Space read/service/API/UI and object ACL POC. Stage 02 incomplete.
+- Lint/typecheck/diff check PASS; local migration/checksums PASS. History/worktree heuristic audit PASS: 425 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit f86382407ed123322d9152b80f5497c389495e08 PUSHED; remote master matches HEAD. Next: scoped Space read/service/API/UI and object ACL POC.
+
+## Task 02.9g - Membership-scoped Space status reads
+
+Acceptance: current members can inspect Active/Frozen lifecycle metadata and processing deadline without table grants or disclosure of private content; revoked/invalid sessions see no rows.
+
+- Migration 0039 exposes explicit list_my_spaces output fields only: Space ID/state/version/created time, partner ID/display name and disconnect/deadline times. Membership and live session determine scope; inactive partner display name redacted. No email, disconnect initiator/reason, content, capability or grant details. Runtime receives only function EXECUTE.
+- Real Auth/runtime integration PASS (3.27 seconds, 16 unrelated skipped): each member sees its counterpart and exact field allowlist, Active has null disconnect dates, Frozen has a 30-day window, revoked/invalid sessions return empty, fresh partner login retains Frozen metadata. Existing concurrent disconnect/lock/negative assertions remain passing. Local migration and provisioning applied successfully.
+- List is bounded to 100 most recent Spaces; pagination remains future work. Status metadata confers no object read/export permission. Next: Space service and protected API/UI; Stage 02/object ACL POC remain incomplete.
+- Lint/typecheck/diff check PASS. History/worktree heuristic audit PASS: 428 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit d30f600d7229a2be264a4beed787bde3f90bfecc PUSHED; remote master matches HEAD. Next: scoped Space service with credential/MFA reauthentication, then protected API/UI.
+
+## Task 02.9h - Space service with request-scoped reauthentication
+
+Acceptance: server service lists scoped status and invokes disconnect only after valid identifiers/version/consent, live app session, same-account password and required TOTP/recovery verification; provider proof is never returned.
+
+- Added server-only SpaceService. Uses existing AuthProvider and SessionService, canonical session digest, current provider identity and owned factor validation. Database still independently checks signed freshness, membership and session at commit. Returns only spaceId; list uses explicit typed metadata. No runtime/API wiring yet.
+- Real Auth/PostgreSQL integration PASS (4.48 seconds; 16 unrelated skipped): scoped list/revoked-session denial now exercises service, false consent/wrong-account/missing MFA denied, TOTP and fresh recovery-code service retries return exact committed Space ID. Existing atomic initial disconnect and lock-concurrency assertions continue to use runtime DB directly; initial service mutation/browser completion not claimed.
+- Lint/typecheck PASS after correcting nullable timestamp test access; diff review PASS. Next: protected HTTP orchestration and direct first-mutation service coverage, then desktop/mobile disconnect UI. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 432 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit 600f6392c3a0580e838dfadb5c0c0b2abd8b7f4c PUSHED; remote master matches HEAD. Next: first-disconnect service/HTTP coverage and protected lifecycle API/UI.
+
+## Task 02.9i - Protected Space lifecycle HTTP endpoints
+
+Acceptance: current sessions can list only their Spaces; disconnect requires same-origin bounded JSON, explicit consent and credential/MFA reauthentication, with independent committed abuse budget and no secret response.
+
+- Added GET /api/spaces/list and POST /api/spaces/disconnect; shared runtime now composes SpaceService. Session/Origin/Sec-Fetch-Site guards, 4096-byte body cap, typed factor input, no-store/Vary Cookie/nosniff/no-referrer and sanitized error statuses. Response is only spaceId; credentials/provider proofs are never serialized.
+- Migration 0040 extends internal request-policy action allowlist. Local evaluation policies: spaces_list 60/minute and disconnect 10/minute; independent of pairing budgets. Production threshold review remains open. Applied migration/provisioning locally.
+- Real HTTP test PASS (3.0 seconds, total 5.1): member Active status, unrelated list empty, origin/false consent/wrong-account/nonmember denial, partner logout, first successful service mutation to Frozen, identical retry, exact safe response, oversized body denial, exhausted budget returns 429/Retry-After while list still works, post-logout list 401. First run used stale production build and returned 404; rebuilt and reran successfully.
+- Final lint/typecheck, production build and diff check PASS. History/worktree heuristic audit PASS: 435 blobs, no findings; authorized historical binary caveat unchanged. Next: desktop/mobile Space/disconnect interface and MFA HTTP coverage; object ACL POC and Stage 02 remain incomplete.
+- Commit a54c91ede481fdee3fe92f4b1cf88dc68e4f104c PUSHED; remote master matches HEAD. Next: desktop/mobile disconnect UI and MFA HTTP coverage; Stage 02 ACL POC remains pending.
+
+## Task 02.9j - Desktop/mobile Space and disconnect interface
+
+Acceptance: users inspect counterpart/Space identity and lifecycle, explicitly consent and reauthenticate before unilateral disconnect, and both members observe persisted Frozen state and processing deadline.
+
+- Added /account/spaces and account navigation. Displays member-scoped status, counterpart name/ID, Space ID and deadline. Active form explains unilateral stop vs account deletion, 30-day processing and invitation revocation; requires consent, email/password and optional TOTP/recovery input. Credentials are form-local and cleared after submission; command UUID retained in memory per Space/version for retry. Server result is refreshed rather than optimistic state mutation. Handles unauthenticated, no-Space, loading, failure, conflict, MFA-required and rate-limit messages.
+- Real two-browser desktop/mobile tests PASS 2/2 (8.7 seconds): existing pairing flow followed by missing-consent no-op, actual password-authenticated disconnect, removed credential form, partner Frozen visibility, reload/deadline, no horizontal overflow and no browser storage. Local desktop/mobile screenshots inspected. MFA browser variants remain for next task; not claimed covered here.
+- Lint/typecheck/production build/diff review PASS. Existing styling reused. No content inventory/export/disposition UI claimed; later domain integration and object ACL POC still pending. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 441 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit bca56741163f8f8319ec61d1e504fc5f35bed0b9 PUSHED; remote master matches HEAD. Next: MFA/negative-path disconnect browser coverage, then object ACL security POC.
+
+## Task 02.9k - MFA disconnect browser matrix
+
+Acceptance: desktop/mobile disconnect enforces actual account MFA, rejects missing/invalid proof without changing Active state, clears credentials after failure and supports TOTP/recovery completion.
+
+- Parameterized real two-browser pairing/disconnect E2E for password, TOTP and recovery on both viewports. MFA is enabled through real HTTP enrollment, verification, recovery issuance and acknowledgment; no route mocks or fake provider responses.
+- PASS 6/6 (33.6 seconds). Each MFA variant first submits without factor (specific MFA-required message), then invalid factor (generic denial), verifies Active remains and password/code fields clear, then submits valid TOTP or recovery code and observes Frozen/deadline in both browsers. Required consent, reload, storage and overflow assertions remain. Password-only path still passes.
+- Lint/typecheck/diff check PASS. Production code unchanged; reused preceding production build. Stage 02 still needs object ACL/linked-private-data security POC; full domain D35/disposition work remains future integration. Next: begin object permission foundation against approved contracts.
+- History/worktree heuristic audit PASS: 446 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit e6f9541191d30aec6c7f6a2f57a527de72d7fdad PUSHED; remote master matches HEAD. Editor formatting preserved. Next: approved object permission contracts and Stage 02 ACL security POC.
+
+## Task 02.10a - Private-default object ACL registry
+
+Acceptance: M10 D13-D18 / BR-M10-34-48 foundation represents object ownership separately from explicit grants, binds grants to actual Space participants, preserves revocation history and does not infer access from links or membership.
+
+- Migration 0041 adds forced-RLS resources and resource_grants with no public/runtime grants. Resource identity/module/kind/owner immutable; new resources have no grants. Conditional mode is explicit metadata for later fail-closed domain checks, not an unlock override. Each role grant binds resource owner, recipient and exact Space through restrictive foreign keys. No content payload/parent inheritance/Space superadmin field.
+- Grant roles are editor/contributor/commenter/viewer; owner comes from resource ownership. Role/binding immutable; revoke one-way, history deletion denied, a later explicit grant requires a new record. Active duplicate grant prevented. Domain-specific consent/actions are not modeled as role privileges.
+- Real PostgreSQL test PASS (6.110 seconds): default zero grants, immutable owner/module/kind, invalid issuer/Space denial, metadata version increment, actual paired-member grant, role/delete/duplicate denial, no revoked-grant resurrection, explicit replacement retains both records, RLS-hidden resource under probe role.
+- This is schema foundation only. No grant-creation command or effective-permission resolver yet; no claim of complete ACL enforcement across domains. Next: scoped read authorization and linked-private-resource POC, then permission mutations/inspector. Stage 02 incomplete.
+- Lint/typecheck/diff review PASS. History/worktree heuristic audit PASS: 448 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit 49bcadf1d0ad495b22671e26d1338b3162b75c10 PUSHED; remote master matches HEAD. Next: effective read authorization, independent linked-resource checks and ACL security POC.
+
+## Task 02.10b - Current-session object read gate
+
+Acceptance: base read authorization resolves current actor and exact resource grant, denies unknown/private/conditional/deleted resources uniformly, does not inherit another resource's grant, and rechecks revoked sessions/grants.
+
+- Migration 0042 adds internal can_read_resource boolean gate with no public/runtime grant. Standard nondeleted resource owner can read; explicit viewer/commenter/editor grants apply only in their bound Active Space or existing processing-window read scope. Archived/Closed/expired processing is denied by this base gate pending domain disposition rules. Contributor whole-object access is denied until scoped domain resolver exists. No domain action/approval/reveal permission inferred.
+- Real PostgreSQL integration PASS (11.501 seconds): conditional owner/recipient denial, standard owner/grantee access, second Private resource stays denied, unknown resource/invalid session same false result, grant revocation immediate, valid Frozen processing read retained, Archived grantee denial while owner retained, deletion and session revocation deny.
+- Test uses actual registry/grants/sessions/Space rows, but not a complete linked-resource API yet. Next: authorized payload/list/linked-preview POC with execute-only runtime and count/search leakage checks; grant commands and Permission Inspector remain pending. Conditional/Contributor domain support not claimed complete. Stage 02 incomplete.
+- Lint/typecheck/diff review PASS.
+- History/worktree heuristic audit PASS: 451 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit 88eab7ac126cdab0b2e21660ee1f12dbaeaacfde PUSHED; remote master matches HEAD. Next: execute-only authorized payload/linked-preview/count POC, then permission commands and inspector.
+
+## Task 02.10c - Independently authorized resource references
+
+Acceptance: M10 D15 / BR-M10-37/38/41/42 cross-resource reads require both source and target access, without target IDs/type metadata leaking from a shared parent, and unlink does not cascade-delete domain objects.
+
+- Migration 0043 adds private forced-RLS resource_links with restrictive source/target foreign keys and no permission inheritance. visible_resource_links checks the current-session read gate for both endpoints and returns only authorized target ID/module/kind/relation. No hidden-count/placeholder/private metadata is returned. No public/runtime grant yet; future source-specific APIs must also apply domain restrictions.
+- Real PostgreSQL integration PASS (14.953 seconds), using temporary execute-only role: Shared source plus Private target yields empty array like nonexistent source/invalid session; owner sees explicit allowlisted metadata; deliberate target grant exposes one link; revocation restores zero visible links; direct link table read denied. Unlink retains both resource rows. Existing ownership/read/session/lifecycle assertions remain passing.
+- Lint/typecheck/diff check PASS. This covers reference metadata, not domain payload/search/export/storage/realtime integration. Next: authority-preserving permission mutations/inspector and payload/count security POC. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 454 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit 2b4a028479f1c9b5f3802fdc1747e318667b6b79 PUSHED; remote master matches HEAD. Next: permission mutations/inspector and authorized payload/count POC; Stage 02 remains incomplete.
+
+## Task 02.10d - Atomic owner grant revocation
+
+Acceptance: current owner explicitly revokes one grant with version check; recipients cannot act as owner; access change/receipt/audit/outbox commit together and retries do not duplicate effects.
+
+- Migration 0044 adds internal revoke_resource_grant. Locks current active account/session, exact owned resource and grant, validates consent/version, revokes without deleting history and advances resource revision. Same command/fingerprint replays result; conflicting reuse denied. No public/runtime grant yet. Revocation does not require Active Space because it only narrows access.
+- Real PostgreSQL test PASS (18.951 seconds): temporary execute-only role, recipient/invalid session/wrong version/false consent denial, rollback preserves recipient read access, two concurrent identical requests return same grant, read denied after commit, exactly one receipt/audit/outbox and changed-command fingerprint rejection. Prior private/link/lifecycle tests remain passing.
+- Lint/typecheck/diff review PASS. No generic role delegation assumed; delegated editor grant management and domain-specific exceptions remain for scoped policy integration. Next: authenticated grant issuance/inspector and runtime/API security POC. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 457 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit 9e28f4064a170fff14883bc38a3214f33786a3ef PUSHED; remote master matches HEAD. Next: authenticated grant issuance, Permission Inspector and runtime/API ACL POC.
+
+## Task 02.10e - Explicit domain-policy-controlled grant issuance
+
+Acceptance: owner can grant a supported role to the other active Space member only after explicit consent/version validation; mutation participates in disconnect serialization and receipt/audit/outbox are atomic/idempotent.
+
+- Migration 0045 adds private resource_role_policies and internal issue_resource_grant. Empty policy defaults deny issuance until a domain adapter declares supported whole-object roles. Contributor/conditional resources require dedicated scoped/domain paths; this generic command cannot bypass those constraints. It uses existing lifecycle locks, verifies recipient membership/active account and resource ownership, checks source version/deletion/mode, inserts a new grant and increments revision with audit/outbox.
+- Real PostgreSQL integration PASS (25.521 seconds): execute-only probe, missing role policy denied; explicit test M01 diary viewer policy allows owner; recipient acting as owner, self/unrelated recipient, unsupported editor role, stale version and false consent denied; rollback does not grant read; concurrent identical requests return one grant and one receipt/audit/outbox. Earlier revoke/links/read/lifecycle assertions remain passing.
+- Lint/typecheck/diff check PASS. No production domain policies or runtime grants seeded, no API exposed. Next: Permission Inspector and domain payload/read/write security POC; domain-specific Contributor and conditional permissions remain incomplete. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 460 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit c09200cde72dd9c25c11972494778c2b5e940e23 PUSHED; remote master matches HEAD. Next: scoped Permission Inspector and authorized payload/write/aggregate POC.
+
+## Task 02.10f - Non-enumerating base Permission Inspector
+
+Acceptance: actor can inspect its own base resource access, owner can see source-level denial reason, and unauthorized/private/nonexistent resources have identical empty responses without leaking another user's grants.
+
+- Migration 0046 adds internal inspect_resource_access with explicit resource ID/version, own role, base_read_allowed and reason. It reuses current read gate; owner may inspect its conditional/deleted metadata, while nonowners require current read access. Grant role selection respects exact Space lifecycle/processing scope. No arbitrary subject parameter, content, recipient list or grant history exposed; no runtime/public grant yet.
+- Execute-only PostgreSQL probe PASS within ACL integration (29.062 seconds): conditional owner reason with false read, unauthorized/invalid/unknown empty, standard editor role/true read and exact field allowlist, Private target hidden, revoked recipient inspector empty. Base result explicitly does not claim domain-specific action or final content authorization.
+- Initial run passed functional assertions but failed cleanup after temporary database removal; corrected role cleanup to use maintenance connection and removed the exact leftover disposable role. Final lint/typecheck/diff check PASS.
+- Next: payload/list/count and shared-write POC, then runtime/API/Inspector UI. Stage 02 incomplete; Contributor/conditional domain adapters remain required.
+- History/worktree heuristic audit PASS: 463 blobs, no findings; authorized historical binary caveat unchanged.
+- Commit ede03dc7cee0e2d502240d54aafacc6a32daa920 PUSHED; remote master matches HEAD. Next: payload/list/count and write security POC, runtime/API and Inspector UI.
+
+## Task 02.10g - Real payload, search and count authorization POC
+
+Acceptance: an execute-only database reader must return only authorized payload rows; private and unknown detail requests produce the same empty response; search/count cannot expose hidden payloads; new requests after revocation lose content immediately.
+
+- Added disposable PostgreSQL payload schema and restricted reader fixture to the ACL integration test. Two synthetic stored documents exercise the production can_read_resource gate before detail/search/list/aggregate responses. Direct table access is denied. This fixture is a security POC, not a production domain model or completed export feature.
+- Real PostgreSQL integration PASS (31.929 seconds): owner sees two rows, recipient only explicitly shared row; private detail/unknown/invalid session/private search return identical zero-count empty results; revoked child remains hidden; parent revocation immediately removes list, detail and search payloads. Existing grants, Inspector, lifecycle and link assertions also pass.
+- Lint/typecheck/diff check PASS. Runtime/API authorization, Inspector UI, scoped writes, storage and realtime security remain pending. Stage 02 remains incomplete; no domain P0 completion claimed.
+- History/worktree heuristic audit PASS: 466 blobs, no findings; historical binary review limitation remains covered by explicit publication authorization.
+- Commit 44f07b8ecfe12599374f911dd51ccff31dfafc25 PUSHED; remote master matches HEAD. Next: scoped write authorization and revocation concurrency, then runtime/API/Inspector UI. Stage 02 incomplete.
+
+## Task 02.10h - Transaction-scoped shared object edit guard
+
+Acceptance: shared edits require a live session, Active exact Space, nondeleted standard object and current Owner/Editor role; Viewer, revoked grants, private children, invalid sessions and Frozen Space cannot edit.
+
+- Migration 0047 adds internal lock_shared_resource_edit. It takes the lifecycle locks first, then locks the resource through the surrounding transaction, checks owner membership in the exact Space and the current exact-object Editor grant. No public/runtime execution grant. Domain commands must still enforce editable fields/state and domain-specific consent; this gate cannot authorize Seal, approval, reveal or export.
+- PostgreSQL integration PASS (39.249 seconds): execute-only probe allows owner/editor; rejects private child, unknown object/Space, invalid session, conditional resource even for owner, revoked editor, viewer and frozen owner/recipient. Existing payload/read/Inspector/grant/lifecycle assertions pass.
+- Lint/typecheck/diff check PASS. Next task must prove concurrent write/revoke serialization with observed blocking and actual payload mutation; this task verifies permission decisions, not the complete concurrency acceptance criterion. Runtime/API/Inspector UI and storage/realtime POC remain pending. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 468 blobs, no findings; approved historical binary caveat unchanged.
+- Commit f362b09d35982c25d04ac56b9d60bf1b66ce4944 PUSHED; remote master matches HEAD. Next: observed concurrent payload write/revoke test, then runtime/API and Inspector UI.
+
+## Task 02.10i - Observed payload write/revoke concurrency
+
+Acceptance: an authorized write and grant revocation serialize through transaction end; a request after committed revocation cannot mutate payload; duplicate revocation remains idempotent.
+
+- Extended the disposable PostgreSQL payload fixture with an execute-only edit function calling the production shared edit guard before updating stored content. A persistent psql transaction holds an actual recipient edit open while a second connection runs owner revocation.
+- PostgreSQL integration PASS (39.858 seconds): pg_stat_activity confirms the writer is idle inside its transaction; another connection still sees old content; pg_blocking_pids confirms the revoker waits on that exact writer backend. Writer commit persists the edit, revocation then commits, and a subsequent edit fails without changing content. Concurrent replay still returns the original result with one receipt/audit/outbox.
+- Lint/typecheck/diff check PASS. Fixture remains a security POC, not a completed M01 editor or production version-history implementation. Next: runtime ACL service/API and Inspector UI, followed by storage/realtime security POC. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 471 blobs, no findings; approved historical binary caveat unchanged.
+- Commit 26f05115e823e385cd06149b59cad97b3ba3a8d5 PUSHED; remote master matches HEAD. Next: runtime ACL service/API and Inspector UI. Stage 02 incomplete.
+
+## Task 02.10j - Runtime base Permission Inspector service
+
+Acceptance: server service validates identifiers/session token format, queries current self-access with parameterized SQL, hides private/nonexistent targets identically, and runtime receives only the required inspection function privilege.
+
+- Added server-only PermissionService.inspect and auth runtime wiring. Explicit response fields describe base ACL only; domain conditions remain separate. Canonical opaque tokens are hashed before database use, no cached actor/access result, no arbitrary subject argument.
+- Local migrations through 0047 applied with checksum validation; runtime provision now grants inspect_resource_access only, without grants to raw ACL tables or internal read/edit gates.
+- Real runtime database suite PASS: 6 tests, including synthetic owner/private outsider/unknown target/unknown session, malformed input rejection, current conditional state and version, revoked session immediately hidden, direct ACL table and internal gate access denied. Synthetic fixture rows cleaned up in finally.
+- Lint/typecheck/diff check PASS. No HTTP endpoint or UI completed in this task. Next: authenticated Inspector endpoint and desktop/mobile UI with real HTTP tests. Stage 02 incomplete; domain effective permission resolution, storage/realtime POC remain pending.
+- History/worktree heuristic audit PASS: 473 blobs, no findings; approved historical binary caveat unchanged.
+- Commit a4ae2767f3f177bc8e36520eef1212be6b4e41ef PUSHED; remote master matches HEAD. Next: authenticated Inspector HTTP endpoint, then UI. Stage 02 incomplete.
+
+## Task 02.10k - Authenticated Permission Inspector HTTP endpoint
+
+Acceptance: current session required; only self-inspection; inaccessible and nonexistent objects have identical responses; sensitive responses are not cached; request budget applies before lookup.
+
+- Added GET /api/permissions/inspect?resourceId=UUID with live session validation, explicit query shape, cross-site rejection, no-store/Vary Cookie headers, generic errors and base ACL response. No arbitrary subject parameter or payload exposure.
+- Migration 0048 permits a separate permission_inspect request budget. Local provisioning configures 60 requests/60 seconds for evaluation; production threshold review remains pending. Local migration/checksum validation and runtime provisioning PASS.
+- Real HTTP test against production build PASS (1 test, 2.7 seconds): anonymous/revoked 401, owner exact allowlisted metadata, Private/unknown identical 404, malformed/extra subject 400, cross-site 403, no-store and budget 429/Retry-After. Synthetic database fixture removed after test.
+- Lint/typecheck/production build/diff check PASS. History/worktree heuristic audit: 478 blobs, no findings; approved historical binary limitation unchanged.
+- Next: desktop/mobile Permission Inspector UI. Base ACL is not complete domain effective authorization; storage/realtime POC and further Stage 02 gates remain pending. Stage 02 incomplete.
+- Checkpoint: concurrent user commit 29d8c98c99c4eff2615221bebc28a7b7be5aab0d (format code) captured the endpoint, migration and tests plus broader formatting. Preserved without rewriting history. Commit 4ee303a9653d501c2536775c3280866e2369765c contains this task report; PUSHED and remote master verified. Revalidated formatted HEAD: lint/typecheck/build PASS; Inspector HTTP 1/1 PASS (3.0s); heuristic audit 498 blobs, no findings. Next: Inspector UI; Stage 02 incomplete.
+
+## Task 02.10l - Desktop/mobile base Permission Inspector UI
+
+Acceptance: object-scoped UI loads current own role, distinguishes conditional/deleted states, hides inaccessible objects uniformly, clears stale results on refresh and shows login when session is revoked.
+
+- Added /account/permissions/[resourceId] and reusable PermissionPanel using authenticated no-store endpoint. Pending requests are aborted on navigation; results are cleared before each refresh; no browser storage. Existing account styles reused. The object route is ready for links from future domain screens; no technical ID entry form added.
+- Production build, lint/typecheck PASS. Real desktop/mobile browser tests 2/2 PASS (4.1 seconds): owner read metadata, transition to conditional state, refresh removes previous allowed result, private/unknown identical message, revoked session shows login and clears role, no horizontal overflow or local/session storage. Synthetic DB fixture cleaned up.
+- Final desktop/mobile screenshots inspected in ignored .local/permissions-*.png. Base-role display does not claim complete domain effective authorization or completion of M10 D16; source-screen integration and detailed domain actions remain pending.
+- Diff review PASS; heuristic history/worktree audit 498 blobs, no findings; approved historical binary caveat unchanged. Next: grant management runtime/API and security POC storage/realtime. Stage 02 incomplete.
+- Commit f95cba0debb97821685afc20994194dde0621398 PUSHED; remote master matches HEAD. Next: permission grant management runtime/API and remaining security POC gates. Stage 02 incomplete.
+
+## Task 02.10m - Owner-only grant management listing
+
+Acceptance: only current authenticated owner can list unrevoked grants for an exact object; recipient/editor cannot enumerate management metadata; revoked history is omitted; owner can identify grants after disconnect for revocation.
+
+- Migration 0049 adds internal list_owned_resource_grants, fixed search path and no public/runtime execution. Explicit fields: grant ID, current resource version, recipient ID, exact Space ID, role and granted time. These are grant declarations, not a claim of current effective domain access. No private content/profile data or revoked history returned.
+- Real PostgreSQL integration PASS (45.650 seconds): execute-only owner sees exactly the current editor grant and field allowlist; revoked viewer excluded; editor/invalid session/unknown object/private child yield empty lists; committed revocation removes management row; Frozen owner can still list remaining grant while recipient cannot. Prior ACL/payload/concurrency tests remain passing.
+- Lint/typecheck/diff review PASS. Next: wire owner listing and issue/revoke commands to restricted runtime service, then authenticated management API/UI. No delegated editor privilege inferred. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 503 blobs, no findings; approved historical binary caveat unchanged.
+- Commit 7814f49f177a5ec3bec0084430af9d5a1d8cded9 PUSHED; remote master matches HEAD. Next: grant management runtime service/API. Stage 02 incomplete.
+
+## Task 02.10n - Restricted runtime grant management service
+
+Acceptance: server validates explicit consent/version/IDs/role and invokes atomic owner-only database commands; runtime has execution privileges only; no fallback policy or direct ACL table access.
+
+- Extended PermissionService with grants/grant/revoke, canonical token hashing and shared ID/mutation validation. Parameterized functions enforce exact ownership, domain role policy, current session/Space and version. Runtime provisioning grants only owner listing and atomic issue/revoke commands; no ACL table/internal write-gate grants.
+- Local migrations through 0049/checksums and runtime provisioning PASS. Real Auth/runtime integration PASS within disconnect test (final 5.82s run): missing domain policy denied; temporary synthetic policy permits viewer; recipient cannot grant/revoke; false consent rejected; grant retry returns same ID; recipient reads; owner list exact grant/version while recipient list empty; stale revoke conflicts; revoke retry idempotent; recipient read and owner list empty after revoke. Temporary policy removed in finally; immutable synthetic audit/grant history retained locally as existing Auth fixtures.
+- Runtime database suite 6/6 PASS after shared validation refactor. Lint/typecheck/diff review PASS. Next: authenticated management HTTP routes with independent rate budgets/CSRF checks, then consent UI. Stage 02 incomplete; domain policies not seeded as production decisions.
+- History/worktree heuristic audit PASS: 506 blobs, no findings; approved historical binary caveat unchanged.
+- Commit 39c745acce83683405984120d30c01465ec4c74c PUSHED; remote master matches HEAD. Next: grant management HTTP and consent UI. Stage 02 incomplete.
+
+## Task 02.10o - Authenticated grant management HTTP
+
+Acceptance: current sessions and same-origin mutation requests required; consent, IDs, role and version validated; owner-only commands; bounded JSON; independent budgets; no-cache safe responses.
+
+- Added /api/permissions/grants GET and grant/revoke POST using restricted runtime service. GET exposes only owner-scoped list; POST enforces Origin/Sec-Fetch-Site, JSON body <=4096 bytes, role allowlist, explicit confirmed boolean and version. Database error categories mapped to safe HTTP responses; no raw SQL/credentials returned.
+- Migration 0050 adds permission_list/grant/revoke action budgets; local evaluation defaults 60/20/20 per minute, independent from Inspector and each other. Local migration checksum validation/provisioning PASS; production thresholds still require review.
+- Extended real paired-account HTTP integration PASS (final 1 test, 5.9 seconds): missing origin 403, false consent/oversized JSON 400, recipient management 403, owner grant/replay, owner-only listing, recipient read, stale revoke 409, revoke removes read/list, rate limit 429 with Retry-After, grant exhaustion does not block revoke replay. Existing pairing/disconnect lifecycle checks still pass. Temporary test domain policy removed; synthetic immutable fixture history retained locally.
+- Lint/typecheck/production build/diff review PASS. Next: owner consent UI with server-derived sharing choices; domain source integration and storage/realtime security POC remain pending. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 510 blobs, no findings; approved historical binary caveat unchanged.
+- Commit 6c654257207bf3f7220cfade3a8a3e06952e3e49 PUSHED; remote master matches HEAD. Next: owner grant/revoke consent UI and server-derived available sharing options. Stage 02 incomplete.
+
+## Task 02.10p - Server-derived sharing choices
+
+Acceptance: owner receives only an active partner and domain-supported roles for standard undeleted objects without an existing live grant; unrelated actors and absent policy yield no choices. Choices are advisory and issuance must revalidate.
+
+- Migration 0051 adds internal resource_sharing_options with explicit version/Space/recipient ID/display name/role projection. Exact owner session, Active Space, active recipient, standard nondeleted source, declared role policy and no existing live grant required. No public/runtime grant yet. No email or unrelated profile data returned.
+- Real PostgreSQL integration PASS (46.013 seconds): execute-only owner receives exact viewer choice/version after policy exists; missing policy, recipient actor, invalid session, unknown object and unrelated child return empty; conditional source and deactivated recipient denied in rolled-back transactions; choices disappear after grant issuance and remain empty after disconnect. Earlier ACL/concurrency tests pass.
+- Lint/typecheck/diff review PASS. Next: wire choices to runtime/API and implement owner grant/revoke consent UI. No production domain policy seeded. Stage 02 remains incomplete.
+- History/worktree heuristic audit PASS: 515 blobs, no findings; approved historical binary caveat unchanged. Prior commit/push attempt was not executed because automatic approval review hit a usage limit; resuming the same tested task without bypassing review.
+- Commit 4eaa521e3a83388daca41c011009d01d3c7303fe PUSHED; remote master matches HEAD. Approval-review interruption resolved on retry. Next: sharing options runtime/API and owner consent UI. Stage 02 incomplete.
+
+## Task 02.10q - Sharing choices runtime and HTTP
+
+Acceptance: authenticated owner can retrieve server-derived sharing choices via restricted runtime; nonowner/unknown targets yield empty choices; endpoint does not cache results and uses bounded account request budget.
+
+- Added typed PermissionService.options and GET /api/permissions/options?resourceId=UUID. Uses existing permission_list budget (shared with grant-list reads), current session, cross-site rejection, strict query shape and no-store response. Runtime receives only resource_sharing_options execution, no table grant.
+- Local migrations through 0051/checksums and runtime provisioning PASS. Real paired-account HTTP integration PASS (5.4 seconds): exact partner display name/ID, Space, role and version; recipient/unrelated user/unknown object empty; arbitrary subject rejected; existing grant hides choices; revoke restores choice with revision 3. Previous pairing/grant/revoke/disconnect assertions continue passing.
+- Lint/typecheck/production build/diff review PASS. Next: owner grant/revoke consent UI on desktop/mobile. No production domain policies seeded; Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 518 blobs, no findings; approved historical binary caveat unchanged. Initial commit attempt was not executed due to approval-review usage limit; retry through the same review succeeded. Commit 6bdecb7e29af076a78f8a7b6f59de178e6c36db2 PUSHED; remote master matches HEAD. Next: owner consent UI. Stage 02 incomplete.
+
+## Task 02.10r - Owner grant/revoke consent UI
+
+Acceptance: owner manages exact-object grants using server choices, explicit confirmation required for each mutation, stale versions do not silently grant, recipient cannot see management controls, and revoke removes recipient access on new requests.
+
+- Added SharingPanel to owner Inspector with server options/current grants and scoped partner display names, required grant/revoke checkboxes, independent attachment/privacy explanation and external-download revocation limitation. Mutation IDs retained in memory per action/target/version for retry; no browser storage or automatic resubmission. Success reloads current Inspector; conflict/denial/rate/network states are explicit; forms reset after attempts.
+- Real desktop/mobile two-browser tests 4/4 PASS (6.9 seconds final): missing grant/revoke consent leaves DB unchanged; real source revision change returns conflict, refresh/new consent succeeds; owner sees granted recipient, recipient sees Viewer but no management controls, revoke removes recipient inspection; no horizontal overflow/storage. Existing Inspector session/conditional/privacy tests still pass.
+- Initial new conflict assertion failed because generic alert locator matched Next route announcer too; scoped to management region and final suite passed. Final screenshots inspected; scoped checkbox layout corrected and verified. Synthetic immutable fixture history retained locally, sessions revoked and temporary role policy removed.
+- Lint/typecheck/build/diff review PASS. History/worktree heuristic audit 523 blobs, no findings; approved historical binary caveat unchanged. No production domain policy seeded or full domain permission completion claimed. Next: remaining Stage 02 security POC for storage/download/realtime and exit-gate review. Stage 02 incomplete.
+- Commit dadb1da2d0a5f14e8ed4f8f90295f55332127da8 PUSHED; remote master matches HEAD. Next: storage/download/realtime security POC and Stage 02 exit-gate review. Stage 02 incomplete.
+
+## Task 02.11a - Private binary/source authorization bindings
+
+Acceptance: binary identity binds immutably to its own source object; original/preview keys differ; parent access cannot resolve a Private child file; new resolution after revoke/session invalidation is denied.
+
+- Migration 0052 adds deny-by-default binary_objects metadata (resource FK RESTRICT, purpose, private-backend bucket/key identifier, size/hash) and immutable-update guard. Internal resolve_readable_binary checks current source base ACL, returns no row for unauthorized/unknown binary, and has no public/runtime grant. Domain upload validation/finalization and domain permission checks remain mandatory adapters.
+- Real PostgreSQL integration PASS (51.272 seconds): execute-only resolution, distinct original/preview keys, owner access, parent Editor denial, child grant allows both and revocation hides both, invalid/unknown denied, identity rebind denied, raw table denied, owner session revoke hides resolution. Existing ACL/security tests pass.
+- Storage design verification: Supabase docs https://supabase.com/docs/guides/storage/serving/downloads describe signed URL revocation via support; direct signed URL delivery cannot serve as our immediate ACL-revocation gate. Retain private Supabase Storage behind an authenticated download proxy that rechecks access per request; never expose backend credentials or signed backend URLs to browsers.
+- Lint/typecheck/diff review PASS. This task validates metadata authorization only: no actual byte upload/download or Supabase Storage deployment tested yet. Next: local private Storage adapter and real byte download/revocation POC, then realtime active-channel POC. Stage 02 incomplete.
+- History/worktree heuristic audit PASS: 528 blobs, no findings; approved historical binary caveat unchanged.
+- Commit 17ac66d4ee8b114698f1a5162dc2420f54060583 PUSHED; remote master matches HEAD. Next: real private Storage bytes and authenticated download proxy POC. Stage 02 incomplete.
+
+## Task 02.11b - Local private Supabase Storage and real bytes
+
+Acceptance: isolated local vendor Storage database, generated ignored credentials, pinned image, persistent bytes, successful server upload/download, denial of public and unprivileged direct access.
+
+- Added compose.storage.yaml with Supabase Storage v1.81.0 pinned to verified digest, separate PostgreSQL/container/network and metadata/byte volumes, loopback-only API 55435. No app DB credentials or exposed database port. Local lifecycle script generates ignored secrets; no cloud services or real data used.
+- Real Storage integration PASS (0.231 seconds final): random private bucket; exact binary bytes round trip with short-lived service token; anonymous, anon-role and authenticated-role requests denied direct/public read, signing and upload; listing denied or empty. Test cleans only its own bucket and synthetic bytes.
+- First healthcheck resolved localhost to IPv6 while server listened IPv4; fixed to 127.0.0.1. Original waiting compose process ended when replaced; final pinned-image start returned healthy for both services and final integration passed.
+- Lint/typecheck/Python compile/diff review PASS. Git history heuristic audit 531 blobs, no findings; new-file heuristic scan no findings; generated secret paths verified ignored. Historical binary approval/caveat unchanged.
+- Added local operation instructions. This does not complete domain uploads or ACL-revocable downloads. Next: authenticated download proxy and real-byte revoke POC, then realtime active-channel POC. Stage 02 remains incomplete.
+- Commit 031258f8ce3f299ef7e9be9d543cab90befaa808 PUSHED; remote master matches HEAD. Next: authenticated download proxy with real-byte revocation tests. Stage 02 incomplete.
+
+## Task 02.11c - Server-only private Storage transport
+
+Acceptance: actual private Storage bytes read through a trusted server configuration; bounded byte size and SHA-256 verified; unsafe locations/configuration, unauthorized access and cancellation fail closed without exposing provider details.
+
+- Added PrivateStorage transport with server-only import, HTTPS (HTTP loopback only), fixed supported base paths, validated bucket/UUID keys, renewable server credential supplier, no-store fetch, redirect rejection and 30-second timeout. Reads enforce configured size ceiling, exact metadata length and SHA-256 before releasing the buffered result; safe generic errors and response cancellation.
+- Real Supabase Storage tests 2/2 PASS (229ms test time): 8,193 random bytes round trip; wrong hash/shorter or longer expected size/over-limit/missing key/path traversal rejected; authenticated non-service credential denied; canceled request rejected; unsafe configuration errors sanitized. Temporary private bucket cleaned through Storage API.
+- Lint/typecheck/diff review PASS; changed-file secret heuristic scan no findings. No user credentials, backend URLs or provider headers returned to browser. Local operation doc updated.
+- Transport is deliberately not an authorization gate or HTTP endpoint. Next task must apply live source/domain checks around reads; larger-media streaming/range support remains unimplemented. Stage 02 incomplete. Transient next-env.d.ts dev-generation changes were not included.
+- History heuristic audit PASS: 536 blobs, no findings; approved historical binary caveat unchanged.
+- Commit bc42a67ce91bcd45b78f67db4b7a3c170c321e23 PUSHED; remote master matches HEAD. Next: authorized binary resolution/download proxy and real-byte revoke tests. Stage 02 incomplete.
+
+## Task 02.11d - Live ACL around private binary reads
+
+Acceptance: resolve binary only through current session/source ACL, require separate domain download authorization, recheck after backend read, and withhold bytes after committed grant/session revocation during the read.
+
+- Added BinaryDownloadService with strict session/UUID validation, parameterized execute-only resolver, mandatory domain authorizer (no default allow), and repeat binding/ACL/domain checks after verified Storage bytes. Unauthorized/missing/domain-denied results are uniformly null; no backend identity leaves the service result.
+- Runtime provisioning adds only resolve_readable_binary EXECUTE, not raw table privileges. Applied migration 0052 and provisioned local runtime successfully.
+- Real PostgreSQL + Supabase Storage integration suite 3/3 PASS (482ms test time): owner bytes, private outsider/unknown denial without fetching, explicit domain denial, recipient grant bytes, actual revoke command committed between initial ACL check and Storage fetch prevents delivery, later recipient request denied, owner still allowed, session revoked during backend read prevents delivery, raw metadata table denied. Synthetic immutable fixture history retained locally; sessions revoked and test bucket/bytes removed.
+- M02 BRD section 10 explicitly separates Download from View; mandatory domain authorizer preserves that distinction. Test's explicit POC adapter is not a production M02 canDownload implementation. HTTP endpoint, real domain policies, streaming/range and realtime active-channel proof remain pending; Stage 02 incomplete.
+- Lint/typecheck/diff review PASS; changed-file heuristic secret scan no findings. Automatic formatting of transport/test files preserved. Historical scan evidence from preceding task remains applicable to existing history; no history rewrite.
+- Commit 219c729d44685c3629b3f4e212662b6613f13516 PUSHED; remote master matches HEAD. Next: domain-aware download endpoint/security POC. Stage 02 incomplete.
+
+## Task 02.11e - Authenticated binary HTTP boundary POC
+
+Acceptance: real HTTP requests use live sessions, dedicated account budget and authorized binary service; no caching/backend URL leakage; unknown/private responses match; revoke and logout affect subsequent HTTP requests.
+
+- Added reusable Web Request/Response binaryDownloadHandler for domain routes. Requires injected domain-authorized service, live SessionService and committed request budget. GET-only, cross-site/foreign Origin denial, single session cookie, strict UUID/no query, unsupported ranges rejected without size disclosure. Successful bounded downloads are octet-stream attachments with no-store, nosniff, same-origin CORP and sandbox CSP; backend response headers/errors never forwarded.
+- Migration 0053 adds binary_download budget action; local provisioning sets evaluation default 30/minute without overriding existing policy. Local migrations/checksums and provisioning PASS.
+- Real HTTP server + PostgreSQL + Supabase Storage suite 3/3 PASS (511ms): no-cookie401, cross-site/foreignOrigin403, forgedquery400, range416, private/unknown identical404, exact bytes200 even with conditional-cache header, no ETag/location/token/CORS exposure, granted recipient200 then revoked404, budget429 with Retry-After, revoked session401. Existing service mid-read revocation and transport integrity tests remain passing.
+- Initial typecheck caught inferred UUID template type in test helper; explicit string annotation fixed it. Final lint/typecheck/diff review PASS; changed-file heuristic secret scan no findings.
+- This is a real HTTP security POC and reusable handler, not a public catch-all Next route or complete M02 download workflow. Domain canDownload, large-file/range behavior and user-facing domain links remain for their stages. Next: active-channel realtime revocation POC and full Stage 02 exit-gate review. Stage 02 incomplete.
+- Commit ab9a40397b7330d4509f2586d708fba27908c1f8 PUSHED; remote master matches HEAD. Next: realtime active-channel security POC and Stage 02 exit review. Stage 02 incomplete.
+
+## Task 02.12a - Active WebSocket authorization POC
+
+Acceptance: two independent account sessions on real sockets; Private join denied; granted recipient receives server frame; committed revoke blocks next delivery and reconnect; session invalidation closes active channel; parent grant does not authorize Private child.
+
+- Added server-only AuthorizedChannel using pinned ws 8.22.0/types 8.18.2. Exact Origin/session cookie/path gate, required live domain authorization on join and every outbound frame, bounded payload/queue/backpressure, per-client send serialization, safe closure on denial/errors, lifecycle revalidation and 15-second idle authorization recheck. Client writes are explicitly rejected; no arbitrary echo, content polling or cached join capability.
+- Real WebSocket + PostgreSQL integration PASS (186ms final): private/unknown/foreignOrigin denied, parent Viewer cannot join Private child, two accounts receive scoped frame, actual permission revoke prevents recipient receiving next frame (4403) while owner receives it, reconnect denied, client write closes1008, revoked owner session closes4403 and no subsequent delivery. Synthetic immutable fixtures remain local with revoked sessions.
+- Added explicit guard after asynchronous join authorization for shutdown/capacity changes. Lint/typecheck/diff review PASS; changed-file secret heuristic no findings. npm install audit reported zero vulnerabilities; Windows optional dependency cleanup warnings did not prevent install or checks.
+- Transport API verified against official https://github.com/websockets/ws documentation. This is Stage02 read-channel security evidence, not Yjs/Hocuspocus acceptance, CRDT persistence, collaboration writes, awareness or desktop/mobile M01 completion. Those remain Stage05 work. Production domain policy and deployment wiring remain pending.
+- Unrelated automatic formatting changes in existing configs/tests are preserved outside this task commit. Next: Stage02 requirement-by-requirement exit review and remaining security gaps. Stage02 not yet marked complete.
+- Commit a3687d4c3de391c29c5063c1bfe16574d0d85232 PUSHED; remote master matches HEAD. Next: Stage02 exit review and remaining gaps. Stage02 incomplete.
+
+
+## Task 02.13 - Aggregate/export evidence and Stage 02 exit
+
+- Extended execute-only fresh-DB payload POC with sum of visible byte lengths and actual COPY CSV output. Shared parent never includes Private child in sum/export; stale saved selection of IDs yields no rows after revoke; owner still exports own rows. This is security boundary evidence, not completed domain export jobs.
+- These 19 test lines were captured by concurrent user/editor commit ed9e28016a102f533936aedf7cd15fd8d63eb728 (format code), already on origin/master. Preserved it without rewriting history or recreating the change.
+- Final regression: object ACL/aggregate/export test PASS 54.906s; all DB migration/security tests 24/24 PASS 176.016s; Auth integration 17/17 PASS 126.72s; runtime DB 6/6 PASS; HTTP/desktop/mobile E2E 30/30 PASS 2.1m; unit 21/21 PASS; source/registry/audit regression 11/11 PASS. Build/lint/typecheck/Python compile PASS. Storage and active-channel proofs retain passing evidence from immediately preceding tasks.
+- History heuristic audit: 569 blobs, no findings; approved historical binaries unchanged. No cloud/prod credentials or production deployment used.
+- Added STAGE02_SECURITY_REVIEW.md with gate-by-gate authoritative tests and explicit limits. Stage 02 security POC exit PASS; architecture A remains viable for this scope. This does not accept complete M10, domain permission policies, export workflows, M01 realtime editing, M07 finance or M08 capsule.
+- Next ordered stage: STAGE 03 shared platform/M10 journeys. First task: D07/ST-02 own profile fields, source validation and optimistic concurrency, followed by service/API/UI and desktop/mobile negative tests. Avatar/media integration must retain source permissions; no domain AC silently dropped.
+- Commit 0b5a979c556e5615c2971c95e454ad0ea1d348de PUSHED; remote master matches HEAD. Stage02 POC gate complete; next task is Stage03 own-profile foundation. Overall M01–M10 P0 goal remains incomplete.

@@ -10,20 +10,22 @@ import * as Y from "yjs";
 const MAX_UPDATE_BYTES = 1024 * 1024;
 
 export function parseDocumentName(documentName) {
-  const match = /^photobook:([0-9a-f-]{36}):page:([0-9a-f-]{36})$/i.exec(documentName);
+  const match = /^photobook:([0-9a-f-]{36}):page:([0-9a-f-]{36})(?::generation:([1-9][0-9]{0,18}))?$/i.exec(documentName);
   if (!match) throw new Error("Invalid collaboration document name.");
-  return { bookId: match[1], pageId: match[2] };
+  return { bookId: match[1], pageId: match[2], generation: match[3] ?? "1" };
 }
 
-function seedDocument(document, pageId, baseline) {
-  const stableClientId = Number.parseInt(pageId.replaceAll("-", "").slice(-8), 16) >>> 0;
+function seedDocument(document, pageId, baseline, generation) {
+  const identity = generation === "1" ? pageId.replaceAll("-", "").slice(-8) :
+    createHash("sha256").update(`${pageId}:${generation}`).digest("hex").slice(0, 8);
+  const stableClientId = Number.parseInt(identity, 16) >>> 0;
   document.clientID = stableClientId || 1;
   document.getText("page-title").insert(0, baseline.base_title);
   document.getText("page-text").insert(0, baseline.base_text);
   return document;
 }
 
-async function loadDocumentState(client, tokenHash, bookId, pageId) {
+async function loadDocumentState(client, tokenHash, bookId, pageId, generation) {
   const baseline = await client.query(
     "SELECT * FROM app_internal.read_photobook_collaboration_document($1,$2,$3)",
     [tokenHash, bookId, pageId],
@@ -32,7 +34,7 @@ async function loadDocumentState(client, tokenHash, bookId, pageId) {
     "SELECT revision, update_bytes FROM app_internal.read_photobook_collaboration_updates($1,$2,$3)",
     [tokenHash, bookId, pageId],
   );
-  const document = seedDocument(new Y.Doc(), pageId, baseline.rows[0]);
+  const document = seedDocument(new Y.Doc(), pageId, baseline.rows[0], String(generation));
   for (const row of stored.rows) Y.applyUpdate(document, row.update_bytes);
   return { document, baseline: baseline.rows[0] };
 }
@@ -44,17 +46,17 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
     }
     const ticketHash = createHash("sha256").update(token).digest("hex");
     const result = await pool.query(
-      "SELECT * FROM app_internal.resolve_photobook_collaboration_ticket($1,$2,$3)",
+      "SELECT * FROM app_internal.resolve_photobook_ticket_generation($1,$2,$3)",
       [ticketHash, bookId, pageId],
     );
     const access = result.rows[0];
     if (!access?.can_read || !access.can_write) {
       throw new Error("Photobook collaboration access denied.");
     }
-    return { sessionHash: access.session_hash, actorId: access.actor_id };
+    return { sessionHash: access.session_hash, actorId: access.actor_id, generation: access.generation };
   };
 
-  const authorizeSession = async (sessionHash, bookId, pageId) => {
+  const authorizeSession = async (sessionHash, bookId, pageId, generation) => {
     const result = await pool.query(
       "SELECT * FROM app_internal.photobook_collaboration_access($1,$2,$3)",
       [sessionHash, bookId, pageId],
@@ -62,6 +64,13 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
     const access = result.rows[0];
     if (!access?.can_read || !access.can_write) {
       throw new Error("Photobook collaboration access denied.");
+    }
+    const current = await pool.query(
+      "SELECT app_internal.read_photobook_collaboration_generation($1,$2,$3)::text AS generation",
+      [sessionHash, bookId, pageId],
+    );
+    if (String(generation) !== current.rows[0]?.generation) {
+      throw new Error("Photobook collaboration generation changed.");
     }
     return access;
   };
@@ -86,27 +95,29 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
     listenerRetry.unref?.();
   };
   const broadcastPageChange = async ({ bookId, pageId }) => {
-    const documentName = `photobook:${bookId}:page:${pageId}`;
-    const document = server.hocuspocus.documents.get(documentName);
-    if (!document) return;
-    const recipients = document.getConnections();
-    const access = await Promise.all(recipients.map(async (recipient) => {
-      const sessionHash = recipient.context.sessionHash;
-      if (typeof sessionHash !== "string") return { recipient, authorized: false };
-      try {
-        await authorizeSession(sessionHash, bookId, pageId);
-        return { recipient, authorized: true };
-      } catch {
-        return { recipient, authorized: false };
+    for (const [documentName, document] of server.hocuspocus.documents.entries()) {
+      let room;
+      try { room = parseDocumentName(documentName); } catch { continue; }
+      if (room.bookId !== bookId || room.pageId !== pageId) continue;
+      const recipients = document.getConnections();
+      const access = await Promise.all(recipients.map(async (recipient) => {
+        const sessionHash = recipient.context.sessionHash;
+        if (typeof sessionHash !== "string") return { recipient, authorized: false };
+        try {
+          await authorizeSession(sessionHash, bookId, pageId, recipient.context.generation);
+          return { recipient, authorized: true };
+        } catch {
+          return { recipient, authorized: false };
+        }
+      }));
+      const authorized = new Set();
+      for (const entry of access) {
+        if (entry.authorized) authorized.add(entry.recipient);
+        else entry.recipient.close({ code: 4403, reason: "Photobook collaboration access or generation changed." });
       }
-    }));
-    const authorized = new Set();
-    for (const entry of access) {
-      if (entry.authorized) authorized.add(entry.recipient);
-      else entry.recipient.close({ code: 4403, reason: "Photobook collaboration access revoked." });
-    }
-    if (authorized.size > 0) {
-      document.broadcastStateless(JSON.stringify({ type: "page-changed" }), (connection) => authorized.has(connection));
+      if (authorized.size > 0) {
+        document.broadcastStateless(JSON.stringify({ type: "page-changed" }), (connection) => authorized.has(connection));
+      }
     }
   };
   const connectListener = async () => {
@@ -178,14 +189,15 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
     maxDebounce: 0,
     unloadImmediately: true,
     async onAuthenticate({ documentName, token }) {
-      const { bookId, pageId } = parseDocumentName(documentName);
+      const { bookId, pageId, generation } = parseDocumentName(documentName);
       const access = await authorizeTicket(token, bookId, pageId);
+      if (String(access.generation) !== generation) throw new Error("Photobook collaboration generation changed.");
       return { ...access, bookId, pageId };
     },
     async onLoadDocument({ context, documentName }) {
       const { bookId, pageId } = parseDocumentName(documentName);
       const sessionHash = context.sessionHash;
-      await authorizeSession(sessionHash, bookId, pageId);
+      await authorizeSession(sessionHash, bookId, pageId, context.generation);
       const client = await pool.connect();
       let document;
       let keepDocument = false;
@@ -206,13 +218,13 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
     async beforeHandleMessage({ context, document: sharedDocument, documentName, update, connection }) {
       const { bookId, pageId } = parseDocumentName(documentName);
       const sessionHash = context.sessionHash;
-      await authorizeSession(sessionHash, bookId, pageId);
+      await authorizeSession(sessionHash, bookId, pageId, context.generation);
       const recipients = sharedDocument.getConnections();
       const recipientAccess = await Promise.all(recipients.map(async (recipient) => {
         const recipientSession = recipient.context.sessionHash;
         if (typeof recipientSession !== "string") return { recipient, authorized: false };
         try {
-          await authorizeSession(recipientSession, bookId, pageId);
+          await authorizeSession(recipientSession, bookId, pageId, recipient.context.generation);
           return { recipient, authorized: true };
         } catch {
           return { recipient, authorized: false };
@@ -244,8 +256,8 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
         const title = document.getText("page-title").toString();
         const text = document.getText("page-text").toString();
         saved = await client.query(
-          "SELECT * FROM app_internal.apply_photobook_collaboration_update($1,$2,$3,$4,$5,$6,$7)",
-          [sessionHash, bookId, pageId, updateHash, Buffer.from(yUpdate), title, text],
+          "SELECT * FROM app_internal.apply_photobook_collaboration_generation($1,$2,$3,$4,$5,$6,$7,$8)",
+          [sessionHash, bookId, pageId, updateHash, Buffer.from(yUpdate), title, text, context.generation],
         );
         await client.query("COMMIT");
       } catch (error) {

@@ -43,7 +43,7 @@ jobs:
           OURSPACE_CI_FAILURE_PROBE: "1"
         run: |
           set +e
-          output=$(npx playwright test --config playwright.media.config.ts e2e/photobook-ui.spec.ts --project=desktop --grep="Photobook CI failure propagation probe" 2>&1)
+          output=$(npx playwright test --config playwright.media.config.ts e2e/photobooks/books/photobook.spec.ts --project=desktop --grep="Photobook CI failure propagation probe" 2>&1)
           probe_status=$?
           set -e
           printf '%s\n' "$output"
@@ -53,9 +53,9 @@ jobs:
           fi
           echo "The Photobook runner returned non-zero for the deliberate assertion."
       - name: Run Photobook privacy and responsive E2E
-        run: npx playwright test --config playwright.media.config.ts e2e/photobook-ui.spec.ts
+        run: npx playwright test --config playwright.media.config.ts e2e/photobooks/books/photobook.spec.ts
       - name: Run Diary privacy and conflict-safe responsive E2E
-        run: npx playwright test --config playwright.media.config.ts e2e/diary-ui.spec.ts
+        run: npx playwright test --config playwright.media.config.ts e2e/photobooks/diary/diary.spec.ts
       - run: npm run test:database
       - run: npm run auth:start
       - run: npm run test:auth-env
