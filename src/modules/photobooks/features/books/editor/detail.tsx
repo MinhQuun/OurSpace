@@ -11,6 +11,7 @@ import PhotobookAdvancedLayoutEditor from "./advanced-layout-editor";
 import PhotobookTemplateLibrary from "../templates/template-library";
 import PublicationHistory from "../history/publication-history";
 import PhotobookReaderCanvas from "../reader/page-canvas";
+import PhotobookPublishPermissionManager from "../permissions/publish-permission-manager";
 
 type TextElement = { id: string; type: "text"; text: string; role?: "body" | "canvas"; typography?: unknown };
 type BookDetail = { id: string; title: string; description: string | null; orientation: "portrait" | "landscape"; status: string; version: string; can_edit: boolean; can_manage_pages: boolean; can_manage_page_access: boolean; pages: { id: string; pageOrder: number; title: string; version: number; accessMode?: "inherited" | "private"; canManage?: boolean; content: { elements: unknown[]; background?: { type: "background"; color: string } } }[]; deletedPages: { id: string; pageOrder: number; title: string; version: number; accessMode: "inherited" | "private" }[] };
@@ -773,6 +774,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           </Link>
         )}
         {book.can_manage_page_access && <PublicationHistory key={book.id} bookId={book.id} hasUnconfirmedChanges={hasPendingText || hasCanvasDraft} onRestored={loadBook} />}
+        {book.can_manage_page_access && <PhotobookPublishPermissionManager key={book.id} bookId={book.id} />}
         {book.status === "draft" && (
           <>
             <button type="button" onClick={publish} disabled={publishing || changingPageAccess || !canPublish}>

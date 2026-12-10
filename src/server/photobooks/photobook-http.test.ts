@@ -27,6 +27,7 @@ function createHandler(options?: {
     detail: vi.fn(async () => ({ id: bookId, pages: [{ id: "page-1" }] })),
     restorePublication: vi.fn(async () => ({ revisionId: bookId })),
     setPublishGrant: vi.fn(async () => undefined),
+    publishGrantState: vi.fn(async () => ({ version: "7", grants: [] })),
     transitionLifecycle: vi.fn(async (_session, id, input) => ({ bookId: id, action: input.action })),
     updatePageText: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     updatePageLayout: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
@@ -223,6 +224,28 @@ describe("photobook HTTP boundary", () => {
     );
     expect(denied.status).toBe(429);
     expect(limited.photobooks.setPublishGrant).not.toHaveBeenCalled();
+  });
+
+  it("authenticates, budgets, and returns non-cacheable publish-permission state", async () => {
+    const { handler, budgets, photobooks } = createHandler();
+    const response = await handler.publishGrantGET(request(`/api/photobooks/${bookId}/publish-permission`), bookId);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ version: "7", grants: [] });
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_read");
+    expect(photobooks.publishGrantState).toHaveBeenCalledWith("A".repeat(43), bookId);
+
+    const unauthenticated = createHandler({ authenticated: false });
+    expect((await unauthenticated.handler.publishGrantGET(request(`/api/photobooks/${bookId}/publish-permission`), bookId)).status).toBe(401);
+    expect(unauthenticated.photobooks.publishGrantState).not.toHaveBeenCalled();
+
+    const forbidden = createHandler();
+    const denied = await forbidden.handler.publishGrantGET(
+      request(`/api/photobooks/${bookId}/publish-permission`, { headers: { origin: "https://attacker.example" } }),
+      bookId,
+    );
+    expect(denied.status).toBe(403);
+    expect(forbidden.photobooks.publishGrantState).not.toHaveBeenCalled();
   });
   it("issues a scoped collaboration ticket only after authenticated same-origin authorization", async () => {
     const { handler, photobooks, budgets } = createHandler();

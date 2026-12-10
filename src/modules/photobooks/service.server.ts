@@ -55,6 +55,16 @@ export type PhotobookPageMediaInput = {
   variantId: string | null;
   confirmed: true;
 };
+export type PhotobookPublishGrant = {
+  grantId: string;
+  granteeId: string;
+  granteeName: string | null;
+  canPublish: boolean;
+};
+export type PhotobookPublishGrantState = {
+  version: string;
+  grants: PhotobookPublishGrant[];
+};
 const uuid = (value: unknown): value is string =>
   typeof value === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -358,8 +368,13 @@ export class PhotobookService {
       return { publicationId: result.rows[0].publication_id };
     } catch (error) {
       if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (reason === "denied") throw new AuthProviderError("denied");
+      if (reason === "conflict") throw new AuthProviderError("conflict");
+      if (reason === "invalid_input") throw new AuthProviderError("invalid_input");
       const code = (error as { code?: string }).code;
-      if (code === "22023" || code === "40001") throw new AuthProviderError("invalid_input");
+      if (code === "22023") throw new AuthProviderError("invalid_input");
+      if (code === "40001" || code === "23505") throw new AuthProviderError("conflict");
       if (code === "42501") throw new AuthProviderError("denied");
       throw error;
     }
@@ -401,9 +416,38 @@ export class PhotobookService {
         throw new AuthProviderError("denied");
     } catch (error) {
       if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (reason === "denied") throw new AuthProviderError("denied");
+      if (reason === "conflict") throw new AuthProviderError("conflict");
+      if (reason === "invalid_input") throw new AuthProviderError("invalid_input");
       const code = (error as { code?: string }).code;
       if (code === "22023") throw new AuthProviderError("invalid_input");
       if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
+  async publishGrantState(
+    session: string,
+    bookId: string,
+  ): Promise<PhotobookPublishGrantState | null> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId)) throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{
+        book_version: string | number;
+        grants: PhotobookPublishGrant[];
+      }>("SELECT * FROM app_internal.read_photobook_publish_grants($1,$2)", [tokenHash, bookId]);
+      const state = result.rows[0];
+      if (!state) return null;
+      if (!Number.isSafeInteger(Number(state.book_version)) || !Array.isArray(state.grants))
+        throw new Error("Invalid Photobook publish-grant state");
+      return { version: String(state.book_version), grants: state.grants };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const code = (error as { code?: string }).code;
+      if (code === "22023") throw new AuthProviderError("invalid_input");
       if (code === "42501") throw new AuthProviderError("denied");
       throw error;
     }

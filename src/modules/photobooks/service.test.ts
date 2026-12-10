@@ -103,6 +103,15 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it("maps publication authorization and stale-version database results", async () => {
+    for (const [reason, kind] of [["denied", "denied"], ["conflict", "conflict"]] as const) {
+      query.mockRejectedValueOnce(new DatabaseUnavailableError(reason));
+      await expect(
+        service.publish(token, bookId, { commandId, version: 7, confirmed: true }),
+      ).rejects.toMatchObject({ kind });
+    }
+  });
+
   it("restores an owner publication through a confirmed versioned database command", async () => {
     const publicationId = "30000000-0000-4000-8000-000000000002";
     const revisionId = "40000000-0000-4000-8000-000000000002";
@@ -193,6 +202,41 @@ describe("PhotobookService", () => {
       }),
     ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
+  });
+
+  it("reads publish permissions through an owner-scoped state projection", async () => {
+    const grants = [{
+      grantId: "30000000-0000-4000-8000-000000000001",
+      granteeId: "30000000-0000-4000-8000-000000000002",
+      granteeName: "Partner",
+      canPublish: false,
+    }];
+    query.mockResolvedValue({ rows: [{ book_version: "7", grants }] });
+    await expect(service.publishGrantState(token, bookId)).resolves.toEqual({ version: "7", grants });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT * FROM app_internal.read_photobook_publish_grants($1,$2)",
+      [createHash("sha256").update(token).digest("hex"), bookId],
+    );
+
+    query.mockReset();
+    query.mockResolvedValue({ rows: [] });
+    await expect(service.publishGrantState(token, bookId)).resolves.toBeNull();
+    await expect(service.publishGrantState(token, "not-a-book-id")).rejects.toMatchObject({ kind: "invalid_input" });
+  });
+
+  it("preserves publish-grant database conflicts and authorization failures", async () => {
+    const input = {
+      commandId,
+      bookId,
+      granteeId: "30000000-0000-4000-8000-000000000001",
+      canPublish: true,
+      version: 7,
+      confirmed: true,
+    };
+    query.mockRejectedValueOnce(new DatabaseUnavailableError("conflict"));
+    await expect(service.setPublishGrant(token, input)).rejects.toMatchObject({ kind: "conflict" });
+    query.mockRejectedValueOnce(new DatabaseUnavailableError("denied"));
+    await expect(service.setPublishGrant(token, input)).rejects.toMatchObject({ kind: "denied" });
   });
 
   it("issues a random short-lived Book/Page ticket without returning a session token", async () => {

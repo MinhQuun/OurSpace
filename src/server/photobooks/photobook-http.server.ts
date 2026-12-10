@@ -79,6 +79,7 @@ export function photobookHttpHandler(deps: {
         | "publish"
         | "transitionLifecycle"
         | "setPublishGrant"
+        | "publishGrantState"
         | "updatePageText"
         | "updatePageLayout"
         | "acquirePageElementEditLease"
@@ -282,6 +283,18 @@ export function photobookHttpHandler(deps: {
           bookId,
         });
         return json({ updated: true }, 200);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async publishGrantGET(request: NextRequest, bookId: string) {
+      try {
+        const access = await authorize(request, false);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.publishGrantState) return json({ error: "unavailable" }, 503);
+        const state = await deps.photobooks.publishGrantState(access.session, bookId);
+        return state ? json(state) : json({ error: "not_found" }, 404);
       } catch (error) {
         return failure(error);
       }

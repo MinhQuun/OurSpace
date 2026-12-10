@@ -120,6 +120,130 @@ test("PB-12 Book owner grants and revokes sharing from the Photobook editor", as
     await expect(page.getByRole("heading", { name: "Quyền của bạn" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Quản lý chia sẻ" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Cấp quyền", exact: true })).toHaveCount(0);
+    const hiddenPublishState = await page.evaluate(async (id) =>
+      (await fetch(`/api/photobooks/${encodeURIComponent(id)}/publish-permission`)).status,
+    bookId);
+    expect(hiddenPublishState).toBe(404);
+
+    await context.addCookies([
+      {
+        name: "ourspace_session",
+        value: `${ownerSessionId}:${ownerToken}`,
+        url: "http://127.0.0.1:3103",
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
+    await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
+    const publishPermissions = page.getByRole("region", { name: "Quyền xuất bản" });
+    const partnerPublishConsent = publishPermissions.getByRole("checkbox");
+    await expect(partnerPublishConsent).toBeVisible();
+    await expect(publishPermissions).toContainText("Chỉ được sửa nội dung");
+    await db.query("UPDATE m01.photobooks SET version=version+1 WHERE id=$1", [bookId]);
+    await partnerPublishConsent.check();
+    const staleGrantResponse = page.waitForResponse((response) =>
+      response.url().endsWith("/api/photobooks/" + bookId + "/publish-permission") && response.request().method() === "POST",
+    );
+    await publishPermissions.getByRole("button", { name: "Cấp quyền xuất bản" }).click();
+    expect((await staleGrantResponse).status()).toBe(409);
+    await expect(page.getByText(/Photobook vừa thay đổi/)).toBeVisible();
+    expect((await db.query(
+      "SELECT can_publish FROM m10.resource_grants WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL",
+      [bookId, partnerId],
+    )).rows[0].can_publish).toBe(false);
+
+    await partnerPublishConsent.check();
+    const successfulGrantResponse = page.waitForResponse((response) =>
+      response.url().endsWith("/api/photobooks/" + bookId + "/publish-permission") && response.request().method() === "POST",
+    );
+    await publishPermissions.getByRole("button", { name: "Cấp quyền xuất bản" }).click();
+    expect((await successfulGrantResponse).status()).toBe(200);
+    await expect(publishPermissions).toContainText("Được phép xuất bản");
+    expect((await db.query(
+      "SELECT role,can_publish,revoked_at FROM m10.resource_grants WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL",
+      [bookId, partnerId],
+    )).rows[0]).toMatchObject({ role: "editor", can_publish: true, revoked_at: null });
+
+    await context.addCookies([
+      {
+        name: "ourspace_session",
+        value: `${partnerSessionId}:${partnerToken}`,
+        url: "http://127.0.0.1:3103",
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
+    const currentVersion = Number((await db.query("SELECT version FROM m01.photobooks WHERE id=$1", [bookId])).rows[0].version);
+    const unauthorizedPermissionMutation = await page.evaluate(async ({ id, partner, version }) => {
+      const response = await fetch(`/api/photobooks/${encodeURIComponent(id)}/publish-permission`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), granteeId: partner, canPublish: false, version, confirmed: true }),
+      });
+      return response.status;
+    }, { id: bookId, partner: partnerId, version: currentVersion });
+    expect(unauthorizedPermissionMutation).toBe(403);
+    expect((await db.query(
+      "SELECT can_publish FROM m10.resource_grants WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL",
+      [bookId, partnerId],
+    )).rows[0].can_publish).toBe(true);
+    const publishResult = await page.evaluate(async (id) => {
+      const stateResponse = await fetch(`/api/photobooks/${encodeURIComponent(id)}`);
+      const { book } = await stateResponse.json() as { book: { version: string } };
+      const response = await fetch(`/api/photobooks/${encodeURIComponent(id)}/publish`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), version: Number(book.version), confirmed: true }),
+      });
+      return response.status;
+    }, bookId);
+    expect(publishResult).toBe(201);
+    expect((await db.query("SELECT status FROM m01.photobooks WHERE id=$1", [bookId])).rows[0].status).toBe("published");
+
+    await context.addCookies([
+      {
+        name: "ourspace_session",
+        value: `${ownerSessionId}:${ownerToken}`,
+        url: "http://127.0.0.1:3103",
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
+    await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
+    const publishedPermissions = page.getByRole("region", { name: "Quyền xuất bản" });
+    await expect(publishedPermissions).toContainText("Được phép xuất bản");
+    await publishedPermissions.getByRole("checkbox").check();
+    const revokePublishResponse = page.waitForResponse((response) =>
+      response.url().endsWith("/api/photobooks/" + bookId + "/publish-permission") && response.request().method() === "POST",
+    );
+    await publishedPermissions.getByRole("button", { name: "Thu hồi quyền" }).click();
+    expect((await revokePublishResponse).status()).toBe(200);
+    await expect(publishedPermissions).toContainText("Chỉ được sửa nội dung");
+    expect((await db.query(
+      "SELECT role,can_publish,revoked_at FROM m10.resource_grants WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL",
+      [bookId, partnerId],
+    )).rows[0]).toMatchObject({ role: "editor", can_publish: false, revoked_at: null });
+
+    await context.addCookies([
+      {
+        name: "ourspace_session",
+        value: `${partnerSessionId}:${partnerToken}`,
+        url: "http://127.0.0.1:3103",
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
+    const deniedPublishResult = await page.evaluate(async (id) => {
+      const response = await fetch(`/api/photobooks/${encodeURIComponent(id)}/publish`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), version: 99, confirmed: true }),
+      });
+      return response.status;
+    }, bookId);
+    expect(deniedPublishResult).toBe(403);
+    await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
+    await expect(page.getByRole("heading", { name: "Private sharing test" })).toBeVisible();
 
     await context.addCookies([
       {
