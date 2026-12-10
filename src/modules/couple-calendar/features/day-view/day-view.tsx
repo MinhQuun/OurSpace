@@ -116,6 +116,7 @@ export default function DayView() {
           <Link href="/calendar">Tháng</Link>
           <Link href="/calendar/week">Tuần</Link>
           <Link href="/calendar/day" aria-current="page">Ngày</Link>
+          <Link href="/calendar/agenda">Agenda</Link>
         </nav>
       </div>
       <p className={styles.eventCount} aria-live="polite">{dayEvents.length} sự kiện có quyền xem</p>

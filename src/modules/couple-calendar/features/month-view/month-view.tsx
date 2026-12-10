@@ -184,6 +184,8 @@ export default function MonthView() {
         <nav className={styles.viewSwitch} aria-label="Chế độ xem lịch">
           <Link href="/calendar" aria-current="page">Tháng</Link>
           <Link href="/calendar/week">Tuần</Link>
+          <Link href="/calendar/day">Ngày</Link>
+          <Link href="/calendar/agenda">Agenda</Link>
         </nav>
         <div className={styles.toolbar}>
           <div className={styles.monthTitle}>

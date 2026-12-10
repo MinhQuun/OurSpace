@@ -291,6 +291,34 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await page.getByRole("button", { name: "Ngày trước" }).click();
     await expect(page.getByLabel("Đến ngày")).toHaveValue("2028-02-29");
 
+    await page.goto("/calendar/agenda");
+    const agendaReadPromise = page.waitForResponse((response) =>
+      response.url().includes("/api/calendar/events?from=2028-02-29&through=2028-03-13") &&
+      response.request().method() === "GET",
+    );
+    await page.getByLabel("Từ ngày").fill("2028-02-29");
+    const agendaResponse = await agendaReadPromise;
+    expect(agendaResponse.status()).toBe(200);
+    await expect(page.getByRole("heading", { name: /29.*2.*13.*3.*2028/ })).toBeVisible();
+    await expect(page.getByRole("article", { name: /thứ ba, 29 tháng 2, 2028/i }).getByText("Our anniversary", { exact: true })).toBeVisible();
+    await expect(page.getByText("Dinner together", { exact: true })).toBeVisible();
+    await expect(page.getByText("Partner private plan", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Overnight return", { exact: true })).toHaveCount(2);
+    await expect(page.getByText("Tiếp diễn · đến 01:00", { exact: true })).toBeVisible();
+    await expect(page.locator("html")).toHaveJSProperty(
+      "scrollWidth",
+      await page.locator("html").evaluate((node) => node.clientWidth),
+    );
+    const nextAgendaRead = page.waitForResponse((response) =>
+      response.url().includes("/api/calendar/events?from=2028-03-14&through=2028-03-27") &&
+      response.request().method() === "GET",
+    );
+    await page.getByRole("button", { name: "Khoảng thời gian sau" }).click();
+    expect((await nextAgendaRead).status()).toBe(200);
+    await expect(page.getByLabel("Từ ngày")).toHaveValue("2028-03-14");
+    await page.getByRole("button", { name: "Khoảng thời gian trước" }).click();
+    await expect(page.getByLabel("Từ ngày")).toHaveValue("2028-02-29");
+
     await page.goto("/calendar");
     await expect(page.getByRole("heading", { name: "Lịch của chúng mình" })).toBeVisible();
     await page.getByLabel("Đến ngày").fill("2028-02-29");
