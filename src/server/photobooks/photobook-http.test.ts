@@ -57,6 +57,10 @@ function createHandler(options?: {
       token: "A".repeat(43),
       expiresAt: "2026-12-04T04:00:00.000Z",
     })),
+    issuePresenceTicket: vi.fn(async () => ({
+      token: "B".repeat(43),
+      expiresAt: "2026-12-04T04:10:00.000Z",
+    })),
   };
   return {
     handler: photobookHttpHandler({
@@ -301,6 +305,57 @@ describe("photobook HTTP boundary", () => {
     );
     expect(invalidEndpoint.status).toBe(503);
     expect(unsafeEndpoint.photobooks.issueCollaborationTicket).not.toHaveBeenCalled();
+  });
+
+  it("issues a privacy-safe Book presence ticket only for authenticated same-origin callers", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const response = await handler.presenceTicketPOST(
+      request(`/api/photobooks/${bookId}/presence`, { method: "POST" }),
+      bookId,
+    );
+    expect(response.status).toBe(201);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({
+      token: "B".repeat(43),
+      expiresAt: "2026-12-04T04:10:00.000Z",
+      websocketUrl: "wss://collaboration.example/ws",
+    });
+    expect(photobooks.issuePresenceTicket).toHaveBeenCalledWith("A".repeat(43), bookId);
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+
+    const malformed = await handler.presenceTicketPOST(
+      request(`/api/photobooks/${bookId}/presence?unexpected=1`, { method: "POST" }),
+      bookId,
+    );
+    expect(malformed.status).toBe(400);
+    expect(photobooks.issuePresenceTicket).toHaveBeenCalledTimes(1);
+
+    const anonymous = createHandler({ authenticated: false });
+    expect((await anonymous.handler.presenceTicketPOST(
+      request(`/api/photobooks/${bookId}/presence`, { method: "POST" }), bookId,
+    )).status).toBe(401);
+    expect(anonymous.photobooks.issuePresenceTicket).not.toHaveBeenCalled();
+
+    const crossSite = createHandler();
+    expect((await crossSite.handler.presenceTicketPOST(
+      request(`/api/photobooks/${bookId}/presence`, {
+        method: "POST",
+        headers: { origin: "https://outside.example", "sec-fetch-site": "cross-site" },
+      }), bookId,
+    )).status).toBe(403);
+    expect(crossSite.photobooks.issuePresenceTicket).not.toHaveBeenCalled();
+
+    const limited = createHandler({ allowed: false });
+    expect((await limited.handler.presenceTicketPOST(
+      request(`/api/photobooks/${bookId}/presence`, { method: "POST" }), bookId,
+    )).status).toBe(429);
+    expect(limited.photobooks.issuePresenceTicket).not.toHaveBeenCalled();
+
+    const missingEndpoint = createHandler({ omitCollaborationWebSocketUrl: true });
+    expect((await missingEndpoint.handler.presenceTicketPOST(
+      request(`/api/photobooks/${bookId}/presence`, { method: "POST" }), bookId,
+    )).status).toBe(503);
+    expect(missingEndpoint.photobooks.issuePresenceTicket).not.toHaveBeenCalled();
   });
 
   it("authenticates and rate-limits Page media placement commands", async () => {

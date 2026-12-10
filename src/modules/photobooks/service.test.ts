@@ -263,6 +263,30 @@ describe("PhotobookService", () => {
       ],
     );
   });
+  it("issues a random short-lived Book presence ticket and stores only its hash", async () => {
+    const expiresAt = new Date("2026-12-04T04:10:00.000Z");
+    query.mockResolvedValue({ rows: [{ issue_photobook_presence_ticket: expiresAt }] });
+
+    const ticket = await service.issuePresenceTicket(token, bookId);
+
+    expect(ticket.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(ticket.token).not.toBe(token);
+    expect(ticket.expiresAt).toBe(expiresAt.toISOString());
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.issue_photobook_presence_ticket($1,$2,$3)",
+      [
+        createHash("sha256").update(token).digest("hex"),
+        bookId,
+        createHash("sha256").update(ticket.token).digest("hex"),
+      ],
+    );
+  });
+  it("maps presence ticket denial and invalid input without leaking database errors", async () => {
+    query.mockRejectedValueOnce(new DatabaseUnavailableError("denied"));
+    await expect(service.issuePresenceTicket(token, bookId)).rejects.toMatchObject({ kind: "denied" });
+    await expect(service.issuePresenceTicket(token, "not-a-book-id")).rejects.toMatchObject({ kind: "invalid_input" });
+  });
+
   it("validates and stores an image placement without accepting binary fields", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";

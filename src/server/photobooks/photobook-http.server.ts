@@ -108,6 +108,7 @@ export function photobookHttpHandler(deps: {
         | "deletePage"
         | "restorePage"
         | "issueCollaborationTicket"
+        | "issuePresenceTicket"
       >
     >;
 }) {
@@ -660,6 +661,22 @@ export function photobookHttpHandler(deps: {
           bookId,
           pageId,
         );
+        return json({ ...ticket, websocketUrl }, 201);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+
+
+    async presenceTicketPOST(request: NextRequest, bookId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.issuePresenceTicket) return json({ error: "unavailable" }, 503);
+        const websocketUrl = collaborationEndpoint(deps.collaborationWebSocketUrl);
+        if (!websocketUrl) return json({ error: "unavailable" }, 503);
+        const ticket = await deps.photobooks.issuePresenceTicket(access.session, bookId);
         return json({ ...ticket, websocketUrl }, 201);
       } catch (error) {
         return failure(error);
