@@ -319,6 +319,10 @@ try {
   await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal(Number((await pool.query(
     "SELECT count(*)::int AS count FROM m01.photobook_collaboration_updates WHERE page_id=$1", [PAGE_ID],
+  )).rows[0].count), 0);
+  assert.equal(Number((await pool.query(
+    "SELECT jsonb_array_length(updates) AS count FROM m01.photobook_collaboration_archives WHERE page_id=$1 AND generation=1",
+    [PAGE_ID],
   )).rows[0].count), beforeDeniedUpdate);
   assert.equal((await pool.query("SELECT title FROM m01.pages WHERE id=$1", [PAGE_ID])).rows[0].title, expectedText);
 

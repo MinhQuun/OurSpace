@@ -366,20 +366,20 @@ export class PhotobookService {
     session: string,
     bookId: string,
     pageId: string,
-  ): Promise<{ token: string; expiresAt: string }> {
+  ): Promise<{ token: string; expiresAt: string; generation: string }> {
     const sessionHash = sessionDigest(session);
     if (!uuid(bookId) || !uuid(pageId)) throw new AuthProviderError("invalid_input");
     const token = randomBytes(32).toString("base64url");
     const ticketHash = createHash("sha256").update(token).digest("hex");
     try {
-      const result = await this.db.query<{ expires_at: Date }>(
-        "SELECT app_internal.issue_photobook_collaboration_ticket($1,$2,$3,$4) AS expires_at",
+      const result = await this.db.query<{ expires_at: Date; generation: string }>(
+        "SELECT * FROM app_internal.issue_photobook_generation_ticket($1,$2,$3,$4)",
         [sessionHash, bookId, pageId, ticketHash],
       );
       const expiresAt = result.rows[0]?.expires_at;
       if (!(expiresAt instanceof Date) || !Number.isFinite(expiresAt.getTime()))
         throw new AuthProviderError("unavailable");
-      return { token, expiresAt: expiresAt.toISOString() };
+      return { token, expiresAt: expiresAt.toISOString(), generation: result.rows[0].generation };
     } catch (error) {
       if (error instanceof AuthProviderError) throw error;
       const code = (error as { code?: string }).code;

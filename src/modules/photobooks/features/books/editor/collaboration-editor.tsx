@@ -7,7 +7,7 @@ import * as Y from "yjs";
 import styles from "../photobook-shared.module.css";
 import { createPageUndoManager, PAGE_EDIT_ORIGIN } from "./collaboration-undo";
 
-type TicketResponse = { token: string; expiresAt: string; websocketUrl: string };
+type TicketResponse = { token: string; expiresAt: string; websocketUrl: string; generation: string };
 type EditorStatus = "connecting" | "offline" | "saving" | "saved" | "error";
 
 function collaborationPath(bookId: string, pageId: string) {
@@ -119,13 +119,16 @@ export default function PhotobookCollaborationEditor({
         websocket = new HocuspocusProviderWebsocket({ url: ticket.websocketUrl });
         let nextTicket: string | null = ticket.token;
         provider = new HocuspocusProvider({
-          name: `photobook:${bookId}:page:${pageId}`,
+          name: `photobook:${bookId}:page:${pageId}${ticket.generation === "1" ? "" : `:generation:${ticket.generation}`}`,
           document,
           websocketProvider: websocket,
           token: async () => {
             const current = nextTicket;
             nextTicket = null;
-            return current ?? (await getTicket()).token;
+            if (current) return current;
+            const renewed = await getTicket();
+            if (renewed.generation !== ticket.generation) throw new Error("forbidden");
+            return renewed.token;
           },
         });
 

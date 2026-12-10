@@ -4165,6 +4165,8 @@ COMMIT;""",self.database)
             repeat('a',64),'{book}','{page}',repeat('e',64))""")
         self.assertEqual(query(f"""SELECT generation FROM app_internal.resolve_photobook_ticket_generation(
             repeat('e',64),'{book}','{page}')"""), '2')
+        query(f"""SELECT app_internal.read_photobook_collaboration_document(
+            repeat('a',64),'{book}','{page}')""")
         self.assertEqual(apply(2, 'd', 'New generation'), 't')
 
     def test_m01_owner_publication_preview(self):
@@ -5375,7 +5377,8 @@ COMMIT;""",self.database)
         published_write=sql(f"SELECT can_write::text FROM app_internal.photobook_collaboration_access('{token_hashes[0]}','{viewer_book}','{viewer_page}');",self.database)
         self.assertEqual(published_write,'false')
         print('M01 realtime POC:',json.dumps(measured,sort_keys=True))
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_collaboration_updates WHERE book_id='{book}' AND page_id='{page}';",self.database),'2')
+        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_collaboration_updates WHERE book_id='{book}' AND page_id='{page}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT jsonb_array_length(updates) FROM m01.photobook_collaboration_archives WHERE page_id='{page}' AND generation=1;",self.database),'2')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE resource_id='{page}' AND action='photobook.collaboration.update';",self.database),'2')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE source_id='{page}' AND event_type='photobook.collaboration.updated';",self.database),'2')
         self.assertEqual(sql(f"SELECT count(*) FROM m01.pages p CROSS JOIN LATERAL jsonb_array_elements(p.content->'elements') element(value) WHERE p.id='{page}' AND ((value->>'id'='{collaboration_text_element}' AND value->>'role'='body' AND value->>'text' IS NOT NULL AND value->>'text'<>'Freeform layer added after collaboration opened') OR (value->>'id'='{freeform_text_element}' AND value->>'role'='canvas' AND value->>'text'='Freeform layer added after collaboration opened'));",self.database),'2')

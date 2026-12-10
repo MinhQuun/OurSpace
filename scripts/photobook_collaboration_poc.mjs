@@ -10,20 +10,22 @@ import * as Y from "yjs";
 const MAX_UPDATE_BYTES = 1024 * 1024;
 
 export function parseDocumentName(documentName) {
-  const match = /^photobook:([0-9a-f-]{36}):page:([0-9a-f-]{36})$/i.exec(documentName);
+  const match = /^photobook:([0-9a-f-]{36}):page:([0-9a-f-]{36})(?::generation:([1-9][0-9]{0,18}))?$/i.exec(documentName);
   if (!match) throw new Error("Invalid collaboration document name.");
-  return { bookId: match[1], pageId: match[2] };
+  return { bookId: match[1], pageId: match[2], generation: match[3] ?? "1" };
 }
 
-function seedDocument(document, pageId, baseline) {
-  const stableClientId = Number.parseInt(pageId.replaceAll("-", "").slice(-8), 16) >>> 0;
+function seedDocument(document, pageId, baseline, generation) {
+  const identity = generation === "1" ? pageId.replaceAll("-", "").slice(-8) :
+    createHash("sha256").update(`${pageId}:${generation}`).digest("hex").slice(0, 8);
+  const stableClientId = Number.parseInt(identity, 16) >>> 0;
   document.clientID = stableClientId || 1;
   document.getText("page-title").insert(0, baseline.base_title);
   document.getText("page-text").insert(0, baseline.base_text);
   return document;
 }
 
-async function loadDocumentState(client, tokenHash, bookId, pageId) {
+async function loadDocumentState(client, tokenHash, bookId, pageId, generation) {
   const baseline = await client.query(
     "SELECT * FROM app_internal.read_photobook_collaboration_document($1,$2,$3)",
     [tokenHash, bookId, pageId],
@@ -32,7 +34,7 @@ async function loadDocumentState(client, tokenHash, bookId, pageId) {
     "SELECT revision, update_bytes FROM app_internal.read_photobook_collaboration_updates($1,$2,$3)",
     [tokenHash, bookId, pageId],
   );
-  const document = seedDocument(new Y.Doc(), pageId, baseline.rows[0]);
+  const document = seedDocument(new Y.Doc(), pageId, baseline.rows[0], String(generation));
   for (const row of stored.rows) Y.applyUpdate(document, row.update_bytes);
   return { document, baseline: baseline.rows[0] };
 }
@@ -185,8 +187,9 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
     maxDebounce: 0,
     unloadImmediately: true,
     async onAuthenticate({ documentName, token }) {
-      const { bookId, pageId } = parseDocumentName(documentName);
+      const { bookId, pageId, generation } = parseDocumentName(documentName);
       const access = await authorizeTicket(token, bookId, pageId);
+      if (String(access.generation) !== generation) throw new Error("Photobook collaboration generation changed.");
       return { ...access, bookId, pageId };
     },
     async onLoadDocument({ context, documentName }) {
