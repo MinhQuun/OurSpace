@@ -4169,6 +4169,64 @@ COMMIT;""",self.database)
             repeat('a',64),'{book}','{page}')""")
         self.assertEqual(apply(2, 'd', 'New generation'), 't')
 
+    def test_m01_book_presence_tickets_and_private_projection(self):
+        migrate(database=self.database)
+        seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        editor='10000000-0000-4000-8000-000000000002'
+        outsider=str(uuid.uuid4())
+        invitation,space,grant,name_grant=[str(uuid.uuid4()) for _ in range(4)]
+        owner_hash='a'*64
+        editor_hash='b'*64
+        outsider_hash='c'*64
+        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO m10.accounts(id,state) VALUES ('{outsider}','active');",self.database)
+        sql(f"INSERT INTO m10.profiles(user_id,display_name) VALUES ('{owner}','Owner presence name'),('{editor}','Editor presence name'),('{outsider}','Outsider presence name') ON CONFLICT(user_id) DO UPDATE SET display_name=excluded.display_name;",self.database)
+        sql(f"""BEGIN;
+        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('d',64));
+        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{editor}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{editor}',2);
+        COMMIT;""",self.database)
+        for account,token_hash in [(owner,owner_hash),(editor,editor_hash),(outsider,outsider_hash)]:
+            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}','{token_hash}',now()+interval '1 hour');",self.database)
+
+        book=sql(f"SELECT app_internal.register_photobook('{owner_hash}','{uuid.uuid4()}','Presence fixture',NULL,'portrait');",self.database)
+        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{book}','{owner}','{editor}','{space}','editor'); UPDATE m01.pages SET access_mode='private' WHERE id='{page}';",self.database)
+
+        owner_ticket='1'*64
+        editor_ticket='2'*64
+        self.assertEqual(sql(f"SELECT app_internal.issue_photobook_presence_ticket('{owner_hash}','{book}','{owner_ticket}') > clock_timestamp();",self.database),'t')
+        self.assertEqual(sql(f"SELECT app_internal.issue_photobook_presence_ticket('{editor_hash}','{book}','{editor_ticket}') > clock_timestamp();",self.database),'t')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SELECT app_internal.issue_photobook_presence_ticket('{outsider_hash}','{book}','{'3'*64}');",self.database)
+        self.assertEqual(sql(f"SELECT session_hash||':'||actor_id::text FROM app_internal.resolve_photobook_presence_ticket('{owner_ticket}','{book}');",self.database),f"{owner_hash}:{owner}")
+        self.assertEqual(sql(f"SELECT session_hash||':'||actor_id::text FROM app_internal.resolve_photobook_presence_ticket('{editor_ticket}','{book}');",self.database),f"{editor_hash}:{editor}")
+
+        projection=f"'{editor_hash}','{owner_hash}','{book}','{page}'"
+        hidden=sql(f"SELECT coalesce(display_name,'<null>')||':'||(page_order IS NOT NULL)::text||':'||(page_title IS NOT NULL)::text FROM app_internal.read_photobook_presence_projection({projection});",self.database)
+        self.assertEqual(hidden,'<null>:false:false')
+        sql(f"INSERT INTO m10.profile_field_grants(id,profile_id,field,grantee_id,space_id) VALUES ('{name_grant}','{owner}','display_name','{editor}','{space}'); UPDATE m01.pages SET access_mode='inherited' WHERE id='{page}';",self.database)
+        visible=sql(f"SELECT coalesce(display_name,'<null>')||':'||(page_order IS NOT NULL)::text||':'||(page_title IS NOT NULL)::text FROM app_internal.read_photobook_presence_projection({projection});",self.database)
+        self.assertEqual(visible,'Owner presence name:true:true')
+        sql(f"UPDATE m10.profile_field_grants SET revoked_at=clock_timestamp() WHERE id='{name_grant}';",self.database)
+        self.assertEqual(sql(f"SELECT count(*) FROM m10.profile_field_grants WHERE id='{name_grant}' AND revoked_at IS NULL;",self.database),'0')
+        revoked_name=sql(f"SELECT coalesce(display_name,'<null>') FROM app_internal.read_photobook_presence_projection({projection});",self.database)
+        self.assertEqual(revoked_name,'<null>')
+        sql(f"UPDATE m01.pages SET access_mode='private' WHERE id='{page}';",self.database)
+        hidden_page=sql(f"SELECT (page_order IS NULL)::text||':'||(page_title IS NULL)::text FROM app_internal.read_photobook_presence_projection({projection});",self.database)
+        self.assertEqual(hidden_page,'true:true')
+
+        expired_ticket='4'*64
+        sql(f"SELECT app_internal.issue_photobook_presence_ticket('{owner_hash}','{book}','{expired_ticket}'); UPDATE m01.photobook_presence_tickets SET created_at=clock_timestamp()-interval '2 seconds',expires_at=clock_timestamp()-interval '1 second' WHERE token_hash='{expired_ticket}';",self.database)
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.resolve_photobook_presence_ticket('{expired_ticket}','{book}');",self.database),'0')
+        revoked_ticket='5'*64
+        sql(f"SELECT app_internal.issue_photobook_presence_ticket('{editor_hash}','{book}','{revoked_ticket}'); UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.resolve_photobook_presence_ticket('{revoked_ticket}','{book}');",self.database),'0')
+        self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.issue_photobook_presence_ticket(text,uuid,text)','EXECUTE')::text||':'||has_function_privilege('ourspace_runtime','app_internal.resolve_photobook_presence_ticket(text,uuid)','EXECUTE')::text||':'||has_function_privilege('ourspace_runtime','app_internal.read_photobook_presence_projection(text,text,uuid,uuid)','EXECUTE')::text;",self.database),'true:true:true')
+        self.assertEqual(sql("SELECT has_table_privilege('ourspace_runtime','m01.photobook_presence_tickets','SELECT');",self.database),'f')
     def test_m01_owner_publication_preview(self):
         migrate(database=self.database)
         seed(self.database)
