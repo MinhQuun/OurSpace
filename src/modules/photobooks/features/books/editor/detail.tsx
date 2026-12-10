@@ -764,6 +764,14 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
         <p className={styles.privacy}>
           🔒 {book.status === "published" ? "Bản đã xuất bản" : "Riêng tư · Bản nháp"} · {book.orientation === "portrait" ? "Khổ dọc" : "Khổ ngang"}
         </p>
+        {book.can_manage_page_access && (
+          <Link
+            className={styles.openLink}
+            href={`/account/permissions/${encodeURIComponent(book.id)}`}
+          >
+            Quản lý chia sẻ photobook <span aria-hidden="true">→</span>
+          </Link>
+        )}
         {book.can_manage_page_access && <PublicationHistory key={book.id} bookId={book.id} hasUnconfirmedChanges={hasPendingText || hasCanvasDraft} onRestored={loadBook} />}
         {book.status === "draft" && (
           <>
