@@ -15,7 +15,7 @@ The scheduled cleanup workflow is in `.github/workflows/media-export-cleanup.yml
 6. Optionally set repository variable `M02_EXPORT_CLEANUP_BATCH_SIZE` to a positive integer from 1 to 1000. The default is 100.
 7. Run **M02 expired export cleanup** with `workflow_dispatch` while the enable variable is still false to confirm the workflow is visible and correctly skipped. Then set `M02_EXPORT_CLEANUP_ENABLED=true` and dispatch it again.
 8. Confirm the Actions run succeeds and its log reports bounded expired-artifact/orphan-part counts. Confirm repository failure notifications are enabled so a failed run is visible to the operator. The hourly schedule retries work released after Storage/database errors; expired database leases recover claims after a runner crash.
-9. Verify one expired artifact is removed while a still-active artifact, source media, and export job history remain intact. Record the production run and test evidence in `Docs/04_OURSPACE_REVIEW_FINDINGS.md` before marking REV-0015 verified.
+9. Verify one expired artifact is removed while a still-active artifact, source media, and export job history remain intact. Record production evidence in `Docs/ReviewFindings/Stage-04-Media-Library.md` and update the summary/status in `Docs/04_OURSPACE_REVIEW_FINDINGS.md` before marking REV-0015 verified.
 
 ## Disable the schedule
 

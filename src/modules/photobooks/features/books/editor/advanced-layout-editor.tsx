@@ -464,7 +464,7 @@ export default function PhotobookAdvancedLayoutEditor({
   ): Promise<boolean> => {
     if (
       saving ||
-      pending ||
+      (!retry && pending) ||
       transformSaving ||
       transformPending ||
       textEditSaving ||

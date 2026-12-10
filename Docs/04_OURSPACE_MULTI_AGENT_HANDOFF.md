@@ -18,10 +18,10 @@ Cả hai AI phải sử dụng cùng một workspace và tham chiếu:
 1. Git và code hiện tại — nguồn xác minh trạng thái triển khai.
 2. BRD, Approved Policies và Goal — nguồn yêu cầu chính thức.
 3. `Docs/03_OURSPACE_BUILD_REPORT.md` — chỉ mục trạng thái chung; báo cáo stage có nội dung nằm tại `Docs/BuildReports/Stage-XX-<ten-nghiep-vu>.md` và được liên kết trong bảng stage.
-4. `Docs/04_OURSPACE_REVIEW_FINDINGS.md` — review findings cần đọc trước mỗi lượt sửa/fix; đây là kết quả review, không thay thế quyết định nghiệp vụ approved.
+4. `Docs/04_OURSPACE_REVIEW_FINDINGS.md` — chỉ mục findings; hồ sơ theo stage ở `Docs/ReviewFindings/Stage-XX-*.md`, log theo ngày ở `Docs/ReviewFindings/History/`.
 5. Knowns MCP — quản lý task, trạng thái, quyết định kỹ thuật và ngữ cảnh.
 
-Trước khi sửa lỗi hoặc bắt đầu lát cắt mới, agent phải đọc chỉ mục Build Report, báo cáo của stage đang triển khai hoặc stage gần nhất chưa đạt, và toàn bộ Review Findings hiện có. Xác minh finding còn mở với code/test và ưu tiên xử lý finding đã xác nhận. Nếu review không có finding đã xác nhận, agent tiếp tục từ stage chưa đạt; không dừng chỉ để xin xác nhận thường lệ. Nếu stage bắt đầu chưa có báo cáo, tạo file chi tiết theo mã và tên nghiệp vụ của stage, rồi liên kết từ chỉ mục.
+Trước khi sửa lỗi hoặc bắt đầu lát cắt mới, agent phải đọc chỉ mục Build Report, báo cáo stage đang triển khai/gần nhất chưa đạt, chỉ mục Review Findings, nhật ký review mới nhất và toàn bộ hồ sơ chứa finding `OPEN` hoặc `FIXED_PENDING_REVIEW`. Đối chiếu finding liên quan với code/test và nguồn approved. Nếu stage chưa có báo cáo, tạo file chi tiết theo mã và tên nghiệp vụ rồi liên kết từ chỉ mục.
 
 Không được coi lịch sử chat riêng của một AI là nguồn tiến độ duy nhất.
 

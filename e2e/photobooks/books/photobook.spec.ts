@@ -2561,6 +2561,32 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     expect(Number((await db.query("SELECT version FROM m01.pages WHERE id = " + String.fromCharCode(36) + "1", [pageId])).rows[0].version)).toBe(versionBeforeRetry + 1);
     await ownerPage.unroute("**/elements/*/transform");
 
+    const layoutCommands: unknown[] = [];
+    await ownerPage.route("**/elements/*/layout", async (route) => {
+      layoutCommands.push(route.request().postDataJSON());
+      if (layoutCommands.length === 1) {
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        await route.abort("failed");
+      } else {
+        await route.continue();
+      }
+    });
+    const versionBeforeLayoutRetry = Number((await db.query("SELECT version FROM m01.pages WHERE id = " + String.fromCharCode(36) + "1", [pageId])).rows[0].version);
+    await ownerPage.getByLabel("X (%)").fill("32");
+    await ownerPage.getByRole("button", { name: "Lưu bố cục" }).click();
+    await ownerPage.getByRole("button", { name: "Thử lại lần lưu bố cục" }).click();
+    await expect(ownerPage.getByRole("status").filter({ hasText: "Đã lưu bố cục" })).toBeVisible();
+    expect(layoutCommands).toHaveLength(2);
+    const firstLayoutCommand = layoutCommands[0] as Record<string, unknown>;
+    const retryLayoutCommand = layoutCommands[1] as Record<string, unknown>;
+    const { leaseToken: firstLayoutLease, ...firstLayoutPayload } = firstLayoutCommand;
+    const { leaseToken: retryLayoutLease, ...retryLayoutPayload } = retryLayoutCommand;
+    expect(retryLayoutPayload).toEqual(firstLayoutPayload);
+    expect(retryLayoutLease).not.toBe(firstLayoutLease);
+    expect(Number((await db.query("SELECT version FROM m01.pages WHERE id = " + String.fromCharCode(36) + "1", [pageId])).rows[0].version)).toBe(versionBeforeLayoutRetry + 1);
+    await ownerPage.unroute("**/elements/*/layout");
+
     const stateCommands: unknown[] = [];
     await ownerPage.route("**/elements/*/state", async (route) => {
       stateCommands.push(route.request().postDataJSON());

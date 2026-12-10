@@ -349,9 +349,9 @@
       "entityType": "task",
       "entityId": "OS-59N85E",
       "path": "tasks/OS-59N85E.md",
-      "hash": "12d96f90c9dd3ab01ef3f327bfe06823ca900c476913c2eb03e31522fa2d81d2",
-      "revision": 6,
-      "headHash": "12d96f90c9dd3ab01ef3f327bfe06823ca900c476913c2eb03e31522fa2d81d2"
+      "hash": "57a4d16969a5c8bb20472eaf5a0cdfe5148ddfc7730dd9980ed40575026ad6fb",
+      "revision": 7,
+      "headHash": "57a4d16969a5c8bb20472eaf5a0cdfe5148ddfc7730dd9980ed40575026ad6fb"
     },
     "task:OS-5ANFKV": {
       "entityType": "task",
