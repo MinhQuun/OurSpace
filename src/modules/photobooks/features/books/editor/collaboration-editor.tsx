@@ -42,6 +42,7 @@ export default function PhotobookCollaborationEditor({
   onPageChanged,
   onPendingChange,
   onStatusChange,
+  onGenerationChanged,
 }: {
   bookId: string;
   pageId: string;
@@ -52,6 +53,7 @@ export default function PhotobookCollaborationEditor({
   onPageChanged: () => void;
   onPendingChange: (pending: boolean) => void;
   onStatusChange: (pageId: string, status: EditorStatus) => void;
+  onGenerationChanged: () => void;
 }) {
   const [pageTitle, setPageTitle] = useState(title);
   const [pageText, setPageText] = useState(text);
@@ -65,6 +67,7 @@ export default function PhotobookCollaborationEditor({
   const onPageChangedRef = useRef(onPageChanged);
   const onPendingChangeRef = useRef(onPendingChange);
   const onStatusChangeRef = useRef(onStatusChange);
+  const onGenerationChangedRef = useRef(onGenerationChanged);
   const documentRef = useRef<Y.Doc | null>(null);
   const undoManagerRef = useRef<Y.UndoManager | null>(null);
 
@@ -73,7 +76,8 @@ export default function PhotobookCollaborationEditor({
     onPageChangedRef.current = onPageChanged;
     onPendingChangeRef.current = onPendingChange;
     onStatusChangeRef.current = onStatusChange;
-  }, [onSaved, onPageChanged, onPendingChange, onStatusChange]);
+    onGenerationChangedRef.current = onGenerationChanged;
+  }, [onSaved, onPageChanged, onPendingChange, onStatusChange, onGenerationChanged]);
 
   useEffect(() => {
     onStatusChangeRef.current(pageId, status);
@@ -87,6 +91,7 @@ export default function PhotobookCollaborationEditor({
     let undoManager: Y.UndoManager | undefined;
     let saveRefresh: ReturnType<typeof setTimeout> | undefined;
     let unresolvedLocalUpdates = 0;
+    let generationRefreshRequested = false;
     const pendingUpdateHashes = new Map<string, number>();
     const pendingAckHashes = new Map<string, number>();
     const refreshWhenSaved = () => {
@@ -114,6 +119,26 @@ export default function PhotobookCollaborationEditor({
       try {
         const ticket = await getTicket();
         if (!active) return;
+        const reconcileGeneration = async () => {
+          if (generationRefreshRequested) return;
+          generationRefreshRequested = true;
+          try {
+            const latestTicket = await getTicket();
+            if (!active) return;
+            if (latestTicket.generation === ticket.generation) {
+              generationRefreshRequested = false;
+              return;
+            }
+            if (unresolvedLocalUpdates > 0 || pendingUpdateHashes.size > 0) {
+              setMessage("Bản nháp đã được khôi phục trong phiên khác. Hãy sao chép nội dung chưa đồng bộ trước khi tải lại trang.");
+              setStatus("error");
+              return;
+            }
+            onGenerationChangedRef.current();
+          } catch {
+            generationRefreshRequested = false;
+          }
+        };
         document = new Y.Doc();
         documentRef.current = document;
         websocket = new HocuspocusProviderWebsocket({ url: ticket.websocketUrl });
@@ -177,6 +202,7 @@ export default function PhotobookCollaborationEditor({
             onStatusChangeRef.current(pageId, "offline");
             setSynced(false);
             setStatus("offline");
+            void reconcileGeneration();
           } else setStatus("connecting");
         });
         provider.on("synced", ({ state }: { state: boolean }) => {
@@ -187,18 +213,19 @@ export default function PhotobookCollaborationEditor({
           }
         });
         provider.on("close", () => {
-          if (active) {
-            onStatusChangeRef.current(pageId, "offline");
-            onPageChangedRef.current();
-            setSynced(false);
-            setStatus("offline");
-          }
+          if (!active) return;
+          onStatusChangeRef.current(pageId, "offline");
+          onPageChangedRef.current();
+          setSynced(false);
+          setStatus("offline");
+          void reconcileGeneration();
         });
         provider.on("authenticationFailed", () => {
           if (active) {
             onStatusChangeRef.current(pageId, "error");
             setMessage("Quyền chỉnh sửa đã thay đổi hoặc phiên đăng nhập đã hết hạn. Nội dung chưa được xác nhận vẫn ở đây để bạn sao chép.");
             setStatus("error");
+            void reconcileGeneration();
           }
         });
         provider.on("stateless", ({ payload }: { payload: string }) => {

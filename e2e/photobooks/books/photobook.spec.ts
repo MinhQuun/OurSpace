@@ -203,6 +203,141 @@ test("PB-11 publication history reads only the owner's milestones", async ({ req
   }
 });
 
+test("PB-11 collaborators reconnect to restored generations without replaying local edits", async ({ page, context, request }) => {
+  test.setTimeout(120_000);
+  const db = new Pool({
+    host: "127.0.0.1",
+    port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner",
+    password: readFileSync(".local/db-password", "utf8").trim(),
+    max: 1,
+  });
+  const accounts = [randomUUID(), randomUUID()];
+  const sessions = [randomUUID(), randomUUID()];
+  const tokens = accounts.map(() => randomBytes(32).toString("base64url"));
+  const hashes = tokens.map((token) => createHash("sha256").update(token).digest("hex"));
+  let bookId = "";
+  let pageId = "";
+  let publicationId = "";
+  let holdClientUpdates = false;
+  const heldUpdates: Array<{ route: import("@playwright/test").WebSocketRoute; message: string | Buffer }> = [];
+
+  try {
+    for (const [index, account] of accounts.entries()) {
+      await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [account]);
+      await db.query(
+        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        [sessions[index], account, hashes[index]],
+      );
+    }
+
+    bookId = (await db.query(
+      "SELECT app_internal.register_photobook($1,$2,'Current Draft',NULL,'portrait') AS id",
+      [hashes[0], randomUUID()],
+    )).rows[0].id;
+    pageId = (await db.query("SELECT id FROM m01.pages WHERE book_id=$1", [bookId])).rows[0].id;
+    const publishedContent = { elements: [{ id: randomUUID(), type: "text", text: "Published snapshot" }] };
+    const draftContent = { elements: [{ id: randomUUID(), type: "text", text: "Current Draft text" }] };
+    await db.query("UPDATE m01.pages SET content=$1::jsonb WHERE id=$2", [JSON.stringify(publishedContent), pageId]);
+    let bookVersion = Number((await db.query("SELECT version FROM m01.photobooks WHERE id=$1", [bookId])).rows[0].version);
+    await db.query("SELECT app_internal.publish_photobook($1,$2,$3,$4,true)",
+      [hashes[0], randomUUID(), bookId, bookVersion]);
+    await db.query("UPDATE m01.pages SET content=$1::jsonb WHERE id=$2", [JSON.stringify(draftContent), pageId]);
+    await db.query("UPDATE m01.photobooks SET title='Current Draft',status='draft' WHERE id=$1", [bookId]);
+
+    const invitation = randomUUID();
+    const space = randomUUID();
+    await db.query("BEGIN");
+    try {
+      await db.query("INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+        [invitation, accounts[0], createHash("sha256").update(randomBytes(32)).digest("hex")]);
+      await db.query("UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+        [invitation, accounts[1]]);
+      await db.query("UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+      await db.query("INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
+      await db.query("INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
+        [space, accounts[0], accounts[1]]);
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK");
+      throw error;
+    }
+    await db.query(
+      "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",
+      [randomUUID(), bookId, accounts[0], accounts[1], space],
+    );
+    publicationId = (await db.query("SELECT id FROM m01.photobook_publications WHERE book_id=$1", [bookId])).rows[0].id;
+
+    await context.addCookies([{
+      name: "ourspace_session",
+      value: `${sessions[1]}:${tokens[1]}`,
+      url: "http://127.0.0.1:3103",
+      httpOnly: true,
+      sameSite: "Lax",
+    }]);
+    await page.routeWebSocket(() => true, (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => {
+        if (holdClientUpdates) {
+          heldUpdates.push({ route: server, message });
+          return;
+        }
+        server.send(message);
+      });
+      server.onMessage((message) => socket.send(message));
+    });
+    await page.goto(`/photobooks/${bookId}`);
+    const editor = page.getByRole("region", { name: "Simple Editor", exact: true });
+    const editorText = editor.getByLabel("Nội dung chữ");
+    await expect(editorText).toHaveValue("Current Draft text");
+    await expect(editor.getByRole("status").filter({ hasText: "Đã lưu" })).toBeVisible();
+
+    const restore = async () => {
+      bookVersion = Number((await db.query("SELECT version FROM m01.photobooks WHERE id=$1", [bookId])).rows[0].version);
+      return request.post(`/api/photobooks/${bookId}/history/${publicationId}`, {
+        headers: {
+          Cookie: `ourspace_session=${sessions[0]}:${tokens[0]}`,
+          Origin: "http://127.0.0.1:3103",
+        },
+        data: { commandId: randomUUID(), expectedVersion: bookVersion, confirmed: true },
+      });
+    };
+
+    const restored = await restore();
+    expect(restored.status()).toBe(200);
+    await expect(editorText).toHaveValue("Published snapshot", { timeout: 15_000 });
+    await expect(editor.getByRole("status").filter({ hasText: "Đã lưu" })).toBeVisible();
+    await editorText.fill("Editor update after reconnect");
+    await expect.poll(async () => (
+      await db.query("SELECT content->'elements'->0->>'text' AS text FROM m01.pages WHERE id=$1", [pageId])
+    ).rows[0]?.text).toBe("Editor update after reconnect");
+    await expect(editor.getByRole("status").filter({ hasText: "Đã lưu" })).toBeVisible();
+    expect(String((await db.query("SELECT collaboration_generation FROM m01.pages WHERE id=$1", [pageId])).rows[0].collaboration_generation)).toBe("2");
+
+    holdClientUpdates = true;
+    await editorText.fill("Unsaved Editor text must stay local");
+    await expect.poll(() => heldUpdates.length).toBeGreaterThan(0);
+    const restoredAgain = await restore();
+    expect(restoredAgain.status()).toBe(200);
+    await expect(editorText).toHaveValue("Unsaved Editor text must stay local");
+    await expect(editor.getByRole("alert")).toContainText("Hãy sao chép nội dung chưa đồng bộ");
+    expect((await db.query("SELECT content->'elements'->0->>'text' AS text FROM m01.pages WHERE id=$1", [pageId])).rows[0].text).toBe("Published snapshot");
+    expect(String((await db.query("SELECT collaboration_generation FROM m01.pages WHERE id=$1", [pageId])).rows[0].collaboration_generation)).toBe("3");
+
+    holdClientUpdates = false;
+    await page.reload();
+    await expect(page.getByRole("region", { name: "Simple Editor", exact: true }).getByLabel("Nội dung chữ"))
+      .toHaveValue("Published snapshot");
+    expect(heldUpdates.length).toBeGreaterThan(0);
+  } finally {
+    await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])", [accounts]);
+    if (bookId) await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1 AND deleted_at IS NULL", [bookId]);
+    await db.end();
+  }
+});
+
+
 test("Photobook CI failure propagation probe", async () => {
   test.skip(process.env.OURSPACE_CI_FAILURE_PROBE !== "1");
   console.info("CI_FAILURE_PROBE_ASSERTION_REACHED");

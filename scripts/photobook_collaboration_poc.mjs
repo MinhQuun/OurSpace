@@ -95,27 +95,29 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
     listenerRetry.unref?.();
   };
   const broadcastPageChange = async ({ bookId, pageId }) => {
-    const documentName = `photobook:${bookId}:page:${pageId}`;
-    const document = server.hocuspocus.documents.get(documentName);
-    if (!document) return;
-    const recipients = document.getConnections();
-    const access = await Promise.all(recipients.map(async (recipient) => {
-      const sessionHash = recipient.context.sessionHash;
-      if (typeof sessionHash !== "string") return { recipient, authorized: false };
-      try {
-        await authorizeSession(sessionHash, bookId, pageId, recipient.context.generation);
-        return { recipient, authorized: true };
-      } catch {
-        return { recipient, authorized: false };
+    for (const [documentName, document] of server.hocuspocus.documents.entries()) {
+      let room;
+      try { room = parseDocumentName(documentName); } catch { continue; }
+      if (room.bookId !== bookId || room.pageId !== pageId) continue;
+      const recipients = document.getConnections();
+      const access = await Promise.all(recipients.map(async (recipient) => {
+        const sessionHash = recipient.context.sessionHash;
+        if (typeof sessionHash !== "string") return { recipient, authorized: false };
+        try {
+          await authorizeSession(sessionHash, bookId, pageId, recipient.context.generation);
+          return { recipient, authorized: true };
+        } catch {
+          return { recipient, authorized: false };
+        }
+      }));
+      const authorized = new Set();
+      for (const entry of access) {
+        if (entry.authorized) authorized.add(entry.recipient);
+        else entry.recipient.close({ code: 4403, reason: "Photobook collaboration access or generation changed." });
       }
-    }));
-    const authorized = new Set();
-    for (const entry of access) {
-      if (entry.authorized) authorized.add(entry.recipient);
-      else entry.recipient.close({ code: 4403, reason: "Photobook collaboration access revoked." });
-    }
-    if (authorized.size > 0) {
-      document.broadcastStateless(JSON.stringify({ type: "page-changed" }), (connection) => authorized.has(connection));
+      if (authorized.size > 0) {
+        document.broadcastStateless(JSON.stringify({ type: "page-changed" }), (connection) => authorized.has(connection));
+      }
     }
   };
   const connectListener = async () => {

@@ -491,6 +491,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const [book, setBook] = useState<BookDetail | null>(null);
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
+  const [collaborationEpoch, setCollaborationEpoch] = useState(0);
   const readerTouch = useRef<{ x: number; y: number } | null>(null);
   const [readerMotion, setReaderMotion] = useState<"auto" | "flip" | "simple">("auto");
   const [readerLayout, setReaderLayout] = useState<"auto" | "single" | "spread">("auto");
@@ -582,6 +583,12 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
       setMessage("");
       void loadBook();
     }
+  };
+
+  const onCollaborationGenerationChanged = () => {
+    if (collaborationPending.current) return;
+    setCollaborationEpoch((current) => current + 1);
+    void loadBook();
   };
 
   const onCollaborationPendingChange = (pending: boolean) => {
@@ -889,7 +896,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
             book.status === "draft" ? (
               <>
                 <PhotobookCollaborationEditor
-                  key={`${displayPage.id}:collaboration`}
+                  key={`${displayPage.id}:collaboration:${collaborationEpoch}`}
                   bookId={bookId}
                   pageId={displayPage.id}
                   title={displayPage.title}
@@ -902,6 +909,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                     collaborationStateRef.current = { pageId, status };
                     setCollaborationState({ pageId, status });
                   }}
+                  onGenerationChanged={onCollaborationGenerationChanged}
                 />
                 <PhotobookAdvancedLayoutEditor
                   key={`${displayPage.id}:layout`}
