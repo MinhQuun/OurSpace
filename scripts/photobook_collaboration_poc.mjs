@@ -121,6 +121,7 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
 
         const participants = [];
         const tabNumbers = new Map();
+        let viewerClosed = false;
         for (const { connection: targetConnection, state: target } of live) {
           try {
             const projection = await pool.query(
@@ -129,6 +130,15 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
             );
             const row = projection.rows[0];
             if (!row || row.actor_id !== target.actorId) {
+              const currentViewer = await pool.query(
+                "SELECT actor_id FROM app_internal.read_photobook_presence_projection($1,$1,$2,$3)",
+                [viewer.sessionHash, bookId, viewer.pageId],
+              );
+              if (currentViewer.rows[0]?.actor_id !== viewer.actorId) {
+                recipient.close({ code: 4403, reason: "Photobook presence access changed." });
+                viewerClosed = true;
+                break;
+              }
               targetConnection.close({ code: 4403, reason: "Photobook presence access changed." });
               continue;
             }
@@ -142,10 +152,12 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
               isSelf: target.sessionHash === viewer.sessionHash,
             });
           } catch {
-            targetConnection.close({ code: 4403, reason: "Photobook presence access changed." });
+            recipient.close({ code: 4403, reason: "Photobook presence access changed." });
+            viewerClosed = true;
+            break;
           }
         }
-        recipient.sendStateless(JSON.stringify({ type: "book-presence", participants }));
+        if (!viewerClosed) recipient.sendStateless(JSON.stringify({ type: "book-presence", participants }));
       } catch {
         recipient.close({ code: 4403, reason: "Photobook presence access changed." });
       }
