@@ -1,7 +1,7 @@
 ---
 id: OS-YBH230
 title: Stage05.68 — Restore publication history list rendering
-status: in-review
+status: done
 priority: high
 labels:
   - stage05
@@ -12,7 +12,8 @@ labels:
   - ui
   - e2e
 createdAt: '2026-12-10T03:58:20.263Z'
-updatedAt: '2026-12-10T04:23:23.057Z'
+updatedAt: '2026-12-10T04:30:44.328Z'
+completedAt: '2026-12-10T04:30:44.328Z'
 timeSpent: 0
 fulfills:
   - M01 PB-11
@@ -46,6 +47,6 @@ M01 PB-11 / UC-M01-12 / P0-M01-08. Diagnose and fix the authenticated publicatio
 <!-- SECTION:NOTES:BEGIN -->
 The PB-11 API returned all expected publication rows, while the UI rendered two closed history controls and no panel. Root cause: neighboring `PublicationHistory` and `PhotobookPublishPermissionManager` siblings shared the same React key (`book.id`). They now have distinct stable keys (`history:${book.id}` and `publish-permission:${book.id}`).
 
-Fresh synthetic DB `ourspace_e2e_pbhistory`: full PB-11 history, pagination, preview, compare, and restore passed on desktop and mobile (1/1 each). `npm run lint`, `npm run typecheck`, `npm test -- --run` (46 files / 234 tests), `npm run test:requirements` (18 tests), and `npm run build` passed. The E2E assertions and WebSocket relay were restored unchanged after diagnosis. Next: commit/push source and task, then add the Build Report checkpoint.
+The real browser regression verifies that the loading status remains visible while the authenticated history request is held, then exercises owner-only milestones, paging, preview, back navigation, compare, an injected 503 with retry, restore, and canonical refresh. It passed on desktop and mobile (1/1 each) against fresh synthetic database `ourspace_e2e_pbhistory`, which was dropped after testing. `npm run lint`, `npm run typecheck`, `npm test -- --run` (46 files / 234 tests), `npm run test:requirements` (18 tests), and `npm run build` (109 routes) passed. No test assertion was weakened; temporary diagnostics and WebSocket changes were removed.
 <!-- SECTION:NOTES:END -->
 

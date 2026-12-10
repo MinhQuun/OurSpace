@@ -86,9 +86,27 @@ test("PB-11 publication history reads only the owner's milestones", async ({ req
     });
     await page.goto(`/photobooks/${book.id}`);
     const toggle = page.getByRole("button", { name: "Lịch sử xuất bản" });
+    let releaseHistoryResponse: (() => void) | undefined;
+    let signalHistoryRequest: (() => void) | undefined;
+    const historyRequestStarted = new Promise<void>(resolve => { signalHistoryRequest = resolve; });
+    const historyResponseHeld = new Promise<void>(resolve => { releaseHistoryResponse = resolve; });
+    let holdHistoryResponse = true;
+    const historyRoute = `**/api/photobooks/${book.id}/history`;
+    await page.route(historyRoute, async route => {
+      if (holdHistoryResponse) {
+        holdHistoryResponse = false;
+        signalHistoryRequest?.();
+        await historyResponseHeld;
+      }
+      await route.continue();
+    });
     await toggle.click();
     const panel = page.getByRole("region", { name: "Các lần xuất bản" });
+    await historyRequestStarted;
+    await expect(panel.getByRole("status")).toHaveText("Đang tải lịch sử…");
+    releaseHistoryResponse?.();
     await expect(panel.getByText("Bản xuất bản 26", { exact: true })).toBeVisible();
+    await page.unroute(historyRoute);
     await expect(panel.getByRole("listitem")).toHaveCount(25);
     await expect(panel.getByRole("listitem").first()).toContainText(accounts[0]);
     await expect(panel.locator("time").first()).toHaveAttribute("datetime", publications[0].published_at);
