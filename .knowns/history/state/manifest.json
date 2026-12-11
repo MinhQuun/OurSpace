@@ -485,9 +485,9 @@
       "entityType": "task",
       "entityId": "OS-6Q75SC",
       "path": "tasks/OS-6Q75SC.md",
-      "hash": "327d01d3b05e0a416b8975be3aec1ce98b1e2d6005b271e110e4fe40f0320554",
-      "revision": 5,
-      "headHash": "327d01d3b05e0a416b8975be3aec1ce98b1e2d6005b271e110e4fe40f0320554"
+      "hash": "b6eb93fff154d84fbd70488abffbcc7ce3df68b5291eb30f3669ffcd5bec5d60",
+      "revision": 6,
+      "headHash": "b6eb93fff154d84fbd70488abffbcc7ce3df68b5291eb30f3669ffcd5bec5d60"
     },
     "task:OS-6R6SHC": {
       "entityType": "task",
