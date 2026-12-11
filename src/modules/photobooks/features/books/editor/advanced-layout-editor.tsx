@@ -518,7 +518,7 @@ export default function PhotobookAdvancedLayoutEditor({
         requestCommand = { ...command, expectedVersion: current.version };
         pendingRequest.current = requestCommand;
       }
-      const lease = heldLease ?? new ElementEditLeaseClient(bookId, pageId, element.id);
+      const lease = heldLease ?? new ElementEditLeaseClient(bookId, pageId, command.elementId);
       if (!heldLease) {
         ownedLease = lease;
         const acquired = await lease.acquire();
@@ -540,7 +540,7 @@ export default function PhotobookAdvancedLayoutEditor({
         return false;
       }
       const response = await fetch(
-        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(element.id)}/layout`,
+        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(command.elementId)}/layout`,
         {
           method: "PATCH",
           credentials: "same-origin",
@@ -583,14 +583,14 @@ export default function PhotobookAdvancedLayoutEditor({
       if (heldLease) await heldLease.release();
       pendingRequest.current = null;
       setPending(false);
-      setSavedLayouts((current) => ({ ...current, [element.id]: layout }));
+      setSavedLayouts((current) => ({ ...current, [command.elementId]: command.layout }));
       setFeedback("Đã lưu bố cục.");
       await onSaved();
       if (trackHistory && pendingLayoutHistory.current) recordHistory(pendingLayoutHistory.current);
       pendingLayoutHistory.current = null;
       setLayouts((current) => {
         const next = { ...current };
-        delete next[element.id];
+        delete next[command.elementId];
         return next;
       });
       return true;

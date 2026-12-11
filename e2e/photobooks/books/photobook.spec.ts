@@ -2629,8 +2629,10 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await ownerPage.unroute("**/elements/*/transform");
 
     const layoutCommands: unknown[] = [];
+    const layoutRequestUrls: string[] = [];
     await ownerPage.route("**/elements/*/layout", async (route) => {
       layoutCommands.push(route.request().postDataJSON());
+      layoutRequestUrls.push(route.request().url());
       if (layoutCommands.length === 1) {
         const response = await route.fetch();
         expect(response.status()).toBe(200);
@@ -2642,9 +2644,12 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     const versionBeforeLayoutRetry = Number((await db.query("SELECT version FROM photobooks.pages WHERE id = " + String.fromCharCode(36) + "1", [pageId])).rows[0].version);
     await ownerPage.getByLabel("X (%)").fill("32");
     await ownerPage.getByRole("button", { name: "Lưu bố cục" }).click();
+    await expect(ownerPage.getByRole("button", { name: "Thử lại lần lưu bố cục" })).toBeVisible();
+    await ownerCanvasLayer.locator("button[aria-pressed]").click();
     await ownerPage.getByRole("button", { name: "Thử lại lần lưu bố cục" }).click();
     await expect(ownerPage.getByRole("status").filter({ hasText: "Đã lưu bố cục" })).toBeVisible();
     expect(layoutCommands).toHaveLength(2);
+    expect(layoutRequestUrls[1]).toBe(layoutRequestUrls[0]);
     const firstLayoutCommand = layoutCommands[0] as Record<string, unknown>;
     const retryLayoutCommand = layoutCommands[1] as Record<string, unknown>;
     const { leaseToken: firstLayoutLease, ...firstLayoutPayload } = firstLayoutCommand;
@@ -2653,6 +2658,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     expect(retryLayoutLease).not.toBe(firstLayoutLease);
     expect(Number((await db.query("SELECT version FROM photobooks.pages WHERE id = " + String.fromCharCode(36) + "1", [pageId])).rows[0].version)).toBe(versionBeforeLayoutRetry + 1);
     await ownerPage.unroute("**/elements/*/layout");
+    await retryLayer.locator("button[aria-pressed]").click();
 
     const stateCommands: unknown[] = [];
     await ownerPage.route("**/elements/*/state", async (route) => {
