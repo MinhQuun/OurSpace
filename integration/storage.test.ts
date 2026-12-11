@@ -191,12 +191,12 @@ test("download service rechecks live source ACL around real Storage bytes", asyn
   const mediaBytes = randomBytes(733);
   try {
     await owner.query(
-      "INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active'),($3,'active')",
+      "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active'),($3,'active')",
       [a, b, c],
     );
     for (let i = 0; i < 3; i++)
       await owner.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [
           randomUUID(),
           [a, b, c][i],
@@ -205,28 +205,28 @@ test("download service rechecks live source ACL around real Storage bytes", asyn
       );
     await owner.query("BEGIN");
     await owner.query(
-      "INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+      "INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
       [invitation, a, createHash("sha256").update(randomUUID()).digest("hex")],
     );
     await owner.query(
-      "UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
       [invitation, b],
     );
     await owner.query(
-      "UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
       [invitation],
     );
     await owner.query(
-      "INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)",
+      "INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)",
       [space, invitation],
     );
     await owner.query(
-      "INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
+      "INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
       [space, a, b],
     );
     await owner.query("COMMIT");
     await owner.query(
-      "INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ($1,'M02','storage_poc',$2)",
+      "INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ($1,'M02','storage_poc',$2)",
       [resource, a],
     );
     await owner.query(
@@ -255,7 +255,7 @@ test("download service rechecks live source ACL around real Storage bytes", asyn
       )
     ).rows[0].id;
     await owner.query(
-      "UPDATE m02.media SET original_name='Download fixture.png' WHERE id=$1",
+      "UPDATE media_library.media SET original_name='Download fixture.png' WHERE id=$1",
       [mediaId],
     );
     expect(
@@ -404,11 +404,11 @@ test("download service rechecks live source ACL around real Storage bytes", asyn
     ])
       expect(download.headers.get(name)).toBeNull();
     await owner.query(
-      "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
+      "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
       [grant, resource, a, b, space],
     );
     await owner.query(
-      "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
+      "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
       [randomUUID(), mediaId, a, b, space],
     );
     expect(await mediaDownloads.read(tokens[1], mediaId!)).toBeNull();
@@ -449,7 +449,7 @@ test("download service rechecks live source ACL around real Storage bytes", asyn
       base,
       async () => {
         await owner.query(
-          "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1 AND revoked_at IS NULL",
+          "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1 AND revoked_at IS NULL",
           [a],
         );
         return credential();
@@ -466,7 +466,7 @@ test("download service rechecks live source ACL around real Storage bytes", asyn
       base,
       async () => {
         await owner.query(
-          "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1 AND revoked_at IS NULL",
+          "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1 AND revoked_at IS NULL",
           [a],
         );
         return credential();
@@ -493,7 +493,7 @@ test("download service rechecks live source ACL around real Storage bytes", asyn
     }
     await owner.query("ROLLBACK");
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
       [[a, b, c]],
     );
     if (bucketCreated) {
@@ -677,11 +677,11 @@ test("upload service persists real private bytes and rechecks ownership after I/
     expect((await bucket.json()).public).toBe(false);
     for (let i = 0; i < 2; i++) {
       await owner.query(
-        "INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",
+        "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",
         [users[i]],
       );
       await owner.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [
           randomUUID(),
           users[i],
@@ -824,7 +824,7 @@ test("upload service persists real private bytes and rechecks ownership after I/
     expect(
       (
         await owner.query(
-          "SELECT count(*)::integer n FROM m02.media WHERE uploaded_by=$1",
+          "SELECT count(*)::integer n FROM media_library.media WHERE uploaded_by=$1",
           [users[0]],
         )
       ).rows[0].n,
@@ -844,14 +844,14 @@ test("upload service persists real private bytes and rechecks ownership after I/
     const previewToken = randomBytes(32).toString("base64url"),
       previewHash = createHash("sha256").update(previewToken).digest("hex");
     await owner.query(
-      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
       [randomUUID(), users[0], previewHash],
     );
     const revokingPreviewStorage = new PrivateStorage(
       base,
       async () => {
         await owner.query(
-          "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE token_hash=$1",
+          "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE token_hash=$1",
           [previewHash],
         );
         return credential();
@@ -877,7 +877,7 @@ test("upload service persists real private bytes and rechecks ownership after I/
       base,
       async () => {
         await owner.query(
-          "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1 AND revoked_at IS NULL",
+          "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1 AND revoked_at IS NULL",
           [users[0]],
         );
         return credential();
@@ -893,7 +893,7 @@ test("upload service persists real private bytes and rechecks ownership after I/
     ).rejects.toThrow();
     expect(
       (
-        await owner.query("SELECT media_id FROM m02.upload_items WHERE id=$1", [
+        await owner.query("SELECT media_id FROM media_library.upload_items WHERE id=$1", [
           second.uploadId,
         ])
       ).rows[0].media_id,
@@ -901,18 +901,18 @@ test("upload service persists real private bytes and rechecks ownership after I/
     expect(
       (
         await owner.query(
-          "SELECT count(*)::integer n FROM m02.media WHERE uploaded_by=$1",
+          "SELECT count(*)::integer n FROM media_library.media WHERE uploaded_by=$1",
           [users[0]],
         )
       ).rows[0].n,
     ).toBe(1);
     await expect(
-      db.query("SELECT * FROM m02.upload_items"),
+      db.query("SELECT * FROM media_library.upload_items"),
     ).rejects.toMatchObject({ reason: "denied" });
   } finally {
     const keys = (
       await owner.query(
-        "SELECT object_key FROM m02.upload_items WHERE id=ANY($1::uuid[])",
+        "SELECT object_key FROM media_library.upload_items WHERE id=ANY($1::uuid[])",
         [uploads],
       )
     ).rows.map((row) => row.object_key);
@@ -927,7 +927,7 @@ test("upload service persists real private bytes and rechecks ownership after I/
         ).status,
       ).toBe(200);
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
       [users],
     );
     await db.close();

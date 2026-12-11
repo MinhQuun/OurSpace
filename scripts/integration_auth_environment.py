@@ -24,7 +24,7 @@ class AuthEnvironmentTests(unittest.TestCase):
     def test_auth_role_cannot_read_application_profiles(self):
         self.assertEqual(sql("SELECT rolsuper OR rolcreatedb OR rolcreaterole FROM pg_roles WHERE rolname='ourspace_auth_owner';"), 'f')
         with self.assertRaises(subprocess.CalledProcessError):
-            sql('BEGIN; SET LOCAL ROLE ourspace_auth_owner; SELECT * FROM m10.profiles; ROLLBACK;')
+            sql('BEGIN; SET LOCAL ROLE ourspace_auth_owner; SELECT * FROM account_platform.profiles; ROLLBACK;')
 
 
 if __name__ == '__main__':

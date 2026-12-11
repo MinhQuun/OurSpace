@@ -10,7 +10,7 @@ test("permission Inspector UI refreshes current access without retaining stale r
   const owner = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -23,15 +23,15 @@ test("permission Inspector UI refreshes current access without retaining stale r
   const token = randomBytes(32).toString("base64url");
   try {
     await owner.query(
-      "INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')",
+      "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')",
       [actor, other],
     );
     await owner.query(
-      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
       [session, actor, createHash("sha256").update(token).digest("hex")],
     );
     await owner.query(
-      "INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ($1,'M01','diary',$2),($3,'M02','media',$4)",
+      "INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ($1,'M01','diary',$2),($3,'M02','media',$4)",
       [resource, actor, hidden, other],
     );
     await context.addCookies([
@@ -49,7 +49,7 @@ test("permission Inspector UI refreshes current access without retaining stale r
     ).toBeVisible();
     await expect(page.getByText("Quyền cơ bản cho phép xem.")).toBeVisible();
     await owner.query(
-      "UPDATE m10.resources SET access_mode='conditional' WHERE id=$1",
+      "UPDATE account_platform.resources SET access_mode='conditional' WHERE id=$1",
       [resource],
     );
     await page.getByRole("button", { name: "Kiểm tra lại" }).click();
@@ -82,7 +82,7 @@ test("permission Inspector UI refreshes current access without retaining stale r
       page.getByRole("heading", { name: "Chủ sở hữu" }),
     ).toBeVisible();
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
       [session],
     );
     await page.getByRole("button", { name: "Kiểm tra lại" }).click();
@@ -96,15 +96,15 @@ test("permission Inspector UI refreshes current access without retaining stale r
       await page.evaluate(() => [localStorage.length, sessionStorage.length]),
     ).toEqual([0, 0]);
   } finally {
-    await owner.query("DELETE FROM m10.resources WHERE id=ANY($1::uuid[])", [
+    await owner.query("DELETE FROM account_platform.resources WHERE id=ANY($1::uuid[])", [
       [resource, hidden],
     ]);
     await owner.query(
       "DELETE FROM app_internal.pairing_request_budgets WHERE account_id=$1",
       [actor],
     );
-    await owner.query("DELETE FROM m10.sessions WHERE id=$1", [session]);
-    await owner.query("DELETE FROM m10.accounts WHERE id=ANY($1::uuid[])", [
+    await owner.query("DELETE FROM account_platform.sessions WHERE id=$1", [session]);
+    await owner.query("DELETE FROM account_platform.accounts WHERE id=ANY($1::uuid[])", [
       [actor, other],
     ]);
     await owner.end();
@@ -119,7 +119,7 @@ test("owner sharing UI requires consent and revokes recipient access", async ({
   const owner = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -138,16 +138,16 @@ test("owner sharing UI requires consent and revokes recipient access", async ({
   const partner = await browser.newContext();
   try {
     await owner.query(
-      "INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')",
+      "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')",
       [a, b],
     );
     await owner.query(
-      "INSERT INTO m10.profiles(user_id,display_name) VALUES ($1,'Synthetic owner'),($2,'Synthetic partner')",
+      "INSERT INTO account_platform.profiles(user_id,display_name) VALUES ($1,'Synthetic owner'),($2,'Synthetic partner')",
       [a, b],
     );
     for (let i = 0; i < 2; i++)
       await owner.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [
           sessions[i],
           [a, b][i],
@@ -156,28 +156,28 @@ test("owner sharing UI requires consent and revokes recipient access", async ({
       );
     await owner.query("BEGIN");
     await owner.query(
-      "INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+      "INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
       [invitation, a, createHash("sha256").update(randomUUID()).digest("hex")],
     );
     await owner.query(
-      "UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
       [invitation, b],
     );
     await owner.query(
-      "UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
       [invitation],
     );
     await owner.query(
-      "INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)",
+      "INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)",
       [space, invitation],
     );
     await owner.query(
-      "INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
+      "INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
       [space, a, b],
     );
     await owner.query("COMMIT");
     await owner.query(
-      "INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ($1,'M01',$2,$3)",
+      "INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ($1,'M01',$2,$3)",
       [resource, kind, a],
     );
     await owner.query(
@@ -201,7 +201,7 @@ test("owner sharing UI requires consent and revokes recipient access", async ({
     expect(
       (
         await owner.query(
-          "SELECT count(*) FROM m10.resource_grants WHERE resource_id=$1",
+          "SELECT count(*) FROM account_platform.resource_grants WHERE resource_id=$1",
           [resource],
         )
       ).rows[0].count,
@@ -212,7 +212,7 @@ test("owner sharing UI requires consent and revokes recipient access", async ({
       )
       .check();
     await owner.query(
-      "UPDATE m10.resources SET version=version+1 WHERE id=$1",
+      "UPDATE account_platform.resources SET version=version+1 WHERE id=$1",
       [resource],
     );
     await grant.click();
@@ -222,7 +222,7 @@ test("owner sharing UI requires consent and revokes recipient access", async ({
     expect(
       (
         await owner.query(
-          "SELECT count(*) FROM m10.resource_grants WHERE resource_id=$1",
+          "SELECT count(*) FROM account_platform.resource_grants WHERE resource_id=$1",
           [resource],
         )
       ).rows[0].count,
@@ -255,7 +255,7 @@ test("owner sharing UI requires consent and revokes recipient access", async ({
     expect(
       (
         await owner.query(
-          "SELECT count(*) FROM m10.resource_grants WHERE resource_id=$1 AND revoked_at IS NULL",
+          "SELECT count(*) FROM account_platform.resource_grants WHERE resource_id=$1 AND revoked_at IS NULL",
           [resource],
         )
       ).rows[0].count,
@@ -286,7 +286,7 @@ test("owner sharing UI requires consent and revokes recipient access", async ({
       [kind],
     );
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND revoked_at IS NULL",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND revoked_at IS NULL",
       [sessions],
     );
     await partner.close();

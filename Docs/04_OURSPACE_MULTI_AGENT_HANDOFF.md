@@ -20,6 +20,7 @@ Cả hai AI phải sử dụng cùng một workspace và tham chiếu:
 3. `Docs/03_OURSPACE_BUILD_REPORT.md` — chỉ mục trạng thái chung; báo cáo stage có nội dung nằm tại `Docs/BuildReports/Stage-XX-<ten-nghiep-vu>.md` và được liên kết trong bảng stage.
 4. `Docs/04_OURSPACE_REVIEW_FINDINGS.md` — chỉ mục findings; hồ sơ theo stage ở `Docs/ReviewFindings/Stage-XX-*.md`, log theo ngày ở `Docs/ReviewFindings/History/`.
 5. Knowns MCP — quản lý task, trạng thái, quyết định kỹ thuật và ngữ cảnh.
+6. Khi bàn giao thay đổi database, đối chiếu [quy tắc đặt tên SQL và bảng ánh xạ schema](06_OURSPACE_SQL_RULES.md).
 
 Trước khi sửa lỗi hoặc bắt đầu lát cắt mới, agent phải đọc chỉ mục Build Report, báo cáo stage đang triển khai/gần nhất chưa đạt, chỉ mục Review Findings, nhật ký review mới nhất và toàn bộ hồ sơ chứa finding `OPEN` hoặc `FIXED_PENDING_REVIEW`. Đối chiếu finding liên quan với code/test và nguồn approved. Nếu stage chưa có báo cáo, tạo file chi tiết theo mã và tên nghiệp vụ rồi liên kết từ chỉ mục.
 

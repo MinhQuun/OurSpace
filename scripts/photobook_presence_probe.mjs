@@ -120,7 +120,7 @@ try {
     await accessListener.query("LISTEN photobook_presence_access_changed");
     const accessChanged = waitFor(accessListener, "notification", (notification) =>
       notification.channel === "photobook_presence_access_changed" && notification.payload === "refresh");
-    await pool.query("UPDATE m01.pages SET access_mode='private' WHERE id=$1", [PAGE2_ID]);
+    await pool.query("UPDATE photobooks.pages SET access_mode='private' WHERE id=$1", [PAGE2_ID]);
     await accessChanged;
   } finally {
     accessListener.release();
@@ -134,11 +134,11 @@ try {
 
   const hiddenNameRoster = listenRoster(editor.provider, (participants) =>
     participants.some((participant) => participant.displayName === null && !participant.isSelf));
-  await pool.query("UPDATE m10.profile_field_grants SET revoked_at=clock_timestamp() WHERE id=$1", [DISPLAY_NAME_GRANT_ID]);
+  await pool.query("UPDATE account_platform.profile_field_grants SET revoked_at=clock_timestamp() WHERE id=$1", [DISPLAY_NAME_GRANT_ID]);
   await hiddenNameRoster;
 
   const editorClosed = waitFor(editor.provider, "close", undefined, 5000);
-  await pool.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1", [GRANT_ID]);
+  await pool.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1", [GRANT_ID]);
   await editorClosed;
   await waitUntil(
     () => (server.hocuspocus.documents.get(documentName)?.getConnectionsCount() ?? 0) === 2,

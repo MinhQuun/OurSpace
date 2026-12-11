@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 
 test("M02 picker pages current ACL-readable media and ready variants only", async ({ request }) => {
-  const db = new Pool({ host: "127.0.0.1", port: 55432, database: "ourspace", user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1 });
+  const db = new Pool({ host: "127.0.0.1", port: 55432, database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace", user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1 });
   const users = [randomUUID(), randomUUID(), randomUUID()];
   const sessions = users.map(() => randomUUID());
   const tokens = users.map(() => randomBytes(32).toString("base64url"));
@@ -13,8 +13,8 @@ test("M02 picker pages current ACL-readable media and ready variants only", asyn
   const media = new Map<string, string>();
   try {
     for (let index = 0; index < users.length; index++) {
-      await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [users[index]]);
-      await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[index], users[index], hash(index)]);
+      await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [users[index]]);
+      await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[index], users[index], hash(index)]);
     }
     for (const [key, owner, title] of [
       ["shared", 0, "Picker shared synthetic"],
@@ -27,20 +27,20 @@ test("M02 picker pages current ACL-readable media and ready variants only", asyn
 
     const invitation = randomUUID(), space = randomUUID();
     await db.query("BEGIN");
-    await db.query("INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, users[0], createHash("sha256").update(randomBytes(32)).digest("hex")]);
-    await db.query("UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, users[1]]);
-    await db.query("UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
-    await db.query("INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
-    await db.query("INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, users[0], users[1]]);
+    await db.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, users[0], createHash("sha256").update(randomBytes(32)).digest("hex")]);
+    await db.query("UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, users[1]]);
+    await db.query("UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+    await db.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
+    await db.query("INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, users[0], users[1]]);
     const sharedGrant = randomUUID(), revokedGrant = randomUUID();
-    await db.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer'),($6,$7,$3,$4,$5,'viewer')", [sharedGrant, media.get("shared"), users[0], users[1], space, revokedGrant, media.get("revoked")]);
-    await db.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1", [revokedGrant]);
+    await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer'),($6,$7,$3,$4,$5,'viewer')", [sharedGrant, media.get("shared"), users[0], users[1], space, revokedGrant, media.get("revoked")]);
+    await db.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1", [revokedGrant]);
     await db.query("COMMIT");
 
     const sharedMedia = media.get("shared")!;
     const variant = randomUUID();
     const source = (await db.query("SELECT id FROM app_internal.binary_objects WHERE resource_id=$1 AND purpose='original'", [sharedMedia])).rows[0].id;
-    await db.query("INSERT INTO m02.media_variants(id,media_id,source_binary_id,created_by,begin_command_id,expected_media_version,recipe,mime_type,state,byte_size,sha256,ready_at) VALUES ($1,$2,$3,$4,$5,1,'{}','image/jpeg','ready',8,repeat('b',64),clock_timestamp())", [variant, sharedMedia, source, users[0], randomUUID()]);
+    await db.query("INSERT INTO media_library.media_variants(id,media_id,source_binary_id,created_by,begin_command_id,expected_media_version,recipe,mime_type,state,byte_size,sha256,ready_at) VALUES ($1,$2,$3,$4,$5,1,'{}','image/jpeg','ready',8,repeat('b',64),clock_timestamp())", [variant, sharedMedia, source, users[0], randomUUID()]);
     await db.query("INSERT INTO app_internal.binary_objects(id,resource_id,purpose,bucket,object_key,byte_size,sha256) VALUES ($1,$2,'variant','media',gen_random_uuid(),8,repeat('b',64))", [variant, sharedMedia]);
 
     const trashed = await request.post("/api/media/trash", { headers: headers(0), data: { commandId: randomUUID(), mediaId: media.get("trash"), version: "1", confirmed: true } });
@@ -63,10 +63,10 @@ test("M02 picker pages current ACL-readable media and ready variants only", asyn
     const privateOwnerPage = await (await request.get("/api/media/picker", { headers: headers(2) })).json();
     expect(privateOwnerPage.media.map((item: { id: string }) => item.id)).toEqual([media.get("private")]);
 
-    await db.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1", [sharedGrant]);
+    await db.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1", [sharedGrant]);
     expect((await (await request.get("/api/media/picker", { headers: headers(1) })).json()).media).toEqual([]);
   } finally {
-    await db.query("UPDATE m10.sessions SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE account_id=ANY($1::uuid[])", [users]);
+    await db.query("UPDATE account_platform.sessions SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE account_id=ANY($1::uuid[])", [users]);
     await db.end();
   }
 });

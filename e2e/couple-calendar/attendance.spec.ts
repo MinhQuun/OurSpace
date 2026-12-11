@@ -16,9 +16,9 @@ test("M05 explicit invitations and independent RSVP survive reload and deny revo
   const partner = await browser.newContext({ viewport: page.viewportSize()! });
   const origin = "http://127.0.0.1:3103";
   try {
-    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')", accounts);
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')", accounts);
     for (let index = 0; index < 2; index++) {
-      await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[index], accounts[index], hashes[index]]);
+      await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[index], accounts[index], hashes[index]]);
       await [context, partner][index].addCookies([{
         name: "ourspace_session", value: `${sessions[index]}:${tokens[index]}`, url: origin,
         httpOnly: true, sameSite: "Lax",
@@ -33,12 +33,12 @@ test("M05 explicit invitations and independent RSVP survive reload and deny revo
     expect((await partner.request.get(`${origin}${path}`)).status()).toBe(403);
     const invitation = randomUUID(), space = randomUUID(), grant = randomUUID();
     await db.query("BEGIN");
-    await db.query("INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, accounts[0], randomBytes(32).toString("hex")]);
-    await db.query("UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, accounts[1]]);
-    await db.query("UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
-    await db.query("INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
-    await db.query("INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, ...accounts]);
-    await db.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')", [grant, eventId, ...accounts, space]);
+    await db.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, accounts[0], randomBytes(32).toString("hex")]);
+    await db.query("UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, accounts[1]]);
+    await db.query("UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+    await db.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
+    await db.query("INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, ...accounts]);
+    await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')", [grant, eventId, ...accounts, space]);
     await db.query("COMMIT");
 
     const secondPage = await partner.newPage();
@@ -60,7 +60,7 @@ test("M05 explicit invitations and independent RSVP survive reload and deny revo
     await expect(secondPage.getByText("Đã lưu phản hồi của bạn.")).toBeVisible();
     await secondPage.reload();
     await expect(secondPage.getByRole("button", { name: "Sẽ tham gia", exact: true })).toHaveAttribute("aria-pressed", "true");
-    const responses = await db.query("SELECT participant_id,response FROM m05.event_attendance WHERE event_id=$1", [eventId]);
+    const responses = await db.query("SELECT participant_id,response FROM couple_calendar.event_attendance WHERE event_id=$1", [eventId]);
     expect(responses.rows).toEqual(expect.arrayContaining([
       { participant_id: accounts[0], response: "maybe" },
       { participant_id: accounts[1], response: "going" },
@@ -70,7 +70,7 @@ test("M05 explicit invitations and independent RSVP survive reload and deny revo
     await page.reload();
     await expect(page.getByRole("listitem").filter({ hasText: "Người được mời" })).toContainText("Không tham gia");
     await expect(page.getByRole("button", { name: "Có thể", exact: true })).toHaveAttribute("aria-pressed", "true");
-    const afterDecline = await db.query("SELECT status FROM m05.events WHERE id=$1", [eventId]);
+    const afterDecline = await db.query("SELECT status FROM couple_calendar.events WHERE id=$1", [eventId]);
     expect(afterDecline.rows).toEqual([{ status: "confirmed" }]);
     expect((await partner.request.post(`${origin}${path}/participants`, { headers: { origin }, data: { participantId: accounts[0], confirmed: true } })).status()).toBe(403);
     await expect(page.locator("html")).toHaveJSProperty("scrollWidth", await page.locator("html").evaluate((node) => node.clientWidth));
@@ -81,7 +81,7 @@ test("M05 explicit invitations and independent RSVP survive reload and deny revo
     await expect(secondPage.getByRole("heading", { name: "RSVP dinner", exact: true })).toHaveCount(0);
   } finally {
     await db.query("ROLLBACK");
-    await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [sessions]);
+    await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [sessions]);
     await partner.close();
     await db.end();
   }

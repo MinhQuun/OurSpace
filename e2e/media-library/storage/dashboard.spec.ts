@@ -12,7 +12,7 @@ test("Storage Dashboard counts only owned media and exact stored bytes", async (
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -45,11 +45,11 @@ test("Storage Dashboard counts only owned media and exact stored bytes", async (
     const id = randomUUID();
     const binaryId = randomUUID();
     await db.query(
-      "INSERT INTO m10.resources(id,module,kind,owner_id,deleted_at) VALUES ($1,'M02','media',$2,CASE WHEN $3 THEN clock_timestamp() ELSE NULL END)",
+      "INSERT INTO account_platform.resources(id,module,kind,owner_id,deleted_at) VALUES ($1,'M02','media',$2,CASE WHEN $3 THEN clock_timestamp() ELSE NULL END)",
       [id, owner, trashed],
     );
     await db.query(
-      "INSERT INTO m02.media(id,title,mime_type,uploaded_by) VALUES ($1,$2,$3,$4)",
+      "INSERT INTO media_library.media(id,title,mime_type,uploaded_by) VALUES ($1,$2,$3,$4)",
       [id, title, mimeType, owner],
     );
     await db.query(
@@ -69,11 +69,11 @@ test("Storage Dashboard counts only owned media and exact stored bytes", async (
     expect((await request.get("/api/media/storage")).status()).toBe(401);
     for (let i = 0; i < 2; i++) {
       await db.query(
-        "INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",
+        "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",
         [users[i]],
       );
       await db.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [
           sessions[i],
           users[i],
@@ -83,7 +83,7 @@ test("Storage Dashboard counts only owned media and exact stored bytes", async (
     }
     await db.query("BEGIN");
     await db.query(
-      "INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+      "INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
       [
         invitation,
         users[1],
@@ -91,19 +91,19 @@ test("Storage Dashboard counts only owned media and exact stored bytes", async (
       ],
     );
     await db.query(
-      "UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
       [invitation, users[0]],
     );
     await db.query(
-      "UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
       [invitation],
     );
     await db.query(
-      "INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)",
+      "INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)",
       [space, invitation],
     );
     await db.query(
-      "INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
+      "INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
       [space, users[0], users[1]],
     );
     await db.query("COMMIT");
@@ -124,7 +124,7 @@ test("Storage Dashboard counts only owned media and exact stored bytes", async (
       ],
     );
     await db.query(
-      `INSERT INTO m02.media_variants(
+      `INSERT INTO media_library.media_variants(
         id,media_id,source_binary_id,created_by,begin_command_id,expected_media_version,
         recipe,mime_type,state,byte_size,sha256,ready_at
       ) VALUES ($1,$2,$3,$4,$5,1,'{"version":1}'::jsonb,'image/jpeg','ready',5,$6,clock_timestamp())`,
@@ -146,7 +146,7 @@ test("Storage Dashboard counts only owned media and exact stored bytes", async (
       true,
     );
     await db.query(
-      `INSERT INTO m02.media_variants(
+      `INSERT INTO media_library.media_variants(
         id,media_id,source_binary_id,created_by,begin_command_id,expected_media_version,
         recipe,mime_type,state,byte_size,sha256,ready_at
       ) VALUES ($1,$2,$3,$4,$5,1,'{"version":1}'::jsonb,'image/jpeg','ready',5,$6,clock_timestamp())`,
@@ -166,7 +166,7 @@ test("Storage Dashboard counts only owned media and exact stored bytes", async (
       900,
     );
     await db.query(
-      "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
+      "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
       [randomUUID(), partnerMedia.id, users[1], users[0], space],
     );
 
@@ -238,7 +238,7 @@ test("Storage Dashboard counts only owned media and exact stored bytes", async (
     await expect(page.getByText("Owner private photo", { exact: true })).toHaveCount(0);
   } finally {
     await db.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",
       [users],
     );
     await db.end();

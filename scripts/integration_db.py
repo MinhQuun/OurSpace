@@ -25,21 +25,21 @@ class MigrationIntegrationTests(unittest.TestCase):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
         other='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(other,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         command=str(uuid.uuid4())
         upload=sql(f"SELECT app_internal.begin_media_upload_with_name(repeat('a',64),'{command}','Initial title','camera-original.jpg','image/jpeg',3,repeat('a',64));",self.database)
         self.assertEqual(sql(f"SELECT app_internal.begin_media_upload_with_name(repeat('a',64),'{command}','Initial title','camera-original.jpg','image/jpeg',3,repeat('a',64));",self.database),upload)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SELECT app_internal.begin_media_upload_with_name(repeat('a',64),'{command}','Initial title','different.jpg','image/jpeg',3,repeat('a',64));",self.database)
         media=sql(f"SELECT app_internal.finalize_media_upload(repeat('a',64),'{upload}','image/jpeg',3,repeat('a',64));",self.database)
-        self.assertEqual(sql(f"SELECT original_name FROM m02.media WHERE id='{media}';",self.database),'camera-original.jpg')
+        self.assertEqual(sql(f"SELECT original_name FROM media_library.media WHERE id='{media}';",self.database),'camera-original.jpg')
         self.assertEqual(sql(f"SELECT app_internal.read_media_original_name(repeat('a',64),'{media}');",self.database),'camera-original.jpg')
         self.assertEqual(sql(f"SELECT app_internal.read_media_original_name(repeat('b',64),'{media}') IS NULL;",self.database),'t')
-        version=sql(f"SELECT version FROM m02.media WHERE id='{media}';",self.database)
+        version=sql(f"SELECT version FROM media_library.media WHERE id='{media}';",self.database)
         sql(f"SELECT app_internal.update_media_metadata(repeat('a',64),'{uuid.uuid4()}','{media}',NULL,{version},'Edited title',NULL);",self.database)
-        self.assertEqual(sql(f"SELECT title||':'||original_name FROM m02.media WHERE id='{media}';",self.database),'Edited title:camera-original.jpg')
+        self.assertEqual(sql(f"SELECT title||':'||original_name FROM media_library.media WHERE id='{media}';",self.database),'Edited title:camera-original.jpg')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SELECT app_internal.begin_media_upload_with_name(repeat('a',64),'{uuid.uuid4()}','Bad title','../private.jpg','image/jpeg',3,repeat('b',64));",self.database)
 
@@ -47,12 +47,12 @@ class MigrationIntegrationTests(unittest.TestCase):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
         other='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(other,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Capture','image/jpeg','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
         upload=str(uuid.uuid4())
-        sql(f"INSERT INTO m02.upload_items(id,owner_id,title,mime_type,byte_size,sha256,media_id,completed_at) VALUES ('{upload}','{owner}','Capture','image/jpeg',3,repeat('a',64),'{media}',clock_timestamp());",self.database)
+        sql(f"INSERT INTO media_library.upload_items(id,owner_id,title,mime_type,byte_size,sha256,media_id,completed_at) VALUES ('{upload}','{owner}','Capture','image/jpeg',3,repeat('a',64),'{media}',clock_timestamp());",self.database)
         role='capture_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.record_media_capture_metadata(text,uuid,timestamp without time zone,smallint) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
@@ -60,19 +60,19 @@ class MigrationIntegrationTests(unittest.TestCase):
             return sql(f"SET ROLE {role}; SELECT app_internal.record_media_capture_metadata(repeat('{token}',64),'{upload}','{date}'::timestamp,{offset}::smallint);",self.database)
         self.assertEqual(record(),media)
         self.assertEqual(record(),media)
-        self.assertEqual(sql(f"SELECT captured_local_at::text||':'||captured_offset_minutes||':'||captured_provenance FROM m02.media WHERE id='{media}';",self.database),'2020-02-29 23:58:57:420:exif:DateTimeOriginal')
+        self.assertEqual(sql(f"SELECT captured_local_at::text||':'||captured_offset_minutes||':'||captured_provenance FROM media_library.media WHERE id='{media}';",self.database),'2020-02-29 23:58:57:420:exif:DateTimeOriginal')
         with self.assertRaises(subprocess.CalledProcessError): record(token='b')
         with self.assertRaises(subprocess.CalledProcessError): record(date='2020-03-01 00:00:00')
         unknown=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Unknown date','image/jpeg','media','{uuid.uuid4()}',3,repeat('b',64));",self.database)
-        self.assertEqual(sql(f"SELECT (captured_local_at IS NULL AND captured_offset_minutes IS NULL AND captured_provenance IS NULL)::text FROM m02.media WHERE id='{unknown}';",self.database),'true')
+        self.assertEqual(sql(f"SELECT (captured_local_at IS NULL AND captured_offset_minutes IS NULL AND captured_provenance IS NULL)::text FROM media_library.media WHERE id='{unknown}';",self.database),'true')
 
     def test_media_metadata_versioned_command(self):
         migrate(database=self.database); seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Before','image/png','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
         role='metadata_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.update_media_metadata(text,uuid,uuid,uuid,bigint,text,text) TO {role};",self.database)
@@ -91,7 +91,7 @@ class MigrationIntegrationTests(unittest.TestCase):
         command=str(uuid.uuid4())
         self.assertEqual(update(command=command),media)
         self.assertEqual(update(command=command),media)
-        self.assertEqual(sql(f"SELECT title||':'||version FROM m02.media WHERE id='{media}';",self.database),'After:2')
+        self.assertEqual(sql(f"SELECT title||':'||version FROM media_library.media WHERE id='{media}';",self.database),'After:2')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}';",self.database),'1')
         with self.assertRaises(subprocess.CalledProcessError): update(command=command,title='Different')
@@ -102,48 +102,48 @@ class MigrationIntegrationTests(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             outcomes=list(pool.map(race,['Writer one','Writer two']))
         self.assertEqual(outcomes.count(media),1)
-        self.assertEqual(sql(f"SELECT version FROM m02.media WHERE id='{media}';",self.database),'3')
+        self.assertEqual(sql(f"SELECT version FROM media_library.media WHERE id='{media}';",self.database),'3')
         invitation,space=[str(uuid.uuid4()) for _ in range(2)]
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('c',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('c',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
 COMMIT;""",self.database)
         grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{media}','{a}','{b}','{space}','viewer');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{media}','{a}','{b}','{space}','viewer');",self.database)
         self.assertEqual(context(),[{'space_id':space}])
         self.assertEqual(context('b'),[])
         with self.assertRaises(subprocess.CalledProcessError): update(version=3)
         with self.assertRaises(subprocess.CalledProcessError): update(version=3,token='b',space=space)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}'; INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','editor');",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}'; INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','editor');",self.database)
         self.assertEqual(context('b'),[{'space_id':space}])
         editor_command=str(uuid.uuid4())
         self.assertEqual(update(version=3,title='Editor title',token='b',space=space,command=editor_command),media)
         self.assertEqual(update(version=3,title='Editor title',token='b',space=space,command=editor_command),media)
         self.assertEqual(update(version=4,title='Shared owner title',space=space),media)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND role='editor';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND role='editor';",self.database)
         self.assertEqual(context('b'),[])
         with self.assertRaises(subprocess.CalledProcessError): update(version=3,title='Editor title',token='b',space=space,command=editor_command)
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','editor'); UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE m10.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','editor'); UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
         for token in ['a','b']:
             self.assertEqual(context(token),[])
             with self.assertRaises(subprocess.CalledProcessError): update(version=5,token=token,space=space)
         with self.assertRaises(subprocess.CalledProcessError): update(version=5)
         self.assertEqual(sql(f"SELECT row_to_json(b) FROM app_internal.binary_objects b WHERE resource_id='{media}';",self.database),binary)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND revoked_at IS NULL; UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND revoked_at IS NULL; UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError): update(version=5)
-        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
+        sql(f"UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError): update(command=command)
 
     def test_media_tags_versioned_command(self):
         migrate(database=self.database); seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Before','image/png','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
         role='metadata_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.update_media_tags(text,uuid,uuid,uuid,bigint,text[]) TO {role};",self.database)
@@ -165,7 +165,7 @@ COMMIT;""",self.database)
         command=str(uuid.uuid4())
         self.assertEqual(update(command=command),media)
         self.assertEqual(update(command=command),media)
-        self.assertEqual(sql(f"SELECT title||':'||version FROM m02.media WHERE id='{media}';",self.database),'Before:2')
+        self.assertEqual(sql(f"SELECT title||':'||version FROM media_library.media WHERE id='{media}';",self.database),'Before:2')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}';",self.database),'1')
         with self.assertRaises(subprocess.CalledProcessError): update(command=command,title='Different')
@@ -176,55 +176,55 @@ COMMIT;""",self.database)
         with ThreadPoolExecutor(max_workers=2) as pool:
             outcomes=list(pool.map(race,['Writer one','Writer two']))
         self.assertEqual(outcomes.count(media),1)
-        self.assertEqual(sql(f"SELECT version FROM m02.media WHERE id='{media}';",self.database),'3')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_tags WHERE media_id='{media}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT version FROM media_library.media WHERE id='{media}';",self.database),'3')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_tags WHERE media_id='{media}';",self.database),'1')
         invitation,space=[str(uuid.uuid4()) for _ in range(2)]
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('c',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('c',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
 COMMIT;""",self.database)
         grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{media}','{a}','{b}','{space}','viewer');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{media}','{a}','{b}','{space}','viewer');",self.database)
         self.assertEqual(context(),[{'space_id':space}])
         self.assertEqual(context('b'),[])
         with self.assertRaises(subprocess.CalledProcessError): update(version=3)
         with self.assertRaises(subprocess.CalledProcessError): update(version=3,token='b',space=space)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}'; INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','editor');",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}'; INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','editor');",self.database)
         self.assertEqual(context('b'),[{'space_id':space}])
         editor_command=str(uuid.uuid4())
         self.assertEqual(update(version=3,title='Editor title',token='b',space=space,command=editor_command),media)
         self.assertEqual(update(version=3,title='Editor title',token='b',space=space,command=editor_command),media)
         self.assertEqual(update(version=4,title='Shared owner title',space=space),media)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND role='editor';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND role='editor';",self.database)
         self.assertEqual(context('b'),[])
         with self.assertRaises(subprocess.CalledProcessError): update(version=3,title='Editor title',token='b',space=space,command=editor_command)
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','editor'); UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE m10.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','editor'); UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
         for token in ['a','b']:
             self.assertEqual(context(token),[])
             with self.assertRaises(subprocess.CalledProcessError): update(version=5,token=token,space=space)
         with self.assertRaises(subprocess.CalledProcessError): update(version=5)
         self.assertEqual(sql(f"SELECT row_to_json(b) FROM app_internal.binary_objects b WHERE resource_id='{media}';",self.database),binary)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND revoked_at IS NULL; UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND revoked_at IS NULL; UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError): update(version=5)
-        sql(f"UPDATE m10.resources SET deleted_at=NULL WHERE id='{media}';",self.database)
+        sql(f"UPDATE account_platform.resources SET deleted_at=NULL WHERE id='{media}';",self.database)
         sql(f"SET ROLE {role}; SELECT app_internal.update_media_tags(repeat('a',64),'{uuid.uuid4()}','{media}',NULL,5,ARRAY[]::text[]);",self.database)
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_tags WHERE media_id='{media}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_tags WHERE media_id='{media}';",self.database),'0')
         self.assertEqual(update(version=6,title='After'),media)
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.tags WHERE owner_id='{a}' AND value='After';",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.tags WHERE owner_id='{b}';",self.database),'0')
-        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.tags WHERE owner_id='{a}' AND value='After';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.tags WHERE owner_id='{b}';",self.database),'0')
+        sql(f"UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError): update(command=command)
 
     def test_media_memory_date_versioned_command(self):
         migrate(database=self.database); seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Before','image/png','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
         role='metadata_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.update_media_memory_date(text,uuid,uuid,uuid,bigint,date) TO {role};",self.database)
@@ -245,7 +245,7 @@ COMMIT;""",self.database)
         command=str(uuid.uuid4())
         self.assertEqual(update(command=command),media)
         self.assertEqual(update(command=command),media)
-        self.assertEqual(sql(f"SELECT memory_date||':'||version FROM m02.media WHERE id='{media}';",self.database),'2020-02-29:2')
+        self.assertEqual(sql(f"SELECT memory_date||':'||version FROM media_library.media WHERE id='{media}';",self.database),'2020-02-29:2')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}';",self.database),'1')
         with self.assertRaises(subprocess.CalledProcessError): update(command=command,day='2021-01-01')
@@ -256,51 +256,51 @@ COMMIT;""",self.database)
         with ThreadPoolExecutor(max_workers=2) as pool:
             outcomes=list(pool.map(race,['2023-01-01','2023-01-02']))
         self.assertEqual(outcomes.count(media),1)
-        self.assertEqual(sql(f"SELECT version FROM m02.media WHERE id='{media}';",self.database),'3')
+        self.assertEqual(sql(f"SELECT version FROM media_library.media WHERE id='{media}';",self.database),'3')
         invitation,space=[str(uuid.uuid4()) for _ in range(2)]
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('c',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('c',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
 COMMIT;""",self.database)
         grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{media}','{a}','{b}','{space}','viewer');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{media}','{a}','{b}','{space}','viewer');",self.database)
         self.assertEqual(context(),[{'space_id':space}])
         self.assertEqual(context('b'),[])
         with self.assertRaises(subprocess.CalledProcessError): update(version=3)
         with self.assertRaises(subprocess.CalledProcessError): update(version=3,token='b',space=space)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}'; INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','editor');",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}'; INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','editor');",self.database)
         self.assertEqual(context('b'),[{'space_id':space}])
         editor_command=str(uuid.uuid4())
         self.assertEqual(update(version=3,day='2024-01-01',token='b',space=space,command=editor_command),media)
         self.assertEqual(update(version=3,day='2024-01-01',token='b',space=space,command=editor_command),media)
-        self.assertEqual(sql(f"SELECT memory_date_set_by FROM m02.media WHERE id='{media}';",self.database),b)
+        self.assertEqual(sql(f"SELECT memory_date_set_by FROM media_library.media WHERE id='{media}';",self.database),b)
         self.assertEqual(update(version=4,day='2024-01-02',space=space),media)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND role='editor';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND role='editor';",self.database)
         self.assertEqual(context('b'),[])
         with self.assertRaises(subprocess.CalledProcessError): update(version=3,day='2024-01-01',token='b',space=space,command=editor_command)
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','editor'); UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE m10.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','editor'); UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
         for token in ['a','b']:
             self.assertEqual(context(token),[])
             with self.assertRaises(subprocess.CalledProcessError): update(version=5,token=token,space=space)
         with self.assertRaises(subprocess.CalledProcessError): update(version=5)
         self.assertEqual(sql(f"SELECT row_to_json(b) FROM app_internal.binary_objects b WHERE resource_id='{media}';",self.database),binary)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND revoked_at IS NULL; UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND revoked_at IS NULL; UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError): update(version=5)
-        sql(f"UPDATE m10.resources SET deleted_at=NULL WHERE id='{media}';",self.database)
+        sql(f"UPDATE account_platform.resources SET deleted_at=NULL WHERE id='{media}';",self.database)
         self.assertEqual(update(version=5,day=None),media)
-        self.assertEqual(sql(f"SELECT (memory_date IS NULL AND memory_date_set_by='{a}' AND memory_date_set_at IS NOT NULL)::text FROM m02.media WHERE id='{media}';",self.database),'true')
-        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
+        self.assertEqual(sql(f"SELECT (memory_date IS NULL AND memory_date_set_by='{a}' AND memory_date_set_at IS NOT NULL)::text FROM media_library.media WHERE id='{media}';",self.database),'true')
+        sql(f"UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError): update(command=command)
 
     def test_duplicate_completion_requires_resolution(self):
         migrate(database=self.database); seed(self.database)
         users=['10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002']
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in zip(users,['a','b']):
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         def begin(token='a'):
             return sql(f"SELECT app_internal.begin_media_upload(repeat('{token}',64),'{uuid.uuid4()}','Synthetic','image/png',3,repeat('a',64));",self.database)
         def finish(item,token='a'):
@@ -326,9 +326,9 @@ COMMIT;""",self.database)
         seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         def begin():
             return sql(f"SELECT app_internal.begin_media_upload(repeat('a',64),'{uuid.uuid4()}','Synthetic','image/png',3,repeat('a',64));",self.database)
         def finish(item):
@@ -347,9 +347,9 @@ COMMIT;""",self.database)
         self.assertNotEqual(created,original)
         self.assertEqual(finish(item),created)
         separate(item)
-        self.assertEqual(sql("SELECT count(*) FROM m02.media;",self.database),'2')
-        self.assertEqual(sql(f"SELECT count(*) FROM m10.resource_grants WHERE resource_id='{created}';",self.database),'0')
-        for query in [f"DELETE FROM m02.upload_separate_decisions WHERE upload_id='{item}';",f"UPDATE m02.upload_separate_decisions SET confirmed_at=clock_timestamp() WHERE upload_id='{item}';"]:
+        self.assertEqual(sql("SELECT count(*) FROM media_library.media;",self.database),'2')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{created}';",self.database),'0')
+        for query in [f"DELETE FROM media_library.upload_separate_decisions WHERE upload_id='{item}';",f"UPDATE media_library.upload_separate_decisions SET confirmed_at=clock_timestamp() WHERE upload_id='{item}';"]:
             with self.assertRaises(subprocess.CalledProcessError): sql(query,self.database)
         cancelled=begin(); separate(cancelled)
         sql(f"SELECT app_internal.cancel_media_upload(repeat('a',64),'{cancelled}');",self.database)
@@ -357,7 +357,7 @@ COMMIT;""",self.database)
         reused=begin()
         sql(f"SELECT app_internal.reuse_media_upload(repeat('a',64),'{reused}','{original}',true);",self.database)
         with self.assertRaises(subprocess.CalledProcessError): separate(reused)
-        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
+        sql(f"UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError): separate(item)
 
     def test_upload_reuse_resolution(self):
@@ -365,9 +365,9 @@ COMMIT;""",self.database)
         seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         def begin(token='a',digest='a'):
             return sql(f"SELECT app_internal.begin_media_upload(repeat('{token}',64),'{uuid.uuid4()}','Synthetic','image/png',3,repeat('{digest}',64));",self.database)
         original=begin()
@@ -380,10 +380,10 @@ COMMIT;""",self.database)
         with ThreadPoolExecutor(max_workers=2) as pool:
             self.assertEqual(list(pool.map(lambda _:reuse(item),range(2))),[media,media])
         self.assertEqual(reuse(begin()),media)
-        self.assertEqual(sql("SELECT count(*) FROM m02.media;",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id=(SELECT finalize_command FROM m02.upload_items WHERE id='{item}');",self.database),'1')
-        self.assertEqual(sql(f"SELECT reused FROM m02.upload_items WHERE id='{item}';",self.database),'t')
-        for query in [f"UPDATE m02.upload_items SET reused=false WHERE id='{item}';",f"SELECT app_internal.cancel_media_upload(repeat('a',64),'{item}');",f"SELECT app_internal.finalize_media_upload(repeat('a',64),'{item}','image/png',3,repeat('a',64));"]:
+        self.assertEqual(sql("SELECT count(*) FROM media_library.media;",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id=(SELECT finalize_command FROM media_library.upload_items WHERE id='{item}');",self.database),'1')
+        self.assertEqual(sql(f"SELECT reused FROM media_library.upload_items WHERE id='{item}';",self.database),'t')
+        for query in [f"UPDATE media_library.upload_items SET reused=false WHERE id='{item}';",f"SELECT app_internal.cancel_media_upload(repeat('a',64),'{item}');",f"SELECT app_internal.finalize_media_upload(repeat('a',64),'{item}','image/png',3,repeat('a',64));"]:
             with self.assertRaises(subprocess.CalledProcessError): sql(query,self.database)
         def attempt(query):
             try: sql(query,self.database); return True
@@ -397,9 +397,9 @@ COMMIT;""",self.database)
         cancelled=begin()
         sql(f"SELECT app_internal.cancel_media_upload(repeat('a',64),'{cancelled}');",self.database)
         with self.assertRaises(subprocess.CalledProcessError): reuse(cancelled)
-        sql(f"UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
+        sql(f"UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError): reuse(item)
-        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
+        sql(f"UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError): reuse(item)
 
     def test_upload_cancel_serializes_with_finalize(self):
@@ -407,9 +407,9 @@ COMMIT;""",self.database)
         seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         def begin():
             item=sql(f"SELECT app_internal.begin_media_upload(repeat('a',64),'{uuid.uuid4()}','Synthetic','image/png',3,repeat('a',64));",self.database)
             sql(f"SELECT app_internal.keep_upload_separate(repeat('a',64),'{item}',true);",self.database)
@@ -424,10 +424,10 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE resource_id='{item}' AND action='upload.cancel';",self.database),'1')
         with self.assertRaises(subprocess.CalledProcessError): finish(item)
         self.assertEqual(sql("SELECT count(*) FROM app_internal.list_pending_media_uploads(repeat('a',64),NULL);",self.database),'0')
-        with self.assertRaises(subprocess.CalledProcessError): sql(f"UPDATE m02.upload_items SET cancelled_at=NULL WHERE id='{item}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): sql(f"UPDATE media_library.upload_items SET cancelled_at=NULL WHERE id='{item}';",self.database)
         completed=begin(); media=finish(completed)
         with self.assertRaises(subprocess.CalledProcessError): cancel(completed)
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media WHERE id='{media}';",self.database),'1')
         def attempt(fn,item):
             try: fn(item); return True
             except subprocess.CalledProcessError: return False
@@ -437,8 +437,8 @@ COMMIT;""",self.database)
                 futures=[pool.submit(attempt,fn,racing) for fn in [cancel,finish]]
                 outcomes=[f.result() for f in futures]
             self.assertEqual(sum(outcomes),1)
-            self.assertEqual(sql(f"SELECT ((media_id IS NOT NULL)::integer+(cancelled_at IS NOT NULL)::integer) FROM m02.upload_items WHERE id='{racing}';",self.database),'1')
-        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
+            self.assertEqual(sql(f"SELECT ((media_id IS NOT NULL)::integer+(cancelled_at IS NOT NULL)::integer) FROM media_library.upload_items WHERE id='{racing}';",self.database),'1')
+        sql(f"UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError): cancel(item)
 
     def test_owned_upload_reservation_and_atomic_finalize(self):
@@ -446,9 +446,9 @@ COMMIT;""",self.database)
         seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='upload_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.begin_media_upload(text,uuid,text,text,bigint,text),app_internal.read_media_upload(text,uuid),app_internal.finalize_media_upload(text,uuid,text,bigint,text) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
@@ -466,7 +466,7 @@ COMMIT;""",self.database)
         self.assertNotEqual(item['object_key'],upload)
         self.assertIsNone(item['media_id'])
         self.assertEqual(read('b'),[])
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE uploaded_by='{a}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media WHERE uploaded_by='{a}';",self.database),'0')
         for args in [dict(title='Changed'),dict(size=0)]:
             with self.assertRaises(subprocess.CalledProcessError): begin(**args)
         # Identical content from another owner is a separate intent, no cross-owner dedup leak.
@@ -477,21 +477,21 @@ COMMIT;""",self.database)
             with self.assertRaises(subprocess.CalledProcessError): finish(**args)
         sql(f"BEGIN; SET ROLE {role}; SELECT app_internal.finalize_media_upload(repeat('a',64),'{upload}','image/png',3,repeat('a',64)); ROLLBACK;",self.database)
         self.assertIsNone(read()[0]['media_id'])
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE uploaded_by='{a}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media WHERE uploaded_by='{a}';",self.database),'0')
         with ThreadPoolExecutor(max_workers=2) as pool:
             media=list(pool.map(lambda _: finish(),range(2)))
         self.assertEqual(media,[media[0],media[0]])
         self.assertEqual(read()[0]['media_id'],media[0])
         self.assertEqual(finish(),media[0])
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE uploaded_by='{a}';",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m10.resource_grants WHERE resource_id='{media[0]}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media WHERE uploaded_by='{a}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{media[0]}';",self.database),'0')
         self.assertEqual(sql(f"SELECT object_key FROM app_internal.binary_objects WHERE resource_id='{media[0]}';",self.database),item['object_key'])
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE resource_id='{media[0]}' AND action='media.register';",self.database),'1')
-        for query in [f"SET ROLE {role}; SELECT * FROM m02.upload_items;",f"UPDATE m02.upload_items SET object_key='{uuid.uuid4()}' WHERE id='{upload}';",f"UPDATE m02.upload_items SET media_id=NULL,completed_at=NULL WHERE id='{upload}';"]:
+        for query in [f"SET ROLE {role}; SELECT * FROM media_library.upload_items;",f"UPDATE media_library.upload_items SET object_key='{uuid.uuid4()}' WHERE id='{upload}';",f"UPDATE media_library.upload_items SET media_id=NULL,completed_at=NULL WHERE id='{upload}';"]:
             with self.assertRaises(subprocess.CalledProcessError): sql(query,self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Forged','image/png','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
-        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
+        sql(f"UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
         self.assertEqual(read(),[])
         with self.assertRaises(subprocess.CalledProcessError): finish()
         with self.assertRaises(subprocess.CalledProcessError): begin()
@@ -502,17 +502,17 @@ COMMIT;""",self.database)
         seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
         partner='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(partner,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         owner_book=sql(f"SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Owner book',NULL,'portrait');",self.database)
         partner_book=sql(f"SELECT app_internal.register_photobook(repeat('b',64),'{uuid.uuid4()}','Partner book',NULL,'portrait');",self.database)
-        owner_page=sql(f"SELECT id FROM m01.pages WHERE book_id='{owner_book}';",self.database)
-        partner_page=sql(f"SELECT id FROM m01.pages WHERE book_id='{partner_book}';",self.database)
+        owner_page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{owner_book}';",self.database)
+        partner_page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{partner_book}';",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Usage source','image/png','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
         source_binary=sql(f"SELECT id FROM app_internal.binary_objects WHERE resource_id='{media}' AND purpose='original';",self.database)
         variant=str(uuid.uuid4())
-        sql(f"""INSERT INTO m02.media_variants(id,media_id,source_binary_id,created_by,begin_command_id,expected_media_version,recipe,mime_type,state,byte_size,sha256,ready_at)
+        sql(f"""INSERT INTO media_library.media_variants(id,media_id,source_binary_id,created_by,begin_command_id,expected_media_version,recipe,mime_type,state,byte_size,sha256,ready_at)
 VALUES ('{variant}','{media}','{source_binary}','{owner}','{uuid.uuid4()}',1,'{{}}','image/jpeg','ready',3,repeat('b',64),clock_timestamp());
 INSERT INTO app_internal.binary_objects(id,resource_id,purpose,bucket,object_key,byte_size,sha256)
 VALUES ('{variant}','{media}','variant','media','{uuid.uuid4()}',3,repeat('b',64));""",self.database)
@@ -547,36 +547,36 @@ SELECT app_internal.revoke_media_usage_link(repeat('{token}',64),'{command or uu
         self.assertNotEqual(first,second)
         self.assertEqual([row['variant_id'] for row in read('a',media)],[variant,None])
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.binary_objects WHERE resource_id='{media}' AND purpose='original';",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{media}' AND revoked_at IS NULL;",self.database),'2')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE media_id='{media}' AND revoked_at IS NULL;",self.database),'2')
         self.assertEqual(read('b',media),[])
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
-INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES
 ('{grant}','{media}','{owner}','{partner}','{space}','viewer'),
 ('{book_grant}','{partner_book}','{partner}','{owner}','{space}','viewer');
 COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             link('a',media,partner_page,editor_placement)
-        sql(f"""UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{book_grant}';
-INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+        sql(f"""UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{book_grant}';
+INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
 VALUES ('{editor_grant}','{partner_book}','{partner}','{owner}','{space}','editor');""",self.database)
         editor_link=link('a',media,partner_page,editor_placement)
         third=link('b',media,partner_page,partner_placement)
         self.assertEqual([row['id'] for row in read('b',media)],[editor_link,third])
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
         self.assertEqual(read('b',media),[])
         self.assertEqual(revoke('b',third),third)
         self.assertEqual(len(read('a',media)),3)
         self.assertEqual(revoke('a',first),first)
         self.assertEqual([row['id'] for row in read('a',media)],[second,editor_link])
-        sql(f"UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
+        sql(f"UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
         self.assertEqual(read('a',media),[])
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{media}';",self.database),'4')
-        self.assertEqual(sql(f"SELECT has_table_privilege('{role}','m02.media_usage_links','SELECT')::text;",self.database),'false')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE media_id='{media}';",self.database),'4')
+        self.assertEqual(sql(f"SELECT has_table_privilege('{role}','media_library.media_usage_links','SELECT')::text;",self.database),'false')
         self.assertEqual(sql("SELECT has_function_privilege('public','app_internal.register_media_usage_link(text,uuid,uuid,uuid,text,uuid,uuid,text,boolean)','EXECUTE')::text;",self.database),'false')
     def test_media_sharing_copy_identity_and_lifecycle(self):
         migrate(database=self.database)
@@ -585,14 +585,14 @@ VALUES ('{editor_grant}','{partner_book}','{partner}','{owner}','{space}','edito
         b='10000000-0000-4000-8000-000000000002'
         invitation,space=[str(uuid.uuid4()) for _ in range(2)]
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
-COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+COMMIT; UPDATE account_platform.accounts SET state='active';""",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Synthetic','image/png','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
         role='media_share_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.share_media(text,uuid,uuid,uuid,uuid,text,bigint,boolean),app_internal.list_media(text,integer),app_internal.resolve_readable_binary(text,uuid) TO {role};",self.database)
@@ -612,7 +612,7 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
             return json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(m),'[]') FROM app_internal.read_media_detail(repeat('{token}',64),'{media_id}') m;",self.database))
         self.assertEqual(detail(media),[])
         self.assertEqual(detail(str(uuid.uuid4())),[])
-        sql(f"UPDATE m02.media SET description='Synthetic description' WHERE id='{media}';",self.database)
+        sql(f"UPDATE media_library.media SET description='Synthetic description' WHERE id='{media}';",self.database)
         original_detail=detail(media,'a')[0]
         self.assertEqual(set(original_detail),{'id','title','description','mime_type','created_at','updated_at','version','byte_size'})
         self.assertEqual(original_detail['description'],'Synthetic description')
@@ -624,10 +624,10 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         self.assertEqual(memory_date(media),[])
         self.assertEqual(memory_date(media,'a'),[{'memory_date':None}])
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"UPDATE m02.media SET memory_date='2020-02-29' WHERE id='{media}';",self.database)
-        sql(f"UPDATE m02.media SET memory_date='2020-02-29',memory_date_set_by='{a}',memory_date_set_at=clock_timestamp() WHERE id='{media}';",self.database)
+            sql(f"UPDATE media_library.media SET memory_date='2020-02-29' WHERE id='{media}';",self.database)
+        sql(f"UPDATE media_library.media SET memory_date='2020-02-29',memory_date_set_by='{a}',memory_date_set_at=clock_timestamp() WHERE id='{media}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"UPDATE m02.media SET memory_date='infinity' WHERE id='{media}';",self.database)
+            sql(f"UPDATE media_library.media SET memory_date='infinity' WHERE id='{media}';",self.database)
         self.assertEqual(memory_date(media,'a','Pacific/Kiritimati'),[{'memory_date':'2020-02-29'}])
         self.assertEqual(memory_date(media,'a','Pacific/Honolulu'),[{'memory_date':'2020-02-29'}])
         sql(f"GRANT EXECUTE ON FUNCTION app_internal.read_media_favorite(text,uuid) TO {role};",self.database)
@@ -649,7 +649,7 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         self.assertEqual(favorite(media,'a'),[{'favorited':True,'version':1}])
         self.assertEqual(favorite(media),[])
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"SET ROLE {role}; SELECT * FROM m02.media_favorites;",self.database)
+            sql(f"SET ROLE {role}; SELECT * FROM media_library.media_favorites;",self.database)
         before_favorite=detail(media,'a')[0]
         def favorite_race(value):
             try: return set_favorite(media,version=1,value=value)
@@ -664,15 +664,15 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         def tags(media_id,token='b'):
             return json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(t),'[]') FROM app_internal.read_media_tags(repeat('{token}',64),'{media_id}') t;",self.database))
         tag=str(uuid.uuid4())
-        sql(f"INSERT INTO m02.tags(id,owner_id,value) VALUES ('{tag}','{a}','Synthetic tag'); INSERT INTO m02.media_tags(media_id,tag_id) VALUES ('{media}','{tag}');",self.database)
+        sql(f"INSERT INTO media_library.tags(id,owner_id,value) VALUES ('{tag}','{a}','Synthetic tag'); INSERT INTO media_library.media_tags(media_id,tag_id) VALUES ('{media}','{tag}');",self.database)
         self.assertEqual(tags(media),[])
         self.assertEqual(tags(media,'a'),[{'id':tag,'value':'Synthetic tag'}])
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"INSERT INTO m02.tags(owner_id,value) VALUES ('{a}','Synthetic tag');",self.database)
+            sql(f"INSERT INTO media_library.tags(owner_id,value) VALUES ('{a}','Synthetic tag');",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"INSERT INTO m02.tags(owner_id,value) VALUES ('{a}',' ');",self.database)
+            sql(f"INSERT INTO media_library.tags(owner_id,value) VALUES ('{a}',' ');",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"SET ROLE {role}; SELECT * FROM m02.tags;",self.database)
+            sql(f"SET ROLE {role}; SELECT * FROM media_library.tags;",self.database)
         sql(f"GRANT EXECUTE ON FUNCTION app_internal.search_media_page(text,text,text,boolean,timestamptz,uuid) TO {role};",self.database)
         def search(query='',tag_filter=None,favorites=False,token='b'):
             tag_sql="NULL" if tag_filter is None else "'"+tag_filter.replace("'","''")+"'"
@@ -706,19 +706,19 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         sql(f"GRANT EXECUTE ON FUNCTION app_internal.search_media_uploaded_page(text,text,text,boolean,text,uuid,date,date,date,date,text,timestamptz,uuid) TO {role};",self.database)
         def by_uploaded(day,zone='America/New_York',token='a'):
             return json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(m),'[]') FROM app_internal.search_media_uploaded_page(repeat('{token}',64),NULL,NULL,false,'photo',NULL,NULL,NULL,'{day}','{day}','{zone}') m;",self.database))
-        original_created=sql(f"SELECT created_at::text FROM m02.media WHERE id='{media}';",self.database)
-        sql(f"UPDATE m02.media SET created_at='2024-03-10 04:59:59.999999+00' WHERE id='{media}';",self.database)
+        original_created=sql(f"SELECT created_at::text FROM media_library.media WHERE id='{media}';",self.database)
+        sql(f"UPDATE media_library.media SET created_at='2024-03-10 04:59:59.999999+00' WHERE id='{media}';",self.database)
         self.assertEqual([m['id'] for m in by_uploaded('2024-03-09')],[media])
         self.assertEqual(by_uploaded('2024-03-10'),[])
         self.assertEqual([m['id'] for m in by_uploaded('2024-03-10','UTC')],[media])
         for instant in ['2024-03-10 05:00:00+00','2024-03-10 06:59:59+00','2024-03-10 07:00:00+00','2024-03-11 03:59:59.999999+00']:
-            sql(f"UPDATE m02.media SET created_at='{instant}' WHERE id='{media}';",self.database)
+            sql(f"UPDATE media_library.media SET created_at='{instant}' WHERE id='{media}';",self.database)
             self.assertEqual([m['id'] for m in by_uploaded('2024-03-10')],[media])
         self.assertEqual(by_uploaded('2024-03-10',token='b'),[])
         self.assertEqual(by_uploaded('2024-03-10','Invalid/Zone'),[])
-        sql(f"UPDATE m02.media SET created_at='2024-03-11 04:00:00+00' WHERE id='{media}';",self.database)
+        sql(f"UPDATE media_library.media SET created_at='2024-03-11 04:00:00+00' WHERE id='{media}';",self.database)
         self.assertEqual(by_uploaded('2024-03-10'),[])
-        sql(f"UPDATE m02.media SET created_at='{original_created}' WHERE id='{media}';",self.database)
+        sql(f"UPDATE media_library.media SET created_at='{original_created}' WHERE id='{media}';",self.database)
         self.assertEqual(by_uploader(b,token='a'),[])
         self.assertEqual(by_uploader(str(uuid.uuid4()),token='a'),[])
         self.assertEqual(by_uploader(a,token='a',kind='video'),[])
@@ -733,7 +733,7 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         self.assertEqual(original_binding['media_id'],media)
         unsupported=sql("SELECT app_internal.register_media(repeat('a',64),gen_random_uuid(),'Synthetic unsupported','video/mp4','media',gen_random_uuid(),3,repeat('c',64));",self.database)
         self.assertEqual(preview(unsupported,'a'),[])
-        sql(f"UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{unsupported}';",self.database)
+        sql(f"UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id='{unsupported}';",self.database)
         def gallery(token='b',after=None):
             cursor=f"'{after['created_at']}','{after['id']}'" if after else 'NULL,NULL'
             return json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(m),'[]') FROM app_internal.list_media_page(repeat('{token}',64),{cursor}) m;",self.database))
@@ -764,7 +764,7 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         self.assertEqual(favorite(copy),[{'favorited':True,'version':1}])
         self.assertEqual(favorite(copy,'a'),[{'favorited':False,'version':0}])
         self.assertEqual(tags(copy),[{'id':tag,'value':'Synthetic tag'}])
-        sql(f"DELETE FROM m02.media_tags WHERE media_id='{media}';",self.database)
+        sql(f"DELETE FROM media_library.media_tags WHERE media_id='{media}';",self.database)
         self.assertEqual(tags(media,'a'),[])
         self.assertEqual(tags(copy),[{'id':tag,'value':'Synthetic tag'}])
         self.assertEqual([m['id'] for m in search('tag',tag_filter='Synthetic tag',favorites=True)],[copy])
@@ -772,9 +772,9 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         self.assertEqual(by_uploader(b,favorite_only=True),[])
         self.assertEqual(uploaders(),[{'id':a,'is_self':False,'display_name':None}])
         name_grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.profiles(user_id,display_name) VALUES ('{a}','Synthetic uploader') ON CONFLICT(user_id) DO UPDATE SET display_name=excluded.display_name; INSERT INTO m10.profile_field_grants(id,profile_id,field,grantee_id,space_id) VALUES ('{name_grant}','{a}','display_name','{b}','{space}');",self.database)
+        sql(f"INSERT INTO account_platform.profiles(user_id,display_name) VALUES ('{a}','Synthetic uploader') ON CONFLICT(user_id) DO UPDATE SET display_name=excluded.display_name; INSERT INTO account_platform.profile_field_grants(id,profile_id,field,grantee_id,space_id) VALUES ('{name_grant}','{a}','display_name','{b}','{space}');",self.database)
         self.assertEqual(uploaders(),[{'id':a,'is_self':False,'display_name':'Synthetic uploader'}])
-        sql(f"UPDATE m10.profile_field_grants SET revoked_at=clock_timestamp() WHERE id='{name_grant}';",self.database)
+        sql(f"UPDATE account_platform.profile_field_grants SET revoked_at=clock_timestamp() WHERE id='{name_grant}';",self.database)
         self.assertEqual(uploaders(),[{'id':a,'is_self':False,'display_name':None}])
         self.assertEqual(search('tag',tag_filter='other',favorites=True),[])
         self.assertEqual(search('tag',tag_filter='Synthetic tag',favorites=True,token='a'),[])
@@ -783,9 +783,9 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         self.assertEqual(copied_detail['description'],'Synthetic description')
         self.assertEqual(copied_detail['version'],2)
         self.assertEqual(memory_date(copy),[{'memory_date':'2020-02-29'}])
-        sql(f"UPDATE m02.media SET memory_date='2021-01-01' WHERE id='{media}';",self.database)
+        sql(f"UPDATE media_library.media SET memory_date='2021-01-01' WHERE id='{media}';",self.database)
         self.assertEqual(memory_date(copy),[{'memory_date':'2020-02-29'}])
-        sql(f"UPDATE m02.media SET description='Changed source only' WHERE id='{media}';",self.database)
+        sql(f"UPDATE media_library.media SET description='Changed source only' WHERE id='{media}';",self.database)
         self.assertEqual(detail(copy)[0],copied_detail)
         self.assertEqual(memory_date(copy),[{'memory_date':'2020-02-29'}])
         self.assertEqual(detail(media,'a')[0]['description'],'Changed source only')
@@ -799,13 +799,13 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         self.assertEqual(memory_date(copy),[{'memory_date':'2020-02-29'}])
         self.assertEqual(detail(media),[])
         self.assertEqual(preview(media),[])
-        self.assertEqual(sql(f"SELECT source_media_id FROM m02.media_copy_sources WHERE copy_id='{copy}';",self.database),media)
-        self.assertEqual(sql(f"SELECT owner_id FROM m10.resources WHERE id='{copy}';",self.database),a)
+        self.assertEqual(sql(f"SELECT source_media_id FROM media_library.media_copy_sources WHERE copy_id='{copy}';",self.database),media)
+        self.assertEqual(sql(f"SELECT owner_id FROM account_platform.resources WHERE id='{copy}';",self.database),a)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.resolve_readable_binary(repeat('b',64),'{copy}');",self.database),'1')
         share('share_existing')
         self.assertEqual({m['id'] for m in listing()},{media,copy})
         self.assertEqual({m['id'] for m in duplicates()},{media,copy})
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND revoked_at IS NULL; UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND revoked_at IS NULL; UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
         self.assertEqual([m['id'] for m in listing()],[copy])
         self.assertEqual([m['id'] for m in duplicates()],[copy])
         self.assertEqual([m['id'] for m in gallery()],[copy])
@@ -815,7 +815,7 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         self.assertEqual(detail(media),[])
         self.assertEqual(preview(media),[])
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.resolve_readable_binary(repeat('b',64),'{copy}');",self.database),'1')
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{copy}' AND revoked_at IS NULL;",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{copy}' AND revoked_at IS NULL;",self.database)
         self.assertEqual(listing(),[])
         self.assertEqual(duplicates(),[])
         self.assertEqual(gallery(),[])
@@ -835,7 +835,7 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         self.assertEqual(len(page1),51)
         self.assertEqual(len(page2),2)
         self.assertEqual(len({m['id'] for m in page1+page2}),53)
-        sql("UPDATE m02.media SET created_at=statement_timestamp();",self.database)
+        sql("UPDATE media_library.media SET created_at=statement_timestamp();",self.database)
         self.assertEqual([m['id'] for m in by_memory('0001-01-01','9999-12-31','a')],[copy])
         gallery1=gallery('a');gallery2=gallery('a',gallery1[-1])
         self.assertEqual(len(gallery1),51);self.assertEqual(len(gallery2),2)
@@ -843,8 +843,8 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         self.assertEqual(len({m['id'] for m in gallery1+gallery2}),53)
         self.assertEqual(gallery('a',gallery2[-1]),[])
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"UPDATE m02.media_copy_sources SET source_media_id='{copy}' WHERE copy_id='{copy}';",self.database)
-        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
+            sql(f"UPDATE media_library.media_copy_sources SET source_media_id='{copy}' WHERE copy_id='{copy}';",self.database)
+        sql(f"UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError): share(command=command)
         self.assertEqual(duplicates('a'),[])
         self.assertEqual(gallery('a'),[])
@@ -863,9 +863,9 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         migrate(database=self.database)
         seed(self.database)
         actor='10000000-0000-4000-8000-000000000001'
-        before=sql('SELECT json_agg(p) FROM m10.profiles p;',self.database)
-        sql(f"INSERT INTO m10.account_export_artifacts(account_id,section,payload,created_at,expires_at) SELECT '{actor}','m10.account_profile_preferences',convert_to('expired','UTF8'),now()-interval '2 hours',now()-interval '1 hour' FROM generate_series(1,7); INSERT INTO m10.account_export_artifacts(account_id,section,payload) VALUES ('{actor}','m10.account_profile_preferences',convert_to('live','UTF8'));",self.database)
-        sql(f"INSERT INTO app_internal.command_receipts(actor_id,command_id,module,action,request_hash,result_ref) SELECT '{actor}',gen_random_uuid(),'M10','account.export.create',repeat('a',64),id FROM m10.account_export_artifacts WHERE expires_at<now();",self.database)
+        before=sql('SELECT json_agg(p) FROM account_platform.profiles p;',self.database)
+        sql(f"INSERT INTO account_platform.account_export_artifacts(account_id,section,payload,created_at,expires_at) SELECT '{actor}','m10.account_profile_preferences',convert_to('expired','UTF8'),now()-interval '2 hours',now()-interval '1 hour' FROM generate_series(1,7); INSERT INTO account_platform.account_export_artifacts(account_id,section,payload) VALUES ('{actor}','m10.account_profile_preferences',convert_to('live','UTF8'));",self.database)
+        sql(f"INSERT INTO app_internal.command_receipts(actor_id,command_id,module,action,request_hash,result_ref) SELECT '{actor}',gen_random_uuid(),'M10','account.export.create',repeat('a',64),id FROM account_platform.account_export_artifacts WHERE expires_at<now();",self.database)
         history=sql('SELECT json_agg(r ORDER BY result_ref) FROM app_internal.command_receipts r;',self.database)
         role='cleanup_probe_'+uuid.uuid4().hex
         sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role};',self.database)
@@ -876,7 +876,7 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
             with self.assertRaises(subprocess.CalledProcessError):
                 sql(f'SELECT app_internal.purge_expired_account_export_artifacts({invalid});',self.database)
         self.assertEqual(sql('BEGIN; SELECT app_internal.purge_expired_account_export_artifacts(2); ROLLBACK;',self.database),'2')
-        self.assertEqual(sql('SELECT count(*) FROM m10.account_export_artifacts;',self.database),'8')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.account_export_artifacts;',self.database),'8')
         sql(f'GRANT EXECUTE ON FUNCTION app_internal.purge_expired_account_export_artifacts(integer) TO {role};',self.database)
         def purge():
             return int(sql(f'SET ROLE {role}; SELECT app_internal.purge_expired_account_export_artifacts(2);',self.database))
@@ -886,17 +886,17 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         self.assertTrue(all(0<=count<=2 for count in counts))
         self.assertEqual(purge(),0)
         self.assertEqual(sql('SELECT json_agg(r ORDER BY result_ref) FROM app_internal.command_receipts r;',self.database),history)
-        self.assertEqual(sql("SELECT convert_from(payload,'UTF8') FROM m10.account_export_artifacts;",self.database),'live')
-        self.assertEqual(sql('SELECT json_agg(p) FROM m10.profiles p;',self.database),before)
+        self.assertEqual(sql("SELECT convert_from(payload,'UTF8') FROM account_platform.account_export_artifacts;",self.database),'live')
+        self.assertEqual(sql('SELECT json_agg(p) FROM account_platform.profiles p;',self.database),before)
 
     def test_account_export_artifact_retry_bytes_and_access(self):
         migrate(database=self.database)
         seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';", self.database)
+        sql("UPDATE account_platform.accounts SET state='active';", self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');", self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');", self.database)
         role='artifact_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.create_account_export_artifact(text,uuid),app_internal.read_account_export_artifact(text,uuid) TO {role};", self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
@@ -904,7 +904,7 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         def create(rollback=False):
             return sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.create_account_export_artifact(repeat('a',64),'{command}'); {'ROLLBACK' if rollback else 'COMMIT'};",self.database)
         create(rollback=True)
-        self.assertEqual(sql("SELECT count(*) FROM m10.account_export_artifacts;",self.database),'0')
+        self.assertEqual(sql("SELECT count(*) FROM account_platform.account_export_artifacts;",self.database),'0')
         with ThreadPoolExecutor(max_workers=2) as pool:
             identifiers=list(pool.map(lambda _: create(),range(2)))
         self.assertEqual(identifiers[0],identifiers[1])
@@ -919,32 +919,32 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         self.assertEqual(read('b'),[])
         self.assertEqual(read('c'),[])
         self.assertEqual(read(identifier=str(uuid.uuid4())),[])
-        for statement in [f"UPDATE m10.account_export_artifacts SET payload=convert_to('changed','UTF8') WHERE id='{artifact}'", f"UPDATE m10.account_export_artifacts SET account_id='{b}' WHERE id='{artifact}'"]:
+        for statement in [f"UPDATE account_platform.account_export_artifacts SET payload=convert_to('changed','UTF8') WHERE id='{artifact}'", f"UPDATE account_platform.account_export_artifacts SET account_id='{b}' WHERE id='{artifact}'"]:
             with self.assertRaises(subprocess.CalledProcessError): sql(statement,self.database)
-        sql(f"UPDATE m10.profiles SET bio='new profile version' WHERE user_id='{a}';",self.database)
+        sql(f"UPDATE account_platform.profiles SET bio='new profile version' WHERE user_id='{a}';",self.database)
         self.assertEqual(create(),artifact)
         self.assertEqual(read()[0],result)
         expired=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.account_export_artifacts(id,account_id,section,payload,created_at,expires_at) VALUES ('{expired}','{a}','m10.account_profile_preferences',convert_to('expired','UTF8'),now()-interval '2 hours',now()-interval '1 hour');",self.database)
+        sql(f"INSERT INTO account_platform.account_export_artifacts(id,account_id,section,payload,created_at,expires_at) VALUES ('{expired}','{a}','m10.account_profile_preferences',convert_to('expired','UTF8'),now()-interval '2 hours',now()-interval '1 hour');",self.database)
         self.assertEqual(read(identifier=expired),[])
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"SET ROLE {role}; SELECT * FROM m10.account_export_artifacts;",self.database)
+            sql(f"SET ROLE {role}; SELECT * FROM account_platform.account_export_artifacts;",self.database)
         for table in ['command_receipts','audit_events','outbox']:
             self.assertEqual(sql(f"SELECT count(*) FROM app_internal.{table};",self.database),'1')
-        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
+        sql(f"UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
         self.assertEqual(read(),[])
         with self.assertRaises(subprocess.CalledProcessError): create()
-        self.assertEqual(sql("SELECT count(*) FROM m10.export_jobs;",self.database),'0')
+        self.assertEqual(sql("SELECT count(*) FROM account_platform.export_jobs;",self.database),'0')
 
     def test_account_export_section_live_owner_allowlist(self):
         migrate(database=self.database)
         seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';", self.database)
+        sql("UPDATE account_platform.accounts SET state='active';", self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');", self.database)
-        sql(f"UPDATE m10.profiles SET display_name='Synthetic A',nickname='A only',birthday='2000-02-29',bio='Private A' WHERE user_id='{a}'; UPDATE m10.profiles SET bio='Private B sentinel' WHERE user_id='{b}'; INSERT INTO m10.personal_preferences(user_id,theme,font_scale) VALUES ('{a}','dark',1.25);", self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');", self.database)
+        sql(f"UPDATE account_platform.profiles SET display_name='Synthetic A',nickname='A only',birthday='2000-02-29',bio='Private A' WHERE user_id='{a}'; UPDATE account_platform.profiles SET bio='Private B sentinel' WHERE user_id='{b}'; INSERT INTO account_platform.personal_preferences(user_id,theme,font_scale) VALUES ('{a}','dark',1.25);", self.database)
         role='export_section_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role};", self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
@@ -964,15 +964,15 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         self.assertEqual(read('b')['profile']['bio'],'Private B sentinel')
         self.assertIsNone(read('b')['personal_preferences'])
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"SET ROLE {role}; SELECT * FROM m10.profiles;",self.database)
+            sql(f"SET ROLE {role}; SELECT * FROM account_platform.profiles;",self.database)
         with self.assertRaises(subprocess.CalledProcessError): read('c')
-        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
+        sql(f"UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError): read()
         # A historical session must still satisfy expires_at > created_at.
-        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,created_at,expires_at) VALUES ('{uuid.uuid4()}','{b}',repeat('d',64),now()-interval '2 hours',now()-interval '1 hour');",self.database)
+        sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,created_at,expires_at) VALUES ('{uuid.uuid4()}','{b}',repeat('d',64),now()-interval '2 hours',now()-interval '1 hour');",self.database)
         with self.assertRaises(subprocess.CalledProcessError): read('d')
         self.assertEqual(read('b')['account_id'],b)
-        self.assertEqual(sql("SELECT count(*) FROM m10.export_jobs;",self.database),'0')
+        self.assertEqual(sql("SELECT count(*) FROM account_platform.export_jobs;",self.database),'0')
         self.assertEqual(sql("SELECT count(*) FROM app_internal.command_receipts;",self.database),'0')
 
     def test_unimplemented_jobs_cannot_report_completion(self):
@@ -983,16 +983,19 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
                 if source.name < '0079':
                     (target / source.name).write_bytes(source.read_bytes())
             migrate(directory=target, database=self.database)
-        seed(self.database)
+        # This fixture runs against 0078, before the domain schema rename.
         actor = '10000000-0000-4000-8000-000000000001'
-        sql("UPDATE m10.accounts SET state='active';", self.database)
-        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('a',64),now()+interval '1 hour');", self.database)
+        sql(f"""INSERT INTO m10.accounts(id) VALUES ('{actor}');
+            UPDATE m10.accounts SET state='active' WHERE id='{actor}';
+            INSERT INTO m10.sessions(id,account_id,token_hash,expires_at)
+            VALUES ('{uuid.uuid4()}','{actor}',repeat('a',64),now()+interval '1 hour');""",
+            self.database)
         export = sql(f"SELECT app_internal.create_export_job(repeat('a',64),'{uuid.uuid4()}','personal');", self.database)
         backup = sql(f"SELECT app_internal.create_backup_job(repeat('a',64),'{uuid.uuid4()}','personal');", self.database)
         restore = sql(f"SELECT app_internal.create_restore_job(repeat('a',64),'{uuid.uuid4()}','full_system','{backup}');", self.database)
         migrate(database=self.database)
         for table, identifier in [('export_jobs',export),('backup_jobs',backup),('restore_jobs',restore)]:
-            self.assertEqual(sql(f"SELECT status||':'||(result_ref IS NULL)::text||':'||(completed_at IS NULL)::text FROM m10.{table} WHERE id='{identifier}';", self.database), 'failed:true:true')
+            self.assertEqual(sql(f"SELECT status||':'||(result_ref IS NULL)::text||':'||(completed_at IS NULL)::text FROM account_platform.{table} WHERE id='{identifier}';", self.database), 'failed:true:true')
         before = sql("SELECT count(*) FROM app_internal.command_receipts;", self.database)
         role = 'jobs_probe_' + uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.create_export_job(text,uuid,text),app_internal.create_backup_job(text,uuid,text),app_internal.create_restore_job(text,uuid,text,uuid) TO {role};", self.database)
@@ -1010,9 +1013,9 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b'),(a,'c')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='preference_commands_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.read_personal_preferences(text),app_internal.update_personal_preferences(text,uuid,bigint,text,text,text,text,text,text,numeric) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
@@ -1044,7 +1047,7 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
             self.assertEqual(sql(f'SELECT count(*) FROM app_internal.{table};',self.database),'2')
         update(token='b')
         self.assertEqual(read()[0]['version'],2)
-        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
+        sql(f"UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
         self.assertEqual(read(),[])
         with self.assertRaises(subprocess.CalledProcessError): update(command=command)
         self.assertEqual(read('b')[0]['version'],1)
@@ -1054,34 +1057,34 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
-        before=sql('SELECT json_agg(p ORDER BY user_id) FROM m10.profiles p;',self.database)
-        sql(f"INSERT INTO m10.personal_preferences(user_id,version) VALUES ('{a}',99),('{b}',99);",self.database)
+        before=sql('SELECT json_agg(p ORDER BY user_id) FROM account_platform.profiles p;',self.database)
+        sql(f"INSERT INTO account_platform.personal_preferences(user_id,version) VALUES ('{a}',99),('{b}',99);",self.database)
         def read(actor):
-            return json.loads(sql(f"SELECT row_to_json(p) FROM m10.personal_preferences p WHERE user_id='{actor}';",self.database))
+            return json.loads(sql(f"SELECT row_to_json(p) FROM account_platform.personal_preferences p WHERE user_id='{actor}';",self.database))
         initial=read(a)
         self.assertEqual(initial['version'],1)
         self.assertEqual(initial['theme'],'system')
         self.assertEqual(initial['language'],'vi-VN')
         self.assertEqual(initial['timezone'],'Asia/Ho_Chi_Minh')
         other=read(b)
-        sql(f"UPDATE m10.personal_preferences SET theme='dark',timezone='America/New_York',date_format='yyyy-MM-dd',hour_cycle='h12',reduced_motion='reduce',font_scale=1.5,version=100 WHERE user_id='{a}';",self.database)
+        sql(f"UPDATE account_platform.personal_preferences SET theme='dark',timezone='America/New_York',date_format='yyyy-MM-dd',hour_cycle='h12',reduced_motion='reduce',font_scale=1.5,version=100 WHERE user_id='{a}';",self.database)
         self.assertEqual(read(a)['version'],2)
         self.assertEqual(read(a)['font_scale'],1.5)
         self.assertEqual(read(b),other)
         for field,value in [('theme',"'invalid'"),('language',"'unknown'"),('timezone',"'EST'"),('timezone',"'Not/AZone'"),('timezone',"'posix/UTC'"),('date_format',"'invalid'"),('hour_cycle',"'h25'"),('reduced_motion',"'force-animation'"),('font_scale','0.9'),('font_scale','2.1'),('user_id',f"'{uuid.uuid4()}'")]:
             with self.assertRaises(subprocess.CalledProcessError):
-                sql(f"UPDATE m10.personal_preferences SET {field}={value} WHERE user_id='{a}';",self.database)
-        sql(f"BEGIN; UPDATE m10.personal_preferences SET theme='light' WHERE user_id='{a}'; ROLLBACK;",self.database)
+                sql(f"UPDATE account_platform.personal_preferences SET {field}={value} WHERE user_id='{a}';",self.database)
+        sql(f"BEGIN; UPDATE account_platform.personal_preferences SET theme='light' WHERE user_id='{a}'; ROLLBACK;",self.database)
         self.assertEqual(read(a)['theme'],'dark')
         self.assertEqual(read(a)['version'],2)
-        sql(f"UPDATE m10.personal_preferences SET timezone='UTC',font_scale=2 WHERE user_id='{a}';",self.database)
+        sql(f"UPDATE account_platform.personal_preferences SET timezone='UTC',font_scale=2 WHERE user_id='{a}';",self.database)
         self.assertEqual(read(a)['version'],3)
-        self.assertEqual(sql('SELECT json_agg(p ORDER BY user_id) FROM m10.profiles p;',self.database),before)
-        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants;',self.database),'0')
+        self.assertEqual(sql('SELECT json_agg(p ORDER BY user_id) FROM account_platform.profiles p;',self.database),before)
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.profile_field_grants;',self.database),'0')
         role='preferences_probe_'+uuid.uuid4().hex
-        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA m10 TO {role}; GRANT SELECT ON m10.personal_preferences TO {role};',self.database)
+        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA account_platform TO {role}; GRANT SELECT ON account_platform.personal_preferences TO {role};',self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
-        self.assertEqual(sql(f'BEGIN; SET LOCAL ROLE {role}; SELECT count(*) FROM m10.personal_preferences; COMMIT;',self.database),'0')
+        self.assertEqual(sql(f'BEGIN; SET LOCAL ROLE {role}; SELECT count(*) FROM account_platform.personal_preferences; COMMIT;',self.database),'0')
 
     def test_partner_profile_projects_exact_fields_and_live_source_rights(self):
         migrate(database=self.database)
@@ -1089,18 +1092,18 @@ COMMIT; UPDATE m10.accounts SET state='active';""",self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
         invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
-        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants;',self.database),'0')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.profile_field_grants;',self.database),'0')
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
 COMMIT;""",self.database)
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
-        sql(f"UPDATE m10.profiles SET nickname='Synthetic nickname',birthday='2000-02-29',bio='Synthetic private bio' WHERE user_id='{a}';",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        sql(f"UPDATE account_platform.profiles SET nickname='Synthetic nickname',birthday='2000-02-29',bio='Synthetic private bio' WHERE user_id='{a}';",self.database)
         role='profile_read_probe_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.read_partner_profile(text,uuid),app_internal.list_my_profile_field_grants(text) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
@@ -1110,7 +1113,7 @@ COMMIT;""",self.database)
             return json.loads(sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT coalesce(json_agg(g),'[]') FROM app_internal.list_my_profile_field_grants(repeat('{token}',64)) g; COMMIT;",self.database))
         self.assertEqual(read(),{})
         for field in ['nickname','birthday','avatar_ref']:
-            sql(f"INSERT INTO m10.profile_field_grants(id,profile_id,field,grantee_id,space_id) VALUES ('{uuid.uuid4()}','{a}','{field}','{b}','{space}');",self.database)
+            sql(f"INSERT INTO account_platform.profile_field_grants(id,profile_id,field,grantee_id,space_id) VALUES ('{uuid.uuid4()}','{a}','{field}','{b}','{space}');",self.database)
         expected={'nickname':'Synthetic nickname','birthday':'2000-02-29'}
         self.assertEqual(read(),expected)
         self.assertEqual(read('a'),{})
@@ -1120,25 +1123,25 @@ COMMIT;""",self.database)
         self.assertEqual(listing('b'),[])
         self.assertEqual(listing('c'),[])
         media,source_grant=str(uuid.uuid4()),str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ('{media}','M02','media','{a}'); UPDATE m10.profiles SET avatar_ref='{media}' WHERE user_id='{a}';",self.database)
+        sql(f"INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ('{media}','M02','media','{a}'); UPDATE account_platform.profiles SET avatar_ref='{media}' WHERE user_id='{a}';",self.database)
         self.assertEqual(read(),expected)
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{source_grant}','{media}','{a}','{b}','{space}','viewer');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{source_grant}','{media}','{a}','{b}','{space}','viewer');",self.database)
         self.assertEqual(read(),dict(expected,avatar_ref=media))
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{source_grant}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{source_grant}';",self.database)
         self.assertEqual(read(),expected)
-        sql("UPDATE m10.profile_field_grants SET revoked_at=clock_timestamp() WHERE field='birthday';",self.database)
+        sql("UPDATE account_platform.profile_field_grants SET revoked_at=clock_timestamp() WHERE field='birthday';",self.database)
         self.assertEqual(read(),{'nickname':'Synthetic nickname'})
-        sql(f"UPDATE m10.profiles SET nickname=NULL WHERE user_id='{a}';",self.database)
+        sql(f"UPDATE account_platform.profiles SET nickname=NULL WHERE user_id='{a}';",self.database)
         self.assertEqual(read(),{'nickname':None})
-        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{b}';",self.database)
+        sql(f"UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id='{b}';",self.database)
         self.assertEqual(read(),{})
-        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{b}',repeat('d',64),now()+interval '1 hour');",self.database)
+        sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{b}',repeat('d',64),now()+interval '1 hour');",self.database)
         self.assertEqual(read('d'),{'nickname':None})
-        sql(f"UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE m10.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
+        sql(f"UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
         self.assertEqual(read('d'),{})  # No processing window authorizes this fixture.
-        visible=json.loads(sql(f"BEGIN; INSERT INTO m10.space_disconnects(space_id,initiated_by) VALUES ('{space}','{a}'); SET LOCAL ROLE {role}; SELECT app_internal.read_partner_profile(repeat('d',64),'{space}'); ROLLBACK;",self.database))
+        visible=json.loads(sql(f"BEGIN; INSERT INTO account_platform.space_disconnects(space_id,initiated_by) VALUES ('{space}','{a}'); SET LOCAL ROLE {role}; SELECT app_internal.read_partner_profile(repeat('d',64),'{space}'); ROLLBACK;",self.database))
         self.assertEqual(visible,{'nickname':None})
-        sql(f"INSERT INTO m10.space_disconnects(space_id,initiated_by,initiated_at) VALUES ('{space}','{a}',clock_timestamp()-interval '31 days');",self.database)
+        sql(f"INSERT INTO account_platform.space_disconnects(space_id,initiated_by,initiated_at) VALUES ('{space}','{a}',clock_timestamp()-interval '31 days');",self.database)
         self.assertEqual(read('d'),{})
         self.assertEqual(len(listing('a')),3)  # Owner can still inspect/revoke history.
 
@@ -1148,20 +1151,20 @@ COMMIT;""",self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
         invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
-        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants;',self.database),'0')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.profile_field_grants;',self.database),'0')
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
 COMMIT;""",self.database)
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         grants=[str(uuid.uuid4()),str(uuid.uuid4())]
         for i,field in enumerate(['birthday','bio']):
-            sql(f"INSERT INTO m10.profile_field_grants(id,profile_id,field,grantee_id,space_id) VALUES ('{grants[i]}','{a}','{field}','{b}','{space}');",self.database)
+            sql(f"INSERT INTO account_platform.profile_field_grants(id,profile_id,field,grantee_id,space_id) VALUES ('{grants[i]}','{a}','{field}','{b}','{space}');",self.database)
         role='profile_revoke_probe_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.revoke_profile_field_grant(text,uuid,uuid,uuid,bigint,boolean) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
@@ -1171,21 +1174,21 @@ COMMIT;""",self.database)
         for args in [dict(token='b'),dict(token='c'),dict(profile=b),dict(target=str(uuid.uuid4())),dict(version=2),dict(confirmed='false'),dict(confirmed='NULL')]:
             with self.assertRaises(subprocess.CalledProcessError): revoke(**args)
         revoke(ending='ROLLBACK')
-        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants WHERE revoked_at IS NULL;',self.database),'2')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.profile_field_grants WHERE revoked_at IS NULL;',self.database),'2')
         with ThreadPoolExecutor(max_workers=2) as pool:
             self.assertEqual(list(pool.map(lambda _:revoke(),range(2))),[grants[0],grants[0]])
         for table in ['command_receipts','audit_events','outbox']:
             self.assertEqual(sql(f"SELECT count(*) FROM app_internal.{table} WHERE command_id='{command}';",self.database),'1')
-        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants WHERE revoked_at IS NULL;',self.database),'1')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.profile_field_grants WHERE revoked_at IS NULL;',self.database),'1')
         with self.assertRaises(subprocess.CalledProcessError): revoke(target=grants[1])
         with self.assertRaises(subprocess.CalledProcessError): revoke(cmd=str(uuid.uuid4()),version=2)
-        sql(f"UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE m10.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
+        sql(f"UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
         second=str(uuid.uuid4())
         self.assertEqual(revoke(cmd=second,target=grants[1],version=2),grants[1])
         self.assertEqual(revoke(),grants[0])
-        self.assertEqual(sql(f"SELECT version FROM m10.profiles WHERE user_id='{a}';",self.database),'3')
-        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants WHERE revoked_at IS NULL;',self.database),'0')
-        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
+        self.assertEqual(sql(f"SELECT version FROM account_platform.profiles WHERE user_id='{a}';",self.database),'3')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.profile_field_grants WHERE revoked_at IS NULL;',self.database),'0')
+        sql(f"UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError): revoke()
 
     def test_profile_field_issue_confirmation_concurrency_and_lifecycle(self):
@@ -1194,17 +1197,17 @@ COMMIT;""",self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
         invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
-        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants;',self.database),'0')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.profile_field_grants;',self.database),'0')
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
 COMMIT;""",self.database)
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='profile_issue_probe_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.issue_profile_field_grant(text,uuid,uuid,uuid,uuid,text,bigint,boolean) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
@@ -1214,23 +1217,23 @@ COMMIT;""",self.database)
         for args in [dict(confirmed='false'),dict(confirmed='NULL'),dict(token='c'),dict(token='b'),dict(profile=b),dict(recipient=a),dict(recipient=str(uuid.uuid4())),dict(field='email'),dict(target_space=str(uuid.uuid4())),dict(version=2)]:
             with self.assertRaises(subprocess.CalledProcessError): issue(**args)
         issue(ending='ROLLBACK')
-        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants;',self.database),'0')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.profile_field_grants;',self.database),'0')
         with ThreadPoolExecutor(max_workers=2) as pool:
             results=list(pool.map(lambda _:issue(),range(2)))
         self.assertEqual(results[0],results[1])
         for table in ['command_receipts','audit_events','outbox']:
             self.assertEqual(sql(f"SELECT count(*) FROM app_internal.{table} WHERE command_id='{command}';",self.database),'1')
-        self.assertEqual(sql(f"SELECT version FROM m10.profiles WHERE user_id='{a}';",self.database),'2')
+        self.assertEqual(sql(f"SELECT version FROM account_platform.profiles WHERE user_id='{a}';",self.database),'2')
         with self.assertRaises(subprocess.CalledProcessError): issue(field='bio')
         with self.assertRaises(subprocess.CalledProcessError): issue(cmd=str(uuid.uuid4()))
-        sql('UPDATE m10.profile_field_grants SET revoked_at=clock_timestamp();',self.database)
+        sql('UPDATE account_platform.profile_field_grants SET revoked_at=clock_timestamp();',self.database)
         self.assertEqual(issue(),results[0])
-        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants WHERE revoked_at IS NULL;',self.database),'0')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.profile_field_grants WHERE revoked_at IS NULL;',self.database),'0')
         new_grant=issue(cmd=str(uuid.uuid4()),version=2)
         self.assertNotEqual(new_grant,results[0])
-        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
+        sql(f"UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError): issue()
-        sql(f"UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE m10.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
+        sql(f"UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError): issue(token='b',profile=b,recipient=a,cmd=str(uuid.uuid4()))
 
     def test_couple_profile_reads_history_and_disconnect_window(self):
@@ -1239,19 +1242,19 @@ COMMIT;""",self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
         invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
-        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants;',self.database),'0')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.profile_field_grants;',self.database),'0')
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
 COMMIT;""",self.database)
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         outsider=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.accounts(id,state) VALUES ('{outsider}','active'); INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{outsider}',repeat('c',64),now()+interval '1 hour');",self.database)
+        sql(f"INSERT INTO account_platform.accounts(id,state) VALUES ('{outsider}','active'); INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{outsider}',repeat('c',64),now()+interval '1 hour');",self.database)
         role='couple_read_probe_'+uuid.uuid4().hex
         sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.read_couple_profile(text,uuid),app_internal.read_couple_profile_history(text,uuid,bigint) TO {role};',self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
@@ -1260,8 +1263,8 @@ COMMIT;""",self.database)
             return json.loads(sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT coalesce(json_agg(r),'[]') FROM {call} r; COMMIT;",self.database))
         self.assertEqual(read(),[dict(space_id=space,title=None,accent=None,version=0,updated_by=None,updated_at=None)])
         self.assertEqual(read(history=True),[])
-        sql(f"INSERT INTO m10.couple_profiles(space_id,title,updated_by) VALUES ('{space}','Synthetic first title','{a}');",self.database)
-        sql(f"DO $test$ BEGIN FOR i IN 2..52 LOOP UPDATE m10.couple_profiles SET title='Synthetic title '||i,updated_by='{b}' WHERE space_id='{space}'; END LOOP; END $test$;",self.database)
+        sql(f"INSERT INTO account_platform.couple_profiles(space_id,title,updated_by) VALUES ('{space}','Synthetic first title','{a}');",self.database)
+        sql(f"DO $test$ BEGIN FOR i IN 2..52 LOOP UPDATE account_platform.couple_profiles SET title='Synthetic title '||i,updated_by='{b}' WHERE space_id='{space}'; END LOOP; END $test$;",self.database)
         self.assertEqual(read(),read('b'))
         self.assertEqual(read()[0]['version'],52)
         self.assertEqual(read()[0]['updated_by'],b)
@@ -1275,14 +1278,14 @@ COMMIT;""",self.database)
             self.assertEqual(read('c',history=history),[])  # Valid outsider session.
             self.assertEqual(read('d',history=history),[])
             self.assertEqual(read(history=history,target=str(uuid.uuid4())),[])
-        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
+        sql(f"UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
         self.assertEqual(read(),[])
         self.assertEqual(read(history=True),[])
-        sql(f"UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE m10.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
+        sql(f"UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
         self.assertEqual(read('b'),[])
-        visible=json.loads(sql(f"BEGIN; INSERT INTO m10.space_disconnects(space_id,initiated_by) VALUES ('{space}','{b}'); SET LOCAL ROLE {role}; SELECT json_agg(r) FROM app_internal.read_couple_profile_history(repeat('b',64),'{space}',3) r; ROLLBACK;",self.database))
+        visible=json.loads(sql(f"BEGIN; INSERT INTO account_platform.space_disconnects(space_id,initiated_by) VALUES ('{space}','{b}'); SET LOCAL ROLE {role}; SELECT json_agg(r) FROM app_internal.read_couple_profile_history(repeat('b',64),'{space}',3) r; ROLLBACK;",self.database))
         self.assertEqual([r['version'] for r in visible],[2,1])
-        sql(f"INSERT INTO m10.space_disconnects(space_id,initiated_by,initiated_at) VALUES ('{space}','{b}',clock_timestamp()-interval '31 days');",self.database)
+        sql(f"INSERT INTO account_platform.space_disconnects(space_id,initiated_by,initiated_at) VALUES ('{space}','{b}',clock_timestamp()-interval '31 days');",self.database)
         self.assertEqual(read('b'),[])
         self.assertEqual(read('b',history=True),[])
 
@@ -1292,17 +1295,17 @@ COMMIT;""",self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
         invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
-        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants;',self.database),'0')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.profile_field_grants;',self.database),'0')
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
 COMMIT;""",self.database)
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='couple_update_probe_'+uuid.uuid4().hex
         sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.update_couple_profile(text,uuid,uuid,bigint,text,text) TO {role};',self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
@@ -1312,7 +1315,7 @@ COMMIT;""",self.database)
         for args in [dict(token='c'),dict(target=str(uuid.uuid4())),dict(version=-1),dict(title=' '),dict(title='x'*121),dict(accent='purple'),dict(accent='#12345')]:
             with self.assertRaises(subprocess.CalledProcessError): update(**args)
         update(rollback=True)
-        self.assertEqual(sql('SELECT count(*) FROM m10.couple_profiles;',self.database),'0')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.couple_profiles;',self.database),'0')
         command=str(uuid.uuid4())
         with ThreadPoolExecutor(max_workers=2) as pool:
             results=list(pool.map(lambda _: update(command=command),range(2)))
@@ -1327,21 +1330,21 @@ COMMIT;""",self.database)
         with ThreadPoolExecutor(max_workers=2) as pool:
             winners=[x for x in pool.map(competing,['a','b']) if x]
         self.assertEqual(len(winners),1)
-        self.assertEqual(sql('SELECT version FROM m10.couple_profiles;',self.database),'2')
-        self.assertEqual(sql('SELECT title FROM m10.couple_profiles;',self.database),'Edit by '+winners[0])
-        self.assertEqual(sql('SELECT accent FROM m10.couple_profiles;',self.database),'#1a2b3c')
+        self.assertEqual(sql('SELECT version FROM account_platform.couple_profiles;',self.database),'2')
+        self.assertEqual(sql('SELECT title FROM account_platform.couple_profiles;',self.database),'Edit by '+winners[0])
+        self.assertEqual(sql('SELECT accent FROM account_platform.couple_profiles;',self.database),'#1a2b3c')
         update(token='b',version=2,title=None)
-        self.assertEqual(sql('SELECT updated_by FROM m10.couple_profiles;',self.database),b)
+        self.assertEqual(sql('SELECT updated_by FROM account_platform.couple_profiles;',self.database),b)
         for table in ['command_receipts','audit_events','outbox']:
             self.assertEqual(sql(f'SELECT count(*) FROM app_internal.{table};',self.database),'3')
-        self.assertEqual(sql('SELECT count(*) FROM m10.couple_profile_revisions;',self.database),'3')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.couple_profile_revisions;',self.database),'3')
         self.assertEqual(update(command=command),space)
-        self.assertEqual(sql('SELECT version FROM m10.couple_profiles;',self.database),'3')
-        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
+        self.assertEqual(sql('SELECT version FROM account_platform.couple_profiles;',self.database),'3')
+        sql(f"UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id='{a}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError): update(command=command)
-        sql(f"UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE m10.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
+        sql(f"UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError): update(token='b',version=3)
-        self.assertEqual(sql('SELECT count(*) FROM m10.couple_profile_revisions;',self.database),'3')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.couple_profile_revisions;',self.database),'3')
 
     def test_couple_profile_revision_history_identity_and_privacy(self):
         migrate(database=self.database)
@@ -1349,32 +1352,32 @@ COMMIT;""",self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
         invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
-        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants;',self.database),'0')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.profile_field_grants;',self.database),'0')
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
 COMMIT;""",self.database)
-        sql(f"INSERT INTO m10.couple_profiles(space_id,title,updated_by,version) VALUES ('{space}','Synthetic shared title','{a}',99);",self.database)
-        self.assertEqual(sql('SELECT version FROM m10.couple_profiles;',self.database),'1')
-        self.assertEqual(sql('SELECT count(*) FROM m10.couple_profile_revisions;',self.database),'1')
-        sql(f"BEGIN; UPDATE m10.couple_profiles SET title='Rolled back title',updated_by='{b}'; ROLLBACK;",self.database)
-        self.assertEqual(sql('SELECT count(*) FROM m10.couple_profile_revisions;',self.database),'1')
-        sql(f"UPDATE m10.couple_profiles SET title='Synthetic second title',updated_by='{b}',version=99;",self.database)
-        rows=json.loads(sql('SELECT json_agg(r ORDER BY version) FROM (SELECT version,title,actor_id FROM m10.couple_profile_revisions) r;',self.database))
+        sql(f"INSERT INTO account_platform.couple_profiles(space_id,title,updated_by,version) VALUES ('{space}','Synthetic shared title','{a}',99);",self.database)
+        self.assertEqual(sql('SELECT version FROM account_platform.couple_profiles;',self.database),'1')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.couple_profile_revisions;',self.database),'1')
+        sql(f"BEGIN; UPDATE account_platform.couple_profiles SET title='Rolled back title',updated_by='{b}'; ROLLBACK;",self.database)
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.couple_profile_revisions;',self.database),'1')
+        sql(f"UPDATE account_platform.couple_profiles SET title='Synthetic second title',updated_by='{b}',version=99;",self.database)
+        rows=json.loads(sql('SELECT json_agg(r ORDER BY version) FROM (SELECT version,title,actor_id FROM account_platform.couple_profile_revisions) r;',self.database))
         self.assertEqual(rows,[{'version':1,'title':'Synthetic shared title','actor_id':a},{'version':2,'title':'Synthetic second title','actor_id':b}])
-        for statement in ["UPDATE m10.couple_profiles SET title=' '","UPDATE m10.couple_profiles SET title=repeat('x',121)",f"UPDATE m10.couple_profiles SET updated_by='{uuid.uuid4()}'",f"UPDATE m10.couple_profiles SET space_id='{uuid.uuid4()}'",'DELETE FROM m10.couple_profiles',"UPDATE m10.couple_profile_revisions SET title='tampered'",'DELETE FROM m10.couple_profile_revisions']:
+        for statement in ["UPDATE account_platform.couple_profiles SET title=' '","UPDATE account_platform.couple_profiles SET title=repeat('x',121)",f"UPDATE account_platform.couple_profiles SET updated_by='{uuid.uuid4()}'",f"UPDATE account_platform.couple_profiles SET space_id='{uuid.uuid4()}'",'DELETE FROM account_platform.couple_profiles',"UPDATE account_platform.couple_profile_revisions SET title='tampered'",'DELETE FROM account_platform.couple_profile_revisions']:
             with self.assertRaises(subprocess.CalledProcessError): sql(statement,self.database)
         role='couple_profile_probe_'+uuid.uuid4().hex
-        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA m10 TO {role}; GRANT SELECT ON m10.couple_profiles,m10.couple_profile_revisions TO {role};',self.database)
+        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA account_platform TO {role}; GRANT SELECT ON account_platform.couple_profiles,account_platform.couple_profile_revisions TO {role};',self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         for table in ['couple_profiles','couple_profile_revisions']:
-            self.assertEqual(sql(f'BEGIN; SET LOCAL ROLE {role}; SELECT count(*) FROM m10.{table}; COMMIT;',self.database),'0')
-        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants;',self.database),'0')
-        sql('UPDATE m10.couple_profiles SET title=NULL;',self.database)
-        self.assertEqual(sql('SELECT version FROM m10.couple_profiles;',self.database),'3')
+            self.assertEqual(sql(f'BEGIN; SET LOCAL ROLE {role}; SELECT count(*) FROM account_platform.{table}; COMMIT;',self.database),'0')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.profile_field_grants;',self.database),'0')
+        sql('UPDATE account_platform.couple_profiles SET title=NULL;',self.database)
+        self.assertEqual(sql('SELECT version FROM account_platform.couple_profiles;',self.database),'3')
 
     def test_profile_field_grant_binding_and_irreversible_revocation(self):
         migrate(database=self.database)
@@ -1382,41 +1385,41 @@ COMMIT;""",self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
         invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
-        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants;',self.database),'0')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.profile_field_grants;',self.database),'0')
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
 COMMIT;""",self.database)
         def insert(field='birthday',recipient=b,space_id=space,grant_id=None):
-            return sql(f"INSERT INTO m10.profile_field_grants(id,profile_id,field,grantee_id,space_id) VALUES ('{grant_id or uuid.uuid4()}','{a}','{field}','{recipient}','{space_id}');",self.database)
+            return sql(f"INSERT INTO account_platform.profile_field_grants(id,profile_id,field,grantee_id,space_id) VALUES ('{grant_id or uuid.uuid4()}','{a}','{field}','{recipient}','{space_id}');",self.database)
         for args in [dict(field='email'),dict(field='*'),dict(recipient=a),dict(recipient=str(uuid.uuid4())),dict(space_id=str(uuid.uuid4()))]:
             with self.assertRaises(subprocess.CalledProcessError): insert(**args)
         insert(grant_id=grant)
         with self.assertRaises(subprocess.CalledProcessError): insert()
-        for statement in ["UPDATE m10.profile_field_grants SET field='bio'",f"UPDATE m10.profile_field_grants SET profile_id='{b}'",'DELETE FROM m10.profile_field_grants']:
+        for statement in ["UPDATE account_platform.profile_field_grants SET field='bio'",f"UPDATE account_platform.profile_field_grants SET profile_id='{b}'",'DELETE FROM account_platform.profile_field_grants']:
             with self.assertRaises(subprocess.CalledProcessError): sql(statement,self.database)
         role='profile_grant_probe_'+uuid.uuid4().hex
-        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA m10 TO {role}; GRANT SELECT ON m10.profile_field_grants TO {role};',self.database)
+        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA account_platform TO {role}; GRANT SELECT ON account_platform.profile_field_grants TO {role};',self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
-        self.assertEqual(sql(f'BEGIN; SET LOCAL ROLE {role}; SELECT count(*) FROM m10.profile_field_grants; COMMIT;',self.database),'0')
-        sql('UPDATE m10.profile_field_grants SET revoked_at=clock_timestamp();',self.database)
-        for statement in ['UPDATE m10.profile_field_grants SET revoked_at=NULL','UPDATE m10.profile_field_grants SET revoked_at=clock_timestamp()']:
+        self.assertEqual(sql(f'BEGIN; SET LOCAL ROLE {role}; SELECT count(*) FROM account_platform.profile_field_grants; COMMIT;',self.database),'0')
+        sql('UPDATE account_platform.profile_field_grants SET revoked_at=clock_timestamp();',self.database)
+        for statement in ['UPDATE account_platform.profile_field_grants SET revoked_at=NULL','UPDATE account_platform.profile_field_grants SET revoked_at=clock_timestamp()']:
             with self.assertRaises(subprocess.CalledProcessError): sql(statement,self.database)
         insert()  # New explicit grant is a new identity, never resurrection.
-        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants;',self.database),'2')
-        self.assertEqual(sql('SELECT count(*) FROM m10.profile_field_grants WHERE revoked_at IS NULL;',self.database),'1')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.profile_field_grants;',self.database),'2')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.profile_field_grants WHERE revoked_at IS NULL;',self.database),'1')
 
     def test_own_profile_private_update_conflict_replay_and_atomicity(self):
         migrate(database=self.database)
         seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='profile_probe_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.read_my_profile(text),app_internal.update_my_profile(text,uuid,bigint,text,text,date,text) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
@@ -1452,10 +1455,10 @@ COMMIT;""",self.database)
         self.assertEqual(update(),a)  # Replay old receipt never overwrites later profile.
         self.assertEqual(read('a')[0]['display_name'],'Next name')
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"UPDATE m10.profiles SET user_id='{uuid.uuid4()}' WHERE user_id='{a}';",self.database)
+            sql(f"UPDATE account_platform.profiles SET user_id='{uuid.uuid4()}' WHERE user_id='{a}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f'BEGIN; SET LOCAL ROLE {role}; SELECT * FROM m10.profiles; COMMIT;',self.database)
-        sql("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE token_hash=repeat('a',64);",self.database)
+            sql(f'BEGIN; SET LOCAL ROLE {role}; SELECT * FROM account_platform.profiles; COMMIT;',self.database)
+        sql("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE token_hash=repeat('a',64);",self.database)
         self.assertEqual(read('a'),[])
         with self.assertRaises(subprocess.CalledProcessError): update()
         self.assertEqual(read('b')[0]['user_id'],b)
@@ -1466,32 +1469,32 @@ COMMIT;""",self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
         resource=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ('{resource}','M01','diary','{a}');",self.database)
-        self.assertEqual(sql('SELECT count(*) FROM m10.resource_grants;',self.database),'0')
-        self.assertEqual(sql('SELECT access_mode FROM m10.resources;',self.database),'standard')
-        for statement in [f"UPDATE m10.resources SET owner_id='{b}';", "UPDATE m10.resources SET module='M02';", "UPDATE m10.resources SET kind='media';", f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{resource}','{b}','{a}','{uuid.uuid4()}','viewer');"]:
+        sql(f"INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ('{resource}','M01','diary','{a}');",self.database)
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.resource_grants;',self.database),'0')
+        self.assertEqual(sql('SELECT access_mode FROM account_platform.resources;',self.database),'standard')
+        for statement in [f"UPDATE account_platform.resources SET owner_id='{b}';", "UPDATE account_platform.resources SET module='M02';", "UPDATE account_platform.resources SET kind='media';", f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{resource}','{b}','{a}','{uuid.uuid4()}','viewer');"]:
             with self.assertRaises(subprocess.CalledProcessError): sql(statement,self.database)
-        sql("UPDATE m10.resources SET access_mode='conditional';",self.database)
-        self.assertEqual(sql('SELECT version FROM m10.resources;',self.database),'2')
+        sql("UPDATE account_platform.resources SET access_mode='conditional';",self.database)
+        self.assertEqual(sql('SELECT version FROM account_platform.resources;',self.database),'2')
         invitation,space,grant=str(uuid.uuid4()),str(uuid.uuid4()),str(uuid.uuid4())
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
-INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{resource}','{a}','{b}','{space}','viewer');
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{resource}','{a}','{b}','{space}','viewer');
 COMMIT;""",self.database)
-        for statement in ["UPDATE m10.resource_grants SET role='editor';","DELETE FROM m10.resource_grants;",f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{resource}','{a}','{b}','{space}','editor');"]:
+        for statement in ["UPDATE account_platform.resource_grants SET role='editor';","DELETE FROM account_platform.resource_grants;",f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{resource}','{a}','{b}','{space}','editor');"]:
             with self.assertRaises(subprocess.CalledProcessError): sql(statement,self.database)
-        sql('UPDATE m10.resource_grants SET revoked_at=clock_timestamp();',self.database)
-        with self.assertRaises(subprocess.CalledProcessError): sql('UPDATE m10.resource_grants SET revoked_at=NULL;',self.database)
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{resource}','{a}','{b}','{space}','editor');",self.database)
-        self.assertEqual(sql('SELECT count(*) FROM m10.resource_grants;',self.database),'2')
+        sql('UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp();',self.database)
+        with self.assertRaises(subprocess.CalledProcessError): sql('UPDATE account_platform.resource_grants SET revoked_at=NULL;',self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{resource}','{a}','{b}','{space}','editor');",self.database)
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.resource_grants;',self.database),'2')
         child=str(uuid.uuid4())
-        sql(f"UPDATE m10.accounts SET state='active'; INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ('{child}','M02','media','{a}');",self.database)
+        sql(f"UPDATE account_platform.accounts SET state='active'; INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ('{child}','M02','media','{a}');",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         def read(token,key=resource):
             return sql(f"SELECT app_internal.can_read_resource(repeat('{token}',64),'{key}');",self.database)
         inspector_role='inspector_probe_'+uuid.uuid4().hex
@@ -1524,7 +1527,7 @@ COMMIT;""",self.database)
         self.assertEqual(inspect('b',str(uuid.uuid4())),[])
         self.assertEqual(read('a'),'f')  # conditional blocks even owner until domain rules exist
         self.assertEqual(read('b'),'f')
-        sql("UPDATE m10.resources SET access_mode='standard';",self.database)
+        sql("UPDATE account_platform.resources SET access_mode='standard';",self.database)
         self.assertEqual(read('a'),'t')
         self.assertEqual(read('b'),'t')
         self.assertEqual(inspect('b')[0]['role'],'editor')
@@ -1553,7 +1556,7 @@ COMMIT;""",self.database)
         # This is not a production domain model or a completed export feature.
         payload_role='payload_probe_'+uuid.uuid4().hex
         sql(f"""CREATE SCHEMA payload_poc;
-CREATE TABLE payload_poc.documents(resource_id uuid PRIMARY KEY REFERENCES m10.resources(id), body text NOT NULL);
+CREATE TABLE payload_poc.documents(resource_id uuid PRIMARY KEY REFERENCES account_platform.resources(id), body text NOT NULL);
 INSERT INTO payload_poc.documents VALUES ('{resource}','shared synthetic journal'),('{child}','private synthetic attachment');
 REVOKE ALL ON SCHEMA payload_poc FROM PUBLIC;
 REVOKE ALL ON payload_poc.documents FROM PUBLIC;
@@ -1617,13 +1620,13 @@ GRANT EXECUTE ON FUNCTION payload_poc.edit_document(text,uuid,uuid,text) TO {edi
         self.assertEqual(edit('b'),b)
         for args in [('b',child,space),('c',resource,space),('b',str(uuid.uuid4()),space),('b',resource,str(uuid.uuid4()))]:
             with self.assertRaises(subprocess.CalledProcessError): edit(*args)
-        sql(f"UPDATE m10.resources SET access_mode='conditional' WHERE id='{resource}';",self.database)
+        sql(f"UPDATE account_platform.resources SET access_mode='conditional' WHERE id='{resource}';",self.database)
         for token in ['a','b']:
             with self.assertRaises(subprocess.CalledProcessError): edit(token)
-        sql(f"UPDATE m10.resources SET access_mode='standard' WHERE id='{resource}';",self.database)
+        sql(f"UPDATE account_platform.resources SET access_mode='standard' WHERE id='{resource}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f'BEGIN; SET LOCAL ROLE {payload_role}; SELECT * FROM payload_poc.documents; COMMIT;',self.database)
-        sql(f"INSERT INTO m10.resource_links(source_id,target_id,relation) VALUES ('{resource}','{child}','attachment');",self.database)
+        sql(f"INSERT INTO account_platform.resource_links(source_id,target_id,relation) VALUES ('{resource}','{child}','attachment');",self.database)
         link_role='link_probe_'+uuid.uuid4().hex
         sql(f'CREATE ROLE {link_role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {link_role}; GRANT EXECUTE ON FUNCTION app_internal.visible_resource_links(text,uuid) TO {link_role};',self.database)
         try:
@@ -1633,19 +1636,19 @@ GRANT EXECUTE ON FUNCTION payload_poc.edit_document(text,uuid,uuid,text) TO {edi
             self.assertEqual(links('b',str(uuid.uuid4())),[])
             self.assertEqual(links('c'),[])
             self.assertEqual(links('a'),[dict(target_id=child,module='M02',kind='media',relation='attachment')])
-            sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{child}','{a}','{b}','{space}','viewer');",self.database)
+            sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{child}','{a}','{b}','{space}','viewer');",self.database)
             self.assertEqual(len(links('b')),1)
             self.assertEqual(resolve('b')[0]['binary_id'],binary)
             self.assertEqual(resolve('b',preview)[0]['binary_id'],preview)
-            sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{child}';",self.database)
+            sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{child}';",self.database)
             self.assertEqual(len(links('b')),0)
             self.assertEqual(resolve('b'),[])
             self.assertEqual(resolve('b',preview),[])
             with self.assertRaises(subprocess.CalledProcessError):
-                sql(f'BEGIN; SET LOCAL ROLE {link_role}; SELECT * FROM m10.resource_links; COMMIT;',self.database)
+                sql(f'BEGIN; SET LOCAL ROLE {link_role}; SELECT * FROM account_platform.resource_links; COMMIT;',self.database)
             # Removing reference never cascades into either source object.
-            sql(f"DELETE FROM m10.resource_links WHERE source_id='{resource}';",self.database)
-            self.assertEqual(sql(f"SELECT count(*) FROM m10.resources WHERE id IN ('{resource}','{child}');",self.database),'2')
+            sql(f"DELETE FROM account_platform.resource_links WHERE source_id='{resource}';",self.database)
+            self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resources WHERE id IN ('{resource}','{child}');",self.database),'2')
         finally: sql(f'DROP OWNED BY {link_role}; DROP ROLE {link_role};',self.database)
 
         self.assertEqual(read('a',child),'t')
@@ -1653,8 +1656,8 @@ GRANT EXECUTE ON FUNCTION payload_poc.edit_document(text,uuid,uuid,text) TO {edi
         self.assertEqual(read('b',str(uuid.uuid4())),'f')
         self.assertEqual(read('c'),'f')
         revoke_role='revoke_probe_'+uuid.uuid4().hex
-        live_grant=sql(f"SELECT id FROM m10.resource_grants WHERE resource_id='{resource}' AND revoked_at IS NULL;",self.database)
-        revision=int(sql(f"SELECT version FROM m10.resources WHERE id='{resource}';",self.database))
+        live_grant=sql(f"SELECT id FROM account_platform.resource_grants WHERE resource_id='{resource}' AND revoked_at IS NULL;",self.database)
+        revision=int(sql(f"SELECT version FROM account_platform.resources WHERE id='{resource}';",self.database))
         command=str(uuid.uuid4())
         sql(f'CREATE ROLE {revoke_role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {revoke_role}; GRANT EXECUTE ON FUNCTION app_internal.revoke_resource_grant(text,uuid,uuid,uuid,bigint,boolean) TO {revoke_role};',self.database)
         try:
@@ -1713,11 +1716,11 @@ GRANT EXECUTE ON FUNCTION payload_poc.edit_document(text,uuid,uuid,text) TO {edi
                 self.assertEqual(sql(f"SELECT count(*) FROM app_internal.{table} WHERE command_id='{command}';",self.database),'1')
             with self.assertRaises(subprocess.CalledProcessError): revoke(version=revision+1)
         finally: sql(f'DROP OWNED BY {revoke_role}; DROP ROLE {revoke_role};',self.database)
-        sql("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL;",self.database)
+        sql("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL;",self.database)
         self.assertEqual(read('b'),'f')
         issue_role='issue_probe_'+uuid.uuid4().hex
         issue_command=str(uuid.uuid4())
-        issue_revision=int(sql(f"SELECT version FROM m10.resources WHERE id='{resource}';",self.database))
+        issue_revision=int(sql(f"SELECT version FROM account_platform.resources WHERE id='{resource}';",self.database))
         sql(f'CREATE ROLE {issue_role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {issue_role}; GRANT EXECUTE ON FUNCTION app_internal.issue_resource_grant(text,uuid,uuid,uuid,uuid,text,bigint,boolean) TO {issue_role};',self.database)
         try:
             def issue(token='a',recipient=b,role='viewer',version=issue_revision,confirmed='true',ending='COMMIT'):
@@ -1734,8 +1737,8 @@ GRANT EXECUTE ON FUNCTION payload_poc.edit_document(text,uuid,uuid,text) TO {edi
             self.assertEqual(set(choices[0]),{'resource_version','space_id','recipient_id','recipient_name','role'})
             for token,key in [('b',resource),('c',resource),('a',str(uuid.uuid4())),('a',child)]:
                 self.assertEqual(options(token,key),[])
-            self.assertEqual(sql(f"BEGIN; UPDATE m10.resources SET access_mode='conditional' WHERE id='{resource}'; SET LOCAL ROLE {inspector_role}; SELECT count(*) FROM app_internal.resource_sharing_options(repeat('a',64),'{resource}'); ROLLBACK;",self.database),'0')
-            self.assertEqual(sql(f"BEGIN; UPDATE m10.accounts SET state='deactivated' WHERE id='{b}'; SET LOCAL ROLE {inspector_role}; SELECT count(*) FROM app_internal.resource_sharing_options(repeat('a',64),'{resource}'); ROLLBACK;",self.database),'0')
+            self.assertEqual(sql(f"BEGIN; UPDATE account_platform.resources SET access_mode='conditional' WHERE id='{resource}'; SET LOCAL ROLE {inspector_role}; SELECT count(*) FROM app_internal.resource_sharing_options(repeat('a',64),'{resource}'); ROLLBACK;",self.database),'0')
+            self.assertEqual(sql(f"BEGIN; UPDATE account_platform.accounts SET state='deactivated' WHERE id='{b}'; SET LOCAL ROLE {inspector_role}; SELECT count(*) FROM app_internal.resource_sharing_options(repeat('a',64),'{resource}'); ROLLBACK;",self.database),'0')
             for args in [dict(token='b'),dict(recipient=a),dict(recipient=str(uuid.uuid4())),dict(role='editor'),dict(version=issue_revision+1),dict(confirmed='false')]:
                 with self.assertRaises(subprocess.CalledProcessError): issue(**args)
             issue(ending='ROLLBACK')
@@ -1749,25 +1752,25 @@ GRANT EXECUTE ON FUNCTION payload_poc.edit_document(text,uuid,uuid,text) TO {edi
                 self.assertEqual(sql(f"SELECT count(*) FROM app_internal.{table} WHERE command_id='{issue_command}';",self.database),'1')
         finally: sql(f'DROP OWNED BY {issue_role}; DROP ROLE {issue_role};',self.database)
         with self.assertRaises(subprocess.CalledProcessError): edit('b')  # viewer cannot edit
-        sql(f"BEGIN; INSERT INTO m10.space_disconnects(space_id,initiated_by) VALUES ('{space}','{a}'); UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE m10.couple_spaces SET state='frozen' WHERE id='{space}'; COMMIT;",self.database)
+        sql(f"BEGIN; INSERT INTO account_platform.space_disconnects(space_id,initiated_by) VALUES ('{space}','{a}'); UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{space}'; COMMIT;",self.database)
         self.assertEqual(read('b'),'t')  # existing read rights during processing, no write capability
         self.assertEqual(len(grants('a')),1)  # owner can still identify a grant to revoke
         self.assertEqual(grants('b'),[])
         self.assertEqual(options('a'),[])
         for token in ['a','b']:
             with self.assertRaises(subprocess.CalledProcessError): edit(token)
-        sql(f"UPDATE m10.couple_spaces SET state='archived' WHERE id='{space}';",self.database)
+        sql(f"UPDATE account_platform.couple_spaces SET state='archived' WHERE id='{space}';",self.database)
         self.assertEqual(read('b'),'f')
         self.assertEqual(read('a'),'t')
-        sql(f"UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{resource}';",self.database)
+        sql(f"UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id='{resource}';",self.database)
         self.assertEqual(read('a'),'f')
-        sql("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE token_hash=repeat('a',64);",self.database)
+        sql("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE token_hash=repeat('a',64);",self.database)
         self.assertEqual(read('a',child),'f')
         self.assertEqual(resolve('a'),[])
         role='resource_probe_'+uuid.uuid4().hex
         try:
-            sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA m10 TO {role}; GRANT SELECT ON m10.resources,m10.resource_grants TO {role};',self.database)
-            self.assertEqual(sql(f'BEGIN; SET LOCAL ROLE {role}; SELECT count(*) FROM m10.resources; COMMIT;',self.database),'0')
+            sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA account_platform TO {role}; GRANT SELECT ON account_platform.resources,account_platform.resource_grants TO {role};',self.database)
+            self.assertEqual(sql(f'BEGIN; SET LOCAL ROLE {role}; SELECT count(*) FROM account_platform.resources; COMMIT;',self.database),'0')
         finally: sql(f'DROP OWNED BY {role}; DROP ROLE {role};',self.database)
 
     def test_disconnect_step_up_uses_signed_fresh_password_not_refresh_iat(self):
@@ -1775,7 +1778,7 @@ GRANT EXECUTE ON FUNCTION payload_poc.edit_document(text,uuid,uuid,text) TO {edi
         seed(self.database)
         account='10000000-0000-4000-8000-000000000001'
         key=secrets.token_urlsafe(48)
-        sql(f"INSERT INTO app_internal.auth_verifier VALUES (true,'https://auth.ourspace.test','{key}'); UPDATE m10.accounts SET state='active'; INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('a',64),now()+interval '1 hour');",self.database)
+        sql(f"INSERT INTO app_internal.auth_verifier VALUES (true,'https://auth.ourspace.test','{key}'); UPDATE account_platform.accounts SET state='active'; INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('a',64),now()+interval '1 hour');",self.database)
         now=int(time.time())
         claims=dict(iss='https://auth.ourspace.test',aud='authenticated',role='authenticated',sub=account,email='synthetic@ourspace.test',is_anonymous=False,iat=now-1,exp=now+300,aal='aal1',amr=[dict(method='password',timestamp=now-1)])
         def proof(payload,signing_key=key):
@@ -1790,15 +1793,15 @@ GRANT EXECUTE ON FUNCTION payload_poc.edit_document(text,uuid,uuid,text) TO {edi
             with self.assertRaises(subprocess.CalledProcessError): check({**claims,**changed})
         with self.assertRaises(subprocess.CalledProcessError): check(claims,secrets.token_urlsafe(48))
         enrollment=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.mfa_enrollments(id,account_id) VALUES ('{enrollment}','{account}'); UPDATE m10.mfa_enrollments SET state='verified',provider_factor_id='{uuid.uuid4()}',verified_at=clock_timestamp();",self.database)
+        sql(f"INSERT INTO account_platform.mfa_enrollments(id,account_id) VALUES ('{enrollment}','{account}'); UPDATE account_platform.mfa_enrollments SET state='verified',provider_factor_id='{uuid.uuid4()}',verified_at=clock_timestamp();",self.database)
         # MFA verification intentionally revokes old sessions; use a new AAL2 session fixture.
         session_char="b"
-        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('b',64),now()+interval '1 hour');",self.database)
+        sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('b',64),now()+interval '1 hour');",self.database)
         with self.assertRaises(subprocess.CalledProcessError): check(claims)
         for amr in [claims['amr'],claims['amr']+[dict(method='totp',timestamp=now-301)]]:
             with self.assertRaises(subprocess.CalledProcessError): check({**claims,'aal':'aal2','amr':amr})
         self.assertEqual(check({**claims,'aal':'aal2','amr':claims['amr']+[dict(method='totp',timestamp=now-1)]}),account)
-        sql("UPDATE m10.sessions SET revoked_at=now();",self.database)
+        sql("UPDATE account_platform.sessions SET revoked_at=now();",self.database)
         with self.assertRaises(subprocess.CalledProcessError): check(claims)
 
     def test_disconnect_origin_is_member_bound_immutable_and_thirty_days(self):
@@ -1808,28 +1811,28 @@ GRANT EXECUTE ON FUNCTION payload_poc.edit_document(text,uuid,uuid,text) TO {edi
         b = '10000000-0000-4000-8000-000000000002'
         key, space = str(uuid.uuid4()), str(uuid.uuid4())
         sql(f"""BEGIN;
-UPDATE m10.accounts SET state='active';
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{key}','{a}',repeat('a',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{key}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{key}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{key}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+UPDATE account_platform.accounts SET state='active';
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{key}','{a}',repeat('a',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{key}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{key}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{key}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
 COMMIT;""",self.database)
-        insert=f"INSERT INTO m10.space_disconnects(space_id,initiated_by) VALUES ('{space}','{a}');"
+        insert=f"INSERT INTO account_platform.space_disconnects(space_id,initiated_by) VALUES ('{space}','{a}');"
         with self.assertRaises(subprocess.CalledProcessError): sql(insert,self.database)
-        self.assertEqual(sql('SELECT count(*) FROM m10.space_disconnects;',self.database),'0')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.space_disconnects;',self.database),'0')
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"BEGIN; UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}'; {insert.replace(a,str(uuid.uuid4()))} COMMIT;",self.database)
-        self.assertEqual(sql(f"SELECT state FROM m10.couple_spaces WHERE id='{space}';",self.database),'active')
-        sql(f"BEGIN; {insert} UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE m10.couple_spaces SET state='frozen' WHERE id='{space}'; COMMIT;",self.database)
-        self.assertEqual(sql("SET timezone='America/New_York'; SELECT extract(epoch FROM processing_until-initiated_at)::bigint FROM m10.space_disconnects;",self.database),str(30*86400))
-        self.assertEqual(sql("SELECT count(*) FROM m10.couple_memberships WHERE space_state='frozen';",self.database),'2')
-        for statement in [insert,'DELETE FROM m10.space_disconnects;',"UPDATE m10.space_disconnects SET initiated_at=now();",f"UPDATE m10.couple_spaces SET state='active' WHERE id='{space}';"]:
+            sql(f"BEGIN; UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space}'; {insert.replace(a,str(uuid.uuid4()))} COMMIT;",self.database)
+        self.assertEqual(sql(f"SELECT state FROM account_platform.couple_spaces WHERE id='{space}';",self.database),'active')
+        sql(f"BEGIN; {insert} UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{space}'; COMMIT;",self.database)
+        self.assertEqual(sql("SET timezone='America/New_York'; SELECT extract(epoch FROM processing_until-initiated_at)::bigint FROM account_platform.space_disconnects;",self.database),str(30*86400))
+        self.assertEqual(sql("SELECT count(*) FROM account_platform.couple_memberships WHERE space_state='frozen';",self.database),'2')
+        for statement in [insert,'DELETE FROM account_platform.space_disconnects;',"UPDATE account_platform.space_disconnects SET initiated_at=now();",f"UPDATE account_platform.couple_spaces SET state='active' WHERE id='{space}';"]:
             with self.assertRaises(subprocess.CalledProcessError): sql(statement,self.database)
         role='disconnect_test_'+uuid.uuid4().hex
         try:
-            sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA m10 TO {role}; GRANT SELECT ON m10.space_disconnects TO {role};',self.database)
-            self.assertEqual(sql(f'BEGIN; SET LOCAL ROLE {role}; SELECT count(*) FROM m10.space_disconnects; COMMIT;',self.database),'0')
+            sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA account_platform TO {role}; GRANT SELECT ON account_platform.space_disconnects TO {role};',self.database)
+            self.assertEqual(sql(f'BEGIN; SET LOCAL ROLE {role}; SELECT count(*) FROM account_platform.space_disconnects; COMMIT;',self.database),'0')
         finally: sql(f'DROP OWNED BY {role}; DROP ROLE {role};',self.database)
 
     def test_pairing_request_budget_concurrency_identity_and_expiry(self):
@@ -1838,10 +1841,10 @@ COMMIT;""",self.database)
         a = '10000000-0000-4000-8000-000000000001'
         b = '10000000-0000-4000-8000-000000000002'
         role = 'budget_test_' + uuid.uuid4().hex
-        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.consume_pairing_request(text,text) TO {role}; UPDATE m10.accounts SET state='active';",self.database)
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.consume_pairing_request(text,text) TO {role}; UPDATE account_platform.accounts SET state='active';",self.database)
         try:
             for account,token in [(a,'a'),(a,'b'),(b,'c')]:
-                sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+                sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('{token}',64),now()+interval '1 hour');",self.database)
             def consume(token='a',action='inspect'):
                 return sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT allowed::text || ':' || retry_after::text FROM app_internal.consume_pairing_request(repeat('{token}',64),'{action}'); COMMIT;",self.database)
             with self.assertRaises(subprocess.CalledProcessError): consume()
@@ -1859,7 +1862,7 @@ COMMIT;""",self.database)
             with self.assertRaises(subprocess.CalledProcessError): consume('d')
             with self.assertRaises(subprocess.CalledProcessError):
                 sql(f'BEGIN; SET LOCAL ROLE {role}; SELECT * FROM app_internal.pairing_request_budgets; COMMIT;',self.database)
-            sql("UPDATE m10.sessions SET revoked_at=now() WHERE token_hash=repeat('a',64);",self.database)
+            sql("UPDATE account_platform.sessions SET revoked_at=now() WHERE token_hash=repeat('a',64);",self.database)
             with self.assertRaises(subprocess.CalledProcessError): consume()
         finally:
             sql(f'DROP OWNED BY {role}; DROP ROLE {role};',self.database)
@@ -1872,11 +1875,11 @@ COMMIT;""",self.database)
         c = str(uuid.uuid4())
         key = str(uuid.uuid4())
         role = 'inspect_test_' + uuid.uuid4().hex
-        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.inspect_pairing_invitation(text,uuid,text),app_internal.list_pairing_invitations(text) TO {role}; INSERT INTO m10.accounts(id) VALUES ('{c}'); UPDATE m10.accounts SET state='active';",self.database)
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.inspect_pairing_invitation(text,uuid,text),app_internal.list_pairing_invitations(text) TO {role}; INSERT INTO account_platform.accounts(id) VALUES ('{c}'); UPDATE account_platform.accounts SET state='active';",self.database)
         try:
             for account,token in [(a,'a'),(b,'b'),(c,'c')]:
-                sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('{token}',64),now()+interval '1 hour');",self.database)
-            sql(f"INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{key}','{a}',repeat('d',64));",self.database)
+                sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{key}','{a}',repeat('d',64));",self.database)
             def inspect(actor,digest='e',columns='count(*)'):
                 return sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT {columns} FROM app_internal.inspect_pairing_invitation(repeat('{actor}',64),'{key}',repeat('{digest}',64)); COMMIT;",self.database)
             def listing(actor):
@@ -1887,17 +1890,17 @@ COMMIT;""",self.database)
             self.assertEqual(inspect('b','d','creator_id'),a)
             self.assertEqual(inspect('b','d','recipient_id IS NULL'),'t')
             self.assertEqual(listing('b'),'0')
-            sql(f"UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{key}';",self.database)
+            sql(f"UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{key}';",self.database)
             self.assertEqual(inspect('c','d'),'0')
             self.assertEqual(inspect('b'),'1')
             self.assertEqual(listing('b'),'1')
             fields=json.loads(inspect('a',columns='row_to_json(inspect_pairing_invitation)'))
             self.assertEqual(set(fields),{'id','state','expires_at','version','creator_id','creator_name','recipient_id','recipient_name','space_id'})
             self.assertEqual(fields['recipient_id'],b)
-            sql(f"UPDATE m10.accounts SET state='deactivated' WHERE id='{b}';",self.database)
+            sql(f"UPDATE account_platform.accounts SET state='deactivated' WHERE id='{b}';",self.database)
             self.assertEqual(inspect('b'),'0')
             self.assertEqual(inspect('a',columns='recipient_name IS NULL'),'t')
-            sql(f"UPDATE m10.pairing_invitations SET state='revoked',ended_at=clock_timestamp() WHERE id='{key}';",self.database)
+            sql(f"UPDATE account_platform.pairing_invitations SET state='revoked',ended_at=clock_timestamp() WHERE id='{key}';",self.database)
             self.assertEqual(inspect('c','d'),'0')
             self.assertEqual(inspect('a',columns='state'),'revoked')
         finally:
@@ -1910,13 +1913,13 @@ COMMIT;""",self.database)
         b = '10000000-0000-4000-8000-000000000002'
         c = str(uuid.uuid4())
         role = 'confirm_test_' + uuid.uuid4().hex
-        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.confirm_pairing(text,uuid,uuid,uuid,bigint,boolean) TO {role}; INSERT INTO m10.accounts(id) VALUES ('{c}'); UPDATE m10.accounts SET state='active';",self.database)
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.confirm_pairing(text,uuid,uuid,uuid,bigint,boolean) TO {role}; INSERT INTO account_platform.accounts(id) VALUES ('{c}'); UPDATE account_platform.accounts SET state='active';",self.database)
         try:
             for account,token in [(a,'a'),(b,'b'),(c,'c')]:
-                sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+                sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('{token}',64),now()+interval '1 hour');",self.database)
             def invite(creator):
                 key=str(uuid.uuid4())
-                sql(f"INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{key}','{creator}','{secrets.token_hex(32)}'); UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{key}';",self.database)
+                sql(f"INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{key}','{creator}','{secrets.token_hex(32)}'); UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{key}';",self.database)
                 return key
             first,second=invite(a),invite(c)
             def command(key=first,actor='a',recipient=b,version=2,confirmed='true',receipt=None,suffix=''):
@@ -1925,9 +1928,9 @@ COMMIT;""",self.database)
                 with self.assertRaises(subprocess.CalledProcessError): sql(statement,self.database)
             for statement in [command(actor='b'),command(recipient=c),command(version=1),command(confirmed='false'),command(suffix='SELECT 1/0;')]:
                 denied(statement)
-            self.assertEqual(sql('SELECT count(*) FROM m10.couple_spaces;',self.database),'0')
+            self.assertEqual(sql('SELECT count(*) FROM account_platform.couple_spaces;',self.database),'0')
             self.assertEqual(sql('SELECT count(*) FROM app_internal.audit_events;',self.database),'0')
-            self.assertEqual(sql(f"SELECT state FROM m10.pairing_invitations WHERE id='{first}';",self.database),'awaiting_confirmation')
+            self.assertEqual(sql(f"SELECT state FROM account_platform.pairing_invitations WHERE id='{first}';",self.database),'awaiting_confirmation')
             receipt1,receipt2=str(uuid.uuid4()),str(uuid.uuid4())
             statements=[command(receipt=receipt1),command(key=second,actor='c',receipt=receipt2)]
             def attempt(statement):
@@ -1938,12 +1941,12 @@ COMMIT;""",self.database)
             self.assertEqual(outcomes.count('denied'),1)
             winner=0 if outcomes[0]!='denied' else 1
             self.assertEqual(sql(statements[winner],self.database),outcomes[winner])
-            self.assertEqual(sql('SELECT count(*) FROM m10.couple_spaces;',self.database),'1')
-            self.assertEqual(sql('SELECT count(*) FROM m10.couple_memberships;',self.database),'2')
+            self.assertEqual(sql('SELECT count(*) FROM account_platform.couple_spaces;',self.database),'1')
+            self.assertEqual(sql('SELECT count(*) FROM account_platform.couple_memberships;',self.database),'2')
             for table in ['command_receipts','audit_events','outbox']:
                 self.assertEqual(sql(f'SELECT count(*) FROM app_internal.{table};',self.database),'1')
-            denied(f'BEGIN; SET LOCAL ROLE {role}; SELECT * FROM m10.couple_memberships; COMMIT;')
-            self.assertEqual(sql("SELECT count(*) FROM m10.pairing_invitations WHERE state='awaiting_confirmation';",self.database),'1')
+            denied(f'BEGIN; SET LOCAL ROLE {role}; SELECT * FROM account_platform.couple_memberships; COMMIT;')
+            self.assertEqual(sql("SELECT count(*) FROM account_platform.pairing_invitations WHERE state='awaiting_confirmation';",self.database),'1')
         finally:
             sql(f'DROP OWNED BY {role}; DROP ROLE {role};',self.database)
 
@@ -1954,15 +1957,15 @@ COMMIT;""",self.database)
         b = '10000000-0000-4000-8000-000000000002'
         c = str(uuid.uuid4())
         role = 'decision_test_' + uuid.uuid4().hex
-        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.decide_pairing_invitation(text,uuid,uuid,text,text) TO {role}; INSERT INTO m10.accounts(id) VALUES ('{c}'); UPDATE m10.accounts SET state='active';",self.database)
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.decide_pairing_invitation(text,uuid,uuid,text,text) TO {role}; INSERT INTO account_platform.accounts(id) VALUES ('{c}'); UPDATE account_platform.accounts SET state='active';",self.database)
         try:
             for account,token in [(a,'a'),(b,'b'),(c,'c')]:
-                sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+                sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('{token}',64),now()+interval '1 hour');",self.database)
             def invite(expired=False):
                 key=str(uuid.uuid4())
                 dates=",created_at,expires_at" if expired else ''
                 values=",now()-interval '3 days',now()-interval '1 day'" if expired else ''
-                sql(f"INSERT INTO m10.pairing_invitations(id,creator_id,token_hash{dates}) VALUES ('{key}','{a}','{hashlib.sha256(key.encode()).hexdigest()}'{values});",self.database)
+                sql(f"INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash{dates}) VALUES ('{key}','{a}','{hashlib.sha256(key.encode()).hexdigest()}'{values});",self.database)
                 return key
             def command(key,actor,action,receipt=None,wrong=False):
                 digest='0'*64 if wrong else hashlib.sha256(key.encode()).hexdigest()
@@ -1989,9 +1992,9 @@ COMMIT;""",self.database)
             with ThreadPoolExecutor(max_workers=2) as pool:
                 outcomes=list(pool.map(attempt,[command(key,'b','accept'),command(key,'a','revoke')]))
             self.assertIn('revoked',outcomes)
-            self.assertEqual(sql(f"SELECT state FROM m10.pairing_invitations WHERE id='{key}';",self.database),'revoked')
+            self.assertEqual(sql(f"SELECT state FROM account_platform.pairing_invitations WHERE id='{key}';",self.database),'revoked')
             denied(command(key,'b','accept'))
-            self.assertEqual(sql('SELECT count(*) FROM m10.couple_spaces;',self.database),'0')
+            self.assertEqual(sql('SELECT count(*) FROM account_platform.couple_spaces;',self.database),'0')
         finally:
             sql(f'DROP OWNED BY {role}; DROP ROLE {role};',self.database)
 
@@ -2003,7 +2006,7 @@ COMMIT;""",self.database)
         role = 'invite_test_' + uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.create_pairing_invitation(text,uuid,text) TO {role};",self.database)
         try:
-            sql(f"UPDATE m10.accounts SET state='active' WHERE id='{a}'; INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{a}',repeat('a',64),now()+interval '1 hour'),('{uuid.uuid4()}','{b}',repeat('b',64),now()+interval '1 hour');",self.database)
+            sql(f"UPDATE account_platform.accounts SET state='active' WHERE id='{a}'; INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{a}',repeat('a',64),now()+interval '1 hour'),('{uuid.uuid4()}','{b}',repeat('b',64),now()+interval '1 hour');",self.database)
             invitation = str(uuid.uuid4())
             def command(session='a', key=invitation, digest='c', suffix=''):
                 return f"BEGIN; SET LOCAL ROLE {role}; SELECT id FROM app_internal.create_pairing_invitation(repeat('{session}',64),'{key}',repeat('{digest}',64)); {suffix} COMMIT;"
@@ -2012,24 +2015,24 @@ COMMIT;""",self.database)
             with ThreadPoolExecutor(max_workers=2) as pool:
                 for result in pool.map(lambda _: sql(command(),self.database),range(2)):
                     self.assertEqual(result,invitation)
-            for table in ['m10.pairing_invitations','app_internal.command_receipts','app_internal.audit_events','app_internal.outbox']:
+            for table in ['account_platform.pairing_invitations','app_internal.command_receipts','app_internal.audit_events','app_internal.outbox']:
                 self.assertEqual(sql(f'SELECT count(*) FROM {table};',self.database),'1')
                 with self.assertRaises(subprocess.CalledProcessError):
                     sql(f'BEGIN; SET LOCAL ROLE {role}; SELECT * FROM {table}; COMMIT;',self.database)
             with self.assertRaises(subprocess.CalledProcessError): sql(command(digest='e'),self.database)
             with self.assertRaises(subprocess.CalledProcessError): sql(command(key=str(uuid.uuid4()),digest='f',suffix='SELECT 1/0;'),self.database)
-            self.assertEqual(sql('SELECT count(*) FROM m10.pairing_invitations;',self.database),'1')
+            self.assertEqual(sql('SELECT count(*) FROM account_platform.pairing_invitations;',self.database),'1')
             space = str(uuid.uuid4())
             sql(f"""BEGIN;
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
 COMMIT;""",self.database)
             with self.assertRaises(subprocess.CalledProcessError): sql(command(key=str(uuid.uuid4()),digest='e'),self.database)
-            sql("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE token_hash=repeat('a',64);",self.database)
+            sql("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE token_hash=repeat('a',64);",self.database)
             with self.assertRaises(subprocess.CalledProcessError): sql(command(),self.database)
-            self.assertEqual(sql('SELECT count(*) FROM m10.couple_spaces;',self.database),'1')
+            self.assertEqual(sql('SELECT count(*) FROM account_platform.couple_spaces;',self.database),'1')
         finally:
             sql(f'DROP OWNED BY {role}; DROP ROLE {role};',self.database)
 
@@ -2039,25 +2042,25 @@ COMMIT;""",self.database)
         a = '10000000-0000-4000-8000-000000000001'
         b = '10000000-0000-4000-8000-000000000002'
         c = str(uuid.uuid4())
-        sql(f"INSERT INTO m10.accounts(id,state) VALUES ('{c}','active');", self.database)
+        sql(f"INSERT INTO account_platform.accounts(id,state) VALUES ('{c}','active');", self.database)
         def invitation(recipient):
             key = str(uuid.uuid4())
-            sql(f"""INSERT INTO m10.pairing_invitations(id,creator_id,token_hash)
+            sql(f"""INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash)
 VALUES ('{key}','{a}','{secrets.token_hex(32)}');
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{recipient}',accepted_at=clock_timestamp() WHERE id='{key}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{key}';""", self.database)
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{recipient}',accepted_at=clock_timestamp() WHERE id='{key}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{key}';""", self.database)
             return key
         first, second = invitation(b), invitation(c)
         def activation(invite, recipient, incomplete=False):
             space = str(uuid.uuid4())
-            statement = f"BEGIN; INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invite}'); INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1)"
+            statement = f"BEGIN; INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invite}'); INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1)"
             if not incomplete:
                 statement += f",('{space}','{recipient}',2)"
             return statement + '; COMMIT;'
         for statement in [activation(first,b,True), activation(first,c)]:
             with self.assertRaises(subprocess.CalledProcessError):
                 sql(statement, self.database)
-        self.assertEqual(sql('SELECT count(*) FROM m10.couple_spaces;', self.database), '0')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.couple_spaces;', self.database), '0')
         def attempt(statement):
             try:
                 sql(statement,self.database)
@@ -2067,15 +2070,15 @@ UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(attempt,[activation(first,b),activation(second,c)]))
         self.assertEqual(sum(results),1)
-        self.assertEqual(sql('SELECT count(*) FROM m10.couple_spaces;', self.database),'1')
-        self.assertEqual(sql('SELECT count(*) FROM m10.couple_memberships;', self.database),'2')
-        for statement in ["DELETE FROM m10.couple_memberships;", "UPDATE m10.couple_memberships SET slot=3;", "UPDATE m10.couple_memberships SET space_state='frozen';"]:
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.couple_spaces;', self.database),'1')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.couple_memberships;', self.database),'2')
+        for statement in ["DELETE FROM account_platform.couple_memberships;", "UPDATE account_platform.couple_memberships SET slot=3;", "UPDATE account_platform.couple_memberships SET space_state='frozen';"]:
             with self.assertRaises(subprocess.CalledProcessError):
                 sql(statement,self.database)
-        sql("UPDATE m10.couple_spaces SET state='disconnecting'; UPDATE m10.couple_spaces SET state='frozen';",self.database)
-        self.assertEqual(sql("SELECT count(*) FROM m10.couple_memberships WHERE space_state='frozen';",self.database),'2')
+        sql("UPDATE account_platform.couple_spaces SET state='disconnecting'; UPDATE account_platform.couple_spaces SET state='frozen';",self.database)
+        self.assertEqual(sql("SELECT count(*) FROM account_platform.couple_memberships WHERE space_state='frozen';",self.database),'2')
         with self.assertRaises(subprocess.CalledProcessError):
-            sql("UPDATE m10.couple_spaces SET state='active';",self.database)
+            sql("UPDATE account_platform.couple_spaces SET state='active';",self.database)
 
     def test_pairing_invitation_consent_expiry_and_immutability(self):
         migrate(database=self.database)
@@ -2083,63 +2086,63 @@ UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp
         a = '10000000-0000-4000-8000-000000000001'
         b = '10000000-0000-4000-8000-000000000002'
         invitation = str(uuid.uuid4())
-        sql(f"INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));", self.database)
-        self.assertEqual(sql("SELECT expires_at-created_at = interval '48 hours' FROM m10.pairing_invitations;", self.database), 't')
+        sql(f"INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));", self.database)
+        self.assertEqual(sql("SELECT expires_at-created_at = interval '48 hours' FROM account_platform.pairing_invitations;", self.database), 't')
         def denied(statement):
             with self.assertRaises(subprocess.CalledProcessError):
                 sql(statement, self.database)
-        denied("UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp();")
-        denied(f"UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{a}',accepted_at=clock_timestamp();")
-        denied("UPDATE m10.pairing_invitations SET state='expired',ended_at=clock_timestamp();")
-        sql(f"UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp();", self.database)
-        self.assertEqual(sql("SELECT state || ':' || version FROM m10.pairing_invitations;", self.database), 'awaiting_confirmation:2')
-        denied("UPDATE m10.pairing_invitations SET state='pending',accepted_by=NULL,accepted_at=NULL;")
-        sql("UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp();", self.database)
-        denied("UPDATE m10.pairing_invitations SET state='pending',confirmed_at=NULL,ended_at=NULL,accepted_by=NULL,accepted_at=NULL;")
-        denied(f"DELETE FROM m10.accounts WHERE id='{a}';")
+        denied("UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp();")
+        denied(f"UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{a}',accepted_at=clock_timestamp();")
+        denied("UPDATE account_platform.pairing_invitations SET state='expired',ended_at=clock_timestamp();")
+        sql(f"UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp();", self.database)
+        self.assertEqual(sql("SELECT state || ':' || version FROM account_platform.pairing_invitations;", self.database), 'awaiting_confirmation:2')
+        denied("UPDATE account_platform.pairing_invitations SET state='pending',accepted_by=NULL,accepted_at=NULL;")
+        sql("UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp();", self.database)
+        denied("UPDATE account_platform.pairing_invitations SET state='pending',confirmed_at=NULL,ended_at=NULL,accepted_by=NULL,accepted_at=NULL;")
+        denied(f"DELETE FROM account_platform.accounts WHERE id='{a}';")
         expired = str(uuid.uuid4())
-        sql(f"INSERT INTO m10.pairing_invitations(id,creator_id,token_hash,created_at,expires_at) VALUES ('{expired}','{a}',repeat('b',64),now()-interval '3 days',now()-interval '1 day');", self.database)
-        denied(f"UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=created_at+interval '1 hour' WHERE id='{expired}';")
-        sql(f"UPDATE m10.pairing_invitations SET state='expired',ended_at=clock_timestamp() WHERE id='{expired}';", self.database)
-        self.assertEqual(sql("SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid='m10.pairing_invitations'::regclass;", self.database), 't')
+        sql(f"INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash,created_at,expires_at) VALUES ('{expired}','{a}',repeat('b',64),now()-interval '3 days',now()-interval '1 day');", self.database)
+        denied(f"UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=created_at+interval '1 hour' WHERE id='{expired}';")
+        sql(f"UPDATE account_platform.pairing_invitations SET state='expired',ended_at=clock_timestamp() WHERE id='{expired}';", self.database)
+        self.assertEqual(sql("SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid='account_platform.pairing_invitations'::regclass;", self.database), 't')
 
     def test_mfa_transitions_revoke_only_own_sessions_atomically(self):
         migrate(database=self.database)
         seed(self.database)
-        sql("UPDATE m10.accounts SET state='active';", self.database)
+        sql("UPDATE account_platform.accounts SET state='active';", self.database)
         account = '10000000-0000-4000-8000-000000000001'
         other = '10000000-0000-4000-8000-000000000002'
         enrollment = str(uuid.uuid4())
-        sql(f"INSERT INTO m10.mfa_enrollments(id,account_id) VALUES ('{enrollment}','{account}');", self.database)
+        sql(f"INSERT INTO account_platform.mfa_enrollments(id,account_id) VALUES ('{enrollment}','{account}');", self.database)
         def add_session(owner, digest):
-            sql(f"""INSERT INTO m10.sessions(id,account_id,token_hash,expires_at)
+            sql(f"""INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at)
 VALUES ('{uuid.uuid4()}','{owner}',repeat('{digest}',64),clock_timestamp()+interval '1 hour');""", self.database)
         add_session(account, 'a')
         add_session(account, 'b')
         add_session(other, 'c')
-        verify = f"UPDATE m10.mfa_enrollments SET state='verified',provider_factor_id='{uuid.uuid4()}',verified_at=clock_timestamp();"
+        verify = f"UPDATE account_platform.mfa_enrollments SET state='verified',provider_factor_id='{uuid.uuid4()}',verified_at=clock_timestamp();"
         with self.assertRaises(subprocess.CalledProcessError):
             sql('BEGIN;' + verify + 'SELECT 1/0; COMMIT;', self.database)
-        self.assertEqual(sql('SELECT count(*) FROM m10.session_revocations;', self.database), '0')
-        self.assertEqual(sql('SELECT state FROM m10.mfa_enrollments;', self.database), 'pending')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.session_revocations;', self.database), '0')
+        self.assertEqual(sql('SELECT state FROM account_platform.mfa_enrollments;', self.database), 'pending')
         self.assertEqual(sql("SELECT app_internal.session_actor(repeat('a',64));", self.database), account)
         sql(verify, self.database)
-        self.assertEqual(sql("SELECT count(*) FROM m10.session_revocations WHERE reason='mfa_changed';", self.database), '2')
+        self.assertEqual(sql("SELECT count(*) FROM account_platform.session_revocations WHERE reason='mfa_changed';", self.database), '2')
         for digest in ['a', 'b']:
             self.assertEqual(sql(f"SELECT app_internal.session_actor(repeat('{digest}',64)) IS NULL;", self.database), 't')
         self.assertEqual(sql("SELECT app_internal.session_actor(repeat('c',64));", self.database), other)
         add_session(account, 'd')
-        sql("UPDATE m10.mfa_enrollments SET recovery_issued_at=clock_timestamp();", self.database)
+        sql("UPDATE account_platform.mfa_enrollments SET recovery_issued_at=clock_timestamp();", self.database)
         self.assertEqual(sql("SELECT app_internal.session_actor(repeat('d',64));", self.database), account)
-        sql("UPDATE m10.mfa_enrollments SET recovery_acknowledged_at=clock_timestamp(),enabled_at=clock_timestamp(),state='enabled';", self.database)
+        sql("UPDATE account_platform.mfa_enrollments SET recovery_acknowledged_at=clock_timestamp(),enabled_at=clock_timestamp(),state='enabled';", self.database)
         self.assertEqual(sql("SELECT app_internal.session_actor(repeat('d',64)) IS NULL;", self.database), 't')
         add_session(account, 'e')
-        sql("UPDATE m10.mfa_enrollments SET state='disabling';", self.database)
+        sql("UPDATE account_platform.mfa_enrollments SET state='disabling';", self.database)
         self.assertEqual(sql("SELECT app_internal.session_actor(repeat('e',64)) IS NULL;", self.database), 't')
         add_session(account, 'f')
-        sql("UPDATE m10.mfa_enrollments SET state='disabled';", self.database)
+        sql("UPDATE account_platform.mfa_enrollments SET state='disabled';", self.database)
         self.assertEqual(sql("SELECT app_internal.session_actor(repeat('f',64)) IS NULL;", self.database), 't')
-        self.assertEqual(sql('SELECT count(*) FROM m10.session_revocations;', self.database), '5')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.session_revocations;', self.database), '5')
         self.assertEqual(sql("SELECT app_internal.session_actor(repeat('c',64));", self.database), other)
 
     def test_mfa_activation_requires_verification_and_recovery_acknowledgment(self):
@@ -2147,46 +2150,46 @@ VALUES ('{uuid.uuid4()}','{owner}',repeat('{digest}',64),clock_timestamp()+inter
         seed(self.database)
         account = '10000000-0000-4000-8000-000000000001'
         enrollment = str(uuid.uuid4())
-        insert = f"INSERT INTO m10.mfa_enrollments(id, account_id) VALUES ('{enrollment}', '{account}');"
+        insert = f"INSERT INTO account_platform.mfa_enrollments(id, account_id) VALUES ('{enrollment}', '{account}');"
         sql(insert, self.database)
         for statement in [
-            f"INSERT INTO m10.mfa_enrollments(id,account_id) VALUES ('{uuid.uuid4()}', '{account}');",
-            "UPDATE m10.mfa_enrollments SET state='enabled';",
-            "UPDATE m10.mfa_enrollments SET state='verified';",
-            "UPDATE m10.mfa_enrollments SET recovery_acknowledged_at=clock_timestamp();",
+            f"INSERT INTO account_platform.mfa_enrollments(id,account_id) VALUES ('{uuid.uuid4()}', '{account}');",
+            "UPDATE account_platform.mfa_enrollments SET state='enabled';",
+            "UPDATE account_platform.mfa_enrollments SET state='verified';",
+            "UPDATE account_platform.mfa_enrollments SET recovery_acknowledged_at=clock_timestamp();",
         ]:
             with self.assertRaises(subprocess.CalledProcessError):
                 sql(statement, self.database)
-        sql(f"UPDATE m10.mfa_enrollments SET provider_factor_id='{uuid.uuid4()}', verified_at=clock_timestamp(), state='verified';", self.database)
+        sql(f"UPDATE account_platform.mfa_enrollments SET provider_factor_id='{uuid.uuid4()}', verified_at=clock_timestamp(), state='verified';", self.database)
         with self.assertRaises(subprocess.CalledProcessError):
-            sql("UPDATE m10.mfa_enrollments SET enabled_at=clock_timestamp(),state='enabled';", self.database)
-        sql("UPDATE m10.mfa_enrollments SET recovery_issued_at=clock_timestamp();", self.database)
-        sql("UPDATE m10.mfa_enrollments SET recovery_acknowledged_at=clock_timestamp(),enabled_at=clock_timestamp(),state='enabled';", self.database)
-        self.assertEqual(sql('SELECT state || chr(58) || version FROM m10.mfa_enrollments;', self.database), 'enabled:4')
+            sql("UPDATE account_platform.mfa_enrollments SET enabled_at=clock_timestamp(),state='enabled';", self.database)
+        sql("UPDATE account_platform.mfa_enrollments SET recovery_issued_at=clock_timestamp();", self.database)
+        sql("UPDATE account_platform.mfa_enrollments SET recovery_acknowledged_at=clock_timestamp(),enabled_at=clock_timestamp(),state='enabled';", self.database)
+        self.assertEqual(sql('SELECT state || chr(58) || version FROM account_platform.mfa_enrollments;', self.database), 'enabled:4')
         for statement in [
-            "UPDATE m10.mfa_enrollments SET state='pending';",
-            "UPDATE m10.mfa_enrollments SET recovery_acknowledged_at=NULL;",
-            "UPDATE m10.mfa_enrollments SET account_id='10000000-0000-4000-8000-000000000002';",
+            "UPDATE account_platform.mfa_enrollments SET state='pending';",
+            "UPDATE account_platform.mfa_enrollments SET recovery_acknowledged_at=NULL;",
+            "UPDATE account_platform.mfa_enrollments SET account_id='10000000-0000-4000-8000-000000000002';",
         ]:
             with self.assertRaises(subprocess.CalledProcessError):
                 sql(statement, self.database)
         role = 'probe_' + uuid.uuid4().hex
         self.assertEqual(sql(f'''BEGIN; CREATE ROLE {role} NOLOGIN;
-GRANT USAGE ON SCHEMA m10 TO {role}; GRANT SELECT ON m10.mfa_enrollments TO {role};
-SET LOCAL ROLE {role}; SELECT count(*) FROM m10.mfa_enrollments; ROLLBACK;''', self.database), '0')
-        sql("UPDATE m10.mfa_enrollments SET state='disabling';", self.database)
+GRANT USAGE ON SCHEMA account_platform TO {role}; GRANT SELECT ON account_platform.mfa_enrollments TO {role};
+SET LOCAL ROLE {role}; SELECT count(*) FROM account_platform.mfa_enrollments; ROLLBACK;''', self.database), '0')
+        sql("UPDATE account_platform.mfa_enrollments SET state='disabling';", self.database)
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"INSERT INTO m10.mfa_enrollments(id,account_id) VALUES ('{uuid.uuid4()}', '{account}');", self.database)
-        sql("UPDATE m10.mfa_enrollments SET state='disabled';", self.database)
+            sql(f"INSERT INTO account_platform.mfa_enrollments(id,account_id) VALUES ('{uuid.uuid4()}', '{account}');", self.database)
+        sql("UPDATE account_platform.mfa_enrollments SET state='disabled';", self.database)
         with self.assertRaises(subprocess.CalledProcessError):
-            sql("UPDATE m10.mfa_enrollments SET state='enabled';", self.database)
-        sql(f"INSERT INTO m10.mfa_enrollments(id,account_id) VALUES ('{uuid.uuid4()}', '{account}');", self.database)
-        sql("UPDATE m10.mfa_enrollments SET state='cancelling' WHERE state='pending';", self.database)
-        sql("UPDATE m10.mfa_enrollments SET state='cancelled' WHERE state='cancelling';", self.database)
-        self.assertEqual(sql('SELECT count(*) FROM m10.mfa_enrollments;', self.database), '2')
+            sql("UPDATE account_platform.mfa_enrollments SET state='enabled';", self.database)
+        sql(f"INSERT INTO account_platform.mfa_enrollments(id,account_id) VALUES ('{uuid.uuid4()}', '{account}');", self.database)
+        sql("UPDATE account_platform.mfa_enrollments SET state='cancelling' WHERE state='pending';", self.database)
+        sql("UPDATE account_platform.mfa_enrollments SET state='cancelled' WHERE state='cancelling';", self.database)
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.mfa_enrollments;', self.database), '2')
         with ThreadPoolExecutor(max_workers=2) as pool:
             attempts = [pool.submit(sql,
-                f"INSERT INTO m10.mfa_enrollments(id,account_id) VALUES ('{uuid.uuid4()}', '{account}');",
+                f"INSERT INTO account_platform.mfa_enrollments(id,account_id) VALUES ('{uuid.uuid4()}', '{account}');",
                 self.database) for _ in range(2)]
             outcomes = []
             for attempt in attempts:
@@ -2204,27 +2207,27 @@ SET LOCAL ROLE {role}; SELECT count(*) FROM m10.mfa_enrollments; ROLLBACK;''', s
         b='10000000-0000-4000-8000-000000000002'
         invitation,space,resource,private,grant=[str(uuid.uuid4()) for _ in range(5)]
         sql(f"""BEGIN;
-        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
-        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
-        INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ('{resource}','M01','diary','{a}');
-        INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ('{private}','M02','media','{a}');
-        INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{resource}','{a}','{b}','{space}','viewer');
+        INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+        UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+        INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ('{resource}','M01','diary','{a}');
+        INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ('{private}','M02','media','{a}');
+        INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{resource}','{a}','{b}','{space}','viewer');
         COMMIT;""",self.database)
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         shared_note,private_note,account_note,unknown_note=[str(uuid.uuid4()) for _ in range(4)]
         sql(f"""BEGIN;
-        INSERT INTO m10.notifications(id,recipient_id,space_id,notification_type,source_module,source_id,title_key,body_key,priority)
+        INSERT INTO account_platform.notifications(id,recipient_id,space_id,notification_type,source_module,source_id,title_key,body_key,priority)
         VALUES ('{shared_note}','{b}','{space}','shared','M01','{resource}','shared.title','shared.body','normal');
-        INSERT INTO m10.notifications(id,recipient_id,space_id,notification_type,source_module,source_id,title_key,body_key,priority)
+        INSERT INTO account_platform.notifications(id,recipient_id,space_id,notification_type,source_module,source_id,title_key,body_key,priority)
         VALUES ('{private_note}','{b}','{space}','private','M02','{private}','private.title','private.body','normal');
-        INSERT INTO m10.notifications(id,recipient_id,space_id,notification_type,source_module,source_id,title_key,body_key,priority)
+        INSERT INTO account_platform.notifications(id,recipient_id,space_id,notification_type,source_module,source_id,title_key,body_key,priority)
         VALUES ('{account_note}','{b}',NULL,'account',NULL,NULL,'account.title','account.body','normal');
-        INSERT INTO m10.notifications(id,recipient_id,notification_type,source_module,source_id,title_key,body_key,priority)
+        INSERT INTO account_platform.notifications(id,recipient_id,notification_type,source_module,source_id,title_key,body_key,priority)
         VALUES ('{unknown_note}','{b}','unknown','M99','{uuid.uuid4()}','unknown.title','unknown.body','normal');
         COMMIT;""",self.database)
         role='notification_probe_'+uuid.uuid4().hex
@@ -2238,21 +2241,21 @@ SET LOCAL ROLE {role}; SELECT count(*) FROM m10.mfa_enrollments; ROLLBACK;''', s
         self.assertEqual(len(visible),2)
         self.assertEqual({n['id'] for n in visible},{shared_note,account_note})
         self.assertEqual(count_unread(),2)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
         self.assertEqual(len(list_notifications()),1)
         self.assertEqual(count_unread(),1)
         self.assertEqual(list_notifications()[0]['id'],account_note)
         self.assertEqual(len(list_notifications()),1)
         self.assertEqual(count_unread(),1)
         own_note=str(uuid.uuid4())
-        sql(f"""INSERT INTO m10.notifications(id,recipient_id,space_id,notification_type,source_module,source_id,title_key,body_key,priority)
+        sql(f"""INSERT INTO account_platform.notifications(id,recipient_id,space_id,notification_type,source_module,source_id,title_key,body_key,priority)
         VALUES ('{own_note}','{a}','{space}','own','M02','{private}','own.title','own.body','normal');""",self.database)
         self.assertEqual(len(list_notifications(token='a')),1)
         self.assertEqual(count_unread(token='a'),1)
-        sql(f"UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE m10.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
+        sql(f"UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
         self.assertEqual(len(list_notifications(token='b')),1)
         self.assertEqual(count_unread(token='b'),1)
-        sql(f"INSERT INTO m10.space_disconnects(space_id,initiated_by,initiated_at) VALUES ('{space}','{a}',clock_timestamp()-interval '31 days');",self.database)
+        sql(f"INSERT INTO account_platform.space_disconnects(space_id,initiated_by,initiated_at) VALUES ('{space}','{a}',clock_timestamp()-interval '31 days');",self.database)
         self.assertEqual(len(list_notifications(token='b')),1)
         self.assertEqual(count_unread(token='b'),1)
         self.assertEqual(list_notifications(token='b')[0]['id'],account_note)
@@ -2261,14 +2264,14 @@ SET LOCAL ROLE {role}; SELECT count(*) FROM m10.mfa_enrollments; ROLLBACK;''', s
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
         other='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(other,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         media=[]
         for index in range(52):
             item=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Timeline {index:02d}','image/png','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
             media.append(item)
-        sql(f"UPDATE m02.media SET created_at='2024-03-01 00:00:00+00',memory_date='2024-03-01',memory_date_set_by='{owner}',memory_date_set_at=clock_timestamp(),captured_local_at='2024-03-01 23:59:00',captured_provenance='exif:DateTimeOriginal' WHERE id=ANY(ARRAY{media[:51]}::uuid[]); UPDATE m02.media SET created_at='2024-03-01 00:00:00+00' WHERE id='{media[51]}';",self.database)
+        sql(f"UPDATE media_library.media SET created_at='2024-03-01 00:00:00+00',memory_date='2024-03-01',memory_date_set_by='{owner}',memory_date_set_at=clock_timestamp(),captured_local_at='2024-03-01 23:59:00',captured_provenance='exif:DateTimeOriginal' WHERE id=ANY(ARRAY{media[:51]}::uuid[]); UPDATE media_library.media SET created_at='2024-03-01 00:00:00+00' WHERE id='{media[51]}';",self.database)
         hidden=sql(f"SELECT app_internal.register_media(repeat('b',64),'{uuid.uuid4()}','Hidden timeline','image/png','media','{uuid.uuid4()}',3,repeat('b',64));",self.database)
         role='timeline_'+uuid.uuid4().hex
         function='app_internal.search_media_timeline_page(text,text,text,boolean,text,uuid,date,date,date,date,text,date,date,uuid,text,boolean,timestamp without time zone,timestamptz,uuid)'
@@ -2294,7 +2297,7 @@ SET LOCAL ROLE {role}; SELECT count(*) FROM m10.mfa_enrollments; ROLLBACK;''', s
                 [media[51] if basis!='uploaded' else ordered[51]])
             self.assertEqual(tail[0]['timeline_missing'],basis!='uploaded')
         self.assertEqual([row['id'] for row in page(token='b')],[hidden])
-        self.assertEqual(sql(f"SELECT has_table_privilege('{role}','m02.media','SELECT');",self.database),'f')
+        self.assertEqual(sql(f"SELECT has_table_privilege('{role}','media_library.media','SELECT');",self.database),'f')
 
     def setUp(self):
         self.database = 'ourspace_test_' + uuid.uuid4().hex
@@ -2310,7 +2313,48 @@ SET LOCAL ROLE {role}; SELECT count(*) FROM m10.mfa_enrollments; ROLLBACK;''', s
                 result.result()
         migrate(database=self.database)
         self.assertEqual(sql('SELECT count(*) FROM app_migrations.history;', self.database), str(len(list((ROOT / 'db/migrations').glob('*.sql')))))
-        self.assertEqual(sql("SELECT count(*) FROM pg_namespace WHERE nspname ~ '^m[0-9]{2}$';", self.database), '10')
+        schemas = sql("""
+            SELECT nspname FROM pg_namespace WHERE nspname IN (
+                'photobooks', 'media_library', 'food_places', 'travel_planner',
+                'couple_calendar', 'bucket_list', 'budget_savings', 'special_moments',
+                'couple_interaction', 'account_platform'
+            ) ORDER BY nspname;
+        """, self.database)
+        self.assertEqual(len(schemas.splitlines()), 10)
+
+    def test_domain_schema_upgrade_preserves_existing_accounts_and_acl(self):
+        migrations = ROOT / 'db/migrations'
+        cutover = '0256_platform_rename_domain_schemas.sql'
+        with tempfile.TemporaryDirectory() as directory:
+            baseline = Path(directory)
+            for path in migrations.glob('*.sql'):
+                if path.name < cutover:
+                    (baseline / path.name).write_bytes(path.read_bytes())
+            migrate(baseline, self.database)
+            account = str(uuid.uuid4())
+            sql(f"INSERT INTO m10.accounts(id) VALUES ('{account}');", self.database)
+            history = f"SELECT name, checksum FROM app_migrations.history WHERE name < '{cutover}' ORDER BY name"
+            checksums = sql(history, self.database)
+
+            def table_identity(table):
+                return sql(f"""
+                    SELECT oid, relowner, relacl, relrowsecurity, relforcerowsecurity
+                    FROM pg_class WHERE oid = '{table}'::regclass;
+                """, self.database)
+
+            before = [table_identity(table) for table in ('m10.accounts', 'm02.album', 'm02.media_album')]
+            (baseline / cutover).write_bytes((migrations / cutover).read_bytes())
+            migrate(baseline, self.database)
+            migrate(baseline, self.database)
+            after = [table_identity(table) for table in (
+                'account_platform.accounts', 'media_library.albums', 'media_library.album_items'
+            )]
+            self.assertEqual(after, before)
+            self.assertEqual(sql(history, self.database), checksums)
+            self.assertEqual(sql("SELECT id FROM account_platform.accounts;", self.database), account)
+            self.assertEqual(sql("SELECT count(*) FROM pg_namespace WHERE nspname ~ '^m(0[1-9]|10)$';", self.database), '0')
+            self.assertEqual(sql("SELECT count(*) FROM pg_trigger WHERE tgname = 'album_items_position_before_insert';", self.database), '1')
+            self.assertEqual(sql("SELECT count(*) FROM pg_trigger WHERE tgname = 'media_album_position_before_insert';", self.database), '0')
 
     def test_changed_migration_rejected(self):
         migrate(database=self.database)
@@ -2323,11 +2367,11 @@ SET LOCAL ROLE {role}; SELECT count(*) FROM m10.mfa_enrollments; ROLLBACK;''', s
     def test_seed_repeatable_preserves_changes_and_pending_verification(self):
         migrate(database=self.database)
         seed(self.database)
-        sql("UPDATE m10.profiles SET display_name = 'Edited fixture' WHERE user_id = '10000000-0000-4000-8000-000000000001';", self.database)
+        sql("UPDATE account_platform.profiles SET display_name = 'Edited fixture' WHERE user_id = '10000000-0000-4000-8000-000000000001';", self.database)
         seed(self.database)
-        self.assertEqual(sql('SELECT count(*) FROM m10.accounts;', self.database), '2')
-        self.assertEqual(sql("SELECT count(*) FROM m10.accounts WHERE state = 'pending_verification';", self.database), '2')
-        self.assertEqual(sql("SELECT display_name FROM m10.profiles WHERE user_id = '10000000-0000-4000-8000-000000000001';", self.database), 'Edited fixture')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.accounts;', self.database), '2')
+        self.assertEqual(sql("SELECT count(*) FROM account_platform.accounts WHERE state = 'pending_verification';", self.database), '2')
+        self.assertEqual(sql("SELECT display_name FROM account_platform.profiles WHERE user_id = '10000000-0000-4000-8000-000000000001';", self.database), 'Edited fixture')
 
     def test_unprivileged_actor_cannot_read_seeded_accounts(self):
         migrate(database=self.database)
@@ -2335,21 +2379,21 @@ SET LOCAL ROLE {role}; SELECT count(*) FROM m10.mfa_enrollments; ROLLBACK;''', s
         role = 'probe_' + uuid.uuid4().hex
         result = sql(f'''BEGIN;
 CREATE ROLE {role} NOLOGIN;
-GRANT USAGE ON SCHEMA m10 TO {role};
-GRANT SELECT ON m10.accounts, m10.profiles TO {role};
+GRANT USAGE ON SCHEMA account_platform TO {role};
+GRANT SELECT ON account_platform.accounts, account_platform.profiles TO {role};
 SET LOCAL ROLE {role};
-SELECT count(*) FROM m10.accounts;
-SELECT count(*) FROM m10.profiles;
+SELECT count(*) FROM account_platform.accounts;
+SELECT count(*) FROM account_platform.profiles;
 ROLLBACK;''', self.database)
         self.assertEqual(result.splitlines(), ['0', '0'])
 
     def test_profile_requires_name_and_account_deletion_does_not_cascade(self):
         migrate(database=self.database)
         seed(self.database)
-        for statement in ["UPDATE m10.profiles SET display_name = ' ';", 'DELETE FROM m10.accounts;']:
+        for statement in ["UPDATE account_platform.profiles SET display_name = ' ';", 'DELETE FROM account_platform.accounts;']:
             with self.assertRaises(subprocess.CalledProcessError):
                 sql(statement, self.database)
-        self.assertEqual(sql('SELECT count(*) FROM m10.profiles;', self.database), '2')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.profiles;', self.database), '2')
 
     def command_and_event(self):
         return """
@@ -2365,10 +2409,10 @@ VALUES ('40000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-0000000
         migrate(database=self.database)
         seed(self.database)
         with self.assertRaises(subprocess.CalledProcessError):
-            sql("BEGIN; UPDATE m10.profiles SET display_name='Must roll back';" + self.command_and_event() + 'SELECT 1/0; COMMIT;', self.database)
+            sql("BEGIN; UPDATE account_platform.profiles SET display_name='Must roll back';" + self.command_and_event() + 'SELECT 1/0; COMMIT;', self.database)
         for table in ['command_receipts', 'outbox', 'audit_events']:
             self.assertEqual(sql(f'SELECT count(*) FROM app_internal.{table};', self.database), '0')
-        self.assertEqual(sql("SELECT count(*) FROM m10.profiles WHERE display_name='Must roll back';", self.database), '0')
+        self.assertEqual(sql("SELECT count(*) FROM account_platform.profiles WHERE display_name='Must roll back';", self.database), '0')
 
     def test_duplicate_command_cannot_create_second_event(self):
         migrate(database=self.database)
@@ -2389,8 +2433,8 @@ VALUES ('40000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-0000000
     def test_session_authentication_and_revocation_boundaries(self):
         migrate(database=self.database)
         seed(self.database)
-        sql('''UPDATE m10.accounts SET state = 'active';
-INSERT INTO m10.sessions(id, account_id, token_hash, created_at, expires_at) VALUES
+        sql('''UPDATE account_platform.accounts SET state = 'active';
+INSERT INTO account_platform.sessions(id, account_id, token_hash, created_at, expires_at) VALUES
 ('50000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001',repeat('a',64),now()-interval '1 minute',now()+interval '1 hour'),
 ('50000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002',repeat('b',64),now()-interval '1 minute',now()+interval '1 hour'),
 ('50000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000001',repeat('c',64),now()-interval '2 hours',now()-interval '1 hour');''', self.database)
@@ -2412,22 +2456,22 @@ SELECT app_internal.session_actor(repeat('a',64)) IS NULL;
 SELECT app_internal.session_actor(repeat('b',64));
 SELECT app_internal.revoke_session(repeat('a',64),'50000000-0000-4000-8000-000000000001');
 RESET ROLE;
-SELECT count(*) FROM m10.session_revocations;
+SELECT count(*) FROM account_platform.session_revocations;
 ROLLBACK;''', self.database)
         self.assertEqual(result.splitlines(), [
             '10000000-0000-4000-8000-000000000001', 't', 't', 'f', 't', 't',
             '10000000-0000-4000-8000-000000000002', 'f', '1'])
-        self.assertEqual(sql('SELECT count(*) FROM m10.session_revocations;', self.database), '0')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.session_revocations;', self.database), '0')
         for state in ['pending_verification', 'deactivated', 'deletion_requested', 'deletion_processing', 'deleted']:
-            self.assertEqual(sql(f"BEGIN; UPDATE m10.accounts SET state = '{state}'; SELECT app_internal.session_actor(repeat('a',64)) IS NULL; ROLLBACK;", self.database), 't')
-        sql("UPDATE m10.accounts SET state = 'active';", self.database)
+            self.assertEqual(sql(f"BEGIN; UPDATE account_platform.accounts SET state = '{state}'; SELECT app_internal.session_actor(repeat('a',64)) IS NULL; ROLLBACK;", self.database), 't')
+        sql("UPDATE account_platform.accounts SET state = 'active';", self.database)
         revoke = "SELECT app_internal.revoke_session(repeat('a',64),'50000000-0000-4000-8000-000000000001');"
         with ThreadPoolExecutor(max_workers=2) as pool:
             attempts = [pool.submit(sql, revoke, self.database) for _ in range(2)]
             self.assertEqual(sorted(attempt.result() for attempt in attempts), ['f', 't'])
         # Fresh database connections observe committed revocation immediately.
         self.assertEqual(sql("SELECT app_internal.session_actor(repeat('a',64)) IS NULL;", self.database), 't')
-        self.assertEqual(sql('SELECT count(*) FROM m10.session_revocations;', self.database), '1')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.session_revocations;', self.database), '1')
 
     def test_issuance_requires_signed_identity_and_preserves_account_state(self):
         migrate(database=self.database)
@@ -2454,16 +2498,16 @@ ROLLBACK;''', self.database)
                         token({**claims, 'sub': str(uuid.uuid4())}, secrets.token_urlsafe(48))]:
             with self.assertRaises(subprocess.CalledProcessError):
                 issue(invalid)
-        self.assertEqual(sql('SELECT count(*) FROM m10.accounts;', self.database), '0')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.accounts;', self.database), '0')
         with self.assertRaises(subprocess.CalledProcessError):
             issue(token(claims), ' ')
-        self.assertEqual(sql('SELECT count(*) FROM m10.accounts;', self.database), '0')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.accounts;', self.database), '0')
         issue(token(claims))
-        self.assertEqual(sql('SELECT account_id FROM m10.sessions;', self.database), account)
+        self.assertEqual(sql('SELECT account_id FROM account_platform.sessions;', self.database), account)
         enrollment = str(uuid.uuid4())
-        sql(f"INSERT INTO m10.mfa_enrollments(id,account_id) VALUES ('{enrollment}','{account}');", self.database)
+        sql(f"INSERT INTO account_platform.mfa_enrollments(id,account_id) VALUES ('{enrollment}','{account}');", self.database)
         issue(token(claims))  # Unverified setup does not enable MFA.
-        verify = f"UPDATE m10.mfa_enrollments SET provider_factor_id='{uuid.uuid4()}',verified_at=clock_timestamp(),state='verified';"
+        verify = f"UPDATE account_platform.mfa_enrollments SET provider_factor_id='{uuid.uuid4()}',verified_at=clock_timestamp(),state='verified';"
         # Both requests start independently. Either issuance wins and its session
         # is revoked by verification, or verification wins and issuance denies.
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -2474,56 +2518,56 @@ ROLLBACK;''', self.database)
                 logging_in.result()
             except subprocess.CalledProcessError:
                 pass
-        self.assertEqual(sql('SELECT count(*) FROM m10.sessions WHERE revoked_at IS NULL;', self.database), '0')
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.sessions WHERE revoked_at IS NULL;', self.database), '0')
         for assurance in [None, 'aal1', 'aal3', 'AAL2']:
             with self.assertRaises(subprocess.CalledProcessError):
                 issue(token({**claims, 'aal': assurance}))
         issue(token({**claims, 'aal': 'aal2'}))
-        sql("UPDATE m10.mfa_enrollments SET state='cancelling';", self.database)
+        sql("UPDATE account_platform.mfa_enrollments SET state='cancelling';", self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             issue(token(claims))
-        sql("UPDATE m10.mfa_enrollments SET state='cancelled';", self.database)
+        sql("UPDATE account_platform.mfa_enrollments SET state='cancelled';", self.database)
         issue(token(claims))
-        self.assertEqual(sql('SELECT security_version FROM m10.accounts;', self.database), '4')
-        sql("UPDATE m10.accounts SET state='deactivated';", self.database)
+        self.assertEqual(sql('SELECT security_version FROM account_platform.accounts;', self.database), '4')
+        sql("UPDATE account_platform.accounts SET state='deactivated';", self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             issue(token(claims))
-        self.assertEqual(sql('SELECT state FROM m10.accounts;', self.database), 'deactivated')
+        self.assertEqual(sql('SELECT state FROM account_platform.accounts;', self.database), 'deactivated')
         for state in ['deactivated', 'deletion_requested', 'deletion_processing', 'deleted']:
-            sql(f"UPDATE m10.accounts SET state='{state}';", self.database)
+            sql(f"UPDATE account_platform.accounts SET state='{state}';", self.database)
             with self.assertRaises(subprocess.CalledProcessError):
                 sql(f"SELECT app_internal.begin_credential_change('{token(claims)}','{uuid.uuid4()}','{secrets.token_hex(32)}');", self.database)
-            self.assertEqual(sql('SELECT state FROM m10.accounts;', self.database), state)
-        self.assertEqual(sql('SELECT count(*) FROM m10.credential_changes;', self.database), '0')
+            self.assertEqual(sql('SELECT state FROM account_platform.accounts;', self.database), state)
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.credential_changes;', self.database), '0')
 
 
     def test_account_reactivation_cannot_resurrect_sessions(self):
         migrate(database=self.database)
         seed(self.database)
-        sql('''UPDATE m10.accounts SET state='active';
-INSERT INTO m10.sessions(id, account_id, token_hash, created_at, last_seen, expires_at)
+        sql('''UPDATE account_platform.accounts SET state='active';
+INSERT INTO account_platform.sessions(id, account_id, token_hash, created_at, last_seen, expires_at)
 VALUES ('50000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001',
 repeat('a',64), now()-interval '1 hour', now()-interval '1 hour', now()+interval '1 hour');''', self.database)
         self.assertEqual(sql("SELECT app_internal.authenticate_session(repeat('a',64));", self.database), '10000000-0000-4000-8000-000000000001')
-        self.assertEqual(sql('SELECT last_seen > created_at FROM m10.sessions;', self.database), 't')
-        sql("UPDATE m10.accounts SET state='deactivated'; UPDATE m10.accounts SET state='active';", self.database)
+        self.assertEqual(sql('SELECT last_seen > created_at FROM account_platform.sessions;', self.database), 't')
+        sql("UPDATE account_platform.accounts SET state='deactivated'; UPDATE account_platform.accounts SET state='active';", self.database)
         self.assertEqual(sql("SELECT app_internal.authenticate_session(repeat('a',64)) IS NULL;", self.database), 't')
-        self.assertEqual(sql("SELECT count(*) FROM m10.session_revocations WHERE reason='account_inactive';", self.database), '1')
-        sql("UPDATE m10.accounts SET state='deletion_requested';", self.database)
-        self.assertEqual(sql('SELECT count(*) FROM m10.session_revocations;', self.database), '1')
+        self.assertEqual(sql("SELECT count(*) FROM account_platform.session_revocations WHERE reason='account_inactive';", self.database), '1')
+        sql("UPDATE account_platform.accounts SET state='deletion_requested';", self.database)
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.session_revocations;', self.database), '1')
 
     def test_session_constraints_and_private_storage(self):
         migrate(database=self.database)
         seed(self.database)
-        insert = """INSERT INTO m10.sessions(id, account_id, token_hash, created_at, expires_at)
+        insert = """INSERT INTO account_platform.sessions(id, account_id, token_hash, created_at, expires_at)
 VALUES ('50000000-0000-4000-8000-000000000001',
 '10000000-0000-4000-8000-000000000001', repeat('a',64),
 '2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z');"""
         sql(insert, self.database)
         for statement in [
-            "UPDATE m10.sessions SET token_hash = 'raw-bearer-token';",
-            "UPDATE m10.sessions SET expires_at = created_at;",
-            "UPDATE m10.sessions SET revoked_at = created_at - interval '1 second';",
+            "UPDATE account_platform.sessions SET token_hash = 'raw-bearer-token';",
+            "UPDATE account_platform.sessions SET expires_at = created_at;",
+            "UPDATE account_platform.sessions SET revoked_at = created_at - interval '1 second';",
             insert.replace('50000000-0000-4000-8000-000000000001', '50000000-0000-4000-8000-000000000002'),
         ]:
             with self.assertRaises(subprocess.CalledProcessError):
@@ -2531,14 +2575,14 @@ VALUES ('50000000-0000-4000-8000-000000000001',
         role = 'probe_' + uuid.uuid4().hex
         result = sql(f'''BEGIN;
 CREATE ROLE {role} NOLOGIN;
-GRANT USAGE ON SCHEMA m10 TO {role};
-GRANT SELECT ON m10.sessions TO {role};
+GRANT USAGE ON SCHEMA account_platform TO {role};
+GRANT SELECT ON account_platform.sessions TO {role};
 SET LOCAL ROLE {role};
-SELECT count(*) FROM m10.sessions;
+SELECT count(*) FROM account_platform.sessions;
 ROLLBACK;''', self.database)
         self.assertEqual(result, '0')
-        sql("UPDATE m10.sessions SET revoked_at = '2026-01-01T12:00:00Z';", self.database)
-        self.assertEqual(sql('SELECT count(*) FROM m10.sessions WHERE revoked_at IS NOT NULL;', self.database), '1')
+        sql("UPDATE account_platform.sessions SET revoked_at = '2026-01-01T12:00:00Z';", self.database)
+        self.assertEqual(sql('SELECT count(*) FROM account_platform.sessions WHERE revoked_at IS NOT NULL;', self.database), '1')
 
     def test_m02_media_schema_private_by_default_and_versioned(self):
         migrate(database=self.database)
@@ -2547,17 +2591,17 @@ ROLLBACK;''', self.database)
         b='10000000-0000-4000-8000-000000000002'
         resource,grant,space,invitation=[str(uuid.uuid4()) for _ in range(4)]
         sql(f"""BEGIN;
-        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
-        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
-        INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ('{resource}','M02','media','{a}');
-        INSERT INTO m02.media(id,title,mime_type,uploaded_by) VALUES ('{resource}','Synthetic media','image/png','{a}');
+        INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+        UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+        INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ('{resource}','M02','media','{a}');
+        INSERT INTO media_library.media(id,title,mime_type,uploaded_by) VALUES ('{resource}','Synthetic media','image/png','{a}');
         COMMIT;""",self.database)
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='media_probe_'+uuid.uuid4().hex
         sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.can_read_resource(text,uuid) TO {role};',self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
@@ -2565,17 +2609,17 @@ ROLLBACK;''', self.database)
             return sql(f"SELECT app_internal.can_read_resource(repeat('{token}',64),'{key}');",self.database)
         self.assertEqual(read('a'),'t')
         self.assertEqual(read('b'),'f')
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{resource}','{a}','{b}','{space}','viewer');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{resource}','{a}','{b}','{space}','viewer');",self.database)
         self.assertEqual(read('b'),'t')
-        self.assertEqual(sql(f"SELECT version FROM m02.media WHERE id='{resource}';",self.database),'1')
-        sql(f"UPDATE m02.media SET title='Synthetic media updated' WHERE id='{resource}';",self.database)
-        self.assertEqual(sql(f"SELECT version FROM m02.media WHERE id='{resource}';",self.database),'2')
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+        self.assertEqual(sql(f"SELECT version FROM media_library.media WHERE id='{resource}';",self.database),'1')
+        sql(f"UPDATE media_library.media SET title='Synthetic media updated' WHERE id='{resource}';",self.database)
+        self.assertEqual(sql(f"SELECT version FROM media_library.media WHERE id='{resource}';",self.database),'2')
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
         self.assertEqual(read('b'),'f')
         role2='media_direct_'+uuid.uuid4().hex
-        sql(f'CREATE ROLE {role2} NOLOGIN; GRANT USAGE ON SCHEMA m02 TO {role2}; GRANT SELECT ON m02.media TO {role2};',self.database)
+        sql(f'CREATE ROLE {role2} NOLOGIN; GRANT USAGE ON SCHEMA media_library TO {role2}; GRANT SELECT ON media_library.media TO {role2};',self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role2};'))
-        result=sql(f'''BEGIN; SET LOCAL ROLE {role2}; SELECT count(*) FROM m02.media; ROLLBACK;''',self.database)
+        result=sql(f'''BEGIN; SET LOCAL ROLE {role2}; SELECT count(*) FROM media_library.media; ROLLBACK;''',self.database)
         self.assertEqual(result,'0')
         self.assertEqual(read('a',str(uuid.uuid4())),'f')
 
@@ -2586,15 +2630,15 @@ ROLLBACK;''', self.database)
         b='10000000-0000-4000-8000-000000000002'
         space,invitation=[str(uuid.uuid4()) for _ in range(2)]
         sql(f"""BEGIN;
-        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
-        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+        INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+        UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
         COMMIT;""",self.database)
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         command=str(uuid.uuid4())
         object_key=str(uuid.uuid4())
         def register(token='a',cmd=command,title='Synthetic photo',mime='image/png',bucket='ourspace-private',okey=object_key,size=1024,sha_expr="repeat('a',64)"):
@@ -2608,8 +2652,8 @@ ROLLBACK;''', self.database)
             return json.loads(sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT coalesce(json_agg(row_to_json(m)),'[]'::json) FROM app_internal.list_media(repeat('{token}',64),{limit}) m; COMMIT;",self.database))
         # A registers media
         media_id=register()
-        self.assertEqual(sql(f"SELECT count(*) FROM m10.resources WHERE id='{media_id}' AND module='M02' AND kind='media';",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media_id}' AND title='Synthetic photo';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resources WHERE id='{media_id}' AND module='M02' AND kind='media';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media WHERE id='{media_id}' AND title='Synthetic photo';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.binary_objects WHERE resource_id='{media_id}' AND purpose='original';",self.database),'1')
         # Idempotent retry returns same ID
         self.assertEqual(register(),media_id)
@@ -2619,7 +2663,7 @@ ROLLBACK;''', self.database)
         self.assertEqual(len(list_media()),0)
         # Grant B viewer access
         grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{media_id}','{a}','{b}','{space}','viewer');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{media_id}','{a}','{b}','{space}','viewer');",self.database)
         # B can now list A's media
         visible=list_media()
         self.assertEqual(len(visible),1)
@@ -2627,7 +2671,7 @@ ROLLBACK;''', self.database)
         self.assertEqual(visible[0]['title'],'Synthetic photo')
         self.assertEqual(visible[0]['byte_size'],1024)
         # Revoke grant hides media again
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
         self.assertEqual(len(list_media()),0)
         # A can still list their own media
         visible_a=list_media(token='a')
@@ -2638,20 +2682,20 @@ ROLLBACK;''', self.database)
         migrate(database=self.database); seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         album=sql(f"SELECT app_internal.register_album(repeat('a',64),'{uuid.uuid4()}','Trash album',NULL);",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Keep original','image/png','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
-        sql(f"INSERT INTO m02.media_album(media_id,album_id) VALUES ('{media}','{album}');",self.database)
+        sql(f"INSERT INTO media_library.album_items(media_id,album_id) VALUES ('{media}','{album}');",self.database)
         invitation,space=[str(uuid.uuid4()) for _ in range(2)]
         sql(f"""BEGIN;
-        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('e',64));
-        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
-        INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{album}','{a}','{b}','{space}','editor');
+        INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('e',64));
+        UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+        INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{album}','{a}','{b}','{space}','editor');
         COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{album}');",self.database),'t')
         role='album_trash_'+uuid.uuid4().hex
@@ -2667,12 +2711,12 @@ ROLLBACK;''', self.database)
         command=str(uuid.uuid4())
         item=trash(command=command)
         self.assertEqual(trash(command=command),item)
-        self.assertEqual(sql(f"SELECT count(*) FROM m10.trashed_items WHERE source_id='{album}';",self.database),'1')
-        self.assertEqual(sql(f"SELECT expires_at-trashed_at=interval '30 days' FROM m10.trashed_items WHERE id='{item}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.trashed_items WHERE source_id='{album}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT expires_at-trashed_at=interval '30 days' FROM account_platform.trashed_items WHERE id='{item}';",self.database),'t')
         self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('a',64),'{album}');",self.database),'f')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_album WHERE album_id='{album}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.album_items WHERE album_id='{album}';",self.database),'1')
         with self.assertRaises(subprocess.CalledProcessError): transition(item,token='b')
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{album}' AND revoked_at IS NULL;",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{album}' AND revoked_at IS NULL;",self.database)
         restore_command=str(uuid.uuid4())
         self.assertEqual(transition(item,command=restore_command),item)
         self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{album}');",self.database),'f')
@@ -2680,25 +2724,25 @@ ROLLBACK;''', self.database)
         self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('a',64),'{album}');",self.database),'t')
         with self.assertRaises(subprocess.CalledProcessError): transition(item,'purge')
         self.assertEqual(trash(command=command),item)
-        self.assertEqual(sql(f"SELECT deleted_at IS NULL FROM m10.resources WHERE id='{album}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT deleted_at IS NULL FROM account_platform.resources WHERE id='{album}';",self.database),'t')
         item2=trash(version=3)
-        sql(f"UPDATE m10.trashed_items SET expires_at=now()-interval '1 second' WHERE id='{item2}';",self.database)
+        sql(f"UPDATE account_platform.trashed_items SET expires_at=now()-interval '1 second' WHERE id='{item2}';",self.database)
         expired_media=sql(f"SET ROLE {role}; SELECT app_internal.trash_media(repeat('a',64),'{uuid.uuid4()}','{media}',1,true);",self.database)
-        sql(f"UPDATE m10.trashed_items SET expires_at=now()-interval '1 second' WHERE id='{expired_media}';",self.database)
+        sql(f"UPDATE account_platform.trashed_items SET expires_at=now()-interval '1 second' WHERE id='{expired_media}';",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.purge_expired_trashed_items(repeat('a',64));",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.album WHERE id='{album}';",self.database),'0')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_album WHERE album_id='{album}';",self.database),'0')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
-        self.assertEqual(sql(f"SELECT state FROM m10.trashed_items WHERE id='{expired_media}';",self.database),'trashed')
-        self.assertEqual(sql(f"SELECT deleted_at IS NOT NULL FROM m10.resources WHERE id='{media}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.albums WHERE id='{album}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.album_items WHERE album_id='{album}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media WHERE id='{media}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{expired_media}';",self.database),'trashed')
+        self.assertEqual(sql(f"SELECT deleted_at IS NOT NULL FROM account_platform.resources WHERE id='{media}';",self.database),'t')
 
     def test_m02_media_trash_source_lifecycle(self):
         migrate(database=self.database); seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Restorable media','image/png','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
         role='media_trash_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.trash_media(text,uuid,uuid,bigint,boolean),app_internal.restore_trashed_item(text,uuid,uuid),app_internal.purge_trashed_item(text,uuid,uuid) TO {role};",self.database)
@@ -2713,8 +2757,8 @@ ROLLBACK;''', self.database)
         command=str(uuid.uuid4())
         item=trash(command=command)
         self.assertEqual(trash(command=command),item)
-        self.assertEqual(sql(f"SELECT source_type FROM m10.trashed_items WHERE id='{item}';",self.database),'media')
-        self.assertEqual(sql(f"SELECT expires_at-trashed_at=interval '30 days' FROM m10.trashed_items WHERE id='{item}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT source_type FROM account_platform.trashed_items WHERE id='{item}';",self.database),'media')
+        self.assertEqual(sql(f"SELECT expires_at-trashed_at=interval '30 days' FROM account_platform.trashed_items WHERE id='{item}';",self.database),'t')
         self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('a',64),'{media}');",self.database),'f')
         with self.assertRaises(subprocess.CalledProcessError): transition(item,token='b')
         restore_command=str(uuid.uuid4())
@@ -2722,15 +2766,15 @@ ROLLBACK;''', self.database)
         self.assertEqual(transition(item,command=restore_command),item)
         self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('a',64),'{media}');",self.database),'t')
         with self.assertRaises(subprocess.CalledProcessError): transition(item,'purge')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media WHERE id='{media}';",self.database),'1')
 
     def test_m02_media_export_request_acl_and_idempotency(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
         partner='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(partner,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Export fixture','image/jpeg','media','{uuid.uuid4()}',128,repeat('a',64));",self.database)
         role='media_export_probe_'+uuid.uuid4().hex
         functions='app_internal.create_media_export_request(text,uuid,text,uuid,uuid[]),app_internal.list_media_export_requests(text)'
@@ -2742,8 +2786,8 @@ ROLLBACK;''', self.database)
             return sql(f"SET ROLE {role}; SELECT app_internal.create_media_export_request(repeat('{token}',64),'{command_id}','{scope}',{album},{selection});",self.database)
         job=create()
         self.assertEqual(create(),job)
-        self.assertEqual(sql(f"SELECT status FROM m02.media_export_jobs WHERE id='{job}';",self.database),'queued')
-        self.assertEqual(sql(f"SELECT item_count FROM m02.media_export_jobs WHERE id='{job}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT status FROM media_library.media_export_jobs WHERE id='{job}';",self.database),'queued')
+        self.assertEqual(sql(f"SELECT item_count FROM media_library.media_export_jobs WHERE id='{job}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}' AND action='media.export.request';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}' AND event_type='media.export.requested';",self.database),'1')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_media_export_requests(repeat('b',64));",self.database),'0')
@@ -2756,39 +2800,39 @@ ROLLBACK;''', self.database)
 
         invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
-INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role,can_download)
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role,can_download)
 VALUES ('{grant}','{media}','{owner}','{partner}','{space}','viewer',false);
 COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             create(token='b',command_id=str(uuid.uuid4()))
-        sql(f"UPDATE m10.resource_grants SET can_download=true WHERE id='{grant}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET can_download=true WHERE id='{grant}';",self.database)
         partner_job=create(token='b',command_id=str(uuid.uuid4()))
-        self.assertEqual(sql(f"SELECT status FROM m02.media_export_jobs WHERE id='{partner_job}';",self.database),'queued')
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
-        self.assertEqual(sql(f"SELECT status FROM m02.media_export_jobs WHERE id='{partner_job}';",self.database),'queued')
-        self.assertEqual(sql(f"SELECT has_table_privilege('{role}','m02.media_export_jobs','SELECT');",self.database),'f')
+        self.assertEqual(sql(f"SELECT status FROM media_library.media_export_jobs WHERE id='{partner_job}';",self.database),'queued')
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+        self.assertEqual(sql(f"SELECT status FROM media_library.media_export_jobs WHERE id='{partner_job}';",self.database),'queued')
+        self.assertEqual(sql(f"SELECT has_table_privilege('{role}','media_library.media_export_jobs','SELECT');",self.database),'f')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_media_export_requests(repeat('a',64));",self.database),'1')
     def test_m02_media_export_worker_lease_and_acl_recheck(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
         partner='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(partner,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Worker source','image/jpeg','media','{uuid.uuid4()}',128,repeat('a',64));",self.database)
         invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
-INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role,can_download)
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role,can_download)
 VALUES ('{grant}','{media}','{owner}','{partner}','{space}','viewer',true);
 COMMIT;""",self.database)
         job=sql(f"SELECT app_internal.create_media_export_request(repeat('b',64),'{uuid.uuid4()}','selection',NULL,ARRAY['{media}'::uuid]);",self.database)
@@ -2803,12 +2847,12 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.claim_media_export_job(60);",self.database),'0')
         source=f"SET ROLE {role}; SELECT count(*) FROM app_internal.resolve_media_export_source('{job}','{lease}','{media}');"
         self.assertEqual(sql(source,self.database),'1')
-        self.assertEqual(sql(f"SELECT status FROM m02.media_export_jobs WHERE id='{job}';",self.database),'processing')
+        self.assertEqual(sql(f"SELECT status FROM media_library.media_export_jobs WHERE id='{job}';",self.database),'processing')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.claim_media_export_job(301);",self.database)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
         self.assertEqual(sql(source,self.database),'0')
-        sql(f"UPDATE m02.media_export_jobs SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id='{job}';",self.database)
+        sql(f"UPDATE media_library.media_export_jobs SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id='{job}';",self.database)
         reclaimed=sql(claim,self.database)
         claimed_job2,lease2,attempt2=reclaimed.split(':')
         self.assertEqual(claimed_job2,job)
@@ -2816,17 +2860,17 @@ COMMIT;""",self.database)
         self.assertEqual(attempt2,'2')
         self.assertEqual(sql(source,self.database),'0')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.resolve_media_export_source('{job}','{lease2}','{media}');",self.database),'0')
-        self.assertEqual(sql(f"SELECT has_table_privilege('{role}','m02.media_export_jobs','SELECT');",self.database),'f')
+        self.assertEqual(sql(f"SELECT has_table_privilege('{role}','media_library.media_export_jobs','SELECT');",self.database),'f')
 
     def test_m02_media_export_source_includes_only_authorized_metadata(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
-        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{owner}',repeat('a',64),now()+interval '1 hour');",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{owner}',repeat('a',64),now()+interval '1 hour');",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Metadata source','image/jpeg','media','{uuid.uuid4()}',128,repeat('a',64));",self.database)
-        sql(f"SELECT app_internal.update_media_memory_date(repeat('a',64),'{uuid.uuid4()}','{media}',NULL,(SELECT version FROM m02.media WHERE id='{media}'),'2024-05-06'::date);",self.database)
-        sql(f"SELECT app_internal.update_media_tags(repeat('a',64),'{uuid.uuid4()}','{media}',NULL,(SELECT version FROM m02.media WHERE id='{media}'),ARRAY['anniversary']);",self.database)
-        tag_id=sql(f"SELECT id FROM m02.tags WHERE owner_id='{owner}' AND value='anniversary';",self.database)
+        sql(f"SELECT app_internal.update_media_memory_date(repeat('a',64),'{uuid.uuid4()}','{media}',NULL,(SELECT version FROM media_library.media WHERE id='{media}'),'2024-05-06'::date);",self.database)
+        sql(f"SELECT app_internal.update_media_tags(repeat('a',64),'{uuid.uuid4()}','{media}',NULL,(SELECT version FROM media_library.media WHERE id='{media}'),ARRAY['anniversary']);",self.database)
+        tag_id=sql(f"SELECT id FROM media_library.tags WHERE owner_id='{owner}' AND value='anniversary';",self.database)
         album=sql(f"SELECT app_internal.register_album(repeat('a',64),'{uuid.uuid4()}','Authorized album',NULL);",self.database)
         sql(f"SELECT app_internal.add_media_to_album(repeat('a',64),'{uuid.uuid4()}','{album}','{media}');",self.database)
         job=sql(f"SELECT app_internal.create_media_export_request(repeat('a',64),'{uuid.uuid4()}','album','{album}',ARRAY[]::uuid[]);",self.database)
@@ -2838,16 +2882,16 @@ COMMIT;""",self.database)
         self.assertEqual(claimed_job,job)
         projection=f"SET ROLE {role}; SELECT coalesce(album_title,'NULL')||'|'||memory_date||'|'||(tags->0->>'id')||'|'||(tags->0->>'value') FROM app_internal.resolve_media_export_source('{job}','{lease}','{media}');"
         self.assertEqual(sql(projection,self.database),f'Authorized album|2024-05-06|{tag_id}|anniversary')
-        sql(f"UPDATE m10.resources SET access_mode='conditional' WHERE id='{album}';",self.database)
+        sql(f"UPDATE account_platform.resources SET access_mode='conditional' WHERE id='{album}';",self.database)
         self.assertEqual(sql(projection,self.database),f'NULL|2024-05-06|{tag_id}|anniversary')
 
     def test_m02_library_export_snapshots_all_downloadable_media_across_albums(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
         partner='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(partner,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         created=sql(f"""WITH media AS (
   SELECT app_internal.register_media(repeat('a',64),gen_random_uuid(),'Library item '||n,
     'image/jpeg','media',gen_random_uuid(),128,repeat('a',64)) id
@@ -2867,10 +2911,10 @@ SELECT string_agg(id::text,',' ORDER BY id) FROM media;""",self.database)
   ||':'||bool_or(i.media_id='{private}')::text
   ||':'||bool_or(i.media_id='{media_ids[0]}')::text
   ||':'||bool_or(i.media_id='{media_ids[1]}')::text
-FROM m02.media_export_jobs j JOIN m02.media_export_items i ON i.job_id=j.id
-JOIN m10.resources r ON r.id=i.media_id WHERE j.id='{job}' GROUP BY j.id;""",self.database)
+FROM media_library.media_export_jobs j JOIN media_library.media_export_items i ON i.job_id=j.id
+JOIN account_platform.resources r ON r.id=i.media_id WHERE j.id='{job}' GROUP BY j.id;""",self.database)
         self.assertEqual(snapshot,'1005:1005:true:false:true:true')
-        self.assertEqual(sql(f"SELECT scope||':'||item_count||':'||cardinality(media_ids) FROM m02.media_export_jobs WHERE id='{job}';",self.database),'library:1005:0')
+        self.assertEqual(sql(f"SELECT scope||':'||item_count||':'||cardinality(media_ids) FROM media_library.media_export_jobs WHERE id='{job}';",self.database),'library:1005:0')
         role='library_export_parts_probe_'+uuid.uuid4().hex
         functions='app_internal.claim_media_export_job(integer),app_internal.list_media_export_snapshot_page(uuid,uuid,bigint,integer),app_internal.complete_media_export_library_part(uuid,uuid,integer,uuid,bigint,text,uuid[],uuid[],bigint,timestamptz),app_internal.read_media_export_artifact_part(text,uuid,integer),app_internal.list_media_export_progress(text)'
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION {functions} TO {role};",self.database)
@@ -2889,7 +2933,7 @@ JOIN m10.resources r ON r.id=i.media_id WHERE j.id='{job}' GROUP BY j.id;""",sel
             after=int(rows[-1][0])
         self.assertEqual(len(snapshot_ids),1005)
         self.assertEqual(len(set(snapshot_ids)),1005)
-        self.assertEqual(snapshot_ids[0],sql(f"SELECT media_id::text FROM m02.media_export_items WHERE job_id='{job}' AND ordinal=1;",self.database))
+        self.assertEqual(snapshot_ids[0],sql(f"SELECT media_id::text FROM media_library.media_export_items WHERE job_id='{job}' AND ordinal=1;",self.database))
         object_one=str(uuid.uuid4()); object_two=str(uuid.uuid4())
         first_ids='ARRAY['+','.join(f"'{media_id}'::uuid" for media_id in snapshot_ids[:1000])+']'
         second_ids='ARRAY['+','.join(f"'{media_id}'::uuid" for media_id in snapshot_ids[1000:])+']'
@@ -2898,12 +2942,12 @@ JOIN m10.resources r ON r.id=i.media_id WHERE j.id='{job}' GROUP BY j.id;""",sel
         self.assertEqual(sql(first,self.database),'t')
         self.assertEqual(sql(second,self.database),'t')
         self.assertEqual(sql(first,self.database),'t')
-        self.assertEqual(sql(f"SELECT status||':'||item_count||':'||exported_count||':'||skipped_count FROM m02.media_export_jobs WHERE id='{job}';",self.database),'completed:1005:1005:0')
+        self.assertEqual(sql(f"SELECT status||':'||item_count||':'||exported_count||':'||skipped_count FROM media_library.media_export_jobs WHERE id='{job}';",self.database),'completed:1005:1005:0')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_media_export_artifact_part(repeat('a',64),'{job}',1);",self.database),'1')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT jsonb_array_length(parts)::text||':'||item_count::text||':'||exported_count::text FROM app_internal.list_media_export_progress(repeat('a',64)) WHERE id='{job}';",self.database),'2:1005:1005')
-        sql(f"UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{media_ids[0]}';",self.database)
+        sql(f"UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id='{media_ids[0]}';",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_media_export_artifact_part(repeat('a',64),'{job}',1);",self.database),'0')
-        self.assertEqual(sql(f"SELECT has_table_privilege('{role}','m02.media_export_items','SELECT');",self.database),'f')
+        self.assertEqual(sql(f"SELECT has_table_privilege('{role}','media_library.media_export_items','SELECT');",self.database),'f')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SELECT app_internal.create_media_export_request(repeat('a',64),'{uuid.uuid4()}','library',NULL,ARRAY['{media_ids[0]}'::uuid],'[]'::jsonb);",self.database)
 
@@ -2911,20 +2955,20 @@ JOIN m10.resources r ON r.id=i.media_id WHERE j.id='{job}' GROUP BY j.id;""",sel
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
         partner='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(partner,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         invitation,space=str(uuid.uuid4()),str(uuid.uuid4())
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{partner}',repeat('c',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{owner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{partner}',1),('{space}','{owner}',2);
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{partner}',repeat('c',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{owner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{partner}',1),('{space}','{owner}',2);
 COMMIT;""",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('b',64),'{uuid.uuid4()}','Cleanup source','image/jpeg','media','{uuid.uuid4()}',128,repeat('a',64));",self.database)
         grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role,can_download) VALUES ('{grant}','{media}','{partner}','{owner}','{space}','viewer',true);",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role,can_download) VALUES ('{grant}','{media}','{partner}','{owner}','{space}','viewer',true);",self.database)
         role='library_part_cleanup_probe_'+uuid.uuid4().hex
         functions='app_internal.create_media_export_request(text,uuid,text,uuid,uuid[],jsonb),app_internal.cancel_media_export_request(text,uuid),app_internal.claim_media_export_job(integer),app_internal.complete_media_export_library_part(uuid,uuid,integer,uuid,bigint,text,uuid[],uuid[],bigint,timestamptz),app_internal.fail_media_export_library_part(uuid,uuid,uuid),app_internal.claim_media_export_orphan_cleanup(integer),app_internal.finish_media_export_orphan_cleanup(uuid,uuid,uuid),app_internal.read_media_export_artifact_part(text,uuid,integer)'
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION {functions} TO {role};",self.database)
@@ -2935,17 +2979,17 @@ COMMIT;""",self.database)
         self.assertEqual(claimed_job,failed_job)
         orphan=str(uuid.uuid4())
         rejected=f"SET ROLE {role}; SELECT app_internal.complete_media_export_library_part('{failed_job}','{lease}',1,'{orphan}',512,repeat('d',64),ARRAY['{media}'::uuid],ARRAY[]::uuid[],1,clock_timestamp()+interval '1 hour');"
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(rejected,self.database)
         fail=f"SET ROLE {role}; SELECT app_internal.fail_media_export_library_part('{failed_job}','{lease}','{orphan}');"
         self.assertEqual(sql(fail,self.database),'t')
-        self.assertEqual(sql(f"SELECT status FROM m02.media_export_jobs WHERE id='{failed_job}';",self.database),'failed')
+        self.assertEqual(sql(f"SELECT status FROM media_library.media_export_jobs WHERE id='{failed_job}';",self.database),'failed')
         cleanup=sql(f"SET ROLE {role}; SELECT job_id::text||':'||object_key::text||':'||cleanup_token::text FROM app_internal.claim_media_export_orphan_cleanup(10);",self.database)
         cleanup_job,cleanup_object,cleanup_token=cleanup.split(':')
         self.assertEqual((cleanup_job,cleanup_object),(failed_job,orphan))
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.finish_media_export_orphan_cleanup('{cleanup_job}','{cleanup_object}','{cleanup_token}');",self.database),'t')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_export_orphan_cleanup WHERE object_key='{orphan}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_export_orphan_cleanup WHERE object_key='{orphan}';",self.database),'0')
 
         owner_media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Committed source','image/jpeg','media','{uuid.uuid4()}',128,repeat('b',64));",self.database)
         completed_job=sql(f"SELECT app_internal.create_media_export_request(repeat('a',64),'{uuid.uuid4()}','library',NULL,ARRAY[]::uuid[],'[]'::jsonb);",self.database)
@@ -2956,7 +3000,7 @@ COMMIT;""",self.database)
         complete=f"SET ROLE {role}; SELECT app_internal.complete_media_export_library_part('{completed_job}','{completed_lease}',1,'{committed_object}',512,repeat('d',64),ARRAY['{owner_media}'::uuid],ARRAY[]::uuid[],1,clock_timestamp()+interval '1 hour');"
         self.assertEqual(sql(complete,self.database),'t')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.fail_media_export_library_part('{completed_job}','{completed_lease}','{committed_object}');",self.database),'f')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_export_orphan_cleanup WHERE object_key='{committed_object}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_export_orphan_cleanup WHERE object_key='{committed_object}';",self.database),'0')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_media_export_artifact_part(repeat('a',64),'{completed_job}',1);",self.database),'1')
 
         cancelled_job=sql(f"SELECT app_internal.create_media_export_request(repeat('a',64),'{uuid.uuid4()}','library',NULL,ARRAY[]::uuid[],'[]'::jsonb);",self.database)
@@ -2966,7 +3010,7 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.cancel_media_export_request(repeat('a',64),'{cancelled_job}');",self.database),'t')
         cancelled_object=str(uuid.uuid4())
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.fail_media_export_library_part('{cancelled_job}','{cancelled_lease}','{cancelled_object}');",self.database),'t')
-        self.assertEqual(sql(f"SELECT status FROM m02.media_export_jobs WHERE id='{cancelled_job}';",self.database),'cancelled')
+        self.assertEqual(sql(f"SELECT status FROM media_library.media_export_jobs WHERE id='{cancelled_job}';",self.database),'cancelled')
         cleanup=sql(f"SET ROLE {role}; SELECT job_id::text||':'||object_key::text||':'||cleanup_token::text FROM app_internal.claim_media_export_orphan_cleanup(10);",self.database)
         cleanup_job,cleanup_object,cleanup_token=cleanup.split(':')
         self.assertEqual((cleanup_job,cleanup_object),(cancelled_job,cancelled_object))
@@ -2976,9 +3020,9 @@ COMMIT;""",self.database)
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
         partner='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(partner,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Cancellation source','image/png','media','{uuid.uuid4()}',5,repeat('a',64));",self.database)
         role='media_export_cancel_probe_'+uuid.uuid4().hex
         functions='app_internal.cancel_media_export_request(text,uuid),app_internal.claim_media_export_job(integer),app_internal.record_media_export_progress(uuid,uuid,bigint,bigint),app_internal.complete_media_export_job(uuid,uuid,uuid,bigint,text,uuid[],timestamptz),app_internal.can_remove_cancelled_media_export_artifact(uuid,uuid),app_internal.read_media_export_artifact(text,uuid)'
@@ -2991,10 +3035,10 @@ COMMIT;""",self.database)
 
         queued=create()
         self.assertEqual(cancel(queued,'b'),'f')
-        self.assertEqual(sql(f"SELECT status FROM m02.media_export_jobs WHERE id='{queued}';",self.database),'queued')
+        self.assertEqual(sql(f"SELECT status FROM media_library.media_export_jobs WHERE id='{queued}';",self.database),'queued')
         self.assertEqual(cancel(queued),'t')
         self.assertEqual(cancel(queued),'t')
-        self.assertEqual(sql(f"SELECT status||':'||coalesce(lease_token::text,'none') FROM m02.media_export_jobs WHERE id='{queued}';",self.database),'cancelled:none')
+        self.assertEqual(sql(f"SELECT status||':'||coalesce(lease_token::text,'none') FROM media_library.media_export_jobs WHERE id='{queued}';",self.database),'cancelled:none')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.claim_media_export_job(60);",self.database),'0')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.can_remove_cancelled_media_export_artifact('{queued}','{uuid.uuid4()}');",self.database),'t')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE resource_id='{queued}' AND action='media.export.cancel';",self.database),'1')
@@ -3005,13 +3049,13 @@ COMMIT;""",self.database)
         claimed_job,lease=claimed.split(':')
         self.assertEqual(claimed_job,processing)
         self.assertEqual(cancel(processing),'t')
-        self.assertEqual(sql(f"SELECT status FROM m02.media_export_jobs WHERE id='{processing}';",self.database),'cancelled')
+        self.assertEqual(sql(f"SELECT status FROM media_library.media_export_jobs WHERE id='{processing}';",self.database),'cancelled')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.record_media_export_progress('{processing}','{lease}',0,0);",self.database)
         artifact=str(uuid.uuid4())
         completion=f"SET ROLE {role}; SELECT app_internal.complete_media_export_job('{processing}','{lease}','{artifact}',512,repeat('d',64),ARRAY['{media}'::uuid],clock_timestamp()+interval '1 hour');"
         with self.assertRaises(subprocess.CalledProcessError): sql(completion,self.database)
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_export_artifacts WHERE job_id='{processing}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_export_artifacts WHERE job_id='{processing}';",self.database),'0')
 
         completed=create()
         claim=sql(f"SET ROLE {role}; SELECT job_id::text||':'||lease_token::text FROM app_internal.claim_media_export_job(60);",self.database)
@@ -3022,13 +3066,13 @@ COMMIT;""",self.database)
         self.assertEqual(sql(completion,self.database),'t')
         self.assertEqual(cancel(completed),'f')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_media_export_artifact(repeat('a',64),'{completed}');",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media WHERE id='{media}';",self.database),'1')
 
     def test_m02_media_export_stale_upload_is_reclaimed_and_queued_for_cleanup(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
-        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}',repeat('a',64),now()+interval '1 hour');",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}',repeat('a',64),now()+interval '1 hour');",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Stale upload fixture','image/png','media','{uuid.uuid4()}',5,repeat('a',64));",self.database)
         job=sql(f"SELECT app_internal.create_media_export_request(repeat('a',64),'{uuid.uuid4()}','selection',NULL,ARRAY['{media}'::uuid],'[]'::jsonb);",self.database)
         role='media_export_stale_upload_probe_'+uuid.uuid4().hex
@@ -3040,10 +3084,10 @@ COMMIT;""",self.database)
         first_job,old_lease=first.split(':')
         self.assertEqual(first_job,job)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.record_media_export_progress('{job}','{old_lease}',1,0);",self.database),'t')
-        self.assertEqual(sql("SELECT lease_expires_at>clock_timestamp()+interval '110 seconds' FROM m02.media_export_jobs WHERE status='processing';",self.database),'t')
+        self.assertEqual(sql("SELECT lease_expires_at>clock_timestamp()+interval '110 seconds' FROM media_library.media_export_jobs WHERE status='processing';",self.database),'t')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.claim_media_export_job(120);",self.database),'0')
 
-        sql(f"UPDATE m02.media_export_jobs SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id='{job}';",self.database)
+        sql(f"UPDATE media_library.media_export_jobs SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id='{job}';",self.database)
         second=sql(f"SET ROLE {role}; SELECT job_id::text||':'||lease_token::text FROM app_internal.claim_media_export_job(120);",self.database)
         second_job,new_lease=second.split(':')
         self.assertEqual(second_job,job)
@@ -3052,20 +3096,20 @@ COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.complete_media_export_job('{job}','{old_lease}','{object_key}',512,repeat('d',64),ARRAY['{media}'::uuid],clock_timestamp()+interval '1 hour');",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.queue_media_export_orphan_cleanup('{job}','{object_key}');",self.database),'t')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_export_artifacts WHERE job_id='{job}' AND object_key='{object_key}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_export_artifacts WHERE job_id='{job}' AND object_key='{object_key}';",self.database),'0')
         cleanup=sql(f"SET ROLE {role}; SELECT job_id::text||':'||object_key::text||':'||cleanup_token::text FROM app_internal.claim_media_export_orphan_cleanup(10);",self.database)
         cleanup_job,cleanup_object,cleanup_token=cleanup.split(':')
         self.assertEqual((cleanup_job,cleanup_object),(job,object_key))
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.finish_media_export_orphan_cleanup('{job}','{object_key}','{cleanup_token}');",self.database),'t')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_export_orphan_cleanup WHERE job_id='{job}' AND object_key='{object_key}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_export_orphan_cleanup WHERE job_id='{job}' AND object_key='{object_key}';",self.database),'0')
 
     def test_m02_media_export_artifact_acl_at_completion_and_delivery(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
         partner='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(partner,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Artifact fixture','image/png','media','{uuid.uuid4()}',5,repeat('a',64));",self.database)
         recipe=json.dumps({'version':1,'rotate':90,'flipHorizontal':False,'flipVertical':False,'brightness':1,'contrast':1,'saturation':1})
         variant_reservation=json.loads(sql(f"SELECT row_to_json(v) FROM app_internal.begin_media_variant(repeat('a',64),'{uuid.uuid4()}','{media}',1,NULL,'{recipe}'::jsonb) v;",self.database))
@@ -3073,12 +3117,12 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT app_internal.finalize_media_variant(repeat('a',64),'{uuid.uuid4()}','{variant}',4,repeat('e',64));",self.database),variant)
         invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
-INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role,can_download)
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role,can_download)
 VALUES ('{grant}','{media}','{owner}','{partner}','{space}','viewer',true);
 COMMIT;""",self.database)
         variant_choices=json.dumps([{'mediaId':media,'variantId':variant}])
@@ -3099,7 +3143,7 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT source_variant_id::text||':'||mime_type FROM app_internal.resolve_media_export_source('{job}','{lease}','{media}');",self.database),f'{variant}:image/png')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.record_media_export_progress('{job}','{lease}',1,0);",self.database),'t')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT exported_count::text||':'||skipped_count::text FROM app_internal.list_media_export_progress(repeat('b',64)) WHERE id='{job}';",self.database),'1:0')
-        lease_after=sql(f"SELECT lease_expires_at>now()+interval '110 seconds' FROM m02.media_export_jobs WHERE id='{job}';",self.database)
+        lease_after=sql(f"SELECT lease_expires_at>now()+interval '110 seconds' FROM media_library.media_export_jobs WHERE id='{job}';",self.database)
         self.assertEqual(lease_after,'t')
         artifact=str(uuid.uuid4())
         artifact_expires=sql("SELECT (clock_timestamp()+interval '1 hour')::text;",self.database)
@@ -3107,23 +3151,23 @@ COMMIT;""",self.database)
         expires=sql(completion,self.database)
         self.assertEqual(expires,'t')
         self.assertEqual(sql(completion,self.database),'t')
-        self.assertEqual(sql(f"SELECT status||':'||exported_count||':'||skipped_count FROM m02.media_export_jobs WHERE id='{job}';",self.database),'completed:1:0')
+        self.assertEqual(sql(f"SELECT status||':'||exported_count||':'||skipped_count FROM media_library.media_export_jobs WHERE id='{job}';",self.database),'completed:1:0')
         delivered=sql(f"SET ROLE {role}; SELECT bucket||':'||object_key::text||':'||byte_size::text FROM app_internal.read_media_export_artifact(repeat('b',64),'{job}');",self.database)
         self.assertEqual(delivered,f'media-exports:{artifact}:512')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_media_export_artifact(repeat('a',64),'{job}');",self.database),'0')
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_media_export_artifact(repeat('b',64),'{job}');",self.database),'0')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_media_export_progress(repeat('a',64)) WHERE id='{job}';",self.database),'0')
-        sql(f"UPDATE m02.media_export_artifacts SET expires_at=clock_timestamp()-interval '1 second' WHERE job_id='{job}';",self.database)
+        sql(f"UPDATE media_library.media_export_artifacts SET expires_at=clock_timestamp()-interval '1 second' WHERE job_id='{job}';",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT status||':'||(expires_at<=clock_timestamp())::text FROM app_internal.list_media_export_progress(repeat('b',64)) WHERE id='{job}';",self.database),'expired:true')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_media_export_artifact(repeat('b',64),'{job}');",self.database),'0')
-        self.assertEqual(sql(f"SELECT has_table_privilege('{role}','m02.media_export_artifacts','SELECT');",self.database),'f')
+        self.assertEqual(sql(f"SELECT has_table_privilege('{role}','media_library.media_export_artifacts','SELECT');",self.database),'f')
 
     def test_m02_expired_export_artifact_cleanup_is_bounded_and_retryable(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
-        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}',repeat('a',64),now()+interval '1 hour');",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}',repeat('a',64),now()+interval '1 hour');",self.database)
 
         def completed_artifact(expired):
             media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Cleanup source','image/png','media','{uuid.uuid4()}',5,repeat('a',64));",self.database)
@@ -3134,7 +3178,7 @@ COMMIT;""",self.database)
             object_key=str(uuid.uuid4())
             self.assertEqual(sql(f"SELECT app_internal.complete_media_export_job('{job}','{lease}','{object_key}',5,repeat('b',64),ARRAY['{media}'::uuid],clock_timestamp()+interval '1 hour');",self.database),'t')
             if expired:
-                sql(f"UPDATE m02.media_export_artifacts SET expires_at=clock_timestamp()-interval '1 second' WHERE job_id='{job}';",self.database)
+                sql(f"UPDATE media_library.media_export_artifacts SET expires_at=clock_timestamp()-interval '1 second' WHERE job_id='{job}';",self.database)
             return job,media,object_key
 
         expired_one=completed_artifact(True)
@@ -3173,20 +3217,20 @@ COMMIT;""",self.database)
         self.assertNotEqual(retry[0]['cleanup_token'],failed['cleanup_token'])
         self.assertEqual(sql(f"SELECT app_internal.finish_expired_media_export_artifact_cleanup('{retry[0]['job_id']}',{retry[0]['part_number']},'{retry[0]['cleanup_token']}');",self.database),'t')
 
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_export_artifacts WHERE job_id IN ('{expired_one[0]}','{expired_two[0]}');",self.database),'0')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_export_artifacts WHERE job_id='{active[0]}' AND expires_at>clock_timestamp();",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_export_artifacts WHERE job_id IN ('{expired_one[0]}','{expired_two[0]}');",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_export_artifacts WHERE job_id='{active[0]}' AND expires_at>clock_timestamp();",self.database),'1')
         for job,media,_ in (expired_one,expired_two,active):
-            self.assertEqual(sql(f"SELECT status FROM m02.media_export_jobs WHERE id='{job}';",self.database),'completed')
-            self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
+            self.assertEqual(sql(f"SELECT status FROM media_library.media_export_jobs WHERE id='{job}';",self.database),'completed')
+            self.assertEqual(sql(f"SELECT count(*) FROM media_library.media WHERE id='{media}';",self.database),'1')
         self.assertEqual(sql(f"SELECT bucket||':'||object_key::text FROM app_internal.read_media_export_artifact(repeat('a',64),'{active[0]}');",self.database),f'media-exports:{active[2]}')
 
     def test_m02_media_variant_reservation_finalize_and_acl(self):
         migrate(database=self.database); seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Variant source','image/jpeg','media','{uuid.uuid4()}',128,repeat('a',64));",self.database)
         source=sql(f"SELECT id FROM app_internal.binary_objects WHERE resource_id='{media}' AND purpose='original';",self.database)
         original=sql(f"SELECT row_to_json(b) FROM app_internal.binary_objects b WHERE id='{source}';",self.database)
@@ -3227,7 +3271,7 @@ COMMIT;""",self.database)
 
         pending_command=str(uuid.uuid4())
         pending=json.loads(begin(command=pending_command))['variant_id']
-        sql(f"UPDATE m02.media SET title='Changed while editing' WHERE id='{media}';",self.database)
+        sql(f"UPDATE media_library.media SET title='Changed while editing' WHERE id='{media}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.finalize_media_variant(repeat('a',64),'{uuid.uuid4()}','{pending}',32,repeat('c',64));",self.database)
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.binary_objects WHERE id='{pending}';",self.database),'0')
@@ -3237,18 +3281,18 @@ COMMIT;""",self.database)
         migrate(database=self.database); seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Shared variant','image/jpeg','media','{uuid.uuid4()}',128,repeat('d',64));",self.database)
         invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('e',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
-INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{media}','{a}','{b}','{space}','viewer');
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('e',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{media}','{a}','{b}','{space}','viewer');
 COMMIT;""",self.database)
         role='media_variant_acl_'+uuid.uuid4().hex
         functions='app_internal.begin_media_variant(text,uuid,uuid,bigint,uuid,jsonb),app_internal.finalize_media_variant(text,uuid,uuid,bigint,text),app_internal.list_media_variants(text,uuid)'
@@ -3258,15 +3302,15 @@ COMMIT;""",self.database)
         def begin(token,command):
             return sql(f"SET ROLE {role}; SELECT variant_id FROM app_internal.begin_media_variant(repeat('{token}',64),'{command}','{media}',1,NULL,'{recipe}'::jsonb);",self.database)
         with self.assertRaises(subprocess.CalledProcessError): begin('b',str(uuid.uuid4()))
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}'; INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','editor');",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}'; INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','editor');",self.database)
         pending=begin('b',str(uuid.uuid4()))
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND grantee_id='{b}' AND revoked_at IS NULL;",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND grantee_id='{b}' AND revoked_at IS NULL;",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.finalize_media_variant(repeat('b',64),'{uuid.uuid4()}','{pending}',64,repeat('f',64));",self.database)
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.binary_objects WHERE id='{pending}';",self.database),'0')
         owner_variant=sql(f"SET ROLE {role}; SELECT variant_id FROM app_internal.begin_media_variant(repeat('a',64),'{uuid.uuid4()}','{media}',1,NULL,'{recipe}'::jsonb);",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.finalize_media_variant(repeat('a',64),'{uuid.uuid4()}','{owner_variant}',64,repeat('1',64));",self.database),owner_variant)
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','viewer');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','viewer');",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_media_variants(repeat('b',64),'{media}');",self.database),'1')
         with self.assertRaises(subprocess.CalledProcessError): begin('b',str(uuid.uuid4()))
 
@@ -3274,9 +3318,9 @@ COMMIT;""",self.database)
         migrate(database=self.database); seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         ids=[]
         for title in ['Zulu','alpha','Literal % album']:
             ids.append(sql(f"SELECT app_internal.register_album(repeat('a',64),'{uuid.uuid4()}','{title}',NULL);",self.database))
@@ -3298,18 +3342,18 @@ COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError): query(after="'alpha',NULL")
         invitation,space=[str(uuid.uuid4()) for _ in range(2)]
         sql(f"""BEGIN;
-        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('d',64));
-        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
-        INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{ids[0]}','{a}','{b}','{space}','viewer');
+        INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('d',64));
+        UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+        INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{ids[0]}','{a}','{b}','{space}','viewer');
         COMMIT;""",self.database)
         self.assertEqual([r['id'] for r in json.loads(query(scope='shared',token='b'))],[ids[0]])
         self.assertEqual([r['id'] for r in json.loads(query(scope='mine',token='b'))],[foreign])
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{ids[0]}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{ids[0]}';",self.database)
         self.assertEqual(json.loads(query(scope='shared',token='b')),[])
-        sql(f"UPDATE m02.album SET title='Newest update' WHERE id='{ids[1]}';",self.database)
+        sql(f"UPDATE media_library.albums SET title='Newest update' WHERE id='{ids[1]}';",self.database)
         self.assertEqual(json.loads(query(sort='updated'))[0]['id'],ids[1])
         sql("SELECT app_internal.register_album(repeat('a',64),gen_random_uuid(),'Page '||lpad(n::text,3,'0'),NULL) FROM generate_series(1,60) n;",self.database)
         first=json.loads(query())
@@ -3324,12 +3368,12 @@ COMMIT;""",self.database)
         migrate(database=self.database); seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         album=sql(f"SELECT app_internal.register_album(repeat('a',64),'{uuid.uuid4()}','Cover album',NULL);",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Private cover','image/png','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
-        original=sql(f"SELECT row_to_json(m) FROM m02.media m WHERE id='{media}';",self.database)
+        original=sql(f"SELECT row_to_json(m) FROM media_library.media m WHERE id='{media}';",self.database)
         role='album_cover_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.set_album_cover(text,uuid,uuid,bigint,uuid),app_internal.read_album_cover(text,uuid) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
@@ -3346,47 +3390,47 @@ COMMIT;""",self.database)
         self.assertEqual(cover(command=command),album)
         self.assertEqual(read(),media)
         self.assertEqual(read('b'),'')
-        self.assertEqual(sql(f"SELECT version FROM m02.album WHERE id='{album}';",self.database),'2')
+        self.assertEqual(sql(f"SELECT version FROM media_library.albums WHERE id='{album}';",self.database),'2')
         for table in ['audit_events','outbox']:
             self.assertEqual(sql(f"SELECT count(*) FROM app_internal.{table} WHERE command_id='{command}';",self.database),'1')
         with self.assertRaises(subprocess.CalledProcessError): cover(command=command,target=None)
         with self.assertRaises(subprocess.CalledProcessError): cover()
         invitation,space=[str(uuid.uuid4()) for _ in range(2)]
         sql(f"""BEGIN;
-        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('d',64));
-        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
-        INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{album}','{a}','{b}','{space}','editor');
+        INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('d',64));
+        UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+        INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{album}','{a}','{b}','{space}','editor');
         COMMIT;""",self.database)
         self.assertEqual(read('b'),'')
         with self.assertRaises(subprocess.CalledProcessError): cover(version=2,token='b')
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','viewer');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','viewer');",self.database)
         self.assertEqual(read('b'),media)
         self.assertEqual(cover(version=2,token='b'),album)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND revoked_at IS NULL;",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND revoked_at IS NULL;",self.database)
         self.assertEqual(read('b'),'')
-        sql(f"UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
+        sql(f"UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
         self.assertEqual(read(),'')
         with self.assertRaises(subprocess.CalledProcessError): cover(version=3)
         self.assertEqual(cover(version=3,target=None),album)
-        self.assertEqual(sql(f"SELECT cover_media_id IS NULL FROM m02.album WHERE id='{album}';",self.database),'t')
-        self.assertEqual(sql(f"SELECT row_to_json(m) FROM m02.media m WHERE id='{media}';",self.database),original)
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_album WHERE album_id='{album}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT cover_media_id IS NULL FROM media_library.albums WHERE id='{album}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT row_to_json(m) FROM media_library.media m WHERE id='{media}';",self.database),original)
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.album_items WHERE album_id='{album}';",self.database),'0')
 
     def test_album_metadata_versioned_command(self):
         migrate(database=self.database); seed(self.database)
         a='10000000-0000-4000-8000-000000000001'
         b='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         album=sql(f"SELECT app_internal.register_album(repeat('a',64),'{uuid.uuid4()}','Before',NULL);",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Original','image/png','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
-        sql(f"INSERT INTO m02.media_album(media_id,album_id) VALUES ('{media}','{album}');",self.database)
-        original=sql(f"SELECT row_to_json(m) FROM m02.media m WHERE id='{media}';",self.database)
-        membership=sql(f"SELECT row_to_json(m) FROM m02.media_album m WHERE album_id='{album}';",self.database)
+        sql(f"INSERT INTO media_library.album_items(media_id,album_id) VALUES ('{media}','{album}');",self.database)
+        original=sql(f"SELECT row_to_json(m) FROM media_library.media m WHERE id='{media}';",self.database)
+        membership=sql(f"SELECT row_to_json(m) FROM media_library.album_items m WHERE album_id='{album}';",self.database)
         role='album_metadata_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.update_album_metadata(text,uuid,uuid,bigint,text,text) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
@@ -3397,22 +3441,22 @@ COMMIT;""",self.database)
         command=str(uuid.uuid4())
         self.assertEqual(update(command=command),album)
         self.assertEqual(update(command=command),album)
-        self.assertEqual(sql(f"SELECT title||':'||description||':'||version FROM m02.album WHERE id='{album}';",self.database),'After:Description:2')
+        self.assertEqual(sql(f"SELECT title||':'||description||':'||version FROM media_library.albums WHERE id='{album}';",self.database),'After:Description:2')
         for table in ['audit_events','outbox']:
             self.assertEqual(sql(f"SELECT count(*) FROM app_internal.{table} WHERE command_id='{command}';",self.database),'1')
         with self.assertRaises(subprocess.CalledProcessError): update(command=command,title='Changed')
         with self.assertRaises(subprocess.CalledProcessError): update()
         invitation,space=[str(uuid.uuid4()) for _ in range(2)]
         sql(f"""BEGIN;
-        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('c',64));
-        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
-        INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{album}','{a}','{b}','{space}','viewer');
+        INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('c',64));
+        UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+        INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{album}','{a}','{b}','{space}','viewer');
         COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError): update(version=2,token='b')
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{album}' AND revoked_at IS NULL; INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{album}','{a}','{b}','{space}','editor');",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{album}' AND revoked_at IS NULL; INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{album}','{a}','{b}','{space}','editor');",self.database)
         def race(token):
             try: return update(version=2,title=token,token=token)
             except subprocess.CalledProcessError: return None
@@ -3420,14 +3464,14 @@ COMMIT;""",self.database)
             self.assertEqual(list(pool.map(race,['a','b'])).count(album),1)
         editor_command=str(uuid.uuid4())
         self.assertEqual(update(version=3,token='b',command=editor_command),album)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{album}' AND revoked_at IS NULL;",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{album}' AND revoked_at IS NULL;",self.database)
         with self.assertRaises(subprocess.CalledProcessError): update(version=3,token='b',command=editor_command)
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{album}','{a}','{b}','{space}','editor'); UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}';",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{album}','{a}','{b}','{space}','editor'); UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space}';",self.database)
         for token in ['a','b']:
             with self.assertRaises(subprocess.CalledProcessError): update(version=4,token=token)
-        self.assertEqual(sql(f"SELECT version FROM m02.album WHERE id='{album}';",self.database),'4')
-        self.assertEqual(sql(f"SELECT row_to_json(m) FROM m02.media m WHERE id='{media}';",self.database),original)
-        self.assertEqual(sql(f"SELECT row_to_json(m) FROM m02.media_album m WHERE album_id='{album}';",self.database),membership)
+        self.assertEqual(sql(f"SELECT version FROM media_library.albums WHERE id='{album}';",self.database),'4')
+        self.assertEqual(sql(f"SELECT row_to_json(m) FROM media_library.media m WHERE id='{media}';",self.database),original)
+        self.assertEqual(sql(f"SELECT row_to_json(m) FROM media_library.album_items m WHERE album_id='{album}';",self.database),membership)
 
     def test_album_atomic_sharing_decision(self):
         migrate(database=self.database)
@@ -3436,17 +3480,17 @@ COMMIT;""",self.database)
         b='10000000-0000-4000-8000-000000000002'
         space,invitation,media,grant=[str(uuid.uuid4()) for _ in range(4)]
         sql(f"""BEGIN;
-        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
-        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
-        INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ('{media}','M02','media','{a}');
-        INSERT INTO m02.media(id,title,mime_type,uploaded_by) VALUES ('{media}','Synthetic photo','image/png','{a}');
+        INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+        UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+        INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ('{media}','M02','media','{a}');
+        INSERT INTO media_library.media(id,title,mime_type,uploaded_by) VALUES ('{media}','Synthetic photo','image/png','{a}');
         COMMIT;""",self.database)
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='album_probe_'+uuid.uuid4().hex
         sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_album(text,uuid,text,text),app_internal.list_albums(text),app_internal.add_media_to_album(text,uuid,uuid,uuid),app_internal.remove_media_from_album(text,uuid,uuid,uuid) TO {role};',self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
@@ -3462,7 +3506,7 @@ COMMIT;""",self.database)
         self.assertEqual(editable_albums('a'),[{'id':album_id,'title':'Synthetic album','is_shared':False}])
         sql(f"INSERT INTO app_internal.binary_objects(id,resource_id,purpose,bucket,byte_size,sha256) VALUES (gen_random_uuid(),'{media}','original','ourspace-private',3,repeat('a',64)); GRANT EXECUTE ON FUNCTION app_internal.search_media_album_page(text,text,text,boolean,text,uuid,date,date,date,date,text,uuid,timestamptz,uuid) TO {role};",self.database)
 
-        sql(f"GRANT EXECUTE ON FUNCTION app_internal.add_media_to_album_decision(text,uuid,uuid,uuid,text,bigint,boolean) TO {role}; INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{album_id}','{a}','{b}','{space}','editor');",self.database)
+        sql(f"GRANT EXECUTE ON FUNCTION app_internal.add_media_to_album_decision(text,uuid,uuid,uuid,text,bigint,boolean) TO {role}; INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{album_id}','{a}','{b}','{space}','editor');",self.database)
         def decide(mode,command=None,confirmed='true',version=1,token='a'):
             command=command or str(uuid.uuid4())
             return sql(f"SET ROLE {role}; SELECT app_internal.add_media_to_album_decision(repeat('{token}',64),'{command}','{album_id}','{media}','{mode}',{version},{confirmed});",self.database)
@@ -3474,36 +3518,36 @@ COMMIT;""",self.database)
         copied=decide('shared_copy',copy_command)
         self.assertNotEqual(copied,media)
         self.assertEqual(decide('shared_copy',copy_command),copied)
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_copy_sources WHERE source_media_id='{media}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_copy_sources WHERE source_media_id='{media}';",self.database),'1')
         self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{copied}');",self.database),'t')
         self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{media}');",self.database),'f')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_album WHERE album_id='{album_id}';",self.database),'2')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.album_items WHERE album_id='{album_id}';",self.database),'2')
         with self.assertRaises(subprocess.CalledProcessError):
             decide('share_existing',copy_command)
         with self.assertRaises(subprocess.CalledProcessError):
             decide('share_existing',version=99)
-        before=sql("SELECT count(*) FROM m10.resources;",self.database)
-        sql("""CREATE FUNCTION m02.fail_album_insert_probe() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected membership failure'; END $$;
-        CREATE TRIGGER fail_album_insert_probe BEFORE INSERT ON m02.media_album FOR EACH ROW EXECUTE FUNCTION m02.fail_album_insert_probe();""",self.database)
+        before=sql("SELECT count(*) FROM account_platform.resources;",self.database)
+        sql("""CREATE FUNCTION media_library.fail_album_insert_probe() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected membership failure'; END $$;
+        CREATE TRIGGER fail_album_insert_probe BEFORE INSERT ON media_library.album_items FOR EACH ROW EXECUTE FUNCTION media_library.fail_album_insert_probe();""",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             decide('shared_copy')
-        self.assertEqual(sql("SELECT count(*) FROM m10.resources;",self.database),before)
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_copy_sources WHERE source_media_id='{media}';",self.database),'1')
-        sql("DROP TRIGGER fail_album_insert_probe ON m02.media_album; DROP FUNCTION m02.fail_album_insert_probe();",self.database)
+        self.assertEqual(sql("SELECT count(*) FROM account_platform.resources;",self.database),before)
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_copy_sources WHERE source_media_id='{media}';",self.database),'1')
+        sql("DROP TRIGGER fail_album_insert_probe ON media_library.album_items; DROP FUNCTION media_library.fail_album_insert_probe();",self.database)
         self.assertEqual(decide('share_existing'),media)
         self.assertEqual(decide('share_existing',version=2),media)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND revoked_at IS NULL; INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','editor');",self.database)
-        existing=sql(f"SELECT row_to_json(g) FROM m10.resource_grants g WHERE resource_id='{media}' AND revoked_at IS NULL;",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND revoked_at IS NULL; INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{media}','{a}','{b}','{space}','editor');",self.database)
+        existing=sql(f"SELECT row_to_json(g) FROM account_platform.resource_grants g WHERE resource_id='{media}' AND revoked_at IS NULL;",self.database)
         self.assertEqual(decide('share_existing',version=3),media)
-        self.assertEqual(sql(f"SELECT row_to_json(g) FROM m10.resource_grants g WHERE resource_id='{media}' AND revoked_at IS NULL;",self.database),existing)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND revoked_at IS NULL;",self.database)
+        self.assertEqual(sql(f"SELECT row_to_json(g) FROM account_platform.resource_grants g WHERE resource_id='{media}' AND revoked_at IS NULL;",self.database),existing)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND revoked_at IS NULL;",self.database)
         self.assertEqual(decide('share_existing',version=4),media)
-        self.assertEqual(sql(f"SELECT role FROM m10.resource_grants WHERE resource_id='{media}' AND revoked_at IS NULL;",self.database),'viewer')
-        self.assertEqual(sql(f"SELECT count(*) FROM m10.resource_grants WHERE resource_id='{media}' AND grantee_id='{b}' AND revoked_at IS NULL;",self.database),'1')
+        self.assertEqual(sql(f"SELECT role FROM account_platform.resource_grants WHERE resource_id='{media}' AND revoked_at IS NULL;",self.database),'viewer')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{media}' AND grantee_id='{b}' AND revoked_at IS NULL;",self.database),'1')
         self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{media}');",self.database),'t')
         with self.assertRaises(subprocess.CalledProcessError):
             decide('shared_copy',token='b')
-        sql(f"UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}';",self.database)
+        sql(f"UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             decide('shared_copy',copy_command)
 
@@ -3514,17 +3558,17 @@ COMMIT;""",self.database)
         b='10000000-0000-4000-8000-000000000002'
         space,invitation,media,grant=[str(uuid.uuid4()) for _ in range(4)]
         sql(f"""BEGIN;
-        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
-        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
-        INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ('{media}','M02','media','{a}');
-        INSERT INTO m02.media(id,title,mime_type,uploaded_by) VALUES ('{media}','Synthetic photo','image/png','{a}');
+        INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+        UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+        INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ('{media}','M02','media','{a}');
+        INSERT INTO media_library.media(id,title,mime_type,uploaded_by) VALUES ('{media}','Synthetic photo','image/png','{a}');
         COMMIT;""",self.database)
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='album_probe_'+uuid.uuid4().hex
         sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_album(text,uuid,text,text),app_internal.list_albums(text),app_internal.add_media_to_album(text,uuid,uuid,uuid),app_internal.remove_media_from_album(text,uuid,uuid,uuid) TO {role};',self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
@@ -3543,9 +3587,9 @@ COMMIT;""",self.database)
             return json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(m),'[]') FROM app_internal.search_media_album_page(repeat('{token}',64),NULL,NULL,false,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{album_id}') m;",self.database))
         self.assertEqual(album_search('a'),[])
         self.assertEqual(album_search(),[])
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.album WHERE id='{album_id}' AND title='Synthetic album';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.albums WHERE id='{album_id}' AND title='Synthetic album';",self.database),'1')
         self.assertEqual(len(list_albums()),0)
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{album_id}','{a}','{b}','{space}','viewer');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{album_id}','{a}','{b}','{space}','viewer');",self.database)
         visible=list_albums()
         self.assertEqual(len(visible),1)
         self.assertEqual(visible[0]['id'],album_id)
@@ -3554,7 +3598,7 @@ COMMIT;""",self.database)
         self.assertEqual([m['id'] for m in album_search('a')],[media])
         self.assertEqual(album_search(),[])
         media_grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{media_grant}','{media}','{a}','{b}','{space}','viewer');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{media_grant}','{media}','{a}','{b}','{space}','viewer');",self.database)
         self.assertEqual([m['id'] for m in album_search()],[media])
         sql(f"SELECT app_internal.remove_media_from_album(repeat('a',64),gen_random_uuid(),'{album_id}','{media}');",self.database)
         self.assertEqual(album_search(),[])
@@ -3564,40 +3608,40 @@ COMMIT;""",self.database)
             function='add_media_to_album' if action=='add' else 'remove_media_from_album'
             statement=f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.{function}(repeat('a',64),'{command}','{album_id}','{media}'); COMMIT;"
             sql(statement,self.database)
-            version=sql(f"SELECT version FROM m02.album WHERE id='{album_id}';",self.database)
+            version=sql(f"SELECT version FROM media_library.albums WHERE id='{album_id}';",self.database)
             sql(statement,self.database)
-            self.assertEqual(sql(f"SELECT version FROM m02.album WHERE id='{album_id}';",self.database),version)
+            self.assertEqual(sql(f"SELECT version FROM media_library.albums WHERE id='{album_id}';",self.database),version)
             self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}';",self.database),'1')
             self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(DISTINCT source_revision) FROM app_internal.outbox WHERE source_id='{album_id}' AND event_type IN ('media.added_to_album','media.removed_from_album');",self.database),'5')
         second_album=register_album(cmd=str(uuid.uuid4()),title='Second synthetic album')
         sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.add_media_to_album(repeat('a',64),gen_random_uuid(),'{second_album}','{media}'); COMMIT;",self.database)
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_album WHERE media_id='{media}';",self.database),'2')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.album_items WHERE media_id='{media}';",self.database),'2')
         command=str(uuid.uuid4())
         def concurrent_retry(_):
             return sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.add_media_to_album(repeat('a',64),'{command}','{second_album}','{media}'); COMMIT;",self.database)
         with ThreadPoolExecutor(max_workers=2) as pool:
             self.assertEqual(list(pool.map(concurrent_retry,range(2))),['t','t'])
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}';",self.database),'1')
-        self.assertEqual(sql(f"SELECT version FROM m02.album WHERE id='{second_album}';",self.database),'3')
+        self.assertEqual(sql(f"SELECT version FROM media_library.albums WHERE id='{second_album}';",self.database),'3')
         self.assertEqual(editable_albums(),[])
         cmd_add_b=str(uuid.uuid4())
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.add_media_to_album(repeat('b',64),'{cmd_add_b}','{album_id}','{media}'); COMMIT;",self.database)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
         self.assertEqual(len(list_albums()),0)
         self.assertEqual(album_search(),[])
         self.assertEqual([m['id'] for m in album_search('a')],[media])
         visible_a=list_albums(token='a')
         self.assertEqual({item['id'] for item in visible_a},{album_id,second_album})
         editor_grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{editor_grant}','{album_id}','{a}','{b}','{space}','editor');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{editor_grant}','{album_id}','{a}','{b}','{space}','editor');",self.database)
         editor_command=str(uuid.uuid4())
         self.assertEqual(editable_albums(),[{'id':album_id,'title':'Synthetic album','is_shared':True}])
         editor_remove=f"BEGIN; SET LOCAL ROLE {role}; SELECT app_internal.remove_media_from_album(repeat('b',64),'{editor_command}','{album_id}','{media}'); COMMIT;"
         sql(editor_remove,self.database)
         sql(editor_remove,self.database)
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_album WHERE album_id='{album_id}' AND media_id='{media}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.album_items WHERE album_id='{album_id}' AND media_id='{media}';",self.database),'0')
         sql(f"SET ROLE {role}; SELECT app_internal.add_media_to_album(repeat('b',64),gen_random_uuid(),'{album_id}','{media}');",self.database)
         added=[]
         for token in ['a','b']:
@@ -3607,13 +3651,13 @@ COMMIT;""",self.database)
             return sql(f"SET ROLE {role}; SELECT app_internal.add_media_to_album(repeat('{token}',64),gen_random_uuid(),'{album_id}','{item}');",self.database)
         with ThreadPoolExecutor(max_workers=2) as pool:
             self.assertEqual(list(pool.map(add_concurrent,zip(['a','b'],added))),['t','t'])
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_album WHERE album_id='{album_id}';",self.database),'3')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.album_items WHERE album_id='{album_id}';",self.database),'3')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.remove_media_from_album(repeat('b',64),gen_random_uuid(),'{album_id}','{added[0]}');",self.database)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{editor_grant}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{editor_grant}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(editor_remove,self.database)
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{album_id}','{a}','{b}','{space}','editor'); UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}';",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{album_id}','{a}','{b}','{space}','editor'); UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space}';",self.database)
         for token in ['a','b']:
             with self.assertRaises(subprocess.CalledProcessError):
                 sql(f"SET ROLE {role}; SELECT app_internal.add_media_to_album(repeat('{token}',64),gen_random_uuid(),'{album_id}','{media}');",self.database)
@@ -3629,9 +3673,9 @@ COMMIT;""",self.database)
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
         partner='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(partner,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='calendar_event_probe_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_calendar_event(text,uuid,text,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint),app_internal.list_calendar_events(text,date,date),app_internal.read_calendar_event_detail(text,uuid),app_internal.set_calendar_event_attendance(text,uuid,text) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
@@ -3641,13 +3685,13 @@ COMMIT;""",self.database)
         event=register()
         self.assertEqual(register(),event)
         with self.assertRaises(subprocess.CalledProcessError): register(token='z',command_id=str(uuid.uuid4()))
-        self.assertEqual(sql(f"SELECT is_all_day::text||'|'||start_date::text||'|'||coalesce(time_zone,'NULL')||'|'||coalesce(start_at::text,'NULL') FROM m05.events WHERE id='{event}';",self.database),'true|2026-02-28|NULL|NULL')
+        self.assertEqual(sql(f"SELECT is_all_day::text||'|'||start_date::text||'|'||coalesce(time_zone,'NULL')||'|'||coalesce(start_at::text,'NULL') FROM couple_calendar.events WHERE id='{event}';",self.database),'true|2026-02-28|NULL|NULL')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE module='M05' AND command_id='{command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE source_module='M05' AND command_id='{command}';",self.database),'1')
         with self.assertRaises(subprocess.CalledProcessError): register(title='Changed retry')
         with self.assertRaises(subprocess.CalledProcessError): register(command_id=str(uuid.uuid4()),all_day='false',time_zone="'Asia/Ho_Chi_Minh'",start_local="'2026-01-15 19:30'::timestamp",start_at="'2026-01-15 12:30:00+00'::timestamptz",offset='360',start_date='2026-01-15')
         timed=sql(f"SET ROLE {role}; SELECT app_internal.register_calendar_event(repeat('a',64),'{uuid.uuid4()}','Dinner','couple_date',NULL,'confirmed',false,'2026-01-15'::date,NULL,'Asia/Ho_Chi_Minh','2026-01-15 19:30'::timestamp,'2026-01-15 12:30:00+00'::timestamptz,420::smallint,NULL,NULL,NULL);",self.database)
-        self.assertEqual(sql(f"SELECT start_at='2026-01-15 12:30:00+00'::timestamptz AND start_local='2026-01-15 19:30'::timestamp AND start_offset_minutes=420 FROM m05.events WHERE id='{timed}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT start_at='2026-01-15 12:30:00+00'::timestamptz AND start_local='2026-01-15 19:30'::timestamp AND start_offset_minutes=420 FROM couple_calendar.events WHERE id='{timed}';",self.database),'t')
         def listing(token='a'):
             return json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(e),'[]') FROM app_internal.list_calendar_events(repeat('{token}',64),'2026-01-01'::date,'2026-12-31'::date) e;",self.database))
         self.assertEqual({entry['id'] for entry in listing()},{event,timed})
@@ -3655,15 +3699,15 @@ COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.set_calendar_event_attendance(repeat('b',64),'{event}','going');",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"DELETE FROM m10.resources WHERE id='{event}';",self.database)
+            sql(f"DELETE FROM account_platform.resources WHERE id='{event}';",self.database)
         invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
-INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{event}','{owner}','{partner}','{space}','viewer');
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{event}','{owner}','{partner}','{space}','viewer');
 COMMIT;""",self.database)
         self.assertIn(event,{entry['id'] for entry in listing('b')})
         # Read sharing is not an attendance invitation.
@@ -3682,15 +3726,15 @@ COMMIT;""",self.database)
         self.assertEqual({person['response'] for person in partner_detail['attendees'] if person['is_self']},{'maybe'})
         self.assertEqual({person['response'] for person in partner_detail['attendees'] if person['is_owner']},{'no_response'})
         sql(f"SET ROLE {role}; SELECT app_internal.invite_calendar_participant(repeat('a',64),'{event}','{partner}',true);",self.database)
-        self.assertEqual(sql(f"SELECT response FROM m05.event_attendance WHERE event_id='{event}' AND participant_id='{partner}';",self.database),'maybe')
+        self.assertEqual(sql(f"SELECT response FROM couple_calendar.event_attendance WHERE event_id='{event}' AND participant_id='{partner}';",self.database),'maybe')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.invite_calendar_participant(repeat('b',64),'{event}','{owner}',true);",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.set_calendar_event_attendance(repeat('a',64),'{event}',NULL);",self.database)
-        self.assertEqual(sql(f"SELECT version::text FROM m10.resources WHERE id='{event}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT version::text FROM account_platform.resources WHERE id='{event}';",self.database),'1')
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"SET ROLE {role}; SELECT * FROM m05.event_attendance;",self.database)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+            sql(f"SET ROLE {role}; SELECT * FROM couple_calendar.event_attendance;",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
         self.assertEqual(listing('b'),[])
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_calendar_event_detail(repeat('b',64),'{event}');",self.database),'0')
         with self.assertRaises(subprocess.CalledProcessError):
@@ -3698,12 +3742,12 @@ COMMIT;""",self.database)
 
         # Regranting read access must not resurrect an old invitation or answer.
         renewed_grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{renewed_grant}','{event}','{owner}','{partner}','{space}','viewer');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{renewed_grant}','{event}','{owner}','{partner}','{space}','viewer');",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.set_calendar_event_attendance(repeat('b',64),'{event}','going');",self.database)
         sql(f"SET ROLE {role}; SELECT app_internal.invite_calendar_participant(repeat('a',64),'{event}','{partner}',true);",self.database)
-        self.assertEqual(sql(f"SELECT response FROM m05.event_attendance WHERE event_id='{event}' AND participant_id='{partner}';",self.database),'no_response')
-        sql(f"UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}';",self.database)
+        self.assertEqual(sql(f"SELECT response FROM couple_calendar.event_attendance WHERE event_id='{event}' AND participant_id='{partner}';",self.database),'no_response')
+        sql(f"UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space}';",self.database)
         for token in ['a','b']:
             with self.assertRaises(subprocess.CalledProcessError):
                 sql(f"SET ROLE {role}; SELECT app_internal.set_calendar_event_attendance(repeat('{token}',64),'{event}','going');",self.database)
@@ -3713,9 +3757,9 @@ COMMIT;""",self.database)
         seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
         partner='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(partner,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='diary_probe_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.create_diary_entry(text,uuid,date,text,text),app_internal.list_diary_entries(text),app_internal.read_diary_entry(text,uuid),app_internal.update_diary_entry(text,uuid,uuid,bigint,date,text,text),app_internal.publish_diary_entry(text,uuid,uuid,bigint) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
@@ -3723,7 +3767,7 @@ COMMIT;""",self.database)
         create=f"SET ROLE {role}; SELECT app_internal.create_diary_entry(repeat('a',64),'{command}','2026-06-18'::date,'Anniversary','A private memory');"
         entry=sql(create,self.database)
         self.assertEqual(sql(create,self.database),entry)
-        self.assertEqual(sql(f"SELECT event_date::text||'|'||status||'|'||version::text FROM m01.diary_entries WHERE id='{entry}';",self.database),'2026-06-18|draft|1')
+        self.assertEqual(sql(f"SELECT event_date::text||'|'||status||'|'||version::text FROM photobooks.diary_entries WHERE id='{entry}';",self.database),'2026-06-18|draft|1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE module='M01' AND command_id='{command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE source_module='M01' AND command_id='{command}';",self.database),'1')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_diary_entries(repeat('a',64));",self.database),'1')
@@ -3738,19 +3782,19 @@ COMMIT;""",self.database)
         blank=sql(f"SET ROLE {role}; SELECT app_internal.create_diary_entry(repeat('a',64),'{uuid.uuid4()}','2026-06-18'::date,NULL,'');",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.publish_diary_entry(repeat('a',64),'{uuid.uuid4()}','{blank}',1);",self.database)
-        self.assertEqual(sql(f"SELECT status FROM m01.diary_entries WHERE id='{blank}';",self.database),'draft')
+        self.assertEqual(sql(f"SELECT status FROM photobooks.diary_entries WHERE id='{blank}';",self.database),'draft')
         publish_command=str(uuid.uuid4())
         published=sql(f"SET ROLE {role}; SELECT app_internal.publish_diary_entry(repeat('a',64),'{publish_command}','{entry}',2);",self.database)
         self.assertEqual(published,'3')
-        self.assertEqual(sql(f"SELECT status='published' AND published_at IS NOT NULL FROM m01.diary_entries WHERE id='{entry}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT status='published' AND published_at IS NOT NULL FROM photobooks.diary_entries WHERE id='{entry}';",self.database),'t')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.update_diary_entry(repeat('b',64),'{uuid.uuid4()}','{entry}',3,'2026-06-20'::date,'Unauthorized','No');",self.database)
     def test_m01_diary_cursor_pagination_reaches_all_entries_without_gaps(self):
         migrate(database=self.database)
         seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
-        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{owner}',repeat('a',64),now()+interval '1 hour');",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{owner}',repeat('a',64),now()+interval '1 hour');",self.database)
         role='diary_cursor_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.create_diary_entry(text,uuid,date,text,text),app_internal.list_diary_entries_page(text,date,uuid,integer) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
@@ -3779,9 +3823,9 @@ COMMIT;""",self.database)
         seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
         partner='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(partner,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Diary source','image/png','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
         role='diary_media_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.create_diary_entry(text,uuid,date,text,text),app_internal.publish_diary_entry(text,uuid,uuid,bigint),app_internal.attach_diary_media(text,uuid,uuid,bigint,uuid,uuid),app_internal.unlink_diary_media(text,uuid,uuid,bigint,uuid),app_internal.read_diary_media_usage_links(text,uuid) TO {role};",self.database)
@@ -3806,33 +3850,33 @@ COMMIT;""",self.database)
         self.assertEqual(sql(unlink,self.database),'3')
         self.assertEqual(sql(unlink,self.database),'3')
         self.assertEqual(links('a',draft),[])
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media WHERE id='{media}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.binary_objects WHERE resource_id='{media}' AND purpose='original';",self.database),'1')
         media_only=create()
         attach('a',media_only,1,str(uuid.uuid4()))
         published=sql(f"SET ROLE {role}; SELECT app_internal.publish_diary_entry(repeat('a',64),'{uuid.uuid4()}','{media_only}',2);",self.database)
         self.assertEqual(published,'3')
-        self.assertEqual(sql(f"SELECT status='published' AND length(btrim(body))=0 FROM m01.diary_entries WHERE id='{media_only}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT status='published' AND length(btrim(body))=0 FROM photobooks.diary_entries WHERE id='{media_only}';",self.database),'t')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.unlink_diary_media(repeat('a',64),'{uuid.uuid4()}','{media_only}',3,'{links('a',media_only)[0]['id']}');",self.database)
-        sql(f"UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
+        sql(f"UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
         self.assertEqual(links('a',media_only),[])
 
     def test_m01_photobook_sticker_library_command_and_snapshot(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
         outsider='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(outsider,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='photobook_sticker_probe_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.add_photobook_page_sticker(text,uuid,uuid,uuid,bigint,uuid,text,boolean),app_internal.add_photobook_page_text_element(text,uuid,uuid,uuid,bigint,uuid,text,boolean),app_internal.add_photobook_canvas_shape(text,uuid,uuid,uuid,bigint,uuid,text,text,text,integer,double precision,boolean),app_internal.set_photobook_canvas_shape_style(text,uuid,uuid,uuid,bigint,uuid,text,text,integer,double precision,boolean,text),app_internal.acquire_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.release_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.edit_photobook_canvas_text(text,uuid,uuid,uuid,bigint,uuid,text,boolean),app_internal.edit_photobook_canvas_typography(text,uuid,uuid,uuid,bigint,uuid,text,integer,text,text,boolean),app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean),app_internal.update_photobook_page_element_transform(text,uuid,uuid,uuid,bigint,uuid,numeric,text,boolean),app_internal.set_photobook_page_element_state(text,uuid,uuid,uuid,bigint,uuid,boolean,boolean,boolean),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Sticker book',NULL,'portrait');",self.database)
-        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
         image_id=str(uuid.uuid4())
         media_id=str(uuid.uuid4())
-        sql(f"UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{image_id}','type','image','mediaId','{media_id}','variantId',NULL))) WHERE id='{page}';",self.database)
+        sql(f"UPDATE photobooks.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{image_id}','type','image','mediaId','{media_id}','variantId',NULL))) WHERE id='{page}';",self.database)
         command=str(uuid.uuid4())
         sticker=str(uuid.uuid4())
         add=f"SET ROLE {role}; SELECT app_internal.add_photobook_page_sticker(repeat('a',64),'{command}','{book}','{page}',1,'{sticker}','❤️',true);"
@@ -3842,7 +3886,7 @@ COMMIT;""",self.database)
             sql(f"SET ROLE {role}; SELECT app_internal.add_photobook_page_sticker(repeat('a',64),'{command}','{book}','{page}',1,'{sticker}','✨',true);",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.add_photobook_page_sticker(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',2,'{uuid.uuid4()}','⭐',true);",self.database)
-        self.assertEqual(sql(f"SELECT version::text||':'||jsonb_array_length(content->'elements')::text||':'||(content->'elements'->0->>'mediaId') FROM m01.pages WHERE id='{page}';",self.database),f"2:2:{media_id}")
+        self.assertEqual(sql(f"SELECT version::text||':'||jsonb_array_length(content->'elements')::text||':'||(content->'elements'->0->>'mediaId') FROM photobooks.pages WHERE id='{page}';",self.database),f"2:2:{media_id}")
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}';",self.database),'1')
@@ -3850,7 +3894,7 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_transform(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',3,'{sticker}',30,'front',true);",self.database),page)
         set_layer_command=str(uuid.uuid4())
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_transform(repeat('a',64),'{set_layer_command}','{book}','{page}',4,'{sticker}',30,'set:0',true);",self.database),page)
-        self.assertEqual(sql(f"SELECT content->'elements'->0->>'id' FROM m01.pages WHERE id='{page}';",self.database),sticker,f"expected sticker {sticker} first, image is {image_id}")
+        self.assertEqual(sql(f"SELECT content->'elements'->0->>'id' FROM photobooks.pages WHERE id='{page}';",self.database),sticker,f"expected sticker {sticker} first, image is {image_id}")
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{set_layer_command}';",self.database),'1')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_transform(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',5,'{sticker}',30,'set:99',true);",self.database)
@@ -3911,14 +3955,14 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{shape_style_command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{shape_style_command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{shape_style_command}';",self.database),'1')
-        self.assertEqual(sql(f"SELECT value->>'fillColor' FROM m01.pages CROSS JOIN LATERAL jsonb_array_elements(content->'elements') item(value) WHERE m01.pages.id='{page}' AND value->>'id'='{shape}';",self.database),'#CC3344')
+        self.assertEqual(sql(f"SELECT value->>'fillColor' FROM photobooks.pages CROSS JOIN LATERAL jsonb_array_elements(content->'elements') item(value) WHERE photobooks.pages.id='{page}' AND value->>'id'='{shape}';",self.database),'#CC3344')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{shape_command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{shape_command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{shape_command}';",self.database),'1')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_element_state(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',13,'{shape}',false,true,true);",self.database),page)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_canvas_shape_style(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',14,'{shape}','#cc3344','#112233',4,0.7,true,'{shape_style_hash}');",self.database)
-        self.assertEqual(sql(f"SELECT version::text||':'||jsonb_array_length(content->'elements')::text||':'||(SELECT value->>'mediaId' FROM jsonb_array_elements(content->'elements') AS value WHERE value->>'id'='{image_id}')||':'||(SELECT value->>'text' FROM jsonb_array_elements(content->'elements') AS value WHERE value->>'id'='{text_element}')||':'||(SELECT value->'typography'->>'fontFamily' FROM jsonb_array_elements(content->'elements') AS value WHERE value->>'id'='{text_element}') FROM m01.pages WHERE id='{page}';",self.database),f"14:4:{media_id}:Our first journey:Georgia")
+        self.assertEqual(sql(f"SELECT version::text||':'||jsonb_array_length(content->'elements')::text||':'||(SELECT value->>'mediaId' FROM jsonb_array_elements(content->'elements') AS value WHERE value->>'id'='{image_id}')||':'||(SELECT value->>'text' FROM jsonb_array_elements(content->'elements') AS value WHERE value->>'id'='{text_element}')||':'||(SELECT value->'typography'->>'fontFamily' FROM jsonb_array_elements(content->'elements') AS value WHERE value->>'id'='{text_element}') FROM photobooks.pages WHERE id='{page}';",self.database),f"14:4:{media_id}:Our first journey:Georgia")
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{typography_command}' AND action='photobook.canvas_typography.edit';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{typography_command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{typography_command}';",self.database),'1')
@@ -3930,29 +3974,29 @@ COMMIT;""",self.database)
             sql(f"SET ROLE {role}; SELECT app_internal.edit_photobook_canvas_typography(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',15,'{text_element}','Georgia',30,'#FFFFFF','right',true);",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.edit_photobook_canvas_text(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',15,'{text_element}','Locked edit',true);",self.database)
-        self.assertEqual(sql(f"SELECT value->>'text' FROM m01.pages CROSS JOIN LATERAL jsonb_array_elements(content->'elements') AS item(value) WHERE m01.pages.id='{page}' AND value->>'id'='{text_element}';",self.database),'Our first journey')
+        self.assertEqual(sql(f"SELECT value->>'text' FROM photobooks.pages CROSS JOIN LATERAL jsonb_array_elements(content->'elements') AS item(value) WHERE photobooks.pages.id='{page}' AND value->>'id'='{text_element}';",self.database),'Our first journey')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{text_command}' AND action='photobook.page.text_element_add';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{text_command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{text_command}';",self.database),'1')
-        current_book_version=sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database)
+        current_book_version=sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database)
         publication=sql(f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('a',64),'{uuid.uuid4()}','{book}',{current_book_version},true);",self.database)
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_publications publication CROSS JOIN LATERAL jsonb_array_elements(publication.pages->0->'content'->'elements') element(value) WHERE publication.id='{publication}' AND value->>'id'='{sticker}' AND value->>'emoji'='❤️' AND value->>'rotation'='30';",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_publications publication CROSS JOIN LATERAL jsonb_array_elements(publication.pages->0->'content'->'elements') element(value) WHERE publication.id='{publication}' AND value->>'id'='{text_element}' AND value->>'text'='Our first journey';",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_publications publication CROSS JOIN LATERAL jsonb_array_elements(publication.pages->0->'content'->'elements') element(value) WHERE publication.id='{publication}' AND value->>'id'='{text_element}' AND value->'typography'->>'fontFamily'='Georgia' AND value->'typography'->>'fontSize'='24' AND value->'typography'->>'color'='#AABBCC' AND value->'typography'->>'textAlign'='center';",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_publications publication CROSS JOIN LATERAL jsonb_array_elements(publication.pages->0->'content'->'elements') element(value) WHERE publication.id='{publication}' AND value->>'id'='{shape}' AND value->>'shape'='rectangle' AND value->>'fillColor'='#CC3344';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobook_publications publication CROSS JOIN LATERAL jsonb_array_elements(publication.pages->0->'content'->'elements') element(value) WHERE publication.id='{publication}' AND value->>'id'='{sticker}' AND value->>'emoji'='❤️' AND value->>'rotation'='30';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobook_publications publication CROSS JOIN LATERAL jsonb_array_elements(publication.pages->0->'content'->'elements') element(value) WHERE publication.id='{publication}' AND value->>'id'='{text_element}' AND value->>'text'='Our first journey';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobook_publications publication CROSS JOIN LATERAL jsonb_array_elements(publication.pages->0->'content'->'elements') element(value) WHERE publication.id='{publication}' AND value->>'id'='{text_element}' AND value->'typography'->>'fontFamily'='Georgia' AND value->'typography'->>'fontSize'='24' AND value->'typography'->>'color'='#AABBCC' AND value->'typography'->>'textAlign'='center';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobook_publications publication CROSS JOIN LATERAL jsonb_array_elements(publication.pages->0->'content'->'elements') element(value) WHERE publication.id='{publication}' AND value->>'id'='{shape}' AND value->>'shape'='rectangle' AND value->>'fillColor'='#CC3344';",self.database),'1')
 
     def test_m01_photobook_element_layer_state_lock_and_hidden_snapshot(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
-        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{owner}',repeat('a',64),now()+interval '1 hour');",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{owner}',repeat('a',64),now()+interval '1 hour');",self.database)
         role='photobook_layer_probe_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.set_photobook_page_element_state(text,uuid,uuid,uuid,bigint,uuid,boolean,boolean,boolean),app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean),app_internal.edit_photobook_page_text(text,uuid,uuid,uuid,bigint,uuid,text,text,boolean),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Layer states',NULL,'portrait');",self.database)
-        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
         element=str(uuid.uuid4())
-        sql(f"UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{element}','type','text','text','Protected text'))) WHERE id='{page}';",self.database)
+        sql(f"UPDATE photobooks.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{element}','type','text','text','Protected text'))) WHERE id='{page}';",self.database)
         command=str(uuid.uuid4())
         lock_sql=f"SET ROLE {role}; SELECT app_internal.set_photobook_page_element_state(repeat('a',64),'{command}','{book}','{page}',1,'{element}',true,true,true);"
         self.assertEqual(sql(lock_sql,self.database),page)
@@ -3961,39 +4005,39 @@ COMMIT;""",self.database)
             sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_element_state(repeat('a',64),'{command}','{book}','{page}',1,'{element}',false,true,true);",self.database)
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}';",self.database),'1')
-        self.assertEqual(sql(f"SELECT version::text||':'||(content->'elements'->0->>'locked')||':'||(content->'elements'->0->>'hidden') FROM m01.pages WHERE id='{page}';",self.database),"2:true:true")
+        self.assertEqual(sql(f"SELECT version::text||':'||(content->'elements'->0->>'locked')||':'||(content->'elements'->0->>'hidden') FROM photobooks.pages WHERE id='{page}';",self.database),"2:true:true")
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',2,'{element}','{{\"x\":0.2,\"y\":0.2,\"width\":0.4,\"height\":0.3}}'::jsonb,true);",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.edit_photobook_page_text(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',2,'{element}','Title','Changed while locked',true);",self.database)
-        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),'2')
+        self.assertEqual(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database),'2')
         unlock=str(uuid.uuid4())
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_element_state(repeat('a',64),'{unlock}','{book}','{page}',2,'{element}',true,false,true);",self.database),page)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_element_state(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',2,'{element}',false,false,true);",self.database)
-        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),'3')
-        current_book_version=sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database)
+        self.assertEqual(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database),'3')
+        current_book_version=sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database)
         publication=sql(f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('a',64),'{uuid.uuid4()}','{book}',{current_book_version},true);",self.database)
         self.assertTrue(publication)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_element_state(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',3,'{element}',false,false,true);",self.database)
-        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),'3')
-        self.assertEqual(sql(f"SELECT jsonb_array_length(pages->0->'content'->'elements') FROM m01.photobook_publications WHERE id='{publication}';",self.database),'0')
-        self.assertEqual(sql(f"SELECT content->'elements'->0->>'text' FROM m01.pages WHERE id='{page}';",self.database),'Protected text')
+        self.assertEqual(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database),'3')
+        self.assertEqual(sql(f"SELECT jsonb_array_length(pages->0->'content'->'elements') FROM photobooks.photobook_publications WHERE id='{publication}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT content->'elements'->0->>'text' FROM photobooks.pages WHERE id='{page}';",self.database),'Protected text')
     def test_m01_photobook_page_background_command_is_versioned_and_private(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
         outsider='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(outsider,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='photobook_background_probe_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.set_photobook_page_background(text,uuid,uuid,uuid,bigint,text,boolean) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Background book',NULL,'portrait');",self.database)
-        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
         media=str(uuid.uuid4())
-        sql(f"UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{media}','type','sticker','emoji','❤️'))) WHERE id='{page}';",self.database)
+        sql(f"UPDATE photobooks.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{media}','type','sticker','emoji','❤️'))) WHERE id='{page}';",self.database)
         command=str(uuid.uuid4())
         set_sql=f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background(repeat('a',64),'{command}','{book}','{page}',1,'#fefaf2',true);"
         self.assertEqual(sql(set_sql,self.database),page)
@@ -4004,25 +4048,25 @@ COMMIT;""",self.database)
             sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',2,'#fff000',true);",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',1,'#fff000',true);",self.database)
-        self.assertEqual(sql(f"SELECT version::text||':'||(content->'background'->>'color')||':'||(content->'elements'->0->>'emoji') FROM m01.pages WHERE id='{page}';",self.database),'2:#FEFAF2:❤️')
+        self.assertEqual(sql(f"SELECT version::text||':'||(content->'background'->>'color')||':'||(content->'elements'->0->>'emoji') FROM photobooks.pages WHERE id='{page}';",self.database),'2:#FEFAF2:❤️')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{command}' AND action='photobook.page.background';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}';",self.database),'1')
         reset=str(uuid.uuid4())
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background(repeat('a',64),'{reset}','{book}','{page}',2,NULL,true);",self.database),page)
-        self.assertEqual(sql(f"SELECT version::text||':'||(content ? 'background')||':'||(content->'elements'->0->>'emoji') FROM m01.pages WHERE id='{page}';",self.database),'3:false:❤️')
+        self.assertEqual(sql(f"SELECT version::text||':'||(content ? 'background')||':'||(content->'elements'->0->>'emoji') FROM photobooks.pages WHERE id='{page}';",self.database),'3:false:❤️')
 
     def test_m01_canvas_layer_delete_and_restore_preserves_protected_elements(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
         outsider='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
-        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}',repeat('a',64),now()+interval '1 hour'),('{uuid.uuid4()}','{outsider}',repeat('b',64),now()+interval '1 hour');",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}',repeat('a',64),now()+interval '1 hour'),('{uuid.uuid4()}','{outsider}',repeat('b',64),now()+interval '1 hour');",self.database)
         role='photobook_layer_delete_probe_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.delete_photobook_canvas_element(text,uuid,uuid,uuid,bigint,uuid,boolean),app_internal.restore_photobook_canvas_element(text,uuid,uuid,uuid,bigint,uuid,boolean) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Canvas deletion',NULL,'portrait');",self.database)
-        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
         body_id=str(uuid.uuid4()); image_id=str(uuid.uuid4()); text_id=str(uuid.uuid4()); sticker_id=str(uuid.uuid4()); shape_id=str(uuid.uuid4()); locked_id=str(uuid.uuid4())
         content=json.dumps({'elements':[
             {'id':body_id,'type':'text','role':'body','text':'Protected story'},
@@ -4032,13 +4076,13 @@ COMMIT;""",self.database)
             {'id':shape_id,'type':'shape','role':'canvas','shape':'ellipse','fillColor':'#ffffff','borderColor':'#000000','borderWidth':1,'opacity':1,'layout':{'x':0.3,'y':0.3,'width':0.2,'height':0.2}},
             {'id':locked_id,'type':'shape','role':'canvas','shape':'rectangle','fillColor':'#ffffff','borderColor':'#000000','borderWidth':1,'opacity':1,'locked':True,'layout':{'x':0.3,'y':0.3,'width':0.2,'height':0.2}},
         ]},separators=(',',':'))
-        sql(f"UPDATE m01.pages SET content='{content}'::jsonb,version=1 WHERE id='{page}';",self.database)
+        sql(f"UPDATE photobooks.pages SET content='{content}'::jsonb,version=1 WHERE id='{page}';",self.database)
         command=str(uuid.uuid4())
         delete=f"SET ROLE {role}; SELECT app_internal.delete_photobook_canvas_element(repeat('a',64),'{command}','{book}','{page}',1,'{text_id}',true);"
         self.assertEqual(sql(delete,self.database),page)
         self.assertEqual(sql(delete,self.database),page)
-        self.assertEqual(sql(f"SELECT jsonb_array_length(content->'elements') FROM m01.pages WHERE id='{page}';",self.database),'5')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.pages p CROSS JOIN LATERAL jsonb_array_elements(p.content->'elements') e WHERE p.id='{page}' AND e->>'id' IN ('{body_id}','{image_id}');",self.database),'2')
+        self.assertEqual(sql(f"SELECT jsonb_array_length(content->'elements') FROM photobooks.pages WHERE id='{page}';",self.database),'5')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.pages p CROSS JOIN LATERAL jsonb_array_elements(p.content->'elements') e WHERE p.id='{page}' AND e->>'id' IN ('{body_id}','{image_id}');",self.database),'2')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}';",self.database),'1')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.delete_photobook_canvas_element(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',2,'{body_id}',true);",self.database)
@@ -4052,7 +4096,7 @@ COMMIT;""",self.database)
         self.assertEqual(sql(restore_sql,self.database),page)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.restore_photobook_canvas_element(repeat('a',64),'{restore}','{book}','{page}',3,'{command}',true);",self.database)
-        self.assertEqual(sql(f"SELECT version::text||':'||(content->'elements'->2->>'id')||':'||(content->'elements'->2->>'text') FROM m01.pages WHERE id='{page}';",self.database),f'3:{text_id}:Canvas title')
+        self.assertEqual(sql(f"SELECT version::text||':'||(content->'elements'->2->>'id')||':'||(content->'elements'->2->>'text') FROM photobooks.pages WHERE id='{page}';",self.database),f'3:{text_id}:Canvas title')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.restore_photobook_canvas_element(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',3,'{command}',true);",self.database)
         self.assertEqual(sql(f"SELECT has_table_privilege('{role}','app_internal.photobook_canvas_element_recovery','SELECT');",self.database),'f')
@@ -4064,23 +4108,23 @@ COMMIT;""",self.database)
         editor='10000000-0000-4000-8000-000000000002'
         space,invitation=[str(uuid.uuid4()) for _ in range(2)]
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('a',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{editor}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{editor}',2);
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('a',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{editor}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{editor}',2);
 COMMIT;""",self.database)
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(editor,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='photobook_template_probe_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.create_photobook_page_from_template(text,uuid,uuid,bigint,text,jsonb),app_internal.apply_photobook_template_to_page(text,uuid,uuid,uuid,bigint,bigint,text,jsonb,boolean),app_internal.restore_photobook_page_template(text,uuid,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Template book',NULL,'portrait');",self.database)
-        opening_page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
-        before_opening=sql(f"SELECT content::text FROM m01.pages WHERE id='{opening_page}';",self.database)
+        opening_page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        before_opening=sql(f"SELECT content::text FROM photobooks.pages WHERE id='{opening_page}';",self.database)
         book_grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{book_grant}','{book}','{owner}','{editor}','{space}','editor');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{book_grant}','{book}','{owner}','{editor}','{space}','editor');",self.database)
         elements=[
             {'type':'shape','role':'canvas','shape':'rectangle','fillColor':'#E9E3D9','borderColor':'#C8BFB2','borderWidth':1,'opacity':1,'layout':{'x':0.08,'y':0.08,'width':0.84,'height':0.66}},
             {'type':'text','role':'canvas','text':'A moment to remember','layout':{'x':0.1,'y':0.79,'width':0.8,'height':0.08},'typography':{'fontFamily':'Georgia','fontSize':25,'color':'#292520','textAlign':'center'}},
@@ -4088,7 +4132,7 @@ COMMIT;""",self.database)
         elements_json=json.dumps(elements,separators=(',',':'))
         def create(token,command,version,template_id='one-hero-photo',payload=elements_json):
             return sql(f"SET ROLE {role}; SELECT app_internal.create_photobook_page_from_template(repeat('{token}',64),'{command}','{book}',{version},'{template_id}','{payload}'::jsonb);",self.database)
-        version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         owner_command=str(uuid.uuid4())
         try:
             owner_page=create('a',owner_command,version)
@@ -4097,19 +4141,19 @@ COMMIT;""",self.database)
         self.assertEqual(create('a',owner_command,version),owner_page)
         with self.assertRaises(subprocess.CalledProcessError):
             create('a',owner_command,version,'letter-to-you')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.pages WHERE book_id='{book}';",self.database),'2')
-        self.assertEqual(sql(f"SELECT content->>'templateId' FROM m01.pages WHERE id='{owner_page}';",self.database),'one-hero-photo')
-        saved_elements=json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{owner_page}';",self.database))
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.pages WHERE book_id='{book}';",self.database),'2')
+        self.assertEqual(sql(f"SELECT content->>'templateId' FROM photobooks.pages WHERE id='{owner_page}';",self.database),'one-hero-photo')
+        saved_elements=json.loads(sql(f"SELECT content->'elements' FROM photobooks.pages WHERE id='{owner_page}';",self.database))
         self.assertEqual(len(saved_elements),2)
         self.assertTrue(all(uuid.UUID(element['id']) for element in saved_elements))
         self.assertFalse(any('mediaId' in element or 'variantId' in element for element in saved_elements))
-        self.assertEqual(sql(f"SELECT content::text FROM m01.pages WHERE id='{opening_page}';",self.database),before_opening)
+        self.assertEqual(sql(f"SELECT content::text FROM photobooks.pages WHERE id='{opening_page}';",self.database),before_opening)
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{owner_command}' AND action='photobook.page.template_add';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{owner_command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{owner_command}';",self.database),'1')
-        original_opening_content=sql(f"SELECT content::text FROM m01.pages WHERE id='{opening_page}';",self.database)
-        replace_book_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
-        replace_page_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{opening_page}';",self.database))
+        original_opening_content=sql(f"SELECT content::text FROM photobooks.pages WHERE id='{opening_page}';",self.database)
+        replace_book_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
+        replace_page_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{opening_page}';",self.database))
         replace_command=str(uuid.uuid4())
         replace_call=f"SET ROLE {role}; SELECT recovery_id::text||':'||page_version::text FROM app_internal.apply_photobook_template_to_page(repeat('a',64),'{replace_command}','{book}','{opening_page}',{replace_book_version},{replace_page_version},'one-hero-photo','{elements_json}'::jsonb,true);"
         try:
@@ -4117,45 +4161,45 @@ COMMIT;""",self.database)
         except subprocess.CalledProcessError as error:
             self.fail(error.stderr or str(error))
         self.assertEqual(int(applied_page_version),replace_page_version+1)
-        self.assertEqual(sql(f"SELECT content->>'templateId' FROM m01.pages WHERE id='{opening_page}';",self.database),'one-hero-photo')
+        self.assertEqual(sql(f"SELECT content->>'templateId' FROM photobooks.pages WHERE id='{opening_page}';",self.database),'one-hero-photo')
         self.assertEqual(sql(replace_call,self.database),f'{recovery_id}:{applied_page_version}')
-        restore_book_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        restore_book_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         restore_command=str(uuid.uuid4())
         restore_call=f"SET ROLE {role}; SELECT recovery_id::text||':'||page_version::text FROM app_internal.restore_photobook_page_template(repeat('a',64),'{restore_command}','{book}','{opening_page}','{recovery_id}',{restore_book_version},{applied_page_version},true);"
         restored_recovery_id,restored_page_version=sql(restore_call,self.database).split(':')
         self.assertEqual(restored_recovery_id,recovery_id)
         self.assertEqual(int(restored_page_version),int(applied_page_version)+1)
-        self.assertEqual(sql(f"SELECT content::text FROM m01.pages WHERE id='{opening_page}';",self.database),original_opening_content)
+        self.assertEqual(sql(f"SELECT content::text FROM photobooks.pages WHERE id='{opening_page}';",self.database),original_opening_content)
         self.assertEqual(sql(restore_call,self.database),f'{recovery_id}:{restored_page_version}')
         invalid_elements=json.dumps([{'type':'image','role':'canvas','mediaId':str(uuid.uuid4()),'layout':{'x':0,'y':0,'width':1,'height':1}}],separators=(',',':'))
         with self.assertRaises(subprocess.CalledProcessError):
-            create('a',str(uuid.uuid4()),int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database)),'one-hero-photo',invalid_elements)
+            create('a',str(uuid.uuid4()),int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database)),'one-hero-photo',invalid_elements)
         with self.assertRaises(subprocess.CalledProcessError):
             create('a',str(uuid.uuid4()),version)
 
-        editor_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        editor_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         editor_command=str(uuid.uuid4())
         editor_page=create('b',editor_command,editor_version,'four-photo-grid',elements_json)
         self.assertNotEqual(editor_page,owner_page)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{book_grant}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{book_grant}';",self.database)
         viewer_grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{viewer_grant}','{book}','{owner}','{editor}','{space}','viewer');",self.database)
-        viewer_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{viewer_grant}','{book}','{owner}','{editor}','{space}','viewer');",self.database)
+        viewer_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         with self.assertRaises(subprocess.CalledProcessError):
             create('b',str(uuid.uuid4()),viewer_version)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{viewer_grant}';",self.database)
-        revocation_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{viewer_grant}';",self.database)
+        revocation_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         with self.assertRaises(subprocess.CalledProcessError):
             create('b',str(uuid.uuid4()),revocation_version)
 
-        publish_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        publish_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         publication=sql(f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('a',64),'{uuid.uuid4()}','{book}',{publish_version},true);",self.database)
-        published_page_count=sql(f"SELECT jsonb_array_length(pages) FROM m01.photobook_publications WHERE id='{publication}';",self.database)
-        revision_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        published_page_count=sql(f"SELECT jsonb_array_length(pages) FROM photobooks.photobook_publications WHERE id='{publication}';",self.database)
+        revision_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         revision_page=create('a',str(uuid.uuid4()),revision_version,'letter-to-you',elements_json)
-        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'draft')
-        self.assertEqual(sql(f"SELECT jsonb_array_length(pages) FROM m01.photobook_publications WHERE id='{publication}';",self.database),published_page_count)
-        self.assertEqual(sql(f"SELECT count(*) FROM jsonb_array_elements((SELECT pages FROM m01.photobook_publications WHERE id='{publication}')) page(value) WHERE page.value->>'id'='{revision_page}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT status FROM photobooks.photobooks WHERE id='{book}';",self.database),'draft')
+        self.assertEqual(sql(f"SELECT jsonb_array_length(pages) FROM photobooks.photobook_publications WHERE id='{publication}';",self.database),published_page_count)
+        self.assertEqual(sql(f"SELECT count(*) FROM jsonb_array_elements((SELECT pages FROM photobooks.photobook_publications WHERE id='{publication}')) page(value) WHERE page.value->>'id'='{revision_page}';",self.database),'0')
     def test_m01_collaboration_generation_fence(self):
         migrate(database=self.database)
         seed(self.database)
@@ -4163,14 +4207,14 @@ COMMIT;""",self.database)
         def query(statement):
             return sql(statement, self.database)
 
-        query("""UPDATE m10.accounts SET state='active';
-            INSERT INTO m10.sessions(id,account_id,token_hash,expires_at)
+        query("""UPDATE account_platform.accounts SET state='active';
+            INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at)
             VALUES(gen_random_uuid(),'10000000-0000-4000-8000-000000000001',
                 repeat('a',64),now()+interval '1 hour');
             GRANT USAGE ON SCHEMA app_internal TO ourspace_runtime;""")
         book = query("""SELECT app_internal.register_photobook(
             repeat('a',64),gen_random_uuid(),'Generation fence',NULL,'portrait')""")
-        page = query(f"SELECT id FROM m01.pages WHERE book_id='{book}'")
+        page = query(f"SELECT id FROM photobooks.pages WHERE book_id='{book}'")
         query(f"""SELECT app_internal.read_photobook_collaboration_document(
             repeat('a',64),'{book}','{page}')""")
         query(f"""SELECT app_internal.issue_photobook_collaboration_ticket(
@@ -4197,11 +4241,11 @@ COMMIT;""",self.database)
             apply(2)
         self.assertEqual(apply(1), 't')
         self.assertEqual(apply(1), 'f')
-        query(f"UPDATE m01.pages SET collaboration_generation=2 WHERE id='{page}'")
+        query(f"UPDATE photobooks.pages SET collaboration_generation=2 WHERE id='{page}'")
         self.assertEqual(ticket(), '')
         with self.assertRaises(subprocess.CalledProcessError):
             apply(1, 'd', 'Stale text')
-        self.assertEqual(query(f"SELECT content->'elements'->0->>'text' FROM m01.pages WHERE id='{page}'"), 'Accepted')
+        self.assertEqual(query(f"SELECT content->'elements'->0->>'text' FROM photobooks.pages WHERE id='{page}'"), 'Accepted')
         query(f"""SELECT app_internal.issue_photobook_collaboration_ticket(
             repeat('a',64),'{book}','{page}',repeat('e',64))""")
         self.assertEqual(query(f"""SELECT generation FROM app_internal.resolve_photobook_ticket_generation(
@@ -4220,22 +4264,22 @@ COMMIT;""",self.database)
         owner_hash='a'*64
         editor_hash='b'*64
         outsider_hash='c'*64
-        sql("UPDATE m10.accounts SET state='active';",self.database)
-        sql(f"INSERT INTO m10.accounts(id,state) VALUES ('{outsider}','active');",self.database)
-        sql(f"INSERT INTO m10.profiles(user_id,display_name) VALUES ('{owner}','Owner presence name'),('{editor}','Editor presence name'),('{outsider}','Outsider presence name') ON CONFLICT(user_id) DO UPDATE SET display_name=excluded.display_name;",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO account_platform.accounts(id,state) VALUES ('{outsider}','active');",self.database)
+        sql(f"INSERT INTO account_platform.profiles(user_id,display_name) VALUES ('{owner}','Owner presence name'),('{editor}','Editor presence name'),('{outsider}','Outsider presence name') ON CONFLICT(user_id) DO UPDATE SET display_name=excluded.display_name;",self.database)
         sql(f"""BEGIN;
-        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('d',64));
-        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{editor}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{editor}',2);
+        INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('d',64));
+        UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{editor}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{editor}',2);
         COMMIT;""",self.database)
         for account,token_hash in [(owner,owner_hash),(editor,editor_hash),(outsider,outsider_hash)]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}','{token_hash}',now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}','{token_hash}',now()+interval '1 hour');",self.database)
 
         book=sql(f"SELECT app_internal.register_photobook('{owner_hash}','{uuid.uuid4()}','Presence fixture',NULL,'portrait');",self.database)
-        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{book}','{owner}','{editor}','{space}','editor'); UPDATE m01.pages SET access_mode='private' WHERE id='{page}';",self.database)
+        page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{book}','{owner}','{editor}','{space}','editor'); UPDATE photobooks.pages SET access_mode='private' WHERE id='{page}';",self.database)
 
         owner_ticket='1'*64
         editor_ticket='2'*64
@@ -4249,33 +4293,33 @@ COMMIT;""",self.database)
         projection=f"'{editor_hash}','{owner_hash}','{book}','{page}'"
         hidden=sql(f"SELECT coalesce(display_name,'<null>')||':'||(page_order IS NOT NULL)::text||':'||(page_title IS NOT NULL)::text FROM app_internal.read_photobook_presence_projection({projection});",self.database)
         self.assertEqual(hidden,'<null>:false:false')
-        sql(f"INSERT INTO m10.profile_field_grants(id,profile_id,field,grantee_id,space_id) VALUES ('{name_grant}','{owner}','display_name','{editor}','{space}'); UPDATE m01.pages SET access_mode='inherited' WHERE id='{page}';",self.database)
+        sql(f"INSERT INTO account_platform.profile_field_grants(id,profile_id,field,grantee_id,space_id) VALUES ('{name_grant}','{owner}','display_name','{editor}','{space}'); UPDATE photobooks.pages SET access_mode='inherited' WHERE id='{page}';",self.database)
         visible=sql(f"SELECT coalesce(display_name,'<null>')||':'||(page_order IS NOT NULL)::text||':'||(page_title IS NOT NULL)::text FROM app_internal.read_photobook_presence_projection({projection});",self.database)
         self.assertEqual(visible,'Owner presence name:true:true')
-        sql(f"UPDATE m10.profile_field_grants SET revoked_at=clock_timestamp() WHERE id='{name_grant}';",self.database)
-        self.assertEqual(sql(f"SELECT count(*) FROM m10.profile_field_grants WHERE id='{name_grant}' AND revoked_at IS NULL;",self.database),'0')
+        sql(f"UPDATE account_platform.profile_field_grants SET revoked_at=clock_timestamp() WHERE id='{name_grant}';",self.database)
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.profile_field_grants WHERE id='{name_grant}' AND revoked_at IS NULL;",self.database),'0')
         revoked_name=sql(f"SELECT coalesce(display_name,'<null>') FROM app_internal.read_photobook_presence_projection({projection});",self.database)
         self.assertEqual(revoked_name,'<null>')
-        sql(f"UPDATE m01.pages SET access_mode='private' WHERE id='{page}';",self.database)
+        sql(f"UPDATE photobooks.pages SET access_mode='private' WHERE id='{page}';",self.database)
         hidden_page=sql(f"SELECT (page_order IS NULL)::text||':'||(page_title IS NULL)::text FROM app_internal.read_photobook_presence_projection({projection});",self.database)
         self.assertEqual(hidden_page,'true:true')
 
         expired_ticket='4'*64
-        sql(f"SELECT app_internal.issue_photobook_presence_ticket('{owner_hash}','{book}','{expired_ticket}'); UPDATE m01.photobook_presence_tickets SET created_at=clock_timestamp()-interval '2 seconds',expires_at=clock_timestamp()-interval '1 second' WHERE token_hash='{expired_ticket}';",self.database)
+        sql(f"SELECT app_internal.issue_photobook_presence_ticket('{owner_hash}','{book}','{expired_ticket}'); UPDATE photobooks.photobook_presence_tickets SET created_at=clock_timestamp()-interval '2 seconds',expires_at=clock_timestamp()-interval '1 second' WHERE token_hash='{expired_ticket}';",self.database)
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.resolve_photobook_presence_ticket('{expired_ticket}','{book}');",self.database),'0')
         revoked_ticket='5'*64
-        sql(f"SELECT app_internal.issue_photobook_presence_ticket('{editor_hash}','{book}','{revoked_ticket}'); UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+        sql(f"SELECT app_internal.issue_photobook_presence_ticket('{editor_hash}','{book}','{revoked_ticket}'); UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.resolve_photobook_presence_ticket('{revoked_ticket}','{book}');",self.database),'0')
         self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.issue_photobook_presence_ticket(text,uuid,text)','EXECUTE')::text||':'||has_function_privilege('ourspace_runtime','app_internal.resolve_photobook_presence_ticket(text,uuid)','EXECUTE')::text||':'||has_function_privilege('ourspace_runtime','app_internal.read_photobook_presence_projection(text,text,uuid,uuid)','EXECUTE')::text;",self.database),'true:true:true')
-        self.assertEqual(sql("SELECT has_table_privilege('ourspace_runtime','m01.photobook_presence_tickets','SELECT');",self.database),'f')
+        self.assertEqual(sql("SELECT has_table_privilege('ourspace_runtime','photobooks.photobook_presence_tickets','SELECT');",self.database),'f')
 
         # Exercise the read-only ephemeral room with real owner/editor sessions and two owner tabs.
         presence_grant=str(uuid.uuid4())
         presence_name_grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{presence_grant}','{book}','{owner}','{editor}','{space}','editor'); INSERT INTO m10.profile_field_grants(id,profile_id,field,grantee_id,space_id) VALUES ('{presence_name_grant}','{owner}','display_name','{editor}','{space}'); UPDATE m01.pages SET access_mode='inherited' WHERE id='{page}';",self.database)
-        book_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{presence_grant}','{book}','{owner}','{editor}','{space}','editor'); INSERT INTO account_platform.profile_field_grants(id,profile_id,field,grantee_id,space_id) VALUES ('{presence_name_grant}','{owner}','display_name','{editor}','{space}'); UPDATE photobooks.pages SET access_mode='inherited' WHERE id='{page}';",self.database)
+        book_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         page_two=sql(f"SELECT app_internal.create_photobook_page('{owner_hash}','{uuid.uuid4()}','{book}',{book_version},NULL,NULL);",self.database)
-        sql(f"UPDATE m01.pages SET title='Page 2',access_mode='inherited' WHERE id='{page_two}';",self.database)
+        sql(f"UPDATE photobooks.pages SET title='Page 2',access_mode='inherited' WHERE id='{page_two}';",self.database)
         owner_presence_ticket=base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('=')
         owner_presence_ticket_2=base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('=')
         editor_presence_ticket=base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('=')
@@ -4297,7 +4341,7 @@ COMMIT;""",self.database)
         self.assertTrue(measured['revokedProfileHidden'])
         self.assertTrue(measured['revokedBookClosed'])
         self.assertTrue(measured['disconnectCleanup'])
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_collaboration_updates WHERE book_id='{book}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobook_collaboration_updates WHERE book_id='{book}';",self.database),'0')
         print('M01 Book-presence WebSocket:',json.dumps(measured,sort_keys=True))
     def test_m01_owner_publication_preview(self):
         migrate(database=self.database)
@@ -4310,17 +4354,17 @@ COMMIT;""",self.database)
         partner = '10000000-0000-4000-8000-000000000002'
         space, invitation = uuid.uuid4(), uuid.uuid4()
         query(f"""BEGIN;
-            UPDATE m10.accounts SET state='active';
-            INSERT INTO m10.pairing_invitations(id,creator_id,token_hash)
+            UPDATE account_platform.accounts SET state='active';
+            INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash)
                 VALUES ('{invitation}','{owner}',repeat('a',64));
-            UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',
+            UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',
                 accepted_at=now() WHERE id='{invitation}';
-            UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=now(),ended_at=now()
+            UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=now(),ended_at=now()
                 WHERE id='{invitation}';
-            INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-            INSERT INTO m10.couple_memberships(space_id,account_id,slot)
+            INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+            INSERT INTO account_platform.couple_memberships(space_id,account_id,slot)
                 VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
-            INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES
+            INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES
                 (gen_random_uuid(),'{owner}',repeat('a',64),now()+interval '1 hour'),
                 (gen_random_uuid(),'{partner}',repeat('b',64),now()+interval '1 hour');
             COMMIT;""")
@@ -4328,7 +4372,7 @@ COMMIT;""",self.database)
             repeat('a',64),gen_random_uuid(),'Historical book',NULL,'portrait')""")
         media = query("""SELECT app_internal.register_media(repeat('b',64),gen_random_uuid(),
             'Partner image','image/jpeg','media',gen_random_uuid(),3,repeat('c',64))""")
-        query(f"""INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+        query(f"""INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
             VALUES (gen_random_uuid(),'{media}','{partner}','{owner}','{space}','viewer'),
                    (gen_random_uuid(),'{book}','{owner}','{partner}','{space}','editor')""")
         content = {'elements': [
@@ -4336,14 +4380,14 @@ COMMIT;""",self.database)
             {'id': str(uuid.uuid4()), 'type': 'image', 'mediaId': media, 'variantId': None},
             {'id': str(uuid.uuid4()), 'type': 'image', 'mediaId': media, 'variantId': str(uuid.uuid4())},
         ]}
-        query(f"""UPDATE m01.pages SET content='{json.dumps(content)}'::jsonb WHERE book_id='{book}'""")
-        first_page = query(f"SELECT id FROM m01.pages WHERE book_id='{book}'")
+        query(f"""UPDATE photobooks.pages SET content='{json.dumps(content)}'::jsonb WHERE book_id='{book}'""")
+        first_page = query(f"SELECT id FROM photobooks.pages WHERE book_id='{book}'")
         second_page = query(f"""SELECT app_internal.create_photobook_page(
             repeat('a',64),gen_random_uuid(),'{book}',1,NULL,NULL)""")
         publication = query(f"""SELECT app_internal.publish_photobook(
             repeat('a',64),gen_random_uuid(),'{book}',2,true)""")
-        query(f"""UPDATE m01.pages SET content='{{"elements":[]}}' WHERE book_id='{book}';
-            UPDATE m01.photobooks SET title='Changed draft' WHERE id='{book}'""")
+        query(f"""UPDATE photobooks.pages SET content='{{"elements":[]}}' WHERE book_id='{book}';
+            UPDATE photobooks.photobooks SET title='Changed draft' WHERE id='{book}'""")
 
         def preview(token='a', book_id=book, publication_id=publication):
             result = query(f"""SET ROLE ourspace_runtime;
@@ -4355,18 +4399,18 @@ COMMIT;""",self.database)
         snapshot = preview()
         self.assertEqual(snapshot['title'], 'Historical book')
         self.assertEqual([page['id'] for page in snapshot['pages']], [first_page, second_page])
-        query(f"""UPDATE m01.pages SET access_mode='private' WHERE id='{second_page}';
-            UPDATE m10.resources SET deleted_at=now() WHERE id='{second_page}'""")
+        query(f"""UPDATE photobooks.pages SET access_mode='private' WHERE id='{second_page}';
+            UPDATE account_platform.resources SET deleted_at=now() WHERE id='{second_page}'""")
         self.assertEqual([page['id'] for page in preview()['pages']], [first_page])
         self.assertEqual(snapshot['pages'][0]['content']['elements'], content['elements'][:2])
         self.assertIsNone(preview('b'))
         self.assertIsNone(preview(book_id=uuid.uuid4()))
         self.assertIsNone(preview(publication_id=uuid.uuid4()))
-        query(f"UPDATE m10.resource_grants SET revoked_at=now() WHERE resource_id='{media}'")
+        query(f"UPDATE account_platform.resource_grants SET revoked_at=now() WHERE resource_id='{media}'")
         filtered = preview()
         self.assertEqual(filtered['pages'][0]['content']['elements'], content['elements'][:1])
         self.assertNotIn(media, json.dumps(filtered))
-        query("UPDATE m10.sessions SET revoked_at=now() WHERE token_hash=repeat('a',64)")
+        query("UPDATE account_platform.sessions SET revoked_at=now() WHERE token_hash=repeat('a',64)")
         self.assertIsNone(preview())
 
     def test_m01_owner_publication_restore_is_atomic_and_fenced(self):
@@ -4380,17 +4424,17 @@ COMMIT;""",self.database)
         partner = '10000000-0000-4000-8000-000000000002'
         space, invitation = uuid.uuid4(), uuid.uuid4()
         query(f"""BEGIN;
-            UPDATE m10.accounts SET state='active';
-            INSERT INTO m10.pairing_invitations(id,creator_id,token_hash)
+            UPDATE account_platform.accounts SET state='active';
+            INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash)
                 VALUES ('{invitation}','{owner}',repeat('a',64));
-            UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',
+            UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',
                 accepted_at=now() WHERE id='{invitation}';
-            UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=now(),ended_at=now()
+            UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=now(),ended_at=now()
                 WHERE id='{invitation}';
-            INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-            INSERT INTO m10.couple_memberships(space_id,account_id,slot)
+            INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+            INSERT INTO account_platform.couple_memberships(space_id,account_id,slot)
                 VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
-            INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES
+            INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES
                 (gen_random_uuid(),'{owner}',repeat('a',64),now()+interval '1 hour'),
                 (gen_random_uuid(),'{partner}',repeat('b',64),now()+interval '1 hour');
             COMMIT;""")
@@ -4398,13 +4442,13 @@ COMMIT;""",self.database)
 
         book = query("""SELECT app_internal.register_photobook(
             repeat('a',64),gen_random_uuid(),'Restorable book','Before description','portrait')""")
-        page = query(f"SELECT id FROM m01.pages WHERE book_id='{book}'")
+        page = query(f"SELECT id FROM photobooks.pages WHERE book_id='{book}'")
         second_page = query(f"""SELECT app_internal.create_photobook_page(
             repeat('a',64),gen_random_uuid(),'{book}',1,NULL,NULL)""")
-        query(f"UPDATE m01.pages SET content='{{\"elements\":[{{\"id\":\"{uuid.uuid4()}\",\"type\":\"text\",\"text\":\"Second page\"}}]}}'::jsonb WHERE id='{second_page}'")
+        query(f"UPDATE photobooks.pages SET content='{{\"elements\":[{{\"id\":\"{uuid.uuid4()}\",\"type\":\"text\",\"text\":\"Second page\"}}]}}'::jsonb WHERE id='{second_page}'")
         media = query(f"""SELECT app_internal.register_media(repeat('b',64),'{uuid.uuid4()}',
             'Shared illustration','image/jpeg','media','{uuid.uuid4()}',3,repeat('c',64))""")
-        query(f"""INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+        query(f"""INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
             VALUES (gen_random_uuid(),'{media}','{partner}','{owner}','{space}','viewer'),
                    (gen_random_uuid(),'{book}','{owner}','{partner}','{space}','editor')""")
 
@@ -4416,60 +4460,60 @@ COMMIT;""",self.database)
         image_element = content['elements'][1]
         query(f"""SELECT app_internal.register_media_usage_link(
             repeat('a',64),'{uuid.uuid4()}','{media}',NULL,'M01','{page}','{image_element['id']}','photobook_page',true)""")
-        query(f"UPDATE m01.pages SET content='{json.dumps(content)}'::jsonb WHERE id='{page}'")
+        query(f"UPDATE photobooks.pages SET content='{json.dumps(content)}'::jsonb WHERE id='{page}'")
         publication = query(f"""SELECT app_internal.publish_photobook(
             repeat('a',64),'{uuid.uuid4()}','{book}',2,true)""")
-        publication_pages = query(f"SELECT pages FROM m01.photobook_publications WHERE id='{publication}'")
+        publication_pages = query(f"SELECT pages FROM photobooks.photobook_publications WHERE id='{publication}'")
         query(f"""SELECT app_internal.delete_photobook_page(
             repeat('a',64),'{uuid.uuid4()}','{book}','{second_page}',3,1,true)""")
         third_page = query(f"""SELECT app_internal.create_photobook_page(
             repeat('a',64),gen_random_uuid(),'{book}',4,NULL,NULL)""")
 
         later = {'elements': [{'id': element, 'type': 'text', 'text': 'Unsaved draft text'}]}
-        query(f"""UPDATE m01.pages SET content='{json.dumps(later)}'::jsonb,version=version+1 WHERE id='{page}';
-            UPDATE m01.photobooks SET title='Current Draft title',description='Current Draft description',
+        query(f"""UPDATE photobooks.pages SET content='{json.dumps(later)}'::jsonb,version=version+1 WHERE id='{page}';
+            UPDATE photobooks.photobooks SET title='Current Draft title',description='Current Draft description',
                 status='draft',version=version+1 WHERE id='{book}';
-            UPDATE m02.media_usage_links SET revoked_at=now(),revoked_by='{owner}'
+            UPDATE media_library.media_usage_links SET revoked_at=now(),revoked_by='{owner}'
                 WHERE consumer_module='M01' AND consumer_resource_id='{page}' AND revoked_at IS NULL;
-            UPDATE m10.resource_grants SET revoked_at=now()
+            UPDATE account_platform.resource_grants SET revoked_at=now()
                 WHERE resource_id='{media}' AND grantee_id='{owner}' AND revoked_at IS NULL;""")
-        expected_version = query(f"SELECT version FROM m01.photobooks WHERE id='{book}'")
+        expected_version = query(f"SELECT version FROM photobooks.photobooks WHERE id='{book}'")
         command = str(uuid.uuid4())
 
         with self.assertRaises(subprocess.CalledProcessError):
             query(f"""SET ROLE ourspace_runtime; SELECT app_internal.restore_photobook_publication(
                 repeat('a',64),'{command}','{book}','{publication}',{expected_version},true)""")
-        self.assertEqual(query(f"SELECT version FROM m01.photobooks WHERE id='{book}'"), expected_version)
-        self.assertEqual(query(f"SELECT title FROM m01.photobooks WHERE id='{book}'"), 'Current Draft title')
-        self.assertEqual(query(f"SELECT count(*) FROM m01.photobook_draft_revisions WHERE book_id='{book}'"), '0')
-        self.assertEqual(query(f"SELECT count(*) FROM m10.resources WHERE id IN ('{second_page}','{third_page}') AND deleted_at IS NULL"), '1')
+        self.assertEqual(query(f"SELECT version FROM photobooks.photobooks WHERE id='{book}'"), expected_version)
+        self.assertEqual(query(f"SELECT title FROM photobooks.photobooks WHERE id='{book}'"), 'Current Draft title')
+        self.assertEqual(query(f"SELECT count(*) FROM photobooks.photobook_draft_revisions WHERE book_id='{book}'"), '0')
+        self.assertEqual(query(f"SELECT count(*) FROM account_platform.resources WHERE id IN ('{second_page}','{third_page}') AND deleted_at IS NULL"), '1')
 
-        query(f"""INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+        query(f"""INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
             VALUES (gen_random_uuid(),'{media}','{partner}','{owner}','{space}','viewer')""")
         restored_revision = query(f"""SET ROLE ourspace_runtime; SELECT app_internal.restore_photobook_publication(
             repeat('a',64),'{command}','{book}','{publication}',{expected_version},true)""")
 
-        self.assertEqual(query(f"SELECT title||':'||status FROM m01.photobooks WHERE id='{book}'"),
+        self.assertEqual(query(f"SELECT title||':'||status FROM photobooks.photobooks WHERE id='{book}'"),
                          'Restorable book:draft')
-        self.assertEqual(json.loads(query(f"SELECT content FROM m01.pages WHERE id='{page}'")), content)
-        self.assertEqual(query(f"SELECT collaboration_generation FROM m01.pages WHERE id='{page}'"), '2')
-        self.assertEqual(query(f"SELECT collaboration_generation FROM m01.pages WHERE id='{second_page}'"), '2')
-        self.assertEqual(query(f"SELECT count(*) FROM m10.resources WHERE id IN ('{page}','{second_page}') AND deleted_at IS NULL"), '2')
-        self.assertEqual(query(f"SELECT deleted_at IS NOT NULL FROM m10.resources WHERE id='{third_page}'"), 't')
-        self.assertEqual(query(f"SELECT restored_at IS NOT NULL FROM m01.page_recoveries WHERE page_id='{second_page}'"), 't')
-        self.assertEqual(query(f"SELECT restored_at IS NULL FROM m01.page_recoveries WHERE page_id='{third_page}'"), 't')
-        self.assertEqual(query(f"SELECT generation FROM m01.photobook_collaboration_archives WHERE page_id='{page}'"), '1')
-        self.assertEqual(query(f"SELECT count(*) FROM m01.photobook_collaboration_archives WHERE page_id='{second_page}'"), '1')
-        self.assertEqual(query(f"""SELECT count(*) FROM m02.media_usage_links
+        self.assertEqual(json.loads(query(f"SELECT content FROM photobooks.pages WHERE id='{page}'")), content)
+        self.assertEqual(query(f"SELECT collaboration_generation FROM photobooks.pages WHERE id='{page}'"), '2')
+        self.assertEqual(query(f"SELECT collaboration_generation FROM photobooks.pages WHERE id='{second_page}'"), '2')
+        self.assertEqual(query(f"SELECT count(*) FROM account_platform.resources WHERE id IN ('{page}','{second_page}') AND deleted_at IS NULL"), '2')
+        self.assertEqual(query(f"SELECT deleted_at IS NOT NULL FROM account_platform.resources WHERE id='{third_page}'"), 't')
+        self.assertEqual(query(f"SELECT restored_at IS NOT NULL FROM photobooks.page_recoveries WHERE page_id='{second_page}'"), 't')
+        self.assertEqual(query(f"SELECT restored_at IS NULL FROM photobooks.page_recoveries WHERE page_id='{third_page}'"), 't')
+        self.assertEqual(query(f"SELECT generation FROM photobooks.photobook_collaboration_archives WHERE page_id='{page}'"), '1')
+        self.assertEqual(query(f"SELECT count(*) FROM photobooks.photobook_collaboration_archives WHERE page_id='{second_page}'"), '1')
+        self.assertEqual(query(f"""SELECT count(*) FROM media_library.media_usage_links
             WHERE consumer_resource_id='{page}' AND placement_id='{image_element['id']}'
               AND revoked_at IS NULL"""), '1')
         self.assertEqual(query(f"""SELECT string_agg(reason,',' ORDER BY revision_number)
-            FROM m01.photobook_draft_revisions WHERE book_id='{book}'"""), 'before_restore,restore')
-        self.assertIn('Unsaved draft text', query(f"""SELECT snapshot FROM m01.photobook_draft_revisions
+            FROM photobooks.photobook_draft_revisions WHERE book_id='{book}'"""), 'before_restore,restore')
+        self.assertIn('Unsaved draft text', query(f"""SELECT snapshot FROM photobooks.photobook_draft_revisions
             WHERE book_id='{book}' AND reason='before_restore'"""))
-        self.assertIn(second_page, query(f"""SELECT snapshot FROM m01.photobook_draft_revisions
+        self.assertIn(second_page, query(f"""SELECT snapshot FROM photobooks.photobook_draft_revisions
             WHERE book_id='{book}' AND reason='before_restore'"""))
-        self.assertEqual(query(f"""SELECT count(*) FROM m01.photobook_publications
+        self.assertEqual(query(f"""SELECT count(*) FROM photobooks.photobook_publications
             WHERE id='{publication}' AND pages='{publication_pages}'::jsonb"""), '1')
         self.assertEqual(query(f"""SET ROLE ourspace_runtime;
             SELECT app_internal.restore_photobook_publication(
@@ -4479,19 +4523,19 @@ COMMIT;""",self.database)
             query(f"""SET ROLE ourspace_runtime; SELECT app_internal.restore_photobook_publication(
                 repeat('b',64),'{uuid.uuid4()}','{book}','{publication}',{expected_version},true)""")
         with self.assertRaises(subprocess.CalledProcessError):
-            query(f"UPDATE m01.photobook_publications SET title='changed' WHERE id='{publication}'")
+            query(f"UPDATE photobooks.photobook_publications SET title='changed' WHERE id='{publication}'")
         with self.assertRaises(subprocess.CalledProcessError):
-            query(f"UPDATE m01.photobook_draft_revisions SET snapshot='{{}}' WHERE id='{restored_revision}'")
+            query(f"UPDATE photobooks.photobook_draft_revisions SET snapshot='{{}}' WHERE id='{restored_revision}'")
 
     def test_m01_owner_publication_milestones(self):
         migrate(database=self.database)
         seed(self.database)
         def query(statement):
             return sql(statement, self.database)
-        query("UPDATE m10.accounts SET state='active'")
+        query("UPDATE account_platform.accounts SET state='active'")
         for slot, token in [(1, 'a'), (2, 'b')]:
             account = f"10000000-0000-4000-8000-00000000000{slot}"
-            query(f"""INSERT INTO m10.sessions(id,account_id,token_hash,expires_at)
+            query(f"""INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at)
                 VALUES(gen_random_uuid(),'{account}',repeat('{token}',64),now()+interval '1 hour')""")
         book = query("""SELECT app_internal.register_photobook(
             repeat('a',64),gen_random_uuid(),'History test',NULL,'portrait')""")
@@ -4511,10 +4555,10 @@ COMMIT;""",self.database)
         self.assertEqual(history('a', '3'), ['2', '1'])
         self.assertEqual(history('b'), [])
         self.assertEqual(history('x'), [])
-        query(f"UPDATE m10.resources SET deleted_at=now() WHERE id='{book}'")
+        query(f"UPDATE account_platform.resources SET deleted_at=now() WHERE id='{book}'")
         self.assertEqual(history('a'), [])
-        query(f"UPDATE m10.resources SET deleted_at=NULL WHERE id='{book}'")
-        query("UPDATE m10.sessions SET revoked_at=now() WHERE token_hash=repeat('a',64)")
+        query(f"UPDATE account_platform.resources SET deleted_at=NULL WHERE id='{book}'")
+        query("UPDATE account_platform.sessions SET revoked_at=now() WHERE token_hash=repeat('a',64)")
         self.assertEqual(history('a'), [])
 
     def test_m01_photobook_private_create_list_and_opening_page(self):
@@ -4524,15 +4568,15 @@ COMMIT;""",self.database)
         b='10000000-0000-4000-8000-000000000002'
         space,invitation=[str(uuid.uuid4()) for _ in range(2)]
         sql(f"""BEGIN;
-        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
-        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+        INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+        UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
         COMMIT;""",self.database)
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='photobook_probe_'+uuid.uuid4().hex
         sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.list_photobooks(text),app_internal.read_photobook(text,uuid),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.set_photobook_publish_grant(text,uuid,uuid,uuid,boolean,bigint,boolean),app_internal.edit_photobook_page_text(text,uuid,uuid,uuid,bigint,uuid,text,text,boolean),app_internal.edit_photobook_canvas_text(text,uuid,uuid,uuid,bigint,uuid,text,boolean),app_internal.edit_photobook_canvas_typography(text,uuid,uuid,uuid,bigint,uuid,text,integer,text,text,boolean),app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean),app_internal.set_photobook_page_image_crop(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean),app_internal.set_photobook_page_element_state(text,uuid,uuid,uuid,bigint,uuid,boolean,boolean,boolean),app_internal.update_photobook_page_element_transform(text,uuid,uuid,uuid,bigint,uuid,numeric,text,boolean),app_internal.set_photobook_page_access_mode(text,uuid,uuid,uuid,bigint,text,boolean),app_internal.photobook_page_manager_state(text,uuid),app_internal.create_photobook_page(text,uuid,uuid,bigint,uuid,bigint),app_internal.reorder_photobook_pages(text,uuid,uuid,bigint,jsonb),app_internal.delete_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.restore_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.can_read_photobook_page(text,uuid,uuid) TO {role};',self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
@@ -4547,7 +4591,7 @@ COMMIT;""",self.database)
         book=register(first_command)
         repeated=register(first_command)
         self.assertEqual(book,repeated)
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.pages WHERE book_id='{book}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.pages WHERE book_id='{book}';",self.database),'1')
         page=detail(book)['pages'][0]['id']
         owner_page_state=json.loads(sql(f"SET ROLE {role}; SELECT row_to_json(s) FROM app_internal.photobook_page_manager_state(repeat('a',64),'{book}') s;",self.database))
         self.assertTrue(owner_page_state['can_manage_pages'])
@@ -4557,20 +4601,20 @@ COMMIT;""",self.database)
         legacy_element=str(uuid.uuid4())
         text_element=str(uuid.uuid4())
         canvas_text_element=str(uuid.uuid4())
-        sql(f"UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{legacy_element}','type','sticker','emoji','🌙'),jsonb_build_object('id','{canvas_text_element}','type','text','text','Canvas before','role','canvas'))) WHERE id='{page}';",self.database)
-        self.assertEqual(sql(f"SELECT owner_id FROM m01.photobooks WHERE id='{book}' AND title='First book';",self.database),a)
+        sql(f"UPDATE photobooks.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{legacy_element}','type','sticker','emoji','🌙'),jsonb_build_object('id','{canvas_text_element}','type','text','text','Canvas before','role','canvas'))) WHERE id='{page}';",self.database)
+        self.assertEqual(sql(f"SELECT owner_id FROM photobooks.photobooks WHERE id='{book}' AND title='First book';",self.database),a)
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{first_command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{first_command}';",self.database),'1')
         second=register(str(uuid.uuid4()),title='First book',orientation='landscape')
         self.assertNotEqual(second,book)
-        self.assertEqual(sql(f"SELECT orientation FROM m01.photobooks WHERE id='{second}';",self.database),'landscape')
+        self.assertEqual(sql(f"SELECT orientation FROM photobooks.photobooks WHERE id='{second}';",self.database),'landscape')
         self.assertEqual({entry['id'] for entry in listing()},{book,second})
         self.assertEqual(listing('b'),[])
         self.assertIsNone(detail(book,'b'))
         commenter_publication=sql(f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('a',64),'{uuid.uuid4()}','{second}',1,true);",self.database)
         self.assertTrue(commenter_publication)
         commenter_grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{commenter_grant}','{second}','{a}','{b}','{space}','commenter');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{commenter_grant}','{second}','{a}','{b}','{space}','commenter');",self.database)
         self.assertIn(second,{entry['id'] for entry in listing('b')})
         commenter_detail=detail(second,'b')
         self.assertEqual(commenter_detail['status'],'published')
@@ -4584,38 +4628,38 @@ COMMIT;""",self.database)
         snapshot_publish_command=str(uuid.uuid4())
         self.assertTrue(sql(f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('a',64),'{snapshot_publish_command}','{snapshot_book}',2,true);",self.database))
         snapshot_book_grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{snapshot_book_grant}','{snapshot_book}','{a}','{b}','{space}','viewer');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{snapshot_book_grant}','{snapshot_book}','{a}','{b}','{space}','viewer');",self.database)
         published_before=detail(snapshot_book,'b')
         self.assertEqual({item['id'] for item in published_before['pages']},{snapshot_page,snapshot_page_2})
-        delete_snapshot_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{snapshot_book}';",self.database))
+        delete_snapshot_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{snapshot_book}';",self.database))
         delete_snapshot_command=str(uuid.uuid4())
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.delete_photobook_page(repeat('a',64),'{delete_snapshot_command}','{snapshot_book}','{snapshot_page_2}',{delete_snapshot_version},1,true);",self.database),snapshot_page_2)
         self.assertEqual(detail(snapshot_book,'b')['pages'],published_before['pages'])
-        restore_snapshot_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{snapshot_book}';",self.database))
+        restore_snapshot_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{snapshot_book}';",self.database))
         restore_snapshot_command=str(uuid.uuid4())
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.restore_photobook_page(repeat('a',64),'{restore_snapshot_command}','{snapshot_book}','{snapshot_page_2}',{restore_snapshot_version},2,true);",self.database),snapshot_page_2)
         self.assertEqual(detail(snapshot_book,'b')['pages'],published_before['pages'])
-        snapshot_page_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{snapshot_page_2}';",self.database))
+        snapshot_page_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{snapshot_page_2}';",self.database))
         snapshot_page_access_command=str(uuid.uuid4())
-        snapshot_book_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{snapshot_book}';",self.database))
+        snapshot_book_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{snapshot_book}';",self.database))
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_access_mode(repeat('a',64),'{snapshot_page_access_command}','{snapshot_book}','{snapshot_page_2}',{snapshot_page_version},'private',true);",self.database),snapshot_page_2)
         self.assertEqual(len(detail(snapshot_book,'b')['pages']),1)
         snapshot_page_grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{snapshot_page_grant}','{snapshot_page_2}','{a}','{b}','{space}','viewer');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{snapshot_page_grant}','{snapshot_page_2}','{a}','{b}','{space}','viewer');",self.database)
         self.assertEqual(len(detail(snapshot_book,'b')['pages']),2)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{snapshot_page_grant}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{snapshot_page_grant}';",self.database)
         self.assertEqual(len(detail(snapshot_book,'b')['pages']),1)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{snapshot_book_grant}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{snapshot_book_grant}';",self.database)
         self.assertIsNone(detail(snapshot_book,'b'))
 
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{commenter_grant}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{commenter_grant}';",self.database)
         self.assertNotIn(second,{entry['id'] for entry in listing('b')})
         self.assertIsNone(detail(second,'b'))
         grant=str(uuid.uuid4())
         self.assertNotIn(book,{entry['id'] for entry in listing('b')})
         self.assertIsNone(detail(book,'b'))
         editor_grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{editor_grant}','{book}','{a}','{b}','{space}','editor');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{editor_grant}','{book}','{a}','{b}','{space}','editor');",self.database)
         editor_page_state=json.loads(sql(f"SET ROLE {role}; SELECT row_to_json(s) FROM app_internal.photobook_page_manager_state(repeat('b',64),'{book}') s;",self.database))
         self.assertTrue(editor_page_state['can_manage_pages'])
         self.assertFalse(editor_page_state['can_manage_page_access'])
@@ -4628,7 +4672,7 @@ COMMIT;""",self.database)
         set_publish_sql=f"SET ROLE {role}; SELECT app_internal.set_photobook_publish_grant(repeat('a',64),'{grant_publish_command}','{book}','{b}',true,1,true);"
         self.assertEqual(sql(set_publish_sql,self.database),'t')
         self.assertEqual(sql(set_publish_sql,self.database),'t')
-        self.assertEqual(sql(f"SELECT can_publish FROM m10.resource_grants WHERE id='{editor_grant}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT can_publish FROM account_platform.resource_grants WHERE id='{editor_grant}';",self.database),'t')
         revoke_publish_command=str(uuid.uuid4())
         revoke_publish_sql=f"SET ROLE {role}; SELECT app_internal.set_photobook_publish_grant(repeat('a',64),'{revoke_publish_command}','{book}','{b}',false,2,true);"
         self.assertEqual(sql(revoke_publish_sql,self.database),'t')
@@ -4643,9 +4687,9 @@ COMMIT;""",self.database)
         edit_sql=f"SET ROLE {role}; SELECT app_internal.edit_photobook_page_text(repeat('b',64),'{edit_command}','{book}','{page}',1,'{text_element}','Editor draft','Visible only in draft',true);"
         self.assertEqual(sql(edit_sql,self.database),page)
         self.assertEqual(sql(edit_sql,self.database),page)
-        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),'2')
-        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'draft')
-        elements=json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database))
+        self.assertEqual(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database),'2')
+        self.assertEqual(sql(f"SELECT status FROM photobooks.photobooks WHERE id='{book}';",self.database),'draft')
+        elements=json.loads(sql(f"SELECT content->'elements' FROM photobooks.pages WHERE id='{page}';",self.database))
         self.assertEqual({item['id'] for item in elements},{legacy_element,canvas_text_element,text_element})
         self.assertEqual(detail(book,'b')['pages'][0]['title'],'Editor draft')
         self.assertEqual(detail(book,'b')['pages'][0]['content']['elements'][-1]['id'],text_element)
@@ -4654,8 +4698,8 @@ COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_access_mode(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',2,'private',true);",self.database)
         self.assertEqual(detail(book,'a')['pages'][0]['title'],'Editor draft')
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{editor_grant}';",self.database)
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{book}','{a}','{b}','{space}','viewer');",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{editor_grant}';",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{book}','{a}','{b}','{space}','viewer');",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.edit_photobook_page_text(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',2,'{text_element}','Viewer edit','Rejected',true);",self.database)
         owner_edit_command=str(uuid.uuid4())
@@ -4674,7 +4718,7 @@ COMMIT;""",self.database)
         self.assertEqual(sql(private_sql,self.database),page)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_access_mode(repeat('a',64),'{private_command}','{book}','{page}',3,'inherited',true);",self.database)
-        self.assertEqual(sql(f"SELECT access_mode||':'||version FROM m01.pages WHERE id='{page}';",self.database),'private:4')
+        self.assertEqual(sql(f"SELECT access_mode||':'||version FROM photobooks.pages WHERE id='{page}';",self.database),'private:4')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{private_command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{private_command}';",self.database),'1')
         with self.assertRaises(subprocess.CalledProcessError):
@@ -4687,48 +4731,48 @@ COMMIT;""",self.database)
         restore_sql=f"SET ROLE {role}; SELECT app_internal.set_photobook_page_access_mode(repeat('a',64),'{restore_command}','{book}','{page}',4,'inherited',true);"
         self.assertEqual(sql(restore_sql,self.database),page)
         self.assertEqual(detail(book,'b')['pages'][0]['title'],'Page 1')
-        sql(f"UPDATE m01.pages SET title='Draft changed' WHERE id='{page}';",self.database)
+        sql(f"UPDATE photobooks.pages SET title='Draft changed' WHERE id='{page}';",self.database)
         self.assertEqual(detail(book,'b')['pages'][0]['title'],'Page 1')
         self.assertEqual(detail(book,'a')['pages'][0]['title'],'Draft changed')
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"UPDATE m01.photobook_publications SET title='tampered' WHERE id='{publication}';",self.database)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+            sql(f"UPDATE photobooks.photobook_publications SET title='tampered' WHERE id='{publication}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
         self.assertNotIn(book,{entry['id'] for entry in listing('b')})
         self.assertIsNone(detail(book,'b'))
         with self.assertRaises(subprocess.CalledProcessError):
             register(first_command,title='Different book')
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"SET ROLE {role}; SELECT count(*) FROM m01.photobooks;",self.database)
+            sql(f"SET ROLE {role}; SELECT count(*) FROM photobooks.photobooks;",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             register(str(uuid.uuid4()),title='  ')
 
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{book}','{a}','{b}','{space}','editor');",self.database)
-        shared_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{book}','{a}','{b}','{space}','editor');",self.database)
+        shared_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         concurrent_commands=[str(uuid.uuid4()),str(uuid.uuid4())]
         def add_page_as(index,token):
             return sql(f"SET ROLE {role}; SELECT app_internal.create_photobook_page(repeat('{token}',64),'{concurrent_commands[index]}','{book}',{shared_version},NULL,NULL);",self.database)
         with ThreadPoolExecutor(max_workers=2) as pool:
             concurrent_pages=list(pool.map(lambda args:add_page_as(*args),[(0,'a'),(1,'b')]))
         self.assertEqual(len(set(concurrent_pages)),2)
-        self.assertEqual(sql(f"SELECT string_agg(page_order::text,',' ORDER BY page_order) FROM m01.pages WHERE book_id='{book}';",self.database),'1,2,3')
+        self.assertEqual(sql(f"SELECT string_agg(page_order::text,',' ORDER BY page_order) FROM photobooks.pages WHERE book_id='{book}';",self.database),'1,2,3')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id IN ('{concurrent_commands[0]}','{concurrent_commands[1]}');",self.database),'2')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id IN ('{concurrent_commands[0]}','{concurrent_commands[1]}');",self.database),'2')
         self.assertEqual(add_page_as(0,'a'),concurrent_pages[0])
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.create_photobook_page(repeat('a',64),'{concurrent_commands[0]}','{book}',{shared_version},'{page}',5);",self.database)
 
-        page_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database))
+        page_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database))
         private_command=str(uuid.uuid4())
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_access_mode(repeat('a',64),'{private_command}','{book}','{page}',{page_version},'private',true);",self.database),page)
         page_version+=1
         page_editor_grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{page_editor_grant}','{page}','{a}','{b}','{space}','editor');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{page_editor_grant}','{page}','{a}','{b}','{space}','editor');",self.database)
         canvas_edit_command=str(uuid.uuid4())
         canvas_edit_sql=f"SET ROLE {role}; SELECT app_internal.edit_photobook_canvas_text(repeat('b',64),'{canvas_edit_command}','{book}','{page}',{page_version},'{canvas_text_element}','Shared private caption',true);"
         self.assertEqual(sql(canvas_edit_sql,self.database),page)
         self.assertEqual(sql(canvas_edit_sql,self.database),page)
         page_version+=1
-        self.assertEqual(sql(f"SELECT value->>'text' FROM m01.pages CROSS JOIN LATERAL jsonb_array_elements(content->'elements') AS item(value) WHERE m01.pages.id='{page}' AND value->>'id'='{canvas_text_element}';",self.database),'Shared private caption')
+        self.assertEqual(sql(f"SELECT value->>'text' FROM photobooks.pages CROSS JOIN LATERAL jsonb_array_elements(content->'elements') AS item(value) WHERE photobooks.pages.id='{page}' AND value->>'id'='{canvas_text_element}';",self.database),'Shared private caption')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{canvas_edit_command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{canvas_edit_command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{canvas_edit_command}';",self.database),'1')
@@ -4737,29 +4781,29 @@ COMMIT;""",self.database)
         self.assertEqual(sql(typography_sql,self.database),page)
         self.assertEqual(sql(typography_sql,self.database),page)
         page_version+=1
-        self.assertEqual(sql(f"SELECT concat_ws(':',value->'typography'->>'fontFamily',value->'typography'->>'fontSize',value->'typography'->>'color',value->'typography'->>'textAlign') FROM m01.pages CROSS JOIN LATERAL jsonb_array_elements(content->'elements') AS item(value) WHERE m01.pages.id='{page}' AND value->>'id'='{canvas_text_element}';",self.database),'Georgia:30:#336699:center')
+        self.assertEqual(sql(f"SELECT concat_ws(':',value->'typography'->>'fontFamily',value->'typography'->>'fontSize',value->'typography'->>'color',value->'typography'->>'textAlign') FROM photobooks.pages CROSS JOIN LATERAL jsonb_array_elements(content->'elements') AS item(value) WHERE photobooks.pages.id='{page}' AND value->>'id'='{canvas_text_element}';",self.database),'Georgia:30:#336699:center')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{typography_command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{typography_command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{typography_command}';",self.database),'1')
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{page_editor_grant}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{page_editor_grant}';",self.database)
         revoked_edit_version=page_version
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.edit_photobook_canvas_text(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',{revoked_edit_version},'{canvas_text_element}','Revoked private edit',true);",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.edit_photobook_canvas_typography(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',{revoked_edit_version},'{canvas_text_element}','Arial',20,'#FFFFFF','left',true);",self.database)
-        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),str(revoked_edit_version))
-        self.assertEqual(sql(f"SELECT value->>'text' FROM m01.pages CROSS JOIN LATERAL jsonb_array_elements(content->'elements') AS item(value) WHERE m01.pages.id='{page}' AND value->>'id'='{canvas_text_element}';",self.database),'Shared private caption')
+        self.assertEqual(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database),str(revoked_edit_version))
+        self.assertEqual(sql(f"SELECT value->>'text' FROM photobooks.pages CROSS JOIN LATERAL jsonb_array_elements(content->'elements') AS item(value) WHERE photobooks.pages.id='{page}' AND value->>'id'='{canvas_text_element}';",self.database),'Shared private caption')
         page_editor_grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{page_editor_grant}','{page}','{a}','{b}','{space}','editor');",self.database)
-        book_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{page_editor_grant}','{page}','{a}','{b}','{space}','editor');",self.database)
+        book_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         duplicate_command=str(uuid.uuid4())
         duplicate_sql=f"SET ROLE {role}; SELECT app_internal.create_photobook_page(repeat('b',64),'{duplicate_command}','{book}',{book_version},'{page}',{page_version});"
         duplicate=sql(duplicate_sql,self.database)
         self.assertEqual(sql(duplicate_sql,self.database),duplicate)
-        self.assertEqual(sql(f"SELECT access_mode FROM m01.pages WHERE id='{duplicate}';",self.database),'private')
-        self.assertEqual(sql(f"SELECT count(*) FROM m10.resource_grants WHERE resource_id='{duplicate}' AND revoked_at IS NULL;",self.database),'0')
-        original_element=sql(f"SELECT content->'elements'->0->>'id' FROM m01.pages WHERE id='{page}';",self.database)
-        copied_element=sql(f"SELECT content->'elements'->0->>'id' FROM m01.pages WHERE id='{duplicate}';",self.database)
+        self.assertEqual(sql(f"SELECT access_mode FROM photobooks.pages WHERE id='{duplicate}';",self.database),'private')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{duplicate}' AND revoked_at IS NULL;",self.database),'0')
+        original_element=sql(f"SELECT content->'elements'->0->>'id' FROM photobooks.pages WHERE id='{page}';",self.database)
+        copied_element=sql(f"SELECT content->'elements'->0->>'id' FROM photobooks.pages WHERE id='{duplicate}';",self.database)
         self.assertNotEqual(original_element,copied_element)
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{duplicate_command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{duplicate_command}';",self.database),'1')
@@ -4767,25 +4811,25 @@ COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.create_photobook_page(repeat('b',64),'{uuid.uuid4()}','{book}',{book_version},'{page}',{page_version-1});",self.database)
 
-        original_order=json.loads(sql(f"SELECT json_agg(json_build_object('id',p.id,'version',p.version,'title',p.title,'content',p.content,'access_mode',p.access_mode) ORDER BY p.page_order)::text FROM m01.pages p JOIN m10.resources r ON r.id=p.id WHERE p.book_id='{book}' AND r.deleted_at IS NULL;",self.database))
+        original_order=json.loads(sql(f"SELECT json_agg(json_build_object('id',p.id,'version',p.version,'title',p.title,'content',p.content,'access_mode',p.access_mode) ORDER BY p.page_order)::text FROM photobooks.pages p JOIN account_platform.resources r ON r.id=p.id WHERE p.book_id='{book}' AND r.deleted_at IS NULL;",self.database))
         reverse_order=[{'id':item['id'],'version':item['version']} for item in reversed(original_order)]
         order_json=json.dumps(reverse_order,separators=(',',':'))
-        reorder_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        reorder_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.reorder_photobook_pages(repeat('b',64),'{uuid.uuid4()}','{book}',{reorder_version},'{order_json}'::jsonb);",self.database)
-        editor_order=json.loads(sql(f"SELECT json_agg(json_build_object('id',p.id,'version',p.version) ORDER BY p.page_order)::text FROM m01.pages p JOIN m10.resources r ON r.id=p.id WHERE p.book_id='{book}' AND r.deleted_at IS NULL AND (p.access_mode='inherited' OR EXISTS (SELECT 1 FROM m10.resource_grants g JOIN m10.couple_spaces s ON s.id=g.space_id WHERE g.resource_id=p.id AND g.grantee_id='{b}' AND g.role='editor' AND g.revoked_at IS NULL AND s.state='active'));",self.database))
-        hidden_page_order=int(sql(f"SELECT page_order FROM m01.pages WHERE id='{duplicate}';",self.database))
+        editor_order=json.loads(sql(f"SELECT json_agg(json_build_object('id',p.id,'version',p.version) ORDER BY p.page_order)::text FROM photobooks.pages p JOIN account_platform.resources r ON r.id=p.id WHERE p.book_id='{book}' AND r.deleted_at IS NULL AND (p.access_mode='inherited' OR EXISTS (SELECT 1 FROM account_platform.resource_grants g JOIN account_platform.couple_spaces s ON s.id=g.space_id WHERE g.resource_id=p.id AND g.grantee_id='{b}' AND g.role='editor' AND g.revoked_at IS NULL AND s.state='active'));",self.database))
+        hidden_page_order=int(sql(f"SELECT page_order FROM photobooks.pages WHERE id='{duplicate}';",self.database))
         editor_reorder_command=str(uuid.uuid4())
         editor_reorder_sql=f"SET ROLE {role}; SELECT app_internal.reorder_photobook_pages(repeat('b',64),'{editor_reorder_command}','{book}',{reorder_version},'{json.dumps(list(reversed(editor_order)),separators=(',',':'))}'::jsonb);"
         self.assertEqual(sql(editor_reorder_sql,self.database),'t')
         self.assertEqual([item['id'] for item in detail(book,'b')['pages']],[item['id'] for item in reversed(editor_order)])
-        self.assertEqual(sql(f"SELECT page_order FROM m01.pages WHERE id='{duplicate}';",self.database),str(hidden_page_order))
-        reorder_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        self.assertEqual(sql(f"SELECT page_order FROM photobooks.pages WHERE id='{duplicate}';",self.database),str(hidden_page_order))
+        reorder_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         reorder_command=str(uuid.uuid4())
         reorder_sql=f"SET ROLE {role}; SELECT app_internal.reorder_photobook_pages(repeat('a',64),'{reorder_command}','{book}',{reorder_version},'{order_json}'::jsonb);"
         self.assertEqual(sql(reorder_sql,self.database),'t')
         self.assertEqual(sql(reorder_sql,self.database),'t')
-        reordered=json.loads(sql(f"SELECT json_agg(json_build_object('id',p.id,'version',p.version,'title',p.title,'content',p.content,'access_mode',p.access_mode) ORDER BY p.page_order)::text FROM m01.pages p JOIN m10.resources r ON r.id=p.id WHERE p.book_id='{book}' AND r.deleted_at IS NULL;",self.database))
+        reordered=json.loads(sql(f"SELECT json_agg(json_build_object('id',p.id,'version',p.version,'title',p.title,'content',p.content,'access_mode',p.access_mode) ORDER BY p.page_order)::text FROM photobooks.pages p JOIN account_platform.resources r ON r.id=p.id WHERE p.book_id='{book}' AND r.deleted_at IS NULL;",self.database))
         self.assertEqual([item['id'] for item in reordered],[item['id'] for item in reversed(original_order)])
         self.assertEqual(reordered,[item for item in reversed(original_order)])
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{reorder_command}';",self.database),'1')
@@ -4793,26 +4837,26 @@ COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.reorder_photobook_pages(repeat('a',64),'{stale_command}','{book}',{reorder_version},'{order_json}'::jsonb);",self.database)
         restore_order=[{'id':item['id'],'version':item['version']} for item in original_order]
-        current_book_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        current_book_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.reorder_photobook_pages(repeat('a',64),'{uuid.uuid4()}','{book}',{current_book_version},'{json.dumps(restore_order,separators=(',',':'))}'::jsonb);",self.database),'t')
 
         editor_add_command=str(uuid.uuid4())
-        editor_add_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        editor_add_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         editor_page=sql(f"SET ROLE {role}; SELECT app_internal.create_photobook_page(repeat('b',64),'{editor_add_command}','{book}',{editor_add_version},NULL,NULL);",self.database)
-        editor_delete_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        editor_delete_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         editor_delete_command=str(uuid.uuid4())
         editor_delete_sql=f"SET ROLE {role}; SELECT app_internal.delete_photobook_page(repeat('b',64),'{editor_delete_command}','{book}','{editor_page}',{editor_delete_version},1,true);"
         self.assertEqual(sql(editor_delete_sql,self.database),editor_page)
         self.assertEqual(sql(f"SELECT app_internal.can_read_photobook_page(repeat('b',64),'{book}','{editor_page}');",self.database),'f')
-        editor_restore_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        editor_restore_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         editor_restore_command=str(uuid.uuid4())
         editor_restore_sql=f"SET ROLE {role}; SELECT app_internal.restore_photobook_page(repeat('b',64),'{editor_restore_command}','{book}','{editor_page}',{editor_restore_version},2,true);"
         self.assertEqual(sql(editor_restore_sql,self.database),editor_page)
         self.assertEqual(sql(f"SELECT app_internal.can_read_photobook_page(repeat('b',64),'{book}','{editor_page}');",self.database),'t')
 
-        before=json.loads(sql(f"SELECT row_to_json(p) FROM m01.pages p WHERE p.id='{duplicate}';",self.database))
+        before=json.loads(sql(f"SELECT row_to_json(p) FROM photobooks.pages p WHERE p.id='{duplicate}';",self.database))
         before_order=before['page_order']
-        before_book_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        before_book_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.delete_photobook_page(repeat('b',64),'{uuid.uuid4()}','{book}','{duplicate}',{before_book_version},{before['version']},true);",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
@@ -4821,50 +4865,50 @@ COMMIT;""",self.database)
         delete_sql=f"SET ROLE {role}; SELECT app_internal.delete_photobook_page(repeat('a',64),'{delete_command}','{book}','{duplicate}',{before_book_version},{before['version']},true);"
         self.assertEqual(sql(delete_sql,self.database),duplicate)
         self.assertEqual(sql(delete_sql,self.database),duplicate)
-        self.assertEqual(sql(f"SELECT deleted_at IS NOT NULL FROM m10.resources WHERE id='{duplicate}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT deleted_at IS NOT NULL FROM account_platform.resources WHERE id='{duplicate}';",self.database),'t')
         self.assertEqual(sql(f"SELECT app_internal.can_read_photobook_page(repeat('a',64),'{book}','{duplicate}');",self.database),'f')
         manager=json.loads(sql(f"SET ROLE {role}; SELECT row_to_json(s) FROM app_internal.photobook_page_manager_state(repeat('a',64),'{book}') s;",self.database))
         self.assertEqual(manager['deleted_pages'][0]['id'],duplicate)
         self.assertEqual(manager['deleted_pages'][0]['pageOrder'],before_order)
-        active_order=json.loads(sql(f"SELECT json_agg(json_build_object('id',p.id,'version',p.version) ORDER BY p.page_order)::text FROM m01.pages p JOIN m10.resources r ON r.id=p.id WHERE p.book_id='{book}' AND r.deleted_at IS NULL;",self.database))
-        active_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        active_order=json.loads(sql(f"SELECT json_agg(json_build_object('id',p.id,'version',p.version) ORDER BY p.page_order)::text FROM photobooks.pages p JOIN account_platform.resources r ON r.id=p.id WHERE p.book_id='{book}' AND r.deleted_at IS NULL;",self.database))
+        active_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.reorder_photobook_pages(repeat('a',64),'{uuid.uuid4()}','{book}',{active_version},'{json.dumps(list(reversed(active_order)),separators=(',',':'))}'::jsonb);",self.database),'t')
-        self.assertEqual(sql(f"SELECT string_agg(page_order::text,',' ORDER BY page_order) FROM m01.pages p JOIN m10.resources r ON r.id=p.id WHERE p.book_id='{book}' AND r.deleted_at IS NULL;",self.database),'1,2,3,4')
-        deleted_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{duplicate}';",self.database))
-        deleted_book_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        self.assertEqual(sql(f"SELECT string_agg(page_order::text,',' ORDER BY page_order) FROM photobooks.pages p JOIN account_platform.resources r ON r.id=p.id WHERE p.book_id='{book}' AND r.deleted_at IS NULL;",self.database),'1,2,3,4')
+        deleted_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{duplicate}';",self.database))
+        deleted_book_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         restore_command=str(uuid.uuid4())
         restore_sql=f"SET ROLE {role}; SELECT app_internal.restore_photobook_page(repeat('a',64),'{restore_command}','{book}','{duplicate}',{deleted_book_version},{deleted_version},true);"
         self.assertEqual(sql(restore_sql,self.database),duplicate)
         self.assertEqual(sql(restore_sql,self.database),duplicate)
-        self.assertEqual(sql(f"SELECT deleted_at IS NULL FROM m10.resources WHERE id='{duplicate}';",self.database),'t')
-        self.assertEqual(sql(f"SELECT count(*)||':'||count(*) FILTER (WHERE restored_at IS NOT NULL)::text FROM m01.page_recoveries WHERE page_id='{duplicate}';",self.database),'1:1')
+        self.assertEqual(sql(f"SELECT deleted_at IS NULL FROM account_platform.resources WHERE id='{duplicate}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT count(*)||':'||count(*) FILTER (WHERE restored_at IS NOT NULL)::text FROM photobooks.page_recoveries WHERE page_id='{duplicate}';",self.database),'1:1')
         second_delete_command=str(uuid.uuid4())
-        second_delete_book_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
-        second_delete_page_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{duplicate}';",self.database))
+        second_delete_book_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
+        second_delete_page_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{duplicate}';",self.database))
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.delete_photobook_page(repeat('a',64),'{second_delete_command}','{book}','{duplicate}',{second_delete_book_version},{second_delete_page_version},true);",self.database),duplicate)
-        self.assertEqual(sql(f"SELECT count(*)||':'||count(*) FILTER (WHERE restored_at IS NOT NULL)::text||':'||count(*) FILTER (WHERE restored_at IS NULL)::text FROM m01.page_recoveries WHERE page_id='{duplicate}';",self.database),'2:1:1')
-        active_recovery_book_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
-        active_recovery_page_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{duplicate}';",self.database))
+        self.assertEqual(sql(f"SELECT count(*)||':'||count(*) FILTER (WHERE restored_at IS NOT NULL)::text||':'||count(*) FILTER (WHERE restored_at IS NULL)::text FROM photobooks.page_recoveries WHERE page_id='{duplicate}';",self.database),'2:1:1')
+        active_recovery_book_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
+        active_recovery_page_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{duplicate}';",self.database))
         second_restore_command=str(uuid.uuid4())
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.restore_photobook_page(repeat('a',64),'{second_restore_command}','{book}','{duplicate}',{active_recovery_book_version},{active_recovery_page_version},true);",self.database),duplicate)
-        self.assertEqual(sql(f"SELECT count(*)||':'||count(*) FILTER (WHERE restored_at IS NOT NULL)::text||':'||count(*) FILTER (WHERE restored_at IS NULL)::text FROM m01.page_recoveries WHERE page_id='{duplicate}';",self.database),'2:2:0')
-        active_page_book_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
-        active_page_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{duplicate}';",self.database))
+        self.assertEqual(sql(f"SELECT count(*)||':'||count(*) FILTER (WHERE restored_at IS NOT NULL)::text||':'||count(*) FILTER (WHERE restored_at IS NULL)::text FROM photobooks.page_recoveries WHERE page_id='{duplicate}';",self.database),'2:2:0')
+        active_page_book_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
+        active_page_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{duplicate}';",self.database))
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.restore_photobook_page(repeat('a',64),'{uuid.uuid4()}','{book}','{duplicate}',{active_page_book_version},{active_page_version},true);",self.database)
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id IN ('{delete_command}','{restore_command}','{second_delete_command}','{second_restore_command}');",self.database),'4')
-        restored=json.loads(sql(f"SELECT row_to_json(p) FROM m01.pages p WHERE p.id='{duplicate}';",self.database))
+        restored=json.loads(sql(f"SELECT row_to_json(p) FROM photobooks.pages p WHERE p.id='{duplicate}';",self.database))
         self.assertEqual(restored['content'],before['content'])
         self.assertEqual(restored['access_mode'],before['access_mode'])
         self.assertEqual(restored['page_order'],before_order)
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id IN ('{delete_command}','{restore_command}');",self.database),'2')
 
         last_page=detail(second,'a')['pages'][0]['id']
-        only_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{second}';",self.database))
-        only_page_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{last_page}';",self.database))
+        only_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{second}';",self.database))
+        only_page_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{last_page}';",self.database))
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.delete_photobook_page(repeat('a',64),'{uuid.uuid4()}','{second}','{last_page}',{only_version},{only_page_version},true);",self.database)
-        self.assertEqual(sql(f"SELECT deleted_at IS NULL FROM m10.resources WHERE id='{last_page}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT deleted_at IS NULL FROM account_platform.resources WHERE id='{last_page}';",self.database),'t')
 
         layout_element=str(uuid.uuid4())
         image_element=str(uuid.uuid4())
@@ -4873,14 +4917,14 @@ COMMIT;""",self.database)
             {'id':layout_element,'type':'text','text':'layout test'},
             {'id':image_element,'type':'image','mediaId':image_media,'variantId':None,'caption':'keep'},
         ]
-        sql(f"UPDATE m01.pages SET content='{json.dumps({'elements':before_elements})}'::jsonb WHERE id='{page}';",self.database)
-        layout_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database))
+        sql(f"UPDATE photobooks.pages SET content='{json.dumps({'elements':before_elements})}'::jsonb WHERE id='{page}';",self.database)
+        layout_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database))
         layout_command=str(uuid.uuid4())
         layout={'x':0.12,'y':0.23,'width':0.54,'height':0.32}
         layout_call=f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout(repeat('a',64),'{layout_command}','{book}','{page}',{layout_version},'{layout_element}','{json.dumps(layout)}'::jsonb,true);"
         self.assertEqual(sql(layout_call,self.database),page)
         self.assertEqual(sql(layout_call,self.database),page)
-        after_elements=json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database))
+        after_elements=json.loads(sql(f"SELECT content->'elements' FROM photobooks.pages WHERE id='{page}';",self.database))
         self.assertEqual(after_elements[0],{**before_elements[0],'layout':layout})
         self.assertEqual(after_elements[1],before_elements[1])
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{layout_command}';",self.database),'1')
@@ -4889,17 +4933,17 @@ COMMIT;""",self.database)
         transform_sql=f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_transform(repeat('a',64),'{transform_command}','{book}','{page}',{layout_version+1},'{layout_element}',-45,'front',true);"
         self.assertEqual(sql(transform_sql,self.database),page)
         self.assertEqual(sql(transform_sql,self.database),page)
-        transformed_elements=json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database))
+        transformed_elements=json.loads(sql(f"SELECT content->'elements' FROM photobooks.pages WHERE id='{page}';",self.database))
         self.assertEqual(transformed_elements[0],before_elements[1])
         self.assertEqual(transformed_elements[1],{**before_elements[0],'rotation':-45,'layout':layout})
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{transform_command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{transform_command}';",self.database),'1')
         viewer_grant=str(uuid.uuid4())
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{page_editor_grant}'; INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{viewer_grant}','{page}','{a}','{b}','{space}','viewer');",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{page_editor_grant}'; INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{viewer_grant}','{page}','{a}','{b}','{space}','viewer');",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_image_crop(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',{layout_version+2},'{image_element}','{{\"zoom\":2,\"x\":0,\"y\":0}}'::jsonb,true);",self.database)
         page_editor_grant=str(uuid.uuid4())
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{viewer_grant}'; INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{page_editor_grant}','{page}','{a}','{b}','{space}','editor');",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{viewer_grant}'; INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{page_editor_grant}','{page}','{a}','{b}','{space}','editor');",self.database)
         crop_command=str(uuid.uuid4())
         crop={'zoom':1.8,'x':-0.25,'y':0.4}
         crop_sql=f"SET ROLE {role}; SELECT app_internal.set_photobook_page_image_crop(repeat('a',64),'{crop_command}','{book}','{page}',{layout_version+2},'{image_element}','{json.dumps(crop,separators=(',',':'))}'::jsonb,true);"
@@ -4907,7 +4951,7 @@ COMMIT;""",self.database)
         self.assertEqual(sql(crop_sql,self.database),page)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_image_crop(repeat('a',64),'{crop_command}','{book}','{page}',{layout_version+2},'{image_element}','{{\"zoom\":2,\"x\":0,\"y\":0}}'::jsonb,true);",self.database)
-        cropped_elements=json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database))
+        cropped_elements=json.loads(sql(f"SELECT content->'elements' FROM photobooks.pages WHERE id='{page}';",self.database))
         self.assertEqual(cropped_elements[0],{**before_elements[1],'crop':crop})
         self.assertEqual(cropped_elements[1],{**before_elements[0],'rotation':-45,'layout':layout})
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{crop_command}';",self.database),'1')
@@ -4925,49 +4969,49 @@ COMMIT;""",self.database)
         editor_crop_sql=f"SET ROLE {role}; SELECT app_internal.set_photobook_page_image_crop(repeat('b',64),'{editor_crop_command}','{book}','{page}',{layout_version+5},'{image_element}','{json.dumps(editor_crop,separators=(',',':'))}'::jsonb,true);"
         self.assertEqual(sql(editor_crop_sql,self.database),page)
         self.assertEqual(sql(editor_crop_sql,self.database),page)
-        editor_cropped_elements=json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database))
+        editor_cropped_elements=json.loads(sql(f"SELECT content->'elements' FROM photobooks.pages WHERE id='{page}';",self.database))
         self.assertEqual(editor_cropped_elements[0],{**before_elements[1],'hidden':False,'locked':False,'crop':editor_crop})
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{editor_crop_command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{editor_crop_command}';",self.database),'1')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_transform(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{layout_version+1},'{layout_element}',10,'back',true);",self.database)
-        sql(f"UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id='{page_editor_grant}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{page_editor_grant}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_image_crop(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',{layout_version+6},'{image_element}','{{\"zoom\":2,\"x\":0,\"y\":0}}'::jsonb,true);",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',{layout_version+6},'{layout_element}','{{\"x\":0.2,\"y\":0.3,\"width\":0.6,\"height\":0.4}}'::jsonb,true);",self.database)
-        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),str(layout_version+6))
+        self.assertEqual(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database),str(layout_version+6))
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{layout_version},'{layout_element}','{{\"x\":0.1,\"y\":0.2,\"width\":0.5,\"height\":0.3}}'::jsonb,true);",self.database)
-        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),str(layout_version+6))
+        self.assertEqual(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database),str(layout_version+6))
         crop_publication_command=str(uuid.uuid4())
-        crop_publication_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        crop_publication_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         crop_publication=sql(f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('a',64),'{crop_publication_command}','{book}',{crop_publication_version},true);",self.database)
-        published_crop_element=json.loads(sql(f"SELECT element.value FROM m01.photobook_publications publication CROSS JOIN LATERAL jsonb_array_elements(publication.pages) page(value) CROSS JOIN LATERAL jsonb_array_elements(page.value->'content'->'elements') element(value) WHERE publication.id='{crop_publication}' AND element.value->>'id'='{image_element}';",self.database))
+        published_crop_element=json.loads(sql(f"SELECT element.value FROM photobooks.photobook_publications publication CROSS JOIN LATERAL jsonb_array_elements(publication.pages) page(value) CROSS JOIN LATERAL jsonb_array_elements(page.value->'content'->'elements') element(value) WHERE publication.id='{crop_publication}' AND element.value->>'id'='{image_element}';",self.database))
         self.assertEqual(published_crop_element,{**before_elements[1],'hidden':False,'locked':False,'crop':editor_crop})
-        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{second}';",self.database),'published')
-        published_page_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{last_page}';",self.database))
+        self.assertEqual(sql(f"SELECT status FROM photobooks.photobooks WHERE id='{second}';",self.database),'published')
+        published_page_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{last_page}';",self.database))
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_transform(repeat('a',64),'{uuid.uuid4()}','{second}','{last_page}',{published_page_version},'{uuid.uuid4()}',15,'none',true);",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_image_crop(repeat('a',64),'{uuid.uuid4()}','{second}','{last_page}',{published_page_version},'{uuid.uuid4()}','{{\"zoom\":2,\"x\":0,\"y\":0}}'::jsonb,true);",self.database)
-        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{last_page}';",self.database),str(published_page_version))
+        self.assertEqual(sql(f"SELECT version FROM photobooks.pages WHERE id='{last_page}';",self.database),str(published_page_version))
 
 
     def test_m01_photobook_archive_trash_and_restore_lifecycle(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
         outsider='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(outsider,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         invitation,space=[str(uuid.uuid4()) for _ in range(2)]
         sql(f"""BEGIN;
-        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
-        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{outsider}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{outsider}',2);
+        INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
+        UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{outsider}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{outsider}',2);
         COMMIT;""",self.database)
         role='photobook_lifecycle_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.register_media(text,uuid,text,text,text,uuid,bigint,text),app_internal.place_photobook_page_media(text,uuid,uuid,uuid,bigint,uuid,uuid,uuid,boolean),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.set_photobook_archive(text,uuid,uuid,bigint,text,boolean),app_internal.trash_photobook(text,uuid,uuid,bigint,boolean),app_internal.restore_trashed_item(text,uuid,uuid),app_internal.list_photobook_library(text),app_internal.purge_trashed_item(text,uuid,uuid),app_internal.purge_expired_trashed_items(text),app_internal.list_trashed_items(text) TO {role};",self.database)
@@ -4981,24 +5025,24 @@ COMMIT;""",self.database)
             call('b','set_photobook_archive',[f"'{uuid.uuid4()}'",f"'{book}'",'1',"'archive'",'true'])
         with self.assertRaises(subprocess.CalledProcessError):
             call('a','set_photobook_archive',[f"'{uuid.uuid4()}'",f"'{book}'",'2',"'archive'",'true'])
-        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'draft')
-        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        self.assertEqual(sql(f"SELECT status FROM photobooks.photobooks WHERE id='{book}';",self.database),'draft')
+        page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
         snapshot=str(uuid.uuid4())
         diary_entry=str(uuid.uuid4())
-        sql(f"""INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ('{diary_entry}','M01','diary_entry','{owner}');
-        INSERT INTO m01.diary_entries(id,owner_id,event_date,title,body) VALUES ('{diary_entry}','{owner}','2026-01-01','Source Diary','Synthetic source entry');
-        INSERT INTO m01.diary_snapshot_provenance(id,page_id,source_entry_id,source_title,source_event_date,source_version,snapshot_by)
+        sql(f"""INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ('{diary_entry}','M01','diary_entry','{owner}');
+        INSERT INTO photobooks.diary_entries(id,owner_id,event_date,title,body) VALUES ('{diary_entry}','{owner}','2026-01-01','Source Diary','Synthetic source entry');
+        INSERT INTO photobooks.diary_snapshot_provenance(id,page_id,source_entry_id,source_title,source_event_date,source_version,snapshot_by)
         VALUES ('{snapshot}','{page}','{diary_entry}','Snapshot fixture','2026-01-01',1,'{owner}');""",self.database)
         media=call('a','register_media',[f"'{uuid.uuid4()}'","'Lifecycle source media'","'image/jpeg'","'media'",f"'{uuid.uuid4()}'",'8',f"'{ 'a'*64 }'"])
         media_element=str(uuid.uuid4())
         call('a','place_photobook_page_media',[f"'{uuid.uuid4()}'",f"'{book}'",f"'{page}'",'1',f"'{media_element}'",f"'{media}'",'NULL','true'])
         publish_command=str(uuid.uuid4())
         publication=call('a','publish_photobook',[f"'{publish_command}'",f"'{book}'",'2','true'])
-        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'published')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_publications WHERE id='{publication}' AND book_id='{book}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT status FROM photobooks.photobooks WHERE id='{book}';",self.database),'published')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobook_publications WHERE id='{publication}' AND book_id='{book}';",self.database),'1')
         archive_command=str(uuid.uuid4())
         self.assertEqual(call('a','set_photobook_archive',[f"'{archive_command}'",f"'{book}'",'3',"'archive'",'true']),book)
-        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'archived')
+        self.assertEqual(sql(f"SELECT status FROM photobooks.photobooks WHERE id='{book}';",self.database),'archived')
         owner_library=json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(row_to_json(b)),'[]'::json) FROM app_internal.list_photobook_library(repeat('a',64)) b;",self.database))
         outsider_library=json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(row_to_json(b)),'[]'::json) FROM app_internal.list_photobook_library(repeat('b',64)) b;",self.database))
         archived_entry=next(entry for entry in owner_library if entry['id']==book)
@@ -5010,115 +5054,115 @@ COMMIT;""",self.database)
             call('a','set_photobook_archive',[f"'{archive_command}'",f"'{book}'",'3',"'restore'",'true'])
         restore_archive_command=str(uuid.uuid4())
         self.assertEqual(call('a','set_photobook_archive',[f"'{restore_archive_command}'",f"'{book}'",'4',"'restore'",'true']),book)
-        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'published')
-        sql(f"""INSERT INTO m01.page_recoveries(page_id,book_id,original_page_order,deleted_by)
+        self.assertEqual(sql(f"SELECT status FROM photobooks.photobooks WHERE id='{book}';",self.database),'published')
+        sql(f"""INSERT INTO photobooks.page_recoveries(page_id,book_id,original_page_order,deleted_by)
         VALUES ('{page}','{book}',1,'{owner}');
         INSERT INTO app_internal.photobook_template_recoveries(book_id,page_id,applied_by,prior_content,applied_page_version)
         VALUES ('{book}','{page}','{owner}','{{}}'::jsonb,1);
-        INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+        INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
         VALUES ('{uuid.uuid4()}','{book}','{owner}','{outsider}','{space}','viewer'),
         ('{uuid.uuid4()}','{page}','{owner}','{outsider}','{space}','editor');
-        INSERT INTO m10.resource_links(source_id,target_id,relation) VALUES ('{book}','{page}','contains');""",self.database)
+        INSERT INTO account_platform.resource_links(source_id,target_id,relation) VALUES ('{book}','{page}','contains');""",self.database)
 
         trash_command=str(uuid.uuid4())
         item=call('a','trash_photobook',[f"'{trash_command}'",f"'{book}'",'5','true'])
         self.assertEqual(call('a','trash_photobook',[f"'{trash_command}'",f"'{book}'",'5','true']),item)
         with self.assertRaises(subprocess.CalledProcessError):
             call('a','trash_photobook',[f"'{trash_command}'",f"'{book}'",'6','true'])
-        self.assertEqual(sql(f"SELECT source_module||':'||source_type||':'||state FROM m10.trashed_items WHERE id='{item}';",self.database),'M01:photobook:trashed')
-        self.assertEqual(sql(f"SELECT expires_at-trashed_at=interval '30 days' FROM m10.trashed_items WHERE id='{item}';",self.database),'t')
-        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'trashed')
+        self.assertEqual(sql(f"SELECT source_module||':'||source_type||':'||state FROM account_platform.trashed_items WHERE id='{item}';",self.database),'M01:photobook:trashed')
+        self.assertEqual(sql(f"SELECT expires_at-trashed_at=interval '30 days' FROM account_platform.trashed_items WHERE id='{item}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT status FROM photobooks.photobooks WHERE id='{book}';",self.database),'trashed')
         with self.assertRaises(subprocess.CalledProcessError):
             call('a','purge_trashed_item',[f"'{uuid.uuid4()}'",f"'{item}'"])
         self.assertEqual(call('a','purge_expired_trashed_items',[]),'0')
-        self.assertEqual(sql(f"SELECT state FROM m10.trashed_items WHERE id='{item}';",self.database),'trashed')
-        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'trashed')
-        self.assertEqual(sql(f"SELECT deleted_at IS NOT NULL FROM m10.resources WHERE id='{book}';",self.database),'t')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.pages WHERE id='{page}' AND book_id='{book}';",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.diary_snapshot_provenance WHERE id='{snapshot}' AND page_id='{page}';",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_publications WHERE id='{publication}';",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{media}' AND consumer_resource_id='{page}' AND placement_id='{media_element}' AND revoked_at IS NULL;",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{item}';",self.database),'trashed')
+        self.assertEqual(sql(f"SELECT status FROM photobooks.photobooks WHERE id='{book}';",self.database),'trashed')
+        self.assertEqual(sql(f"SELECT deleted_at IS NOT NULL FROM account_platform.resources WHERE id='{book}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.pages WHERE id='{page}' AND book_id='{book}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.diary_snapshot_provenance WHERE id='{snapshot}' AND page_id='{page}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobook_publications WHERE id='{publication}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE media_id='{media}' AND consumer_resource_id='{page}' AND placement_id='{media_element}' AND revoked_at IS NULL;",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media WHERE id='{media}';",self.database),'1')
         with self.assertRaises(subprocess.CalledProcessError):
             call('b','restore_trashed_item',[f"'{uuid.uuid4()}'",f"'{item}'"])
-        self.assertEqual(sql(f"SELECT state FROM m10.trashed_items WHERE id='{item}';",self.database),'trashed')
+        self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{item}';",self.database),'trashed')
         restore_command=str(uuid.uuid4())
         self.assertEqual(call('a','restore_trashed_item',[f"'{restore_command}'",f"'{item}'"]),item)
         self.assertEqual(call('a','restore_trashed_item',[f"'{restore_command}'",f"'{item}'"]),item)
-        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'published')
-        self.assertEqual(sql(f"SELECT deleted_at IS NULL FROM m10.resources WHERE id='{book}';",self.database),'t')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.pages WHERE id='{page}' AND book_id='{book}';",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.diary_snapshot_provenance WHERE id='{snapshot}' AND page_id='{page}';",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_publications WHERE id='{publication}';",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{media}' AND consumer_resource_id='{page}' AND placement_id='{media_element}' AND revoked_at IS NULL;",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT status FROM photobooks.photobooks WHERE id='{book}';",self.database),'published')
+        self.assertEqual(sql(f"SELECT deleted_at IS NULL FROM account_platform.resources WHERE id='{book}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.pages WHERE id='{page}' AND book_id='{book}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.diary_snapshot_provenance WHERE id='{snapshot}' AND page_id='{page}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobook_publications WHERE id='{publication}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE media_id='{media}' AND consumer_resource_id='{page}' AND placement_id='{media_element}' AND revoked_at IS NULL;",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media WHERE id='{media}';",self.database),'1')
 
         self.assertEqual(call('a','set_photobook_archive',[f"'{uuid.uuid4()}'",f"'{book}'",'7',"'archive'",'true']),book)
         archived_trash=call('a','trash_photobook',[f"'{uuid.uuid4()}'",f"'{book}'",'8','true'])
         self.assertEqual(call('a','restore_trashed_item',[f"'{uuid.uuid4()}'",f"'{archived_trash}'"]),archived_trash)
-        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'archived')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.diary_snapshot_provenance WHERE id='{snapshot}' AND page_id='{page}';",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{media}' AND consumer_resource_id='{page}' AND placement_id='{media_element}' AND revoked_at IS NULL;",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT status FROM photobooks.photobooks WHERE id='{book}';",self.database),'archived')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.diary_snapshot_provenance WHERE id='{snapshot}' AND page_id='{page}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE media_id='{media}' AND consumer_resource_id='{page}' AND placement_id='{media_element}' AND revoked_at IS NULL;",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media WHERE id='{media}';",self.database),'1')
 
-        next_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        next_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         expired_item=call('a','trash_photobook',[f"'{uuid.uuid4()}'",f"'{book}'",str(next_version),'true'])
-        sql(f"UPDATE m10.trashed_items SET expires_at=now()-interval '1 second' WHERE id='{expired_item}';",self.database)
+        sql(f"UPDATE account_platform.trashed_items SET expires_at=now()-interval '1 second' WHERE id='{expired_item}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             call('a','restore_trashed_item',[f"'{uuid.uuid4()}'",f"'{expired_item}'"])
-        self.assertEqual(sql(f"SELECT state FROM m10.trashed_items WHERE id='{expired_item}';",self.database),'trashed')
-        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{book}';",self.database),'trashed')
+        self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{expired_item}';",self.database),'trashed')
+        self.assertEqual(sql(f"SELECT status FROM photobooks.photobooks WHERE id='{book}';",self.database),'trashed')
         purge_command=str(uuid.uuid4())
         self.assertEqual(call('a','purge_trashed_item',[f"'{purge_command}'",f"'{expired_item}'"]),expired_item)
         self.assertEqual(call('a','purge_trashed_item',[f"'{purge_command}'",f"'{expired_item}'"]),expired_item)
-        self.assertEqual(sql(f"SELECT state FROM m10.trashed_items WHERE id='{expired_item}';",self.database),'purged')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobooks WHERE id='{book}';",self.database),'0')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.pages WHERE id='{page}';",self.database),'0')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.diary_snapshot_provenance WHERE id='{snapshot}';",self.database),'0')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.diary_entries WHERE id='{diary_entry}';",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_publications WHERE id='{publication}';",self.database),'0')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.page_recoveries WHERE book_id='{book}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{expired_item}';",self.database),'purged')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobooks WHERE id='{book}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.pages WHERE id='{page}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.diary_snapshot_provenance WHERE id='{snapshot}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.diary_entries WHERE id='{diary_entry}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobook_publications WHERE id='{publication}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.page_recoveries WHERE book_id='{book}';",self.database),'0')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.photobook_template_recoveries WHERE book_id='{book}';",self.database),'0')
-        self.assertEqual(sql(f"SELECT count(*) FROM m10.resource_grants WHERE resource_id=ANY(ARRAY['{book}','{page}']::uuid[]);",self.database),'0')
-        self.assertEqual(sql(f"SELECT count(*) FROM m10.resource_links WHERE source_id='{book}' OR target_id='{book}' OR source_id='{page}' OR target_id='{page}';",self.database),'0')
-        self.assertEqual(sql(f"SELECT count(*) FROM m10.resources WHERE id='{book}';",self.database),'0')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{media}' AND consumer_resource_id='{page}';",self.database),'0')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id='{media}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id=ANY(ARRAY['{book}','{page}']::uuid[]);",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resource_links WHERE source_id='{book}' OR target_id='{book}' OR source_id='{page}' OR target_id='{page}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resources WHERE id='{book}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE media_id='{media}' AND consumer_resource_id='{page}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media WHERE id='{media}';",self.database),'1')
 
         blocked_book=call('a','register_photobook',[f"'{uuid.uuid4()}'","'Purge waits for binary cleanup'","NULL","'portrait'"])
         blocked_resource=str(uuid.uuid4())
         sql(f"INSERT INTO app_internal.binary_objects(id,resource_id,purpose,bucket,object_key,byte_size,sha256) VALUES ('{blocked_resource}','{blocked_book}','document','ourspace-test','{uuid.uuid4()}',4,repeat('a',64));",self.database)
         blocked_item=call('a','trash_photobook',[f"'{uuid.uuid4()}'",f"'{blocked_book}'",'1','true'])
-        sql(f"UPDATE m10.trashed_items SET expires_at=now()-interval '1 second' WHERE id='{blocked_item}';",self.database)
+        sql(f"UPDATE account_platform.trashed_items SET expires_at=now()-interval '1 second' WHERE id='{blocked_item}';",self.database)
         self.assertEqual(call('a','purge_expired_trashed_items',[]),'0')
         blocked_listing=json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(row_to_json(t)),'[]'::json) FROM app_internal.list_trashed_items(repeat('a',64)) t;",self.database))
         self.assertIn(blocked_item,{entry['id'] for entry in blocked_listing})
-        self.assertEqual(sql(f"SELECT state FROM m10.trashed_items WHERE id='{blocked_item}';",self.database),'trashed')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobooks WHERE id='{blocked_book}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{blocked_item}';",self.database),'trashed')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobooks WHERE id='{blocked_book}';",self.database),'1')
         sql(f"DELETE FROM app_internal.binary_objects WHERE id='{blocked_resource}';",self.database)
         self.assertEqual(call('a','purge_expired_trashed_items',[]),'1')
-        self.assertEqual(sql(f"SELECT state FROM m10.trashed_items WHERE id='{blocked_item}';",self.database),'purged')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobooks WHERE id='{blocked_book}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{blocked_item}';",self.database),'purged')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobooks WHERE id='{blocked_book}';",self.database),'0')
 
         draft=call('a','register_photobook',[f"'{uuid.uuid4()}'","'Draft archive fixture'","NULL","'portrait'"])
         self.assertEqual(call('a','set_photobook_archive',[f"'{uuid.uuid4()}'",f"'{draft}'",'1',"'archive'",'true']),draft)
         self.assertEqual(call('a','set_photobook_archive',[f"'{uuid.uuid4()}'",f"'{draft}'",'2',"'restore'",'true']),draft)
-        self.assertEqual(sql(f"SELECT status FROM m01.photobooks WHERE id='{draft}';",self.database),'draft')
+        self.assertEqual(sql(f"SELECT status FROM photobooks.photobooks WHERE id='{draft}';",self.database),'draft')
     def test_m01_diary_photobook_snapshot_is_independent_and_owner_scoped(self):
         migrate(database=self.database)
         seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
         partner='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(partner,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='diary_snapshot_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.create_diary_entry(text,uuid,date,text,text),app_internal.register_photobook(text,uuid,text,text,text),app_internal.create_diary_photobook_snapshot(text,uuid,uuid,bigint,uuid,uuid,bigint,uuid[],boolean),app_internal.read_diary_entry(text,uuid) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         entry=sql(f"SET ROLE {role}; SELECT app_internal.create_diary_entry(repeat('a',64),'{uuid.uuid4()}','2024-05-06','Private source title','Original story');",self.database)
         book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Snapshot destination',NULL,'portrait');",self.database)
-        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
-        page_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database))
+        page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        page_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database))
         command=str(uuid.uuid4())
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT * FROM app_internal.create_diary_photobook_snapshot(repeat('a',64),'{command}','{entry}',1,'{book}','{page}',{page_version},ARRAY[]::uuid[],false);",self.database)
@@ -5129,61 +5173,61 @@ COMMIT;""",self.database)
         partner_entry=sql(f"SET ROLE {role}; SELECT app_internal.create_diary_entry(repeat('b',64),'{uuid.uuid4()}','2024-05-07','Partner source','Partner story');",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT * FROM app_internal.create_diary_photobook_snapshot(repeat('b',64),'{uuid.uuid4()}','{partner_entry}',1,'{book}','{page}',{page_version},ARRAY[]::uuid[],true);",self.database)
-        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),str(page_version))
+        self.assertEqual(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database),str(page_version))
         snapshot=sql(f"SET ROLE {role}; SELECT snapshot_id::text||'|'||page_version FROM app_internal.create_diary_photobook_snapshot(repeat('a',64),'{command}','{entry}',1,'{book}','{page}',{page_version},ARRAY[]::uuid[],true);",self.database)
         snapshot_id,updated_page_version=snapshot.split('|')
         self.assertEqual(updated_page_version,str(page_version+1))
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{command}' AND action='diary.snapshot.create';",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.diary_snapshot_provenance WHERE id='{snapshot_id}' AND source_entry_id='{entry}';",self.database),'1')
-        original=json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database))
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.diary_snapshot_provenance WHERE id='{snapshot_id}' AND source_entry_id='{entry}';",self.database),'1')
+        original=json.loads(sql(f"SELECT content->'elements' FROM photobooks.pages WHERE id='{page}';",self.database))
         self.assertEqual(len(original),1)
         self.assertIn('Private source title',original[0]['text'])
         self.assertIn('Original story',original[0]['text'])
-        sql(f"UPDATE m01.pages SET content=jsonb_set(content,'{{elements,0,text}}',to_jsonb((content->'elements'->0->>'text')||E'\\nEdited in Page')) WHERE id='{page}';",self.database)
-        self.assertEqual(sql(f"SELECT body FROM m01.diary_entries WHERE id='{entry}';",self.database),'Original story')
-        edited_snapshot=json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database))
+        sql(f"UPDATE photobooks.pages SET content=jsonb_set(content,'{{elements,0,text}}',to_jsonb((content->'elements'->0->>'text')||E'\\nEdited in Page')) WHERE id='{page}';",self.database)
+        self.assertEqual(sql(f"SELECT body FROM photobooks.diary_entries WHERE id='{entry}';",self.database),'Original story')
+        edited_snapshot=json.loads(sql(f"SELECT content->'elements' FROM photobooks.pages WHERE id='{page}';",self.database))
         self.assertIn('Edited in Page',edited_snapshot[0]['text'])
-        sql(f"UPDATE m01.diary_entries SET body='Changed after snapshot',version=version+1 WHERE id='{entry}'; UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{entry}'; DELETE FROM m01.diary_entries WHERE id='{entry}';",self.database)
-        self.assertEqual(json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database)),edited_snapshot)
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.diary_snapshot_provenance WHERE id='{snapshot_id}' AND source_entry_id IS NULL;",self.database),'1')
+        sql(f"UPDATE photobooks.diary_entries SET body='Changed after snapshot',version=version+1 WHERE id='{entry}'; UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id='{entry}'; DELETE FROM photobooks.diary_entries WHERE id='{entry}';",self.database)
+        self.assertEqual(json.loads(sql(f"SELECT content->'elements' FROM photobooks.pages WHERE id='{page}';",self.database)),edited_snapshot)
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.diary_snapshot_provenance WHERE id='{snapshot_id}' AND source_entry_id IS NULL;",self.database),'1')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT snapshot_id::text||'|'||page_version FROM app_internal.create_diary_photobook_snapshot(repeat('a',64),'{command}','{entry}',1,'{book}','{page}',{page_version},ARRAY[]::uuid[],true);",self.database),f"{snapshot_id}|{updated_page_version}")
     def test_m01_diary_snapshot_rejects_media_unreadable_to_page_audience(self):
         migrate(database=self.database)
         seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
         partner='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(partner,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='diary_snapshot_acl_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.create_diary_entry(text,uuid,date,text,text),app_internal.register_photobook(text,uuid,text,text,text),app_internal.register_media(text,uuid,text,text,text,uuid,bigint,text),app_internal.attach_diary_media(text,uuid,uuid,bigint,uuid,uuid),app_internal.create_diary_photobook_snapshot(text,uuid,uuid,bigint,uuid,uuid,bigint,uuid[],boolean) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         entry=sql(f"SET ROLE {role}; SELECT app_internal.create_diary_entry(repeat('a',64),'{uuid.uuid4()}','2026-06-18','Private memory','Diary image');",self.database)
         book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Shared destination',NULL,'portrait');",self.database)
-        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
         media=sql(f"SET ROLE {role}; SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Private image','image/png','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
         usage=sql(f"SET ROLE {role}; SELECT usage_id FROM app_internal.attach_diary_media(repeat('a',64),'{uuid.uuid4()}','{entry}',1,'{media}',NULL);",self.database)
         invitation,space=[str(uuid.uuid4()) for _ in range(2)]
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
-INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{book}','{owner}','{partner}','{space}','viewer');
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{book}','{owner}','{partner}','{space}','viewer');
 COMMIT;""",self.database)
-        page_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database))
+        page_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database))
         denied_command=str(uuid.uuid4())
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT * FROM app_internal.create_diary_photobook_snapshot(repeat('a',64),'{denied_command}','{entry}',2,'{book}','{page}',{page_version},ARRAY['{usage}']::uuid[],true);",self.database)
-        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),str(page_version))
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.pages p CROSS JOIN LATERAL jsonb_array_elements(p.content->'elements') element WHERE p.id='{page}';",self.database),'0')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE consumer_resource_id='{page}' AND revoked_at IS NULL;",self.database),'0')
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{media}','{owner}','{partner}','{space}','viewer');",self.database)
+        self.assertEqual(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database),str(page_version))
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.pages p CROSS JOIN LATERAL jsonb_array_elements(p.content->'elements') element WHERE p.id='{page}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{page}' AND revoked_at IS NULL;",self.database),'0')
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{media}','{owner}','{partner}','{space}','viewer');",self.database)
         self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{media}');",self.database),'t')
         accepted=sql(f"SET ROLE {role}; SELECT snapshot_id FROM app_internal.create_diary_photobook_snapshot(repeat('a',64),'{uuid.uuid4()}','{entry}',2,'{book}','{page}',{page_version},ARRAY['{usage}']::uuid[],true);",self.database)
         self.assertTrue(accepted)
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE consumer_resource_id='{page}' AND revoked_at IS NULL;",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{page}' AND revoked_at IS NULL;",self.database),'1')
         self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{media}');",self.database),'t')
 
     def test_m01_editor_cannot_publish_after_disconnect(self):
@@ -5192,27 +5236,27 @@ COMMIT;""",self.database)
         b='10000000-0000-4000-8000-000000000002'
         invitation,space=[str(uuid.uuid4()) for _ in range(2)]
         sql(f"""BEGIN;
-        UPDATE m10.accounts SET state='active';
-        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
-        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
+        UPDATE account_platform.accounts SET state='active';
+        INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{a}',repeat('a',64));
+        UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{b}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{a}',1),('{space}','{b}',2);
         COMMIT;""",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='photobook_disconnect_probe_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.set_photobook_publish_grant(text,uuid,uuid,uuid,boolean,bigint,boolean) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Disconnect publish probe',NULL,'portrait');",self.database)
         editor_grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{editor_grant}','{book}','{a}','{b}','{space}','editor');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{editor_grant}','{book}','{a}','{b}','{space}','editor');",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_publish_grant(repeat('a',64),'{uuid.uuid4()}','{book}','{b}',true,1,true);",self.database),'t')
         self.assertTrue(sql(f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('b',64),'{uuid.uuid4()}','{book}',2,true);",self.database))
-        sql(f"UPDATE m10.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE m10.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
+        sql(f"UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('b',64),'{uuid.uuid4()}','{book}',3,true);",self.database)
-        current_disconnect_book_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        current_disconnect_book_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_publish_grant(repeat('a',64),'{uuid.uuid4()}','{book}','{b}',false,{current_disconnect_book_version},true);",self.database)
         private_book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Owner private book',NULL,'portrait');",self.database)
@@ -5224,38 +5268,38 @@ COMMIT;""",self.database)
         partner='10000000-0000-4000-8000-000000000002'
         invitation,space=[str(uuid.uuid4()) for _ in range(2)]
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
 COMMIT;""",self.database)
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(partner,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         outsider=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.accounts(id,state) VALUES ('{outsider}','active');",self.database)
-        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{outsider}',repeat('d',64),now()+interval '1 hour');",self.database)
+        sql(f"INSERT INTO account_platform.accounts(id,state) VALUES ('{outsider}','active');",self.database)
+        sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{outsider}',repeat('d',64),now()+interval '1 hour');",self.database)
         role='photobook_page_media_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.register_media(text,uuid,text,text,text,uuid,bigint,text),app_internal.share_media(text,uuid,uuid,uuid,uuid,text,bigint,boolean),app_internal.place_photobook_page_media(text,uuid,uuid,uuid,bigint,uuid,uuid,uuid,boolean),app_internal.unlink_photobook_page_media(text,uuid,uuid,uuid,bigint,uuid,boolean),app_internal.revoke_media_usage_link_by_consumer(text,uuid,uuid,text,uuid,uuid,boolean),app_internal.read_photobook(text,uuid),app_internal.read_media_usage_links(text,uuid) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Usage link book',NULL,'portrait');",self.database)
-        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
         editor_grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{editor_grant}','{book}','{owner}','{partner}','{space}','editor');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{editor_grant}','{book}','{owner}','{partner}','{space}','editor');",self.database)
         media=sql(f"SET ROLE {role}; SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Private image','image/jpeg','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
         element=str(uuid.uuid4())
         command=str(uuid.uuid4())
-        expected=int(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database))
+        expected=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database))
         place=f"SET ROLE {role}; SELECT app_internal.place_photobook_page_media(repeat('a',64),'{command}','{book}','{page}',{expected},'{element}','{media}',NULL,true);"
         # An inherited/shared Page cannot silently expose a private source to its Editor.
         with self.assertRaises(subprocess.CalledProcessError): sql(place,self.database)
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{media}';",self.database),'0')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.pages WHERE id='{page}' AND content->'elements' @> '[{{\"id\":\"{element}\",\"type\":\"image\"}}]'::jsonb;",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE media_id='{media}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.pages WHERE id='{page}' AND content->'elements' @> '[{{\"id\":\"{element}\",\"type\":\"image\"}}]'::jsonb;",self.database),'0')
         self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{media}');",self.database),'f')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.place_photobook_page_media(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',{expected},'{uuid.uuid4()}','{media}',NULL,true);",self.database)
-        media_version=int(sql(f"SELECT version FROM m10.resources WHERE id='{media}';",self.database))
+        media_version=int(sql(f"SELECT version FROM account_platform.resources WHERE id='{media}';",self.database))
         share_command=str(uuid.uuid4())
         share=f"SET ROLE {role}; SELECT app_internal.share_media(repeat('a',64),'{share_command}','{media}','{partner}','{space}','share_existing',{media_version},true);"
         self.assertEqual(sql(share,self.database),media)
@@ -5264,9 +5308,9 @@ COMMIT;""",self.database)
             sql(f"SET ROLE {role}; SELECT app_internal.place_photobook_page_media(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{expected},'{uuid.uuid4()}','{media}','{uuid.uuid4()}',true);",self.database)
         self.assertEqual(sql(place,self.database),page)
         self.assertEqual(sql(place,self.database),page)
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{media}' AND revoked_at IS NULL;",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE media_id='{media}' AND revoked_at IS NULL;",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.binary_objects WHERE resource_id='{media}' AND purpose='original';",self.database),'1')
-        elements=json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database))
+        elements=json.loads(sql(f"SELECT content->'elements' FROM photobooks.pages WHERE id='{page}';",self.database))
         self.assertEqual(elements,[{'id':element,'type':'image','mediaId':media,'variantId':None}])
         usage=json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(row_to_json(u)),'[]'::json) FROM app_internal.read_media_usage_links(repeat('a',64),'{media}') u;",self.database))
         self.assertEqual(len(usage),1)
@@ -5277,25 +5321,25 @@ COMMIT;""",self.database)
         second_media=sql(f"SET ROLE {role}; SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Other image','image/jpeg','media','{uuid.uuid4()}',3,repeat('b',64));",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.place_photobook_page_media(repeat('a',64),'{command}','{book}','{page}',{expected},'{element}','{second_media}',NULL,true);",self.database)
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{second_media}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE media_id='{second_media}';",self.database),'0')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_photobook(repeat('b',64),'{book}');",self.database),'1')
 
         second_element=str(uuid.uuid4())
         second_command=str(uuid.uuid4())
-        current_page_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database))
+        current_page_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database))
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.place_photobook_page_media(repeat('a',64),'{second_command}','{book}','{page}',{current_page_version},'{second_element}','{media}',NULL,true);",self.database),page)
-        unauthorized_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database))
+        unauthorized_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database))
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.unlink_photobook_page_media(repeat('d',64),'{uuid.uuid4()}','{book}','{page}',{unauthorized_version},'{element}',true);",self.database)
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE consumer_resource_id='{page}' AND revoked_at IS NULL;",self.database),'2')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{page}' AND revoked_at IS NULL;",self.database),'2')
         remove_command=str(uuid.uuid4())
-        remove_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database))
+        remove_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database))
         remove_sql=f"SET ROLE {role}; SELECT app_internal.unlink_photobook_page_media(repeat('a',64),'{remove_command}','{book}','{page}',{remove_version},'{element}',true);"
         self.assertEqual(sql(remove_sql,self.database),page)
         self.assertEqual(sql(remove_sql,self.database),page)
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE consumer_resource_id='{page}' AND placement_id='{element}' AND revoked_at IS NOT NULL;",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE consumer_resource_id='{page}' AND placement_id='{second_element}' AND revoked_at IS NULL;",self.database),'1')
-        remaining=json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database))
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{page}' AND placement_id='{element}' AND revoked_at IS NOT NULL;",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{page}' AND placement_id='{second_element}' AND revoked_at IS NULL;",self.database),'1')
+        remaining=json.loads(sql(f"SELECT content->'elements' FROM photobooks.pages WHERE id='{page}';",self.database))
         self.assertEqual([item['id'] for item in remaining],[second_element])
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.binary_objects WHERE resource_id='{media}' AND purpose='original';",self.database),'1')
         with self.assertRaises(subprocess.CalledProcessError):
@@ -5304,18 +5348,18 @@ COMMIT;""",self.database)
             sql(f"SET ROLE {role}; SELECT app_internal.unlink_photobook_page_media(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{remove_version},'{second_element}',true);",self.database)
 
         # Book Editors cannot write a private Page until the Page Editor grant is current.
-        sql(f"UPDATE m01.pages SET access_mode='private' WHERE id='{page}';",self.database)
-        private_page_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database))
+        sql(f"UPDATE photobooks.pages SET access_mode='private' WHERE id='{page}';",self.database)
+        private_page_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database))
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.unlink_photobook_page_media(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',{private_page_version},'{second_element}',true);",self.database)
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{page}','{owner}','{partner}','{space}','editor');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{page}','{owner}','{partner}','{space}','editor');",self.database)
         # A current private-Page Editor can remove the placement after its source is trashed.
-        sql(f"UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
+        sql(f"UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
         trashed_remove_command=str(uuid.uuid4())
-        trashed_remove_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database))
+        trashed_remove_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database))
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.unlink_photobook_page_media(repeat('b',64),'{trashed_remove_command}','{book}','{page}',{trashed_remove_version},'{second_element}',true);",self.database),page)
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE consumer_resource_id='{page}' AND placement_id IN ('{element}','{second_element}') AND revoked_at IS NOT NULL;",self.database),'2')
-        self.assertEqual(json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database)),[])
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{page}' AND placement_id IN ('{element}','{second_element}') AND revoked_at IS NOT NULL;",self.database),'2')
+        self.assertEqual(json.loads(sql(f"SELECT content->'elements' FROM photobooks.pages WHERE id='{page}';",self.database)),[])
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.binary_objects WHERE resource_id='{media}' AND purpose='original';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id IN ('{remove_command}','{trashed_remove_command}');",self.database),'2')
 
@@ -5326,46 +5370,46 @@ COMMIT;""",self.database)
         partner='10000000-0000-4000-8000-000000000002'
         invitation,space=[str(uuid.uuid4()) for _ in range(2)]
         sql(f"""BEGIN;
-INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
-UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
 COMMIT;""",self.database)
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for actor,token in [(owner,'a'),(partner,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='photobook_explicit_media_share_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.register_media(text,uuid,text,text,text,uuid,bigint,text),app_internal.place_photobook_page_media(text,uuid,uuid,uuid,bigint,uuid,uuid,uuid,boolean),app_internal.share_and_place_photobook_page_media(text,uuid,uuid,uuid,bigint,uuid,uuid,uuid,text,boolean) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Explicit media book',NULL,'portrait');",self.database)
-        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{book}','{owner}','{partner}','{space}','editor');",self.database)
+        page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{book}','{owner}','{partner}','{space}','editor');",self.database)
         media_existing=sql(f"SET ROLE {role}; SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Explicit original','image/jpeg','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
         media_copy_source=sql(f"SET ROLE {role}; SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Copy source','image/jpeg','media','{uuid.uuid4()}',3,repeat('b',64));",self.database)
         element_existing=str(uuid.uuid4())
         command_existing=str(uuid.uuid4())
-        initial_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database))
+        initial_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database))
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.place_photobook_page_media(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{initial_version},'{element_existing}','{media_existing}',NULL,true);",self.database)
         self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{media_existing}');",self.database),'f')
-        self.assertEqual(sql(f"SELECT count(*) FROM m10.resource_grants WHERE resource_id='{media_existing}' AND grantee_id='{partner}' AND revoked_at IS NULL;",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{media_existing}' AND grantee_id='{partner}' AND revoked_at IS NULL;",self.database),'0')
         existing_sql=f"SET ROLE {role}; SELECT app_internal.share_and_place_photobook_page_media(repeat('a',64),'{command_existing}','{book}','{page}',{initial_version},'{element_existing}','{media_existing}',NULL,'share_existing',true);"
         self.assertEqual(sql(existing_sql,self.database),page)
         self.assertEqual(sql(existing_sql,self.database),page)
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE actor_id='{owner}' AND command_id='{command_existing}' AND module='M01' AND action='photobook.page.media.share_and_place';",self.database),'1')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.share_and_place_photobook_page_media(repeat('a',64),'{command_existing}','{book}','{page}',{initial_version},'{element_existing}','{media_existing}',NULL,'shared_copy',true);",self.database)
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{media_existing}' AND placement_id='{element_existing}' AND revoked_at IS NULL;",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_copy_sources WHERE source_media_id='{media_existing}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE media_id='{media_existing}' AND placement_id='{element_existing}' AND revoked_at IS NULL;",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_copy_sources WHERE source_media_id='{media_existing}';",self.database),'0')
         self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{media_existing}');",self.database),'t')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{media_existing}' AND placement_id='{element_existing}' AND revoked_at IS NULL;",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_copy_sources WHERE source_media_id='{media_existing}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE media_id='{media_existing}' AND placement_id='{element_existing}' AND revoked_at IS NULL;",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_copy_sources WHERE source_media_id='{media_existing}';",self.database),'0')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.binary_objects WHERE resource_id='{media_existing}' AND purpose='original';",self.database),'1')
 
         copy_element=str(uuid.uuid4())
         copy_command=str(uuid.uuid4())
-        current_version=int(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database))
+        current_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database))
         copy_sql=f"SET ROLE {role}; SELECT app_internal.share_and_place_photobook_page_media(repeat('a',64),'{copy_command}','{book}','{page}',{current_version},'{copy_element}','{media_copy_source}',NULL,'shared_copy',true);"
         self.assertEqual(sql(copy_sql,self.database),page)
         self.assertEqual(sql(copy_sql,self.database),page)
@@ -5373,11 +5417,11 @@ COMMIT;""",self.database)
         self.assertNotEqual(copy_id,media_copy_source)
         self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{media_copy_source}');",self.database),'f')
         self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{copy_id}');",self.database),'t')
-        self.assertEqual(sql(f"SELECT source_media_id FROM m02.media_copy_sources WHERE copy_id='{copy_id}';",self.database),media_copy_source)
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{copy_id}' AND placement_id='{copy_element}' AND revoked_at IS NULL;",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_copy_sources WHERE source_media_id='{media_copy_source}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT source_media_id FROM media_library.media_copy_sources WHERE copy_id='{copy_id}';",self.database),media_copy_source)
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE media_id='{copy_id}' AND placement_id='{copy_element}' AND revoked_at IS NULL;",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_copy_sources WHERE source_media_id='{media_copy_source}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.binary_objects WHERE resource_id='{media_copy_source}' AND purpose='original';",self.database),'1')
-        page_elements=json.loads(sql(f"SELECT content->'elements' FROM m01.pages WHERE id='{page}';",self.database))
+        page_elements=json.loads(sql(f"SELECT content->'elements' FROM photobooks.pages WHERE id='{page}';",self.database))
         self.assertEqual(page_elements,[{'id':element_existing,'type':'image','mediaId':media_existing,'variantId':None},{'id':copy_element,'type':'image','mediaId':copy_id,'variantId':None}])
 
         stale_media=sql(f"SET ROLE {role}; SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Stale source','image/jpeg','media','{uuid.uuid4()}',3,repeat('d',64));",self.database)
@@ -5385,13 +5429,13 @@ COMMIT;""",self.database)
         stale_element=str(uuid.uuid4())
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.share_and_place_photobook_page_media(repeat('a',64),'{stale_command}','{book}','{page}',{initial_version},'{stale_element}','{stale_media}',NULL,'share_existing',true);",self.database)
-        self.assertEqual(sql(f"SELECT count(*) FROM m10.resource_grants WHERE resource_id='{stale_media}' AND grantee_id='{partner}' AND revoked_at IS NULL;",self.database),'0')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_usage_links WHERE media_id='{stale_media}' AND revoked_at IS NULL;",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{stale_media}' AND grantee_id='{partner}' AND revoked_at IS NULL;",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE media_id='{stale_media}' AND revoked_at IS NULL;",self.database),'0')
     def test_m01_reorder_supports_more_than_1000_pages(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
-        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{owner}',repeat('a',64),now()+interval '1 hour');",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{owner}',repeat('a',64),now()+interval '1 hour');",self.database)
         role='photobook_reorder_large_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.reorder_photobook_pages(text,uuid,uuid,bigint,jsonb) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
@@ -5399,17 +5443,17 @@ COMMIT;""",self.database)
         sql(f"""WITH generated AS MATERIALIZED (
           SELECT gen_random_uuid() AS id FROM generate_series(1,1000)
         ), inserted AS (
-          INSERT INTO m10.resources(id,module,kind,owner_id,access_mode)
+          INSERT INTO account_platform.resources(id,module,kind,owner_id,access_mode)
           SELECT id,'M01','page','{owner}','standard' FROM generated RETURNING id
         )
-        INSERT INTO m01.pages(id,book_id,owner_id,page_order,title)
+        INSERT INTO photobooks.pages(id,book_id,owner_id,page_order,title)
         SELECT id,'{book}','{owner}',row_number() OVER (ORDER BY id)+1,'Page'
         FROM inserted;""",self.database)
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.pages WHERE book_id='{book}';",self.database),'1001')
-        before=json.loads(sql(f"SELECT json_agg(id ORDER BY page_order)::text FROM m01.pages WHERE book_id='{book}';",self.database))
-        book_version=int(sql(f"SELECT version FROM m01.photobooks WHERE id='{book}';",self.database))
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.pages WHERE book_id='{book}';",self.database),'1001')
+        before=json.loads(sql(f"SELECT json_agg(id ORDER BY page_order)::text FROM photobooks.pages WHERE book_id='{book}';",self.database))
+        book_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         command=str(uuid.uuid4())
-        input_order=sql(f"SELECT jsonb_agg(jsonb_build_object('id',id,'version',version) ORDER BY page_order DESC)::text FROM m01.pages WHERE book_id='{book}';",self.database)
+        input_order=sql(f"SELECT jsonb_agg(jsonb_build_object('id',id,'version',version) ORDER BY page_order DESC)::text FROM photobooks.pages WHERE book_id='{book}';",self.database)
         reorder_statement=f"""SET ROLE {role};
           SELECT app_internal.reorder_photobook_pages(repeat('a',64),'{command}','{book}',{book_version},'{input_order}'::jsonb);"""
         try:
@@ -5417,21 +5461,21 @@ COMMIT;""",self.database)
         except subprocess.CalledProcessError as error:
             self.fail(error.stderr or str(error))
         self.assertEqual(result,'t')
-        after=json.loads(sql(f"SELECT json_agg(id ORDER BY page_order)::text FROM m01.pages WHERE book_id='{book}';",self.database))
+        after=json.loads(sql(f"SELECT json_agg(id ORDER BY page_order)::text FROM photobooks.pages WHERE book_id='{book}';",self.database))
         self.assertEqual(after,list(reversed(before)))
-        self.assertEqual(sql(f"SELECT min(page_order)||':'||max(page_order)||':'||count(*) FROM m01.pages WHERE book_id='{book}';",self.database),'1:1001:1001')
+        self.assertEqual(sql(f"SELECT min(page_order)||':'||max(page_order)||':'||count(*) FROM photobooks.pages WHERE book_id='{book}';",self.database),'1:1001:1001')
     def test_m02_album_manual_position_and_ordered_page(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for account,token in [(owner,'a'),('10000000-0000-4000-8000-000000000002','b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         album=sql(f"SELECT app_internal.register_album(repeat('a',64),'{uuid.uuid4()}','Ordered album',NULL);",self.database)
         media=[str(uuid.uuid4()) for _ in range(5)]
         timestamps=['2024-01-03 00:00:00+00','2024-01-01 00:00:00+00','2024-01-02 00:00:00+00','2024-01-04 00:00:00+00','2024-01-05 00:00:00+00']
         for item,created in zip(media,timestamps):
-            sql(f"""INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ('{item}','M02','media','{owner}');
-            INSERT INTO m02.media(id,title,mime_type,uploaded_by,created_at) VALUES ('{item}','Synthetic {item[:8]}','image/png','{owner}','{created}');
+            sql(f"""INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ('{item}','M02','media','{owner}');
+            INSERT INTO media_library.media(id,title,mime_type,uploaded_by,created_at) VALUES ('{item}','Synthetic {item[:8]}','image/png','{owner}','{created}');
             INSERT INTO app_internal.binary_objects(id,resource_id,purpose,bucket,byte_size,sha256) VALUES ('{uuid.uuid4()}','{item}','original','ourspace-private',3,repeat('a',64));""",self.database)
         for item in [media[2],media[0],media[1]]:
             sql(f"SELECT app_internal.add_media_to_album(repeat('a',64),'{uuid.uuid4()}','{album}','{item}');",self.database)
@@ -5449,10 +5493,10 @@ COMMIT;""",self.database)
         cursor_time="'2024-01-03 00:00:00+00'"
         self.assertEqual(page(before_time=cursor_time,before_id=f"'{media[0]}'"),[media[1]],f"manual media IDs were {media}")
         self.assertEqual(page(token='b'),[])
-        self.assertEqual(sql(f"SELECT string_agg(position::text,',' ORDER BY position) FROM m02.media_album WHERE album_id='{album}';",self.database),'1,2,3')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_album WHERE album_id='{album}';",self.database),'3')
-        sql(f"UPDATE m02.media_album SET position=position+100,added_at='2024-02-01 00:00:00+00' WHERE album_id='{album}';",self.database)
-        sql(f"WITH ranked AS (SELECT media_id,album_id,row_number() OVER (PARTITION BY album_id ORDER BY added_at,media_id)::integer position FROM m02.media_album) UPDATE m02.media_album ma SET position=ranked.position FROM ranked WHERE ma.media_id=ranked.media_id AND ma.album_id=ranked.album_id;",self.database)
+        self.assertEqual(sql(f"SELECT string_agg(position::text,',' ORDER BY position) FROM media_library.album_items WHERE album_id='{album}';",self.database),'1,2,3')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.album_items WHERE album_id='{album}';",self.database),'3')
+        sql(f"UPDATE media_library.album_items SET position=position+100,added_at='2024-02-01 00:00:00+00' WHERE album_id='{album}';",self.database)
+        sql(f"WITH ranked AS (SELECT media_id,album_id,row_number() OVER (PARTITION BY album_id ORDER BY added_at,media_id)::integer position FROM media_library.album_items) UPDATE media_library.album_items ma SET position=ranked.position FROM ranked WHERE ma.media_id=ranked.media_id AND ma.album_id=ranked.album_id;",self.database)
         backfill_order=sorted(media[:3])
         self.assertEqual(page(),backfill_order)
         commands=[str(uuid.uuid4()) for _ in range(2)]
@@ -5460,35 +5504,35 @@ COMMIT;""",self.database)
             return sql(f"SELECT app_internal.add_media_to_album(repeat('a',64),'{commands[index]}','{album}','{media[index+3]}');",self.database)
         with ThreadPoolExecutor(max_workers=2) as pool:
             self.assertEqual(list(pool.map(concurrent_add,range(2))),['t','t'])
-        self.assertEqual(sql(f"SELECT string_agg(position::text,',' ORDER BY position) FROM m02.media_album WHERE album_id='{album}';",self.database),'1,2,3,4,5')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media WHERE id=ANY(ARRAY{media}::uuid[]);",self.database),'5')
-        manual_order=json.loads(sql(f"SELECT json_agg(media_id ORDER BY position) FROM m02.media_album WHERE album_id='{album}';",self.database))
+        self.assertEqual(sql(f"SELECT string_agg(position::text,',' ORDER BY position) FROM media_library.album_items WHERE album_id='{album}';",self.database),'1,2,3,4,5')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media WHERE id=ANY(ARRAY{media}::uuid[]);",self.database),'5')
+        manual_order=json.loads(sql(f"SELECT json_agg(media_id ORDER BY position) FROM media_library.album_items WHERE album_id='{album}';",self.database))
         self.assertEqual(page(),manual_order)
         self.assertEqual(page(album_id=None),[media[4],media[3],media[0],media[2],media[1]])
     def test_m02_album_reorder_preserves_unreadable_slots_and_retries(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
         partner='10000000-0000-4000-8000-000000000002'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         for account,token in [(owner,'a'),(partner,'b')]:
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         invitation,space=[str(uuid.uuid4()) for _ in range(2)]
         sql(f"""BEGIN;
-        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
-        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+        INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
+        UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
         COMMIT;""",self.database)
         album=sql(f"SELECT app_internal.register_album(repeat('a',64),'{uuid.uuid4()}','Private members stay hidden',NULL);",self.database)
         media=[str(uuid.uuid4()) for _ in range(5)]
         for item in media:
-            sql(f"""INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ('{item}','M02','media','{owner}');
-            INSERT INTO m02.media(id,title,mime_type,uploaded_by) VALUES ('{item}','Synthetic {item[:8]}','image/png','{owner}');
+            sql(f"""INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ('{item}','M02','media','{owner}');
+            INSERT INTO media_library.media(id,title,mime_type,uploaded_by) VALUES ('{item}','Synthetic {item[:8]}','image/png','{owner}');
             INSERT INTO app_internal.binary_objects(id,resource_id,purpose,bucket,byte_size,sha256) VALUES ('{uuid.uuid4()}','{item}','original','ourspace-private',3,repeat('a',64));""",self.database)
         for item in media[:4]:
             sql(f"SELECT app_internal.add_media_to_album(repeat('a',64),'{uuid.uuid4()}','{album}','{item}');",self.database)
-        sql(f"""INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+        sql(f"""INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
         VALUES ('{uuid.uuid4()}','{album}','{owner}','{partner}','{space}','editor'),
         ('{uuid.uuid4()}','{media[1]}','{owner}','{partner}','{space}','viewer'),
         ('{uuid.uuid4()}','{media[3]}','{owner}','{partner}','{space}','viewer');""",self.database)
@@ -5509,10 +5553,10 @@ COMMIT;""",self.database)
             return sql(f"SET ROLE {role}; SELECT app_internal.reorder_album_media(repeat('{token}',64),'{cmd}','{album}',{version},ARRAY[{joined}]::uuid[]);",self.database)
         self.assertEqual(reorder_order([media[3],media[1]]),album)
         self.assertEqual(page(),[media[3],media[1]])
-        positions=json.loads(sql(f"SELECT json_agg(json_build_object('id',media_id,'position',position) ORDER BY position) FROM m02.media_album WHERE album_id='{album}';",self.database))
+        positions=json.loads(sql(f"SELECT json_agg(json_build_object('id',media_id,'position',position) ORDER BY position) FROM media_library.album_items WHERE album_id='{album}';",self.database))
         self.assertEqual(positions,[{'id':media[0],'position':1},{'id':media[3],'position':2},{'id':media[2],'position':3},{'id':media[1],'position':4}])
         self.assertEqual(reorder_order([media[3],media[1]]),album)
-        self.assertEqual(sql(f"SELECT version FROM m02.album WHERE id='{album}';",self.database),'6')
+        self.assertEqual(sql(f"SELECT version FROM media_library.albums WHERE id='{album}';",self.database),'6')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}';",self.database),'1')
         with self.assertRaises(subprocess.CalledProcessError):
             reorder_order([media[1],media[3]])
@@ -5538,9 +5582,9 @@ COMMIT;""",self.database)
             reorder_result,add_result=pool.submit(concurrent_reorder),pool.submit(concurrent_add)
             self.assertIn(reorder_result.result(),['reordered','stale'])
             self.assertEqual(add_result.result(),'t')
-        self.assertEqual(sql(f"SELECT count(*) FROM m02.media_album WHERE album_id='{album}';",self.database),'5')
-        self.assertEqual(sql(f"SELECT count(DISTINCT position) FROM m02.media_album WHERE album_id='{album}';",self.database),'5')
-        hidden_positions=json.loads(sql(f"SELECT json_agg(json_build_object('id',media_id,'position',position) ORDER BY media_id) FROM m02.media_album WHERE album_id='{album}' AND media_id IN ('{media[0]}','{media[2]}');",self.database))
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.album_items WHERE album_id='{album}';",self.database),'5')
+        self.assertEqual(sql(f"SELECT count(DISTINCT position) FROM media_library.album_items WHERE album_id='{album}';",self.database),'5')
+        hidden_positions=json.loads(sql(f"SELECT json_agg(json_build_object('id',media_id,'position',position) ORDER BY media_id) FROM media_library.album_items WHERE album_id='{album}' AND media_id IN ('{media[0]}','{media[2]}');",self.database))
         self.assertEqual(hidden_positions,[{'id':min(media[0],media[2]),'position':1 if media[0]<media[2] else 3},{'id':max(media[0],media[2]),'position':3 if media[0]<media[2] else 1}])
     def setUp(self):
         self.database = 'ourspace_test_' + uuid.uuid4().hex
@@ -5558,28 +5602,28 @@ COMMIT;""",self.database)
         unauthorized_token=base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('=')
         raw_tokens.append(unauthorized_token)
         token_hashes=[hashlib.sha256(token.encode()).hexdigest() for token in raw_tokens]
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         sql(f"""BEGIN;
-        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('a',64));
-        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{editor}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{editor}',2);
+        INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('a',64));
+        UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{editor}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{editor}',2);
         COMMIT;""",self.database)
         for account,token_hash in zip([owner,editor],token_hashes):
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}','{token_hash}',now()+interval '1 hour');",self.database)
-        sql(f"INSERT INTO m10.accounts(id,state) VALUES ('{unauthorized}','active'); INSERT INTO m10.profiles(user_id,display_name) VALUES ('{unauthorized}','Unauthorized test account'); INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{unauthorized}','{token_hashes[2]}',now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{account}','{token_hash}',now()+interval '1 hour');",self.database)
+        sql(f"INSERT INTO account_platform.accounts(id,state) VALUES ('{unauthorized}','active'); INSERT INTO account_platform.profiles(user_id,display_name) VALUES ('{unauthorized}','Unauthorized test account'); INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{unauthorized}','{token_hashes[2]}',now()+interval '1 hour');",self.database)
         book=sql(f"SELECT app_internal.register_photobook('{token_hashes[0]}','{uuid.uuid4()}','Realtime POC',NULL,'portrait');",self.database)
-        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
         baseline_sticker=str(uuid.uuid4())
-        sql(f"UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{baseline_sticker}','type','sticker','emoji','🌙'))) WHERE id='{page}';",self.database)
+        sql(f"UPDATE photobooks.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{baseline_sticker}','type','sticker','emoji','🌙'))) WHERE id='{page}';",self.database)
         grant=str(uuid.uuid4())
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{book}','{owner}','{editor}','{space}','editor');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{book}','{owner}','{editor}','{space}','editor');",self.database)
         access=sql(f"SELECT can_read::text||':'||can_write::text FROM app_internal.photobook_collaboration_access('{token_hashes[1]}','{book}','{page}');",self.database)
         self.assertEqual(access,'true:true')
         viewer_book=sql(f"SELECT app_internal.register_photobook('{token_hashes[0]}','{uuid.uuid4()}','Realtime Viewer POC',NULL,'portrait');",self.database)
-        viewer_page=sql(f"SELECT id FROM m01.pages WHERE book_id='{viewer_book}' ORDER BY page_order LIMIT 1;",self.database)
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{viewer_book}','{owner}','{editor}','{space}','viewer');",self.database)
+        viewer_page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{viewer_book}' ORDER BY page_order LIMIT 1;",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{viewer_book}','{owner}','{editor}','{space}','viewer');",self.database)
         viewer_access=sql(f"SELECT can_read::text||':'||can_write::text FROM app_internal.photobook_collaboration_access('{token_hashes[1]}','{viewer_book}','{viewer_page}');",self.database)
         self.assertEqual(viewer_access,'true:false')
         denied_ticket_hash=hashlib.sha256(secrets.token_bytes(32)).hexdigest()
@@ -5595,8 +5639,8 @@ COMMIT;""",self.database)
         freeform_text_element=str(uuid.uuid4())
         self.assertEqual(sql(f"SELECT app_internal.add_photobook_page_text_element('{token_hashes[0]}','{uuid.uuid4()}','{book}','{page}',1,'{freeform_text_element}','Freeform layer added after collaboration opened',true);",self.database),page)
         commenter_book=sql(f"SELECT app_internal.register_photobook('{token_hashes[0]}','{uuid.uuid4()}','Realtime Commenter POC',NULL,'portrait');",self.database)
-        commenter_page=sql(f"SELECT id FROM m01.pages WHERE book_id='{commenter_book}' ORDER BY page_order LIMIT 1;",self.database)
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{commenter_book}','{owner}','{editor}','{space}','commenter');",self.database)
+        commenter_page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{commenter_book}' ORDER BY page_order LIMIT 1;",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{commenter_book}','{owner}','{editor}','{space}','commenter');",self.database)
         commenter_access=sql(f"SELECT can_read::text||':'||can_write::text FROM app_internal.photobook_collaboration_access('{token_hashes[1]}','{commenter_book}','{commenter_page}');",self.database)
         self.assertEqual(commenter_access,'true:false')
         password=(ROOT/'.local/db-password').read_text(encoding='utf-8').strip()
@@ -5621,11 +5665,11 @@ COMMIT;""",self.database)
         published_write=sql(f"SELECT can_write::text FROM app_internal.photobook_collaboration_access('{token_hashes[0]}','{viewer_book}','{viewer_page}');",self.database)
         self.assertEqual(published_write,'false')
         print('M01 realtime POC:',json.dumps(measured,sort_keys=True))
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_collaboration_updates WHERE book_id='{book}' AND page_id='{page}';",self.database),'0')
-        self.assertEqual(sql(f"SELECT jsonb_array_length(updates) FROM m01.photobook_collaboration_archives WHERE page_id='{page}' AND generation=1;",self.database),'2')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobook_collaboration_updates WHERE book_id='{book}' AND page_id='{page}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT jsonb_array_length(updates) FROM photobooks.photobook_collaboration_archives WHERE page_id='{page}' AND generation=1;",self.database),'2')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE resource_id='{page}' AND action='photobook.collaboration.update';",self.database),'2')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE source_id='{page}' AND event_type='photobook.collaboration.updated';",self.database),'2')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.pages p CROSS JOIN LATERAL jsonb_array_elements(p.content->'elements') element(value) WHERE p.id='{page}' AND ((value->>'id'='{collaboration_text_element}' AND value->>'role'='body' AND value->>'text' IS NOT NULL AND value->>'text'<>'Freeform layer added after collaboration opened') OR (value->>'id'='{freeform_text_element}' AND value->>'role'='canvas' AND value->>'text'='Freeform layer added after collaboration opened'));",self.database),'2')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.pages p CROSS JOIN LATERAL jsonb_array_elements(p.content->'elements') element(value) WHERE p.id='{page}' AND ((value->>'id'='{collaboration_text_element}' AND value->>'role'='body' AND value->>'text' IS NOT NULL AND value->>'text'<>'Freeform layer added after collaboration opened') OR (value->>'id'='{freeform_text_element}' AND value->>'role'='canvas' AND value->>'text'='Freeform layer added after collaboration opened'));",self.database),'2')
 
 
     def test_m01_photobook_element_edit_leases_are_exclusive_and_authorized(self):
@@ -5636,22 +5680,22 @@ COMMIT;""",self.database)
         invitation,space=[str(uuid.uuid4()) for _ in range(2)]
         session_ids=[str(uuid.uuid4()) for _ in range(4)]
         session_hashes=['a'*64,'b'*64,'c'*64,'e'*64]
-        sql("UPDATE m10.accounts SET state='active';",self.database)
-        sql(f"INSERT INTO m10.accounts(id,state) VALUES ('{outsider}','active'); INSERT INTO m10.profiles(user_id,display_name) VALUES ('{outsider}','Lease test outsider');",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO account_platform.accounts(id,state) VALUES ('{outsider}','active'); INSERT INTO account_platform.profiles(user_id,display_name) VALUES ('{outsider}','Lease test outsider');",self.database)
         sql(f"""BEGIN;
-        INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('d',64));
-        UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='{editor}',accepted_at=clock_timestamp() WHERE id='{invitation}';
-        UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
-        INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
-        INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{editor}',2);
+        INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('d',64));
+        UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{editor}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{editor}',2);
         COMMIT;""",self.database)
         for account,session_id,token_hash in zip([owner,editor,outsider,owner],session_ids,session_hashes):
-            sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{session_id}','{account}','{token_hash}',now()+interval '1 hour');",self.database)
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{session_id}','{account}','{token_hash}',now()+interval '1 hour');",self.database)
         book=sql(f"SELECT app_internal.register_photobook('{session_hashes[0]}','{uuid.uuid4()}','Exclusive drag lease',NULL,'portrait');",self.database)
-        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
         elements=[str(uuid.uuid4()) for _ in range(5)]
-        sql(f"UPDATE m01.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{elements[0]}','type','image','locked',false),jsonb_build_object('id','{elements[1]}','type','text','role','canvas','text','Initial canvas text','locked',false),jsonb_build_object('id','{elements[2]}','type','image','locked',false),jsonb_build_object('id','{elements[3]}','type','sticker','locked',false),jsonb_build_object('id','{elements[4]}','type','shape','locked',false))) WHERE id='{page}';",self.database)
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{book}','{owner}','{editor}','{space}','editor');",self.database)
+        sql(f"UPDATE photobooks.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{elements[0]}','type','image','locked',false),jsonb_build_object('id','{elements[1]}','type','text','role','canvas','text','Initial canvas text','locked',false),jsonb_build_object('id','{elements[2]}','type','image','locked',false),jsonb_build_object('id','{elements[3]}','type','sticker','locked',false),jsonb_build_object('id','{elements[4]}','type','shape','locked',false))) WHERE id='{page}';",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{book}','{owner}','{editor}','{space}','editor');",self.database)
         role='photobook_element_lease_probe_'+uuid.uuid4().hex
         functions="app_internal.acquire_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.renew_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.release_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean,text),app_internal.set_photobook_page_image_crop(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean,text),app_internal.update_photobook_page_element_transform(text,uuid,uuid,uuid,bigint,uuid,numeric,text,boolean,text),app_internal.edit_photobook_canvas_text(text,uuid,uuid,uuid,bigint,uuid,text,boolean,text),app_internal.edit_photobook_canvas_typography(text,uuid,uuid,uuid,bigint,uuid,text,integer,text,text,boolean,text)"
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION {functions} TO {role};",self.database)
@@ -5682,7 +5726,7 @@ COMMIT;""",self.database)
         self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean)','EXECUTE');",self.database),'f')
         self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean,text)','EXECUTE');",self.database),'t')
         layout_command=str(uuid.uuid4())
-        page_version=sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database)
+        page_version=sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database)
         fenced_layout=f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout('{{session}}','{layout_command}','{book}','{page}',{page_version},'{elements[0]}','{{\"x\":0.1,\"y\":0.2,\"width\":0.5,\"height\":0.3}}'::jsonb,true,'{{lease}}');"
         def fenced(session,lease):
             return fenced_layout.replace('{session}',session).replace('{lease}',lease)
@@ -5691,7 +5735,7 @@ COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(fenced(winner_session,loser_lease),self.database)
         self.assertEqual(sql(fenced(winner_session,winner_lease),self.database),page)
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_element_edit_leases WHERE page_id='{page}' AND element_id='{elements[0]}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobook_element_edit_leases WHERE page_id='{page}' AND element_id='{elements[0]}';",self.database),'0')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout('{winner_session}','{uuid.uuid4()}','{book}','{page}',{page_version},'{elements[0]}','{{\"x\":0.1,\"y\":0.2,\"width\":0.5,\"height\":0.3}}'::jsonb,true);",self.database)
         self.assertEqual(acquire(loser_session,elements[0],loser_lease),'t')
@@ -5700,67 +5744,67 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.release_photobook_element_edit_lease('{loser_session}','{book}','{page}','{elements[1]}','{loser_lease}')::text;",self.database),'true')
         self.assertEqual(acquire(session_hashes[3],elements[0],lease_hashes[3]),'f')
         self.assertEqual(acquire(session_hashes[3],elements[2],lease_hashes[3]),'t')
-        sql(f"UPDATE m10.sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE id='{session_ids[3]}';",self.database)
+        sql(f"UPDATE account_platform.sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE id='{session_ids[3]}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.renew_photobook_element_edit_lease('{session_hashes[3]}','{book}','{page}','{elements[2]}','{lease_hashes[3]}');",self.database)
-        sql(f"UPDATE m01.photobook_element_edit_leases SET expires_at=clock_timestamp()-interval '1 second' WHERE page_id='{page}' AND element_id='{elements[2]}';",self.database)
-        self.assertEqual(sql(f"SELECT has_table_privilege('{role}','m01.photobook_element_edit_leases','SELECT') OR has_table_privilege('{role}','m01.photobook_element_edit_leases','INSERT') OR has_table_privilege('{role}','m01.photobook_element_edit_leases','UPDATE') OR has_table_privilege('{role}','m01.photobook_element_edit_leases','DELETE');",self.database),'f')
+        sql(f"UPDATE photobooks.photobook_element_edit_leases SET expires_at=clock_timestamp()-interval '1 second' WHERE page_id='{page}' AND element_id='{elements[2]}';",self.database)
+        self.assertEqual(sql(f"SELECT has_table_privilege('{role}','photobooks.photobook_element_edit_leases','SELECT') OR has_table_privilege('{role}','photobooks.photobook_element_edit_leases','INSERT') OR has_table_privilege('{role}','photobooks.photobook_element_edit_leases','UPDATE') OR has_table_privilege('{role}','photobooks.photobook_element_edit_leases','DELETE');",self.database),'f')
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"SET ROLE {role}; SELECT count(*) FROM m01.photobook_element_edit_leases;",self.database)
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_element_edit_leases WHERE lease_token_hash IN ('{raw_lease_tokens[0]}','{raw_lease_tokens[1]}','{raw_lease_tokens[2]}','{raw_lease_tokens[3]}');",self.database),'0')
+            sql(f"SET ROLE {role}; SELECT count(*) FROM photobooks.photobook_element_edit_leases;",self.database)
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobook_element_edit_leases WHERE lease_token_hash IN ('{raw_lease_tokens[0]}','{raw_lease_tokens[1]}','{raw_lease_tokens[2]}','{raw_lease_tokens[3]}');",self.database),'0')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.release_photobook_element_edit_lease('{loser_session}','{book}','{page}','{elements[0]}','{loser_lease}')::text;",self.database),'true')
         self.assertEqual(sql(fenced(winner_session,winner_lease),self.database),page)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_layout('{winner_session}','{uuid.uuid4()}','{book}','{page}',{page_version},'{elements[0]}','{{\"x\":0.1,\"y\":0.2,\"width\":0.5,\"height\":0.3}}'::jsonb,true,'{winner_lease}');",self.database)
         self.assertEqual(acquire(loser_session,elements[0],loser_lease),'t')
-        sql(f"DELETE FROM m01.photobook_element_edit_leases WHERE page_id='{page}' AND element_id='{elements[0]}';",self.database)
+        sql(f"DELETE FROM photobooks.photobook_element_edit_leases WHERE page_id='{page}' AND element_id='{elements[0]}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(fresh_fenced(loser_session,loser_lease),self.database)
         self.assertEqual(acquire(winner_session,elements[0],winner_lease),'t')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.renew_photobook_element_edit_lease('{winner_session}','{book}','{page}','{elements[0]}','{winner_lease}')::text;",self.database),'true')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.renew_photobook_element_edit_lease('{winner_session}','{book}','{page}','{elements[0]}','{loser_lease}')::text;",self.database),'false')
-        sql(f"UPDATE m01.pages SET access_mode='private' WHERE id='{page}';",self.database)
+        sql(f"UPDATE photobooks.pages SET access_mode='private' WHERE id='{page}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             acquire(session_hashes[1],elements[2],lease_hashes[1])
-        sql(f"INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{page}','{owner}','{editor}','{space}','editor');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{page}','{owner}','{editor}','{space}','editor');",self.database)
         self.assertEqual(acquire(session_hashes[1],elements[2],lease_hashes[1]),'t')
-        sql(f"UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id='{session_ids[winner_index]}';",self.database)
+        sql(f"UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id='{session_ids[winner_index]}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(fresh_fenced(winner_session,winner_lease),self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.renew_photobook_element_edit_lease('{winner_session}','{book}','{page}','{elements[0]}','{winner_lease}');",self.database)
-        sql(f"UPDATE m01.photobook_element_edit_leases SET expires_at=clock_timestamp()-interval '1 second' WHERE page_id='{page}' AND element_id='{elements[0]}';",self.database)
+        sql(f"UPDATE photobooks.photobook_element_edit_leases SET expires_at=clock_timestamp()-interval '1 second' WHERE page_id='{page}' AND element_id='{elements[0]}';",self.database)
         other_authorized_index=1-winner_index
         self.assertEqual(acquire(session_hashes[other_authorized_index],elements[0],lease_hashes[other_authorized_index]),'t')
         with self.assertRaises(subprocess.CalledProcessError):
             acquire(session_hashes[2],elements[2],lease_hashes[2])
         self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.set_photobook_page_image_crop(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean)','EXECUTE');",self.database),'f')
         self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.set_photobook_page_image_crop(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean,text)','EXECUTE');",self.database),'t')
-        sql(f"UPDATE m01.pages SET access_mode='inherited' WHERE id='{page}';",self.database)
-        sql(f"UPDATE m01.photobook_element_edit_leases SET expires_at=clock_timestamp()-interval '1 second' WHERE page_id='{page}' AND element_id='{elements[0]}';",self.database)
+        sql(f"UPDATE photobooks.pages SET access_mode='inherited' WHERE id='{page}';",self.database)
+        sql(f"UPDATE photobooks.photobook_element_edit_leases SET expires_at=clock_timestamp()-interval '1 second' WHERE page_id='{page}' AND element_id='{elements[0]}';",self.database)
         crop_token=secrets.token_urlsafe(32)
         crop_hash=hashlib.sha256(crop_token.encode()).hexdigest()
         crop_session=session_hashes[other_authorized_index]
         self.assertEqual(acquire(crop_session,elements[0],crop_hash),'t')
         crop_command=str(uuid.uuid4())
-        crop_version=sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database)
+        crop_version=sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database)
         crop_sql=f"SET ROLE {role}; SELECT app_internal.set_photobook_page_image_crop('{crop_session}','{crop_command}','{book}','{page}',{crop_version},'{elements[0]}','{{\"zoom\":2,\"x\":0.1,\"y\":-0.1}}'::jsonb,true,'{{lease}}');"
         with self.assertRaises(subprocess.CalledProcessError):
             sql(crop_sql.replace('{lease}','0'*64),self.database)
         self.assertEqual(sql(crop_sql.replace('{lease}',crop_hash),self.database),page)
         self.assertEqual(sql(crop_sql.replace('{lease}','1'*64),self.database),page)
-        self.assertEqual(sql(f"SELECT content->'elements'->0->'crop'->>'zoom' FROM m01.pages WHERE id='{page}';",self.database),'2')
+        self.assertEqual(sql(f"SELECT content->'elements'->0->'crop'->>'zoom' FROM photobooks.pages WHERE id='{page}';",self.database),'2')
         self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.update_photobook_page_element_transform(text,uuid,uuid,uuid,bigint,uuid,numeric,text,boolean)','EXECUTE');",self.database),'f')
         self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.update_photobook_page_element_transform(text,uuid,uuid,uuid,bigint,uuid,numeric,text,boolean,text)','EXECUTE');",self.database),'t')
         transform_command=str(uuid.uuid4())
-        transform_version=sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database)
+        transform_version=sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database)
         transform_sql=f"SET ROLE {role}; SELECT app_internal.update_photobook_page_element_transform('{crop_session}','{transform_command}','{book}','{page}',{transform_version},'{elements[0]}',15,'none',true,'{{lease}}');"
         with self.assertRaises(subprocess.CalledProcessError):
             sql(transform_sql.replace('{lease}','0'*64),self.database)
         self.assertEqual(sql(transform_sql.replace('{lease}',crop_hash),self.database),page)
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_element_edit_leases WHERE page_id='{page}' AND element_id='{elements[0]}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobook_element_edit_leases WHERE page_id='{page}' AND element_id='{elements[0]}';",self.database),'0')
         self.assertEqual(sql(transform_sql.replace('{lease}','1'*64),self.database),page)
-        self.assertEqual(sql(f"SELECT (content->'elements'->0->>'rotation')::numeric FROM m01.pages WHERE id='{page}';",self.database),'15')
+        self.assertEqual(sql(f"SELECT (content->'elements'->0->>'rotation')::numeric FROM photobooks.pages WHERE id='{page}';",self.database),'15')
         self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.edit_photobook_canvas_text(text,uuid,uuid,uuid,bigint,uuid,text,boolean)','EXECUTE');",self.database),'f')
         self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.edit_photobook_canvas_text(text,uuid,uuid,uuid,bigint,uuid,text,boolean,text)','EXECUTE');",self.database),'t')
         self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.edit_photobook_canvas_typography(text,uuid,uuid,uuid,bigint,uuid,text,integer,text,text,boolean)','EXECUTE');",self.database),'f')
@@ -5769,38 +5813,38 @@ COMMIT;""",self.database)
         text_hash=hashlib.sha256(text_token.encode()).hexdigest()
         self.assertEqual(acquire(crop_session,elements[1],text_hash),'t')
         text_command=str(uuid.uuid4())
-        text_version=sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database)
+        text_version=sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database)
         text_sql=f"SET ROLE {role}; SELECT app_internal.edit_photobook_canvas_text('{crop_session}','{text_command}','{book}','{page}',{text_version},'{elements[1]}','Updated text',true,'{{lease}}');"
         with self.assertRaises(subprocess.CalledProcessError):
             sql(text_sql.replace('{lease}','0'*64),self.database)
         self.assertEqual(sql(text_sql.replace('{lease}',text_hash),self.database),page)
         self.assertEqual(sql(text_sql.replace('{lease}','1'*64),self.database),page)
-        self.assertEqual(sql(f"SELECT content->'elements'->1->>'text' FROM m01.pages WHERE id='{page}';",self.database),'Updated text')
+        self.assertEqual(sql(f"SELECT content->'elements'->1->>'text' FROM photobooks.pages WHERE id='{page}';",self.database),'Updated text')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.release_photobook_element_edit_lease('{crop_session}','{book}','{page}','{elements[1]}','{text_hash}')::text;",self.database),'true')
         typography_token=secrets.token_urlsafe(32)
         typography_hash=hashlib.sha256(typography_token.encode()).hexdigest()
         self.assertEqual(acquire(crop_session,elements[1],typography_hash),'t')
         typography_command=str(uuid.uuid4())
-        typography_version=sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database)
+        typography_version=sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database)
         typography_sql=f"SET ROLE {role}; SELECT app_internal.edit_photobook_canvas_typography('{crop_session}','{typography_command}','{book}','{page}',{typography_version},'{elements[1]}','Georgia',24,'#aabbcc','center',true,'{{lease}}');"
         with self.assertRaises(subprocess.CalledProcessError):
             sql(typography_sql.replace('{lease}','0'*64),self.database)
         self.assertEqual(sql(typography_sql.replace('{lease}',typography_hash),self.database),page)
         self.assertEqual(sql(typography_sql.replace('{lease}','1'*64),self.database),page)
-        self.assertEqual(sql(f"SELECT content->'elements'->1->'typography'->>'fontFamily' FROM m01.pages WHERE id='{page}';",self.database),'Georgia')
+        self.assertEqual(sql(f"SELECT content->'elements'->1->'typography'->>'fontFamily' FROM photobooks.pages WHERE id='{page}';",self.database),'Georgia')
 
     def test_m01_photobook_shape_style_requires_live_element_lease(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         session=secrets.token_urlsafe(32)
         session_hash=hashlib.sha256(session.encode()).hexdigest()
-        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}','{session_hash}',now()+interval '1 hour');",self.database)
+        sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}','{session_hash}',now()+interval '1 hour');",self.database)
         role='photobook_shape_style_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.add_photobook_canvas_shape(text,uuid,uuid,uuid,bigint,uuid,text,text,text,integer,double precision,boolean),app_internal.acquire_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.release_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.set_photobook_canvas_shape_style(text,uuid,uuid,uuid,bigint,uuid,text,text,integer,double precision,boolean,text) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};','ourspace'))
         book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook('{session_hash}','{uuid.uuid4()}','Lease style book',NULL,'portrait');",self.database)
-        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
         element=str(uuid.uuid4())
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.add_photobook_canvas_shape('{session_hash}','{uuid.uuid4()}','{book}','{page}',1,'{element}','rectangle','#112233','#000000',1,1,true);",self.database),page)
         self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.set_photobook_canvas_shape_style(text,uuid,uuid,uuid,bigint,uuid,text,text,integer,double precision,boolean)','EXECUTE');",self.database),'f')
@@ -5822,7 +5866,7 @@ COMMIT;""",self.database)
             sql(statement.replace("'#AABBCC'","'#334455'").replace('{lease}',lease_hash),self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(statement.replace(command,str(uuid.uuid4())).replace('{lease}',lease_hash),self.database)
-        self.assertEqual(sql(f"SELECT version::text||':'||(SELECT value->>'fillColor' FROM jsonb_array_elements(content->'elements') AS item(value) WHERE value->>'id'='{element}') FROM m01.pages WHERE id='{page}';",self.database),'3:#AABBCC')
+        self.assertEqual(sql(f"SELECT version::text||':'||(SELECT value->>'fillColor' FROM jsonb_array_elements(content->'elements') AS item(value) WHERE value->>'id'='{element}') FROM photobooks.pages WHERE id='{page}';",self.database),'3:#AABBCC')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}';",self.database),'1')
@@ -5830,10 +5874,10 @@ COMMIT;""",self.database)
     def test_m01_photobook_element_delete_restore_requires_live_element_lease(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         session=secrets.token_urlsafe(32)
         session_hash=hashlib.sha256(session.encode()).hexdigest()
-        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}','{session_hash}',now()+interval '1 hour');",self.database)
+        sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}','{session_hash}',now()+interval '1 hour');",self.database)
         role='photobook_element_recovery_'+uuid.uuid4().hex
         functions=(
             "app_internal.register_photobook(text,uuid,text,text,text),"
@@ -5846,7 +5890,7 @@ COMMIT;""",self.database)
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION {functions} TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};','ourspace'))
         book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook('{session_hash}','{uuid.uuid4()}','Leased recovery book',NULL,'portrait');",self.database)
-        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
         element=str(uuid.uuid4())
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.add_photobook_page_text_element('{session_hash}','{uuid.uuid4()}','{book}','{page}',1,'{element}','Recoverable text',true);",self.database),page)
         self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.delete_photobook_canvas_element(text,uuid,uuid,uuid,bigint,uuid,boolean)','EXECUTE');",self.database),'f')
@@ -5856,16 +5900,16 @@ COMMIT;""",self.database)
         command=str(uuid.uuid4())
         lease_token=secrets.token_urlsafe(32)
         lease_hash=hashlib.sha256(lease_token.encode()).hexdigest()
-        version=sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database)
+        version=sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database)
         delete_sql=f"SET ROLE {role}; SELECT app_internal.delete_photobook_canvas_element('{session_hash}','{command}','{book}','{page}',{version},'{element}',true,'{{lease}}');"
         with self.assertRaises(subprocess.CalledProcessError):
             sql(delete_sql.replace('{lease}','d'*64),self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT acquired::text FROM app_internal.acquire_photobook_element_edit_lease('{session_hash}','{book}','{page}','{element}','{lease_hash}');",self.database),'true')
         self.assertEqual(sql(delete_sql.replace('{lease}',lease_hash),self.database),page)
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_element_edit_leases WHERE page_id='{page}' AND element_id='{element}';",self.database),'0')
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.pages p CROSS JOIN LATERAL jsonb_array_elements(p.content->'elements') item(value) WHERE p.id='{page}' AND item.value->>'id'='{element}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobook_element_edit_leases WHERE page_id='{page}' AND element_id='{element}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.pages p CROSS JOIN LATERAL jsonb_array_elements(p.content->'elements') item(value) WHERE p.id='{page}' AND item.value->>'id'='{element}';",self.database),'0')
         self.assertEqual(sql(delete_sql.replace('{lease}','0'*64),self.database),page)
-        self.assertEqual(sql(f"SELECT version FROM m01.pages WHERE id='{page}';",self.database),'3')
+        self.assertEqual(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database),'3')
         restore_token=secrets.token_urlsafe(32)
         restore_hash=hashlib.sha256(restore_token.encode()).hexdigest()
         self.assertEqual(sql(f"SET ROLE {role}; SELECT acquired::text FROM app_internal.acquire_photobook_element_edit_lease('{session_hash}','{book}','{page}','{element}','{restore_hash}');",self.database),'true')
@@ -5877,23 +5921,23 @@ COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(restore_sql.replace('{element}',element).replace('{lease}','e'*64),self.database)
         self.assertEqual(sql(restore_sql.replace('{element}',element).replace('{lease}',restore_hash),self.database),page)
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_element_edit_leases WHERE page_id='{page}' AND element_id='{element}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobook_element_edit_leases WHERE page_id='{page}' AND element_id='{element}';",self.database),'0')
         self.assertEqual(sql(restore_sql.replace('{element}',element).replace('{lease}','1'*64),self.database),page)
-        self.assertEqual(sql(f"SELECT version::text||':'||(SELECT count(*) FROM jsonb_array_elements(content->'elements') item(value) WHERE item.value->>'id'='{element}') FROM m01.pages WHERE id='{page}';",self.database),'4:1')
+        self.assertEqual(sql(f"SELECT version::text||':'||(SELECT count(*) FROM jsonb_array_elements(content->'elements') item(value) WHERE item.value->>'id'='{element}') FROM photobooks.pages WHERE id='{page}';",self.database),'4:1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id IN ('{command}','{restore_command}');",self.database),'2')
 
     def test_m01_photobook_element_state_requires_live_element_lease(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
-        sql("UPDATE m10.accounts SET state='active';",self.database)
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
         session=secrets.token_urlsafe(32)
         session_hash=hashlib.sha256(session.encode()).hexdigest()
-        sql(f"INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}','{session_hash}',now()+interval '1 hour');",self.database)
+        sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}','{session_hash}',now()+interval '1 hour');",self.database)
         role='photobook_element_state_'+uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.add_photobook_page_text_element(text,uuid,uuid,uuid,bigint,uuid,text,boolean),app_internal.acquire_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.release_photobook_element_edit_lease(text,uuid,uuid,uuid,text),app_internal.set_photobook_page_element_state(text,uuid,uuid,uuid,bigint,uuid,boolean,boolean,boolean,text) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};','ourspace'))
         book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook('{session_hash}','{uuid.uuid4()}','Leased state book',NULL,'portrait');",self.database)
-        page=sql(f"SELECT id FROM m01.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
         element=str(uuid.uuid4())
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.add_photobook_page_text_element('{session_hash}','{uuid.uuid4()}','{book}','{page}',1,'{element}','Protected state',true);",self.database),page)
         self.assertEqual(sql("SELECT has_function_privilege('ourspace_runtime','app_internal.set_photobook_page_element_state(text,uuid,uuid,uuid,bigint,uuid,boolean,boolean,boolean)','EXECUTE');",self.database),'f')
@@ -5907,12 +5951,12 @@ COMMIT;""",self.database)
             sql(statement.replace('{lease}','d'*64),self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT acquired::text FROM app_internal.acquire_photobook_element_edit_lease('{session_hash}','{book}','{page}','{element}','{lease_hash}');",self.database),'true')
         self.assertEqual(sql(statement.replace('{lease}',lease_hash),self.database),page)
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_element_edit_leases WHERE page_id='{page}' AND element_id='{element}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobook_element_edit_leases WHERE page_id='{page}' AND element_id='{element}';",self.database),'0')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.release_photobook_element_edit_lease('{session_hash}','{book}','{page}','{element}','{lease_hash}')::text;",self.database),'false')
         self.assertEqual(sql(statement.replace('{lease}',lease_hash),self.database),page)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(statement.replace("'{lease}'","'"+'d'*64+"'").replace("true,true,true","false,true,true"),self.database)
-        self.assertEqual(sql(f"SELECT version::text||':'||(content->'elements'->0->>'hidden')||':'||(content->'elements'->0->>'locked') FROM m01.pages WHERE id='{page}';",self.database),'3:true:true')
+        self.assertEqual(sql(f"SELECT version::text||':'||(content->'elements'->0->>'hidden')||':'||(content->'elements'->0->>'locked') FROM photobooks.pages WHERE id='{page}';",self.database),'3:true:true')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}';",self.database),'1')
@@ -5921,9 +5965,9 @@ COMMIT;""",self.database)
         unlock=f"SET ROLE {role}; SELECT app_internal.set_photobook_page_element_state('{session_hash}','{unlock_command}','{book}','{page}',3,'{element}',false,false,true,'{unlock_hash}');"
         self.assertEqual(sql(f"SET ROLE {role}; SELECT acquired::text FROM app_internal.acquire_photobook_element_edit_lease('{session_hash}','{book}','{page}','{element}','{unlock_hash}');",self.database),'true')
         self.assertEqual(sql(unlock,self.database),page)
-        self.assertEqual(sql(f"SELECT count(*) FROM m01.photobook_element_edit_leases WHERE page_id='{page}' AND element_id='{element}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobook_element_edit_leases WHERE page_id='{page}' AND element_id='{element}';",self.database),'0')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.release_photobook_element_edit_lease('{session_hash}','{book}','{page}','{element}','{unlock_hash}')::text;",self.database),'false')
-        self.assertEqual(sql(f"SELECT version::text||':'||(content->'elements'->0->>'hidden')||':'||(content->'elements'->0->>'locked') FROM m01.pages WHERE id='{page}';",self.database),'4:false:false')
+        self.assertEqual(sql(f"SELECT version::text||':'||(content->'elements'->0->>'hidden')||':'||(content->'elements'->0->>'locked') FROM photobooks.pages WHERE id='{page}';",self.database),'4:false:false')
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

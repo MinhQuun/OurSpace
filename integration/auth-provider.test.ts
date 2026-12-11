@@ -729,7 +729,7 @@ test("real provider requires email confirmation and isolates two identities", as
         )
       ).rows.length,
     ).toBe(0);
-    await expect(db.query("SELECT * FROM m10.mfa_enrollments")).rejects.toThrow(
+    await expect(db.query("SELECT * FROM account_platform.mfa_enrollments")).rejects.toThrow(
       "Database operation unavailable",
     );
     expect(await sessions.actor(current.token)).toBe(identity.id);
@@ -1123,7 +1123,7 @@ test("credential invalidation revokes own sessions and rejects pre-boundary issu
     ]),
   ).rejects.toThrow();
   await expect(
-    db.query("SELECT * FROM m10.credential_security_events"),
+    db.query("SELECT * FROM account_platform.credential_security_events"),
   ).rejects.toThrow();
   await new Promise((resolve) => setTimeout(resolve, 1100));
   const fresh = await sessions.login(email, password);
@@ -1656,7 +1656,7 @@ test("disconnect guard and atomic command accept real password TOTP and recovery
     const objectId = randomUUID(),
       kind = "probe_" + randomUUID().replaceAll("-", "");
     await owner.query(
-      "INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ($1,'M01',$2,$3)",
+      "INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ($1,'M01',$2,$3)",
       [objectId, kind, identity],
     );
     const grantInput = {
@@ -1811,9 +1811,9 @@ test("disconnect guard and atomic command accept real password TOTP and recovery
       ]),
     ).rejects.toMatchObject({ reason: "denied" });
     for (const table of [
-      "m10.couple_spaces",
-      "m10.space_disconnects",
-      "m10.pairing_invitations",
+      "account_platform.couple_spaces",
+      "account_platform.space_disconnects",
+      "account_platform.pairing_invitations",
       "app_internal.audit_events",
     ]) {
       await expect(db.query(`SELECT * FROM ${table}`)).rejects.toMatchObject({
@@ -1866,7 +1866,7 @@ test("disconnect guard and atomic command accept real password TOTP and recovery
     }
     expect(
       (
-        await owner.query("SELECT state FROM m10.couple_spaces WHERE id=$1", [
+        await owner.query("SELECT state FROM account_platform.couple_spaces WHERE id=$1", [
           space.spaceId,
         ])
       ).rows[0].state,
@@ -1874,7 +1874,7 @@ test("disconnect guard and atomic command accept real password TOTP and recovery
     expect(
       (
         await owner.query(
-          "SELECT count(*)::int AS n FROM m10.space_disconnects WHERE space_id=$1",
+          "SELECT count(*)::int AS n FROM account_platform.space_disconnects WHERE space_id=$1",
           [space.spaceId],
         )
       ).rows[0].n,
@@ -1960,7 +1960,7 @@ test("disconnect guard and atomic command accept real password TOTP and recovery
     ).rejects.toMatchObject({ reason: "conflict" });
     expect(
       (
-        await owner.query("SELECT state FROM m10.couple_spaces WHERE id=$1", [
+        await owner.query("SELECT state FROM account_platform.couple_spaces WHERE id=$1", [
           space.spaceId,
         ])
       ).rows[0].state,
@@ -1968,7 +1968,7 @@ test("disconnect guard and atomic command accept real password TOTP and recovery
     expect(
       (
         await owner.query(
-          "SELECT state FROM m10.pairing_invitations WHERE id=$1",
+          "SELECT state FROM account_platform.pairing_invitations WHERE id=$1",
           [stale.id],
         )
       ).rows[0].state,

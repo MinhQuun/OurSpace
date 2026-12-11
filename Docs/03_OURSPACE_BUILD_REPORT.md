@@ -37,6 +37,7 @@ Updated: 2026-12-11 (Asia/Saigon). This report records implementation evidence, 
 
 - Môi trường gần nhất được ghi nhận: Windows PowerShell, Node 20.20.2, Python 3.11.1; Docker daemon đã được xác nhận truy cập trong Stage 01. Kiểm tra lại môi trường trước thao tác phụ thuộc runtime.
 - Stage 04 còn chờ bằng chứng sign-off được nêu trong bảng; Stage 05/M01 vẫn cần reviewer/CI confirmation và P0 reconciliation; Stage 06/M05 remains in progress. OP-01–OP-07 vẫn là đề xuất chưa duyệt.
+- Checkpoint đổi tên SQL theo nghiệp vụ và kết quả kiểm kê/nâng cấp cục bộ nằm trong [báo cáo Stage 01](BuildReports/Stage-01-Platform-CI.md); xem [quy tắc SQL](06_OURSPACE_SQL_RULES.md) khi viết migration hoặc truy vấn mới.
 - Git branch, local/remote SHA và lát cắt chưa push phải được xác minh trực tiếp mỗi lần tiếp tục. Bước kế tiếp: mở báo cáo của stage đang làm hoặc gần nhất chưa đạt, đọc Review Findings, rồi tiếp tục task chưa hoàn thành theo Goal.
 
 ## Quy tắc sử dụng chỉ mục và báo cáo stage

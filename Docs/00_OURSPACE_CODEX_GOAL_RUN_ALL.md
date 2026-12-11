@@ -19,6 +19,7 @@ Tại thời điểm bàn giao, toàn bộ tài liệu gói mới nằm **cùng 
 - `Docs/BuildReports/Stage-XX-<ten-nghiep-vu>.md` — nhật ký triển khai/kiểm thử/commit cho từng stage đã bắt đầu; tạo file khi stage bắt đầu, không tạo trước file trống.
 - `Docs/04_OURSPACE_REVIEW_FINDINGS.md` — chỉ mục trạng thái; hồ sơ chi tiết nằm trong `Docs/ReviewFindings/Stage-XX-*.md`, lịch sử theo ngày trong `Docs/ReviewFindings/History/`.
 - `Docs/05_OURSPACE_CODE_RULES.md` — quy tắc đặt tên thư mục theo nghiệp vụ, tổ chức E2E theo feature, format-on-save, alias import, ranh giới module và cách giữ lịch sử tài liệu.
+- Đối với schema PostgreSQL, migration và truy vấn runtime, đọc [Quy tắc đặt tên SQL](06_OURSPACE_SQL_RULES.md).
 
 Chỉ `01_OURSPACE_MASTER_SPEC_APPROVED.md` và 11 tệp chính thức tương ứng trong archive mang tính **approved**. Các tài liệu `Reviews/**` có trạng thái DRAFT/PROPOSAL là tài liệu hỗ trợ, **không tự nâng thành chính sách**. Trong ZIP hiện tại **không có** `OUR_SPACE_PROJECT_HANDOFF_V2.0.md`; đừng bịa nguồn.
 

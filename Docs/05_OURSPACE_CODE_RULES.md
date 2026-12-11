@@ -39,7 +39,7 @@ Các mã `M01`–`M10` là mã truy vết phân hệ trong BRD, yêu cầu, task
 
 Hiện code đã có các thư mục `photobooks`, `media-library`, `couple-calendar` và `account-platform`. Các thư mục còn lại là quy ước cho lúc triển khai; không tạo thư mục rỗng chỉ để đủ danh sách. Khi bắt đầu một phân hệ, tạo thư mục theo bảng trên và đặt các thư mục con theo domain thật sự cần thiết.
 
-Giữ mã `Mxx` trong tài liệu yêu cầu, nhãn task, schema database và tên migration nếu chúng cần truy vết hoặc đã là một phần của hợp đồng hiện hành. Không đổi các mã này chỉ vì đổi tên thư mục source.
+Khi thêm hoặc đổi đối tượng PostgreSQL, áp dụng [quy tắc đặt tên SQL](06_OURSPACE_SQL_RULES.md). Bảng ánh xạ trong đó liên kết mã BRD, schema cũ và schema theo nghiệp vụ.
 
 ### Quy tắc đặt tên thư mục con
 

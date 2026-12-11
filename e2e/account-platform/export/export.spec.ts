@@ -10,7 +10,7 @@ test("Account export downloads own JSON and rejects revoked session", async ({
   const owner = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -28,15 +28,15 @@ test("Account export downloads own JSON and rejects revoked session", async ({
   try {
     for (let i = 0; i < 2; i++) {
       await owner.query(
-        "INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",
+        "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",
         [users[i]],
       );
       await owner.query(
-        "INSERT INTO m10.profiles(user_id,display_name,birthday,bio) VALUES ($1,$2,'2000-02-29',$3)",
+        "INSERT INTO account_platform.profiles(user_id,display_name,birthday,bio) VALUES ($1,$2,'2000-02-29',$3)",
         [users[i], "Synthetic " + i, "Private " + i],
       );
       await owner.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [
           sessions[i],
           users[i],
@@ -83,7 +83,7 @@ test("Account export downloads own JSON and rejects revoked session", async ({
       ).toBe(true);
     }
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
       [sessions[1]],
     );
     await page.getByRole("button", { name: "Tải hồ sơ và thiết lập" }).click();
@@ -96,14 +96,14 @@ test("Account export downloads own JSON and rejects revoked session", async ({
     expect(
       (
         await owner.query(
-          "SELECT count(*)::int AS count FROM m10.account_export_artifacts WHERE account_id=ANY($1::uuid[])",
+          "SELECT count(*)::int AS count FROM account_platform.account_export_artifacts WHERE account_id=ANY($1::uuid[])",
           [users],
         )
       ).rows[0].count,
     ).toBe(2);
   } finally {
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
       [users],
     );
     await owner.end();

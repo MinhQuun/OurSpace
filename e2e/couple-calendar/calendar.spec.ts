@@ -21,9 +21,9 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
   const privateEventIds: string[] = [];
 
   try {
-    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')", owners);
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')", owners);
     await db.query(
-      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
       [sessions[0], owners[0], hashes[0], sessions[1], owners[1], hashes[1]],
     );
     const created = await db.query<{ id: string }>(
@@ -137,7 +137,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     const partnerEvents = await partnerRead.json() as { events?: Array<{ title: string }> };
     expect(partnerEvents.events?.map((event) => event.title)).not.toContain(retryTitle);
     const duplicateCount = await db.query<{ count: string }>(
-      "SELECT count(*)::text AS count FROM m05.events WHERE owner_id=$1 AND title=$2",
+      "SELECT count(*)::text AS count FROM couple_calendar.events WHERE owner_id=$1 AND title=$2",
       [owners[0], retryTitle],
     );
     expect(duplicateCount.rows[0].count).toBe("1");
@@ -159,7 +159,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     privateEventIds.push(timedResult.event.id);
     await expect(page.getByText("Timed event in Paris", { exact: true })).toBeVisible();
     const timedRecord = await db.query<{ start_date: string; time_zone: string; start_local: string; start_offset_minutes: number }>(
-      "SELECT start_date::text,time_zone,start_local::text,start_offset_minutes FROM m05.events WHERE id=$1",
+      "SELECT start_date::text,time_zone,start_local::text,start_offset_minutes FROM couple_calendar.events WHERE id=$1",
       [timedResult.event.id],
     );
     expect(timedRecord.rows[0]).toMatchObject({
@@ -182,7 +182,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await page.getByRole("button", { name: "Lưu sự kiện riêng tư" }).click();
     await expect(page.getByText(/Chọn độ lệch UTC cho lần xuất hiện/)).toBeVisible();
     const repeatedHourBeforeChoice = await db.query<{ count: string }>(
-      "SELECT count(*)::text AS count FROM m05.events WHERE owner_id=$1 AND title=$2",
+      "SELECT count(*)::text AS count FROM couple_calendar.events WHERE owner_id=$1 AND title=$2",
       [owners[0], "Repeated hour requires an offset"],
     );
     expect(repeatedHourBeforeChoice.rows[0].count).toBe("0");
@@ -197,7 +197,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     const repeatedHourResult = await repeatedHourCreate.json() as { event: { id: string } };
     privateEventIds.push(repeatedHourResult.event.id);
     const repeatedHourRecord = await db.query<{ start_offset_minutes: number }>(
-      "SELECT start_offset_minutes FROM m05.events WHERE id=$1",
+      "SELECT start_offset_minutes FROM couple_calendar.events WHERE id=$1",
       [repeatedHourResult.event.id],
     );
     expect(repeatedHourRecord.rows[0].start_offset_minutes).toBe(-240);
@@ -213,7 +213,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await expect(page.getByText("Giờ bắt đầu này không tồn tại do đổi giờ mùa hè. Chọn giờ khác.")).toBeVisible();
     await expect(page.getByLabel("Bắt đầu")).toHaveValue("2025-03-09T02:30");
     const invalidDstCount = await db.query<{ count: string }>(
-      "SELECT count(*)::text AS count FROM m05.events WHERE owner_id=$1 AND title=$2",
+      "SELECT count(*)::text AS count FROM couple_calendar.events WHERE owner_id=$1 AND title=$2",
       [owners[0], "Invalid DST gap must not save"],
     );
     expect(invalidDstCount.rows[0].count).toBe("0");
@@ -357,11 +357,11 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
   } finally {
     if (privateEventIds.length) {
       await db.query(
-        "UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND deleted_at IS NULL",
+        "UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND deleted_at IS NULL",
         [privateEventIds],
       );
     }
-    await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [sessions]);
+    await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [sessions]);
     await secondContext.close();
     await db.end();
   }

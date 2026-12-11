@@ -153,7 +153,7 @@ try {
   owner.provider.on("stateless", watchRollback);
   try {
     await rollbackClient.query("BEGIN");
-    await rollbackClient.query("UPDATE m01.pages SET version=version+1,page_order=page_order+100 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
+    await rollbackClient.query("UPDATE photobooks.pages SET version=version+1,page_order=page_order+100 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
     await rollbackClient.query("ROLLBACK");
   } finally {
     rollbackClient.release();
@@ -161,24 +161,24 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 200));
   owner.provider.off("stateless", watchRollback);
   assert.equal(rolledBackEvent, false);
-  await pool.query("UPDATE m01.pages SET version=version+1 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
+  await pool.query("UPDATE photobooks.pages SET version=version+1 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
   await Promise.all([ownerPageChanged, editorPageChanged]);
   const listener = await pool.query("SELECT pid FROM pg_stat_activity WHERE application_name=$1 AND datname=current_database()", ["ourspace_photobook_page_listener"]);
   assert.equal(listener.rows.length, 1);
   const resynced = waitFor(owner.provider, "stateless", ({ payload }) => JSON.parse(payload).type === "page-changed", 8_000);
   await pool.query("SELECT pg_terminate_backend($1)", [listener.rows[0].pid]);
-  await pool.query("UPDATE m01.pages SET version=version+1 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
+  await pool.query("UPDATE photobooks.pages SET version=version+1 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
   await resynced;
   const replacementListener = await pool.query("SELECT pid FROM pg_stat_activity WHERE application_name=$1 AND datname=current_database()", ["ourspace_photobook_page_listener"]);
   assert.equal(replacementListener.rows.length, 1);
   assert.notEqual(replacementListener.rows[0].pid, listener.rows[0].pid);
   const afterReconnect = waitFor(editor.provider, "stateless", ({ payload }) => JSON.parse(payload).type === "page-changed", 8_000);
-  await pool.query("UPDATE m01.pages SET version=version+1 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
+  await pool.query("UPDATE photobooks.pages SET version=version+1 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
   await afterReconnect;
   await new Promise((resolve) => setTimeout(resolve, 200));
   otherBookNotifications = 0;
   const pageListChanged = waitFor(owner.provider, "stateless", ({ payload }) => JSON.parse(payload).type === "page-changed");
-  await pool.query("UPDATE m01.pages SET page_order=page_order+100 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
+  await pool.query("UPDATE photobooks.pages SET page_order=page_order+100 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
   await pageListChanged;
   await new Promise((resolve) => setTimeout(resolve, 200));
   assert.equal(otherBookNotifications, 0);
@@ -243,7 +243,7 @@ try {
   assert.equal(editor.provider.hasUnsyncedChanges, false);
 
   const storedBeforeRestart = await pool.query(
-    "SELECT count(*)::int AS count FROM m01.photobook_collaboration_updates WHERE book_id=$1 AND page_id=$2",
+    "SELECT count(*)::int AS count FROM photobooks.photobook_collaboration_updates WHERE book_id=$1 AND page_id=$2",
     [BOOK_ID, PAGE_ID],
   );
   assert.equal(storedBeforeRestart.rows[0].count, 2);
@@ -271,11 +271,11 @@ try {
 
   const actorHash = createHash("sha256").update(EDITOR_TOKEN).digest("hex");
   await pool.query(
-    "UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=app_internal.session_actor($2) AND role='editor' AND revoked_at IS NULL",
+    "UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=app_internal.session_actor($2) AND role='editor' AND revoked_at IS NULL",
     [BOOK_ID, actorHash],
   );
   const beforeDeniedUpdate = Number((await pool.query(
-    "SELECT count(*)::int AS count FROM m01.photobook_collaboration_updates WHERE book_id=$1 AND page_id=$2",
+    "SELECT count(*)::int AS count FROM photobooks.photobook_collaboration_updates WHERE book_id=$1 AND page_id=$2",
     [BOOK_ID, PAGE_ID],
   )).rows[0].count);
   const revoked = waitFor(reconnected.provider, "close", undefined, 5_000);
@@ -283,19 +283,19 @@ try {
   reconnected.provider.on("stateless", ({ payload }) => {
     if (JSON.parse(payload).type === "page-changed") revokedNotification = true;
   });
-  await pool.query("UPDATE m01.pages SET version=version+1 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
+  await pool.query("UPDATE photobooks.pages SET version=version+1 WHERE id=$1 AND book_id=$2", [PAGE_ID, BOOK_ID]);
   await revoked;
   assert.equal(revokedNotification, false);
   reconnected.document.getText("page-title").insert(0, "revoked-write");
   assert.equal(reconnected.provider.hasUnsyncedChanges, true);
   await new Promise((resolve) => setTimeout(resolve, 150));
   const afterDeniedUpdate = Number((await pool.query(
-    "SELECT count(*)::int AS count FROM m01.photobook_collaboration_updates WHERE book_id=$1 AND page_id=$2",
+    "SELECT count(*)::int AS count FROM photobooks.photobook_collaboration_updates WHERE book_id=$1 AND page_id=$2",
     [BOOK_ID, PAGE_ID],
   )).rows[0].count);
   assert.equal(afterDeniedUpdate, beforeDeniedUpdate);
   const canonical = await pool.query(
-    "SELECT p.title,p.content FROM m01.pages p WHERE p.id=$1 AND p.book_id=$2",
+    "SELECT p.title,p.content FROM photobooks.pages p WHERE p.id=$1 AND p.book_id=$2",
     [PAGE_ID, BOOK_ID],
   );
   assert.equal(canonical.rows[0].title, expectedText);
@@ -303,7 +303,7 @@ try {
   assert.equal(elements.find((element) => element.type === "sticker")?.emoji, "🌙");
   assert.equal(elements.find((element) => element.id === COLLABORATION_TEXT_ELEMENT_ID)?.text, expectedBody);
   assert.equal(Number((await pool.query(
-    "SELECT version FROM m01.pages WHERE id=$1",
+    "SELECT version FROM photobooks.pages WHERE id=$1",
     [PAGE_ID],
   )).rows[0].version), 8);
 
@@ -311,20 +311,20 @@ try {
   await connect(priorGeneration, server.webSocketURL);
   const generationClosed = waitFor(priorGeneration.provider, "close", undefined, 5_000);
   await pool.query(
-    "UPDATE m01.pages SET collaboration_generation=collaboration_generation+1,version=version+1 WHERE id=$1",
+    "UPDATE photobooks.pages SET collaboration_generation=collaboration_generation+1,version=version+1 WHERE id=$1",
     [PAGE_ID],
   );
   await generationClosed;
   priorGeneration.document.getText("page-title").insert(0, "stale-generation-write");
   await new Promise(resolve => setTimeout(resolve, 150));
   assert.equal(Number((await pool.query(
-    "SELECT count(*)::int AS count FROM m01.photobook_collaboration_updates WHERE page_id=$1", [PAGE_ID],
+    "SELECT count(*)::int AS count FROM photobooks.photobook_collaboration_updates WHERE page_id=$1", [PAGE_ID],
   )).rows[0].count), 0);
   assert.equal(Number((await pool.query(
-    "SELECT jsonb_array_length(updates) AS count FROM m01.photobook_collaboration_archives WHERE page_id=$1 AND generation=1",
+    "SELECT jsonb_array_length(updates) AS count FROM photobooks.photobook_collaboration_archives WHERE page_id=$1 AND generation=1",
     [PAGE_ID],
   )).rows[0].count), beforeDeniedUpdate);
-  assert.equal((await pool.query("SELECT title FROM m01.pages WHERE id=$1", [PAGE_ID])).rows[0].title, expectedText);
+  assert.equal((await pool.query("SELECT title FROM photobooks.pages WHERE id=$1", [PAGE_ID])).rows[0].title, expectedText);
 
   process.stdout.write(JSON.stringify({
     result: "passed",

@@ -12,7 +12,7 @@ test("album sharing UI grants and revokes library access", async ({
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -36,11 +36,11 @@ test("album sharing UI grants and revokes library access", async ({
   try {
     for (let i = 0; i < 2; i++) {
       await db.query(
-        "INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",
+        "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",
         [users[i]],
       );
       await db.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [
           sessions[i],
           users[i],
@@ -50,7 +50,7 @@ test("album sharing UI grants and revokes library access", async ({
     }
     await db.query("BEGIN");
     await db.query(
-      "INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+      "INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
       [
         invitation,
         users[0],
@@ -58,19 +58,19 @@ test("album sharing UI grants and revokes library access", async ({
       ],
     );
     await db.query(
-      "UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
       [invitation, users[1]],
     );
     await db.query(
-      "UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
       [invitation],
     );
     await db.query(
-      "INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)",
+      "INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)",
       [space, invitation],
     );
     await db.query(
-      "INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
+      "INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
       [space, users[0], users[1]],
     );
     await db.query("COMMIT");
@@ -95,7 +95,7 @@ test("album sharing UI grants and revokes library access", async ({
     expect(
       (
         await db.query(
-          "SELECT role FROM m10.resource_grants WHERE resource_id=$1 AND revoked_at IS NULL",
+          "SELECT role FROM account_platform.resource_grants WHERE resource_id=$1 AND revoked_at IS NULL",
           [album],
         )
       ).rows,
@@ -144,7 +144,7 @@ test("album sharing UI grants and revokes library access", async ({
     await expect(library.getByRole("listitem")).toHaveCount(0);
   } finally {
     await db.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",
       [users],
     );
     await db.end();
@@ -160,7 +160,7 @@ test("owner chooses private existing or copied album media", async ({
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -184,11 +184,11 @@ test("owner chooses private existing or copied album media", async ({
     });
     for (let i = 0; i < 2; i++) {
       await db.query(
-        "INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",
+        "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",
         [users[i]],
       );
       await db.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [
           sessions[i],
           users[i],
@@ -197,11 +197,11 @@ test("owner chooses private existing or copied album media", async ({
       );
     }
     await db.query(`BEGIN;
-      INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('${invitation}','${users[0]}','${createHash("sha256").update(randomBytes(32)).digest("hex")}');
-      UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='${users[1]}',accepted_at=clock_timestamp() WHERE id='${invitation}';
-      UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='${invitation}';
-      INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('${space}','${invitation}');
-      INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('${space}','${users[0]}',1),('${space}','${users[1]}',2);
+      INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('${invitation}','${users[0]}','${createHash("sha256").update(randomBytes(32)).digest("hex")}');
+      UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='${users[1]}',accepted_at=clock_timestamp() WHERE id='${invitation}';
+      UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='${invitation}';
+      INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('${space}','${invitation}');
+      INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('${space}','${users[0]}',1),('${space}','${users[1]}',2);
       COMMIT;`);
     const bytes = await sharp({
       create: { width: 16, height: 12, channels: 3, background: "purple" },
@@ -241,7 +241,7 @@ test("owner chooses private existing or copied album media", async ({
       )
     ).rows[0].id;
     await db.query(
-      "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
+      "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
       [randomUUID(), album, users[0], users[1], space],
     );
     await context.addCookies([
@@ -319,12 +319,12 @@ test("owner chooses private existing or copied album media", async ({
     expect(sent[0]).toBe(sent[1]);
     const copies = (
       await db.query(
-        "SELECT copy_id FROM m02.media_copy_sources WHERE source_media_id=$1",
+        "SELECT copy_id FROM media_library.media_copy_sources WHERE source_media_id=$1",
         [media],
       )
     ).rows;
     expect(copies).toHaveLength(1);
-    await db.query("UPDATE m02.media SET title='Shared copy fixture' WHERE id=$1", [
+    await db.query("UPDATE media_library.media SET title='Shared copy fixture' WHERE id=$1", [
       copies[0].copy_id,
     ]);
     expect(
@@ -342,7 +342,7 @@ test("owner chooses private existing or copied album media", async ({
       ).status(),
     ).toBe(404);
     await page.unroute("**/api/media/album/media");
-    await db.query("UPDATE m10.resources SET version=version+1 WHERE id=$1", [
+    await db.query("UPDATE account_platform.resources SET version=version+1 WHERE id=$1", [
       media,
     ]);
     await modes.selectOption("share_existing");
@@ -412,19 +412,19 @@ test("owner chooses private existing or copied album media", async ({
     expect(warning).toContain("EXIF/GPS");
     expect(downloaded.suggestedFilename()).toBe("shared-fixture.png");
     expect(readFileSync((await downloaded.path())!, null)).toEqual(bytes);
-    await db.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=$2 AND revoked_at IS NULL", [media, users[1]]);
+    await db.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=$2 AND revoked_at IS NULL", [media, users[1]]);
     expect((await request.get(`/api/media/download/${media}`, { headers: partnerHeaders })).status()).toBe(404);
     expect(
       (
         await db.query(
-          "SELECT count(*)::int n FROM m02.media_album WHERE album_id=$1",
+          "SELECT count(*)::int n FROM media_library.album_items WHERE album_id=$1",
           [album],
         )
       ).rows[0].n,
     ).toBe(2);
   } finally {
     await db.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",
       [users],
     );
     await db.end();
@@ -440,7 +440,7 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -464,11 +464,11 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
     });
     for (let i = 0; i < 2; i++) {
       await db.query(
-        "INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",
+        "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",
         [users[i]],
       );
       await db.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [
           sessions[i],
           users[i],
@@ -477,11 +477,11 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
       );
     }
     await db.query(`BEGIN;
-      INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('${invitation}','${users[0]}','${createHash("sha256").update(randomBytes(32)).digest("hex")}');
-      UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='${users[1]}',accepted_at=clock_timestamp() WHERE id='${invitation}';
-      UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='${invitation}';
-      INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ('${space}','${invitation}');
-      INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('${space}','${users[0]}',1),('${space}','${users[1]}',2);
+      INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('${invitation}','${users[0]}','${createHash("sha256").update(randomBytes(32)).digest("hex")}');
+      UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='${users[1]}',accepted_at=clock_timestamp() WHERE id='${invitation}';
+      UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='${invitation}';
+      INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('${space}','${invitation}');
+      INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('${space}','${users[0]}',1),('${space}','${users[1]}',2);
       COMMIT;`);
     const bytes = await sharp({
       create: { width: 16, height: 12, channels: 3, background: "purple" },
@@ -528,13 +528,13 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
     ).toBeVisible();
     const grant = async (role: string) => {
       await db.query(
-        "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,$6)",
+        "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,$6)",
         [randomUUID(), media, users[0], users[1], space, role],
       );
     };
     const revoke = async () => {
       await db.query(
-        "UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND revoked_at IS NULL",
+        "UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND revoked_at IS NULL",
         [media],
       );
     };
@@ -569,7 +569,7 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
     ]);
     const albumGrant = randomUUID();
     await db.query(
-      "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
+      "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
       [albumGrant, album, users[0], users[1], space],
     );
     await page
@@ -593,7 +593,7 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
       page.getByRole("button", { name: "Xem Shared fixture", exact: true }),
     ).toBeVisible();
     await db.query(
-      "UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1",
       [albumGrant],
     );
     await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
@@ -633,13 +633,13 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
     expect(
       (
         await db.query(
-          "SELECT account_id FROM m02.media_favorites WHERE media_id=$1 AND favorited",
+          "SELECT account_id FROM media_library.media_favorites WHERE media_id=$1 AND favorited",
           [media],
         )
       ).rows,
     ).toEqual([{ account_id: users[1] }]);
     await db.query(
-      "UPDATE m02.media_favorites SET favorited=false,version=version+1 WHERE media_id=$1 AND account_id=$2",
+      "UPDATE media_library.media_favorites SET favorited=false,version=version+1 WHERE media_id=$1 AND account_id=$2",
       [media, users[1]],
     );
     await page
@@ -713,7 +713,7 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
     await open("Shared fixture");
     const initialMediaVersion = BigInt(
       (
-        await db.query("SELECT version::text FROM m10.resources WHERE id=$1", [media])
+        await db.query("SELECT version::text FROM account_platform.resources WHERE id=$1", [media])
       ).rows[0].version,
     );
     const editor = page.getByRole("form", { name: "Chỉnh thông tin ảnh" });
@@ -728,7 +728,7 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
         .getByRole("heading", { name: "Edited by partner" }),
     ).toBeVisible();
     expect(
-      (await db.query("SELECT description FROM m02.media WHERE id=$1", [media]))
+      (await db.query("SELECT description FROM media_library.media WHERE id=$1", [media]))
         .rows[0].description,
     ).toBe("Allowed active Space edit");
     await revoke();
@@ -743,10 +743,10 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
     await grant("editor");
     await open("Edited by partner");
     await db.query(
-      "UPDATE m10.couple_spaces SET state='disconnecting' WHERE id=$1",
+      "UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id=$1",
       [space],
     );
-    await db.query("UPDATE m10.couple_spaces SET state='frozen' WHERE id=$1", [
+    await db.query("UPDATE account_platform.couple_spaces SET state='frozen' WHERE id=$1", [
       space,
     ]);
     await editor.getByLabel("Mô tả ảnh").fill("Frozen edit must fail");
@@ -759,7 +759,7 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
     expect(
       (
         await db.query(
-          "SELECT description,version::text FROM m02.media WHERE id=$1",
+          "SELECT description,version::text FROM media_library.media WHERE id=$1",
           [media],
         )
       ).rows[0],
@@ -767,14 +767,14 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
     expect(
       BigInt(
         (
-          await db.query("SELECT version::text FROM m10.resources WHERE id=$1", [media])
+          await db.query("SELECT version::text FROM account_platform.resources WHERE id=$1", [media])
         ).rows[0].version,
       ),
     ).toBe(initialMediaVersion + 1n);
   } finally {
     const keys = (
       await db.query(
-        "SELECT object_key FROM m02.upload_items WHERE owner_id=$1",
+        "SELECT object_key FROM media_library.upload_items WHERE owner_id=$1",
         [users[0]],
       )
     ).rows.map((row) => row.object_key);
@@ -784,7 +784,7 @@ test("shared metadata respects viewer editor revoke and frozen Space", async ({
         data: { prefixes: keys },
       });
     await db.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
       [users],
     );
     await db.end();

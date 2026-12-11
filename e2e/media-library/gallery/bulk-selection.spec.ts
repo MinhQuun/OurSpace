@@ -29,25 +29,25 @@ test("Gallery multi-select favorites report partial failures and retry only fail
   let albumId = "";
   let sharedAlbumId = "";
   try {
-    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [
       user,
     ]);
-    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [
       partner,
     ]);
     await db.query(
-      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
       [session, user, hash],
     );
     await db.query(
-      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
       [partnerSession, partner, partnerHash],
     );
     const invitation = randomUUID();
     const space = randomUUID();
     await db.query("BEGIN");
     await db.query(
-      "INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+      "INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
       [
         invitation,
         user,
@@ -55,19 +55,19 @@ test("Gallery multi-select favorites report partial failures and retry only fail
       ],
     );
     await db.query(
-      "UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
       [invitation, partner],
     );
     await db.query(
-      "UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
       [invitation],
     );
     await db.query(
-      "INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)",
+      "INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)",
       [space, invitation],
     );
     await db.query(
-      "INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
+      "INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
       [space, user, partner],
     );
     await db.query("COMMIT");
@@ -84,7 +84,7 @@ test("Gallery multi-select favorites report partial failures and retry only fail
       )
     ).rows[0].id as string;
     await db.query(
-      "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",
+      "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",
       [randomUUID(), sharedAlbumId, user, partner, space],
     );
     for (const suffix of ["first", "second"]) {
@@ -99,12 +99,12 @@ test("Gallery multi-select favorites report partial failures and retry only fail
     const existingTag = `existing-${marker}`;
     const existingTagId = (
       await db.query(
-        "INSERT INTO m02.tags(owner_id,value) VALUES ($1,$2) RETURNING id",
+        "INSERT INTO media_library.tags(owner_id,value) VALUES ($1,$2) RETURNING id",
         [user, existingTag],
       )
     ).rows[0].id as string;
     await db.query(
-      "INSERT INTO m02.media_tags(media_id,tag_id) VALUES ($1,$2)",
+      "INSERT INTO media_library.media_tags(media_id,tag_id) VALUES ($1,$2)",
       [mediaIds[0], existingTagId],
     );
     await context.addCookies([
@@ -158,7 +158,7 @@ test("Gallery multi-select favorites report partial failures and retry only fail
       page.getByRole("status").filter({ hasText: "Đã chọn 1 ảnh/video" }),
     ).toBeVisible();
     const partial = await db.query(
-      "SELECT id,(f.favorited IS TRUE) AS favorited FROM m02.media m LEFT JOIN m02.media_favorites f ON f.media_id=m.id AND f.account_id=$2 WHERE m.id=ANY($1::uuid[])",
+      "SELECT id,(f.favorited IS TRUE) AS favorited FROM media_library.media m LEFT JOIN media_library.media_favorites f ON f.media_id=m.id AND f.account_id=$2 WHERE m.id=ANY($1::uuid[])",
       [mediaIds, user],
     );
     expect(partial.rows.filter((row) => row.favorited)).toHaveLength(1);
@@ -176,7 +176,7 @@ test("Gallery multi-select favorites report partial failures and retry only fail
       page.getByRole("button", { name: "Chọn nhiều", exact: true }),
     ).toBeVisible();
     const completed = await db.query(
-      "SELECT count(*)::integer AS total FROM m02.media_favorites WHERE account_id=$1 AND media_id=ANY($2::uuid[]) AND favorited",
+      "SELECT count(*)::integer AS total FROM media_library.media_favorites WHERE account_id=$1 AND media_id=ANY($2::uuid[]) AND favorited",
       [user, mediaIds],
     );
     expect(completed.rows[0].total).toBe(2);
@@ -231,7 +231,7 @@ test("Gallery multi-select favorites report partial failures and retry only fail
         }),
     ).toBeVisible();
     const partialTags = await db.query(
-      "SELECT m.id,t.value FROM m02.media m LEFT JOIN m02.media_tags mt ON mt.media_id=m.id LEFT JOIN m02.tags t ON t.id=mt.tag_id WHERE m.id=ANY($1::uuid[]) ORDER BY m.id,t.value",
+      "SELECT m.id,t.value FROM media_library.media m LEFT JOIN media_library.media_tags mt ON mt.media_id=m.id LEFT JOIN media_library.tags t ON t.id=mt.tag_id WHERE m.id=ANY($1::uuid[]) ORDER BY m.id,t.value",
       [mediaIds],
     );
     expect(
@@ -252,7 +252,7 @@ test("Gallery multi-select favorites report partial failures and retry only fail
     expect(tagCommandsSeen[0].mediaId).toBe(tagCommandsSeen[2].mediaId);
     expect(tagCommandsSeen[0].commandId).toBe(tagCommandsSeen[2].commandId);
     const allAddedTags = await db.query(
-      "SELECT count(*)::integer AS total FROM m02.media_tags mt JOIN m02.tags t ON t.id=mt.tag_id WHERE mt.media_id=ANY($1::uuid[]) AND t.value='holiday'",
+      "SELECT count(*)::integer AS total FROM media_library.media_tags mt JOIN media_library.tags t ON t.id=mt.tag_id WHERE mt.media_id=ANY($1::uuid[]) AND t.value='holiday'",
       [mediaIds],
     );
     expect(allAddedTags.rows[0].total).toBe(2);
@@ -268,7 +268,7 @@ test("Gallery multi-select favorites report partial failures and retry only fail
         .filter({ hasText: "Đã bỏ nhãn “holiday” cho 2 media." }),
     ).toBeVisible();
     const finalTags = await db.query(
-      "SELECT m.id,t.value FROM m02.media m LEFT JOIN m02.media_tags mt ON mt.media_id=m.id LEFT JOIN m02.tags t ON t.id=mt.tag_id WHERE m.id=ANY($1::uuid[]) ORDER BY m.id,t.value",
+      "SELECT m.id,t.value FROM media_library.media m LEFT JOIN media_library.media_tags mt ON mt.media_id=m.id LEFT JOIN media_library.tags t ON t.id=mt.tag_id WHERE m.id=ANY($1::uuid[]) ORDER BY m.id,t.value",
       [mediaIds],
     );
     expect(
@@ -321,7 +321,7 @@ test("Gallery multi-select favorites report partial failures and retry only fail
     ).toBeVisible();
     expect(failedMediaId).toBeTruthy();
     const partialMemberships = await db.query(
-      "SELECT count(*)::integer AS total FROM m02.media_album WHERE album_id=$1 AND media_id=ANY($2::uuid[])",
+      "SELECT count(*)::integer AS total FROM media_library.album_items WHERE album_id=$1 AND media_id=ANY($2::uuid[])",
       [albumId, mediaIds],
     );
     expect(partialMemberships.rows[0].total).toBe(1);
@@ -333,7 +333,7 @@ test("Gallery multi-select favorites report partial failures and retry only fail
       page.getByRole("status").filter({ hasText: `Đã thêm 1 media vào album` }),
     ).toBeVisible();
     const finalMemberships = await db.query(
-      "SELECT count(*)::integer AS total FROM m02.media_album WHERE album_id=$1 AND media_id=ANY($2::uuid[])",
+      "SELECT count(*)::integer AS total FROM media_library.album_items WHERE album_id=$1 AND media_id=ANY($2::uuid[])",
       [albumId, mediaIds],
     );
     expect(finalMemberships.rows[0].total).toBe(2);
@@ -341,7 +341,7 @@ test("Gallery multi-select favorites report partial failures and retry only fail
     expect(albumCommandsSeen[0].mediaId).toBe(failedMediaId);
     expect(albumCommandsSeen[2]).toEqual(albumCommandsSeen[0]);
     const sourceCount = await db.query(
-      "SELECT count(*)::integer AS total FROM m02.media WHERE id=ANY($1::uuid[])",
+      "SELECT count(*)::integer AS total FROM media_library.media WHERE id=ANY($1::uuid[])",
       [mediaIds],
     );
     expect(sourceCount.rows[0].total).toBe(2);
@@ -376,7 +376,7 @@ test("Gallery multi-select favorites report partial failures and retry only fail
         .filter({ hasText: "Đã thêm 1 media; 1 media chưa thêm vào album" }),
     ).toBeVisible();
     const partialCopies = await db.query(
-      "SELECT count(*)::integer AS total FROM m02.media_copy_sources WHERE source_media_id=ANY($1::uuid[])",
+      "SELECT count(*)::integer AS total FROM media_library.media_copy_sources WHERE source_media_id=ANY($1::uuid[])",
       [mediaIds],
     );
     expect(partialCopies.rows[0].total).toBe(1);
@@ -387,12 +387,12 @@ test("Gallery multi-select favorites report partial failures and retry only fail
       page.getByRole("status").filter({ hasText: "Đã thêm 1 media vào album" }),
     ).toBeVisible();
     const completedCopies = await db.query(
-      "SELECT count(*)::integer AS total FROM m02.media_copy_sources WHERE source_media_id=ANY($1::uuid[])",
+      "SELECT count(*)::integer AS total FROM media_library.media_copy_sources WHERE source_media_id=ANY($1::uuid[])",
       [mediaIds],
     );
     expect(completedCopies.rows[0].total).toBe(2);
     const sharedMemberships = await db.query(
-      "SELECT count(*)::integer AS total FROM m02.media_album a JOIN m02.media_copy_sources c ON c.copy_id=a.media_id WHERE a.album_id=$1 AND c.source_media_id=ANY($2::uuid[])",
+      "SELECT count(*)::integer AS total FROM media_library.album_items a JOIN media_library.media_copy_sources c ON c.copy_id=a.media_id WHERE a.album_id=$1 AND c.source_media_id=ANY($2::uuid[])",
       [sharedAlbumId, mediaIds],
     );
     expect(sharedMemberships.rows[0].total).toBe(2);
@@ -443,7 +443,7 @@ test("Gallery multi-select favorites report partial failures and retry only fail
         .filter({ hasText: "Đã gỡ 1 media; 1 media chưa gỡ khỏi album" }),
     ).toBeVisible();
     const partialRemovals = await db.query(
-      "SELECT count(*)::integer AS total FROM m02.media_album WHERE album_id=$1 AND media_id=ANY($2::uuid[])",
+      "SELECT count(*)::integer AS total FROM media_library.album_items WHERE album_id=$1 AND media_id=ANY($2::uuid[])",
       [albumId, mediaIds],
     );
     expect(partialRemovals.rows[0].total).toBe(1);
@@ -457,12 +457,12 @@ test("Gallery multi-select favorites report partial failures and retry only fail
     expect(removalCommandsSeen[0].mediaId).toBeTruthy();
     expect(removalCommandsSeen[0]).toEqual(removalCommandsSeen[2]);
     const finalRemovals = await db.query(
-      "SELECT count(*)::integer AS total FROM m02.media_album WHERE album_id=$1 AND media_id=ANY($2::uuid[])",
+      "SELECT count(*)::integer AS total FROM media_library.album_items WHERE album_id=$1 AND media_id=ANY($2::uuid[])",
       [albumId, mediaIds],
     );
     expect(finalRemovals.rows[0].total).toBe(0);
     const retainedAssetsAndSharedMemberships = await db.query(
-      "SELECT count(DISTINCT m.id)::integer AS assets,(SELECT count(*)::integer FROM m02.media_album a JOIN m02.media_copy_sources c ON c.copy_id=a.media_id WHERE a.album_id=$2 AND c.source_media_id=ANY($1::uuid[])) AS shared_memberships FROM m02.media m WHERE m.id=ANY($1::uuid[])",
+      "SELECT count(DISTINCT m.id)::integer AS assets,(SELECT count(*)::integer FROM media_library.album_items a JOIN media_library.media_copy_sources c ON c.copy_id=a.media_id WHERE a.album_id=$2 AND c.source_media_id=ANY($1::uuid[])) AS shared_memberships FROM media_library.media m WHERE m.id=ANY($1::uuid[])",
       [mediaIds, sharedAlbumId],
     );
     expect(retainedAssetsAndSharedMemberships.rows[0]).toEqual({
@@ -471,11 +471,11 @@ test("Gallery multi-select favorites report partial failures and retry only fail
     });
   } finally {
     await db.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
       [session],
     );
     await db.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
       [partnerSession],
     );
     await db.end();

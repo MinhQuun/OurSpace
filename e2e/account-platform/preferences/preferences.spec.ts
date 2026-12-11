@@ -10,7 +10,7 @@ test("Preference settings render per account and survive conflicts", async ({
   const owner = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -33,20 +33,20 @@ test("Preference settings render per account and survive conflicts", async ({
   const readPreferences = async (userId: string) =>
     (
       await owner.query(
-        "SELECT theme,language,timezone,date_format,hour_cycle,reduced_motion,font_scale::text,version::text FROM m10.personal_preferences WHERE user_id=$1",
+        "SELECT theme,language,timezone,date_format,hour_cycle,reduced_motion,font_scale::text,version::text FROM account_platform.personal_preferences WHERE user_id=$1",
         [userId],
       )
     ).rows[0];
   try {
     for (const userId of users) {
       await owner.query(
-        "INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",
+        "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",
         [userId],
       );
     }
     for (let index = 0; index < sessions.length; index++) {
       await owner.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [
           sessions[index],
           sessionOwners[index],
@@ -139,7 +139,7 @@ test("Preference settings render per account and survive conflicts", async ({
     expect(
       (
         await owner.query(
-          "SELECT count(*)::int AS count FROM m10.personal_preferences WHERE user_id=$1",
+          "SELECT count(*)::int AS count FROM account_platform.personal_preferences WHERE user_id=$1",
           [users[1]],
         )
       ).rows[0].count,
@@ -151,7 +151,7 @@ test("Preference settings render per account and survive conflicts", async ({
     await page.reload();
     await expect(theme).toHaveValue("dark");
     await owner.query(
-      "UPDATE m10.personal_preferences SET font_scale=1.25 WHERE user_id=$1",
+      "UPDATE account_platform.personal_preferences SET font_scale=1.25 WHERE user_id=$1",
       [users[0]],
     );
     await theme.selectOption("light");
@@ -204,7 +204,7 @@ test("Preference settings render per account and survive conflicts", async ({
     ).toBe(true);
 
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
       [sessions[1]],
     );
     await page.getByRole("button", { name: "Tải lại cài đặt" }).click();
@@ -213,7 +213,7 @@ test("Preference settings render per account and survive conflicts", async ({
     ).toBeVisible();
   } finally {
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
       [users],
     );
     await owner.end();

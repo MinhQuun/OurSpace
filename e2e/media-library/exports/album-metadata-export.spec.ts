@@ -5,11 +5,11 @@ import { Pool } from "pg";
 
 test("album metadata export is reachable and downloads on this viewport", async ({ page, context }) => {
   test.setTimeout(60_000);
-  const db = new Pool({ host: "127.0.0.1", port: 55432, database: "ourspace", user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1 });
+  const db = new Pool({ host: "127.0.0.1", port: 55432, database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace", user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1 });
   const user = randomUUID(), session = randomUUID(), token = randomBytes(32).toString("base64url");
   try {
-    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [user]);
-    await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [session, user, createHash("sha256").update(token).digest("hex")]);
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [user]);
+    await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [session, user, createHash("sha256").update(token).digest("hex")]);
     const album = (await db.query("SELECT app_internal.register_album($1,gen_random_uuid(),'Metadata export UI synthetic',NULL) AS id", [createHash("sha256").update(token).digest("hex")])).rows[0].id as string;
     await context.addCookies([{ name: "ourspace_session", value: `${session}:${token}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
 
@@ -33,7 +33,7 @@ test("album metadata export is reachable and downloads on this viewport", async 
       media: [],
     });
   } finally {
-    await db.query("UPDATE m10.sessions SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE id=$1", [session]);
+    await db.query("UPDATE account_platform.sessions SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE id=$1", [session]);
     await db.end();
   }
 });

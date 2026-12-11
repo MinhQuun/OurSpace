@@ -42,11 +42,11 @@ test("Gallery smart collections filter favorites upload year and type", async ({
     },
   ];
   try {
-    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [
       user,
     ]);
     await db.query(
-      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
       [session, user, hash],
     );
     for (const fixture of fixtures) {
@@ -57,7 +57,7 @@ test("Gallery smart collections filter favorites upload year and type", async ({
           [hash, title, fixture.mime],
         )
       ).rows[0].id as string;
-      await db.query("UPDATE m02.media SET created_at=$2 WHERE id=$1", [
+      await db.query("UPDATE media_library.media SET created_at=$2 WHERE id=$1", [
         mediaId,
         fixture.uploadedAt,
       ]);
@@ -120,14 +120,14 @@ test("Gallery smart collections filter favorites upload year and type", async ({
     await expectCard("local-year-end-photo");
     const counts = (
       await db.query(
-        "SELECT count(*)::integer AS media_count,(SELECT count(*)::integer FROM m02.media_copy_sources WHERE source_media_id IN (SELECT id FROM m02.media WHERE title LIKE 'Smart collection '||$1||' %')) AS copy_count FROM m02.media WHERE uploaded_by=$2 AND title LIKE 'Smart collection '||$1||' %'",
+        "SELECT count(*)::integer AS media_count,(SELECT count(*)::integer FROM media_library.media_copy_sources WHERE source_media_id IN (SELECT id FROM media_library.media WHERE title LIKE 'Smart collection '||$1||' %')) AS copy_count FROM media_library.media WHERE uploaded_by=$2 AND title LIKE 'Smart collection '||$1||' %'",
         [marker, user],
       )
     ).rows[0];
     expect(counts).toEqual({ media_count: 3, copy_count: 0 });
   } finally {
     await db.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
       [session],
     );
     await db.end();

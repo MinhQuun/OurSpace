@@ -28,11 +28,11 @@ test("Gallery filters by captured local date without fabricating missing dates",
   const prefix = `Capture filter ${marker}`;
   try {
     await db.query(
-      "INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')",
+      "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')",
       [user, otherUser],
     );
     await db.query(
-      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
       [session, user, hash, otherSession, otherUser, otherHash],
     );
     const matching = await db.query<{ id: string }>(
@@ -41,11 +41,11 @@ test("Gallery filters by captured local date without fabricating missing dates",
     );
     const ids = matching.rows.map((row) => row.id);
     await db.query(
-      "UPDATE m02.media SET captured_local_at='2020-06-15 23:58:00'::timestamp,captured_offset_minutes=420,captured_provenance='exif:DateTimeOriginal',created_at='2020-06-15 10:00:00+00',memory_date='2020-06-15',memory_date_set_by=$2,memory_date_set_at=clock_timestamp() WHERE id=ANY($1::uuid[])",
+      "UPDATE media_library.media SET captured_local_at='2020-06-15 23:58:00'::timestamp,captured_offset_minutes=420,captured_provenance='exif:DateTimeOriginal',created_at='2020-06-15 10:00:00+00',memory_date='2020-06-15',memory_date_set_by=$2,memory_date_set_at=clock_timestamp() WHERE id=ANY($1::uuid[])",
       [ids, user],
     );
     await db.query(
-      "UPDATE m02.media SET created_at=CASE WHEN id=ANY($2::uuid[]) THEN '2020-12-31 17:01:00+00'::timestamptz ELSE '2020-12-31 16:59:00+00'::timestamptz END WHERE id=ANY($1::uuid[])",
+      "UPDATE media_library.media SET created_at=CASE WHEN id=ANY($2::uuid[]) THEN '2020-12-31 17:01:00+00'::timestamptz ELSE '2020-12-31 16:59:00+00'::timestamptz END WHERE id=ANY($1::uuid[])",
       [ids, ids.slice(0, 25)],
     );
     const unknownId = (
@@ -61,11 +61,11 @@ test("Gallery filters by captured local date without fabricating missing dates",
       )
     ).rows[0].id as string;
     await db.query(
-      "UPDATE m02.media SET captured_local_at='2020-06-16 00:01:00'::timestamp,captured_offset_minutes=NULL,captured_provenance='exif:DateTimeOriginal',created_at='2020-06-15 10:00:00+00',memory_date='2020-06-15',memory_date_set_by=$2,memory_date_set_at=clock_timestamp() WHERE id=$1",
+      "UPDATE media_library.media SET captured_local_at='2020-06-16 00:01:00'::timestamp,captured_offset_minutes=NULL,captured_provenance='exif:DateTimeOriginal',created_at='2020-06-15 10:00:00+00',memory_date='2020-06-15',memory_date_set_by=$2,memory_date_set_at=clock_timestamp() WHERE id=$1",
       [outsideId, user],
     );
     await db.query(
-      "UPDATE m02.media SET created_at='2020-12-31 17:01:00+00' WHERE id=ANY($1::uuid[])",
+      "UPDATE media_library.media SET created_at='2020-12-31 17:01:00+00' WHERE id=ANY($1::uuid[])",
       [[unknownId, outsideId]],
     );
     const hiddenId = (
@@ -75,11 +75,11 @@ test("Gallery filters by captured local date without fabricating missing dates",
       )
     ).rows[0].id as string;
     await db.query(
-      "UPDATE m02.media SET captured_local_at='2020-06-15 23:59:00'::timestamp,captured_offset_minutes=420,captured_provenance='exif:DateTimeOriginal' WHERE id=$1",
+      "UPDATE media_library.media SET captured_local_at='2020-06-15 23:59:00'::timestamp,captured_offset_minutes=420,captured_provenance='exif:DateTimeOriginal' WHERE id=$1",
       [hiddenId],
     );
     const unknown = await db.query<{ captured_local_at: string | null }>(
-      "SELECT captured_local_at FROM m02.media WHERE id=$1",
+      "SELECT captured_local_at FROM media_library.media WHERE id=$1",
       [unknownId],
     );
     expect(unknown.rows[0].captured_local_at).toBeNull();
@@ -150,7 +150,7 @@ test("Gallery filters by captured local date without fabricating missing dates",
     await expect(groups).toHaveCount(2);
     await page.getByLabel("Nhóm media theo ngày", { exact: true }).selectOption("day");
     await db.query(
-      "UPDATE m02.media SET created_at='2020-06-15 10:00:00+00' WHERE id=ANY($1::uuid[])",
+      "UPDATE media_library.media SET created_at='2020-06-15 10:00:00+00' WHERE id=ANY($1::uuid[])",
       [[...ids, unknownId, outsideId]],
     );
     await page.getByLabel("Từ khóa", { exact: true }).fill(prefix);
@@ -195,7 +195,7 @@ test("Gallery filters by captured local date without fabricating missing dates",
     await expect(cards.filter({ hasText: "unknown date" })).toHaveCount(0);
   } finally {
     await db.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])",
       [[session, otherSession]],
     );
     await db.end();

@@ -57,7 +57,7 @@ export default defineConfig({
       RECOVERY_COOKIE_KEY: randomBytes(32).toString("base64url"),
       APP_ORIGIN: "http://127.0.0.1:3102",
       SUPABASE_AUTH_URL: "http://127.0.0.1:55433",
-      DATABASE_URL: `postgresql://ourspace_runtime:${readFileSync(".local/runtime-db-password", "utf8").trim()}@127.0.0.1:55432/ourspace`,
+      DATABASE_URL: `postgresql://ourspace_runtime:${readFileSync(".local/runtime-db-password", "utf8").trim()}@127.0.0.1:55432/${process.env.OURSPACE_E2E_DATABASE ?? "ourspace"}`,
     },
   },
 });

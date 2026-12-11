@@ -45,11 +45,11 @@ test("viewer preserves the original filename independently from editable title",
       data: { id: "media", name: "media", public: false },
     });
     await db.query(
-      "INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')",
+      "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')",
       [user, otherUser],
     );
     await db.query(
-      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
       [session, user, hash, otherSession, otherUser, otherHash],
     );
     await context.addCookies([
@@ -82,7 +82,7 @@ test("viewer preserves the original filename independently from editable title",
     const mediaId = (await uploaded.json()).mediaId as string;
     expect(
       (
-        await db.query("SELECT original_name FROM m02.media WHERE id=$1", [
+        await db.query("SELECT original_name FROM media_library.media WHERE id=$1", [
           mediaId,
         ])
       ).rows[0].original_name,
@@ -108,7 +108,7 @@ test("viewer preserves the original filename independently from editable title",
     ).toBeVisible();
     expect(
       (
-        await db.query("SELECT original_name FROM m02.media WHERE id=$1", [
+        await db.query("SELECT original_name FROM media_library.media WHERE id=$1", [
           mediaId,
         ])
       ).rows[0].original_name,
@@ -124,7 +124,7 @@ test("viewer preserves the original filename independently from editable title",
   } finally {
     const objectKeys = (
       await db.query(
-        "SELECT object_key FROM m02.upload_items WHERE owner_id=$1 AND object_key IS NOT NULL",
+        "SELECT object_key FROM media_library.upload_items WHERE owner_id=$1 AND object_key IS NOT NULL",
         [user],
       )
     ).rows.map((row) => row.object_key);
@@ -138,7 +138,7 @@ test("viewer preserves the original filename independently from editable title",
       });
     }
     await db.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])",
       [[session, otherSession]],
     );
     await db.end();
