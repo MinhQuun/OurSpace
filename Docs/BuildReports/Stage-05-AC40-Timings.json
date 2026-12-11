@@ -1,0 +1,454 @@
+{
+  "stage": "05.74",
+  "task": "OS-6Q75SC",
+  "date": "2026-12-11",
+  "baseCommit": "678fe67fbbefce0e64b1c07b460e506444c736fc",
+  "sourceSha256": {
+    "e2e/photobooks/books/photobook.spec.ts": "9757602216e87e87385438c43e3a32b1a3a89f12e8eccc089a923322297c7b4f",
+    "src/modules/photobooks/features/books/editor/detail.tsx": "6b025eb1b6275d8a2e9b80fedcb782707fdcc66da6262b5da4343ab363f5d26f"
+  },
+  "environment": {
+    "os": "Windows 10.0.26300",
+    "node": "20.20.2",
+    "python": "3.11.1",
+    "network": "local loopback; no throttling",
+    "playwrightWorkers": 1,
+    "rateLimitPolicies": "default",
+    "syntheticDatabase": "ourspace_stage05_m01acceptance_20261211",
+    "concurrentWork": "PostgreSQL integration suite in separate disposable database"
+  },
+  "suiteResult": "22/22 passed",
+  "percentileMethod": "nearest rank: sorted[ceil(40 * 0.95) - 1]",
+  "scope": "Serialized common title/body edits in both directions; each peer-visible sample is followed by durable Saved and canonical DB assertions. Upload and injected faults are tested separately, outside these timings. Emulated mobile, not physical hardware or WAN.",
+  "results": [
+    {
+      "project": "desktop",
+      "browser": "156.0.8078.4",
+      "viewport": {
+        "width": 1280,
+        "height": 720
+      },
+      "environment": "local loopback, one worker, no network throttling; peer-visible input latency includes Playwright driver overhead",
+      "samples": [
+        {
+          "actor": "owner",
+          "field": "title",
+          "milliseconds": 261.2
+        },
+        {
+          "actor": "owner",
+          "field": "body",
+          "milliseconds": 252.44
+        },
+        {
+          "actor": "editor",
+          "field": "title",
+          "milliseconds": 269.38
+        },
+        {
+          "actor": "editor",
+          "field": "body",
+          "milliseconds": 238.64
+        },
+        {
+          "actor": "owner",
+          "field": "title",
+          "milliseconds": 115.01
+        },
+        {
+          "actor": "owner",
+          "field": "body",
+          "milliseconds": 240.54
+        },
+        {
+          "actor": "editor",
+          "field": "title",
+          "milliseconds": 232.35
+        },
+        {
+          "actor": "editor",
+          "field": "body",
+          "milliseconds": 229.86
+        },
+        {
+          "actor": "owner",
+          "field": "title",
+          "milliseconds": 129.82
+        },
+        {
+          "actor": "owner",
+          "field": "body",
+          "milliseconds": 139.32
+        },
+        {
+          "actor": "editor",
+          "field": "title",
+          "milliseconds": 232.13
+        },
+        {
+          "actor": "editor",
+          "field": "body",
+          "milliseconds": 227.63
+        },
+        {
+          "actor": "owner",
+          "field": "title",
+          "milliseconds": 113.15
+        },
+        {
+          "actor": "owner",
+          "field": "body",
+          "milliseconds": 126.41
+        },
+        {
+          "actor": "editor",
+          "field": "title",
+          "milliseconds": 125.11
+        },
+        {
+          "actor": "editor",
+          "field": "body",
+          "milliseconds": 124.39
+        },
+        {
+          "actor": "owner",
+          "field": "title",
+          "milliseconds": 139.48
+        },
+        {
+          "actor": "owner",
+          "field": "body",
+          "milliseconds": 127.13
+        },
+        {
+          "actor": "editor",
+          "field": "title",
+          "milliseconds": 123.47
+        },
+        {
+          "actor": "editor",
+          "field": "body",
+          "milliseconds": 116.83
+        },
+        {
+          "actor": "owner",
+          "field": "title",
+          "milliseconds": 120.48
+        },
+        {
+          "actor": "owner",
+          "field": "body",
+          "milliseconds": 125.22
+        },
+        {
+          "actor": "editor",
+          "field": "title",
+          "milliseconds": 120.87
+        },
+        {
+          "actor": "editor",
+          "field": "body",
+          "milliseconds": 127.05
+        },
+        {
+          "actor": "owner",
+          "field": "title",
+          "milliseconds": 108.14
+        },
+        {
+          "actor": "owner",
+          "field": "body",
+          "milliseconds": 135.99
+        },
+        {
+          "actor": "editor",
+          "field": "title",
+          "milliseconds": 229.23
+        },
+        {
+          "actor": "editor",
+          "field": "body",
+          "milliseconds": 121.4
+        },
+        {
+          "actor": "owner",
+          "field": "title",
+          "milliseconds": 118.4
+        },
+        {
+          "actor": "owner",
+          "field": "body",
+          "milliseconds": 120.21
+        },
+        {
+          "actor": "editor",
+          "field": "title",
+          "milliseconds": 106.95
+        },
+        {
+          "actor": "editor",
+          "field": "body",
+          "milliseconds": 116.85
+        },
+        {
+          "actor": "owner",
+          "field": "title",
+          "milliseconds": 127.64
+        },
+        {
+          "actor": "owner",
+          "field": "body",
+          "milliseconds": 115.96
+        },
+        {
+          "actor": "editor",
+          "field": "title",
+          "milliseconds": 122.48
+        },
+        {
+          "actor": "editor",
+          "field": "body",
+          "milliseconds": 236.21
+        },
+        {
+          "actor": "owner",
+          "field": "title",
+          "milliseconds": 133.68
+        },
+        {
+          "actor": "owner",
+          "field": "body",
+          "milliseconds": 117.83
+        },
+        {
+          "actor": "editor",
+          "field": "title",
+          "milliseconds": 268.56
+        },
+        {
+          "actor": "editor",
+          "field": "body",
+          "milliseconds": 232.85
+        }
+      ],
+      "p95Milliseconds": 261.2,
+      "withinTwoSeconds": 40,
+      "total": 40
+    },
+    {
+      "project": "mobile",
+      "browser": "156.0.8078.4",
+      "viewport": {
+        "width": 412,
+        "height": 839
+      },
+      "environment": "local loopback, one worker, no network throttling; peer-visible input latency includes Playwright driver overhead",
+      "samples": [
+        {
+          "actor": "owner",
+          "field": "title",
+          "milliseconds": 240.48
+        },
+        {
+          "actor": "owner",
+          "field": "body",
+          "milliseconds": 241.13
+        },
+        {
+          "actor": "editor",
+          "field": "title",
+          "milliseconds": 234.1
+        },
+        {
+          "actor": "editor",
+          "field": "body",
+          "milliseconds": 229.04
+        },
+        {
+          "actor": "owner",
+          "field": "title",
+          "milliseconds": 127.01
+        },
+        {
+          "actor": "owner",
+          "field": "body",
+          "milliseconds": 134.66
+        },
+        {
+          "actor": "editor",
+          "field": "title",
+          "milliseconds": 228.46
+        },
+        {
+          "actor": "editor",
+          "field": "body",
+          "milliseconds": 120.97
+        },
+        {
+          "actor": "owner",
+          "field": "title",
+          "milliseconds": 125.14
+        },
+        {
+          "actor": "owner",
+          "field": "body",
+          "milliseconds": 123.48
+        },
+        {
+          "actor": "editor",
+          "field": "title",
+          "milliseconds": 123.68
+        },
+        {
+          "actor": "editor",
+          "field": "body",
+          "milliseconds": 234.02
+        },
+        {
+          "actor": "owner",
+          "field": "title",
+          "milliseconds": 120.44
+        },
+        {
+          "actor": "owner",
+          "field": "body",
+          "milliseconds": 123.59
+        },
+        {
+          "actor": "editor",
+          "field": "title",
+          "milliseconds": 230.63
+        },
+        {
+          "actor": "editor",
+          "field": "body",
+          "milliseconds": 122.15
+        },
+        {
+          "actor": "owner",
+          "field": "title",
+          "milliseconds": 118.63
+        },
+        {
+          "actor": "owner",
+          "field": "body",
+          "milliseconds": 127.74
+        },
+        {
+          "actor": "editor",
+          "field": "title",
+          "milliseconds": 218.52
+        },
+        {
+          "actor": "editor",
+          "field": "body",
+          "milliseconds": 233.74
+        },
+        {
+          "actor": "owner",
+          "field": "title",
+          "milliseconds": 228.38
+        },
+        {
+          "actor": "owner",
+          "field": "body",
+          "milliseconds": 109.6
+        },
+        {
+          "actor": "editor",
+          "field": "title",
+          "milliseconds": 117.53
+        },
+        {
+          "actor": "editor",
+          "field": "body",
+          "milliseconds": 125.2
+        },
+        {
+          "actor": "owner",
+          "field": "title",
+          "milliseconds": 120.96
+        },
+        {
+          "actor": "owner",
+          "field": "body",
+          "milliseconds": 133.15
+        },
+        {
+          "actor": "editor",
+          "field": "title",
+          "milliseconds": 226.54
+        },
+        {
+          "actor": "editor",
+          "field": "body",
+          "milliseconds": 229.11
+        },
+        {
+          "actor": "owner",
+          "field": "title",
+          "milliseconds": 123.44
+        },
+        {
+          "actor": "owner",
+          "field": "body",
+          "milliseconds": 125
+        },
+        {
+          "actor": "editor",
+          "field": "title",
+          "milliseconds": 116.59
+        },
+        {
+          "actor": "editor",
+          "field": "body",
+          "milliseconds": 125
+        },
+        {
+          "actor": "owner",
+          "field": "title",
+          "milliseconds": 116.75
+        },
+        {
+          "actor": "owner",
+          "field": "body",
+          "milliseconds": 124.4
+        },
+        {
+          "actor": "editor",
+          "field": "title",
+          "milliseconds": 121.56
+        },
+        {
+          "actor": "editor",
+          "field": "body",
+          "milliseconds": 117.51
+        },
+        {
+          "actor": "owner",
+          "field": "title",
+          "milliseconds": 121.89
+        },
+        {
+          "actor": "owner",
+          "field": "body",
+          "milliseconds": 234.32
+        },
+        {
+          "actor": "editor",
+          "field": "title",
+          "milliseconds": 122.13
+        },
+        {
+          "actor": "editor",
+          "field": "body",
+          "milliseconds": 105.24
+        }
+      ],
+      "p95Milliseconds": 234.32,
+      "withinTwoSeconds": 40,
+      "total": 40
+    }
+  ],
+  "sourceDigestNormalization": "UTF-8 text with LF newlines"
+}

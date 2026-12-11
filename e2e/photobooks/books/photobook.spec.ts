@@ -2334,6 +2334,58 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     ]);
     await expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Initial body");
     await expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Initial body");
+    const initialTitle = await ownerPage.getByLabel("Tên trang").inputValue();
+    const expectedViewport = test.info().project.use.viewport;
+    expect(ownerPage.viewportSize()).toEqual(expectedViewport);
+    expect(editorPage.viewportSize()).toEqual(expectedViewport);
+    const synchronizationSamples: Array<{ actor: string; field: string; milliseconds: number }> = [];
+    for (let index = 0; index < 40; index++) {
+      const ownerActs = index % 4 < 2;
+      const field = index % 2 === 0 ? "title" : "body";
+      const label = field === "title" ? "Tên trang" : "Nội dung chữ";
+      const actorPage = ownerActs ? ownerPage : editorPage;
+      const peerPage = ownerActs ? editorPage : ownerPage;
+      const value = `AC-40 ${field} sample ${index}`;
+      const started = performance.now();
+      await actorPage.getByLabel(label).fill(value);
+      await expect(peerPage.getByLabel(label)).toHaveValue(value);
+      synchronizationSamples.push({
+        actor: ownerActs ? "owner" : "editor",
+        field,
+        milliseconds: Number((performance.now() - started).toFixed(2)),
+      });
+      await Promise.all([
+        expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+        expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+      ]);
+      await expect.poll(async () => {
+        const row = (await db.query("SELECT title,content->'elements'->0->>'text' AS body FROM m01.pages WHERE id=$1", [pageId])).rows[0];
+        return row?.[field];
+      }).toBe(value);
+    }
+    const orderedLatencies = synchronizationSamples.map((sample) => sample.milliseconds).sort((left, right) => left - right);
+    const p95Milliseconds = orderedLatencies[Math.ceil(orderedLatencies.length * 0.95) - 1];
+    const withinTwoSeconds = synchronizationSamples.filter((sample) => sample.milliseconds <= 2_000).length;
+    console.info("[photobook-ac40] " + JSON.stringify({
+      project: test.info().project.name,
+      browser: browser.version(),
+      viewport: ownerPage.viewportSize(),
+      environment: "local loopback, one worker, no network throttling; peer-visible input latency includes Playwright driver overhead",
+      samples: synchronizationSamples,
+      p95Milliseconds,
+      withinTwoSeconds,
+      total: synchronizationSamples.length,
+    }));
+    expect(withinTwoSeconds).toBeGreaterThanOrEqual(Math.ceil(synchronizationSamples.length * 0.95));
+    expect(p95Milliseconds).toBeLessThanOrEqual(2_000);
+    await ownerPage.getByLabel("Tên trang").fill(initialTitle);
+    await ownerPage.getByLabel("Nội dung chữ").fill("Initial body");
+    await expect(editorPage.getByLabel("Tên trang")).toHaveValue(initialTitle);
+    await expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Initial body");
+    await Promise.all([
+      expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+      expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
+    ]);
     let readAttempts = 0;
     await ownerPage.route("**/api/photobooks/" + bookId, async (route) => {
       if (route.request().method() !== "GET") return route.continue();

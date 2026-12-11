@@ -518,7 +518,10 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const loadBook = async () => {
     if (advancedEditorDirty.current) {
       remotePageChangePending.current = true;
-      setMessage("Có chỉnh sửa Canvas chưa lưu. Hãy lưu hoặc hoàn tác trước khi đồng bộ trang.");
+      setMessage((current) => advancedEditorDirty.current &&
+        current === "Có chỉnh sửa Canvas chưa lưu. Hãy lưu hoặc hoàn tác trước khi chuyển trang."
+        ? current
+        : "Có chỉnh sửa Canvas chưa lưu. Hãy lưu hoặc hoàn tác trước khi đồng bộ trang.");
       return;
     }
     if (readThrottled.current) {
@@ -535,7 +538,10 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
     if (sequence !== bookRefreshSequence.current) return;
     if (collaborationPending.current) {
       remotePageChangePending.current = true;
-      setMessage("Trang hoặc kết nối đã thay đổi. Nội dung chưa được xác nhận vẫn được giữ để bạn sao chép.");
+      setMessage((current) => advancedEditorDirty.current &&
+        current === "Có chỉnh sửa Canvas chưa lưu. Hãy lưu hoặc hoàn tác trước khi chuyển trang."
+        ? current
+        : "Trang hoặc kết nối đã thay đổi. Nội dung chưa được xác nhận vẫn được giữ để bạn sao chép.");
       return;
     }
     if (response.status === 404 || response.status === 401 || response.status === 403) {
@@ -562,7 +568,10 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
     if (sequence !== bookRefreshSequence.current) return;
     if (collaborationPending.current || advancedEditorDirty.current) {
       remotePageChangePending.current = true;
-      setMessage("Người cộng tác đã lưu thay đổi trang. Các chỉnh sửa đang nhập của bạn được giữ; trang sẽ đồng bộ khi hoàn tất.");
+      setMessage((current) => advancedEditorDirty.current &&
+        current === "Có chỉnh sửa Canvas chưa lưu. Hãy lưu hoặc hoàn tác trước khi chuyển trang."
+        ? current
+        : "Người cộng tác đã lưu thay đổi trang. Các chỉnh sửa đang nhập của bạn được giữ; trang sẽ đồng bộ khi hoàn tất.");
       return;
     }
     if (data.book) {
@@ -620,7 +629,10 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
     remoteRefreshTimer.current = null;
     if (advancedEditorDirty.current || collaborationPending.current) {
       remotePageChangePending.current = true;
-      setMessage("Người cộng tác đã lưu thay đổi trang. Các chỉnh sửa đang nhập của bạn được giữ; trang sẽ đồng bộ khi hoàn tất.");
+      setMessage((current) => advancedEditorDirty.current &&
+        current === "Có chỉnh sửa Canvas chưa lưu. Hãy lưu hoặc hoàn tác trước khi chuyển trang."
+        ? current
+        : "Người cộng tác đã lưu thay đổi trang. Các chỉnh sửa đang nhập của bạn được giữ; trang sẽ đồng bộ khi hoàn tất.");
       return;
     }
     setMessage("");
