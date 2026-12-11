@@ -905,11 +905,11 @@ test("photobook library creates a private book and hides it from another account
     const resizedResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/layout`) && response.request().method() === "PATCH",
     );
+    const resizedRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
     await page.mouse.move(handleBox!.x + handleBox!.width / 2, handleBox!.y + handleBox!.height / 2);
     await page.mouse.down();
     await page.mouse.move(handleBox!.x + handleBox!.width / 2 + 16, handleBox!.y + handleBox!.height / 2 + 12, { steps: 3 });
     await page.mouse.up();
-    const resizedRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
     expect((await resizedResponse).status()).toBe(200);
     await resizedRefresh;
     await expect(page.getByRole("button", { name: "Lưu bố cục" })).toBeEnabled();
@@ -1237,6 +1237,7 @@ test("photobook library creates a private book and hides it from another account
     await expect(canvasText).toHaveCSS("text-align", "center");
     await expect(page.locator("[aria-label='Canvas bố cục trang']")).toHaveCSS("background-color", "rgb(230, 240, 255)");
     await page.setViewportSize({ width: 1280, height: 900 });
+    await beginFreshPhotobookEditBudgetWindow();
     const blankPageResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages`) && response.request().method() === "POST",
     );
