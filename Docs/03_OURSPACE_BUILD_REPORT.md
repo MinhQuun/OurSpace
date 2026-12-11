@@ -1,6 +1,6 @@
 # Our Space — Build Report Index
 
-Updated: 2026-12-10 (Asia/Saigon). This report records implementation evidence, not product acceptance.
+Updated: 2026-12-11 (Asia/Saigon). This report records implementation evidence, not product acceptance.
 
 > Đây là chỉ mục tiến độ chung. Mở báo cáo stage trong bảng để xem lịch sử triển khai và bằng chứng chi tiết.
 
@@ -21,7 +21,7 @@ Updated: 2026-12-10 (Asia/Saigon). This report records implementation evidence, 
 | 02 | DONE (POC gate) | Real Auth/MFA/pairing/ACL/storage/realtime security evidence and full regression; see STAGE02_SECURITY_REVIEW.md. Full M10/domain P0 remains later stages  | [Stage 02](BuildReports/Stage-02-Security-Foundation.md) |
 | 03 | DONE | Shared-platform/M10 journeys complete: own profile, field sharing, Couple Profile, preferences, notification center/preferences/Quiet Hours, personalized home, Privacy Inspector, Trash Center, export section artifacts, backup/restore center schemas, notification source ACL. Remaining: domain integration in Stage 13; full export/backup/restore artifact workflows depend on domain modules  | [Stage 03](BuildReports/Stage-03-Shared-Platform.md) |
 | 04 | IN_PROGRESS | M02 implementation is recorded complete; formal sign-off remains open for REV-0004/0007/0008 production evidence and reviewer-owned REV-0015 recurring-schedule/monitor/retry evidence. No production schedule/service was configured  | [Stage 04](BuildReports/Stage-04-Media-Library.md) |
-| 05 | IN_PROGRESS | M01: private Photobook domain/API, library/create UI, PB-08 templates/current-Page comparison, Advanced Editor, PB-11 restore generation reconnect and publication history/preview/restore UI, PB-12 Book sharing/Publish authority, and M10-safe realtime Book presence; other P0 remain open  | [Stage 05](BuildReports/Stage-05-Photobooks-Diary.md) |
+| 05 | IN_PROGRESS | M01: private Photobook domain/API, library/create UI, PB-08 templates/current-Page comparison, Advanced Editor, PB-11 restore generation reconnect and publication history/preview/restore UI, PB-12 Book sharing/Publish authority, and M10-safe realtime Book presence. Authenticated Photobook Playwright passed 16/16 on desktop/mobile; 29 tasks remain in-review and M01 P0 sign-off is open  | [Stage 05](BuildReports/Stage-05-Photobooks-Diary.md) |
 | 06 | IN_PROGRESS | M05 Month/Week/Day/Agenda views and canonical private Event creation slices pushed; Event Detail, explicit invitations and individual RSVP pushed and locally tested. Recurrence, reminders, conflicts and other M05 P0 remain open  | [Stage 06](BuildReports/Stage-06-Couple-Calendar.md) |
 | 07 | NOT_STARTED | M03  | Tạo file khi bắt đầu |
 | 08 | NOT_STARTED | M04  | Tạo file khi bắt đầu |
@@ -36,7 +36,7 @@ Updated: 2026-12-10 (Asia/Saigon). This report records implementation evidence, 
 ## Trạng thái hiện hành
 
 - Môi trường gần nhất được ghi nhận: Windows PowerShell, Node 20.20.2, Python 3.11.1; Docker daemon đã được xác nhận truy cập trong Stage 01. Kiểm tra lại môi trường trước thao tác phụ thuộc runtime.
-- Stage 04 còn chờ bằng chứng sign-off được nêu trong bảng; Stage 05/M01 và Stage 06/M05 vẫn đang triển khai. OP-01–OP-07 vẫn là đề xuất chưa duyệt.
+- Stage 04 còn chờ bằng chứng sign-off được nêu trong bảng; Stage 05/M01 vẫn cần reviewer/CI confirmation và P0 reconciliation; Stage 06/M05 remains in progress. OP-01–OP-07 vẫn là đề xuất chưa duyệt.
 - Git branch, local/remote SHA và lát cắt chưa push phải được xác minh trực tiếp mỗi lần tiếp tục. Bước kế tiếp: mở báo cáo của stage đang làm hoặc gần nhất chưa đạt, đọc Review Findings, rồi tiếp tục task chưa hoàn thành theo Goal.
 
 ## Quy tắc sử dụng chỉ mục và báo cáo stage
