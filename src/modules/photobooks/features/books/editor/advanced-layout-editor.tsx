@@ -661,7 +661,8 @@ export default function PhotobookAdvancedLayoutEditor({
       }
       renewalTimer = window.setInterval(() => { void lease.renew(); }, 5_000);
       let requestCommand = command;
-      let savedLayerOrder = savedTransforms[element.id]?.layerOrder ?? element.layerOrder;
+      const targetElement = canvasElements.find((item) => item.id === command.elementId);
+      let savedLayerOrder = savedTransforms[command.elementId]?.layerOrder ?? targetElement?.layerOrder ?? 0;
       if (!retry && trackHistory) {
         const current = await readCurrentLayoutTarget(bookId, pageId, element.id);
         if (!current) {
@@ -685,7 +686,7 @@ export default function PhotobookAdvancedLayoutEditor({
         savedLayerOrder = orderAfterAction(current.elements, element.id, command.layerAction);
         pendingTransformRequest.current = requestCommand;
       } else if (retry && trackHistory) {
-        savedLayerOrder = orderAfterAction(canvasElements, element.id, command.layerAction);
+        savedLayerOrder = pendingTransformHistory.current?.after.layerOrder ?? savedLayerOrder;
       }
       const response = await fetch(
         `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(command.elementId)}/transform`,
@@ -724,7 +725,7 @@ export default function PhotobookAdvancedLayoutEditor({
       if (trackHistory) {
         setSavedTransforms((current) => ({
           ...current,
-          [element.id]: { rotation: requestCommand.rotation, layerOrder: savedLayerOrder },
+          [command.elementId]: { rotation: requestCommand.rotation, layerOrder: savedLayerOrder },
         }));
       }
       pendingTransformRequest.current = null;
@@ -736,7 +737,7 @@ export default function PhotobookAdvancedLayoutEditor({
       pendingTransformHistory.current = null;
       setRotations((current) => {
         const next = { ...current };
-        delete next[element.id];
+        delete next[command.elementId];
         return next;
       });
       return true;

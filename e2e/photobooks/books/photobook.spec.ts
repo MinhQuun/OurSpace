@@ -2601,6 +2601,9 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body A B");
 
     const retryLayer = ownerPage.getByLabel("Các lớp trên trang").locator('[data-element-id="' + independentElement + '"]');
+    await ownerCanvasLayer.locator("button[aria-pressed]").click();
+    const otherRotationBeforeDraft = await ownerPage.getByLabel("Góc xoay (°)").inputValue();
+    await ownerPage.getByLabel("Góc xoay (°)").fill("17");
     await retryLayer.locator("button[aria-pressed]").click();
     const transformCommands: unknown[] = [];
     await ownerPage.route("**/elements/*/transform", async (route) => {
@@ -2616,7 +2619,12 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     const versionBeforeRetry = Number((await db.query("SELECT version FROM photobooks.pages WHERE id = " + String.fromCharCode(36) + "1", [pageId])).rows[0].version);
     await ownerPage.getByLabel("Góc xoay (°)").fill("45");
     await ownerPage.getByRole("button", { name: "Lưu xoay" }).click();
+    await expect(ownerPage.getByRole("button", { name: "Thử lại lần lưu xoay/lớp" })).toBeVisible();
+    await ownerCanvasLayer.locator("button[aria-pressed]").click();
     await ownerPage.getByRole("button", { name: "Thử lại lần lưu xoay/lớp" }).click();
+    await expect(ownerPage.getByLabel("Góc xoay (°)")).toHaveValue("17");
+    await ownerPage.getByLabel("Góc xoay (°)").fill(otherRotationBeforeDraft);
+    await retryLayer.locator("button[aria-pressed]").click();
     await expect(ownerPage.getByRole("status").filter({ hasText: "Đã lưu xoay và thứ tự lớp" })).toBeVisible();
     expect(transformCommands).toHaveLength(2);
     const firstTransformCommand = transformCommands[0] as Record<string, unknown>;
