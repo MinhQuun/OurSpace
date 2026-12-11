@@ -1758,6 +1758,44 @@ export default function PhotobookAdvancedLayoutEditor({
     }
   };
 
+  const discardPendingEdit = async (kind: "layout" | "transform" | "crop") => {
+    if (saving || transformSaving || imageCropSaving) return;
+    const request = kind === "layout" ? pendingRequest.current
+      : kind === "transform" ? pendingTransformRequest.current
+      : pendingImageCropRequest.current;
+    if (!request) return;
+    if (!window.confirm("Thao tác đã gửi có thể đã được lưu. Bỏ bản nháp đang chờ xác nhận của thao tác này và đồng bộ dữ liệu đã lưu? Các bản nháp khác sẽ tiếp tục được giữ.")) return;
+    const elementId = request.elementId;
+    if (kind === "layout") {
+      pendingRequest.current = null;
+      pendingLayoutHistory.current = null;
+      const remainingLayouts = { ...layouts };
+      delete remainingLayouts[elementId];
+      latestLayouts.current = remainingLayouts;
+      setLayouts(remainingLayouts);
+      setPending(false);
+    } else if (kind === "transform") {
+      pendingTransformRequest.current = null;
+      pendingTransformHistory.current = null;
+      setRotations((current) => {
+        const remaining = { ...current };
+        delete remaining[elementId];
+        return remaining;
+      });
+      setTransformPending(false);
+    } else {
+      pendingImageCropRequest.current = null;
+      setImageCropDrafts((current) => {
+        const remaining = { ...current };
+        delete remaining[elementId];
+        return remaining;
+      });
+      setImageCropPending(false);
+    }
+    setFeedback("Đã bỏ bản nháp chờ xác nhận của thao tác này. Trang sẽ đồng bộ khi các bản nháp còn lại được xử lý.");
+    await onSaved();
+  };
+
   const changeViewportZoom = (nextZoom: number) => {
     setViewportZoom(Math.max(0.5, Math.min(2, Math.round(nextZoom * 100) / 100)));
   };
@@ -2848,6 +2886,21 @@ export default function PhotobookAdvancedLayoutEditor({
             Đưa ra sau cùng
           </button>
         </fieldset>
+      )}
+      {pending && (
+        <button type="button" onClick={() => void discardPendingEdit("layout")} disabled={saving || transformSaving || imageCropSaving}>
+          Bỏ bản nháp bố cục chờ xác nhận
+        </button>
+      )}
+      {transformPending && (
+        <button type="button" onClick={() => void discardPendingEdit("transform")} disabled={saving || transformSaving || imageCropSaving}>
+          Bỏ bản nháp xoay/lớp chờ xác nhận
+        </button>
+      )}
+      {imageCropPending && (
+        <button type="button" onClick={() => void discardPendingEdit("crop")} disabled={saving || transformSaving || imageCropSaving}>
+          Bỏ bản nháp khung cắt chờ xác nhận
+        </button>
       )}
       {pending && selected && (
         <button

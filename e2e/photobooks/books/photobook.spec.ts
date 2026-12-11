@@ -2843,7 +2843,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     const addedDuringRebase = randomUUID();
     await db.query(
       "UPDATE photobooks.pages SET content=jsonb_set(content,'{elements}',content->'elements'||$2::jsonb),version=version+1 WHERE id=$1",
-      [pageId, JSON.stringify([{ id: addedDuringRebase, type: "text", text: "Concurrent layer" }])],
+      [pageId, JSON.stringify([{ id: addedDuringRebase, type: "text", role: "canvas", text: "Concurrent layer" }])],
     );
     let firstRebasedTransform = true;
     await ownerPage.route("**/elements/*/transform", async route => {
@@ -2869,6 +2869,45 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await expect.poll(orderOfTarget).toBe(0);
     await ownerPage.getByRole("button", { name: "Làm lại Canvas" }).click();
     await expect.poll(orderOfTarget).toBe(2);
+
+    await ownerPage.reload();
+    await editorPage.reload();
+    await ownerCanvasLayer.locator("button[aria-pressed]").click();
+    const priorRotation = await ownerPage.getByLabel("Góc xoay (°)").inputValue();
+    await ownerPage.getByLabel("Góc xoay (°)").fill("47");
+    const removedPendingLayer = ownerPage.getByLabel("Các lớp trên trang").locator(`[data-element-id="${addedDuringRebase}"]`);
+    await removedPendingLayer.locator("button[aria-pressed]").click();
+    await ownerPage.route("**/elements/*/layout", async route => {
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      await route.abort("failed");
+    });
+    await ownerPage.getByLabel("X (%)").fill("33");
+    await ownerPage.getByRole("button", { name: "Lưu bố cục" }).click();
+    await expect(ownerPage.getByRole("button", { name: "Thử lại lần lưu bố cục" })).toBeEnabled();
+    await ownerPage.unroute("**/elements/*/layout");
+    await editorPage.reload();
+    await editorPage.getByLabel("Các lớp trên trang").locator(`[data-element-id="${addedDuringRebase}"]`)
+      .getByRole("button", { name: "Xóa lớp Canvas" }).click();
+    const removedLayerCount = async () => Number((await db.query(
+      "SELECT count(*) FROM photobooks.pages,jsonb_array_elements(content->'elements') e WHERE id=$1 AND e->>'id'=$2",
+      [pageId, addedDuringRebase],
+    )).rows[0].count);
+    await expect.poll(removedLayerCount).toBe(0);
+    await ownerPage.getByRole("button", { name: "Thử lại lần lưu bố cục" }).click();
+    await expect(ownerPage.getByRole("status").filter({ hasText: "Không thể lấy quyền sửa bố cục" })).toBeVisible();
+    await ownerCanvasLayer.locator("button[aria-pressed]").click();
+    await expect(ownerPage.getByLabel("Góc xoay (°)")).toHaveValue("47");
+    ownerPage.once("dialog", dialog => void dialog.dismiss());
+    await ownerPage.getByRole("button", { name: "Bỏ bản nháp bố cục chờ xác nhận" }).click();
+    await expect(ownerPage.getByRole("button", { name: "Thử lại lần lưu bố cục" })).toBeVisible();
+    ownerPage.once("dialog", dialog => void dialog.accept());
+    await ownerPage.getByRole("button", { name: "Bỏ bản nháp bố cục chờ xác nhận" }).click();
+    await expect(ownerPage.getByRole("button", { name: "Thử lại lần lưu bố cục" })).toHaveCount(0);
+    await expect(ownerPage.getByLabel("Góc xoay (°)")).toHaveValue("47");
+    await ownerPage.getByLabel("Góc xoay (°)").fill(priorRotation);
+    await expect(removedPendingLayer).toHaveCount(0);
+    await expect.poll(removedLayerCount).toBe(0);
 
     await ownerPage.getByRole("button", { name: "Thêm trang trống" }).click();
     await expect(editorPage.getByRole("button", { name: "Mở trang 2 trong trình sửa" })).toBeVisible();

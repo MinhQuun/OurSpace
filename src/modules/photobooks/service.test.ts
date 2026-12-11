@@ -484,6 +484,21 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it.each(["denied", "invalid_input"] as const)("preserves sanitized %s errors from element lease operations", async reason => {
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const elementId = "50000000-0000-4000-8000-000000000001";
+
+    for (const operation of [
+      service.acquirePageElementEditLease.bind(service),
+      service.renewPageElementEditLease.bind(service),
+      service.releasePageElementEditLease.bind(service),
+    ]) {
+      query.mockRejectedValueOnce(new DatabaseUnavailableError(reason));
+      await expect(operation(token, bookId, pageId, elementId, { leaseToken: "A".repeat(43) }))
+        .rejects.toMatchObject({ kind: reason });
+    }
+  });
+
   it("validates and persists a non-destructive image crop command", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";
