@@ -1039,6 +1039,33 @@ test("photobook library creates a private book and hides it from another account
     await imageCropRefresh;
     let croppedMedia = (await db.query("SELECT value FROM photobooks.pages, jsonb_array_elements(content->'elements') AS value WHERE photobooks.pages.id=$1 AND value->>'id'=$2", [pageId, placedElement!.id])).rows[0].value as Record<string, unknown>;
     expect(croppedMedia).toMatchObject({ mediaId, variantId, crop: { zoom: 1.8, x: -0.25, y: 0.4 } });
+    let firstCropWrite = true;
+    await page.route("**/elements/*/crop", async route => {
+      if (firstCropWrite) {
+        firstCropWrite = false;
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        await route.abort("failed");
+      } else {
+        await route.continue();
+      }
+    });
+    await page.getByLabel("Thu phóng (%)").fill("200");
+    await page.getByRole("button", { name: "Lưu khung cắt" }).click();
+    await page.getByRole("button", { name: "Thử lại đúng lệnh lưu" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Đã lưu khung cắt ảnh" })).toBeVisible();
+    await page.unroute("**/elements/*/crop");
+    const savedCropZoom = async () => (await db.query(
+      "SELECT element->'crop'->>'zoom' AS zoom FROM photobooks.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2",
+      [pageId, placedElement!.id],
+    )).rows[0]?.zoom;
+    await expect.poll(savedCropZoom).toBe("2");
+    await page.getByRole("button", { name: "Hoàn tác Canvas" }).click();
+    await expect.poll(savedCropZoom).toBe("1.8");
+    await page.getByRole("button", { name: "Làm lại Canvas" }).click();
+    await expect.poll(savedCropZoom).toBe("2");
+    await page.getByRole("button", { name: "Hoàn tác Canvas" }).click();
+    await expect.poll(savedCropZoom).toBe("1.8");
     await page.reload();
     await page.locator(`[data-element-type="image"][data-element-id="${placedElement!.id}"]`).click();
     await expect(page.getByLabel("Thu phóng (%)")).toHaveValue("180");
@@ -1199,6 +1226,7 @@ test("photobook library creates a private book and hides it from another account
     await finalBackgroundRefresh;
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("button", { name: "Đóng", exact: true }).click();
+    await beginFreshPhotobookEditBudgetWindow();
     for (const elementId of [textElementId, stickerId, rectangleId]) {
       const before = (await db.query(
         "SELECT value FROM photobooks.pages, jsonb_array_elements(content->'elements') AS value WHERE photobooks.pages.id=$1 AND value->>'id'=$2",
