@@ -1075,7 +1075,7 @@ test("photobook library creates a private book and hides it from another account
     let cropRefreshRejected = false;
     await page.route(`**/api/photobooks/${bookId}`, async route => {
       if (rejectNextCropRefresh && route.request().method() === "GET") {
-        rejectNextCropRefresh = false;
+
         cropRefreshRejected = true;
         await route.abort("failed");
       } else {
@@ -1092,9 +1092,12 @@ test("photobook library creates a private book and hides it from another account
     await page.getByRole("button", { name: "Lưu khung cắt" }).click();
     await expect.poll(() => cropRefreshRejected).toBe(true);
     await expect.poll(savedCropZoom).toBe("1.9");
+    await expect(page.getByText("Chưa tải được trạng thái photobook mới nhất.", { exact: false })).toBeVisible();
     await expect(page.getByRole("button", { name: "Thử lại đúng lệnh lưu" })).toHaveCount(0);
     await page.unroute("**/elements/*/crop");
     await page.unroute(`**/api/photobooks/${bookId}`);
+    await page.getByRole("button", { name: "Thử đồng bộ lại photobook" }).click();
+    await expect(page.getByRole("button", { name: "Thử đồng bộ lại photobook" })).toHaveCount(0);
     await page.getByRole("button", { name: "Hoàn tác Canvas" }).click();
     await expect.poll(savedCropZoom).toBe("1.8");
     await page.reload();
@@ -2802,7 +2805,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
       const writeRoute = `**/elements/*/${kind}`;
       await ownerPage.route(detailRoute, async route => {
         if (rejectRefresh && route.request().method() === "GET") {
-          rejectRefresh = false;
+
           refreshRejected = true;
           await route.abort("failed");
         } else {
@@ -2823,10 +2826,13 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
         await ownerPage.getByRole("button", { name: "Lưu xoay" }).click();
       }
       await expect.poll(() => refreshRejected).toBe(true);
+      await expect(ownerPage.getByText("Chưa tải được trạng thái photobook mới nhất.", { exact: false })).toBeVisible();
       await expect(ownerPage.getByRole("button", { name: kind === "layout"
         ? "Thử lại lần lưu bố cục" : "Thử lại lần lưu xoay/lớp" })).toHaveCount(0);
       await ownerPage.unroute(writeRoute);
       await ownerPage.unroute(detailRoute);
+      await ownerPage.getByRole("button", { name: "Thử đồng bộ lại photobook" }).click();
+      await expect(ownerPage.getByRole("button", { name: "Thử đồng bộ lại photobook" })).toHaveCount(0);
       await ownerPage.reload();
       await expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible();
     }

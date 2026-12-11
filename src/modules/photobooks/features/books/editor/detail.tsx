@@ -504,6 +504,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const [changingPageAccess, setChangingPageAccess] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const advancedEditorDirty = useRef(false);
   const collaborationPending = useRef(false);
   const [collaborationState, setCollaborationState] = useState<{ pageId: string; status: string } | null>(null);
@@ -531,56 +532,62 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
     if (remoteRefreshTimer.current) clearTimeout(remoteRefreshTimer.current);
     remoteRefreshTimer.current = null;
     const sequence = ++bookRefreshSequence.current;
-    const response = await fetch(
-      `/api/photobooks/${encodeURIComponent(bookId)}`,
-      { cache: "no-store", credentials: "same-origin" },
-    );
-    if (sequence !== bookRefreshSequence.current) return;
-    if (collaborationPending.current) {
+    try {
+      const response = await fetch(
+        `/api/photobooks/${encodeURIComponent(bookId)}`,
+        { cache: "no-store", credentials: "same-origin" },
+      );
+      if (sequence !== bookRefreshSequence.current) return;
+      if (collaborationPending.current) {
+        remotePageChangePending.current = true;
+        setMessage((current) => advancedEditorDirty.current &&
+          current === "Có chỉnh sửa Canvas chưa lưu. Hãy lưu hoặc hoàn tác trước khi chuyển trang."
+          ? current
+          : "Trang hoặc kết nối đã thay đổi. Nội dung chưa được xác nhận vẫn được giữ để bạn sao chép.");
+        return;
+      }
+      if (response.status === 404 || response.status === 401 || response.status === 403) {
+        setState("missing");
+        return;
+      }
+      if (response.status === 429) {
+        const seconds = Number(response.headers.get("Retry-After"));
+        const delay = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 60) * 1_000 : 1_000;
+        setMessage("Đang chờ để đồng bộ lại trang. Các nội dung hiện tại vẫn được giữ.");
+        readThrottled.current = true;
+        remoteRefreshTimer.current = setTimeout(() => {
+          remoteRefreshTimer.current = null;
+          readThrottled.current = false;
+          void loadBook();
+        }, delay);
+        return;
+      }
+      if (!response.ok) {
+        throw new Error("Book refresh failed");
+      }
+      const data: { book?: BookDetail } = await response.json();
+      if (sequence !== bookRefreshSequence.current) return;
+      if (collaborationPending.current || advancedEditorDirty.current) {
+        remotePageChangePending.current = true;
+        setMessage((current) => advancedEditorDirty.current &&
+          current === "Có chỉnh sửa Canvas chưa lưu. Hãy lưu hoặc hoàn tác trước khi chuyển trang."
+          ? current
+          : "Người cộng tác đã lưu thay đổi trang. Các chỉnh sửa đang nhập của bạn được giữ; trang sẽ đồng bộ khi hoàn tất.");
+        return;
+      }
+      if (data.book) {
+        remotePageChangePending.current = false;
+        setRefreshFailed(false);
+        setBook(data.book);
+        setState("ready");
+        setMessage((current) => current === "Đang chờ để đồng bộ lại trang. Các nội dung hiện tại vẫn được giữ." ? "" : current);
+      } else {
+        setState("missing");
+      }
+    } catch {
+      if (sequence !== bookRefreshSequence.current) return;
       remotePageChangePending.current = true;
-      setMessage((current) => advancedEditorDirty.current &&
-        current === "Có chỉnh sửa Canvas chưa lưu. Hãy lưu hoặc hoàn tác trước khi chuyển trang."
-        ? current
-        : "Trang hoặc kết nối đã thay đổi. Nội dung chưa được xác nhận vẫn được giữ để bạn sao chép.");
-      return;
-    }
-    if (response.status === 404 || response.status === 401 || response.status === 403) {
-      setState("missing");
-      return;
-    }
-    if (response.status === 429) {
-      const seconds = Number(response.headers.get("Retry-After"));
-      const delay = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 60) * 1_000 : 1_000;
-      setMessage("Đang chờ để đồng bộ lại trang. Các nội dung hiện tại vẫn được giữ.");
-      readThrottled.current = true;
-      remoteRefreshTimer.current = setTimeout(() => {
-        remoteRefreshTimer.current = null;
-        readThrottled.current = false;
-        void loadBook();
-      }, delay);
-      return;
-    }
-    if (!response.ok) {
-      setState("error");
-      return;
-    }
-    const data: { book?: BookDetail } = await response.json();
-    if (sequence !== bookRefreshSequence.current) return;
-    if (collaborationPending.current || advancedEditorDirty.current) {
-      remotePageChangePending.current = true;
-      setMessage((current) => advancedEditorDirty.current &&
-        current === "Có chỉnh sửa Canvas chưa lưu. Hãy lưu hoặc hoàn tác trước khi chuyển trang."
-        ? current
-        : "Người cộng tác đã lưu thay đổi trang. Các chỉnh sửa đang nhập của bạn được giữ; trang sẽ đồng bộ khi hoàn tất.");
-      return;
-    }
-    if (data.book) {
-      remotePageChangePending.current = false;
-      setBook(data.book);
-      setState("ready");
-      setMessage((current) => current === "Đang chờ để đồng bộ lại trang. Các nội dung hiện tại vẫn được giữ." ? "" : current);
-    } else {
-      setState("missing");
+      setRefreshFailed(true);
     }
   };
 
@@ -777,6 +784,14 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
 
   return (
     <div className={styles.shell}>
+      {refreshFailed && (
+        <div role="status" className={styles.help}>
+          <p>Chưa tải được trạng thái photobook mới nhất. Nội dung đang hiển thị có thể chưa cập nhật.</p>
+          <button type="button" onClick={() => void loadBook()} disabled={hasCanvasDraft || hasPendingText}>
+            Thử đồng bộ lại photobook
+          </button>
+        </div>
+      )}
       <header className={styles.hero}>
         <p className={styles.eyebrow}>OUR SPACE · {book.status === "published" ? "PUBLISHED READER" : "BẢN NHÁP"}</p>
         <h1>{book.title}</h1>
