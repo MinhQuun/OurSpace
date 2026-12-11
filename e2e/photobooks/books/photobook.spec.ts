@@ -1064,6 +1064,37 @@ test("photobook library creates a private book and hides it from another account
     await expect.poll(savedCropZoom).toBe("1.8");
     await page.getByRole("button", { name: "Làm lại Canvas" }).click();
     await expect.poll(savedCropZoom).toBe("2");
+    const finalCropUndoRefresh = page.waitForResponse(response =>
+      response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Hoàn tác Canvas" }).click();
+    await expect.poll(savedCropZoom).toBe("1.8");
+    await finalCropUndoRefresh;
+    await page.reload();
+    await page.locator(`[data-element-type="image"][data-element-id="${placedElement!.id}"]`).click();
+    let rejectNextCropRefresh = false;
+    let cropRefreshRejected = false;
+    await page.route(`**/api/photobooks/${bookId}`, async route => {
+      if (rejectNextCropRefresh && route.request().method() === "GET") {
+        rejectNextCropRefresh = false;
+        cropRefreshRejected = true;
+        await route.abort("failed");
+      } else {
+        await route.continue();
+      }
+    });
+    await page.route("**/elements/*/crop", async route => {
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      rejectNextCropRefresh = true;
+      await route.fulfill({ response });
+    });
+    await page.getByLabel("Thu phóng (%)").fill("190");
+    await page.getByRole("button", { name: "Lưu khung cắt" }).click();
+    await expect.poll(() => cropRefreshRejected).toBe(true);
+    await expect.poll(savedCropZoom).toBe("1.9");
+    await expect(page.getByRole("button", { name: "Thử lại đúng lệnh lưu" })).toHaveCount(0);
+    await page.unroute("**/elements/*/crop");
+    await page.unroute(`**/api/photobooks/${bookId}`);
     await page.getByRole("button", { name: "Hoàn tác Canvas" }).click();
     await expect.poll(savedCropZoom).toBe("1.8");
     await page.reload();
@@ -1594,13 +1625,23 @@ test("photobook library creates a private book and hides it from another account
     await page.reload();
     await expect(page.getByText(title, { exact: true })).toHaveCount(0);
     await context.addCookies([{ name: "ourspace_session", value: `${session}:${token}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
+    // The extended crop recovery scenario spans more than one normal read window.
+    await db.query(
+      "UPDATE app_internal.pairing_request_budgets SET window_started_at=clock_timestamp()-interval '61 seconds' WHERE account_id=$1 AND action='photobook_read'",
+      [owner],
+    );
     await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
     page.once("dialog", (dialog) => dialog.accept());
     const privateReaderPageResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages/${duplicatePageId}/access`) && response.request().method() === "PATCH",
     );
+    const privateReaderRefresh = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET",
+    );
     await page.getByRole("button", { name: "Đặt riêng tư cho trang 3" }).click();
     expect((await privateReaderPageResponse).status()).toBe(200);
+    await privateReaderRefresh;
+    await page.reload();
     await expect(page.getByRole("button", { name: "Xuất bản", exact: true })).toBeEnabled();
     page.once("dialog", (dialog) => dialog.accept());
     const publishResponse = page.waitForResponse((response) =>
