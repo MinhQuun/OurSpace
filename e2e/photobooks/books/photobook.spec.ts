@@ -2520,7 +2520,10 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
       expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body A B"),
       expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body A B"),
     ]);
-    await expect.poll(async () => (await db.query("SELECT content->'elements'->0->>'text' AS text FROM photobooks.pages WHERE id=$1", [pageId])).rows[0]?.text).toBe("Concurrent body A B");
+    await expect.poll(async () => (await db.query(
+      "SELECT element->>'text' AS text FROM photobooks.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2",
+      [pageId, textElement],
+    )).rows[0]?.text).toBe("Concurrent body A B");
     await Promise.all([
       expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
       expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible(),
@@ -2668,6 +2671,35 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await ownerPage.unroute("**/elements/*/layout");
     await retryLayer.locator("button[aria-pressed]").click();
 
+    const unsentLayoutUrls: string[] = [];
+    const otherLayoutBeforeRetry = (await db.query(
+      "SELECT element->'layout' AS layout FROM photobooks.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2",
+      [pageId, textElement],
+    )).rows[0].layout;
+    await ownerPage.route("**/elements/*/layout", async (route) => {
+      unsentLayoutUrls.push(route.request().url());
+      if (unsentLayoutUrls.length === 1) await route.abort("failed");
+      else await route.continue();
+    });
+    await ownerPage.getByLabel("X (%)").fill("36");
+    await ownerPage.getByRole("button", { name: "Lưu bố cục" }).click();
+    await expect(ownerPage.getByRole("button", { name: "Thử lại lần lưu bố cục" })).toBeVisible();
+    await ownerCanvasLayer.locator("button[aria-pressed]").click();
+    await ownerPage.getByRole("button", { name: "Thử lại lần lưu bố cục" }).click();
+    await expect(ownerPage.getByRole("status").filter({ hasText: "Đã lưu bố cục" })).toBeVisible();
+    expect(unsentLayoutUrls).toHaveLength(2);
+    expect(unsentLayoutUrls[1]).toBe(unsentLayoutUrls[0]);
+    expect((await db.query(
+      "SELECT element->'layout' AS layout FROM photobooks.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2",
+      [pageId, textElement],
+    )).rows[0].layout).toEqual(otherLayoutBeforeRetry);
+    await expect.poll(async () => (await db.query(
+      "SELECT element->'layout'->>'x' AS x FROM photobooks.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2",
+      [pageId, independentElement],
+    )).rows[0]?.x).toBe("0.36");
+    await ownerPage.unroute("**/elements/*/layout");
+    await retryLayer.locator("button[aria-pressed]").click();
+
     const stateCommands: unknown[] = [];
     await ownerPage.route("**/elements/*/state", async (route) => {
       stateCommands.push(route.request().postDataJSON());
@@ -2692,6 +2724,39 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     expect(retryStateLease).not.toBe(firstStateLease);
     expect(Number((await db.query("SELECT version FROM photobooks.pages WHERE id = " + String.fromCharCode(36) + "1", [pageId])).rows[0].version)).toBe(versionBeforeStateRetry + 1);
     await ownerPage.unroute("**/elements/*/state");
+
+    // Add an independent layer without refreshing the owner's local layer list.
+    // The transform's preflight must rebase onto this newer canonical Page.
+    await ownerCanvasLayer.locator("button[aria-pressed]").click();
+    const addedDuringRebase = randomUUID();
+    await db.query(
+      "UPDATE photobooks.pages SET content=jsonb_set(content,'{elements}',content->'elements'||$2::jsonb),version=version+1 WHERE id=$1",
+      [pageId, JSON.stringify([{ id: addedDuringRebase, type: "text", text: "Concurrent layer" }])],
+    );
+    let firstRebasedTransform = true;
+    await ownerPage.route("**/elements/*/transform", async route => {
+      if (firstRebasedTransform) {
+        firstRebasedTransform = false;
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        await route.abort("failed");
+      } else {
+        await route.continue();
+      }
+    });
+    await ownerPage.getByRole("button", { name: "Đưa lên đầu lớp" }).click();
+    await ownerPage.getByRole("button", { name: "Thử lại lần lưu xoay/lớp" }).click();
+    await expect(ownerPage.getByRole("status").filter({ hasText: "Đã lưu xoay và thứ tự lớp" })).toBeVisible();
+    await ownerPage.unroute("**/elements/*/transform");
+    const orderOfTarget = async () => Number((await db.query(
+      "SELECT ordinality-1 AS position FROM photobooks.pages, jsonb_array_elements(content->'elements') WITH ORDINALITY AS e(value,ordinality) WHERE id=$1 AND value->>'id'=$2",
+      [pageId, textElement],
+    )).rows[0].position);
+    await expect.poll(orderOfTarget).toBe(2);
+    await ownerPage.getByRole("button", { name: "Hoàn tác Canvas" }).click();
+    await expect.poll(orderOfTarget).toBe(0);
+    await ownerPage.getByRole("button", { name: "Làm lại Canvas" }).click();
+    await expect.poll(orderOfTarget).toBe(2);
 
     await ownerPage.getByRole("button", { name: "Thêm trang trống" }).click();
     await expect(editorPage.getByRole("button", { name: "Mở trang 2 trong trình sửa" })).toBeVisible();
@@ -2757,7 +2822,10 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await db.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL", [bookId, editor]);
     await editorPage.getByLabel("Nội dung chữ").fill("Must not persist after revoke");
     await expect(editorPage.locator('[data-collaboration-status="error"], [data-collaboration-status="offline"]')).toBeVisible();
-    await expect.poll(async () => (await db.query("SELECT content->'elements'->0->>'text' AS text FROM photobooks.pages WHERE id=$1", [pageId])).rows[0]?.text).toBe("Concurrent body A B");
+    await expect.poll(async () => (await db.query(
+      "SELECT element->>'text' AS text FROM photobooks.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2",
+      [pageId, textElement],
+    )).rows[0]?.text).toBe("Concurrent body A B");
   } finally {
     if (bookId) await db.query("UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=$1", [bookId]);
     await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id IN ($1,$2)", [ownerSession, editorSession]);

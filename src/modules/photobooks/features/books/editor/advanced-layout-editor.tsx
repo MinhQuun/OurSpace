@@ -243,7 +243,7 @@ export default function PhotobookAdvancedLayoutEditor({
   const pendingTextElementRequest = useRef<TextElementCommand | null>(null);
   const pendingTextEditRequest = useRef<PendingTextEdit | null>(null);
   const pendingTypographyRequest = useRef<PendingTypographyEdit | null>(null);
-  const pendingImageCropRequest = useRef<{ elementId: string; command: { commandId: string; expectedVersion: number; crop: PhotobookImageCrop | null; confirmed: true } } | null>(null);
+  const pendingImageCropRequest = useRef<{ elementId: string; before: CanvasSnapshot; command: { commandId: string; expectedVersion: number; crop: PhotobookImageCrop | null; confirmed: true } } | null>(null);
   const pendingShapeRequest = useRef<PendingShapeCommand | null>(null);
   const pendingShapeStyleRequest = useRef<PendingShapeStyle | null>(null);
   const pendingBackgroundRequest = useRef<BackgroundCommand | null>(null);
@@ -684,6 +684,12 @@ export default function PhotobookAdvancedLayoutEditor({
         }
         requestCommand = { ...command, expectedVersion: current.version };
         savedLayerOrder = orderAfterAction(current.elements, element.id, command.layerAction);
+        if (pendingTransformHistory.current) {
+          pendingTransformHistory.current = {
+            ...pendingTransformHistory.current,
+            after: { ...pendingTransformHistory.current.after, layerOrder: savedLayerOrder },
+          };
+        }
         pendingTransformRequest.current = requestCommand;
       } else if (retry && trackHistory) {
         savedLayerOrder = pendingTransformHistory.current?.after.layerOrder ?? savedLayerOrder;
@@ -1690,9 +1696,13 @@ export default function PhotobookAdvancedLayoutEditor({
     } : null;
     if (!elementId || !command) return;
     const element = canvasElements.find((item) => item.id === elementId);
-    if (!element || element.type !== "image") return;
-    const before = snapshotElement(element);
-    if (!retry) pendingImageCropRequest.current = { elementId, command };
+    if (!element || element.type !== "image") {
+      setFeedback("Lớp ảnh không còn khả dụng. Bản nháp được giữ để kiểm tra lại.");
+      return;
+    }
+    const before = retry ? pendingImageCropRequest.current?.before : snapshotElement(element);
+    if (!before) return;
+    if (!retry) pendingImageCropRequest.current = { elementId, command, before };
     setImageCropSaving(true);
     setFeedback("");
     const lease = new ElementEditLeaseClient(bookId, pageId, elementId);
