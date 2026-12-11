@@ -47,7 +47,7 @@ function HistoryPage({ bookId, hasUnconfirmedChanges, onRestored }: { bookId: st
   }
 
   if (selected) return <PublicationPreview key={selected.id} bookId={bookId} publicationId={selected.id}
-    version={selected.publication_version} hasUnconfirmedChanges={hasUnconfirmedChanges} onRestored={onRestored} onClose={() => setSelected(null)} />;
+    version={selected.publication_version} publishedAt={selected.published_at} hasUnconfirmedChanges={hasUnconfirmedChanges} onRestored={onRestored} onClose={() => setSelected(null)} />;
 
   return (
     <section aria-label="Các lần xuất bản">

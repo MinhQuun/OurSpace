@@ -25,13 +25,22 @@ def migration_sql(directory):
         delimiter = '$migration_' + digest + '$'
         if delimiter in body:
             raise ValueError('Invalid SQL delimiter')
+        execution = f'{delimiter}{body}{delimiter}'
+        if path.name == '0243_m01_fence_canvas_element_recovery.sql':
+            # This historical patch compares function source using CRLF literals.
+            # Normalize its matching inputs without changing recorded file checksums.
+            compatible_body = body.replace(
+                'v_definition:=pg_get_functiondef(v_function);',
+                "v_definition:=replace(pg_get_functiondef(v_function),chr(13),'');",
+            ).replace('chr(13)||chr(10)', 'chr(10)')
+            execution = f"replace({delimiter}{compatible_body}{delimiter},chr(13),'')"
         parts.append(f'''DO $runner$
 BEGIN
   IF EXISTS (SELECT 1 FROM app_migrations.history WHERE name = '{path.name}' AND checksum <> '{digest}') THEN
     RAISE EXCEPTION 'Applied migration checksum changed: {path.name}';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM app_migrations.history WHERE name = '{path.name}') THEN
-    EXECUTE {delimiter}{body}{delimiter};
+    EXECUTE {execution};
     INSERT INTO app_migrations.history(name, checksum) VALUES ('{path.name}', '{digest}');
   END IF;
 END;

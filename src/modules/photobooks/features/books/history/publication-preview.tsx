@@ -15,10 +15,11 @@ export type Snapshot = {
   }[];
 };
 
-export default function PublicationPreview({ bookId, publicationId, version, hasUnconfirmedChanges, onClose, onRestored }: {
+export default function PublicationPreview({ bookId, publicationId, version, publishedAt, hasUnconfirmedChanges, onClose, onRestored }: {
   bookId: string;
   publicationId: string;
   version: string;
+  publishedAt: string;
   hasUnconfirmedChanges: boolean;
   onClose: () => void;
   onRestored: () => Promise<void>;
@@ -126,6 +127,7 @@ export default function PublicationPreview({ bookId, publicationId, version, has
           {restoreDialog && <div role="alertdialog" aria-modal="true" aria-labelledby="restore-publication-title" aria-describedby="restore-publication-description">
             <h4 id="restore-publication-title">Khôi phục bản xuất bản {version}?</h4>
             <p id="restore-publication-description">
+              Bản xuất bản {version} được lưu lúc <time dateTime={publishedAt}>{new Date(publishedAt).toLocaleString("vi-VN")}</time>.{" "}
               Bản nháp đã lưu hiện tại sẽ được giữ trong lịch sử và bản xuất bản này sẽ trở thành bản nháp mới. Hãy lưu hoặc hủy mọi chỉnh sửa chưa đồng bộ trước khi tiếp tục. Người cộng tác cần kết nối lại để sửa bản mới.
             </p>
             {restoreError && <p role="alert">{restoreError}</p>}

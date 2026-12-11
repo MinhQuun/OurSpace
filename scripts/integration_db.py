@@ -5672,6 +5672,75 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT count(*) FROM photobooks.pages p CROSS JOIN LATERAL jsonb_array_elements(p.content->'elements') element(value) WHERE p.id='{page}' AND ((value->>'id'='{collaboration_text_element}' AND value->>'role'='body' AND value->>'text' IS NOT NULL AND value->>'text'<>'Freeform layer added after collaboration opened') OR (value->>'id'='{freeform_text_element}' AND value->>'role'='canvas' AND value->>'text'='Freeform layer added after collaboration opened'));",self.database),'2')
 
 
+    def test_m01_migrations_accept_lf_transport_and_checksum_replay(self):
+        from migrate_db import migration_sql
+
+        # Binary stdin reproduces Linux LF transport on Windows hosts too.
+        statement = migration_sql(ROOT / 'db/migrations').encode('utf-8')
+        command = [
+            'docker', 'compose', '-f', str(ROOT / 'compose.yaml'),
+            'exec', '-T', 'db', 'psql', '-X', '-q', '-v', 'ON_ERROR_STOP=1',
+            '-U', 'ourspace_owner', '-d', self.database,
+        ]
+        for _ in range(2):
+            subprocess.run(command, input=statement, check=True, capture_output=True)
+        seed(self.database)
+        self.assertEqual(sql(
+            "SELECT count(*) FROM app_migrations.history WHERE name IN "
+            "('0243_m01_fence_canvas_element_recovery.sql',"
+            "'0255_m01_element_lease_wall_clock_expiry.sql');",
+            self.database,
+        ), '2')
+        self.assertEqual(sql(
+            "SELECT to_regclass('photobooks.pages') IS NOT NULL;",
+            self.database,
+        ), 't')
+    def test_m01_element_lease_rechecks_session_expiry_after_lock_wait(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        admin_session=str(uuid.uuid4())
+        admin_hash=hashlib.sha256(uuid.uuid4().bytes).hexdigest()
+        sql(f"UPDATE account_platform.accounts SET state='active'; INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{admin_session}','{owner}','{admin_hash}',clock_timestamp()+interval '1 hour');",self.database)
+        book=sql(f"SELECT app_internal.register_photobook('{admin_hash}','{uuid.uuid4()}','Lease expiry contention',NULL,'portrait');",self.database)
+        page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        element=str(uuid.uuid4())
+        sql(f"UPDATE photobooks.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{element}','type','text','text','Expiry regression'))) WHERE id='{page}';",self.database)
+
+        def wait_for_backend(application,event):
+            for _ in range(20):
+                if sql(f"SELECT count(*) FROM pg_stat_activity WHERE datname='{self.database}' AND application_name='{application}' AND wait_event='{event}';",self.database)=='1':
+                    return
+            self.fail(f"Lease expiry probe did not reach {event}: {application}")
+
+        for operation in ('acquire','renew','release'):
+            with self.subTest(operation=operation):
+                sql(f"DELETE FROM photobooks.photobook_element_edit_leases WHERE page_id='{page}';",self.database)
+                session=str(uuid.uuid4())
+                token_hash=hashlib.sha256(uuid.uuid4().bytes).hexdigest()
+                lease_hash=hashlib.sha256(uuid.uuid4().bytes).hexdigest()
+                sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{session}','{owner}','{token_hash}',clock_timestamp()+interval '1 hour');",self.database)
+                arguments=f"'{token_hash}','{book}','{page}','{element}','{lease_hash}'"
+                if operation!='acquire':
+                    self.assertEqual(sql(f"SELECT acquired FROM app_internal.acquire_photobook_element_edit_lease({arguments});",self.database),'t')
+                before=sql(f"SELECT expires_at::text FROM photobooks.photobook_element_edit_leases WHERE page_id='{page}' AND element_id='{element}';",self.database)
+                suffix=uuid.uuid4().hex[:10]
+                holder_name='m01_expiry_holder_'+suffix
+                waiter_name='m01_expiry_waiter_'+suffix
+                lock=f"hashtextextended('m01:element-lease:{page}:{element}',0)"
+                with ThreadPoolExecutor(max_workers=2) as workers:
+                    holder=workers.submit(sql,f"SET application_name='{holder_name}'; BEGIN; SELECT pg_advisory_xact_lock({lock}); SELECT pg_sleep(10); COMMIT;",self.database)
+                    wait_for_backend(holder_name,'PgSleep')
+                    projection='acquired FROM' if operation=='acquire' else ''
+                    waiter=workers.submit(sql,f"SET application_name='{waiter_name}'; SELECT {projection} app_internal.{operation}_photobook_element_edit_lease({arguments});",self.database)
+                    wait_for_backend(waiter_name,'advisory')
+                    # Expiry occurs after the waiting statement began, but before its lock is released.
+                    sql(f"UPDATE account_platform.sessions SET expires_at=clock_timestamp()+interval '1 second' WHERE id='{session}';",self.database)
+                    holder.result(timeout=20)
+                    self.assertEqual(sql(f"SELECT expires_at<clock_timestamp() FROM account_platform.sessions WHERE id='{session}';",self.database),'t')
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        waiter.result(timeout=10)
+                after=sql(f"SELECT expires_at::text FROM photobooks.photobook_element_edit_leases WHERE page_id='{page}' AND element_id='{element}';",self.database)
+                self.assertEqual(after,before)
     def test_m01_photobook_element_edit_leases_are_exclusive_and_authorized(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'

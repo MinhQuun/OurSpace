@@ -62,7 +62,8 @@ test("PB-11 publication history reads only the owner's milestones", async ({ req
     expect(await deniedPreview.json()).toEqual(await missingPreview.json());
     expect((await request.get(`${path}/invalid`, { headers: headers(0) })).status()).toBe(400);
     const next = await request.get(`${path}?before=${nextBefore}`, { headers: headers(0) });
-    expect(await next.json()).toEqual({ publications: [expect.objectContaining({ publication_version: "1" })], nextBefore: null });
+    const olderMilestones = await next.json();
+    expect(olderMilestones).toEqual({ publications: [expect.objectContaining({ publication_version: "1" })], nextBefore: null });
     const other = await request.get(path, { headers: headers(1) });
     expect(other.status()).toBe(200);
     expect(await other.json()).toEqual({ publications: [], nextBefore: null });
@@ -151,6 +152,8 @@ test("PB-11 publication history reads only the owner's milestones", async ({ req
     const beforeRestoreRevisions = Number((await db.query("SELECT count(*)::int AS count FROM photobooks.photobook_draft_revisions WHERE book_id=$1", [book.id])).rows[0].count);
     await restorePreview.getByRole("button", { name: "Khôi phục thành bản nháp" }).click();
     const confirmation = page.getByRole("alertdialog", { name: "Khôi phục bản xuất bản 1?" });
+    await expect(confirmation.locator("time")).toBeVisible();
+    await expect(confirmation.locator("time")).toHaveAttribute("datetime", olderMilestones.publications[0].published_at);
     await expect(confirmation).toContainText("sẽ được giữ trong lịch sử");
     await confirmation.getByRole("button", { name: "Hủy" }).click();
     expect(Number((await db.query("SELECT count(*)::int AS count FROM photobooks.photobook_draft_revisions WHERE book_id=$1", [book.id])).rows[0].count)).toBe(beforeRestoreRevisions);
