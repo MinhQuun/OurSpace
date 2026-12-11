@@ -5,12 +5,12 @@
 - Last reviewed commit: `a35a17a5f480b4a9535dc10bf8ab9076eaac1dd5` (`docs(m05): record event attendance verification`)
 - Last review timestamp: 2026-12-10 (Asia/Saigon)
 - Current stage: Stage 05 — M01 Photobook; M02 export reconciliation continues
-- Overall assessment: No code findings remain open. REV-0034 is fixed pending review of its retry regression in CI. REV-0033 is verified fixed. Five findings remain fixed pending review/evidence (REV-0004, REV-0007, REV-0008, REV-0015, REV-0034); twenty-nine are verified fixed. REV-0015 has an hourly GitHub Actions cleanup workflow prepared and disabled by default; production secrets, schedule activation, and live monitoring/retry evidence remain outstanding. REV-0004 production bucket provisioning, REV-0007 production worker supervision, and REV-0008 managed runtime memory/concurrency policy also remain deployment evidence gaps. REV-0029's audience ACL, REV-0030's Diary pagination, REV-0031's current-Page template preview/replacement/recovery, and REV-0032's bounded HEIC processing were verified with code and regression coverage. M01 P0 and the full project remain incomplete.
+- Overall assessment: No code findings remain open. REV-0034 is fixed pending review of its retry regression in CI. REV-0033 is verified fixed. Local task acceptance review on 2026-12-11 found REV-0035 (lease session expiry during lock contention); its additive fix has targeted regression evidence and awaits independent review/final gates. Six findings remain fixed pending review/evidence (REV-0004, REV-0007, REV-0008, REV-0015, REV-0034, REV-0035); twenty-nine are verified fixed. REV-0015 has an hourly GitHub Actions cleanup workflow prepared and disabled by default; production secrets, schedule activation, and live monitoring/retry evidence remain outstanding. REV-0004 production bucket provisioning, REV-0007 production worker supervision, and REV-0008 managed runtime memory/concurrency policy also remain deployment evidence gaps. REV-0029's audience ACL, REV-0030's Diary pagination, REV-0031's current-Page template preview/replacement/recovery, and REV-0032's bounded HEIC processing were verified with code and regression coverage. M01 P0 and the full project remain incomplete.
 - Open Critical: 0
 - Open High: 0
 - Open Medium: 0
 - Open Low: 0
-- Fixed Pending Review: 5 (REV-0004, REV-0007, REV-0008, REV-0015, REV-0034)
+- Fixed Pending Review: 6 (REV-0004, REV-0007, REV-0008, REV-0015, REV-0034, REV-0035)
 - Verified Fixed: 29
 - Unreviewed commit count at reviewed target: 0
 
@@ -70,6 +70,7 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 | REV-0032 | HEIC decoding does not enforce the configured processing timeout | Stage 04 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-04-Media-Library.md) |
 | REV-0033 | Page navigation can discard an unsaved canvas draft | Stage 05 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-05-Photobooks-Diary.md) |
 | REV-0034 | Layout save retry is blocked by its own pending state | Stage 05 | MEDIUM | FIXED_PENDING_REVIEW | [Hồ sơ](ReviewFindings/Stage-05-Photobooks-Diary.md) |
+| REV-0035 | A session can expire while waiting and still change an element lease | Stage 05 | MEDIUM | FIXED_PENDING_REVIEW | [Hồ sơ](ReviewFindings/Stage-05-Photobooks-Diary.md) |
 
 ## Nhật ký review
 

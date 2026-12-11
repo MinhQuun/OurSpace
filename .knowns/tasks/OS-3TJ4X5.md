@@ -1,7 +1,7 @@
 ---
 id: OS-3TJ4X5
 title: Stage05.63h — keep Photobook editor E2E within request budgets
-status: in-review
+status: done
 priority: high
 labels:
   - stage05
@@ -12,7 +12,8 @@ labels:
   - desktop
   - mobile
 createdAt: '2026-12-09T09:11:27.718Z'
-updatedAt: '2026-12-11T03:48:21.276Z'
+updatedAt: '2026-12-11T06:41:36.272Z'
+completedAt: '2026-12-11T06:41:36.272Z'
 timeSpent: 252
 parent: OS-0R24VX
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -52,5 +53,7 @@ Implementation and verification completed. E2E helper expires only the synthetic
 2026-12-11 continuation: the full M01 directory passed 22/22 with local Storage and a disclosed synthetic-DB budget override. A fresh database run with default policies then reproduced HTTP 429 at Page duplication before the existing later budget checkpoints (desktop photobook.spec.ts, expected 201). Added the existing synthetic account-only photobook_edit budget-window helper before this separate Page Manager phase; production limits are unchanged. Default-policy regression rerun pending. Keep in-review; the overridden run does not establish this task's default-policy acceptance.
 
 2026-12-11 verified: moved the synthetic photobook_edit budget-window boundary before the Page Manager phase (before blank Page creation, not merely duplication). Full authenticated e2e/photobooks directory passed 22/22, desktop 11/11 and Pixel 7 mobile 11/11, on newly created ourspace_stage05_m01qa_20261211 with default policies and local Storage. No policy override in this final run. The earlier default-policy run was 20/22; desktop duplication returned 429 and mobile dirty-navigation warning did not appear. Both scenarios pass after the phase boundary. Lint, typecheck, unit 247/247, requirements 18/18 and build 111 routes pass; PostgreSQL suite is still running. Status remains in-review pending independent review/CI.
+
+2026-12-11 individual local acceptance review completed. AC1: inspected beginFreshPhotobookEditBudgetWindow in photobook.spec.ts: it updates only the randomly generated synthetic owner's photobook_edit budget row, at independent Page Manager/PDF/Reader phase boundaries; it never writes request policies. AC2: complete M01 directory passed 22/22 on clean checkout 891601d with a fresh default-policy database, then passed 22/22 again with the isolated 0255 lease fix; both runs included desktop/mobile object delete/undo/redo, Page access restore, unlink, privacy filtering and PDF assertions. AC3: current 247-test unit suite includes edit-budget/429 HTTP tests, and lint/typecheck, requirements 18/18 and 111-route build passed in the isolated checkout. All three scoped AC verified, task done. Earlier 1000-request override runs are not used for this acceptance; the accepted runs used default policies. Independent stage review/CI and REV-0034/0035 remain separate open gates.
 <!-- SECTION:NOTES:END -->
 

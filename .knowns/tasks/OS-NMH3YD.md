@@ -1,14 +1,15 @@
 ---
 id: OS-NMH3YD
 title: Stage05.64a — list publication milestones for the Photobook owner
-status: in-review
+status: done
 priority: medium
 labels:
   - stage05
   - m01
   - p0
 createdAt: '2026-12-09T09:45:18.682Z'
-updatedAt: '2026-12-09T09:47:15.790Z'
+updatedAt: '2026-12-11T06:48:38.870Z'
+completedAt: '2026-12-11T06:48:38.870Z'
 timeSpent: 104
 ---
 # Stage05.64a — list publication milestones for the Photobook owner
@@ -36,5 +37,7 @@ Add an additive database migration, provision the runtime grant, and test with a
 
 <!-- SECTION:NOTES:BEGIN -->
 Fresh PostgreSQL integration passed with 27 real publications, bounded descending pagination, unrelated account, invalid/revoked sessions and deleted resource. Verified absence of PUBLIC execute permission. Lint, typecheck and requirements (18) passed. Only the publication metadata SQL boundary is implemented.
+
+Individual acceptance on the 0255 schema. AC1: migration 0244 (0bae6e8c) defines a STABLE SELECT projecting just four metadata columns; the fresh test checked versions 27..3 then 2..1 using the exclusive cursor. AC2: inspected the owner, active-resource, non-trashed and read-permission filters and explicit runtime grant. The same test checked empty results for other/invalid/revoked sessions and a deleted resource, and no PUBLIC execute privilege. AC3: test_m01_owner_publication_milestones is recorded ok in stage05-0255-db.log, the PB-11 HTTP run uses the provisioned runtime role, and local lint, typecheck, requirements and build passed.
 <!-- SECTION:NOTES:END -->
 

@@ -300,3 +300,24 @@ Chỉ mục trạng thái: [04_OURSPACE_REVIEW_FINDINGS.md](../04_OURSPACE_REVIE
 - Regression: The authenticated two-session Playwright test simulates a committed layout PATCH whose response is lost, clicks Retry, and asserts that the second PATCH has the same command/payload, a different lease token, and only one database version increment.
 - Additional local evidence (2026-12-11, Stage 05.73): the complete authenticated M01 directory passed 22/22, including this two-session retry on desktop and mobile, on fresh synthetic `ourspace_stage05_m01qa_20261211` with default request policies and local Storage. No independent reviewer or CI confirmation was available; status remains `FIXED_PENDING_REVIEW`.
 - Verification: `npm run typecheck`, targeted ESLint, and Knowns diagnostics pass. The authenticated two-session app E2E now passes on desktop and mobile (2/2) against an isolated, freshly migrated synthetic database. The WebSocket proxy forwards server frames back to the editor; after the long conflict/canvas sequence, both sessions reload and verify the canonical saved content before the subsequent Page Manager scenario. The retry assertions pass on both projects. Keep `FIXED_PENDING_REVIEW` until CI and independent review confirm the regression.
+
+
+### REV-0035 — A session can expire while waiting and still acquire or change an element lease
+
+- Stage: Stage 05
+- Module: M01 Photobook — element edit leases
+- Related Task: OS-55GKKR
+- Related BRD: M01 §§8.2–8.4; session-bound object coordination
+- Severity: MEDIUM
+- Status: FIXED_PENDING_REVIEW
+- Affected functions: `app_internal.acquire_photobook_element_edit_lease`, `app_internal.renew_photobook_element_edit_lease`, `app_internal.release_photobook_element_edit_lease`
+- Local detection commit: `891601dc9b9aaf3028f3e55041f4f8bd13357dd8`
+- Evidence: In a disposable synthetic database built from that commit, hold the object's advisory lock, start acquire with a valid session, set the session to expire one second later, then release the lock. The result was `expired_session=t; acquire_after_lock_wait=t; live_leases=1`.
+- Cause: Both pre-lock and post-lock session checks compare `expires_at` with `statement_timestamp()`. That timestamp remains the start of the waiting statement, so checking again after the lock does not detect natural expiry during the wait.
+- Impact: An expired session can obtain or extend a short-lived coordination lease after contention. This may block another editor until lease expiry. This probe does not demonstrate an unauthorized content write; the next content command has its own authorization checks.
+- Expected behavior: At the post-lock authority boundary, acquire, renew and release reject a session whose expiry has passed at the current wall clock, without creating/extending/deleting a lease.
+- Resolution: Additive M01 migration `0255_m01_element_lease_wall_clock_expiry.sql` replaces the two checked session-expiry predicates in each of the three functions with `clock_timestamp()`. It preserves their current ACL/type/recovery logic, ownership and grants, and fails migration if the expected predicates are absent.
+- Verification criteria: Fresh PostgreSQL contention regression expires the session after each waiting operation begins and before its lock is released; all three operations reject without changing lease rows. Existing authorization/exclusivity and desktop/mobile coordination tests remain green.
+- Local regression: Before the migration, `test_m01_element_lease_rechecks_session_expiry_after_lock_wait` failed all three acquire/renew/release subcases (39.309 seconds). With the migration, that test and the existing comprehensive lease authorization/exclusivity test passed 2/2 in 70.154 seconds. The new test verifies the session expires after the waiting statement begins, all operations reject after lock release, and lease rows are unchanged. Full isolated final gates are still running.
+- Review state: Fixed with local regression evidence; independent review and final gate confirmation pending. No CI or reviewer sign-off is claimed.
+- Local follow-up at pushed source `2b39a3f`: the prior isolated full suite finished 102/102, then both lease regressions passed again 2/2 after the domain-schema rename. Current authenticated M01 E2E passed 22/22 (desktop 11/11, mobile 11/11). A Linux migration portability failure in CI #686 was corrected in the runner with a binary-LF fresh-install/replay regression, passing 1/1. Actual CI #687 and the final-source full PostgreSQL suite are active. Independent reviewer confirmation is still pending.
