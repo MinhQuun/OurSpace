@@ -2794,6 +2794,43 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     expect(Number((await db.query("SELECT version FROM photobooks.pages WHERE id = " + String.fromCharCode(36) + "1", [pageId])).rows[0].version)).toBe(versionBeforeStateRetry + 1);
     await ownerPage.unroute("**/elements/*/state");
 
+    for (const kind of ["layout", "transform"] as const) {
+      await ownerCanvasLayer.locator("button[aria-pressed]").click();
+      let rejectRefresh = false;
+      let refreshRejected = false;
+      const detailRoute = `**/api/photobooks/${bookId}`;
+      const writeRoute = `**/elements/*/${kind}`;
+      await ownerPage.route(detailRoute, async route => {
+        if (rejectRefresh && route.request().method() === "GET") {
+          rejectRefresh = false;
+          refreshRejected = true;
+          await route.abort("failed");
+        } else {
+          await route.continue();
+        }
+      });
+      await ownerPage.route(writeRoute, async route => {
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        rejectRefresh = true;
+        await route.fulfill({ response });
+      });
+      if (kind === "layout") {
+        await ownerPage.getByLabel("X (%)").fill("22");
+        await ownerPage.getByRole("button", { name: "Lưu bố cục" }).click();
+      } else {
+        await ownerPage.getByLabel("Góc xoay (°)").fill("35");
+        await ownerPage.getByRole("button", { name: "Lưu xoay" }).click();
+      }
+      await expect.poll(() => refreshRejected).toBe(true);
+      await expect(ownerPage.getByRole("button", { name: kind === "layout"
+        ? "Thử lại lần lưu bố cục" : "Thử lại lần lưu xoay/lớp" })).toHaveCount(0);
+      await ownerPage.unroute(writeRoute);
+      await ownerPage.unroute(detailRoute);
+      await ownerPage.reload();
+      await expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible();
+    }
+
     // Add an independent layer without refreshing the owner's local layer list.
     // The transform's preflight must rebase onto this newer canonical Page.
     await ownerCanvasLayer.locator("button[aria-pressed]").click();
