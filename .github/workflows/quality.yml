@@ -56,6 +56,8 @@ jobs:
         run: npx playwright test --config playwright.media.config.ts e2e/photobooks/books/photobook.spec.ts
       - name: Run Diary privacy and conflict-safe responsive E2E
         run: npx playwright test --config playwright.media.config.ts e2e/photobooks/diary/diary.spec.ts
+      - name: Run Photobook sharing E2E
+        run: npx playwright test --config playwright.media.config.ts e2e/photobooks/books/book-sharing.spec.ts
       - run: npm run test:database
       - run: npm run auth:start
       - run: npm run test:auth-env
