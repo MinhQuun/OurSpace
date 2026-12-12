@@ -846,6 +846,21 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it.each(["denied", "conflict", "invalid_input"] as const)(
+    "maps sanitized typography %s errors to the public mutation result",
+    async (reason) => {
+      query.mockRejectedValueOnce(new DatabaseUnavailableError(reason));
+      await expect(service.editPageCanvasTypography(
+        token, bookId, "40000000-0000-4000-8000-000000000001",
+        "50000000-0000-4000-8000-000000000001", {
+          commandId, expectedVersion: 4, fontFamily: "Arial",
+          fontSize: 18, color: "#010203", textAlign: "left",
+          confirmed: true, leaseToken: "A".repeat(43),
+        },
+      )).rejects.toMatchObject({ kind: reason });
+    },
+  );
+
   it("validates canvas typography and sends a constrained style command to PostgreSQL", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";

@@ -63,7 +63,12 @@ type TypographyCommand = {
   textAlign: PhotobookTypography["textAlign"];
   confirmed: true;
 };
-type PendingTypographyEdit = { elementId: string; command: TypographyCommand };
+type PendingTypographyEdit = {
+  elementId: string;
+  command: TypographyCommand;
+  baseline: PhotobookTypography;
+  sent: boolean;
+};
 type ShapeCommand = {
   commandId: string;
   expectedVersion: number;
@@ -1658,7 +1663,13 @@ export default function PhotobookAdvancedLayoutEditor({
           }
         : null;
     if (!elementId || !command) return;
-    if (!retry) pendingTypographyRequest.current = { elementId, command };
+    if (!retry && selected?.type === "text") {
+      pendingTypographyRequest.current = {
+        elementId, command,
+        baseline: { ...(selected.typography ?? DEFAULT_PHOTOBOOK_TYPOGRAPHY) },
+        sent: false,
+      };
+    }
     setTypographySaving(true);
     setFeedback("");
     const lease = new ElementEditLeaseClient(bookId, pageId, elementId);
@@ -1680,13 +1691,39 @@ export default function PhotobookAdvancedLayoutEditor({
         return;
       }
       renewalTimer = window.setInterval(() => { void lease.renew(); }, 5_000);
+      const request = pendingTypographyRequest.current;
+      if (!request) return;
+      if (!request.sent) {
+        const current = await readCurrentLayoutTarget(bookId, pageId, elementId);
+        if (!current) {
+          setTypographyPending(true);
+          setFeedback("Không thể kiểm tra kiểu chữ mới nhất. Bản chỉnh sửa vẫn được giữ.");
+          return;
+        }
+        const latest = current.element;
+        const typography = latest?.type === "text"
+          ? (latest.typography ?? DEFAULT_PHOTOBOOK_TYPOGRAPHY) : null;
+        const baseline = request.baseline;
+        if (!latest || latest.locked || !typography ||
+          typography.fontFamily !== baseline.fontFamily ||
+          typography.fontSize !== baseline.fontSize ||
+          typography.color !== baseline.color ||
+          typography.textAlign !== baseline.textAlign) {
+          pendingTypographyRequest.current = null;
+          setTypographyPending(false);
+          setFeedback("Kiểu chữ đã thay đổi ở nơi khác. Bản chỉnh sửa của bạn được giữ; hãy kiểm tra trước khi lưu.");
+          return;
+        }
+        request.command = { ...request.command, expectedVersion: current.version };
+      }
+      request.sent = true;
       const response = await fetch(
         `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(elementId)}/typography`,
         {
           method: "PATCH",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...command, leaseToken: lease.heldToken }),
+          body: JSON.stringify({ ...request.command, leaseToken: lease.heldToken }),
         },
       );
       if (!response.ok) {

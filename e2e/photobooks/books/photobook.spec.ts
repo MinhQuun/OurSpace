@@ -464,7 +464,7 @@ test("Photobook owner can archive, move to Trash, and restore a book", async ({ 
 });
 
 test("two Photobook browser sessions serialize canvas drags by element lease", async ({ browser }) => {
-  test.setTimeout(45_000);
+  test.setTimeout(90_000);
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,
@@ -626,6 +626,7 @@ test("two Photobook browser sessions serialize canvas drags by element lease", a
 
     releaseStyleRequest?.();
     expect((await ownerShapeStyle).status()).toBe(200);
+    await expect(ownerPage.getByLabel("Màu nền hình đã chọn")).toBeEnabled();
     await ownerPage.unroute(`**/api/photobooks/${bookId}/pages/${pageId}/elements/${shapeId}/style`);
     await expect.poll(async () => (await db.query("SELECT value->>'fillColor' AS fill FROM photobooks.pages, jsonb_array_elements(content->'elements') value WHERE id=$1 AND value->>'id'=$2", [pageId, shapeId])).rows[0]?.fill).toBe("#CC3344");
 
@@ -687,6 +688,7 @@ test("two Photobook browser sessions serialize canvas drags by element lease", a
         await editorPage.getByRole("button", { name: "Lưu bố cục", exact: true }).click();
         expect((await response).status()).toBe(200);
         await expect(editorPage.getByRole("status").filter({ hasText: "Đã lưu bố cục." })).toBeVisible();
+        await expect(editorPage.getByRole("button", { name: "Lưu bố cục", exact: true })).toBeEnabled();
       };
       if (order === "layout-first") {
         await saveLayout();
@@ -721,6 +723,7 @@ test("two Photobook browser sessions serialize canvas drags by element lease", a
       response.url().endsWith(`/elements/${shapeId}/style`) && response.request().method() === "PATCH");
     await editorPage.getByRole("button", { name: "Lưu kiểu hình", exact: true }).click();
     expect((await peerColor).status()).toBe(200);
+    await expect(editorPage.getByLabel("Màu nền hình đã chọn")).toBeEnabled();
     let conflictingStyleWrites = 0;
     const countConflictingStyle = (request: import("@playwright/test").Request) => {
       if (request.url().endsWith(`/elements/${shapeId}/style`) && request.method() === "PATCH") {
@@ -730,6 +733,7 @@ test("two Photobook browser sessions serialize canvas drags by element lease", a
     ownerPage.on("request", countConflictingStyle);
     await ownerPage.getByRole("button", { name: "Lưu kiểu hình", exact: true }).click();
     await expect(ownerPage.getByRole("status").filter({ hasText: "Kiểu hình đã thay đổi ở nơi khác." })).toBeVisible();
+    await expect(ownerPage.getByLabel("Màu nền hình đã chọn")).toBeEnabled();
     expect(conflictingStyleWrites).toBe(0);
     await expect(ownerPage.getByLabel("Màu nền hình đã chọn")).toHaveValue("#123456");
     expect((await db.query(
@@ -745,8 +749,132 @@ test("two Photobook browser sessions serialize canvas drags by element lease", a
       ]);
     }
 
-    const ownerText = ownerPage.locator(`[data-element-type="text"][data-element-id="${elementId}"]`);
-    const editorText = editorPage.locator(`[data-element-type="text"][data-element-id="${elementId}"]`);
+    const ownerText = ownerPage.getByLabel("Các lớp trên trang")
+      .locator(`[data-element-id="${elementId}"]`).getByRole("button", { name: "Drag me", exact: true });
+    const editorText = editorPage.getByLabel("Các lớp trên trang")
+      .locator(`[data-element-id="${elementId}"]`).getByRole("button", { name: "Drag me", exact: true });
+    {
+    // AC-28 also applies to text color: preserve both drafts in both commit orders.
+    for (const order of ["layout-first", "style-first"] as const) {
+      await Promise.all([ownerPage.reload(), editorPage.reload()]);
+      if (test.info().project.name.includes("mobile")) {
+        await Promise.all([
+          ownerPage.getByRole("button", { name: "Công cụ chỉnh sửa" }).click(),
+          editorPage.getByRole("button", { name: "Công cụ chỉnh sửa" }).click(),
+        ]);
+      }
+      await Promise.all([ownerText.click(), editorText.click()]);
+      const original = (await db.query(
+        "SELECT value FROM photobooks.pages, jsonb_array_elements(content->'elements') value WHERE id=$1 AND value->>'id'=$2",
+        [pageId, elementId],
+      )).rows[0].value;
+      const color = order === "layout-first" ? "#226688" : "#775533";
+      const width = order === "layout-first" ? 48 : 56;
+      await ownerPage.getByLabel("Màu chữ").fill(color);
+      await editorPage.getByLabel("Rộng (%)", { exact: true }).fill(String(width));
+      const saveStyle = async () => {
+        const styleRoute = `**/elements/${elementId}/typography`;
+        const commands: Array<Record<string, unknown>> = [];
+        if (order === "style-first") {
+          await ownerPage.route(styleRoute, async (route) => {
+            commands.push(route.request().postDataJSON() as Record<string, unknown>);
+            if (commands.length === 1) {
+              const committed = await route.fetch();
+              expect(committed.status()).toBe(200);
+              await route.fulfill({ status: 503, json: { error: "synthetic-response-loss" } });
+            } else {
+              await route.continue();
+            }
+          });
+        }
+        const response = ownerPage.waitForResponse((candidate) =>
+          candidate.url().endsWith(`/elements/${elementId}/typography`) && candidate.request().method() === "PATCH");
+        await ownerPage.getByRole("button", { name: "Lưu kiểu chữ", exact: true }).click();
+        expect((await response).status()).toBe(order === "style-first" ? 503 : 200);
+        if (order === "style-first") {
+          const retryResponse = ownerPage.waitForResponse((candidate) =>
+            candidate.url().endsWith(`/elements/${elementId}/typography`) && candidate.request().method() === "PATCH");
+          await ownerPage.getByRole("button", { name: "Thử lại lần lưu kiểu chữ" }).click();
+          expect((await retryResponse).status()).toBe(200);
+          expect(commands).toHaveLength(2);
+          const { leaseToken: firstLease, ...firstCommand } = commands[0];
+          const { leaseToken: retryLease, ...retryCommand } = commands[1];
+          expect(retryCommand).toEqual(firstCommand);
+          expect(retryLease).not.toBe(firstLease);
+          await ownerPage.unroute(styleRoute);
+        }
+        await expect(ownerPage.getByRole("status").filter({ hasText: "Đã lưu kiểu chữ." })).toBeVisible();
+        await expect(ownerPage.getByLabel("Màu chữ")).toBeEnabled();
+      };
+      const saveLayout = async () => {
+        const response = editorPage.waitForResponse((candidate) =>
+          candidate.url().endsWith(`/elements/${elementId}/layout`) && candidate.request().method() === "PATCH");
+        await editorPage.getByRole("button", { name: "Lưu bố cục", exact: true }).click();
+        expect((await response).status()).toBe(200);
+        await expect(editorPage.getByRole("status").filter({ hasText: "Đã lưu bố cục." })).toBeVisible();
+        await expect(editorPage.getByRole("button", { name: "Lưu bố cục", exact: true })).toBeEnabled();
+      };
+      if (order === "layout-first") {
+        await saveLayout();
+        await expect(ownerPage.getByLabel("Màu chữ")).toHaveValue(color);
+        await saveStyle();
+      } else {
+        await saveStyle();
+        await expect(editorPage.getByLabel("Rộng (%)", { exact: true })).toHaveValue(String(width));
+        await saveLayout();
+      }
+      await expect.poll(async () => (await db.query(
+        "SELECT value FROM photobooks.pages, jsonb_array_elements(content->'elements') value WHERE id=$1 AND value->>'id'=$2",
+        [pageId, elementId],
+      )).rows[0].value).toEqual({
+        ...original, typography: { ...(original.typography ?? { fontFamily: "Arial", fontSize: 18, textAlign: "left" }), color: color.toUpperCase() },
+        layout: { ...original.layout, width: width / 100 },
+      });
+    }
+    await Promise.all([ownerPage.reload(), editorPage.reload()]);
+    if (test.info().project.name.includes("mobile")) {
+      await Promise.all([
+        ownerPage.getByRole("button", { name: "Công cụ chỉnh sửa" }).click(),
+        editorPage.getByRole("button", { name: "Công cụ chỉnh sửa" }).click(),
+      ]);
+    }
+
+    // A conflicting peer color must remain protected even though geometry can merge.
+    await Promise.all([ownerText.click(), editorText.click()]);
+    await ownerPage.getByLabel("Màu chữ").fill("#123456");
+    await editorPage.getByLabel("Màu chữ").fill("#abcdef");
+    const peerColor = editorPage.waitForResponse((response) =>
+      response.url().endsWith(`/elements/${elementId}/typography`) && response.request().method() === "PATCH");
+    await editorPage.getByRole("button", { name: "Lưu kiểu chữ", exact: true }).click();
+    expect((await peerColor).status()).toBe(200);
+    await expect(editorPage.getByLabel("Màu chữ")).toBeEnabled();
+    let conflictingStyleWrites = 0;
+    const countConflictingStyle = (request: import("@playwright/test").Request) => {
+      if (request.url().endsWith(`/elements/${elementId}/typography`) && request.method() === "PATCH") {
+        conflictingStyleWrites += 1;
+      }
+    };
+    ownerPage.on("request", countConflictingStyle);
+    await ownerPage.getByRole("button", { name: "Lưu kiểu chữ", exact: true }).click();
+    await expect(ownerPage.getByRole("status").filter({ hasText: "Kiểu chữ đã thay đổi ở nơi khác." })).toBeVisible();
+    await expect(ownerPage.getByLabel("Màu chữ")).toBeEnabled();
+    expect(conflictingStyleWrites).toBe(0);
+    await expect(ownerPage.getByLabel("Màu chữ")).toHaveValue("#123456");
+    expect((await db.query(
+      "SELECT value->'typography'->>'color' AS fill FROM photobooks.pages, jsonb_array_elements(content->'elements') value WHERE id=$1 AND value->>'id'=$2",
+      [pageId, elementId],
+    )).rows[0].fill).toBe("#ABCDEF");
+    ownerPage.off("request", countConflictingStyle);
+    await Promise.all([ownerPage.reload(), editorPage.reload()]);
+    if (test.info().project.name.includes("mobile")) {
+      await Promise.all([
+        ownerPage.getByRole("button", { name: "Công cụ chỉnh sửa" }).click(),
+        editorPage.getByRole("button", { name: "Công cụ chỉnh sửa" }).click(),
+      ]);
+    }
+
+    }
+
     await Promise.all([ownerText.click(), editorText.click()]);
     let signalOwnerStateRequest!: () => void;
     const ownerStateRequestStarted = new Promise<void>((resolve) => { signalOwnerStateRequest = resolve; });
@@ -1604,6 +1732,11 @@ test("photobook library creates a private book and hides it from another account
     await page.getByRole("button", { name: "Lưu kiểu chữ" }).click();
     expect((await typographyResponse).status()).toBe(200);
     await typographyRefresh;
+    await expect(page.getByLabel("Màu chữ")).toBeEnabled();
+    await expect(page.getByLabel("Màu chữ")).toHaveValue("#336699");
+    await expect(page.getByLabel("Phông chữ")).toHaveValue("Georgia");
+    await expect(page.getByLabel("Cỡ chữ (px)")).toHaveValue("26");
+    await expect(page.getByLabel("Căn lề")).toHaveValue("center");
     const styledElement = (await db.query("SELECT value FROM photobooks.pages, jsonb_array_elements(content->'elements') AS value WHERE photobooks.pages.id=$1 AND value->>'id'=$2", [pageId, textElementId])).rows[0].value;
     expect(styledElement).toMatchObject({ ...editedTextElement, typography: { fontFamily: "Georgia", fontSize: 26, color: "#336699", textAlign: "center" } });
     await mobileToolsToggle.click();
