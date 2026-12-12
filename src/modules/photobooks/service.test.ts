@@ -401,6 +401,15 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it.each(["denied", "conflict", "invalid_input"] as const)("maps sanitized Page text failure %s", async (reason) => {
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    query.mockRejectedValueOnce(new DatabaseUnavailableError(reason));
+    await expect(service.updatePageText(token, bookId, pageId, {
+      commandId, expectedVersion: 2, elementId: "50000000-0000-4000-8000-000000000001",
+      title: "Opening", text: "Text", confirmed: true,
+    })).rejects.toMatchObject({ kind: reason });
+  });
+
   it("validates and sends element layouts to the versioned command", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";

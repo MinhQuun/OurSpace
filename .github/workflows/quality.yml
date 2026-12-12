@@ -27,6 +27,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run test:requirements
+      - run: npm run test:recovery:artifact
       - run: python scripts/audit_repository.py
       - run: npm audit --omit=dev --audit-level=high
       - run: npm run build
@@ -56,6 +57,8 @@ jobs:
         run: npx playwright test --config playwright.media.config.ts e2e/photobooks/books/photobook.spec.ts
       - name: Run Diary privacy and conflict-safe responsive E2E
         run: npx playwright test --config playwright.media.config.ts e2e/photobooks/diary/diary.spec.ts
+      - name: Verify isolated M01 database and asset recovery
+        run: npm run test:m01:recovery
       - name: Run Photobook sharing E2E
         run: npx playwright test --config playwright.media.config.ts e2e/photobooks/books/book-sharing.spec.ts
       - run: npm run test:database

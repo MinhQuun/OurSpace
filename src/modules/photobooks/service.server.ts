@@ -565,6 +565,10 @@ export class PhotobookService {
         throw new AuthProviderError("denied");
       return { pageId };
     } catch (error) {
+      const reason = databaseFailureReason(error);
+      if (reason === "denied" || reason === "conflict" || reason === "invalid_input") {
+        throw new AuthProviderError(reason);
+      }
       if (error instanceof AuthProviderError) throw error;
       const code = (error as { code?: string }).code;
       if (code === "22023") throw new AuthProviderError("invalid_input");

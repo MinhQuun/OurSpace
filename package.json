@@ -10,6 +10,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:requirements": "python -m unittest discover -s scripts -p test_*.py -v",
+    "test:recovery:artifact": "node --test scripts/local_recovery_artifact.test.mjs",
+    "test:m01:recovery": "node scripts/photobook_recovery_drill.mjs",
     "db:start": "python scripts/local_db.py start",
     "db:stop": "python scripts/local_db.py stop",
     "db:migrate": "python scripts/migrate_db.py",
