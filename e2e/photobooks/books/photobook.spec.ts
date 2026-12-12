@@ -1052,9 +1052,30 @@ test("photobook library creates a private book and hides it from another account
     });
     await page.getByLabel("Thu phóng (%)").fill("200");
     await page.getByRole("button", { name: "Lưu khung cắt" }).click();
+    await expect(page.getByRole("button", { name: "Thử lại đúng lệnh lưu" })).toBeEnabled();
+    const cropPeer = await context.newPage();
+    await cropPeer.goto(`/photobooks/${bookId}`);
+    await expect(cropPeer.getByRole("heading", { name: "Bố cục nâng cao" })).toBeVisible();
+    const cropPeerTools = cropPeer.getByRole("button", { name: "Công cụ chỉnh sửa" });
+    if (await cropPeerTools.isVisible()) await cropPeerTools.click();
+    const peerStickerWrite = cropPeer.waitForResponse(response =>
+      response.url().endsWith(`/pages/${pageId}/stickers`) && response.request().method() === "POST");
+    await cropPeer.getByRole("button", { name: "Thêm sticker Lấp lánh" }).click();
+    const peerStickerResponse = await peerStickerWrite;
+    expect(peerStickerResponse.status()).toBe(201);
+    const peerStickerId = (peerStickerResponse.request().postDataJSON() as { elementId: string }).elementId;
+    const peerSticker = (await db.query(
+      "SELECT e FROM photobooks.pages,jsonb_array_elements(content->'elements') e WHERE id=$1 AND e->>'id'=$2",
+      [pageId, peerStickerId],
+    )).rows[0].e as { id: string };
+    await expect(cropPeer.getByLabel("Các lớp trên trang").locator(`[data-element-id="${peerSticker.id}"]`)).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Các chỉnh sửa đang nhập của bạn được giữ" })).toBeVisible();
+    await expect(page.getByLabel("Các lớp trên trang").locator(`[data-element-id="${peerSticker.id}"]`)).toHaveCount(0);
+    await expect(page.getByLabel("Thu phóng (%)")).toHaveValue("200");
     await page.getByRole("button", { name: "Thử lại đúng lệnh lưu" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Đã lưu khung cắt ảnh" })).toBeVisible();
     await page.unroute("**/elements/*/crop");
+    await expect(page.getByLabel("Các lớp trên trang").locator(`[data-element-id="${peerSticker.id}"]`)).toBeVisible();
     const savedCropZoom = async () => (await db.query(
       "SELECT element->'crop'->>'zoom' AS zoom FROM photobooks.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2",
       [pageId, placedElement!.id],
@@ -1069,6 +1090,18 @@ test("photobook library creates a private book and hides it from another account
     await page.getByRole("button", { name: "Hoàn tác Canvas" }).click();
     await expect.poll(savedCropZoom).toBe("1.8");
     await finalCropUndoRefresh;
+    expect((await db.query(
+      "SELECT e FROM photobooks.pages,jsonb_array_elements(content->'elements') e WHERE id=$1 AND e->>'id'=$2",
+      [pageId, peerSticker.id],
+    )).rows[0].e).toEqual(peerSticker);
+    await cropPeer.reload();
+    await cropPeer.getByLabel("Các lớp trên trang").locator(`[data-element-id="${peerSticker.id}"]`)
+      .getByRole("button", { name: "Xóa lớp Canvas" }).click();
+    await expect.poll(async () => Number((await db.query(
+      "SELECT count(*) FROM photobooks.pages,jsonb_array_elements(content->'elements') e WHERE id=$1 AND e->>'id'=$2",
+      [pageId, peerSticker.id],
+    )).rows[0].count)).toBe(0);
+    await cropPeer.close();
     await page.reload();
     await page.locator(`[data-element-type="image"][data-element-id="${placedElement!.id}"]`).click();
     let rejectNextCropRefresh = false;
@@ -1600,6 +1633,10 @@ test("photobook library creates a private book and hides it from another account
     await page.reload();
     page.once("dialog", (dialog) => dialog.accept());
     await beginFreshPhotobookEditBudgetWindow();
+    await db.query(
+      "UPDATE app_internal.pairing_request_budgets SET window_started_at=clock_timestamp()-interval '61 seconds' WHERE account_id=$1 AND action='photobook_read'",
+      [owner],
+    );
     const unlinkResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/media/${placedElement!.id}`) && response.request().method() === "DELETE",
     );
@@ -1611,6 +1648,10 @@ test("photobook library creates a private book and hides it from another account
     await page.reload();
     await expect(page.getByRole("img", { name: "Ảnh trong photobook" })).toHaveCount(0);
     expect((await db.query("SELECT id FROM photobooks.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])).rows[0].id).toBe(pageId);
+    await db.query(
+      "UPDATE app_internal.pairing_request_budgets SET window_started_at=clock_timestamp()-interval '61 seconds' WHERE account_id=$1 AND action='photobook_read'",
+      [owner],
+    );
     await page.getByRole("link", { name: "← Thư viện" }).click();
     await expect(page.getByRole("region", { name: "Thư viện" }).getByText(title, { exact: true })).toBeVisible();
     await page.locator("html").evaluate((node) => { if (node.scrollWidth > node.clientWidth) throw new Error("Horizontal overflow in photobook library"); });
