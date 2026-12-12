@@ -752,6 +752,21 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it.each(["denied", "conflict", "invalid_input"] as const)(
+    "maps sanitized shape style %s errors to the public mutation result",
+    async (reason) => {
+      query.mockRejectedValueOnce(new DatabaseUnavailableError(reason));
+      await expect(service.setPageShapeStyle(
+        token, bookId, "40000000-0000-4000-8000-000000000001",
+        "50000000-0000-4000-8000-000000000001", {
+          commandId, expectedVersion: 4, fillColor: "#010203",
+          borderColor: "#aabbcc", borderWidth: 2, opacity: 0.6,
+          confirmed: true, leaseToken: "A".repeat(43),
+        },
+      )).rejects.toMatchObject({ kind: reason });
+    },
+  );
+
   it("validates and sends a version-fenced Page background set and reset", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     query.mockResolvedValue({ rows: [{ set_photobook_page_background: pageId }] });

@@ -629,6 +629,122 @@ test("two Photobook browser sessions serialize canvas drags by element lease", a
     await ownerPage.unroute(`**/api/photobooks/${bookId}/pages/${pageId}/elements/${shapeId}/style`);
     await expect.poll(async () => (await db.query("SELECT value->>'fillColor' AS fill FROM photobooks.pages, jsonb_array_elements(content->'elements') value WHERE id=$1 AND value->>'id'=$2", [pageId, shapeId])).rows[0]?.fill).toBe("#CC3344");
 
+    // AC-28: retain both compatible drafts, regardless of which property commits first.
+    for (const order of ["layout-first", "style-first"] as const) {
+      await Promise.all([ownerPage.reload(), editorPage.reload()]);
+      if (test.info().project.name.includes("mobile")) {
+        await Promise.all([
+          ownerPage.getByRole("button", { name: "Công cụ chỉnh sửa" }).click(),
+          editorPage.getByRole("button", { name: "Công cụ chỉnh sửa" }).click(),
+        ]);
+      }
+      await Promise.all([ownerShape.click(), editorShape.click()]);
+      const original = (await db.query(
+        "SELECT value FROM photobooks.pages, jsonb_array_elements(content->'elements') value WHERE id=$1 AND value->>'id'=$2",
+        [pageId, shapeId],
+      )).rows[0].value;
+      const color = order === "layout-first" ? "#226688" : "#775533";
+      const width = order === "layout-first" ? 48 : 56;
+      await ownerPage.getByLabel("Màu nền hình đã chọn").fill(color);
+      await editorPage.getByLabel("Rộng (%)", { exact: true }).fill(String(width));
+      const saveStyle = async () => {
+        const styleRoute = `**/elements/${shapeId}/style`;
+        const commands: Array<Record<string, unknown>> = [];
+        if (order === "style-first") {
+          await ownerPage.route(styleRoute, async (route) => {
+            commands.push(route.request().postDataJSON() as Record<string, unknown>);
+            if (commands.length === 1) {
+              const committed = await route.fetch();
+              expect(committed.status()).toBe(200);
+              await route.fulfill({ status: 503, json: { error: "synthetic-response-loss" } });
+            } else {
+              await route.continue();
+            }
+          });
+        }
+        const response = ownerPage.waitForResponse((candidate) =>
+          candidate.url().endsWith(`/elements/${shapeId}/style`) && candidate.request().method() === "PATCH");
+        await ownerPage.getByRole("button", { name: "Lưu kiểu hình", exact: true }).click();
+        expect((await response).status()).toBe(order === "style-first" ? 503 : 200);
+        if (order === "style-first") {
+          const retryResponse = ownerPage.waitForResponse((candidate) =>
+            candidate.url().endsWith(`/elements/${shapeId}/style`) && candidate.request().method() === "PATCH");
+          await ownerPage.getByRole("button", { name: "Thử lại lần lưu kiểu hình" }).click();
+          expect((await retryResponse).status()).toBe(200);
+          expect(commands).toHaveLength(2);
+          const { leaseToken: firstLease, ...firstCommand } = commands[0];
+          const { leaseToken: retryLease, ...retryCommand } = commands[1];
+          expect(retryCommand).toEqual(firstCommand);
+          expect(retryLease).not.toBe(firstLease);
+          await ownerPage.unroute(styleRoute);
+        }
+        await expect(ownerPage.getByRole("status").filter({ hasText: "Đã lưu kiểu hình." })).toBeVisible();
+        await expect(ownerPage.getByLabel("Màu nền hình đã chọn")).toBeEnabled();
+      };
+      const saveLayout = async () => {
+        const response = editorPage.waitForResponse((candidate) =>
+          candidate.url().endsWith(`/elements/${shapeId}/layout`) && candidate.request().method() === "PATCH");
+        await editorPage.getByRole("button", { name: "Lưu bố cục", exact: true }).click();
+        expect((await response).status()).toBe(200);
+        await expect(editorPage.getByRole("status").filter({ hasText: "Đã lưu bố cục." })).toBeVisible();
+      };
+      if (order === "layout-first") {
+        await saveLayout();
+        await expect(ownerPage.getByLabel("Màu nền hình đã chọn")).toHaveValue(color);
+        await saveStyle();
+      } else {
+        await saveStyle();
+        await expect(editorPage.getByLabel("Rộng (%)", { exact: true })).toHaveValue(String(width));
+        await saveLayout();
+      }
+      await expect.poll(async () => (await db.query(
+        "SELECT value FROM photobooks.pages, jsonb_array_elements(content->'elements') value WHERE id=$1 AND value->>'id'=$2",
+        [pageId, shapeId],
+      )).rows[0].value).toEqual({
+        ...original, fillColor: color.toUpperCase(),
+        layout: { ...original.layout, width: width / 100 },
+      });
+    }
+    await Promise.all([ownerPage.reload(), editorPage.reload()]);
+    if (test.info().project.name.includes("mobile")) {
+      await Promise.all([
+        ownerPage.getByRole("button", { name: "Công cụ chỉnh sửa" }).click(),
+        editorPage.getByRole("button", { name: "Công cụ chỉnh sửa" }).click(),
+      ]);
+    }
+
+    // A conflicting peer color must remain protected even though geometry can merge.
+    await Promise.all([ownerShape.click(), editorShape.click()]);
+    await ownerPage.getByLabel("Màu nền hình đã chọn").fill("#123456");
+    await editorPage.getByLabel("Màu nền hình đã chọn").fill("#abcdef");
+    const peerColor = editorPage.waitForResponse((response) =>
+      response.url().endsWith(`/elements/${shapeId}/style`) && response.request().method() === "PATCH");
+    await editorPage.getByRole("button", { name: "Lưu kiểu hình", exact: true }).click();
+    expect((await peerColor).status()).toBe(200);
+    let conflictingStyleWrites = 0;
+    const countConflictingStyle = (request: import("@playwright/test").Request) => {
+      if (request.url().endsWith(`/elements/${shapeId}/style`) && request.method() === "PATCH") {
+        conflictingStyleWrites += 1;
+      }
+    };
+    ownerPage.on("request", countConflictingStyle);
+    await ownerPage.getByRole("button", { name: "Lưu kiểu hình", exact: true }).click();
+    await expect(ownerPage.getByRole("status").filter({ hasText: "Kiểu hình đã thay đổi ở nơi khác." })).toBeVisible();
+    expect(conflictingStyleWrites).toBe(0);
+    await expect(ownerPage.getByLabel("Màu nền hình đã chọn")).toHaveValue("#123456");
+    expect((await db.query(
+      "SELECT value->>'fillColor' AS fill FROM photobooks.pages, jsonb_array_elements(content->'elements') value WHERE id=$1 AND value->>'id'=$2",
+      [pageId, shapeId],
+    )).rows[0].fill).toBe("#ABCDEF");
+    ownerPage.off("request", countConflictingStyle);
+    await Promise.all([ownerPage.reload(), editorPage.reload()]);
+    if (test.info().project.name.includes("mobile")) {
+      await Promise.all([
+        ownerPage.getByRole("button", { name: "Công cụ chỉnh sửa" }).click(),
+        editorPage.getByRole("button", { name: "Công cụ chỉnh sửa" }).click(),
+      ]);
+    }
+
     const ownerText = ownerPage.locator(`[data-element-type="text"][data-element-id="${elementId}"]`);
     const editorText = editorPage.locator(`[data-element-type="text"][data-element-id="${elementId}"]`);
     await Promise.all([ownerText.click(), editorText.click()]);
@@ -664,6 +780,203 @@ test("two Photobook browser sessions serialize canvas drags by element lease", a
     releaseStyleRequest?.();
     releaseStateRequest?.();
     if (bookId) await db.query("UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=$1", [bookId]);
+    await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id IN ($1,$2)", [ownerSession, editorSession]);
+    await Promise.all([ownerContext.close(), editorContext.close()]);
+    await db.end();
+  }
+});
+
+test("concurrent image and text additions preserve both canonical elements", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const db = new Pool({
+    host: "127.0.0.1",
+    port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner",
+    password: readFileSync(".local/db-password", "utf8").trim(),
+    max: 2,
+  });
+  const owner = randomUUID();
+  const editor = randomUUID();
+  const ownerSession = randomUUID();
+  const editorSession = randomUUID();
+  const ownerToken = randomBytes(32).toString("base64url");
+  const editorToken = randomBytes(32).toString("base64url");
+  const ownerHash = createHash("sha256").update(ownerToken).digest("hex");
+  const editorHash = createHash("sha256").update(editorToken).digest("hex");
+  const ownerContext = await browser.newContext();
+  const editorContext = await browser.newContext();
+  const ownerPage = await ownerContext.newPage();
+  const editorPage = await editorContext.newPage();
+  let bookId = "";
+  const shapeId = randomUUID();
+  let releaseImage: (() => void) | undefined;
+  let releaseText: (() => void) | undefined;
+  let mediaId = "";
+  try {
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')", [owner, editor]);
+    await db.query(
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
+      [ownerSession, owner, ownerHash, editorSession, editor, editorHash],
+    );
+    const invitation = randomUUID();
+    const space = randomUUID();
+    const pairing = await db.connect();
+    try {
+      await pairing.query("BEGIN");
+      await pairing.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, owner, createHash("sha256").update(randomBytes(32)).digest("hex")]);
+      await pairing.query("UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, editor]);
+      await pairing.query("UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+      await pairing.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
+      await pairing.query("INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, owner, editor]);
+      await pairing.query("COMMIT");
+    } catch (error) {
+      await pairing.query("ROLLBACK");
+      throw error;
+    } finally {
+      pairing.release();
+    }
+    bookId = (await db.query("SELECT app_internal.register_photobook($1,$2,'Lease E2E',NULL,'portrait') AS id", [ownerHash, randomUUID()])).rows[0].id as string;
+    const pageId = (await db.query("SELECT id FROM photobooks.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])).rows[0].id as string;
+    const elementId = randomUUID();
+    await db.query(
+      "UPDATE photobooks.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2::text,'type','text','role','canvas','text','Drag me','layout',jsonb_build_object('x',0.2,'y',0.2,'width',0.3,'height',0.3)),jsonb_build_object('id',$3::text,'type','shape','role','canvas','shape','rectangle','fillColor','#112233','borderColor','#000000','borderWidth',1,'opacity',1,'layout',jsonb_build_object('x',0.58,'y',0.2,'width',0.24,'height',0.24)))) WHERE id=$1",
+      [pageId, elementId, shapeId],
+    );
+    await db.query(
+      "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",
+      [randomUUID(), bookId, owner, editor, space],
+    );
+    const origin = new URL(test.info().project.use.baseURL as string).origin;
+    await ownerContext.addCookies([{ name: "ourspace_session", value: `${ownerSession}:${ownerToken}`, url: origin, httpOnly: true, sameSite: "Lax" }]);
+    await editorContext.addCookies([{ name: "ourspace_session", value: `${editorSession}:${editorToken}`, url: origin, httpOnly: true, sameSite: "Lax" }]);
+    await Promise.all([
+      ownerPage.goto(`/photobooks/${bookId}`),
+      editorPage.goto(`/photobooks/${bookId}`),
+    ]);
+
+    mediaId = (await db.query(
+      "SELECT app_internal.register_media($1,$2,'Concurrent image','image/png','media',$3,68,$4) AS id",
+      [ownerHash, randomUUID(), randomUUID(), "a".repeat(64)],
+    )).rows[0].id as string;
+    const sourceBinaryId = (await db.query("SELECT id FROM app_internal.binary_objects WHERE resource_id=$1 AND purpose='original'", [mediaId])).rows[0].id;
+    const variantId = randomUUID();
+    await db.query(
+      "INSERT INTO media_library.media_variants(id,media_id,source_binary_id,created_by,begin_command_id,expected_media_version,recipe,mime_type,state,byte_size,sha256,ready_at) VALUES ($1,$2,$3,$4,$5,1,'{}','image/png','ready',68,$6,clock_timestamp())",
+      [variantId, mediaId, sourceBinaryId, owner, randomUUID(), "b".repeat(64)],
+    );
+    await db.query(
+      "INSERT INTO app_internal.binary_objects(id,resource_id,purpose,bucket,object_key,byte_size,sha256) VALUES ($1,$2,'variant','media',$3,68,$4)",
+      [variantId, mediaId, randomUUID(), "b".repeat(64)],
+    );
+    await db.query(
+      "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
+      [randomUUID(), mediaId, owner, editor, space],
+    );
+    // Only image bytes are a preview fixture; every element mutation uses the real authenticated API.
+    for (const tab of [ownerPage, editorPage]) {
+      await tab.route(`**/api/media/variants/${variantId}*`, (route) => route.fulfill({
+        status: 200, contentType: "image/png",
+        body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Wl8AAAAASUVORK5CYII=", "base64"),
+      }));
+    }
+    for (const order of ["image-first", "text-first"] as const) {
+      await Promise.all([ownerPage.reload(), editorPage.reload()]);
+      await ownerPage.getByText("Thêm ảnh từ thư viện", { exact: true }).click();
+      await expect(ownerPage.getByText("Concurrent image", { exact: true })).toBeVisible();
+      if (test.info().project.name.includes("mobile")) {
+        await editorPage.getByRole("button", { name: "Công cụ chỉnh sửa" }).click();
+      }
+      const text = `Concurrent text ${order}`;
+      await editorPage.getByLabel("Nội dung văn bản mới").fill(text);
+      const before = (await db.query("SELECT content->'elements' AS elements FROM photobooks.pages WHERE id=$1", [pageId])).rows[0].elements;
+      const imageGate = new Promise<void>((resolve) => { releaseImage = resolve; });
+      const textGate = new Promise<void>((resolve) => { releaseText = resolve; });
+      let signalImage!: () => void;
+      let signalText!: () => void;
+      const imageStarted = new Promise<void>((resolve) => { signalImage = resolve; });
+      const textStarted = new Promise<void>((resolve) => { signalText = resolve; });
+      const imageCommands: Array<Record<string, unknown>> = [];
+      const textCommands: Array<Record<string, unknown>> = [];
+      const imageRoute = `**/api/photobooks/${bookId}/pages/${pageId}/media`;
+      const textRoute = `**/api/photobooks/${bookId}/pages/${pageId}/text-elements`;
+      await ownerPage.route(imageRoute, async (route) => {
+        imageCommands.push(route.request().postDataJSON());
+        signalImage();
+        await imageGate;
+        await route.continue();
+      });
+      await editorPage.route(textRoute, async (route) => {
+        textCommands.push(route.request().postDataJSON());
+        signalText();
+        await textGate;
+        await route.continue();
+      });
+      const initialImageResponse = ownerPage.waitForResponse((response) =>
+        response.url().endsWith(`/pages/${pageId}/media`) && response.request().method() === "POST");
+      const initialTextResponse = editorPage.waitForResponse((response) =>
+        response.url().endsWith(`/pages/${pageId}/text-elements`) && response.request().method() === "POST");
+      void initialImageResponse.catch(() => undefined);
+      void initialTextResponse.catch(() => undefined);
+      const imageSaved = ownerPage.waitForResponse((response) =>
+        response.url().endsWith(`/pages/${pageId}/media`) && response.status() === 201, { timeout: 15_000 });
+      const textSaved = editorPage.waitForResponse((response) =>
+        response.url().endsWith(`/pages/${pageId}/text-elements`) && response.status() === 201, { timeout: 15_000 });
+      // Attach rejection handlers immediately while the opposite request is deliberately held.
+      void imageSaved.catch(() => undefined);
+      void textSaved.catch(() => undefined);
+      await ownerPage.getByRole("button", { name: "Thêm vào trang", exact: true }).click();
+      await editorPage.getByRole("button", { name: "Thêm văn bản", exact: true }).click();
+      await Promise.all([imageStarted, textStarted]);
+      expect(imageCommands[0].expectedVersion).toBe(textCommands[0].expectedVersion);
+      if (order === "image-first") {
+        releaseImage?.();
+        expect((await initialImageResponse).status(), order).toBe(201);
+        await imageSaved;
+        releaseText?.();
+        expect((await initialTextResponse).status(), order).toBe(409);
+        await textSaved;
+      } else {
+        releaseText?.();
+        expect((await initialTextResponse).status(), order).toBe(201);
+        await textSaved;
+        releaseImage?.();
+        expect((await initialImageResponse).status(), order).toBe(409);
+        await imageSaved;
+      }
+      await ownerPage.unroute(imageRoute);
+      await editorPage.unroute(textRoute);
+      const imageId = imageCommands[0].elementId;
+      const textId = textCommands[0].elementId;
+      const current = (await db.query("SELECT content->'elements' AS elements FROM photobooks.pages WHERE id=$1", [pageId])).rows[0].elements as Array<Record<string, unknown>>;
+      expect(current).toHaveLength(before.length + 2);
+      for (const element of before) expect(current).toContainEqual(element);
+      expect(current.find((element) => element.id === imageId)).toMatchObject({ type: "image", mediaId, variantId });
+      expect(current.find((element) => element.id === textId)).toMatchObject({ type: "text", text });
+      expect((await db.query("SELECT count(*)::int AS count FROM media_library.media_usage_links WHERE consumer_resource_id=$1 AND placement_id=$2 AND revoked_at IS NULL", [pageId, imageId])).rows[0].count).toBe(1);
+      expect(imageCommands).toHaveLength(order === "image-first" ? 1 : 2);
+      expect(textCommands).toHaveLength(order === "text-first" ? 1 : 2);
+      for (const commands of [imageCommands, textCommands]) {
+        if (commands.length === 2) {
+          const { commandId: originalId, expectedVersion: originalVersion, ...originalFields } = commands[0];
+          const { commandId: retryId, expectedVersion: retryVersion, ...retryFields } = commands[1];
+          expect(retryId).not.toBe(originalId);
+          expect(Number(retryVersion)).toBeGreaterThan(Number(originalVersion));
+          expect(retryFields).toEqual(originalFields);
+        }
+        expect(new Set(commands.map((command) => command.elementId)).size).toBe(1);
+      }
+      await Promise.all([ownerPage.reload(), editorPage.reload()]);
+      for (const tab of [ownerPage, editorPage]) {
+        await expect(tab.locator(`[data-element-type="image"][data-element-id="${imageId}"]`)).toBeVisible();
+        await expect(tab.locator(`[data-element-type="text"][data-element-id="${textId}"]`)).toContainText(text);
+      }
+    }
+  } finally {
+    releaseImage?.();
+    releaseText?.();
+    if (bookId) await db.query("UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=$1", [bookId]);
+    if (mediaId) await db.query("UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=$1", [mediaId]);
     await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id IN ($1,$2)", [ownerSession, editorSession]);
     await Promise.all([ownerContext.close(), editorContext.close()]);
     await db.end();
@@ -902,13 +1215,34 @@ test("photobook library creates a private book and hides it from another account
       return (rows.rows[0].elements as Array<{id:string;layout?:{x:number}}>).find((element) => element.id === placedElement!.id)?.layout?.x ?? 0;
     }).toBeGreaterThan(0.15);
     await layoutElement.click();
-    const handleBox = await page.getByRole("button", { name: "Đổi kích thước phần tử đã chọn" }).boundingBox();
+    // The first detail GET can be the layout preflight. Wait for the complete save/refresh
+    // before measuring the handle; otherwise its position can change after measurement.
+    await expect(page.getByRole("button", { name: "Lưu bố cục", exact: true })).toBeEnabled();
+    const durableMovedLayout = (await db.query(
+      "SELECT value->'layout' AS layout FROM photobooks.pages, jsonb_array_elements(content->'elements') value WHERE id=$1 AND value->>'id'=$2",
+      [pageId, placedElement!.id],
+    )).rows[0].layout as { x: number; y: number; width: number; height: number };
+    // Dirty-state deferral may start the canonical GET only after saving becomes false.
+    await expect.poll(() => layoutElement.evaluate((node, expected) => {
+      const style = (node as HTMLElement).style;
+      return Math.abs(parseFloat(style.left) / 100 - expected.x) < 0.00001 &&
+        Math.abs(parseFloat(style.top) / 100 - expected.y) < 0.00001 &&
+        Math.abs(parseFloat(style.width) / 100 - expected.width) < 0.00001 &&
+        Math.abs(parseFloat(style.height) / 100 - expected.height) < 0.00001;
+    }, durableMovedLayout)).toBe(true);
+    const resizeHandle = page.getByRole("button", { name: "Đổi kích thước phần tử đã chọn" });
+    await resizeHandle.scrollIntoViewIfNeeded();
+    const handleBox = await resizeHandle.boundingBox();
     expect(handleBox).not.toBeNull();
     expect(handleBox).toMatchObject({ width: 44, height: 44 });
     const resizedResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${placedElement!.id}/layout`) && response.request().method() === "PATCH",
     );
     const resizedRefresh = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}`) && response.request().method() === "GET");
+    expect(await page.evaluate(({ x, y }) =>
+      document.elementFromPoint(x, y)?.closest("button")?.getAttribute("aria-label"),
+      { x: handleBox!.x + handleBox!.width / 2, y: handleBox!.y + handleBox!.height / 2 },
+    )).toBe("Đổi kích thước phần tử đã chọn");
     await page.mouse.move(handleBox!.x + handleBox!.width / 2, handleBox!.y + handleBox!.height / 2);
     await page.mouse.down();
     await page.mouse.move(handleBox!.x + handleBox!.width / 2 + 16, handleBox!.y + handleBox!.height / 2 + 12, { steps: 3 });
@@ -1196,6 +1530,8 @@ test("photobook library creates a private book and hides it from another account
     await page.getByRole("button", { name: "Lưu kiểu hình" }).click();
     expect((await shapeStyleResponse).status()).toBe(200);
     await shapeStyleRefresh;
+    // A preflight GET can satisfy the waiter; reload only after lease release finishes.
+    await expect(page.getByLabel("Màu nền hình đã chọn")).toBeEnabled();
     expect((await db.query("SELECT value FROM photobooks.pages, jsonb_array_elements(content->'elements') AS value WHERE photobooks.pages.id=$1 AND value->>'id'=$2", [pageId, rectangleId])).rows[0].value).toMatchObject({ fillColor: "#CC3344", borderColor: "#112233", borderWidth: 4, opacity: 0.7 });
     await page.reload();
     await expect(page.locator(`[data-element-type="shape"][data-element-id="${rectangleId}"] span`)).toHaveCSS("background-color", "rgb(204, 51, 68)");

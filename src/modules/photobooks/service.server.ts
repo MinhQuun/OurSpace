@@ -1226,6 +1226,10 @@ export class PhotobookService {
       return { pageId };
     } catch (error) {
       if (error instanceof AuthProviderError) throw error;
+      const reason = (error as { reason?: string }).reason;
+      if (reason === "denied" || reason === "conflict" || reason === "invalid_input") {
+        throw new AuthProviderError(reason);
+      }
       const code = (error as { code?: string }).code;
       if (code === "22023" || code === "22003") throw new AuthProviderError("invalid_input");
       if (code === "40001") throw new AuthProviderError("conflict");

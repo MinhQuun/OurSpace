@@ -86,23 +86,43 @@ export default function PhotobookPageMedia({
     setFeedback("");
     setShareChoice(null);
     try {
-      const response = await fetch(
-        "/api/photobooks/" + encodeURIComponent(bookId) + "/pages/" +
-          encodeURIComponent(pageId) + "/media",
-        {
-          method: "POST",
+      const url = "/api/photobooks/" + encodeURIComponent(bookId) + "/pages/" +
+        encodeURIComponent(pageId) + "/media";
+      let command = {
+        commandId: crypto.randomUUID(),
+        expectedVersion: pageVersion,
+        elementId: crypto.randomUUID(),
+        mediaId: item.id,
+        variantId: variant.id,
+        confirmed: true,
+      };
+      const send = () => fetch(url, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(command),
+      });
+      let response = await send();
+      // An append can rebase after an explicit conflict without replacing peer elements.
+      // Never repeat an ambiguous request: only a definitive 409 enters this bounded loop.
+      for (let rebase = 0; response.status === 409 && rebase < 2; rebase += 1) {
+        const current = await fetch("/api/photobooks/" + encodeURIComponent(bookId), {
+          cache: "no-store",
           credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            commandId: crypto.randomUUID(),
-            expectedVersion: pageVersion,
-            elementId: crypto.randomUUID(),
-            mediaId: item.id,
-            variantId: variant.id,
-            confirmed: true,
-          }),
-        },
-      );
+        });
+        if (!current.ok) break;
+        const result = await current.json() as {
+          book?: { pages?: Array<{ id?: unknown; version?: unknown }> };
+        };
+        const page = result.book?.pages?.find((candidate) => candidate.id === pageId);
+        const version = typeof page?.version === "string" && /^[1-9][0-9]*$/.test(page.version)
+          ? Number(page.version)
+          : page?.version;
+        if (typeof version !== "number" || !Number.isSafeInteger(version) ||
+          version <= command.expectedVersion) break;
+        command = { ...command, commandId: crypto.randomUUID(), expectedVersion: version };
+        response = await send();
+      }
       if (!response.ok) {
         if (response.status === 403) {
           setShareChoice({ item, variant });

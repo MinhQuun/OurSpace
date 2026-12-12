@@ -85,7 +85,12 @@ type ShapeStyleCommand = {
   opacity: number;
   confirmed: true;
 };
-type PendingShapeStyle = { elementId: string; command: ShapeStyleCommand };
+type PendingShapeStyle = {
+  elementId: string;
+  command: ShapeStyleCommand;
+  baseline: ShapeStyle;
+  sent: boolean;
+};
 type BackgroundCommand = { commandId: string; expectedVersion: number; color: string | null; confirmed: true };
 type Command = {
   commandId: string;
@@ -1376,7 +1381,19 @@ export default function PhotobookAdvancedLayoutEditor({
           }
         : null;
     if (!elementId || !command) return;
-    if (!retry) pendingShapeStyleRequest.current = { elementId, command };
+    if (!retry && selected) {
+      pendingShapeStyleRequest.current = {
+        elementId,
+        command,
+        baseline: {
+          fillColor: selected.fillColor ?? "#F4C7D9",
+          borderColor: selected.borderColor ?? "#7C3F5C",
+          borderWidth: selected.borderWidth ?? 0,
+          opacity: selected.opacity ?? 1,
+        },
+        sent: false,
+      };
+    }
     setShapeStyleSaving(true);
     setFeedback("");
     const lease = new ElementEditLeaseClient(bookId, pageId, elementId);
@@ -1398,13 +1415,37 @@ export default function PhotobookAdvancedLayoutEditor({
         return;
       }
       renewalTimer = window.setInterval(() => { void lease.renew(); }, 5_000);
+      const request = pendingShapeStyleRequest.current;
+      if (!request) return;
+      if (!request.sent) {
+        const current = await readCurrentLayoutTarget(bookId, pageId, elementId);
+        if (!current) {
+          setShapeStylePending(true);
+          setFeedback("Không thể kiểm tra kiểu hình mới nhất. Bản chỉnh sửa vẫn được giữ.");
+          return;
+        }
+        const latest = current.element;
+        const baseline = request.baseline;
+        if (!latest || latest.type !== "shape" || latest.locked ||
+          (latest.fillColor ?? "#F4C7D9") !== baseline.fillColor ||
+          (latest.borderColor ?? "#7C3F5C") !== baseline.borderColor ||
+          (latest.borderWidth ?? 0) !== baseline.borderWidth ||
+          (latest.opacity ?? 1) !== baseline.opacity) {
+          pendingShapeStyleRequest.current = null;
+          setShapeStylePending(false);
+          setFeedback("Kiểu hình đã thay đổi ở nơi khác. Bản chỉnh sửa của bạn được giữ; hãy kiểm tra trước khi lưu.");
+          return;
+        }
+        request.command = { ...request.command, expectedVersion: current.version };
+      }
+      request.sent = true;
       const response = await fetch(
         `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(elementId)}/style`,
         {
           method: "PATCH",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...command, leaseToken: lease.heldToken }),
+          body: JSON.stringify({ ...request.command, leaseToken: lease.heldToken }),
         },
       );
       if (!response.ok) {
