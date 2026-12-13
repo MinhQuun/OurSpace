@@ -1,0 +1,34 @@
+# Stage 05 — remaining approved P0 scope audit
+
+Audit source: approved M01 in [Master Spec](../01_OURSPACE_MASTER_SPEC_APPROVED.md), independently inspected by the user-authorized `stage05_complete_review` agent. Source checkpoint: `99224cd588afa5985f491ac6f929409de18624f4`; [CI #693](https://github.com/MinhQuun/OurSpace/actions/runs/48986129464) passed. Updated 2026-12-13.
+
+**Stage05 remains IN_PROGRESS.** The 72-row acceptance map is a traceability aid, not an exhaustive implementation proof. The full screen responsibilities, core tools, exceptions and DoD contain requirements that the previous tests did not cover. These are existing approved requirements; their implementation is not optional merely because a corresponding input is optional for users.
+
+The original 29 review tasks have now been individually accepted. REV-0034/0035/0036 and the typography correction have independent final-source confirmation. Those scoped outcomes do not establish the missing capabilities below.
+
+| Required capability | Approved source | Canonical task | Missing behavior at audit checkpoint |
+| --- | --- | --- | --- |
+| Library discovery and Book duplication | PB-01 §5.3 | OS-C2Y8JS | Search, sorting, Duplicate Book, owner and authorized-page count on cards; current category filters/Page duplicate are insufficient. |
+| Creation and Book presentation choices | PB-02/03 §§4.2,5.4–5.5 | OS-5W9T7Y | Cover, theme, initial template, deliberate sharing choice, and Book metadata/activity presentation. |
+| Later orientation changes | §6.2, EX-25 | OS-W9V7EB | Portrait/Landscape preview, confirmation and recoverable change; creation-time orientation is already supported. |
+| Functional Simple template slots | PB-06 §§6.3/6.6, UC-02/08, AC-20 | OS-GSC7NB | Per-slot text editing/formatting and identity-preserving Replace Photo. Existing media append/remove is not replacement. |
+| Element copy/paste/duplicate | PB-07 §6.5 | OS-MDQ9DK | Ordinary element clipboard and duplication, independent identities and authorized linked assets. |
+| Image appearance | §6.4 | OS-QHVKE9 | Editable opacity and basic border/frame, consistently rendered in editor/Reader/PDF; shape styling alone is insufficient. |
+| Backgrounds and sticker replacement | §6.4, PB-07 | OS-WPBWQF | Image/pattern backgrounds and in-place sticker choice replacement. |
+| Arbitrary text-box co-editing | §8.2, UC-05, AC-26 | OS-M35RJ0 | Yjs currently covers page-title/page-text only; Advanced text boxes still use whole-string writes. |
+| Within-page collaborator location | PB-10 §§6.5/8.1/14.2, AC-24 | OS-02C158 | Selected-element/text-position transport and display; page roster alone is not within-page presence. |
+| Complete personal Undo | PB-07 §§6.5/8.8, AC-21 | OS-ATPTAV | Creation, text/typography/style/background changes are outside current layout/transform/state/crop/delete history. |
+| Remote-editor Publish coordination | §8.10, UC-10, EX-13 | OS-0S5FV9 | A's Publish must account for B's unconfirmed work; current gate is local only. |
+| Accessible Draft revision history | PB-11 §§8.9/12.4 | OS-AE2ZY7 | Read/preview/restore saved Draft revisions, including before_restore/restore records; current UI lists publications only. |
+| Explicit Published/Draft read/export source | PB-03/04/13, UC-13 | OS-1KPFX2 | Authorized source choice for Reader/PDF without restoring/mutating the Book. |
+| Picker album and multiple selection | PB-09 §5.11 | OS-H2WRJX | Album browsing/filtering and confirmed multiple-item placement. Existing M02 upload may remain delegated. |
+| Diary authoring and metadata | DI-02 §§4.3/7.1/7.3 | OS-VQCVJK | Basic rich text, versioned autosave, mood/tags and browser-exit protection. |
+| Diary discovery, reading, sharing, lifecycle | DI-01/03 §§4.6/5.16–5.18/9.2 | OS-XWRYBP | Search/filter/sort, reading/detail mode, authorized sharing, Archive/Trash/Restore and edit history. |
+| Snapshot destination workflow | DI-04 §5.19 §§7.4–7.5 | OS-DP97R3 | Insertion preview, named destination audience and create-new-Page destination. |
+| Permission-change history | PB-12 §5.14 | OS-VJZ305 | Authorized history presentation through the platform-owned permission/audit boundary. |
+
+Source anchors inspected by the reviewer include PhotobookLibrary/createBook/visibleBooks, PhotobookService.create, PhotobookDetail, PageStructureManager, template catalogue types, PhotobookPageMedia.place/remove, PhotobookCollaborationEditor, pageTextElement, submitTextEdit, BackgroundCommand/submitBackground/submitSticker, CanvasHistoryKind/recordHistory, PublicationHistory/PublicationPreview, PhotobookPdfExport/read_photobook, DiaryTimeline/changeDraft/persistDraft/loadSnapshotBook/createDiarySnapshot, DiaryService and PermissionPanel/SharingPanel. The collaboration server is `scripts/photobook_collaboration_poc.mjs`; saved Draft restore records originate in migration0248.
+
+Implementation proceeds through canonical tasks, with per-group plans, real allow/deny and desktop/mobile evidence, independent review and final-source gates. Image appearance is first because later copying and template replacement must retain the complete supported property set. Remaining group dependencies will be resolved without reducing scope.
+
+The audit does **not** add Photobook video/music, sophisticated animation, commercial prepress, full offline editing, Diary realtime co-typing, exact marketing template names or unspecified RPO/RTO as P0. Place/Trip/Event links and M09 comments are conditional on their source contracts; safely represent unavailable integrations without implementing other stages under this goal. Panels may satisfy screen responsibilities; separate routes are not required.

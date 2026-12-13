@@ -1,6 +1,6 @@
 # Our Space — Build Report Index
 
-Updated: 2026-12-11 (Asia/Saigon). This report records implementation evidence, not product acceptance.
+Updated: 2026-12-13 (Asia/Saigon). This report records implementation evidence, not product acceptance.
 
 > Đây là chỉ mục tiến độ chung. Mở báo cáo stage trong bảng để xem lịch sử triển khai và bằng chứng chi tiết.
 
@@ -21,7 +21,7 @@ Updated: 2026-12-11 (Asia/Saigon). This report records implementation evidence, 
 | 02 | DONE (POC gate) | Real Auth/MFA/pairing/ACL/storage/realtime security evidence and full regression; see STAGE02_SECURITY_REVIEW.md. Full M10/domain P0 remains later stages  | [Stage 02](BuildReports/Stage-02-Security-Foundation.md) |
 | 03 | DONE | Shared-platform/M10 journeys complete: own profile, field sharing, Couple Profile, preferences, notification center/preferences/Quiet Hours, personalized home, Privacy Inspector, Trash Center, export section artifacts, backup/restore center schemas, notification source ACL. Remaining: domain integration in Stage 13; full export/backup/restore artifact workflows depend on domain modules  | [Stage 03](BuildReports/Stage-03-Shared-Platform.md) |
 | 04 | IN_PROGRESS | M02 implementation is recorded complete; formal sign-off remains open for REV-0004/0007/0008 production evidence and reviewer-owned REV-0015 recurring-schedule/monitor/retry evidence. No production schedule/service was configured  | [Stage 04](BuildReports/Stage-04-Media-Library.md) |
-| 05 | IN_PROGRESS | M01 source 2b39a3f: authenticated desktop/mobile 22/22, unit 247/247, requirements 18/18, database Vitest 8/8, lint/typecheck/build PASS. Prior isolated PostgreSQL 102/102; final-source full suite and CI #687 active. Individual acceptance now 72 done / 18 in-review / 1 todo. AC-70 backup/restore evidence task OS-W7EAZY, REV-0034/0035 and independent review remain open | [Stage 05](BuildReports/Stage-05-Photobooks-Diary.md) |
+| 05 | IN_PROGRESS | 99224cd passed CI #693; independent reviewer confirmed REV0034/35/36 and original29 task acceptance. Full BRD audit identified18 required capability groups beyond the test map. Image appearance source9bf4c43 has independent approval, fresh M01 26/26, final Reader2/2, recovery2/2 and actual PDF verification; push and exact-source CI pending. Knowns:96done/17todo/1in-review. See [remaining P0 scope](ReviewFindings/Stage-05-P0-Gap-Audit.md). | [Stage 05](BuildReports/Stage-05-Photobooks-Diary.md) |
 | 06 | IN_PROGRESS | M05 Month/Week/Day/Agenda views and canonical private Event creation slices pushed; Event Detail, explicit invitations and individual RSVP pushed and locally tested. Recurrence, reminders, conflicts and other M05 P0 remain open  | [Stage 06](BuildReports/Stage-06-Couple-Calendar.md) |
 | 07 | NOT_STARTED | M03  | Tạo file khi bắt đầu |
 | 08 | NOT_STARTED | M04  | Tạo file khi bắt đầu |
@@ -36,7 +36,7 @@ Updated: 2026-12-11 (Asia/Saigon). This report records implementation evidence, 
 ## Trạng thái hiện hành
 
 - Môi trường gần nhất được ghi nhận: Windows PowerShell, Node 20.20.2, Python 3.11.1; Docker daemon đã được xác nhận truy cập trong Stage 01. Kiểm tra lại môi trường trước thao tác phụ thuộc runtime.
-- Stage 04 còn chờ bằng chứng sign-off được nêu trong bảng; Stage 05/M01 vẫn cần reviewer/CI confirmation và P0 reconciliation; Stage 06/M05 remains in progress. OP-01–OP-07 vẫn là đề xuất chưa duyệt.
+- Stage 04 còn chờ bằng chứng sign-off được nêu trong bảng; Stage 05/M01 đang hoàn thiện các nhóm P0 còn thiếu trong gap audit và kiểm tra từng mốc trên source cuối; Stage 06/M05 remains in progress. OP-01–OP-07 vẫn là đề xuất chưa duyệt.
 - Checkpoint đổi tên SQL theo nghiệp vụ và kết quả kiểm kê/nâng cấp cục bộ nằm trong [báo cáo Stage 01](BuildReports/Stage-01-Platform-CI.md); xem [quy tắc SQL](06_OURSPACE_SQL_RULES.md) khi viết migration hoặc truy vấn mới.
 - Git branch, local/remote SHA và lát cắt chưa push phải được xác minh trực tiếp mỗi lần tiếp tục. Bước kế tiếp: mở báo cáo của stage đang làm hoặc gần nhất chưa đạt, đọc Review Findings, rồi tiếp tục task chưa hoàn thành theo Goal.
 

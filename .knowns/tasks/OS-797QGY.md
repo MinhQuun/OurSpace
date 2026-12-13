@@ -1,7 +1,7 @@
 ---
 id: OS-797QGY
 title: Stage05.63g — fence canvas element delete and restore with leases
-status: in-review
+status: done
 priority: high
 labels:
   - stage05
@@ -14,7 +14,8 @@ labels:
   - recovery
   - e2e
 createdAt: '2026-12-09T08:19:14.923Z'
-updatedAt: '2026-12-09T09:05:32.707Z'
+updatedAt: '2026-12-12T09:14:16.624Z'
+completedAt: '2026-12-12T09:14:16.624Z'
 timeSpent: 2762
 parent: OS-0R24VX
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -48,5 +49,7 @@ Inspect the current canvas delete/recovery SQL, service, API and Advanced Editor
 
 <!-- SECTION:NOTES:BEGIN -->
 Implemented lease-fenced canvas element delete and restore. Full PostgreSQL integration suite passed (96 tests), focused recovery lease integration passed (1/1), unit suite 225/225, requirements 18/18, lint/typecheck/build passed; desktop/mobile competing-editor E2E passed 2/2. The full editor E2E exercised canvas delete/undo/redo successfully on both devices but continued to fail later in unrelated M02 media/page-access flows (429); rerun against the stale default DB also had 503, so the current-schema synthetic DB was used for focused E2E.
+
+Individual acceptance 2026-12-12. AC1/3: reviewed0243 delete/restore token boundaries and current test_m01_photobook_element_delete_restore_requires_live_element_lease; legacy runtime privilegesfalse, wrongtoken/mismatchedrestoreelement denied, validdelete/restore, exactreceiptreplay withreplacementtoken, zero leftoverlease and one restored element/versionincrement. AC2: deleteCanvasElement plus historyrestore acquire/renew/release, retainhistory ondenial and recordonlyconfirmedwrites; service hashes leasecapability. AC4: fullf1fec2aDB104/104 and fullfreshM01 desktop/mobile22/22 passed; maineditor later4/4run again passed delete/undo/redo andexistingcompetingeditorregression. Previous staleDB/429 historicalblockers no longer apply. Independent source review covers these changes; finalnewsourceCI remainsseparate stagegate.
 <!-- SECTION:NOTES:END -->
 

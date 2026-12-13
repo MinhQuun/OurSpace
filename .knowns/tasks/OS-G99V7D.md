@@ -1,7 +1,7 @@
 ---
 id: OS-G99V7D
 title: Stage05.64i — atomically restore an owner publication into a new Draft revision
-status: in-review
+status: done
 priority: high
 labels:
   - stage05
@@ -12,7 +12,8 @@ labels:
   - authorization
   - database
 createdAt: '2026-12-10T01:13:51.511Z'
-updatedAt: '2026-12-10T01:41:37.501Z'
+updatedAt: '2026-12-12T03:49:12.508Z'
+completedAt: '2026-12-12T03:49:12.508Z'
 timeSpent: 1572
 ---
 # Stage05.64i — atomically restore an owner publication into a new Draft revision
@@ -42,5 +43,7 @@ PB-11 / UC-M01-12. Add the owner-only transactional restore backend: preserve th
 
 <!-- SECTION:NOTES:BEGIN -->
 Implementation complete in the working tree: migration 0248 atomically captures immutable pre-restore and restored Draft revisions, restores publication metadata and the exact page set, preserves current ACL modes, revokes page grants when removing/reviving Pages, revalidates every image/variant and reader audience, reconciles M02 usage links, archives prior CRDT generations, emits page/outbox notifications, and uses an owner-only versioned idempotent command. Owner restore PostgreSQL integration passed with two Pages, one currently deleted and one extra current Page; media revocation denied with zero partial writes, restored content and media usage, generation archives, idempotent retry, cross-account denial, and immutable publication/revision rows all passed. Full unit suite 46 files/229 tests, lint, typecheck, and Next production build (109 routes) passed; generated integration test Python compiled. No production config or data used.
+
+Individual acceptance 2026-12-12. AC1 traced0248 restore function session/owner/same-Book checks and versioned receipt. AC2 verified locked transaction, immutable before_restore/restore revisions and preserved publication rows. AC3 verified page resource ownership and media/variant/current-audience revalidation before writes. AC4 verified generation archival/advancement in same restore transaction. AC5 mapped to test_m01_owner_publication_restore_is_atomic_and_fenced and PB-11 authenticated restore/generation tests, passing in PostgreSQL104/104 and CI Quality689. Original0248 source independently reviewed in existinga35a17a review ledger; later timestamp UI fix separately reviewed and tested. Five criteria accepted; AC70 system backup is separate and remains open.
 <!-- SECTION:NOTES:END -->
 

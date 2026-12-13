@@ -1,7 +1,7 @@
 ---
 id: OS-VZJ8T8
 title: Stage05.63e — fence Photobook element lock and visibility writes with leases
-status: in-review
+status: done
 priority: high
 labels:
   - stage05
@@ -12,7 +12,8 @@ labels:
   - element-state
   - e2e
 createdAt: '2026-12-09T06:25:48.487Z'
-updatedAt: '2026-12-09T06:33:19.749Z'
+updatedAt: '2026-12-12T09:11:10.546Z'
+completedAt: '2026-12-12T09:11:10.546Z'
 timeSpent: 415
 parent: OS-0R24VX
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -46,5 +47,7 @@ Inspect the state mutation UI, service, route and migration contracts plus lease
 
 <!-- SECTION:NOTES:BEGIN -->
 Implemented migration 0238 plus service digest forwarding and UI/history lease handling. Verification: fresh PostgreSQL state lease integration 1/1; Photobook service+lease unit tests 32/32; npm run lint, npm run typecheck, npm run test:requirements 18/18, Python compile and npm run build (108 routes) passed. Isolated current-schema two-session Playwright regression passed desktop/mobile 2/2 for concurrent style and lock/visibility writes; the competing editor acquired 409 and issued no state PATCH. The first E2E attempt exposed an ambiguous accessible selector (image and text groups); scoped the selector to the text group and reran successfully. Disposable DB removed. No production services/data used. Awaiting CI and independent review; CI remains paused under user-authorized setting.
+
+Individual acceptance 2026-12-12. AC1/3: inspected 0238/0240 state wrapper and test_m01_photobook_element_state_requires_live_element_lease: same-session lease, denied unfenced runtime call/wrong token, valid lock+hide, zero remaining lease, same-command replay afterrelease and one receipt/audit/outbox. AC2: submitElementState and history acquire/renew/release; existing two-account E2E proves competing lease409 with no state PATCH; response-loss test compares identical command fields/newtoken and version+1. AC4: full f1fec2a PostgreSQL104/104 and full M01desktop/mobile22/22 passed; lint/typecheck/unit/build passed and prior CI690 success. Existing independent source review covers this mutation family. Scoped task accepted; later AC25/28 and final-source CI remain separate open stage requirements.
 <!-- SECTION:NOTES:END -->
 

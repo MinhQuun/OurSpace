@@ -2,16 +2,18 @@
 
 ## Review Overview
 
-- Last reviewed commit: `a35a17a5f480b4a9535dc10bf8ab9076eaac1dd5` (`docs(m05): record event attendance verification`)
+- Latest committed Stage 05 source: `9bf4c43d072ac69258bcc4a5601d2f756e469a15`, image appearance and printed Canvas correction. Independent source review approved; fresh M01 passed26/26, final Reader2/2 and committed recovery2/2. Push/exact-source CI remain pending. The preceding remote checkpoint `99224cd588afa5985f491ac6f929409de18624f4` was reverified on 2026-12-13; its CI #693 completed SUCCESS, independently confirmed. The reviewer inspected all 25 preceding commits after `a35a17a`; cross-domain migration review is limited to M01 effects. REV-0034/0035/0036 are VERIFIED_FIXED. The full BRD audit identified18 P0 capability groups: image appearance is in review and17 remain todo. See [scope and commit ledger](ReviewFindings/History/2026-12-12.md) and [remaining scope](ReviewFindings/Stage-05-P0-Gap-Audit.md). The earlier whole-repository review below remains its own checkpoint.
+
+- Last whole-repository reviewed commit: `a35a17a5f480b4a9535dc10bf8ab9076eaac1dd5` (`docs(m05): record event attendance verification`)
 - Last review timestamp: 2026-12-10 (Asia/Saigon)
 - Current stage: Stage 05 — M01 Photobook; M02 export reconciliation continues
-- Overall assessment: No code findings remain open. REV-0034 is fixed pending review of its retry regression in CI. REV-0033 is verified fixed. Local task acceptance review on 2026-12-11 found REV-0035 (lease session expiry during lock contention); its additive fix has targeted regression evidence and awaits independent review/final gates. Six findings remain fixed pending review/evidence (REV-0004, REV-0007, REV-0008, REV-0015, REV-0034, REV-0035); twenty-nine are verified fixed. REV-0015 has an hourly GitHub Actions cleanup workflow prepared and disabled by default; production secrets, schedule activation, and live monitoring/retry evidence remain outstanding. REV-0004 production bucket provisioning, REV-0007 production worker supervision, and REV-0008 managed runtime memory/concurrency policy also remain deployment evidence gaps. REV-0029's audience ACL, REV-0030's Diary pagination, REV-0031's current-Page template preview/replacement/recovery, and REV-0032's bounded HEIC processing were verified with code and regression coverage. M01 P0 and the full project remain incomplete.
+- Overall assessment: REV-0034/0035/0036 are VERIFIED_FIXED after independent confirmation of exact-source CI #693 on99224cd. Four other-stage deployment findings remain pending (REV-0004/0007/0008/0015);32 findings are verified fixed. The full M01 BRD audit identified18 unfinished P0 capability groups beyond the previous acceptance map, recorded in the [P0 gap audit](ReviewFindings/Stage-05-P0-Gap-Audit.md) and canonical tasks. Stage05 remains IN_PROGRESS; passing CI and the original29 task closures do not prove those missing capabilities.
 - Open Critical: 0
 - Open High: 0
 - Open Medium: 0
 - Open Low: 0
-- Fixed Pending Review: 6 (REV-0004, REV-0007, REV-0008, REV-0015, REV-0034, REV-0035)
-- Verified Fixed: 29
+- Fixed Pending Review: 4 (REV-0004, REV-0007, REV-0008, REV-0015)
+- Verified Fixed: 32
 - Unreviewed commit count at reviewed target: 0
 
 
@@ -69,8 +71,9 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 | REV-0031 | PB-08 does not preview applying a template to the current Page | Stage 05 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-05-Photobooks-Diary.md) |
 | REV-0032 | HEIC decoding does not enforce the configured processing timeout | Stage 04 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-04-Media-Library.md) |
 | REV-0033 | Page navigation can discard an unsaved canvas draft | Stage 05 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-05-Photobooks-Diary.md) |
-| REV-0034 | Layout save retry is blocked by its own pending state | Stage 05 | MEDIUM | FIXED_PENDING_REVIEW | [Hồ sơ](ReviewFindings/Stage-05-Photobooks-Diary.md) |
-| REV-0035 | A session can expire while waiting and still change an element lease | Stage 05 | MEDIUM | FIXED_PENDING_REVIEW | [Hồ sơ](ReviewFindings/Stage-05-Photobooks-Diary.md) |
+| REV-0034 | Layout save retry is blocked by its own pending state | Stage 05 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-05-Photobooks-Diary.md) |
+| REV-0035 | A session can expire while waiting and still change an element lease | Stage 05 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-05-Photobooks-Diary.md) |
+| REV-0036 | Transform retry can corrupt local draft or rebased layer-order history | Stage 05 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-05-Photobooks-Diary.md) |
 
 ## Nhật ký review
 
@@ -81,6 +84,7 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 - [Review 2026-12-04](ReviewFindings/History/2026-12-04.md)
 - [Review 2026-12-08](ReviewFindings/History/2026-12-08.md)
 - [Review 2026-12-10](ReviewFindings/History/2026-12-10.md)
+- [Stage 05 review 2026-12-12](ReviewFindings/History/2026-12-12.md)
 
 ## Cách sử dụng
 

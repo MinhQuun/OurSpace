@@ -1,7 +1,7 @@
 ---
 id: OS-FCEFVP
 title: Stage05.53 — protect concurrent canvas transform and state edits
-status: in-review
+status: done
 priority: high
 labels:
   - stage05
@@ -11,7 +11,8 @@ labels:
   - canvas
   - conflict
 createdAt: '2026-12-08T13:57:24.221Z'
-updatedAt: '2026-12-08T14:02:17.750Z'
+updatedAt: '2026-12-12T09:14:19.146Z'
+completedAt: '2026-12-12T09:14:19.146Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 ---
@@ -44,5 +45,7 @@ The editor compares canonical rotation, layer order and lock before rebasing tra
 AC 3 remains open for an explicit retry-with-original-command regression. The successful browser tests verify the conflict cases and independent layout operation; they do not establish the full retry claim.
 
 Follow-up desktop/mobile Playwright passed 2/2 after intercepting real transform and state HTTP responses after database commit, aborting their delivery, and clicking retry. Both retries send an identical command payload and the Page version increases exactly once for each command. Lint and typecheck passed. CI remains to be observed before task closure.
+
+Individual acceptance 2026-12-12. AC1: submitTransform compares canonical rotation/layer-order/locked withbase beforeversionrebase, retainingdraftonconflict. AC2: submitElementState compares relevantbasehidden/locked fields; serverversionfencecovers laterinterleaving. AC3: currenttwo-account regression covers stale rotation/state denial, independentobjectwrites and committed-response-loss retries withsamecommandfields/newlease andexactlyoneversionincrement. Fullf1fec2aM01desktop/mobile22/22 passed andcompleteCI690 on084e444succeeded; independentreview confirmed subsequentretry/historyfixes. Allthreecriteriaaccepted; compatiblecolor/resizeAC28istrackedseparatelyinOS-AKZH4H andfinalstageCIremainsopen.
 <!-- SECTION:NOTES:END -->
 

@@ -286,7 +286,8 @@ Chỉ mục trạng thái: [04_OURSPACE_REVIEW_FINDINGS.md](../04_OURSPACE_REVIE
 - Related Task: OS-68K8M2
 - Related BRD: M01 §§5.8, 5.10, 14.3
 - Severity: MEDIUM
-- Status: FIXED_PENDING_REVIEW
+- Status: VERIFIED_FIXED
+- Final verification (2026-12-13): authorized independent reviewer confirmed the recorded retry/target-binding defect on `99224cd588afa5985f491ac6f929409de18624f4` after verifying [CI #693](https://github.com/MinhQuun/OurSpace/actions/runs/48986129464) SUCCESS, including PostgreSQL and authenticated desktop/mobile regression. Fresh full M01 also passed24/24. This closes this finding's scope, not the broader P0 gaps.
 - Affected files: `src/modules/photobooks/features/books/editor/advanced-layout-editor.tsx`
 - Introduced in commit: `8207e32a` (layout command retry path; retained at `a35a17a`)
 - Last reviewed commit: `a35a17a5f480b4a9535dc10bf8ab9076eaac1dd5`
@@ -300,6 +301,8 @@ Chỉ mục trạng thái: [04_OURSPACE_REVIEW_FINDINGS.md](../04_OURSPACE_REVIE
 - Regression: The authenticated two-session Playwright test simulates a committed layout PATCH whose response is lost, clicks Retry, and asserts that the second PATCH has the same command/payload, a different lease token, and only one database version increment.
 - Additional local evidence (2026-12-11, Stage 05.73): the complete authenticated M01 directory passed 22/22, including this two-session retry on desktop and mobile, on fresh synthetic `ourspace_stage05_m01qa_20261211` with default request policies and local Storage. No independent reviewer or CI confirmation was available; status remains `FIXED_PENDING_REVIEW`.
 - Verification: `npm run typecheck`, targeted ESLint, and Knowns diagnostics pass. The authenticated two-session app E2E now passes on desktop and mobile (2/2) against an isolated, freshly migrated synthetic database. The WebSocket proxy forwards server frames back to the editor; after the long conflict/canvas sequence, both sessions reload and verify the canonical saved content before the subsequent Page Manager scenario. The retry assertions pass on both projects. Keep `FIXED_PENDING_REVIEW` until CI and independent review confirm the regression.
+- Independent review identified an additional selection-change case: the pending layout command for A could be retried with B's lease and URL. A desktop regression reproduced failure after switching layers. Commit `55ed92b518aa67bc8fb1af75da4c01ba54709b17` binds the lease, URL, saved baseline and draft cleanup to the retained command. The revised scenario passed desktop/mobile 2/2. An independent reviewer confirmed this specific fix, while also identifying REV-0036. CI #688 on 55ed92b is running; final-source CI and broader review remain pending.
+- CI #688 subsequently completed successfully on `55ed92b`. A further local desktop/mobile regression also aborts the first request before the server receives it, switches selection, retries, and checks the original target is updated while the other layer's database layout stays unchanged. It passed 2/2 on the current follow-up source. These results precede final-source CI and the remaining independent review.
 
 
 ### REV-0035 — A session can expire while waiting and still acquire or change an element lease
@@ -309,7 +312,8 @@ Chỉ mục trạng thái: [04_OURSPACE_REVIEW_FINDINGS.md](../04_OURSPACE_REVIE
 - Related Task: OS-55GKKR
 - Related BRD: M01 §§8.2–8.4; session-bound object coordination
 - Severity: MEDIUM
-- Status: FIXED_PENDING_REVIEW
+- Status: VERIFIED_FIXED
+- Final verification (2026-12-13): authorized independent reviewer confirmed acquire/renew/release wall-clock expiry and contention regressions on `99224cd588afa5985f491ac6f929409de18624f4`, independently verifying [CI #693](https://github.com/MinhQuun/OurSpace/actions/runs/48986129464) SUCCESS with full PostgreSQL/migrations and M01 browser gates.
 - Affected functions: `app_internal.acquire_photobook_element_edit_lease`, `app_internal.renew_photobook_element_edit_lease`, `app_internal.release_photobook_element_edit_lease`
 - Local detection commit: `891601dc9b9aaf3028f3e55041f4f8bd13357dd8`
 - Evidence: In a disposable synthetic database built from that commit, hold the object's advisory lock, start acquire with a valid session, set the session to expire one second later, then release the lock. The result was `expired_session=t; acquire_after_lock_wait=t; live_leases=1`.
@@ -321,3 +325,17 @@ Chỉ mục trạng thái: [04_OURSPACE_REVIEW_FINDINGS.md](../04_OURSPACE_REVIE
 - Local regression: Before the migration, `test_m01_element_lease_rechecks_session_expiry_after_lock_wait` failed all three acquire/renew/release subcases (39.309 seconds). With the migration, that test and the existing comprehensive lease authorization/exclusivity test passed 2/2 in 70.154 seconds. The new test verifies the session expires after the waiting statement begins, all operations reject after lock release, and lease rows are unchanged. Full isolated final gates are still running.
 - Review state: Fixed with local regression evidence; independent review and final gate confirmation pending. No CI or reviewer sign-off is claimed.
 - Local follow-up at pushed source `2b39a3f`: the prior isolated full suite finished 102/102, then both lease regressions passed again 2/2 after the domain-schema rename. Current authenticated M01 E2E passed 22/22 (desktop 11/11, mobile 11/11). A Linux migration portability failure in CI #686 was corrected in the runner with a binary-LF fresh-install/replay regression, passing 1/1. Actual CI #687 and the final-source full PostgreSQL suite are active. Independent reviewer confirmation is still pending.
+- Subsequent evidence: the full 2b39a3f PostgreSQL suite passed 104/104 and CI #687 completed successfully. An independent reviewer inspected the three session-expiry checks, contention regression and CI #688 and confirmed the fix for the recorded REV-0035 scope. CI #689 on the later source is pending. These results precede the retry fixes below.
+
+### REV-0036 — Retrying a transform can clear another layer's local rotation draft
+
+- Stage: Stage 05
+- Module: M01 Photobook — Advanced Canvas
+- Related Task: OS-GJ9H88
+- Severity: MEDIUM
+- Status: VERIFIED_FIXED
+- Final verification (2026-12-13): authorized independent reviewer confirmed retained-target bookkeeping and rebased layer-order history on `99224cd588afa5985f491ac6f929409de18624f4` after independently verifying [CI #693](https://github.com/MinhQuun/OurSpace/actions/runs/48986129464) SUCCESS. Desktop/mobile regression retains the other layer's draft and verifies peer-added layer Retry/Undo/Redo positions. Broader personal-history coverage is separately tracked in the [P0 gap audit](Stage-05-P0-Gap-Audit.md).
+- Independent reviewer observed that transform retry sends the retained command to its original element, while local saved-transform bookkeeping and draft deletion used the currently selected element. Selecting B after an ambiguous save of A could clear B's unsaved rotation draft and assign B the wrong local baseline.
+- Resolution: `3c9efbcdaf59d53dbce30aac1ff0fe6a27ce62de` keys bookkeeping and draft cleanup by the retained command's element and uses the retained history result for a retry's layer order. Desktop/mobile authenticated regression creates a draft for B, loses the response to A's committed transform, selects B, retries A and checks B's draft is retained. The full scenario passed 2/2 after the fixture restored B's original value. Lint, typecheck and build passed. Reviewer and CI for this commit are pending; no pre-fix failure of this precise assertion is claimed.
+- Further independent review found the retained history order could be computed from the old layer list before the first request rebases against the current Page. A follow-up change updates the pending history after the rebase, but a controlled concurrent-layer regression and review are still required. The finding remains open.
+- Follow-up `597dd1a21b10190cf7f7f4803b07bd9276678c6c` updates retained history using the rebased result. Authenticated desktop/mobile regression adds a third layer while the editor list is stale and verifies the target position after Retry, Undo and Redo as 2/0/2; both passed. A separate reviewer inspected the fix and test and found no further defect in that path. A subsequent independent write is not explicitly covered. CI #689 for this source is pending, as are the broader Stage 05 review and remaining P0 tasks.

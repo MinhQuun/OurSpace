@@ -1,7 +1,7 @@
 ---
 id: OS-V4PEPA
 title: Stage05.50 — M01 broadcast durable Page changes to active collaborators
-status: in-review
+status: done
 priority: high
 labels:
   - stage05
@@ -14,7 +14,8 @@ labels:
   - desktop
   - mobile
 createdAt: '2026-12-08T13:38:40.353Z'
-updatedAt: '2026-12-08T13:50:12.530Z'
+updatedAt: '2026-12-12T04:15:09.855Z'
+completedAt: '2026-12-12T04:15:09.855Z'
 timeSpent: 0
 parent: OS-P6KX1A
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -58,5 +59,7 @@ Extend the authenticated Photobook collaboration room so edits already committed
 2026-12-08: Implementation in progress in the worktree: transactional PostgreSQL Page notification, authorized Hocuspocus room invalidation, client refresh and a draft guard. Added DB/WebSocket and peer canvas E2E assertions. Local lint, typecheck and production build pass; full fresh-database integration suite is still running (session 4857). This slice has not yet passed integration/E2E, has not been committed or pushed, and requires review of reconnect, draft preservation and revocation races before acceptance. Do not mark any AC complete yet.
 
 2026-12-08: Local targeted fresh-PostgreSQL/WebSocket regression passed after adding transactional commit/rollback notification and revoked-recipient checks. Targeted authenticated two-session Playwright passed 2/2 desktop/mobile against isolated ourspace_codex_test, including peer layout update, preservation of an unsaved local canvas draft, existing text convergence/reconnect/undo and revoke. Lint, typecheck and production build (108 routes) passed. Notification bridge resubscribes after a database listener failure and invalidates active authorized rooms; independent forced-listener-disconnect coverage remains a follow-up. Full test:db continues in session 4857; this bounded slice does not complete M01 realtime P0.
+
+Individual acceptance2026-12-12. AC1 inspected0229 pg_notify AFTER UPDATE transaction and compact Book/Page identifiers. AC2 inspected broadcastPageChange recipient authorizeSession generation/ACL recheck and close4403 before stateless broadcast. AC3 checked current guarded loadBook pre-request/pre-replacement deferral and authenticated no-store projection. AC4/5 mapped current two-account desktop/mobile durable-canvas refresh, unsaved-draft preservation and revoke scenario plus collaboration probe commit/rollback, other-Book isolation, denied sessions and forced listener termination/reconnect. These pass in fullM01 22/22 on084e444 and PostgreSQL104/104/CI689; source independently reviewed througha35a17a and later through409cfdc. Earlier note's listener-disconnect follow-up is now explicitly covered by pg_terminate_backend regression. Five scoped criteria accepted; final Stage05 source gates remain open.
 <!-- SECTION:NOTES:END -->
 
