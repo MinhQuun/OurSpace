@@ -168,6 +168,24 @@ test("image appearance preserves drafts, peer geometry, and exact history retrie
     await expect(printedFrame).toHaveCSS("opacity", "0.7");
     await expect(printedFrame).toHaveCSS("border-top-width", "12px");
     await page.evaluate(() => { window.print = () => { document.body.dataset.printInvoked = "true"; }; });
+    // A transient final authorization failure must never be mislabeled as a revocation
+    // or open print. The user can explicitly prepare again when service recovers.
+    for (const [status, message] of [
+      [429, "Đã gửi quá nhiều yêu cầu. Vui lòng chờ rồi chuẩn bị PDF lại."],
+      [503, "Chưa thể kiểm tra quyền và nội dung. Hãy chuẩn bị PDF lại."],
+    ] as const) {
+      await page.route(`**/api/photobooks/${bookId}`, async (route) => {
+        await route.fulfill({ status, json: { error: status === 429 ? "rate_limited" : "unavailable" } });
+      });
+      page.once("dialog", (dialog) => dialog.accept());
+      await page.getByRole("button", { name: "In / lưu PDF" }).click();
+      await expect(page.getByRole("status").filter({ hasText: message })).toBeVisible();
+      await expect(page.getByRole("button", { name: "In / lưu PDF" })).toBeDisabled();
+      await expect(page.locator("body")).not.toHaveAttribute("data-print-invoked", "true");
+      await page.unroute(`**/api/photobooks/${bookId}`);
+      await page.getByRole("button", { name: "Kiểm tra và chuẩn bị PDF" }).click();
+      await expect(page.getByRole("button", { name: "In / lưu PDF" })).toBeEnabled();
+    }
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "In / lưu PDF" }).click();
     await expect(page.locator("body")).toHaveAttribute("data-print-invoked", "true");

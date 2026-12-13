@@ -2086,9 +2086,34 @@ test("photobook library creates a private book and hides it from another account
     await page.evaluate(() => {
       window.print = () => { document.body.dataset.printInvoked = "true"; };
     });
-    page.once("dialog", (dialog) => dialog.accept());
-    await page.getByRole("button", { name: "In / lưu PDF" }).click();
-    await expect(page.locator("body")).toHaveAttribute("data-print-invoked", "true");
+    const printResponses: Array<{ status: number; body: string }> = [];
+    const capturePrintResponse = async (response: import("@playwright/test").Response) => {
+      if (response.url().endsWith("/api/photobooks/" + bookId) &&
+        response.request().method() === "GET") {
+        printResponses.push({ status: response.status(), body: await response.text().catch(() => "<unavailable>") });
+      }
+    };
+    page.on("response", capturePrintResponse);
+    const printConfirmation = page.waitForEvent("dialog").then(async (dialog) => {
+      expect(dialog.type()).toBe("confirm");
+      expect(dialog.message()).toContain("PDF");
+      await dialog.accept();
+    });
+    try {
+      await page.getByRole("button", { name: "In / lưu PDF" }).click();
+      await printConfirmation;
+      await expect(page.locator("body")).toHaveAttribute("data-print-invoked", "true");
+    } catch (error) {
+      const feedback = await page.locator("[data-pdf-export]").getByRole("status").allTextContents();
+      await test.info().attach("pdf-print-diagnostics", {
+        body: JSON.stringify({ responses: printResponses, feedback }, null, 2),
+        contentType: "application/json",
+      });
+      console.info("[photobook-pdf-print-failure]", JSON.stringify({ responses: printResponses, feedback }));
+      throw error;
+    } finally {
+      page.off("response", capturePrintResponse);
+    }
     const pdf = await page.pdf({ printBackground: true, preferCSSPageSize: true });
     expect(pdf.subarray(0, 5).toString("ascii")).toBe("%PDF-");
     const pdfSource = pdf.toString("latin1");

@@ -179,7 +179,11 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
       });
       if (!response.ok) {
         setPrepared(false);
-        setMessage("Quyền đọc sách đã thay đổi. Không thể tạo PDF từ nội dung này.");
+        setMessage(response.status === 401 || response.status === 403 || response.status === 404
+          ? "Quyền đọc sách đã thay đổi. Không thể tạo PDF từ nội dung này."
+          : response.status === 429
+            ? "Đã gửi quá nhiều yêu cầu. Vui lòng chờ rồi chuẩn bị PDF lại."
+            : "Chưa thể kiểm tra quyền và nội dung. Hãy chuẩn bị PDF lại.");
         return;
       }
       const data = await response.json() as { book?: PdfBook };

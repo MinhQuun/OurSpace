@@ -2,6 +2,8 @@
 
 ## Review Overview
 
+- Current follow-up: evidence checkpoint71bb528 was pushed; CI694 failed the mobile library PDF print marker after all gates through PostgreSQL passed. The separate reviewer approved the three-file PDF error-classification/diagnostic follow-up and independently confirmed desktop/mobile2/2 plus mobile library1/1. Original failure cause remains unproven, and new exact-source CI is required. Copy/Paste is in progress and unreviewed; Stage05 remains IN_PROGRESS.
+
 - Latest committed Stage 05 source: `9bf4c43d072ac69258bcc4a5601d2f756e469a15`, image appearance and printed Canvas correction. Independent source review approved; fresh M01 passed26/26, final Reader2/2 and committed recovery2/2. Push/exact-source CI remain pending. The preceding remote checkpoint `99224cd588afa5985f491ac6f929409de18624f4` was reverified on 2026-12-13; its CI #693 completed SUCCESS, independently confirmed. The reviewer inspected all 25 preceding commits after `a35a17a`; cross-domain migration review is limited to M01 effects. REV-0034/0035/0036 are VERIFIED_FIXED. The full BRD audit identified18 P0 capability groups: image appearance is in review and17 remain todo. See [scope and commit ledger](ReviewFindings/History/2026-12-12.md) and [remaining scope](ReviewFindings/Stage-05-P0-Gap-Audit.md). The earlier whole-repository review below remains its own checkpoint.
 
 - Last whole-repository reviewed commit: `a35a17a5f480b4a9535dc10bf8ab9076eaac1dd5` (`docs(m05): record event attendance verification`)
