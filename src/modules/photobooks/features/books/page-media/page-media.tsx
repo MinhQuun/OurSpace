@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import styles from "./page-media.module.css";
+import { photobookImageFrameStyle } from "../image-style/image-style";
 import { parsePhotobookImageCrop, photobookImageCropStyle, type PhotobookImageCrop } from "../typography";
 
 type Variant = { id: string; mimeType: string };
@@ -250,6 +251,7 @@ export default function PhotobookPageMedia({
               {unavailable.includes(image.id) ? (
                 <p className={styles.unavailable} role="status">Ảnh không còn khả dụng hoặc quyền truy cập đã thay đổi.</p>
               ) : (
+                <div data-image-frame style={photobookImageFrameStyle(image)}>
                 <Image
                   src={image.variantId
                     ? `/api/media/variants/${encodeURIComponent(image.variantId)}`
@@ -261,6 +263,7 @@ export default function PhotobookPageMedia({
                   style={photobookImageCropStyle(image.crop)}
                   onError={() => setUnavailable((current) => current.includes(image.id) ? current : [...current, image.id])}
                 />
+                </div>
               )}
               {canEdit && (
                 <button

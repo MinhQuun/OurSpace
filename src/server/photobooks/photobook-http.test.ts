@@ -34,6 +34,7 @@ function createHandler(options?: {
     acquirePageElementEditLease: vi.fn(async () => ({ acquired: true, expiresAt: "2026-12-09T03:00:00.000Z" })),
     renewPageElementEditLease: vi.fn(async () => ({ renewed: true })),
     releasePageElementEditLease: vi.fn(async () => ({ released: true })),
+    setPageImageStyle: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     updatePageImageCrop: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     updatePageTransform: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     updatePageElementState: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
@@ -663,6 +664,34 @@ describe("photobook HTTP boundary", () => {
     expect(await response.json()).toEqual({ pageId });
     expect(photobooks.addPageShape).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, input);
     expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+  });
+
+  it("authorizes image appearance through same-origin authenticated edit budgets", async () => {
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const elementId = "50000000-0000-4000-8000-000000000001";
+    const input = { commandId: bookId, expectedVersion: 4, borderColor: "#aabbcc",
+      borderWidth: 2, opacity: 0, confirmed: true, leaseToken: "A".repeat(43) };
+    const path = `/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}/image-style`;
+    const { handler, photobooks, budgets } = createHandler();
+    const response = await handler.pageImageStylePATCH(request(path, { method: "PATCH", body: input }),
+      bookId, pageId, elementId);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    expect(photobooks.setPageImageStyle).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, elementId, input);
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+    for (const [options, headers, expected] of [
+      [{ authenticated: false }, {}, 401],
+      [{ allowed: false }, {}, 429],
+      [{}, { origin: "https://external.example" }, 403],
+    ] as const) {
+      const denied = createHandler(options);
+      expect((await denied.handler.pageImageStylePATCH(
+        request(path, { method: "PATCH", body: input, headers }), bookId, pageId, elementId,
+      )).status).toBe(expected);
+      expect(denied.photobooks.setPageImageStyle).not.toHaveBeenCalled();
+    }
+    expect((await handler.pageImageStylePATCH(request(path + "?extra=1", { method: "PATCH", body: input }),
+      bookId, pageId, elementId)).status).toBe(400);
   });
 
   it("authenticates and rate-limits updates to a selected Page shape", async () => {

@@ -264,7 +264,7 @@
 
   .page,
   .document[data-orientation="landscape"] .page {
-    width: auto;
+    width: 100%;
     min-height: 0;
     height: 267mm;
     overflow: hidden;

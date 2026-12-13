@@ -11,6 +11,21 @@ const before: CanvasSnapshot = {
 };
 
 describe("Advanced Canvas safe per-session history", () => {
+  it("undoes image appearance without rejecting peer geometry and rejects peer appearance changes", () => {
+    const original = { ...before, imageStyle: { opacity: 1, borderColor: "#000000", borderWidth: 0 } };
+    const after = { ...original, imageStyle: { opacity: 0, borderColor: "#ABCDEF", borderWidth: 12 } };
+    const entry: CanvasHistoryEntry = { elementId: "image-1", kind: "image-style", before: original, after };
+    const peer = { ...after, layout: { ...before.layout, width: 0.8 }, rotation: 35,
+      crop: { zoom: 1.5, x: 0.2, y: -0.1 } };
+    expect(matchesCanvasHistoryTarget(peer, entry, "undo")).toBe(true);
+    expect(matchesCanvasHistoryTarget(original, entry, "redo")).toBe(true);
+    for (const imageStyle of [
+      { ...after.imageStyle, opacity: 0.5 },
+      { ...after.imageStyle, borderColor: "#112233" },
+      { ...after.imageStyle, borderWidth: 4 },
+      undefined,
+    ]) expect(matchesCanvasHistoryTarget({ ...peer, imageStyle }, entry, "undo")).toBe(false);
+  });
   it.each([
     ["layout", { ...before, layout: { ...before.layout, x: 0.35 } }, { ...before, layout: { ...before.layout, x: 0.7 } }],
     ["transform", { ...before, rotation: 45, layerOrder: 2 }, { ...before, rotation: 90, layerOrder: 2 }],

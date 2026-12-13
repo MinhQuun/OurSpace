@@ -1,3 +1,5 @@
+import type { PhotobookImageStyle } from "../image-style/image-style";
+
 export type CanvasLayout = { x: number; y: number; width: number; height: number };
 export type CanvasImageCrop = { zoom: number; x: number; y: number };
 
@@ -8,9 +10,10 @@ export type CanvasSnapshot = {
   hidden: boolean;
   locked: boolean;
   crop?: CanvasImageCrop;
+  imageStyle?: PhotobookImageStyle;
 };
 
-export type CanvasHistoryKind = "layout" | "transform" | "state" | "crop" | "delete";
+export type CanvasHistoryKind = "layout" | "transform" | "state" | "crop" | "delete" | "image-style";
 
 export type CanvasHistoryEntry = {
   elementId: string;
@@ -39,6 +42,12 @@ export function matchesCanvasHistoryTarget(
   if (entry.kind === "crop") {
     return current.crop?.zoom === expected.crop?.zoom && current.crop?.x === expected.crop?.x &&
       current.crop?.y === expected.crop?.y;
+  }
+  if (entry.kind === "image-style") {
+    return !!current.imageStyle && !!expected.imageStyle &&
+      current.imageStyle.opacity === expected.imageStyle.opacity &&
+      current.imageStyle.borderColor === expected.imageStyle.borderColor &&
+      current.imageStyle.borderWidth === expected.imageStyle.borderWidth;
   }
   if (entry.kind === "delete") return false;
   return current.hidden === expected.hidden && current.locked === expected.locked;

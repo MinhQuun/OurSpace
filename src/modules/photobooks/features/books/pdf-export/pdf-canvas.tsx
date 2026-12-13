@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { photobookImageFrameStyle } from "../image-style/image-style";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { getPhotobookCanvasElements } from "../page-layout";
 import { photobookImageCropStyle, photobookTypographyStyle } from "../typography";
@@ -55,7 +56,7 @@ export default function PdfCanvas({ pageId, elements, orientation, attempt, prep
                   borderWidth: element.borderWidth, borderRadius: element.shape === "ellipse" ? "50%" : 0,
                   opacity: element.opacity }} />
               ) : (
-                <div className={styles.layoutImage}>
+                <div className={styles.layoutImage} data-image-frame style={photobookImageFrameStyle(element)}>
                   <Image src={attempt ? `${source}?pdfAttempt=${attempt}` : source}
                     alt="Ảnh trong bản xuất PDF" fill unoptimized loading={prepared ? "eager" : "lazy"}
                     data-pdf-image={key} style={photobookImageCropStyle(element.crop)}

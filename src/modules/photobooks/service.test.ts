@@ -16,7 +16,47 @@ describe("PhotobookService", () => {
   const query = vi.fn();
   const service = new PhotobookService({ query } as never);
 
-  beforeEach(() => query.mockReset());
+  beforeEach(() => { query.mockReset(); });
+
+  it("validates image appearance, hashes the lease and preserves database denial/conflict results", async () => {
+    const pageId = "30000000-0000-4000-8000-000000000001";
+    const elementId = "40000000-0000-4000-8000-000000000001";
+    const leaseToken = Buffer.alloc(32, 12).toString("base64url");
+    const input = { commandId, expectedVersion: 8, opacity: 0, borderColor: "#aabbcc",
+      borderWidth: 24, confirmed: true, leaseToken };
+    query.mockResolvedValue({ rows: [{ set_photobook_canvas_image_style: pageId }] });
+    await expect(service.setPageImageStyle(token, bookId, pageId, elementId, input))
+      .resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.set_photobook_canvas_image_style($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 8, elementId,
+        0, "#aabbcc", 24, true, createHash("sha256").update(leaseToken).digest("hex")],
+    );
+    for (const change of [
+      { opacity: -0.1 }, { opacity: 1.1 }, { opacity: NaN }, { opacity: Infinity },
+      { borderWidth: -1 }, { borderWidth: 25 }, { borderWidth: 0.5 },
+      { borderColor: "url(https://example.test)" }, { borderColor: "#abc" },
+      { confirmed: false }, { expectedVersion: 0 }, { leaseToken: "" },
+      { crop: { zoom: 2 } }, { mediaId: elementId },
+    ]) {
+      query.mockClear();
+      await expect(service.setPageImageStyle(token, bookId, pageId, elementId, { ...input, ...change }))
+        .rejects.toMatchObject({ kind: "invalid_input" });
+      expect(query).not.toHaveBeenCalled();
+    }
+    for (const [code, kind] of [["42501", "denied"], ["40001", "conflict"], ["22023", "invalid_input"]] as const) {
+      query.mockRejectedValue({ code });
+      await expect(service.setPageImageStyle(token, bookId, pageId, elementId, input))
+        .rejects.toMatchObject({ kind });
+    }
+    for (const reason of ["denied", "conflict", "invalid_input"] as const) {
+      const failure = new DatabaseUnavailableError(reason);
+      expect(failure.reason).toBe(reason);
+      query.mockRejectedValueOnce(failure);
+      await expect(service.setPageImageStyle(token, bookId, pageId, elementId, input))
+        .rejects.toMatchObject({ kind: reason });
+    }
+  });
 
   it("hashes the active session and creates a trimmed private-book command", async () => {
     query.mockResolvedValue({ rows: [{ id: bookId }] });

@@ -1237,6 +1237,56 @@ export class PhotobookService {
       throw error;
     }
   }
+  async setPageImageStyle(
+    session: string,
+    bookId: string,
+    pageId: string,
+    elementId: string,
+    input: unknown,
+  ): Promise<{ pageId: string }> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId) || !uuid(pageId) || !uuid(elementId) ||
+      !input || typeof input !== "object" || Array.isArray(input)) {
+      throw new AuthProviderError("invalid_input");
+    }
+    const value = input as Record<string, unknown>;
+    if (Object.keys(value).some((key) => ![
+      "commandId", "expectedVersion", "opacity", "borderColor", "borderWidth",
+      "confirmed", "leaseToken",
+    ].includes(key)) ||
+      !uuid(value.commandId) ||
+      !Number.isSafeInteger(value.expectedVersion) || Number(value.expectedVersion) < 1 ||
+      typeof value.opacity !== "number" || !Number.isFinite(value.opacity) ||
+      value.opacity < 0 || value.opacity > 1 ||
+      typeof value.borderColor !== "string" || !/^#[0-9a-fA-F]{6}$/.test(value.borderColor) ||
+      !Number.isInteger(value.borderWidth) || Number(value.borderWidth) < 0 ||
+      Number(value.borderWidth) > 24 || value.confirmed !== true) {
+      throw new AuthProviderError("invalid_input");
+    }
+    const leaseHash = leaseTokenDigest({ leaseToken: value.leaseToken });
+    try {
+      const result = await this.db.query<{ set_photobook_canvas_image_style: string }>(
+        "SELECT app_internal.set_photobook_canvas_image_style($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+        [tokenHash, value.commandId, bookId, pageId, value.expectedVersion, elementId,
+          value.opacity, value.borderColor, value.borderWidth, value.confirmed, leaseHash],
+      );
+      if (result.rows[0]?.set_photobook_canvas_image_style !== pageId) {
+        throw new AuthProviderError("denied");
+      }
+      return { pageId };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (reason === "denied" || reason === "conflict" || reason === "invalid_input") {
+        throw new AuthProviderError(reason);
+      }
+      const code = (error as { code?: string }).code;
+      if (code === "22023" || code === "22003") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
 
   async setPageBackground(
     session: string,

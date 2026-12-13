@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { photobookImageFrameStyle } from "../image-style/image-style";
 import { useEffect, useRef, useState } from "react";
 import { getPhotobookCanvasElements } from "../page-layout";
 import { photobookImageCropStyle, photobookTypographyStyle } from "../typography";
@@ -98,7 +99,7 @@ export default function PhotobookReaderCanvas({ elements, orientation, backgroun
                     borderRadius: element.shape === "ellipse" ? "50%" : 0,
                     opacity: element.opacity }} />
                 ) : (
-                  <div className={styles.image}>
+                  <div className={styles.image} data-image-frame style={photobookImageFrameStyle(failedImages.includes(element.id) ? null : element)}>
                     {failedImages.includes(element.id) ? (
                       <p role="status">Ảnh không còn khả dụng hoặc quyền truy cập đã thay đổi.</p>
                     ) : (
