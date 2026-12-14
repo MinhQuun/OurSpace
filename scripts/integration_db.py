@@ -6040,6 +6040,359 @@ COMMIT;""",self.database)
                 for table in ('command_receipts','audit_events','outbox'):
                     self.assertEqual(sql(f"SELECT count(*) FROM app_internal.{table} WHERE command_id='{command}';",self.database),'0')
 
+    def test_m01_canvas_copy_history_preserves_peers_media_and_publications(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        other='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE account_platform.accounts SET state='active'; GRANT USAGE ON SCHEMA app_internal TO ourspace_runtime;",self.database)
+        for actor,token in [(owner,'a'),(other,'b')]:
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),clock_timestamp()+interval '1 hour');",self.database)
+        books=[]
+        for title in ('Source','History'):
+            book=sql(f"SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','{title}',NULL,'portrait');",self.database)
+            books.append((book,sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)))
+        source_book,source_page=books[0]; book,page=books[1]
+        media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Original image','image/jpeg','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
+        original_media=sql(f"SELECT row_to_json(m) FROM media_library.media m WHERE id='{media}';",self.database)
+        elements=[
+            dict(id=str(uuid.uuid4()),type='text',role='canvas',text='Copied text',locked=True),
+            dict(id=str(uuid.uuid4()),type='sticker',role='canvas',emoji='🌸'),
+            dict(id=str(uuid.uuid4()),type='shape',role='canvas',shape='ellipse',fillColor='#123456',borderColor='#ABCDEF',borderWidth=2,opacity=.6),
+            dict(id=str(uuid.uuid4()),type='image',mediaId=media,variantId=None,crop=dict(zoom=1.3,x=.1,y=0),opacity=.7),
+        ]
+        sql(f"UPDATE photobooks.pages SET content='{json.dumps(dict(elements=elements))}'::jsonb WHERE id='{source_page}';",self.database)
+        def version():
+            return sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database)
+        def content():
+            return json.loads(sql(f"SELECT content->'elements' FROM photobooks.pages WHERE id='{page}';",self.database))
+        source_before=sql(f"SELECT content FROM photobooks.pages WHERE id='{source_page}';",self.database)
+        publication=sql(f"SELECT app_internal.publish_photobook(repeat('a',64),'{uuid.uuid4()}','{book}',(SELECT version FROM photobooks.photobooks WHERE id='{book}'),true);",self.database)
+        snapshot=sql(f"SELECT row_to_json(p) FROM photobooks.photobook_publications p WHERE id='{publication}';",self.database)
+        copied=[]
+        for element in elements:
+            command,target=str(uuid.uuid4()),str(uuid.uuid4())
+            sql(f"SET ROLE ourspace_runtime; SELECT app_internal.copy_photobook_canvas_element(repeat('a',64),'{command}','{book}','{page}',{version()},'{target}','{source_book}','{source_page}','{element['id']}',1,true);",self.database)
+            copied.append((command,target))
+        peer=dict(id=str(uuid.uuid4()),type='text',role='canvas',text='Peer must survive',locked=True)
+        sql(f"UPDATE photobooks.pages SET content=jsonb_set(content,'{{elements}}',(content->'elements')||'{json.dumps([peer])}'::jsonb),version=version+1 WHERE id='{page}';",self.database)
+        frozen=content()
+        def lease(target,token='a'):
+            digest=hashlib.sha256(uuid.uuid4().bytes).hexdigest()
+            self.assertEqual(sql(f"SET ROLE ourspace_runtime; SELECT acquired FROM app_internal.acquire_photobook_element_edit_lease(repeat('{token}',64),'{book}','{page}','{target}','{digest}');",self.database),'t')
+            return digest
+        def history(copy,target,present,history_version,command=None,expected=None,digest=None,token='a'):
+            return sql(f"""SET ROLE ourspace_runtime; SELECT app_internal.set_photobook_copy_presence(
+repeat('{token}',64),'{command or uuid.uuid4()}','{book}','{page}',{expected or version()},
+'{copy}',{history_version},{str(present).lower()},true,'{digest or '0'*64}');""",self.database)
+        for copy,target in copied:
+            with self.subTest(target=target):
+                before=content()
+                command=str(uuid.uuid4()); expected=version(); digest=lease(target)
+                with self.assertRaises(subprocess.CalledProcessError): history(copy,target,False,1,digest='0'*64)
+                with self.assertRaises(subprocess.CalledProcessError): history(copy,target,False,1,digest=digest,token='b')
+                self.assertEqual(history(copy,target,False,1,command,expected,digest),page)
+                self.assertEqual(history(copy,target,False,1,command,expected,'0'*64),page)
+                self.assertEqual(content(),[item for item in before if item['id']!=target])
+                for table in ('command_receipts','audit_events','outbox'):
+                    self.assertEqual(sql(f"SELECT count(*) FROM app_internal.{table} WHERE command_id='{command}';",self.database),'1')
+                sql(f"SELECT app_internal.release_photobook_element_edit_lease(repeat('a',64),'{book}','{page}','{target}','{digest}');",self.database)
+                digest=lease(target)
+                # Media deletion permits undo, but restoring a newly inaccessible
+                # reference must fail, including when the client has a valid lease.
+                if target==copied[-1][1]:
+                    self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE placement_id='{target}' AND revoked_at IS NULL;",self.database),'0')
+                    sql(f"UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
+                    with self.assertRaises(subprocess.CalledProcessError): history(copy,target,True,2,digest=digest)
+                    sql(f"UPDATE account_platform.resources SET deleted_at=NULL WHERE id='{media}';",self.database)
+                command=str(uuid.uuid4()); expected=version()
+                self.assertEqual(history(copy,target,True,2,command,expected,digest),page)
+                self.assertEqual(history(copy,target,True,2,command,expected,'0'*64),page)
+                self.assertEqual(content(),before)
+                with self.assertRaises(subprocess.CalledProcessError): history(copy,target,False,1,digest=digest)
+                sql(f"SELECT app_internal.release_photobook_element_edit_lease(repeat('a',64),'{book}','{page}','{target}','{digest}');",self.database)
+        self.assertEqual(content(),frozen)
+        self.assertEqual(sql(f"SELECT row_to_json(p) FROM photobooks.photobook_publications p WHERE id='{publication}';",self.database),snapshot)
+        self.assertEqual(sql(f"SELECT status FROM photobooks.photobooks WHERE id='{book}';",self.database),'draft')
+        self.assertEqual(sql(f"SELECT content FROM photobooks.pages WHERE id='{source_page}';",self.database),source_before)
+        self.assertEqual(sql(f"SELECT row_to_json(m) FROM media_library.media m WHERE id='{media}';",self.database),original_media)
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{page}' AND revoked_at IS NULL;",self.database),'1')
+        # A peer's change to this copy must prevent old history from deleting it.
+        copy,target=copied[-1]; digest=lease(target)
+        sql(f"""UPDATE photobooks.pages SET content=jsonb_set(content,'{{elements}}',(
+SELECT jsonb_agg(CASE WHEN item->>'id'='{target}' THEN item||'{{"opacity":0.2}}'::jsonb ELSE item END ORDER BY ord)
+FROM jsonb_array_elements(content->'elements') WITH ORDINALITY entry(item,ord))),version=version+1 WHERE id='{page}';""",self.database)
+        before=content()
+        with self.assertRaises(subprocess.CalledProcessError): history(copy,target,False,3,digest=digest)
+        self.assertEqual(content(),before)
+
+    def test_m01_canvas_copy_serializes_retries_opposite_copies_and_session_expiry(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        sql("UPDATE account_platform.accounts SET state='active'; GRANT USAGE ON SCHEMA app_internal TO ourspace_runtime;",self.database)
+        token=hashlib.sha256(uuid.uuid4().bytes).hexdigest()
+        session=str(uuid.uuid4())
+        sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{session}','{owner}','{token}',clock_timestamp()+interval '1 hour');",self.database)
+        books=[]
+        for label in ('Source','Destination'):
+            book=sql(f"SELECT app_internal.register_photobook('{token}','{uuid.uuid4()}','{label}',NULL,'portrait');",self.database)
+            page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+            element=str(uuid.uuid4())
+            sql(f"""UPDATE photobooks.pages SET content=jsonb_build_object('elements',jsonb_build_array(
+jsonb_build_object('id','{element}','type','text','role','canvas','text','{label}'))) WHERE id='{page}';""",self.database)
+            books.append((book,page,element))
+        def version(page):
+            return sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database)
+        def command(source,destination,identity,target):
+            return f"""SET ROLE ourspace_runtime; SET statement_timeout='15s';
+SELECT app_internal.copy_photobook_canvas_element('{token}','{identity}',
+'{destination[0]}','{destination[1]}',{version(destination[1])},'{target}',
+'{source[0]}','{source[1]}','{source[2]}',{version(source[1])},true);"""
+        def wait_for(application,event=None):
+            for _ in range(40):
+                predicate=f"wait_event='{event}'" if event else "wait_event_type='Lock'"
+                if sql(f"SELECT count(*) FROM pg_stat_activity WHERE datname='{self.database}' AND application_name='{application}' AND {predicate};",self.database)=='1':
+                    return
+            self.fail(f"Copy concurrency probe did not reach wait: {application}")
+        def block(workers,seconds=5):
+            name='copy_holder_'+uuid.uuid4().hex[:8]
+            future=workers.submit(sql,f"SET application_name='{name}'; BEGIN; SELECT id FROM account_platform.resources WHERE id='{min(book[0] for book in books)}' FOR UPDATE; SELECT pg_sleep({seconds}); COMMIT;",self.database)
+            wait_for(name,'PgSleep')
+            return future
+        # Two genuinely overlapping deliveries create exactly one target/receipt.
+        identity,target=str(uuid.uuid4()),str(uuid.uuid4())
+        query=command(books[0],books[1],identity,target)
+        before=int(version(books[1][1]))
+        with ThreadPoolExecutor(max_workers=3) as workers:
+            holder=block(workers)
+            a=workers.submit(sql,"SET application_name='copy_retry_a'; "+query,self.database)
+            wait_for('copy_retry_a')
+            b=workers.submit(sql,"SET application_name='copy_retry_b'; "+query,self.database)
+            wait_for('copy_retry_b')
+            holder.result(timeout=15)
+            self.assertEqual(a.result(timeout=15),books[1][1])
+            self.assertEqual(b.result(timeout=15),books[1][1])
+        self.assertEqual(int(version(books[1][1])),before+1)
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.pages p CROSS JOIN LATERAL jsonb_array_elements(p.content->'elements') item WHERE p.id='{books[1][1]}' AND item->>'id'='{target}';",self.database),'1')
+        for table in ('command_receipts','audit_events','outbox'):
+            self.assertEqual(sql(f"SELECT count(*) FROM app_internal.{table} WHERE command_id='{identity}';",self.database),'1')
+        # Both opposite-direction requests start at the same versions. Exactly one
+        # may commit; the other must report stale state, never deadlock or overwrite.
+        ids=[str(uuid.uuid4()),str(uuid.uuid4())]
+        queries=[command(books[0],books[1],ids[0],str(uuid.uuid4())),
+                 command(books[1],books[0],ids[1],str(uuid.uuid4()))]
+        with ThreadPoolExecutor(max_workers=3) as workers:
+            holder=block(workers)
+            futures=[]
+            for index,query in enumerate(queries):
+                name=f'copy_opposite_{index}'
+                futures.append(workers.submit(sql,f"SET application_name='{name}'; "+query,self.database))
+                wait_for(name)
+            holder.result(timeout=15)
+            successes=0
+            for future in futures:
+                try:
+                    future.result(timeout=15); successes+=1
+                except subprocess.CalledProcessError as error:
+                    self.assertIn('stale copy version',error.stderr)
+            self.assertEqual(successes,1)
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id IN ('{ids[0]}','{ids[1]}');",self.database),'1')
+        # A request admitted before expiry must roll back if its resource wait ends
+        # after expiry. Check all affected state, including receipts and copy record.
+        identity=str(uuid.uuid4())
+        query=command(books[0],books[1],identity,str(uuid.uuid4()))
+        state_sql=f"SELECT jsonb_agg(to_jsonb(p) ORDER BY id) FROM photobooks.pages p WHERE book_id IN ('{books[0][0]}','{books[1][0]}');"
+        before=sql(state_sql,self.database)
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            holder=block(workers,8)
+            sql(f"UPDATE account_platform.sessions SET expires_at=clock_timestamp()+interval '3 seconds' WHERE id='{session}';",self.database)
+            waiter=workers.submit(sql,"SET application_name='copy_expiry'; "+query,self.database)
+            wait_for('copy_expiry')
+            holder.result(timeout=15)
+            with self.assertRaises(subprocess.CalledProcessError) as error:
+                waiter.result(timeout=15)
+            self.assertIn('copy session expired',error.exception.stderr)
+        self.assertEqual(sql(state_sql,self.database),before)
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.canvas_element_copies WHERE command_id='{identity}';",self.database),'0')
+        for table in ('command_receipts','audit_events','outbox'):
+            self.assertEqual(sql(f"SELECT count(*) FROM app_internal.{table} WHERE command_id='{identity}';",self.database),'0')
+
+    def test_m01_canvas_copy_rechecks_source_destination_media_and_publication(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        partner='10000000-0000-4000-8000-000000000002'
+        invitation,space=[str(uuid.uuid4()) for _ in range(2)]
+        sql(f"""BEGIN;
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+COMMIT;""",self.database)
+        sql("UPDATE account_platform.accounts SET state='active'; GRANT USAGE ON SCHEMA app_internal TO ourspace_runtime;",self.database)
+        for actor,token in [(owner,'a'),(partner,'b')]:
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        def book(token):
+            result=sql(f"SELECT app_internal.register_photobook(repeat('{token}',64),'{uuid.uuid4()}','Copy authority',NULL,'portrait');",self.database)
+            return result,sql(f"SELECT id FROM photobooks.pages WHERE book_id='{result}' ORDER BY page_order LIMIT 1;",self.database)
+        source_book,source_page=book('a')
+        target_book,target_page=book('b')
+        def grant(resource,grantor,grantee,role='editor'):
+            identity=str(uuid.uuid4())
+            sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{identity}','{resource}','{grantor}','{grantee}','{space}','{role}');",self.database)
+            return identity
+        source_grant=grant(source_book,owner,partner)
+        target_grant=grant(target_book,partner,owner)
+        media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Private image','image/jpeg','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
+        image,text=[str(uuid.uuid4()) for _ in range(2)]
+        sql(f"""UPDATE photobooks.pages SET content=jsonb_build_object('elements',jsonb_build_array(
+jsonb_build_object('id','{image}','type','image','mediaId','{media}','variantId',NULL),
+jsonb_build_object('id','{text}','type','text','role','canvas','text','Protected source'))) WHERE id='{source_page}';""",self.database)
+        def version(page):
+            return int(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database))
+        def copy(token='a',element=None,command=None,target=None,expected=None,source_expected=None):
+            return sql(f"""SET ROLE ourspace_runtime; SELECT app_internal.copy_photobook_canvas_element(
+repeat('{token}',64),'{command or uuid.uuid4()}','{target_book}','{target_page}',
+{expected if expected is not None else version(target_page)},'{target or uuid.uuid4()}',
+'{source_book}','{source_page}','{element or image}',{source_expected if source_expected is not None else version(source_page)},true);""",self.database)
+        # Neither actor may silently place a private image into the other owner's Page.
+        with self.assertRaises(subprocess.CalledProcessError): copy()
+        with self.assertRaises(subprocess.CalledProcessError): copy(token='b')
+        media_grant=grant(media,owner,partner,'viewer')
+        command,target=str(uuid.uuid4()),str(uuid.uuid4())
+        expected,source_expected=version(target_page),version(source_page)
+        self.assertEqual(copy(command=command,target=target,expected=expected,source_expected=source_expected),target_page)
+        self.assertEqual(copy(command=command,target=target,expected=expected,source_expected=source_expected),target_page)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{media_grant}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): copy(command=command,target=target,expected=expected,source_expected=source_expected)
+        media_grant=grant(media,owner,partner,'viewer')
+        # A Book Editor still needs access to a private source Page.
+        sql(f"UPDATE photobooks.pages SET access_mode='private' WHERE id='{source_page}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): copy(token='b',element=text)
+        page_grant=grant(source_page,owner,partner)
+        self.assertEqual(copy(token='b',element=text),target_page)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{page_grant}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): copy(token='b',element=text)
+        # Destination Page privacy and Book revocation also apply to the source owner.
+        sql(f"UPDATE photobooks.pages SET access_mode='private' WHERE id='{target_page}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): copy(element=text)
+        grant(target_page,partner,owner)
+        self.assertEqual(copy(element=text),target_page)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{target_grant}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): copy(command=command,target=target,expected=expected,source_expected=source_expected)
+        target_grant=grant(target_book,partner,owner)
+        # Even the destination Owner may not lease another actor's absent copy.
+        partner_lease=hashlib.sha256(uuid.uuid4().bytes).hexdigest()
+        owner_lease=hashlib.sha256(uuid.uuid4().bytes).hexdigest()
+        def acquire(token,digest):
+            return sql(f"SET ROLE ourspace_runtime; SELECT acquired FROM app_internal.acquire_photobook_element_edit_lease(repeat('{token}',64),'{target_book}','{target_page}','{target}','{digest}');",self.database)
+        self.assertEqual(acquire('b',partner_lease),'t')
+        sql(f"SELECT app_internal.release_photobook_element_edit_lease(repeat('b',64),'{target_book}','{target_page}','{target}','{partner_lease}');",self.database)
+        self.assertEqual(acquire('a',owner_lease),'t')
+        self.assertEqual(sql(f"""SET ROLE ourspace_runtime; SELECT app_internal.set_photobook_copy_presence(
+repeat('a',64),'{uuid.uuid4()}','{target_book}','{target_page}',{version(target_page)},'{command}',1,false,true,'{owner_lease}');""",self.database),target_page)
+        sql(f"SELECT app_internal.release_photobook_element_edit_lease(repeat('a',64),'{target_book}','{target_page}','{target}','{owner_lease}');",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): acquire('b',partner_lease)
+        self.assertEqual(acquire('a',owner_lease),'t')
+        # Copier A still owns/reads the image, but destination owner B lost access.
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{media_grant}';",self.database)
+        redo_sql=f"""SET ROLE ourspace_runtime; SELECT app_internal.set_photobook_copy_presence(
+repeat('a',64),'{uuid.uuid4()}','{target_book}','{target_page}',{version(target_page)},'{command}',2,true,true,'{owner_lease}');"""
+        with self.assertRaises(subprocess.CalledProcessError) as denied: sql(redo_sql,self.database)
+        self.assertIn('media audience denied',denied.exception.stderr)
+        grant(media,owner,partner,'viewer')
+        self.assertEqual(sql(redo_sql,self.database),target_page)
+        sql(f"SELECT app_internal.release_photobook_element_edit_lease(repeat('a',64),'{target_book}','{target_page}','{target}','{owner_lease}');",self.database)
+        # Copy creates a Draft and never rewrites the prior publication.
+        publication=sql(f"SELECT app_internal.publish_photobook(repeat('b',64),'{uuid.uuid4()}','{target_book}',(SELECT version FROM photobooks.photobooks WHERE id='{target_book}'),true);",self.database)
+        snapshot=sql(f"SELECT row_to_json(p) FROM photobooks.photobook_publications p WHERE id='{publication}';",self.database)
+        self.assertEqual(copy(element=text),target_page)
+        self.assertEqual(sql(f"SELECT status FROM photobooks.photobooks WHERE id='{target_book}';",self.database),'draft')
+        self.assertEqual(sql(f"SELECT row_to_json(p) FROM photobooks.photobook_publications p WHERE id='{publication}';",self.database),snapshot)
+        sql(f"UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id='{source_page}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): copy(command=command,target=target,expected=expected,source_expected=source_expected)
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{target_page}' AND media_id='{media}' AND revoked_at IS NULL;",self.database),'1')
+
+    def test_m01_canvas_copy_preserves_properties_and_exact_retries(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        other='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE account_platform.accounts SET state='active'; GRANT USAGE ON SCHEMA app_internal TO ourspace_runtime;",self.database)
+        for actor,token in [(owner,'a'),(other,'b')]:
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        def make_book():
+            book=sql(f"SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Copy test',NULL,'portrait');",self.database)
+            page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+            return book,page
+        source_book,source_page=make_book()
+        target_book,target_page=make_book()
+        media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Copy image','image/jpeg','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
+        source_elements=[
+            dict(id=str(uuid.uuid4()),type='text',role='canvas',text='Text copied intact',
+                typography=dict(fontFamily='serif',fontSize=24,color='#123456',textAlign='center')),
+            dict(id=str(uuid.uuid4()),type='sticker',role='canvas',stickerId='heart',emoji='❤️'),
+            dict(id=str(uuid.uuid4()),type='shape',role='canvas',shape='ellipse',
+                fillColor='#345678',borderColor='#123456',borderWidth=3,opacity=0.4),
+            dict(id=str(uuid.uuid4()),type='image',mediaId=media,variantId=None,
+                crop=dict(zoom=1.5,x=0.1,y=-0.1),borderColor='#123456',borderWidth=4,opacity=0.7),
+        ]
+        for element in source_elements:
+            element.update(layout=dict(x=0.1,y=0.2,width=0.3,height=0.4),rotation=25,layerOrder=4,hidden=False,locked=False)
+        sql(f"UPDATE photobooks.pages SET content='{json.dumps(dict(elements=source_elements))}'::jsonb,version=version+1 WHERE id='{source_page}';",self.database)
+        def version(page):
+            return int(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database))
+        def content(page):
+            return json.loads(sql(f"SELECT content FROM photobooks.pages WHERE id='{page}';",self.database))
+        def copy(index=0,token='a',command=None,target=None,destination_book=None,destination_page=None,expected=None,source_expected=None,confirmed='true'):
+            return sql(f"""SET ROLE ourspace_runtime;
+SELECT app_internal.copy_photobook_canvas_element(repeat('{token}',64),'{command or uuid.uuid4()}',
+'{destination_book or target_book}','{destination_page or target_page}',{expected if expected is not None else version(destination_page or target_page)},
+'{target or uuid.uuid4()}','{source_book}','{source_page}','{source_elements[index]['id']}',
+{source_expected if source_expected is not None else version(source_page)},{confirmed});""",self.database)
+        # Source fallback depends on the original array index, not the append index.
+        for index,element in enumerate(source_elements[:]):
+            fallback=dict(element,id=str(uuid.uuid4()))
+            fallback.pop('layout')
+            if index==0: fallback['layout']=None
+            if index==1: fallback['layout']={'x':'invalid'}
+            source_elements.append(fallback)
+        sql(f"UPDATE photobooks.pages SET content='{json.dumps(dict(elements=source_elements))}'::jsonb,version=version+1 WHERE id='{source_page}';",self.database)
+        before=content(source_page)
+        target_before=content(target_page)['elements']
+        for index,element in enumerate(source_elements):
+            command,target=str(uuid.uuid4()),str(uuid.uuid4())
+            expected=version(target_page)
+            self.assertEqual(copy(index,command=command,target=target,expected=expected),target_page)
+            self.assertEqual(copy(index,command=command,target=target,expected=expected),target_page)
+            inserted=next(x for x in content(target_page)['elements'] if x['id']==target)
+            expected_element=dict(element,id=target,role='canvas')
+            if index>=4:
+                expected_element['layout']={
+                    'text':dict(x=.08,y=.56,width=.84,height=.16),
+                    'sticker':dict(x=.82,y=.03,width=.13,height=.13),
+                    'shape':dict(x=.32,y=.34,width=.36,height=.24),
+                    'image':dict(x=.16,y=.47,width=.78,height=.52),
+                }[element['type']]
+            self.assertEqual(inserted,expected_element)
+            for table in ['command_receipts','audit_events','outbox']:
+                self.assertEqual(sql(f"SELECT count(*) FROM app_internal.{table} WHERE command_id='{command}';",self.database),'1')
+            with self.assertRaises(subprocess.CalledProcessError): copy(index,command=command,target=str(uuid.uuid4()),expected=expected)
+            with self.assertRaises(subprocess.CalledProcessError): copy(index,target=target)
+        self.assertEqual(content(source_page),before)
+        self.assertEqual(content(target_page)['elements'][:len(target_before)],target_before)
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{target_page}' AND media_id='{media}' AND revoked_at IS NULL;",self.database),'2')
+        with self.assertRaises(subprocess.CalledProcessError): copy(expected=1)
+        with self.assertRaises(subprocess.CalledProcessError): copy(source_expected=1)
+        with self.assertRaises(subprocess.CalledProcessError): copy(token='b')
+        with self.assertRaises(subprocess.CalledProcessError): copy(confirmed='false')
+        self.assertEqual(copy(destination_book=source_book,destination_page=source_page),source_page)
+        self.assertEqual(content(source_page)['elements'][:-1],source_elements)
+        corrupted=content(source_page); corrupted['elements'].append(source_elements[0])
+        sql(f"UPDATE photobooks.pages SET content='{json.dumps(corrupted)}'::jsonb WHERE id='{source_page}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): copy()
+        sql("UPDATE account_platform.sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE token_hash=repeat('a',64);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError): copy()
+        self.assertEqual(sql("SELECT has_table_privilege('ourspace_runtime','photobooks.canvas_element_copies','SELECT');",self.database),'f')
+
     def test_m01_image_style_is_leased_idempotent_and_property_scoped(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'

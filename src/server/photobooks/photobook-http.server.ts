@@ -95,6 +95,8 @@ export function photobookHttpHandler(deps: {
         | "addPageShape"
         | "setPageShapeStyle"
         | "setPageImageStyle"
+        | "copyPageCanvasElement"
+        | "setCopyPresence"
         | "setPageBackground"
         | "editPageCanvasText"
         | "editPageCanvasTypography"
@@ -586,6 +588,31 @@ export function photobookHttpHandler(deps: {
         if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
         if (!deps.photobooks.setPageShapeStyle) return json({ error: "unavailable" }, 503);
         const result = await deps.photobooks.setPageShapeStyle(access.session, bookId, pageId, elementId, await body(request));
+        return json(result);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async pageCopyPresencePATCH(request: NextRequest, bookId: string, pageId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.setCopyPresence) return json({ error: "unavailable" }, 503);
+        return json(await deps.photobooks.setCopyPresence(access.session, bookId, pageId, await body(request)));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async pageElementCopyPOST(request: NextRequest, bookId: string, pageId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.copyPageCanvasElement) return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.copyPageCanvasElement(
+          access.session, bookId, pageId, await body(request),
+        );
         return json(result);
       } catch (error) {
         return failure(error);

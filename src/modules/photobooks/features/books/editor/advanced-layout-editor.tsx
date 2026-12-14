@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import CanvasCopyControls, { type CanvasClipboard } from "./canvas-copy-controls";
 import { photobookImageFrameStyle, parsePhotobookImageStyle, type PhotobookImageStyle } from "../image-style/image-style";
 import { useEffect, useRef, useState } from "react";
 import { ElementEditLeaseClient } from "./element-edit-lease";
@@ -234,6 +235,8 @@ export default function PhotobookAdvancedLayoutEditor({
   elements,
   onSaved,
   onDirtyChange,
+  clipboard,
+  onClipboardChange,
 }: {
   bookId: string;
   pageId: string;
@@ -243,10 +246,22 @@ export default function PhotobookAdvancedLayoutEditor({
   elements: unknown[];
   onSaved: () => Promise<void>;
   onDirtyChange: (dirty: boolean) => void;
+  clipboard: CanvasClipboard | null;
+  onClipboardChange: (value: CanvasClipboard | null) => void;
 }) {
   const canvasRef = useRef<HTMLDivElement>(null);
   const mobileToolsToggleRef = useRef<HTMLButtonElement>(null);
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const [copyBusy, setCopyBusy] = useState(false);
+  const [copyHistoryPending, setCopyHistoryPending] = useState(false);
+  const pendingCopyHistory = useRef<{
+    entry: CanvasHistoryEntry;
+    direction: "undo" | "redo";
+    command: {
+      commandId: string; expectedVersion: number; copyCommandId: string;
+      expectedHistoryVersion: number; isPresent: boolean; confirmed: true;
+    };
+  } | null>(null);
   const navigationPointers = useRef(new Map<number, { x: number; y: number }>());
   const panGesture = useRef<{ pointerId: number; x: number; y: number; panX: number; panY: number } | null>(null);
   const pinchGesture = useRef<{ distance: number; zoom: number } | null>(null);
@@ -395,7 +410,7 @@ export default function PhotobookAdvancedLayoutEditor({
     }) ||
     (backgroundSelection?.version === pageVersion && backgroundSelection.color !== (backgroundColor ?? "#fffdf8")) ||
     newText !== "Văn bản mới";
-  const editorBusy = saving || pending || transformSaving || transformPending || stateSaving || statePending ||
+  const editorBusy = copyBusy || copyHistoryPending || saving || pending || transformSaving || transformPending || stateSaving || statePending ||
     stickerSaving || stickerPending || textElementSaving || textElementPending || textEditSaving || textEditPending ||
     typographySaving || typographyPending || imageCropSaving || imageCropPending || shapeSaving || shapePending ||
     shapeStyleSaving || shapeStylePending || imageStyleSaving || imageStylePending || backgroundSaving || backgroundPending;
@@ -923,11 +938,90 @@ export default function PhotobookAdvancedLayoutEditor({
     }
   };
 
+  const applyCopyHistory = async (entry?: CanvasHistoryEntry, direction?: "undo" | "redo") => {
+    if (saving) return;
+    const retry = !!pendingCopyHistory.current;
+    const targetEntry = pendingCopyHistory.current?.entry ?? entry;
+    const targetDirection = pendingCopyHistory.current?.direction ?? direction;
+    if (!targetEntry?.copyCommandId || !targetEntry.copyHistoryVersion || !targetDirection) return;
+    setSaving(true);
+    setFeedback("");
+    const lease = new ElementEditLeaseClient(bookId, pageId, targetEntry.elementId);
+    let renewal: number | null = null;
+    try {
+      if (!pendingCopyHistory.current) {
+        const current = await readCurrentLayoutTarget(bookId, pageId, targetEntry.elementId);
+        if (!current) {
+          setFeedback("Chưa thể đọc trang để kiểm tra lịch sử bản sao.");
+          return;
+        }
+        pendingCopyHistory.current = {
+          entry: targetEntry, direction: targetDirection,
+          command: { commandId: crypto.randomUUID(), expectedVersion: current.version,
+            copyCommandId: targetEntry.copyCommandId, expectedHistoryVersion: targetEntry.copyHistoryVersion,
+            isPresent: targetDirection === "redo", confirmed: true },
+        };
+      }
+      const acquired = await lease.acquire();
+      if (acquired.kind !== "acquired" || !lease.heldToken) {
+        if (!retry) pendingCopyHistory.current = null;
+        setFeedback("Chưa lấy được quyền sửa bản sao. Lịch sử vẫn được giữ để thử lại.");
+        return;
+      }
+      renewal = window.setInterval(() => { void lease.renew().catch(() => undefined); }, 5_000);
+      const request = pendingCopyHistory.current;
+      const response = await fetch(`/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/copy-presence`, {
+        method: "PATCH", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...request.command, leaseToken: lease.heldToken }),
+      });
+      if (!response.ok) {
+        if (response.status === 400 || response.status === 409 || (!retry && [401, 403, 404].includes(response.status))) {
+          pendingCopyHistory.current = null;
+          setFeedback(response.status === 409
+            ? "Bản sao hoặc trang đã thay đổi. Lịch sử cũ không được ghi đè nội dung mới."
+            : "Không thể áp dụng lịch sử với quyền hiện tại. Bản sao vẫn được giữ.");
+          await onSaved();
+        } else setFeedback("Chưa xác nhận được lịch sử bản sao. Hãy thử lại đúng lệnh hoàn tác hoặc làm lại.");
+        return;
+      }
+      const result = await response.json() as { pageId?: unknown; commandId?: unknown };
+      if (result.pageId !== pageId || result.commandId !== request.command.commandId) {
+        setFeedback("Chưa xác minh được lịch sử bản sao. Hãy thử lại đúng lệnh.");
+        return;
+      }
+      targetEntry.copyHistoryVersion++;
+      const source = targetDirection === "undo" ? undoHistory.current : redoHistory.current;
+      source.pop();
+      if (targetDirection === "undo") redoHistory.current = [...redoHistory.current, targetEntry].slice(-100);
+      else undoHistory.current = [...undoHistory.current, targetEntry].slice(-100);
+      pendingCopyHistory.current = null;
+      syncHistoryAvailability();
+      setSelectedId(targetDirection === "undo" ? null : targetEntry.elementId);
+      setFeedback(targetDirection === "undo" ? "Đã hoàn tác bản sao." : "Đã làm lại bản sao.");
+      await onSaved();
+    } catch {
+      setFeedback("Kết nối bị gián đoạn. Có thể thử lại đúng lệnh lịch sử bản sao.");
+    } finally {
+      if (renewal !== null) window.clearInterval(renewal);
+      await lease.release().catch(() => false);
+      setCopyHistoryPending(!!pendingCopyHistory.current);
+      setSaving(false);
+    }
+  };
+
   const applyHistory = async (direction: "undo" | "redo") => {
     if (editorBusy) return;
     const source = direction === "undo" ? undoHistory.current : redoHistory.current;
     const entry = source.at(-1);
     if (!entry) return;
+    if (entry.kind === "copy") {
+      if (hasUnsubmittedDrafts) {
+        setFeedback("Hãy lưu hoặc bỏ chỉnh sửa chưa lưu trước khi áp dụng lịch sử bản sao.");
+        return;
+      }
+      await applyCopyHistory(entry, direction);
+      return;
+    }
     if (entry.kind === "image-style") {
       await submitImageStyle(false, { entry, direction });
       return;
@@ -2298,6 +2392,30 @@ export default function PhotobookAdvancedLayoutEditor({
         trí có thể tràn khỏi mép trang.
       </p>
 
+      <CanvasCopyControls bookId={bookId} pageId={pageId} elements={elements} selectedId={selectedId}
+        clipboard={clipboard} onClipboardChange={onClipboardChange} disabled={editorDirty}
+        onBusyChange={setCopyBusy} onSaved={onSaved}
+        onInserted={(elementId, commandId, copiedElement) => {
+          const snapshot = snapshotElement(copiedElement);
+          recordHistory({ elementId, kind: "copy", before: snapshot, after: snapshot,
+            copyCommandId: commandId, copyHistoryVersion: 1 });
+          setSelectedId(elementId);
+        }} />
+      {copyHistoryPending && <>
+        <button type="button" disabled={saving}
+          onClick={() => void applyCopyHistory()}>Thử lại đúng lệnh lịch sử bản sao</button>
+        <button type="button" disabled={saving} onClick={() => {
+          if (!window.confirm("Kết quả lưu có thể đã được áp dụng. Bỏ lịch sử đang chờ và đồng bộ trang?")) return;
+          const entry = pendingCopyHistory.current?.entry;
+          undoHistory.current = undoHistory.current.filter((item) => item !== entry);
+          redoHistory.current = redoHistory.current.filter((item) => item !== entry);
+          pendingCopyHistory.current = null;
+          setCopyHistoryPending(false);
+          syncHistoryAvailability();
+          void onSaved();
+        }}>Bỏ lịch sử đang chờ và đồng bộ</button>
+      </>}
+      <div inert={copyBusy || copyHistoryPending} style={{ display: "contents" }}>
       <div className={styles.historyActions} role="group" aria-label="Lịch sử Canvas">
         <button
           type="button"
@@ -3293,11 +3411,8 @@ export default function PhotobookAdvancedLayoutEditor({
           Thử lại lần lưu kiểu ảnh
         </button>
       )}
-      {feedback && (
-        <p role="status" className={styles.feedback}>
-          {feedback}
-        </p>
-      )}
+      </div>
+      {feedback && <p role="status" className={styles.feedback}>{feedback}</p>}
     </section>
   );
 }

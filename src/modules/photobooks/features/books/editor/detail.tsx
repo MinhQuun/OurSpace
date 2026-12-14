@@ -8,6 +8,7 @@ import PhotobookPublishedDraftEditor from "./published-draft-editor";
 import PhotobookPageMedia from "../page-media/page-media";
 import PhotobookPdfExport from "../pdf-export/pdf-export";
 import PhotobookAdvancedLayoutEditor from "./advanced-layout-editor";
+import type { CanvasClipboard } from "./canvas-copy-controls";
 import PhotobookTemplateLibrary from "../templates/template-library";
 import PublicationHistory from "../history/publication-history";
 import PhotobookReaderCanvas from "../reader/page-canvas";
@@ -489,6 +490,7 @@ function PageStructureManager({
 
 export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const [book, setBook] = useState<BookDetail | null>(null);
+  const [canvasClipboard, setCanvasClipboard] = useState<CanvasClipboard | null>(null);
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
   const [collaborationEpoch, setCollaborationEpoch] = useState(0);
@@ -940,6 +942,8 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                 />
                 <PhotobookAdvancedLayoutEditor
                   key={`${displayPage.id}:layout`}
+                  clipboard={canvasClipboard}
+                  onClipboardChange={setCanvasClipboard}
                   bookId={bookId}
                   pageId={displayPage.id}
                   pageVersion={displayPage.version}

@@ -4,7 +4,7 @@ Audit source: approved M01 in [Master Spec](../01_OURSPACE_MASTER_SPEC_APPROVED.
 
 **Stage05 remains IN_PROGRESS.** The 72-row acceptance map is a traceability aid, not an exhaustive implementation proof. The full screen responsibilities, core tools, exceptions and DoD contain requirements that the previous tests did not cover. These are existing approved requirements; their implementation is not optional merely because a corresponding input is optional for users.
 
-The original 29 review tasks have now been individually accepted. REV-0034/0035/0036 and the typography correction have independent final-source confirmation. Those scoped outcomes do not establish the missing capabilities below.
+The original 29 review tasks have now been individually accepted. REV-0034/0035/0036 and the typography correction have independent final-source confirmation. On 2026-12-14, image appearance OS-QHVKE9 was also individually accepted after independent source/actualPDF/recovery review and exact-source CI695 SUCCESS on ac9d5c7. Copy OS-MDQ9DK is in progress; the other16 groups remain todo. The table records the gaps at the original audit checkpoint; only the explicitly accepted image group has closed so far.
 
 | Required capability | Approved source | Canonical task | Missing behavior at audit checkpoint |
 | --- | --- | --- | --- |

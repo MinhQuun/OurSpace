@@ -1,6 +1,14 @@
 # Stage 05 — M01 Photobook and Diary
 
-## Current checkpoint — 2026-12-13
+## Current checkpoint — 2026-12-14
+
+HEAD and remote master are verified at `ac9d5c7c8c70590f2c3b407172fe4c0d3bbbb6dd`. [CI #695](https://github.com/MinhQuun/OurSpace/actions/runs/49123816818) completed SUCCESS. The independent reviewer inspected job151110927190 and logs: 264 unit tests, 18 requirements, 106 PostgreSQL tests, 20 Photobook cases (two intentional probes skipped), four Diary cases, two protected recovery cases (71 tables/eight assets/258 migrations), two sharing cases and the later authentication gates passed. Each of OS-QHVKE9's four ACs was explicitly accepted against this CI and the prior source, actual PDF, Reader and recovery reviews. Image appearance is DONE; CI694's original print failure cause remains unproven.
+
+Stage05 remains IN_PROGRESS: 97 tasks done, 16 todo and OS-MDQ9DK in progress (114 total). Copy/Paste/Duplicate and copied-element personal history are implemented in the uncommitted worktree. Focused desktop/mobile E2E passed2/2 in10.8s, including all four element types, cross-Page paste, independent identities, source-change refusal and exact response-loss retries for copy and Undo. The broader current M01 browser suite included the Copy spec and passed27 tests but had one mobile PDF invocation fail when the local request budget was exhausted (diagnostic:429); running that exact PDF scenario alone then passed1/1, including actual export and revocation denial. This transient throttle remains accurately recorded; it does not erase the suite result. Full PostgreSQL integration passed110/110 in24.5m. Recovery passed desktop/mobile2/2, restoring72 tables,8 assets and260 migrations (precommit drill evidence; rerun after commit). New migrations0258/0259 preserve effective source geometry and actor-owned history, current source/destination/media permissions, existing peers, original media and frozen publications. The independent reviewer approved Copy source/UI and found no source blocker. Current service/HTTP tests pass83/83; unit268/268, requirements18/18, lint, typecheck and build pass. Commit/push and exact-source recovery/CI remain outstanding; the other16 P0 capability groups mean Stage05 is not complete.
+
+The complete [P0 gap audit](../ReviewFindings/Stage-05-P0-Gap-Audit.md) remains authoritative for unfinished capabilities; this checkpoint does not declare the whole stage complete. M05 edits remain excluded and untouched.
+
+## Previous checkpoint — 2026-12-13 (historical)
 
 Checkpoint `71bb528786f71fb7567f61ddcafbacdd131344fd` was pushed and verified on remote master. [CI #694](https://github.com/MinhQuun/OurSpace/actions/runs/49067176505) failed in the mobile library PDF flow: **19 passed, 1 failed, 2 intentional skips** in the Photobook step. Lint, typecheck, unit, requirements, build and the full PostgreSQL gate passed; later Diary, recovery and sharing steps were skipped. The print marker was absent after the final confirmation. Neither a trace nor the final authorization response was retained, so read-budget exhaustion is only a candidate, not an established cause.
 

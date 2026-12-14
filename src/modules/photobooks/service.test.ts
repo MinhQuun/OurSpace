@@ -18,6 +18,69 @@ describe("PhotobookService", () => {
 
   beforeEach(() => { query.mockReset(); });
 
+  it("scopes copy history to frozen server records and hashes its live lease", async () => {
+    const pageId = "30000000-0000-4000-8000-000000000001";
+    const input = { commandId, expectedVersion: 8, copyCommandId: bookId,
+      expectedHistoryVersion: 2, isPresent: true, confirmed: true, leaseToken: "A".repeat(43) };
+    query.mockResolvedValue({ rows: [{ set_photobook_copy_presence: pageId }] });
+    await expect(service.setCopyPresence(token, bookId, pageId, input)).resolves.toEqual({ pageId, commandId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.set_photobook_copy_presence($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 8,
+        bookId, 2, true, true, createHash("sha256").update(input.leaseToken).digest("hex")],
+    );
+    for (const change of [
+      { expectedVersion: 0 }, { expectedHistoryVersion: Infinity }, { expectedHistoryVersion: 1.5 },
+      { copyCommandId: "invalid" }, { isPresent: "true" }, { confirmed: false }, { leaseToken: "short" },
+      { element: { text: "client payload" } }, { actorId: bookId }, { elementId: pageId },
+    ]) {
+      query.mockClear();
+      await expect(service.setCopyPresence(token, bookId, pageId, { ...input, ...change }))
+        .rejects.toMatchObject({ kind: "invalid_input" });
+      expect(query).not.toHaveBeenCalled();
+    }
+    for (const reason of ["denied", "conflict", "invalid_input"] as const) {
+      query.mockRejectedValueOnce(new DatabaseUnavailableError(reason));
+      await expect(service.setCopyPresence(token, bookId, pageId, input)).rejects.toMatchObject({ kind: reason });
+    }
+    query.mockResolvedValueOnce({ rows: [{ set_photobook_copy_presence: bookId }] });
+    await expect(service.setCopyPresence(token, bookId, pageId, input)).rejects.toMatchObject({ kind: "denied" });
+  });
+
+  it("copies only a versioned source reference and preserves stable target and command IDs", async () => {
+    const pageId = "30000000-0000-4000-8000-000000000001";
+    const elementId = "40000000-0000-4000-8000-000000000001";
+    const sourceElementId = "40000000-0000-4000-8000-000000000002";
+    const input = { commandId, expectedVersion: 8, elementId, sourceBookId: bookId,
+      sourcePageId: pageId, sourceElementId, expectedSourceVersion: 7, confirmed: true };
+    query.mockResolvedValue({ rows: [{ copy_photobook_canvas_element: pageId }] });
+    await expect(service.copyPageCanvasElement(token, bookId, pageId, input))
+      .resolves.toEqual({ pageId, elementId, commandId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.copy_photobook_canvas_element($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 8,
+        elementId, bookId, pageId, sourceElementId, 7, true],
+    );
+    for (const change of [
+      { expectedVersion: 0 }, { expectedSourceVersion: 1.5 }, { expectedSourceVersion: Infinity },
+      { confirmed: false }, { sourcePageId: "unknown" }, { elementId: sourceElementId },
+      { element: { text: "untrusted content" } }, { mediaId: elementId },
+    ]) {
+      query.mockClear();
+      await expect(service.copyPageCanvasElement(token, bookId, pageId, { ...input, ...change }))
+        .rejects.toMatchObject({ kind: "invalid_input" });
+      expect(query).not.toHaveBeenCalled();
+    }
+    for (const reason of ["denied", "conflict", "invalid_input"] as const) {
+      query.mockRejectedValueOnce(new DatabaseUnavailableError(reason));
+      await expect(service.copyPageCanvasElement(token, bookId, pageId, input))
+        .rejects.toMatchObject({ kind: reason });
+    }
+    query.mockResolvedValueOnce({ rows: [{ copy_photobook_canvas_element: bookId }] });
+    await expect(service.copyPageCanvasElement(token, bookId, pageId, input))
+      .rejects.toMatchObject({ kind: "denied" });
+  });
+
   it("validates image appearance, hashes the lease and preserves database denial/conflict results", async () => {
     const pageId = "30000000-0000-4000-8000-000000000001";
     const elementId = "40000000-0000-4000-8000-000000000001";

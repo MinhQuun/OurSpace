@@ -35,6 +35,8 @@ function createHandler(options?: {
     renewPageElementEditLease: vi.fn(async () => ({ renewed: true })),
     releasePageElementEditLease: vi.fn(async () => ({ released: true })),
     setPageImageStyle: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
+    copyPageCanvasElement: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
+    setCopyPresence: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     updatePageImageCrop: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     updatePageTransform: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
     updatePageElementState: vi.fn(async (_session, _bookId, pageId) => ({ pageId })),
@@ -692,6 +694,64 @@ describe("photobook HTTP boundary", () => {
     }
     expect((await handler.pageImageStylePATCH(request(path + "?extra=1", { method: "PATCH", body: input }),
       bookId, pageId, elementId)).status).toBe(400);
+  });
+
+  it("authorizes copy history with same-origin, edit budget and bounded input", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const path = "/api/photobooks/" + bookId + "/pages/" + pageId + "/elements/copy-presence";
+    const input = { commandId: bookId, copyCommandId: pageId, expectedVersion: 3,
+      expectedHistoryVersion: 2, isPresent: true, confirmed: true, leaseToken: "L".repeat(43) };
+    expect((await handler.pageCopyPresencePATCH(request(path, { method: "PATCH", body: input }),
+      bookId, pageId)).status).toBe(200);
+    expect(photobooks.setCopyPresence).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, input);
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+    for (const [options, headers, expected] of [
+      [{ authenticated: false }, {}, 401], [{ allowed: false }, {}, 429],
+      [{}, { origin: "https://external.example" }, 403],
+    ] as const) {
+      const denied = createHandler(options);
+      expect((await denied.handler.pageCopyPresencePATCH(
+        request(path, { method: "PATCH", body: input, headers }), bookId, pageId,
+      )).status).toBe(expected);
+      expect(denied.photobooks.setCopyPresence).not.toHaveBeenCalled();
+    }
+    photobooks.setCopyPresence.mockClear();
+    expect((await handler.pageCopyPresencePATCH(request(path + "?extra=1", { method: "PATCH", body: input }),
+      bookId, pageId)).status).toBe(400);
+    expect((await handler.pageCopyPresencePATCH(request(path, { method: "PATCH", body: { ...input, extra: "x".repeat(20_001) } }),
+      bookId, pageId)).status).toBe(400);
+    expect(photobooks.setCopyPresence).not.toHaveBeenCalled();
+  });
+
+  it("authorizes canvas copy with same-origin, edit budget and bounded input", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const path = "/api/photobooks/" + bookId + "/pages/" + pageId + "/elements/copy";
+    const input = { commandId: bookId, sourceBookId: bookId, sourcePageId: pageId,
+      sourceElementId: bookId, elementId: pageId, expectedVersion: 1,
+      expectedSourceVersion: 2, confirmed: true };
+    expect((await handler.pageElementCopyPOST(request(path, { method: "POST", body: input }),
+      bookId, pageId)).status).toBe(200);
+    expect(photobooks.copyPageCanvasElement).toHaveBeenCalledWith("A".repeat(43), bookId, pageId, input);
+    expect(budgets.consumeRequest).toHaveBeenCalledWith("A".repeat(43), "photobook_edit");
+    for (const [options, headers, expected] of [
+      [{ authenticated: false }, {}, 401],
+      [{ allowed: false }, {}, 429],
+      [{}, { origin: "https://external.example" }, 403],
+    ] as const) {
+      const denied = createHandler(options);
+      expect((await denied.handler.pageElementCopyPOST(
+        request(path, { method: "POST", body: input, headers }), bookId, pageId,
+      )).status).toBe(expected);
+      expect(denied.photobooks.copyPageCanvasElement).not.toHaveBeenCalled();
+    }
+    photobooks.copyPageCanvasElement.mockClear();
+    expect((await handler.pageElementCopyPOST(request(path + "?extra=1", { method: "POST", body: input }),
+      bookId, pageId)).status).toBe(400);
+    expect((await handler.pageElementCopyPOST(request(path, { method: "POST", body: { ...input, extra: "x".repeat(20_001) } }),
+      bookId, pageId)).status).toBe(400);
+    expect(photobooks.copyPageCanvasElement).not.toHaveBeenCalled();
   });
 
   it("authenticates and rate-limits updates to a selected Page shape", async () => {

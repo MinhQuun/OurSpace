@@ -13,7 +13,7 @@ export type CanvasSnapshot = {
   imageStyle?: PhotobookImageStyle;
 };
 
-export type CanvasHistoryKind = "layout" | "transform" | "state" | "crop" | "delete" | "image-style";
+export type CanvasHistoryKind = "layout" | "transform" | "state" | "crop" | "delete" | "image-style" | "copy";
 
 export type CanvasHistoryEntry = {
   elementId: string;
@@ -22,6 +22,8 @@ export type CanvasHistoryEntry = {
   after: CanvasSnapshot;
   elementPayload?: unknown;
   deleteCommandId?: string;
+  copyCommandId?: string;
+  copyHistoryVersion?: number;
 };
 
 export function matchesCanvasHistoryTarget(
@@ -49,6 +51,6 @@ export function matchesCanvasHistoryTarget(
       current.imageStyle.borderColor === expected.imageStyle.borderColor &&
       current.imageStyle.borderWidth === expected.imageStyle.borderWidth;
   }
-  if (entry.kind === "delete") return false;
+  if (entry.kind === "delete" || entry.kind === "copy") return false;
   return current.hidden === expected.hidden && current.locked === expected.locked;
 }

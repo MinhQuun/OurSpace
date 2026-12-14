@@ -1724,6 +1724,94 @@ export class PhotobookService {
     }
   }
 
+  async setCopyPresence(
+    session: string, bookId: string, pageId: string, input: unknown,
+  ): Promise<{ pageId: string; commandId: string }> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId) || !uuid(pageId) || !input || typeof input !== "object" || Array.isArray(input)) {
+      throw new AuthProviderError("invalid_input");
+    }
+    const value = input as Record<string, unknown>;
+    if (Object.keys(value).some((key) => ![
+      "commandId", "expectedVersion", "copyCommandId", "expectedHistoryVersion", "isPresent", "confirmed", "leaseToken",
+    ].includes(key)) || !uuid(value.commandId) || !uuid(value.copyCommandId) ||
+      !Number.isSafeInteger(value.expectedVersion) || Number(value.expectedVersion) < 1 ||
+      !Number.isSafeInteger(value.expectedHistoryVersion) || Number(value.expectedHistoryVersion) < 1 ||
+      typeof value.isPresent !== "boolean" || value.confirmed !== true) {
+      throw new AuthProviderError("invalid_input");
+    }
+    const leaseHash = leaseTokenDigest({ leaseToken: value.leaseToken });
+    try {
+      const result = await this.db.query<{ set_photobook_copy_presence: string }>(
+        "SELECT app_internal.set_photobook_copy_presence($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+        [tokenHash, value.commandId, bookId, pageId, value.expectedVersion, value.copyCommandId,
+          value.expectedHistoryVersion, value.isPresent, value.confirmed, leaseHash],
+      );
+      if (result.rows[0]?.set_photobook_copy_presence !== pageId) throw new AuthProviderError("denied");
+      return { pageId, commandId: value.commandId };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (reason === "denied" || reason === "conflict" || reason === "invalid_input") throw new AuthProviderError(reason);
+      const code = (error as { code?: string }).code;
+      if (code === "22023" || code === "22003" || code === "22P02") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
+  async copyPageCanvasElement(
+    session: string,
+    bookId: string,
+    pageId: string,
+    input: unknown,
+  ): Promise<{ pageId: string; elementId: string; commandId: string }> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId) || !uuid(pageId) || !input ||
+      typeof input !== "object" || Array.isArray(input)) {
+      throw new AuthProviderError("invalid_input");
+    }
+    const value = input as Record<string, unknown>;
+    if (Object.keys(value).some((key) => ![
+      "commandId", "expectedVersion", "elementId", "sourceBookId", "sourcePageId",
+      "sourceElementId", "expectedSourceVersion", "confirmed",
+    ].includes(key)) ||
+      !uuid(value.commandId) || !uuid(value.elementId) || !uuid(value.sourceBookId) ||
+      !uuid(value.sourcePageId) || !uuid(value.sourceElementId) ||
+      value.elementId === value.sourceElementId ||
+      !Number.isSafeInteger(value.expectedVersion) || Number(value.expectedVersion) < 1 ||
+      !Number.isSafeInteger(value.expectedSourceVersion) || Number(value.expectedSourceVersion) < 1 ||
+      value.confirmed !== true) {
+      throw new AuthProviderError("invalid_input");
+    }
+    try {
+      const result = await this.db.query<{ copy_photobook_canvas_element: string }>(
+        "SELECT app_internal.copy_photobook_canvas_element($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+        [tokenHash, value.commandId, bookId, pageId, value.expectedVersion, value.elementId,
+          value.sourceBookId, value.sourcePageId, value.sourceElementId,
+          value.expectedSourceVersion, value.confirmed],
+      );
+      if (result.rows[0]?.copy_photobook_canvas_element !== pageId) {
+        throw new AuthProviderError("denied");
+      }
+      return { pageId, elementId: value.elementId, commandId: value.commandId };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (reason === "denied" || reason === "conflict" || reason === "invalid_input") {
+        throw new AuthProviderError(reason);
+      }
+      const code = (error as { code?: string }).code;
+      if (code === "22023" || code === "22003" || code === "22P02") {
+        throw new AuthProviderError("invalid_input");
+      }
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
   async createPage(session: string, bookId: string, input: unknown): Promise<{ pageId: string }> {
     const tokenHash = sessionDigest(session);
     if (!uuid(bookId) || !input || typeof input !== "object" || Array.isArray(input))
