@@ -4,7 +4,10 @@ import { photobookHttpHandler } from "@/server/photobooks/photobook-http.server"
 
 export const runtime = "nodejs";
 
-export async function GET(request: NextRequest, context: RouteContext<"/api/photobooks/[bookId]/history">) {
+export async function GET(
+  request: NextRequest,
+  context: RouteContext<"/api/photobooks/[bookId]/history">,
+) {
   const { bookId } = await context.params;
   const auth = authRuntime();
   return photobookHttpHandler({

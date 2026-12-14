@@ -90,7 +90,10 @@ export class MediaUploadService {
       Buffer.byteLength(input.originalName, "utf8") > 1024 ||
       /[\/\\\u0000-\u001f\u007f]/u.test(input.originalName) ||
       !uploadTypes[input.mimeType]?.includes(
-        input.originalName.trim().slice(input.originalName.lastIndexOf(".")).toLowerCase(),
+        input.originalName
+          .trim()
+          .slice(input.originalName.lastIndexOf("."))
+          .toLowerCase(),
       ) ||
       !Number.isSafeInteger(input.byteSize) ||
       input.byteSize < 1 ||
@@ -133,15 +136,13 @@ export class MediaUploadService {
       token,
       after ?? null,
     ]);
-    const items = result.rows
-      .slice(0, 50)
-      .map((row) => ({
-        uploadId: row.id,
-        title: row.title,
-        mimeType: row.mime_type,
-        byteSize: Number(row.byte_size),
-        sha256: row.sha256,
-      }));
+    const items = result.rows.slice(0, 50).map((row) => ({
+      uploadId: row.id,
+      title: row.title,
+      mimeType: row.mime_type,
+      byteSize: Number(row.byte_size),
+      sha256: row.sha256,
+    }));
     return {
       items,
       nextCursor: result.rows.length > 50 ? items[49].uploadId : null,
@@ -161,13 +162,11 @@ export class MediaUploadService {
       item.byte_size,
       after ?? null,
     ]);
-    const items = result.rows
-      .slice(0, 50)
-      .map((row) => ({
-        mediaId: row.id,
-        title: row.title,
-        mimeType: row.mime_type,
-      }));
+    const items = result.rows.slice(0, 50).map((row) => ({
+      mediaId: row.id,
+      title: row.title,
+      mimeType: row.mime_type,
+    }));
     return {
       items,
       nextCursor: result.rows.length > 50 ? items[49].mediaId : null,
@@ -282,9 +281,10 @@ export class MediaUploadService {
       "SELECT app_internal.finalize_media_upload($1,$2,$3,$4,$5) AS id",
       [token, uploadId, verified.mimeType, verified.byteSize, verified.sha256],
     );
-    const capture = "exif" in verified && verified.exif instanceof Uint8Array
-      ? readExifCaptureMetadata(verified.exif)
-      : null;
+    const capture =
+      "exif" in verified && verified.exif instanceof Uint8Array
+        ? readExifCaptureMetadata(verified.exif)
+        : null;
     if (capture) {
       await this.db.query(
         "SELECT app_internal.record_media_capture_metadata($1,$2,$3::timestamp,$4::smallint)",

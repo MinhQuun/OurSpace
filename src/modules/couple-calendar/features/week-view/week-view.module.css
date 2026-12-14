@@ -30,7 +30,9 @@
 
 .brand h1 {
   margin: 0;
-  font: 400 clamp(1.8rem, 4vw, 2.8rem) / 1.1 Georgia, serif;
+  font:
+    400 clamp(1.8rem, 4vw, 2.8rem) / 1.1 Georgia,
+    serif;
 }
 
 .lede {
@@ -41,7 +43,9 @@
 
 .topbar h2 {
   margin: 0;
-  font: 400 clamp(1.25rem, 2.8vw, 1.8rem) / 1.2 Georgia, serif;
+  font:
+    400 clamp(1.25rem, 2.8vw, 1.8rem) / 1.2 Georgia,
+    serif;
   text-transform: capitalize;
 }
 

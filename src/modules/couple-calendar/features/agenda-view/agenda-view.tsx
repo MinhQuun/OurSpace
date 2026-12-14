@@ -3,16 +3,27 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { dateFromKey, dateKey } from "../month-view/calendar-dates";
-import { dayEventDescription, formatDayEventTime } from "../day-view/day-view-data";
+import {
+  dayEventDescription,
+  formatDayEventTime,
+} from "../day-view/day-view-data";
 import type { WeekEvent } from "../week-view/week-dates";
-import { agendaDates, agendaDays, agendaRange, type AgendaDay } from "./agenda-data";
+import {
+  agendaDates,
+  agendaDays,
+  agendaRange,
+  type AgendaDay,
+} from "./agenda-data";
 import styles from "./agenda-view.module.css";
 
 function formatRange(from: string, through: string): string {
   const first = dateFromKey(from);
   const last = dateFromKey(through);
   if (!first || !last) return `${from} – ${through}`;
-  const format = new Intl.DateTimeFormat("vi-VN", { day: "numeric", month: "short" });
+  const format = new Intl.DateTimeFormat("vi-VN", {
+    day: "numeric",
+    month: "short",
+  });
   const year = new Intl.DateTimeFormat("vi-VN", { year: "numeric" });
   return `${format.format(first)} – ${format.format(last)} ${year.format(last)}`;
 }
@@ -32,7 +43,10 @@ function EventList({ events, day }: { events: WeekEvent[]; day: AgendaDay }) {
       {events.map((event) => (
         <li className={styles.event} key={event.id}>
           <time>{formatDayEventTime(event, day.key)}</time>
-          <Link className={styles.eventLink} href={`/calendar/events/${event.id}`}>
+          <Link
+            className={styles.eventLink}
+            href={`/calendar/events/${event.id}`}
+          >
             <strong>{event.title}</strong>
           </Link>
           <span>{dayEventDescription(event, day.key)}</span>
@@ -73,11 +87,14 @@ export default function AgendaView() {
   const [retryCount, setRetryCount] = useState(0);
   const [error, setError] = useState("");
   const dates = useMemo(() => agendaDates(anchorDate), [anchorDate]);
-  const { from, through } = useMemo(() => agendaRange(anchorDate), [anchorDate]);
+  const { from, through } = useMemo(
+    () => agendaRange(anchorDate),
+    [anchorDate],
+  );
   const requestKey = `${from}:${through}:${retryCount}`;
   const loading = loadedRequest !== requestKey;
   const days = useMemo(
-    () => loading || error ? [] : agendaDays(events, dates),
+    () => (loading || error ? [] : agendaDays(events, dates)),
     [dates, error, events, loading],
   );
 
@@ -103,7 +120,11 @@ export default function AgendaView() {
       })
       .then((data) => {
         if (data === null) return;
-        if (!data || typeof data !== "object" || !Array.isArray((data as { events?: unknown }).events)) {
+        if (
+          !data ||
+          typeof data !== "object" ||
+          !Array.isArray((data as { events?: unknown }).events)
+        ) {
           setEvents([]);
           setError("Phản hồi lịch không hợp lệ. Hãy thử tải lại.");
           return;
@@ -112,7 +133,8 @@ export default function AgendaView() {
         setError("");
       })
       .catch((cause: unknown) => {
-        if (cause instanceof DOMException && cause.name === "AbortError") return;
+        if (cause instanceof DOMException && cause.name === "AbortError")
+          return;
         setEvents([]);
         setError("Không thể tải lịch. Hãy thử lại.");
       })
@@ -124,8 +146,13 @@ export default function AgendaView() {
 
   function changeRange(amount: number) {
     setError("");
-    setAnchorDate((current) =>
-      new Date(current.getFullYear(), current.getMonth(), current.getDate() + amount * 14),
+    setAnchorDate(
+      (current) =>
+        new Date(
+          current.getFullYear(),
+          current.getMonth(),
+          current.getDate() + amount * 14,
+        ),
     );
   }
 
@@ -137,43 +164,99 @@ export default function AgendaView() {
   }
 
   return (
-    <section className={styles.view} aria-labelledby="agenda-title" aria-busy={loading}>
+    <section
+      className={styles.view}
+      aria-labelledby="agenda-title"
+      aria-busy={loading}
+    >
       <header className={styles.brand}>
         <p className={styles.eyebrow}>OUR SPACE · M05</p>
         <h1>Lịch của chúng mình</h1>
-        <p className={styles.lede}>Chỉ những sự kiện bạn có quyền xem mới xuất hiện trong lịch.</p>
+        <p className={styles.lede}>
+          Chỉ những sự kiện bạn có quyền xem mới xuất hiện trong lịch.
+        </p>
       </header>
       <div className={styles.toolbar}>
-        <h2 id="agenda-title" aria-live="polite">{formatRange(from, through)}</h2>
+        <h2 id="agenda-title" aria-live="polite">
+          {formatRange(from, through)}
+        </h2>
         <div className={styles.actions}>
-          <button type="button" onClick={() => changeRange(-1)} aria-label="Khoảng thời gian trước">‹</button>
-          <button type="button" onClick={() => changeRange(1)} aria-label="Khoảng thời gian sau">›</button>
-          <button type="button" onClick={() => { setError(""); setAnchorDate(new Date()); }}>Hôm nay</button>
+          <button
+            type="button"
+            onClick={() => changeRange(-1)}
+            aria-label="Khoảng thời gian trước"
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            onClick={() => changeRange(1)}
+            aria-label="Khoảng thời gian sau"
+          >
+            ›
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setError("");
+              setAnchorDate(new Date());
+            }}
+          >
+            Hôm nay
+          </button>
           <label htmlFor="agenda-jump-date">Từ ngày</label>
-          <input id="agenda-jump-date" type="date" value={dateKey(anchorDate)} onChange={(event) => jumpToDate(event.target.value)} />
+          <input
+            id="agenda-jump-date"
+            type="date"
+            value={dateKey(anchorDate)}
+            onChange={(event) => jumpToDate(event.target.value)}
+          />
         </div>
         <nav className={styles.viewSwitch} aria-label="Chế độ xem lịch">
           <Link href="/calendar">Tháng</Link>
           <Link href="/calendar/week">Tuần</Link>
           <Link href="/calendar/day">Ngày</Link>
-          <Link href="/calendar/agenda" aria-current="page">Agenda</Link>
+          <Link href="/calendar/agenda" aria-current="page">
+            Agenda
+          </Link>
         </nav>
       </div>
-      <p className={styles.eventCount} aria-live="polite">{days.reduce((count, day) => count + day.allDayEvents.length + day.timedEvents.length, 0)} sự kiện có quyền xem</p>
+      <p className={styles.eventCount} aria-live="polite">
+        {days.reduce(
+          (count, day) =>
+            count + day.allDayEvents.length + day.timedEvents.length,
+          0,
+        )}{" "}
+        sự kiện có quyền xem
+      </p>
       {error && (
         <div className={styles.error} role="alert">
           <p>{error}</p>
-          <button type="button" onClick={() => { setError(""); setRetryCount((count) => count + 1); }}>Thử lại</button>
+          <button
+            type="button"
+            onClick={() => {
+              setError("");
+              setRetryCount((count) => count + 1);
+            }}
+          >
+            Thử lại
+          </button>
         </div>
       )}
       {loading ? (
-        <p className={styles.empty} role="status">Đang tải lịch…</p>
+        <p className={styles.empty} role="status">
+          Đang tải lịch…
+        </p>
       ) : error ? null : days.length ? (
         <div className={styles.days} aria-label="Agenda sự kiện">
-          {days.map((day) => <AgendaDate key={day.key} day={day} />)}
+          {days.map((day) => (
+            <AgendaDate key={day.key} day={day} />
+          ))}
         </div>
       ) : (
-        <p className={styles.empty}>Không có sự kiện nào được phép hiển thị trong khoảng thời gian này.</p>
+        <p className={styles.empty}>
+          Không có sự kiện nào được phép hiển thị trong khoảng thời gian này.
+        </p>
       )}
     </section>
   );

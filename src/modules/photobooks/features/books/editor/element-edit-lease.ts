@@ -32,7 +32,8 @@ export class ElementEditLeaseClient {
     bookId: string,
     pageId: string,
     elementId: string,
-    private readonly request: typeof fetch = (...args) => globalThis.fetch(...args),
+    private readonly request: typeof fetch = (...args) =>
+      globalThis.fetch(...args),
   ) {
     this.url = `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(elementId)}/lease`;
   }
@@ -66,19 +67,34 @@ export class ElementEditLeaseClient {
     }
   }
 
-  private async acquireOnce(generation: number): Promise<ElementLeaseAcquisition> {
+  private async acquireOnce(
+    generation: number,
+  ): Promise<ElementLeaseAcquisition> {
     const response = await this.send("POST");
-    if (response.status === 401 || response.status === 403) return { kind: "denied" };
+    if (response.status === 401 || response.status === 403)
+      return { kind: "denied" };
     if (response.status === 409) {
       const result: unknown = await response.json();
-      if (!result || typeof result !== "object" || (result as { acquired?: unknown }).acquired !== false) {
+      if (
+        !result ||
+        typeof result !== "object" ||
+        (result as { acquired?: unknown }).acquired !== false
+      ) {
         throw new Error("Invalid element lease response");
       }
-      return { kind: "busy", expiresAt: expiry((result as { expiresAt?: unknown }).expiresAt) };
+      return {
+        kind: "busy",
+        expiresAt: expiry((result as { expiresAt?: unknown }).expiresAt),
+      };
     }
-    if (!response.ok) throw new Error(`Element lease acquire failed (${response.status})`);
+    if (!response.ok)
+      throw new Error(`Element lease acquire failed (${response.status})`);
     const result: unknown = await response.json();
-    if (!result || typeof result !== "object" || (result as { acquired?: unknown }).acquired !== true) {
+    if (
+      !result ||
+      typeof result !== "object" ||
+      (result as { acquired?: unknown }).acquired !== true
+    ) {
       throw new Error("Invalid element lease response");
     }
     const expiresAt = expiry((result as { expiresAt?: unknown }).expiresAt);
@@ -103,9 +119,14 @@ export class ElementEditLeaseClient {
         this.expiresAt = null;
         return false;
       }
-      if (!response.ok) throw new Error(`Element lease renewal failed (${response.status})`);
+      if (!response.ok)
+        throw new Error(`Element lease renewal failed (${response.status})`);
       const result: unknown = await response.json();
-      if (!result || typeof result !== "object" || typeof (result as { renewed?: unknown }).renewed !== "boolean") {
+      if (
+        !result ||
+        typeof result !== "object" ||
+        typeof (result as { renewed?: unknown }).renewed !== "boolean"
+      ) {
         throw new Error("Invalid element lease response");
       }
       this.held = (result as { renewed: boolean }).renewed;
@@ -127,9 +148,14 @@ export class ElementEditLeaseClient {
     if (!wasAcquired) return false;
     const response = await this.send("DELETE");
     if (response.status === 401 || response.status === 403) return false;
-    if (!response.ok) throw new Error(`Element lease release failed (${response.status})`);
+    if (!response.ok)
+      throw new Error(`Element lease release failed (${response.status})`);
     const result: unknown = await response.json();
-    if (!result || typeof result !== "object" || typeof (result as { released?: unknown }).released !== "boolean") {
+    if (
+      !result ||
+      typeof result !== "object" ||
+      typeof (result as { released?: unknown }).released !== "boolean"
+    ) {
       throw new Error("Invalid element lease response");
     }
     return (result as { released: boolean }).released;

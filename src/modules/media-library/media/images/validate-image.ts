@@ -17,11 +17,12 @@ function isHeic(bytes: Buffer) {
   if (bytes.toString("ascii", 4, 8) !== "ftyp") return false;
   const size32 = bytes.readUInt32BE(0);
   const headerSize = size32 === 1 ? 16 : 8;
-  const boxSize = size32 === 1
-    ? Number(bytes.readBigUInt64BE(8))
-    : size32 === 0
-      ? bytes.length
-      : size32;
+  const boxSize =
+    size32 === 1
+      ? Number(bytes.readBigUInt64BE(8))
+      : size32 === 0
+        ? bytes.length
+        : size32;
   if (
     boxSize < headerSize + 8 ||
     boxSize > bytes.length ||

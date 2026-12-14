@@ -38,7 +38,8 @@ export function mediaExportCancelHandler(dependencies: {
         request.headers.get("sec-fetch-site") === "cross-site" ||
         (origin !== null && origin !== dependencies.origin) ||
         origin !== dependencies.origin
-      ) return json({ error: "forbidden" }, 403);
+      )
+        return json({ error: "forbidden" }, 403);
       if (url.search || url.hash || !uuid.test(jobId))
         return json({ error: "not_found" }, 404);
 
@@ -60,7 +61,10 @@ export function mediaExportCancelHandler(dependencies: {
         headers.set("Retry-After", String(budget.retry_after));
         return json({ error: "rate_limited" }, 429);
       }
-      const cancelled = await dependencies.media.cancelExportRequest(session, jobId);
+      const cancelled = await dependencies.media.cancelExportRequest(
+        session,
+        jobId,
+      );
       if (!cancelled) return json({ error: "not_cancellable" }, 409);
       return json({ jobId, status: "cancelled" });
     } catch (error) {
@@ -80,11 +84,7 @@ export function mediaExportCancelHandler(dependencies: {
                 : "unavailable";
       return json(
         { error: reason },
-        reason === "invalid_input"
-          ? 400
-          : reason === "denied"
-            ? 403
-            : 503,
+        reason === "invalid_input" ? 400 : reason === "denied" ? 403 : 503,
       );
     }
   };

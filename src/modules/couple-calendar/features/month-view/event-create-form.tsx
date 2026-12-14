@@ -43,7 +43,11 @@ function selectedOffset(offsets: number[] | null, choice: number | null) {
   return choice !== null && offsets.includes(choice) ? choice : null;
 }
 
-export default function EventCreateForm({ defaultDate, onCreated, onCancel }: Props) {
+export default function EventCreateForm({
+  defaultDate,
+  onCreated,
+  onCancel,
+}: Props) {
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState<Category>("personal");
   const [description, setDescription] = useState("");
@@ -55,13 +59,17 @@ export default function EventCreateForm({ defaultDate, onCreated, onCancel }: Pr
   const [timeZone, setTimeZone] = useState(
     () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
   );
-  const [startOffsetChoice, setStartOffsetChoice] = useState<number | null>(null);
+  const [startOffsetChoice, setStartOffsetChoice] = useState<number | null>(
+    null,
+  );
   const [endOffsetChoice, setEndOffsetChoice] = useState<number | null>(null);
   const [titleError, setTitleError] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const intent = useRef<{ fingerprint: string; commandId: string } | null>(null);
+  const intent = useRef<{ fingerprint: string; commandId: string } | null>(
+    null,
+  );
 
   const startOffsets = useMemo(
     () => offsetsFor(startLocal, timeZone),
@@ -81,7 +89,8 @@ export default function EventCreateForm({ defaultDate, onCreated, onCancel }: Pr
   }
 
   function cancel() {
-    if (dirty && !window.confirm("Bỏ các thay đổi chưa lưu của sự kiện này?")) return;
+    if (dirty && !window.confirm("Bỏ các thay đổi chưa lưu của sự kiện này?"))
+      return;
     onCancel();
   }
 
@@ -120,7 +129,9 @@ export default function EventCreateForm({ defaultDate, onCreated, onCancel }: Pr
         return;
       }
       if (startOffsets.length === 0) {
-        setError("Giờ bắt đầu này không tồn tại do đổi giờ mùa hè. Chọn giờ khác.");
+        setError(
+          "Giờ bắt đầu này không tồn tại do đổi giờ mùa hè. Chọn giờ khác.",
+        );
         return;
       }
       if (startChoice === null) {
@@ -130,7 +141,11 @@ export default function EventCreateForm({ defaultDate, onCreated, onCancel }: Pr
 
       let startInstant: string;
       try {
-        startInstant = resolveLocalDateTime(startLocal, timeZone, startChoice).instant;
+        startInstant = resolveLocalDateTime(
+          startLocal,
+          timeZone,
+          startChoice,
+        ).instant;
       } catch {
         setError("Kiểm tra ngày, giờ và múi giờ bắt đầu.");
         return;
@@ -142,7 +157,9 @@ export default function EventCreateForm({ defaultDate, onCreated, onCancel }: Pr
           return;
         }
         if (endOffsets.length === 0) {
-          setError("Giờ kết thúc này không tồn tại do đổi giờ mùa hè. Chọn giờ khác.");
+          setError(
+            "Giờ kết thúc này không tồn tại do đổi giờ mùa hè. Chọn giờ khác.",
+          );
           return;
         }
         if (endChoice === null) {
@@ -150,7 +167,11 @@ export default function EventCreateForm({ defaultDate, onCreated, onCancel }: Pr
           return;
         }
         try {
-          const endInstant = resolveLocalDateTime(endLocal, timeZone, endChoice).instant;
+          const endInstant = resolveLocalDateTime(
+            endLocal,
+            timeZone,
+            endChoice,
+          ).instant;
           if (Date.parse(endInstant) <= Date.parse(startInstant)) {
             setError("Giờ kết thúc phải sau giờ bắt đầu theo thời điểm thực.");
             return;
@@ -192,18 +213,22 @@ export default function EventCreateForm({ defaultDate, onCreated, onCancel }: Pr
         method: "POST",
         cache: "no-store",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...command, commandId: intent.current.commandId }),
+        body: JSON.stringify({
+          ...command,
+          commandId: intent.current.commandId,
+        }),
       });
       if (!response.ok) {
-        const message = response.status === 401
-          ? "Đăng nhập lại để lưu sự kiện."
-          : response.status === 403
-            ? "Bạn không có quyền tạo sự kiện này."
-            : response.status === 409
-              ? "Lệnh lưu bị xung đột. Kiểm tra thông tin rồi thử lại."
-              : response.status === 400
-                ? "Ngày, giờ hoặc thông tin sự kiện chưa hợp lệ."
-                : "Chưa xác nhận lưu được. Dữ liệu vẫn còn trên form; hãy thử lại.";
+        const message =
+          response.status === 401
+            ? "Đăng nhập lại để lưu sự kiện."
+            : response.status === 403
+              ? "Bạn không có quyền tạo sự kiện này."
+              : response.status === 409
+                ? "Lệnh lưu bị xung đột. Kiểm tra thông tin rồi thử lại."
+                : response.status === 400
+                  ? "Ngày, giờ hoặc thông tin sự kiện chưa hợp lệ."
+                  : "Chưa xác nhận lưu được. Dữ liệu vẫn còn trên form; hãy thử lại.";
         setError(message);
         return;
       }
@@ -217,12 +242,16 @@ export default function EventCreateForm({ defaultDate, onCreated, onCancel }: Pr
         !("id" in result.event) ||
         typeof result.event.id !== "string"
       ) {
-        setError("Phản hồi lưu chưa xác nhận được. Dữ liệu vẫn còn trên form; hãy thử lại.");
+        setError(
+          "Phản hồi lưu chưa xác nhận được. Dữ liệu vẫn còn trên form; hãy thử lại.",
+        );
         return;
       }
       onCreated();
     } catch {
-      setError("Chưa xác nhận lưu được. Dữ liệu vẫn còn trên form; hãy thử lại.");
+      setError(
+        "Chưa xác nhận lưu được. Dữ liệu vẫn còn trên form; hãy thử lại.",
+      );
     } finally {
       setSaving(false);
     }
@@ -250,13 +279,19 @@ export default function EventCreateForm({ defaultDate, onCreated, onCancel }: Pr
             maxLength={200}
             required
             aria-invalid={Boolean(titleError)}
-            aria-describedby={titleError ? "calendar-event-title-error" : undefined}
+            aria-describedby={
+              titleError ? "calendar-event-title-error" : undefined
+            }
             onChange={(event) => {
               setTitle(event.target.value);
               changed();
             }}
           />
-          {titleError && <span id="calendar-event-title-error" className={styles.fieldError}>{titleError}</span>}
+          {titleError && (
+            <span id="calendar-event-title-error" className={styles.fieldError}>
+              {titleError}
+            </span>
+          )}
         </label>
 
         <label className={styles.field} htmlFor="calendar-event-category">
@@ -338,7 +373,8 @@ export default function EventCreateForm({ defaultDate, onCreated, onCancel }: Pr
               />
             </label>
             <label className={styles.field} htmlFor="calendar-event-end-date">
-              Ngày kết thúc <span className={styles.optional}>(không bắt buộc)</span>
+              Ngày kết thúc{" "}
+              <span className={styles.optional}>(không bắt buộc)</span>
               <input
                 id="calendar-event-end-date"
                 type="date"
@@ -349,7 +385,9 @@ export default function EventCreateForm({ defaultDate, onCreated, onCancel }: Pr
                   changed();
                 }}
               />
-              <span className={styles.help}>Ngày kết thúc được tính gồm cả ngày đã chọn.</span>
+              <span className={styles.help}>
+                Ngày kết thúc được tính gồm cả ngày đã chọn.
+              </span>
             </label>
           </div>
         ) : (
@@ -369,10 +407,15 @@ export default function EventCreateForm({ defaultDate, onCreated, onCancel }: Pr
                   changed();
                 }}
               />
-              <span className={styles.help}>Ví dụ: Asia/Ho_Chi_Minh hoặc Europe/Paris.</span>
+              <span className={styles.help}>
+                Ví dụ: Asia/Ho_Chi_Minh hoặc Europe/Paris.
+              </span>
             </label>
             <div className={styles.timingGrid}>
-              <label className={styles.field} htmlFor="calendar-event-start-local">
+              <label
+                className={styles.field}
+                htmlFor="calendar-event-start-local"
+              >
                 Bắt đầu
                 <input
                   id="calendar-event-start-local"
@@ -385,8 +428,12 @@ export default function EventCreateForm({ defaultDate, onCreated, onCancel }: Pr
                   }}
                 />
               </label>
-              <label className={styles.field} htmlFor="calendar-event-end-local">
-                Kết thúc <span className={styles.optional}>(không bắt buộc)</span>
+              <label
+                className={styles.field}
+                htmlFor="calendar-event-end-local"
+              >
+                Kết thúc{" "}
+                <span className={styles.optional}>(không bắt buộc)</span>
                 <input
                   id="calendar-event-end-local"
                   type="datetime-local"
@@ -451,12 +498,26 @@ export default function EventCreateForm({ defaultDate, onCreated, onCancel }: Pr
           </>
         )}
 
-        {error && <p className={styles.error} role="alert">{error}</p>}
+        {error && (
+          <p className={styles.error} role="alert">
+            {error}
+          </p>
+        )}
         <div className={styles.actions}>
-          <button className={styles.saveButton} type="submit" disabled={saving} aria-busy={saving}>
+          <button
+            className={styles.saveButton}
+            type="submit"
+            disabled={saving}
+            aria-busy={saving}
+          >
             {saving ? "Đang lưu…" : "Lưu sự kiện riêng tư"}
           </button>
-          <button className={styles.cancelButton} type="button" onClick={cancel} disabled={saving}>
+          <button
+            className={styles.cancelButton}
+            type="button"
+            onClick={cancel}
+            disabled={saving}
+          >
             Bỏ qua
           </button>
         </div>

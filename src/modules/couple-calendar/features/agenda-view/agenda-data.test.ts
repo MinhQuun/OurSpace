@@ -25,10 +25,25 @@ describe("M05 Agenda View data", () => {
 
     expect(dates).toHaveLength(14);
     expect(dates.map(dateKey)).toEqual([
-      "2028-03-09", "2028-03-10", "2028-03-11", "2028-03-12", "2028-03-13", "2028-03-14", "2028-03-15",
-      "2028-03-16", "2028-03-17", "2028-03-18", "2028-03-19", "2028-03-20", "2028-03-21", "2028-03-22",
+      "2028-03-09",
+      "2028-03-10",
+      "2028-03-11",
+      "2028-03-12",
+      "2028-03-13",
+      "2028-03-14",
+      "2028-03-15",
+      "2028-03-16",
+      "2028-03-17",
+      "2028-03-18",
+      "2028-03-19",
+      "2028-03-20",
+      "2028-03-21",
+      "2028-03-22",
     ]);
-    expect(agendaRange(start)).toEqual({ from: "2028-03-09", through: "2028-03-22" });
+    expect(agendaRange(start)).toEqual({
+      from: "2028-03-09",
+      through: "2028-03-22",
+    });
   });
 
   it("groups only authorized event dates and includes a multi-day event on each covered date", () => {
@@ -62,7 +77,12 @@ describe("M05 Agenda View data", () => {
 
     expect(days.map((day) => day.key)).toEqual(["2028-03-09", "2028-03-10"]);
     expect(days[0].timedEvents.map((event) => event.id)).toEqual(["overnight"]);
-    expect(days[1].allDayEvents.map((event) => event.id)).toEqual(["anniversary"]);
-    expect(days[1].timedEvents.map((event) => event.id)).toEqual(["overnight", "overlap"]);
+    expect(days[1].allDayEvents.map((event) => event.id)).toEqual([
+      "anniversary",
+    ]);
+    expect(days[1].timedEvents.map((event) => event.id)).toEqual([
+      "overnight",
+      "overlap",
+    ]);
   });
 });

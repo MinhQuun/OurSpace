@@ -16,7 +16,9 @@ function fixture(allowed = true) {
     consumeRequest: vi.fn(async () => ({ allowed, retry_after: 9 })),
   };
   const media = {
-    createExportRequest: vi.fn(async () => "40000000-0000-4000-8000-000000000001"),
+    createExportRequest: vi.fn(
+      async () => "40000000-0000-4000-8000-000000000001",
+    ),
     listExportRequests: vi.fn(async () => [
       {
         id: "40000000-0000-4000-8000-000000000001",
@@ -62,9 +64,12 @@ describe("M02 media export HTTP boundary", () => {
     expect(
       (
         await d.handler(
-          post({ commandId, scope: "selection", mediaIds: [mediaId] }, {
-            Origin: "https://foreign.invalid",
-          }),
+          post(
+            { commandId, scope: "selection", mediaIds: [mediaId] },
+            {
+              Origin: "https://foreign.invalid",
+            },
+          ),
         )
       ).status,
     ).toBe(403);
@@ -111,12 +116,14 @@ describe("M02 media export HTTP boundary", () => {
 
   it("creates album requests without exposing its selected media list", async () => {
     const d = fixture();
-    await d.handler(post({
-      commandId,
-      scope: "album",
-      albumId: mediaId,
-      variantChoices: [{ mediaId, variantId }],
-    }));
+    await d.handler(
+      post({
+        commandId,
+        scope: "album",
+        albumId: mediaId,
+        variantChoices: [{ mediaId, variantId }],
+      }),
+    );
     expect(d.media.createExportRequest).toHaveBeenCalledWith(session, {
       commandId,
       scope: "album",
@@ -147,7 +154,9 @@ describe("M02 media export HTTP boundary", () => {
   it("lists only safe actor-scoped job fields and rejects query parameters", async () => {
     const d = fixture();
     const response = await d.handler(
-      new Request(`${origin}/api/media/export`, { headers: { Cookie: cookie } }),
+      new Request(`${origin}/api/media/export`, {
+        headers: { Cookie: cookie },
+      }),
     );
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toContain("no-store");
@@ -182,7 +191,12 @@ describe("M02 media export HTTP boundary", () => {
 
     const valid = fixture();
     const oversized = await valid.handler(
-      post({ commandId, scope: "selection", mediaIds: [mediaId], pad: "x".repeat(17_000) }),
+      post({
+        commandId,
+        scope: "selection",
+        mediaIds: [mediaId],
+        pad: "x".repeat(17_000),
+      }),
     );
     expect(oversized.status).toBe(413);
   });

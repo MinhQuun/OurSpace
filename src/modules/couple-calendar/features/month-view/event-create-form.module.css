@@ -15,7 +15,9 @@
 
 .heading h4 {
   margin: 0;
-  font: 400 clamp(1.2rem, 3vw, 1.55rem) / 1.2 Georgia, serif;
+  font:
+    400 clamp(1.2rem, 3vw, 1.55rem) / 1.2 Georgia,
+    serif;
 }
 
 .kicker {

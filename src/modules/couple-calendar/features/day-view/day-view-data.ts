@@ -32,12 +32,17 @@ export function formatDayEventTime(event: WeekEvent, key: string): string {
   }
   if (!event.start_at) return "Giờ chưa xác định";
   const start = formatClock(event.start_at, event.time_zone);
-  return event.end_at ? `${start}–${formatClock(event.end_at, event.time_zone)}` : start;
+  return event.end_at
+    ? `${start}–${formatClock(event.end_at, event.time_zone)}`
+    : start;
 }
 
 export function dayEventDescription(event: WeekEvent, key: string): string {
   if (event.status === "cancelled") return "Đã hủy";
-  if (eventContinuesFromPreviousDay(event, key) || eventContinuesNextDay(event, key)) {
+  if (
+    eventContinuesFromPreviousDay(event, key) ||
+    eventContinuesNextDay(event, key)
+  ) {
     return "Sự kiện kéo dài qua ngày";
   }
   return event.category;

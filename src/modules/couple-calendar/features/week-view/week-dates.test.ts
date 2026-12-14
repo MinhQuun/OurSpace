@@ -22,7 +22,10 @@ describe("M05 Week View date and occurrence helpers", () => {
       "2027-01-02",
       "2027-01-03",
     ]);
-    expect(weekRange(dates[4])).toEqual({ from: "2026-12-28", through: "2027-01-03" });
+    expect(weekRange(dates[4])).toEqual({
+      from: "2026-12-28",
+      through: "2027-01-03",
+    });
   });
 
   it("places all-day, timed, and overnight events on covered dates without hiding overlaps", () => {
@@ -71,11 +74,9 @@ describe("M05 Week View date and occurrence helpers", () => {
       },
     ];
 
-    expect(eventsForWeekDate(events, "2028-03-05").map((event) => event.id)).toEqual([
-      "all-day",
-      "late",
-      "overlap",
-    ]);
+    expect(
+      eventsForWeekDate(events, "2028-03-05").map((event) => event.id),
+    ).toEqual(["all-day", "late", "overlap"]);
     expect(eventContinuesFromPreviousDay(events[0], "2028-03-05")).toBe(true);
     expect(eventContinuesNextDay(events[0], "2028-03-04")).toBe(true);
     expect(eventContinuesNextDay(events[0], "2028-03-05")).toBe(false);

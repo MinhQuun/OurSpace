@@ -23,7 +23,9 @@ describe("Photobook template catalog", () => {
       "Four-Photo Grid",
       "Celebration",
     ]);
-    expect(templates.slice(1).every((template) => template.elements.length > 0)).toBe(true);
+    expect(
+      templates.slice(1).every((template) => template.elements.length > 0),
+    ).toBe(true);
   });
 
   it("uses only in-bounds persistent text and shape elements without private media IDs", () => {
@@ -46,10 +48,18 @@ describe("Photobook template catalog", () => {
     const landscape = getPhotobookTemplate("four-photo-grid");
     const blank = getPhotobookTemplate("blank-canvas");
 
-    expect(portrait && templateFitsOrientation(portrait, "portrait")).toBe(true);
-    expect(portrait && templateFitsOrientation(portrait, "landscape")).toBe(false);
-    expect(landscape && templateFitsOrientation(landscape, "landscape")).toBe(true);
-    expect(landscape && templateFitsOrientation(landscape, "portrait")).toBe(false);
+    expect(portrait && templateFitsOrientation(portrait, "portrait")).toBe(
+      true,
+    );
+    expect(portrait && templateFitsOrientation(portrait, "landscape")).toBe(
+      false,
+    );
+    expect(landscape && templateFitsOrientation(landscape, "landscape")).toBe(
+      true,
+    );
+    expect(landscape && templateFitsOrientation(landscape, "portrait")).toBe(
+      false,
+    );
     expect(blank && templateFitsOrientation(blank, "portrait")).toBe(true);
     expect(blank && templateFitsOrientation(blank, "landscape")).toBe(true);
   });

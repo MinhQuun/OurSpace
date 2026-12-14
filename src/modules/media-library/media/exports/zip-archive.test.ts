@@ -12,14 +12,17 @@ describe("createStoredZip", () => {
     expect(archive.readUInt32LE(14)).toBe(0x3610a686);
     const nameLength = archive.readUInt16LE(26);
     const extraLength = archive.readUInt16LE(28);
-    expect(archive.toString("utf8", 30, 30 + nameLength)).toBe("media/asset.jpg");
+    expect(archive.toString("utf8", 30, 30 + nameLength)).toBe(
+      "media/asset.jpg",
+    );
     const payloadStart = 30 + nameLength + extraLength;
-    expect(archive.toString("utf8", payloadStart, payloadStart + 5)).toBe("hello");
+    expect(archive.toString("utf8", payloadStart, payloadStart + 5)).toBe(
+      "hello",
+    );
     const directoryStart = archive.readUInt32LE(archive.length - 6);
     expect(archive.readUInt32LE(directoryStart)).toBe(0x02014b50);
     expect(archive.readUInt32LE(archive.length - 22)).toBe(0x06054b50);
   });
-
 
   it("streams a ZIP byte-for-byte in chunks bounded to 64 KiB", async () => {
     const bytes = Buffer.alloc(196_731, 0x61);
@@ -40,22 +43,38 @@ describe("createStoredZip", () => {
     }
     expect(byteSize).toBe(expected.byteLength);
     expect(maxChunk).toBeLessThanOrEqual(64 * 1024);
-    expect(Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)))).toEqual(expected);
+    expect(Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)))).toEqual(
+      expected,
+    );
   });
 
   it("streams source entries without buffering and validates their exact CRC", async () => {
     const bytes = Buffer.from("hello");
-    const open = vi.fn(async () => new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(bytes.subarray(0, 2));
-        controller.enqueue(bytes.subarray(2));
-        controller.close();
-      },
-    }));
-    const expected = createStoredZip([{ name: "media/asset.jpg", bytes }], 1024);
-    const { stream, byteSize } = createStoredZipStream([
-      { name: "media/asset.jpg", byteSize: bytes.byteLength, checksum: 0x3610a686, open },
-    ], 1024);
+    const open = vi.fn(
+      async () =>
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(bytes.subarray(0, 2));
+            controller.enqueue(bytes.subarray(2));
+            controller.close();
+          },
+        }),
+    );
+    const expected = createStoredZip(
+      [{ name: "media/asset.jpg", bytes }],
+      1024,
+    );
+    const { stream, byteSize } = createStoredZipStream(
+      [
+        {
+          name: "media/asset.jpg",
+          byteSize: bytes.byteLength,
+          checksum: 0x3610a686,
+          open,
+        },
+      ],
+      1024,
+    );
     const chunks: Uint8Array[] = [];
     const reader = stream.getReader();
     for (;;) {
@@ -64,12 +83,22 @@ describe("createStoredZip", () => {
       chunks.push(part.value);
     }
     expect(byteSize).toBe(expected.byteLength);
-    expect(Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)))).toEqual(expected);
+    expect(Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)))).toEqual(
+      expected,
+    );
     expect(open).toHaveBeenCalledOnce();
 
-    const invalid = createStoredZipStream([
-      { name: "media/asset.jpg", byteSize: bytes.byteLength, checksum: 0, open },
-    ], 1024).stream.getReader();
+    const invalid = createStoredZipStream(
+      [
+        {
+          name: "media/asset.jpg",
+          byteSize: bytes.byteLength,
+          checksum: 0,
+          open,
+        },
+      ],
+      1024,
+    ).stream.getReader();
     await expect(async () => {
       for (;;) {
         const part = await invalid.read();
@@ -89,7 +118,10 @@ describe("createStoredZip", () => {
       ),
     ).toThrow("Invalid export entry");
     expect(() =>
-      createStoredZip([{ name: "../private.jpg", bytes: Buffer.from("x") }], 1024),
+      createStoredZip(
+        [{ name: "../private.jpg", bytes: Buffer.from("x") }],
+        1024,
+      ),
     ).toThrow("Invalid export entry");
     expect(() =>
       createStoredZip([{ name: "media/a.jpg", bytes: Buffer.alloc(50) }], 40),

@@ -90,16 +90,17 @@ export default function MonthView() {
     })
       .then(async (response) => {
         if (!response.ok) {
-          const message = response.status === 401
-            ? "Đăng nhập để xem lịch của bạn."
-            : response.status === 403
-              ? "Bạn không có quyền xem lịch này."
-              : "Không thể tải lịch. Hãy thử lại.";
+          const message =
+            response.status === 401
+              ? "Đăng nhập để xem lịch của bạn."
+              : response.status === 403
+                ? "Bạn không có quyền xem lịch này."
+                : "Không thể tải lịch. Hãy thử lại.";
           setEvents([]);
           setError(message);
           return null;
         }
-        return await response.json() as unknown;
+        return (await response.json()) as unknown;
       })
       .then((data) => {
         if (data === null) return;
@@ -116,7 +117,8 @@ export default function MonthView() {
         setError("");
       })
       .catch((cause: unknown) => {
-        if (cause instanceof DOMException && cause.name === "AbortError") return;
+        if (cause instanceof DOMException && cause.name === "AbortError")
+          return;
         setEvents([]);
         setError("Không thể tải lịch. Hãy thử lại.");
       })
@@ -127,21 +129,33 @@ export default function MonthView() {
   }, [from, through, requestKey]);
 
   const selectedEvents = useMemo(
-    () => loading ? [] : events.filter((event) => eventCoversDate(event, selectedDate)),
+    () =>
+      loading
+        ? []
+        : events.filter((event) => eventCoversDate(event, selectedDate)),
     [events, loading, selectedDate],
   );
 
   function changeMonth(amount: number) {
-    const nextMonth = new Date(month.getFullYear(), month.getMonth() + amount, 1);
+    const nextMonth = new Date(
+      month.getFullYear(),
+      month.getMonth() + amount,
+      1,
+    );
     setError("");
     setMonth(nextMonth);
-    setSelectedDate(dateKey(new Date(nextMonth.getFullYear(), nextMonth.getMonth(), 1)));
+    setSelectedDate(
+      dateKey(new Date(nextMonth.getFullYear(), nextMonth.getMonth(), 1)),
+    );
   }
 
   function goToDate(value: string) {
     const date = dateFromKey(value);
     if (!date) return;
-    if (date.getMonth() !== month.getMonth() || date.getFullYear() !== month.getFullYear()) {
+    if (
+      date.getMonth() !== month.getMonth() ||
+      date.getFullYear() !== month.getFullYear()
+    ) {
       setError("");
     }
     setMonth(new Date(date.getFullYear(), date.getMonth(), 1));
@@ -151,7 +165,10 @@ export default function MonthView() {
   function selectDate(value: string) {
     const date = dateFromKey(value);
     if (!date) return;
-    if (date.getMonth() !== month.getMonth() || date.getFullYear() !== month.getFullYear()) {
+    if (
+      date.getMonth() !== month.getMonth() ||
+      date.getFullYear() !== month.getFullYear()
+    ) {
       setError("");
       setMonth(new Date(date.getFullYear(), date.getMonth(), 1));
     }
@@ -180,9 +197,15 @@ export default function MonthView() {
         </nav>
       </header>
 
-      <section className={styles.calendar} aria-labelledby="calendar-title" aria-busy={loading}>
+      <section
+        className={styles.calendar}
+        aria-labelledby="calendar-title"
+        aria-busy={loading}
+      >
         <nav className={styles.viewSwitch} aria-label="Chế độ xem lịch">
-          <Link href="/calendar" aria-current="page">Tháng</Link>
+          <Link href="/calendar" aria-current="page">
+            Tháng
+          </Link>
           <Link href="/calendar/week">Tuần</Link>
           <Link href="/calendar/day">Ngày</Link>
           <Link href="/calendar/agenda">Agenda</Link>
@@ -191,13 +214,24 @@ export default function MonthView() {
           <div className={styles.monthTitle}>
             <h2 aria-live="polite">{formatMonth(month)}</h2>
             <div className={styles.monthActions}>
-              <button type="button" onClick={() => changeMonth(-1)} aria-label="Tháng trước">
+              <button
+                type="button"
+                onClick={() => changeMonth(-1)}
+                aria-label="Tháng trước"
+              >
                 ‹
               </button>
-              <button type="button" onClick={() => changeMonth(1)} aria-label="Tháng sau">
+              <button
+                type="button"
+                onClick={() => changeMonth(1)}
+                aria-label="Tháng sau"
+              >
                 ›
               </button>
-              <button type="button" onClick={() => goToDate(dateKey(new Date()))}>
+              <button
+                type="button"
+                onClick={() => goToDate(dateKey(new Date()))}
+              >
                 Hôm nay
               </button>
             </div>
@@ -216,10 +250,13 @@ export default function MonthView() {
         {error && (
           <div className={styles.error} role="alert">
             <p>{error}</p>
-            <button type="button" onClick={() => {
-              setError("");
-              setRetryCount((count) => count + 1);
-            }}>
+            <button
+              type="button"
+              onClick={() => {
+                setError("");
+                setRetryCount((count) => count + 1);
+              }}
+            >
               Thử lại
             </button>
           </div>
@@ -233,9 +270,10 @@ export default function MonthView() {
           ))}
           {dates.map((date) => {
             const key = dateKey(date);
-            const dayEvents = loading || error
-              ? []
-              : events.filter((event) => eventCoversDate(event, key));
+            const dayEvents =
+              loading || error
+                ? []
+                : events.filter((event) => eventCoversDate(event, key));
             const inMonth = date.getMonth() === month.getMonth();
             const isToday = key === dateKey(new Date());
             const isSelected = key === selectedDate;
@@ -246,7 +284,9 @@ export default function MonthView() {
                   inMonth ? "" : styles.outsideMonth,
                   isToday ? styles.today : "",
                   isSelected ? styles.selected : "",
-                ].filter(Boolean).join(" ")}
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
                 type="button"
                 role="gridcell"
                 aria-selected={isSelected}
@@ -255,33 +295,52 @@ export default function MonthView() {
                 onClick={() => selectDate(key)}
               >
                 <span className={styles.dayNumber}>{date.getDate()}</span>
-                {dayEvents.length > 0 && <span className={styles.eventCount}>{dayEvents.length}</span>}
+                {dayEvents.length > 0 && (
+                  <span className={styles.eventCount}>{dayEvents.length}</span>
+                )}
                 <span className={styles.eventLabels}>
                   {dayEvents.slice(0, 2).map((event) => (
-                    <span className={styles.eventLabel} key={event.id} title={event.title}>
+                    <span
+                      className={styles.eventLabel}
+                      key={event.id}
+                      title={event.title}
+                    >
                       {event.title}
                     </span>
                   ))}
-                  {dayEvents.length > 2 && <span className={styles.moreEvents}>+ {dayEvents.length - 2} nữa</span>}
+                  {dayEvents.length > 2 && (
+                    <span className={styles.moreEvents}>
+                      + {dayEvents.length - 2} nữa
+                    </span>
+                  )}
                 </span>
               </button>
             );
           })}
         </div>
-        <section className={styles.dayAgenda} aria-labelledby="selected-date-title" aria-live="polite">
+        <section
+          className={styles.dayAgenda}
+          aria-labelledby="selected-date-title"
+          aria-live="polite"
+        >
           <div className={styles.agendaHeading}>
             <div>
               <p className={styles.kicker}>NGÀY ĐANG CHỌN</p>
               <h3 id="selected-date-title">{formatDayLabel(selectedDate)}</h3>
             </div>
             <div className={styles.agendaActions}>
-              <span>{error ? "" : `${selectedEvents.length} sự kiện có quyền xem`}</span>
+              <span>
+                {error ? "" : `${selectedEvents.length} sự kiện có quyền xem`}
+              </span>
               <button
                 className={styles.createButton}
                 type="button"
                 aria-expanded={createOpen}
                 aria-controls="calendar-create-event-form"
-                disabled={error.startsWith("Đăng nhập") || error.startsWith("Bạn không có quyền")}
+                disabled={
+                  error.startsWith("Đăng nhập") ||
+                  error.startsWith("Bạn không có quyền")
+                }
                 onClick={() => setCreateOpen((open) => !open)}
               >
                 {createOpen ? "Đóng biểu mẫu" : "Tạo sự kiện ngày này"}
@@ -289,19 +348,28 @@ export default function MonthView() {
             </div>
           </div>
           {loading ? (
-            <p className={styles.empty} role="status">Đang tải lịch…</p>
+            <p className={styles.empty} role="status">
+              Đang tải lịch…
+            </p>
           ) : error ? null : selectedEvents.length === 0 ? (
-            <p className={styles.empty}>Không có sự kiện nào được phép hiển thị trong ngày này.</p>
+            <p className={styles.empty}>
+              Không có sự kiện nào được phép hiển thị trong ngày này.
+            </p>
           ) : (
             <ul className={styles.eventList}>
               {selectedEvents.map((event) => (
                 <li key={event.id}>
                   <time>{eventTime(event)}</time>
                   <div>
-                    <Link className={styles.eventLink} href={`/calendar/events/${event.id}`}>
+                    <Link
+                      className={styles.eventLink}
+                      href={`/calendar/events/${event.id}`}
+                    >
                       <strong>{event.title}</strong>
                     </Link>
-                    <span>{event.status === "cancelled" ? "Đã hủy" : event.category}</span>
+                    <span>
+                      {event.status === "cancelled" ? "Đã hủy" : event.category}
+                    </span>
                   </div>
                 </li>
               ))}

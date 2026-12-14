@@ -28,15 +28,17 @@ describe("Photobook page image projection", () => {
       variantId: "70000000-0000-4000-8000-000000000001",
       crop: { zoom: 1.8, x: -0.25, y: 0.4 },
     });
-    expect(pageImageElements([
-      {
-        id: "50000000-0000-4000-8000-000000000002",
-        type: "image",
-        mediaId: "60000000-0000-4000-8000-000000000002",
-        variantId: null,
-        hidden: true,
-      },
-    ])).toEqual([]);
+    expect(
+      pageImageElements([
+        {
+          id: "50000000-0000-4000-8000-000000000002",
+          type: "image",
+          mediaId: "60000000-0000-4000-8000-000000000002",
+          variantId: null,
+          hidden: true,
+        },
+      ]),
+    ).toEqual([]);
     expect(photobookImageCropStyle(image.crop)).toEqual({
       objectFit: "cover",
       transform: "translate(-10%, 16%) scale(1.8)",

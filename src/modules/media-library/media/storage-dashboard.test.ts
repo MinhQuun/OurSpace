@@ -68,9 +68,11 @@ describe("M02 owner-scoped storage dashboard", () => {
     await expect(service.storageDashboard(session)).rejects.toMatchObject({
       kind: "denied",
     });
-    await expect(service.storageDashboard("bad-session")).rejects.toMatchObject({
-      kind: "denied",
-    });
+    await expect(service.storageDashboard("bad-session")).rejects.toMatchObject(
+      {
+        kind: "denied",
+      },
+    );
     expect(query).toHaveBeenCalledTimes(1);
   });
 });

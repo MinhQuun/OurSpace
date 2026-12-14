@@ -28,23 +28,32 @@ describe("DiaryService", () => {
     ).resolves.toEqual({ id: entryId });
     expect(query).toHaveBeenCalledWith(
       "SELECT app_internal.create_diary_entry($1,$2,$3,$4,$5) AS id",
-      [createHash("sha256").update(token).digest("hex"), commandId, "2026-06-18", "Anniversary", "A memory"],
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        "2026-06-18",
+        "Anniversary",
+        "A memory",
+      ],
     );
   });
 
-
   it("converts PostgreSQL DATE values to calendar-date strings", async () => {
-    query.mockResolvedValue({ rows: [{
-      id: entryId,
-      event_date: new Date(2020, 1, 14, 0, 0, 0),
-      title: null,
-      body: "An old memory",
-      status: "draft",
-      published_at: null,
-      created_at: new Date("2026-12-06T00:00:00.000Z"),
-      updated_at: new Date("2026-12-06T00:00:00.000Z"),
-      version: "1",
-    }] });
+    query.mockResolvedValue({
+      rows: [
+        {
+          id: entryId,
+          event_date: new Date(2020, 1, 14, 0, 0, 0),
+          title: null,
+          body: "An old memory",
+          status: "draft",
+          published_at: null,
+          created_at: new Date("2026-12-06T00:00:00.000Z"),
+          updated_at: new Date("2026-12-06T00:00:00.000Z"),
+          version: "1",
+        },
+      ],
+    });
     await expect(service.list(token)).resolves.toMatchObject({
       entries: [{ id: entryId, event_date: "2020-02-14", version: 1 }],
       nextCursor: null,
@@ -58,34 +67,58 @@ describe("DiaryService", () => {
   it("uses the date and ID cursor to fetch one extra row and continue without gaps", async () => {
     const rows = Array.from({ length: 101 }, (_, index) => ({
       id: `20000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
-      event_date: "2026-06-18", title: null, body: "Memory", status: "draft" as const,
-      published_at: null, created_at: new Date("2026-06-18T00:00:00Z"),
-      updated_at: new Date("2026-06-18T00:00:00Z"), version: 1,
+      event_date: "2026-06-18",
+      title: null,
+      body: "Memory",
+      status: "draft" as const,
+      published_at: null,
+      created_at: new Date("2026-06-18T00:00:00Z"),
+      updated_at: new Date("2026-06-18T00:00:00Z"),
+      version: 1,
     }));
     query.mockResolvedValue({ rows });
     const page = await service.list(token, {
-      eventDate: "2026-06-19", id: "20000000-0000-4000-8000-000000000999",
+      eventDate: "2026-06-19",
+      id: "20000000-0000-4000-8000-000000000999",
     });
     expect(page.entries).toHaveLength(100);
-    expect(page.nextCursor).toEqual({ eventDate: "2026-06-18", id: rows[99].id });
+    expect(page.nextCursor).toEqual({
+      eventDate: "2026-06-18",
+      id: rows[99].id,
+    });
     expect(query).toHaveBeenCalledWith(
       "SELECT id,event_date::text AS event_date,title,body,status,published_at,created_at,updated_at,version FROM app_internal.list_diary_entries_page($1,$2,$3,$4)",
-      [createHash("sha256").update(token).digest("hex"), "2026-06-19", "20000000-0000-4000-8000-000000000999", 100],
+      [
+        createHash("sha256").update(token).digest("hex"),
+        "2026-06-19",
+        "20000000-0000-4000-8000-000000000999",
+        100,
+      ],
     );
   });
 
   it("rejects malformed Diary cursors before querying", async () => {
-    await expect(service.list(token, { eventDate: "2026-02-30", id: entryId }))
-      .rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.list(token, { eventDate: "2026-02-30", id: entryId }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
   });
 
   it("rejects invalid Event Dates, oversized bodies and client-owned fields before querying", async () => {
     await expect(
-      service.create(token, { commandId, eventDate: "2026-02-30", body: "text" }),
+      service.create(token, {
+        commandId,
+        eventDate: "2026-02-30",
+        body: "text",
+      }),
     ).rejects.toMatchObject({ kind: "invalid_input" });
     await expect(
-      service.create(token, { commandId, eventDate: "2026-06-18", body: "text", ownerId: entryId }),
+      service.create(token, {
+        commandId,
+        eventDate: "2026-06-18",
+        body: "text",
+        ownerId: entryId,
+      }),
     ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
   });
@@ -103,7 +136,15 @@ describe("DiaryService", () => {
     ).resolves.toEqual({ version: 2 });
     expect(query).toHaveBeenLastCalledWith(
       "SELECT app_internal.update_diary_entry($1,$2,$3,$4,$5,$6,$7) AS version",
-      [createHash("sha256").update(token).digest("hex"), commandId, entryId, 1, "2026-06-18", null, "Edited"],
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        entryId,
+        1,
+        "2026-06-18",
+        null,
+        "Edited",
+      ],
     );
 
     query.mockRejectedValueOnce({ code: "40001" });
@@ -124,32 +165,63 @@ describe("DiaryService", () => {
 
   it("reads, attaches and unlinks Diary media using owner-scoped versioned commands", async () => {
     const mediaLink = {
-      id: commandId, media_id: entryId, variant_id: null, media_title: "Trip photo",
-      mime_type: "image/jpeg", byte_size: 42, created_at: new Date("2026-12-06T00:00:00Z"),
+      id: commandId,
+      media_id: entryId,
+      variant_id: null,
+      media_title: "Trip photo",
+      mime_type: "image/jpeg",
+      byte_size: 42,
+      created_at: new Date("2026-12-06T00:00:00Z"),
     };
     query.mockResolvedValueOnce({ rows: [mediaLink] });
-    await expect(service.mediaLinks(token, entryId)).resolves.toEqual([mediaLink]);
+    await expect(service.mediaLinks(token, entryId)).resolves.toEqual([
+      mediaLink,
+    ]);
     expect(query).toHaveBeenLastCalledWith(
       "SELECT id,media_id,variant_id,media_title,mime_type,byte_size,created_at FROM app_internal.read_diary_media_usage_links($1,$2)",
       [createHash("sha256").update(token).digest("hex"), entryId],
     );
 
-    query.mockResolvedValueOnce({ rows: [{ usage_id: commandId, version: "2" }] });
-    await expect(service.attachMedia(token, entryId, {
-      commandId, expectedVersion: 1, mediaId: entryId, variantId: null,
-    })).resolves.toEqual({ usageId: commandId, version: 2 });
+    query.mockResolvedValueOnce({
+      rows: [{ usage_id: commandId, version: "2" }],
+    });
+    await expect(
+      service.attachMedia(token, entryId, {
+        commandId,
+        expectedVersion: 1,
+        mediaId: entryId,
+        variantId: null,
+      }),
+    ).resolves.toEqual({ usageId: commandId, version: 2 });
     expect(query).toHaveBeenLastCalledWith(
       "SELECT usage_id,version FROM app_internal.attach_diary_media($1,$2,$3,$4,$5,$6)",
-      [createHash("sha256").update(token).digest("hex"), commandId, entryId, 1, entryId, null],
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        entryId,
+        1,
+        entryId,
+        null,
+      ],
     );
 
     query.mockRejectedValueOnce({ code: "40001" });
-    await expect(service.unlinkMedia(token, entryId, {
-      commandId, expectedVersion: 2, usageId: commandId,
-    })).rejects.toMatchObject({ kind: "conflict" });
+    await expect(
+      service.unlinkMedia(token, entryId, {
+        commandId,
+        expectedVersion: 2,
+        usageId: commandId,
+      }),
+    ).rejects.toMatchObject({ kind: "conflict" });
     expect(query).toHaveBeenLastCalledWith(
       "SELECT app_internal.unlink_diary_media($1,$2,$3,$4,$5) AS version",
-      [createHash("sha256").update(token).digest("hex"), commandId, entryId, 2, commandId],
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        entryId,
+        2,
+        commandId,
+      ],
     );
   });
 });

@@ -78,12 +78,8 @@ describe("private media video HTTP", () => {
     ).toBe(403);
     expect((await f.handler(request(), "bad")).status).toBe(400);
     expect(
-      (
-        await f.handler(
-          request({ Cookie: cookie, Range: "bytes=0-10" }),
-          id,
-        )
-      ).status,
+      (await f.handler(request({ Cookie: cookie, Range: "bytes=0-10" }), id))
+        .status,
     ).toBe(416);
     expect(f.read).not.toHaveBeenCalled();
   });

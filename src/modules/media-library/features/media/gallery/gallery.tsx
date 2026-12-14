@@ -134,7 +134,9 @@ function Preview({ item }: { item: Media }) {
   const [failed, setFailed] = useState(false);
   if (
     failed ||
-    !["image/jpeg", "image/png", "image/webp", "image/heic"].includes(item.mimeType)
+    !["image/jpeg", "image/png", "image/webp", "image/heic"].includes(
+      item.mimeType,
+    )
   ) {
     return <div className={styles.fallback}>Chưa có bản xem trước</div>;
   }
@@ -702,7 +704,10 @@ export default function Gallery() {
             const data = (await response.json()) as {
               media: { version: string };
             };
-            command = { commandId: crypto.randomUUID(), version: data.media.version };
+            command = {
+              commandId: crypto.randomUUID(),
+              version: data.media.version,
+            };
             nextCommands[mediaId] = command;
             setTrashCommands({ ...nextCommands });
           }
@@ -752,9 +757,7 @@ export default function Gallery() {
 
     const failedIds = [...failures].filter((id) => !successes.has(id));
     setTrashCommands(nextCommands);
-    setItems((current) =>
-      current.filter((item) => !successes.has(item.id)),
-    );
+    setItems((current) => current.filter((item) => !successes.has(item.id)));
     setSelectedIds(failedIds);
     setSelectionMode(failedIds.length > 0);
     setTrashConfirmed(false);
@@ -1697,7 +1700,8 @@ export default function Gallery() {
                 disabled={batchBusy || selectedIds.length === 0}
                 onChange={(event) => setTrashConfirmed(event.target.checked)}
               />
-              Tôi xác nhận chuyển các media đã chọn vào Thùng rác. Có thể khôi phục trong 30 ngày.
+              Tôi xác nhận chuyển các media đã chọn vào Thùng rác. Có thể khôi
+              phục trong 30 ngày.
             </label>
             <div className={styles.selectionActions}>
               <button
@@ -1924,7 +1928,9 @@ export default function Gallery() {
               </button>
               <button
                 type="button"
-                disabled={batchBusy || selectedIds.length === 0 || !trashConfirmed}
+                disabled={
+                  batchBusy || selectedIds.length === 0 || !trashConfirmed
+                }
                 onClick={() => void runTrashBatch()}
               >
                 {selectedIds.some((id) => !!trashCommands[id])

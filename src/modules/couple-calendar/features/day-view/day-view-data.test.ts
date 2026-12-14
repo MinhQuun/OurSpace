@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { dateKey } from "../month-view/calendar-dates";
 import { eventsForWeekDate, type WeekEvent } from "../week-view/week-dates";
-import { dayEventDescription, dayRange, formatDayEventTime } from "./day-view-data";
+import {
+  dayEventDescription,
+  dayRange,
+  formatDayEventTime,
+} from "./day-view-data";
 
 const overnight: WeekEvent = {
   id: "overnight",
@@ -22,7 +26,10 @@ describe("M05 Day View data", () => {
   it("uses one local calendar date even on leap day", () => {
     const leapDay = new Date(2028, 1, 29);
 
-    expect(dayRange(leapDay)).toEqual({ from: "2028-02-29", through: "2028-02-29" });
+    expect(dayRange(leapDay)).toEqual({
+      from: "2028-02-29",
+      through: "2028-02-29",
+    });
     expect(dateKey(new Date(2028, 2, 1))).toBe("2028-03-01");
   });
 
@@ -49,13 +56,26 @@ describe("M05 Day View data", () => {
       start_local: "2028-02-29T00:30:00",
       start_at: "2028-02-29T00:30:00Z",
     };
-    const visible = eventsForWeekDate([overnight, anniversary, overlap], "2028-02-29");
+    const visible = eventsForWeekDate(
+      [overnight, anniversary, overlap],
+      "2028-02-29",
+    );
 
-    expect(visible.map((event) => event.id)).toEqual(["anniversary", "overnight", "overlap"]);
+    expect(visible.map((event) => event.id)).toEqual([
+      "anniversary",
+      "overnight",
+      "overlap",
+    ]);
     expect(formatDayEventTime(anniversary, "2028-02-29")).toBe("Cả ngày");
-    expect(formatDayEventTime(overnight, "2028-02-29")).toContain("Tiếp diễn · đến");
-    expect(dayEventDescription(overnight, "2028-02-29")).toBe("Sự kiện kéo dài qua ngày");
-    expect(dayEventDescription({ ...overnight, status: "cancelled" }, "2028-02-29")).toBe("Đã hủy");
+    expect(formatDayEventTime(overnight, "2028-02-29")).toContain(
+      "Tiếp diễn · đến",
+    );
+    expect(dayEventDescription(overnight, "2028-02-29")).toBe(
+      "Sự kiện kéo dài qua ngày",
+    );
+    expect(
+      dayEventDescription({ ...overnight, status: "cancelled" }, "2028-02-29"),
+    ).toBe("Đã hủy");
   });
 
   it("formats event times in the event's saved timezone", () => {

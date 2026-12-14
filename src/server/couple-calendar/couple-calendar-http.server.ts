@@ -57,7 +57,10 @@ export function coupleCalendarHttpHandler(deps: {
   origin: string;
   sessions: Pick<SessionService, "actor">;
   budgets: Pick<PairingService, "consumeRequest">;
-  calendar: Pick<CoupleCalendarService, "create" | "list" | "detail" | "respond" | "invite">;
+  calendar: Pick<
+    CoupleCalendarService,
+    "create" | "list" | "detail" | "respond" | "invite"
+  >;
 }) {
   async function authorize(
     request: NextRequest,
@@ -136,16 +139,25 @@ export function coupleCalendarHttpHandler(deps: {
       try {
         const access = await authorize(request, "create");
         if ("response" in access) return access.response!;
-        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
         return json(
-          { event: await deps.calendar.create(access.session, await body(request)) },
+          {
+            event: await deps.calendar.create(
+              access.session,
+              await body(request),
+            ),
+          },
           201,
         );
       } catch (error) {
         return failure(error);
       }
     },
-    async GET_DETAIL(request: NextRequest, eventId: string): Promise<NextResponse> {
+    async GET_DETAIL(
+      request: NextRequest,
+      eventId: string,
+    ): Promise<NextResponse> {
       try {
         const access = await authorize(request, "read");
         if ("response" in access) return access.response!;
@@ -158,12 +170,22 @@ export function coupleCalendarHttpHandler(deps: {
         return failure(error);
       }
     },
-    async POST_INVITATION(request: NextRequest, eventId: string): Promise<NextResponse> {
+    async POST_INVITATION(
+      request: NextRequest,
+      eventId: string,
+    ): Promise<NextResponse> {
       try {
         const access = await authorize(request, "respond");
         if ("response" in access) return access.response!;
-        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
-        return json({ event: await deps.calendar.invite(access.session, eventId, await body(request)) });
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        return json({
+          event: await deps.calendar.invite(
+            access.session,
+            eventId,
+            await body(request),
+          ),
+        });
       } catch (error) {
         return failure(error);
       }

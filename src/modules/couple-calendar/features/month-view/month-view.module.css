@@ -43,7 +43,9 @@
 
 .hero h1 {
   margin: 0;
-  font: 400 clamp(2.1rem, 5vw, 3.7rem) / 1.1 Georgia, serif;
+  font:
+    400 clamp(2.1rem, 5vw, 3.7rem) / 1.1 Georgia,
+    serif;
 }
 
 .lede {
@@ -102,7 +104,9 @@
 .monthTitle h2 {
   min-width: 11rem;
   margin: 0;
-  font: 400 clamp(1.45rem, 3vw, 2rem) / 1.2 Georgia, serif;
+  font:
+    400 clamp(1.45rem, 3vw, 2rem) / 1.2 Georgia,
+    serif;
   text-transform: capitalize;
 }
 
@@ -282,7 +286,9 @@
 
 .agendaHeading h3 {
   margin: 0;
-  font: 400 clamp(1.25rem, 3vw, 1.75rem) / 1.25 Georgia, serif;
+  font:
+    400 clamp(1.25rem, 3vw, 1.75rem) / 1.25 Georgia,
+    serif;
   text-transform: capitalize;
 }
 

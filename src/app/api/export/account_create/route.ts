@@ -1,6 +1,9 @@
 import type { NextRequest } from "next/server";
 import { actionContext } from "@/server/shared/action-context.server";
-import { GET as handleGet, POST as handlePost } from "@/server/account-platform/export-api.server";
+import {
+  GET as handleGet,
+  POST as handlePost,
+} from "@/server/account-platform/export-api.server";
 
 export const runtime = "nodejs";
 const context = actionContext("account_create");

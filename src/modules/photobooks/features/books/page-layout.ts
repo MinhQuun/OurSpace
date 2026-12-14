@@ -1,5 +1,10 @@
 import type { CanvasLayout } from "./editor/canvas-history";
-import { parsePhotobookTypography, parsePhotobookImageCrop, type PhotobookTypography, type PhotobookImageCrop } from "./typography";
+import {
+  parsePhotobookTypography,
+  parsePhotobookImageCrop,
+  type PhotobookTypography,
+  type PhotobookImageCrop,
+} from "./typography";
 type Layout = CanvasLayout;
 type PhotobookShape = "rectangle" | "ellipse";
 export type LayoutElement = {
@@ -30,11 +35,14 @@ function isElement(value: unknown): value is Record<string, unknown> {
 function isLayout(value: unknown): value is Layout {
   if (!isElement(value)) return false;
   return [value.x, value.y, value.width, value.height].every(
-    (coordinate) => typeof coordinate === "number" && Number.isFinite(coordinate),
+    (coordinate) =>
+      typeof coordinate === "number" && Number.isFinite(coordinate),
   );
 }
 
-export function getPhotobookCanvasElements(elements: unknown[]): LayoutElement[] {
+export function getPhotobookCanvasElements(
+  elements: unknown[],
+): LayoutElement[] {
   return elements.flatMap((value, index) => {
     if (!isElement(value) || typeof value.id !== "string") return [];
     if (
@@ -72,7 +80,12 @@ export function getPhotobookCanvasElements(elements: unknown[]): LayoutElement[]
     const layout = isLayout(value.layout) ? value.layout : undefined;
     const fallback: Layout =
       value.type === "text"
-        ? { x: 0.08, y: 0.08 + Math.min(index, 3) * 0.16, width: 0.84, height: 0.16 }
+        ? {
+            x: 0.08,
+            y: 0.08 + Math.min(index, 3) * 0.16,
+            width: 0.84,
+            height: 0.16,
+          }
         : value.type === "sticker"
           ? { x: 0.82, y: 0.03, width: 0.13, height: 0.13 }
           : value.type === "shape"
@@ -89,10 +102,16 @@ export function getPhotobookCanvasElements(elements: unknown[]): LayoutElement[]
         type: value.type,
         text: typeof value.text === "string" ? value.text : undefined,
         typography: parsePhotobookTypography(value.typography),
-        shape: value.shape === "rectangle" || value.shape === "ellipse" ? value.shape : undefined,
-        fillColor: typeof value.fillColor === "string" ? value.fillColor : undefined,
-        borderColor: typeof value.borderColor === "string" ? value.borderColor : undefined,
-        borderWidth: typeof value.borderWidth === "number" ? value.borderWidth : undefined,
+        shape:
+          value.shape === "rectangle" || value.shape === "ellipse"
+            ? value.shape
+            : undefined,
+        fillColor:
+          typeof value.fillColor === "string" ? value.fillColor : undefined,
+        borderColor:
+          typeof value.borderColor === "string" ? value.borderColor : undefined,
+        borderWidth:
+          typeof value.borderWidth === "number" ? value.borderWidth : undefined,
         opacity: typeof value.opacity === "number" ? value.opacity : undefined,
         emoji: typeof value.emoji === "string" ? value.emoji : undefined,
         mediaId: typeof value.mediaId === "string" ? value.mediaId : undefined,

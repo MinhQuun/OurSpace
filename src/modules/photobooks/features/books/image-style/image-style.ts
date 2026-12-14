@@ -13,18 +13,30 @@ export const DEFAULT_PHOTOBOOK_IMAGE_STYLE: PhotobookImageStyle = {
 };
 
 export function parsePhotobookImageStyle(value: unknown): PhotobookImageStyle {
-  const raw = value && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : {};
+  const raw =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
   return {
-    opacity: typeof raw.opacity === "number" && Number.isFinite(raw.opacity) &&
-      raw.opacity >= 0 && raw.opacity <= 1
-      ? raw.opacity : DEFAULT_PHOTOBOOK_IMAGE_STYLE.opacity,
-    borderColor: typeof raw.borderColor === "string" && /^#[0-9a-fA-F]{6}$/.test(raw.borderColor)
-      ? raw.borderColor.toUpperCase() : DEFAULT_PHOTOBOOK_IMAGE_STYLE.borderColor,
-    borderWidth: typeof raw.borderWidth === "number" && Number.isInteger(raw.borderWidth) &&
-      raw.borderWidth >= 0 && raw.borderWidth <= 24
-      ? raw.borderWidth : DEFAULT_PHOTOBOOK_IMAGE_STYLE.borderWidth,
+    opacity:
+      typeof raw.opacity === "number" &&
+      Number.isFinite(raw.opacity) &&
+      raw.opacity >= 0 &&
+      raw.opacity <= 1
+        ? raw.opacity
+        : DEFAULT_PHOTOBOOK_IMAGE_STYLE.opacity,
+    borderColor:
+      typeof raw.borderColor === "string" &&
+      /^#[0-9a-fA-F]{6}$/.test(raw.borderColor)
+        ? raw.borderColor.toUpperCase()
+        : DEFAULT_PHOTOBOOK_IMAGE_STYLE.borderColor,
+    borderWidth:
+      typeof raw.borderWidth === "number" &&
+      Number.isInteger(raw.borderWidth) &&
+      raw.borderWidth >= 0 &&
+      raw.borderWidth <= 24
+        ? raw.borderWidth
+        : DEFAULT_PHOTOBOOK_IMAGE_STYLE.borderWidth,
   };
 }
 

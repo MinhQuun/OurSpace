@@ -10,7 +10,9 @@ export default async function CalendarEventDetailPage({
   const { eventId } = await params;
   return (
     <div className={styles.page}>
-      <Link className={styles.backLink} href="/">← Trang chủ</Link>
+      <Link className={styles.backLink} href="/">
+        ← Trang chủ
+      </Link>
       <EventDetail eventId={eventId} />
     </div>
   );

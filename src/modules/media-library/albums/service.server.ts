@@ -337,7 +337,8 @@ export class AlbumService {
       throw new AuthProviderError("invalid_input");
     const value = input as Record<string, unknown>;
     if (
-      Object.keys(value).sort().join(",") !== "albumId,commandId,mediaIds,version" ||
+      Object.keys(value).sort().join(",") !==
+        "albumId,commandId,mediaIds,version" ||
       !uuid(value.commandId) ||
       !uuid(value.albumId) ||
       typeof value.version !== "string" ||

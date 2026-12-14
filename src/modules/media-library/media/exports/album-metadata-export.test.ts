@@ -87,12 +87,16 @@ describe("M02 album metadata export", () => {
       nextCursor: "repeat-me",
     });
 
-    await expect(service.albumMetadata(session, "invalid")).rejects.toMatchObject({
+    await expect(
+      service.albumMetadata(session, "invalid"),
+    ).rejects.toMatchObject({
       kind: "invalid_input",
     });
-    await expect(service.albumMetadata(session, albumId)).rejects.toMatchObject({
-      kind: "unavailable",
-    });
+    await expect(service.albumMetadata(session, albumId)).rejects.toMatchObject(
+      {
+        kind: "unavailable",
+      },
+    );
     expect(page).toHaveBeenCalledTimes(2);
   });
 });

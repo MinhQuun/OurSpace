@@ -9,12 +9,21 @@ export type AgendaDay = {
 };
 
 export function agendaDates(startDate: Date, length = 14): Date[] {
-  return Array.from({ length }, (_, index) =>
-    new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + index),
+  return Array.from(
+    { length },
+    (_, index) =>
+      new Date(
+        startDate.getFullYear(),
+        startDate.getMonth(),
+        startDate.getDate() + index,
+      ),
   );
 }
 
-export function agendaRange(startDate: Date): { from: string; through: string } {
+export function agendaRange(startDate: Date): {
+  from: string;
+  through: string;
+} {
   const dates = agendaDates(startDate);
   return { from: dateKey(dates[0]), through: dateKey(dates[dates.length - 1]) };
 }
@@ -24,11 +33,13 @@ export function agendaDays(events: WeekEvent[], dates: Date[]): AgendaDay[] {
     const key = dateKey(date);
     const dayEvents = eventsForWeekDate(events, key);
     if (!dayEvents.length) return [];
-    return [{
-      key,
-      date,
-      allDayEvents: dayEvents.filter((event) => event.is_all_day),
-      timedEvents: dayEvents.filter((event) => !event.is_all_day),
-    }];
+    return [
+      {
+        key,
+        date,
+        allDayEvents: dayEvents.filter((event) => event.is_all_day),
+        timedEvents: dayEvents.filter((event) => !event.is_all_day),
+      },
+    ];
   });
 }

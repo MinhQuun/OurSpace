@@ -30,11 +30,21 @@ function boxes(bytes: Buffer, start: number, end: number): Box[] {
 }
 
 function hasVideoTrack(bytes: Buffer, moov: Box) {
-  for (const trak of boxes(bytes, moov.payload, moov.end).filter((b) => b.type === "trak")) {
-    const mdia = boxes(bytes, trak.payload, trak.end).find((b) => b.type === "mdia");
+  for (const trak of boxes(bytes, moov.payload, moov.end).filter(
+    (b) => b.type === "trak",
+  )) {
+    const mdia = boxes(bytes, trak.payload, trak.end).find(
+      (b) => b.type === "mdia",
+    );
     if (!mdia) continue;
-    const hdlr = boxes(bytes, mdia.payload, mdia.end).find((b) => b.type === "hdlr");
-    if (hdlr && hdlr.end - hdlr.payload >= 12 && bytes.toString("ascii", hdlr.payload + 8, hdlr.payload + 12) === "vide")
+    const hdlr = boxes(bytes, mdia.payload, mdia.end).find(
+      (b) => b.type === "hdlr",
+    );
+    if (
+      hdlr &&
+      hdlr.end - hdlr.payload >= 12 &&
+      bytes.toString("ascii", hdlr.payload + 8, hdlr.payload + 12) === "vide"
+    )
       return true;
   }
   return false;
@@ -42,20 +52,30 @@ function hasVideoTrack(bytes: Buffer, moov: Box) {
 
 /** Checks bounded ISO-BMFF structure and the declared video container. This does
  * not transcode or impose a product duration/codec quota. */
-export function validateVideo(input: Uint8Array, declaredMime: string, limits: ImageLimits) {
+export function validateVideo(
+  input: Uint8Array,
+  declaredMime: string,
+  limits: ImageLimits,
+) {
   try {
     if (
-      ![limits.maxBytes, limits.maxPixels, limits.timeoutSeconds].every((n) => Number.isSafeInteger(n) && n > 0) ||
-      input.byteLength === 0 || input.byteLength > limits.maxBytes ||
+      ![limits.maxBytes, limits.maxPixels, limits.timeoutSeconds].every(
+        (n) => Number.isSafeInteger(n) && n > 0,
+      ) ||
+      input.byteLength === 0 ||
+      input.byteLength > limits.maxBytes ||
       !["video/mp4", "video/quicktime"].includes(declaredMime)
-    ) throw new Error("invalid limits or MIME");
+    )
+      throw new Error("invalid limits or MIME");
     const bytes = Buffer.from(input);
     const top = boxes(bytes, 0, bytes.length);
     const ftyp = top.find((box) => box.type === "ftyp");
     if (
-      !ftyp || ftyp.end - ftyp.payload < 8 ||
+      !ftyp ||
+      ftyp.end - ftyp.payload < 8 ||
       (ftyp.end - ftyp.payload - 8) % 4 !== 0
-    ) throw new Error("missing or malformed ftyp");
+    )
+      throw new Error("missing or malformed ftyp");
     const compatible: string[] = [];
     const brandsEnd = ftyp.end;
     for (let offset = ftyp.payload; offset + 4 <= brandsEnd; offset += 4)
@@ -64,7 +84,9 @@ export function validateVideo(input: Uint8Array, declaredMime: string, limits: I
     if (declaredMime === "video/quicktime" ? !isQuickTime : isQuickTime)
       throw new Error("container does not match MIME");
     const moov = top.find((box) => box.type === "moov");
-    const mdat = top.find((box) => box.type === "mdat" && box.end > box.payload);
+    const mdat = top.find(
+      (box) => box.type === "mdat" && box.end > box.payload,
+    );
     if (!moov || !mdat || !hasVideoTrack(bytes, moov))
       throw new Error("missing video data or track");
     return {

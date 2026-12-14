@@ -1,6 +1,9 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { DatabaseUnavailableError, type createDatabase } from "@/server/shared/database.server";
+import {
+  DatabaseUnavailableError,
+  type createDatabase,
+} from "@/server/shared/database.server";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
 import { InvalidCalendarTimeError, resolveLocalDateTime } from "./time";
 
@@ -41,9 +44,7 @@ export type CalendarEventDetail = CalendarEvent & {
 
 const uuid = (value: unknown): value is string =>
   typeof value === "string" &&
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-    value,
-  );
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
 function sessionDigest(session: string) {
   if (
@@ -72,7 +73,8 @@ function onlyKeys(value: Record<string, unknown>, keys: string[]) {
 
 function mapCalendarError(error: unknown): never {
   if (error instanceof AuthProviderError) throw error;
-  if (error instanceof DatabaseUnavailableError) throw new AuthProviderError(error.reason);
+  if (error instanceof DatabaseUnavailableError)
+    throw new AuthProviderError(error.reason);
   if (error instanceof InvalidCalendarTimeError)
     throw new AuthProviderError("invalid_input");
   const code = (error as { code?: string } | null)?.code;
@@ -242,8 +244,7 @@ export class CoupleCalendarService {
       !validDate(from) ||
       !validDate(through) ||
       through < from ||
-      Date.parse(`${through}T00:00:00Z`) -
-        Date.parse(`${from}T00:00:00Z`) >
+      Date.parse(`${through}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) >
         366 * 24 * 60 * 60 * 1000
     )
       throw new AuthProviderError("invalid_input");
@@ -284,9 +285,13 @@ export class CoupleCalendarService {
 
   async invite(session: string, eventId: string, input: unknown) {
     const tokenHash = sessionDigest(session);
-    if (!uuid(eventId) || !object(input) ||
-        !onlyKeys(input, ["participantId", "confirmed"]) ||
-        !uuid(input.participantId) || input.confirmed !== true)
+    if (
+      !uuid(eventId) ||
+      !object(input) ||
+      !onlyKeys(input, ["participantId", "confirmed"]) ||
+      !uuid(input.participantId) ||
+      input.confirmed !== true
+    )
       throw new AuthProviderError("invalid_input");
     try {
       await this.db.query(

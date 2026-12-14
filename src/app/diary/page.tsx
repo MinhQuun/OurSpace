@@ -5,7 +5,9 @@ import styles from "@/modules/photobooks/features/diary/diary-timeline.module.cs
 export default function DiaryPage() {
   return (
     <main className={styles.page}>
-      <Link className={styles.backLink} href="/">← Trang chủ</Link>
+      <Link className={styles.backLink} href="/">
+        ← Trang chủ
+      </Link>
       <DiaryTimeline />
     </main>
   );

@@ -115,9 +115,9 @@ describe("M05 canonical Event service", () => {
       },
     ];
     for (const value of invalid)
-      await expect(service.create("A".repeat(43), value)).rejects.toBeInstanceOf(
-        AuthProviderError,
-      );
+      await expect(
+        service.create("A".repeat(43), value),
+      ).rejects.toBeInstanceOf(AuthProviderError);
     expect(query).not.toHaveBeenCalled();
   });
 
@@ -152,7 +152,11 @@ describe("M05 canonical Event service", () => {
 
     const result = await service.detail("A".repeat(43), eventId);
 
-    expect(result).toMatchObject({ id: eventId, title: "Dinner", attendees: [attendee] });
+    expect(result).toMatchObject({
+      id: eventId,
+      title: "Dinner",
+      attendees: [attendee],
+    });
     expect(query).toHaveBeenCalledWith(
       expect.stringContaining("app_internal.read_calendar_event_detail"),
       [expect.stringMatching(/^[0-9a-f]{64}$/), eventId],

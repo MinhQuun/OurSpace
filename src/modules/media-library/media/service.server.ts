@@ -186,10 +186,10 @@ export class MediaService {
       placement_id: string;
       usage_type: MediaUsageType;
       created_at: Date;
-    }>(
-      "SELECT * FROM app_internal.read_media_usage_links($1,$2)",
-      [digest(session), mediaId],
-    );
+    }>("SELECT * FROM app_internal.read_media_usage_links($1,$2)", [
+      digest(session),
+      mediaId,
+    ]);
     return result.rows.map((row) => ({
       id: row.id,
       mediaId: row.media_id,
@@ -357,7 +357,9 @@ export class MediaService {
       new Set(variantChoices.map((choice) => choice.mediaId)).size !==
         variantChoices.length ||
       (input.scope === "selection" &&
-        variantChoices.some((choice) => !input.mediaIds.includes(choice.mediaId)))
+        variantChoices.some(
+          (choice) => !input.mediaIds.includes(choice.mediaId),
+        ))
     )
       throw new AuthProviderError("invalid_input");
     const result = await this.db.query<{ create_media_export_request: string }>(
@@ -380,7 +382,13 @@ export class MediaService {
     Array<{
       id: string;
       scope: "selection" | "album" | "library";
-      status: "queued" | "processing" | "completed" | "failed" | "cancelled" | "expired";
+      status:
+        | "queued"
+        | "processing"
+        | "completed"
+        | "failed"
+        | "cancelled"
+        | "expired";
       item_count: number;
       exported_count: number;
       skipped_count: number;
@@ -394,7 +402,13 @@ export class MediaService {
     const result = await this.db.query<{
       id: string;
       scope: "selection" | "album" | "library";
-      status: "queued" | "processing" | "completed" | "failed" | "cancelled" | "expired";
+      status:
+        | "queued"
+        | "processing"
+        | "completed"
+        | "failed"
+        | "cancelled"
+        | "expired";
       item_count: string | number;
       exported_count: string | number;
       skipped_count: string | number;
@@ -410,16 +424,26 @@ export class MediaService {
       const item_count = Number(row.item_count);
       const exported_count = Number(row.exported_count);
       const skipped_count = Number(row.skipped_count);
-      if (![item_count, exported_count, skipped_count].every(Number.isSafeInteger))
+      if (
+        ![item_count, exported_count, skipped_count].every(Number.isSafeInteger)
+      )
         throw new Error("Media export count exceeds the safe response range");
-      return { ...row, item_count, exported_count, skipped_count, parts: row.parts ?? [] };
+      return {
+        ...row,
+        item_count,
+        exported_count,
+        skipped_count,
+        parts: row.parts ?? [],
+      };
     });
   }
 
   async cancelExportRequest(session: string, jobId: string): Promise<boolean> {
     if (!uuid(jobId)) throw new AuthProviderError("invalid_input");
     const hash = digest(session);
-    const result = await this.db.query<{ cancel_media_export_request: boolean }>(
+    const result = await this.db.query<{
+      cancel_media_export_request: boolean;
+    }>(
       "SELECT app_internal.cancel_media_export_request($1,$2) AS cancel_media_export_request",
       [hash, jobId],
     );

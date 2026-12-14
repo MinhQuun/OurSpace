@@ -12,7 +12,9 @@ function exif(date: string, offset?: string) {
   const entryBytes = entries * 12;
   const dateStart = exifStart + 2 + entryBytes + 4;
   const offsetStart = dateStart + dateBytes.length;
-  const bytes = new Uint8Array(offset ? offsetStart + offsetBytes!.length : dateStart + dateBytes.length);
+  const bytes = new Uint8Array(
+    offset ? offsetStart + offsetBytes!.length : dateStart + dateBytes.length,
+  );
   const view = new DataView(bytes.buffer);
   bytes.set([0x49, 0x49]);
   view.setUint16(2, 42, true);
@@ -39,7 +41,9 @@ function exif(date: string, offset?: string) {
 }
 
 test("reads original capture time with an explicit offset", () => {
-  expect(readExifCaptureMetadata(exif("2020:02:29 23:58:57", "+07:00"))).toEqual({
+  expect(
+    readExifCaptureMetadata(exif("2020:02:29 23:58:57", "+07:00")),
+  ).toEqual({
     localDateTime: "2020-02-29T23:58:57",
     offsetMinutes: 420,
   });
@@ -59,5 +63,7 @@ test.each(["2021:02:29 05:06:07", "2021:03:04 05:06:07junk"])(
 
 test("rejects malformed metadata and offsets", () => {
   expect(readExifCaptureMetadata(new Uint8Array([1, 2, 3]))).toBeNull();
-  expect(readExifCaptureMetadata(exif("2021:03:04 05:06:07", "+15:00"))).toBeNull();
+  expect(
+    readExifCaptureMetadata(exif("2021:03:04 05:06:07", "+15:00")),
+  ).toBeNull();
 });

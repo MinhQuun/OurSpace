@@ -4,7 +4,11 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { dateFromKey, dateKey } from "../month-view/calendar-dates";
 import { eventsForWeekDate, type WeekEvent } from "../week-view/week-dates";
-import { dayEventDescription, dayRange, formatDayEventTime } from "./day-view-data";
+import {
+  dayEventDescription,
+  dayRange,
+  formatDayEventTime,
+} from "./day-view-data";
 import styles from "./day-view.module.css";
 
 function formatDay(date: Date): string {
@@ -39,7 +43,7 @@ export default function DayView() {
   const requestKey = `${from}:${through}:${retryCount}`;
   const loading = loadedRequest !== requestKey;
   const dayEvents = useMemo(
-    () => loading || error ? [] : eventsForWeekDate(events, keyDate),
+    () => (loading || error ? [] : eventsForWeekDate(events, keyDate)),
     [error, events, keyDate, loading],
   );
   const allDayEvents = dayEvents.filter((event) => event.is_all_day);
@@ -67,7 +71,11 @@ export default function DayView() {
       })
       .then((data) => {
         if (data === null) return;
-        if (!data || typeof data !== "object" || !Array.isArray((data as { events?: unknown }).events)) {
+        if (
+          !data ||
+          typeof data !== "object" ||
+          !Array.isArray((data as { events?: unknown }).events)
+        ) {
           setEvents([]);
           setError("Phản hồi lịch không hợp lệ. Hãy thử tải lại.");
           return;
@@ -76,7 +84,8 @@ export default function DayView() {
         setError("");
       })
       .catch((cause: unknown) => {
-        if (cause instanceof DOMException && cause.name === "AbortError") return;
+        if (cause instanceof DOMException && cause.name === "AbortError")
+          return;
         setEvents([]);
         setError("Không thể tải lịch. Hãy thử lại.");
       })
@@ -88,7 +97,14 @@ export default function DayView() {
 
   function changeDay(amount: number) {
     setError("");
-    setAnchorDate((current) => new Date(current.getFullYear(), current.getMonth(), current.getDate() + amount));
+    setAnchorDate(
+      (current) =>
+        new Date(
+          current.getFullYear(),
+          current.getMonth(),
+          current.getDate() + amount,
+        ),
+    );
   }
 
   function jumpToDate(value: string) {
@@ -99,52 +115,115 @@ export default function DayView() {
   }
 
   return (
-    <section className={styles.view} aria-labelledby="day-view-title" aria-busy={loading}>
+    <section
+      className={styles.view}
+      aria-labelledby="day-view-title"
+      aria-busy={loading}
+    >
       <header className={styles.brand}>
         <p className={styles.eyebrow}>OUR SPACE · M05</p>
         <h1>Lịch của chúng mình</h1>
-        <p className={styles.lede}>Sự kiện chỉ hiện khi tài khoản của bạn có quyền xem.</p>
+        <p className={styles.lede}>
+          Sự kiện chỉ hiện khi tài khoản của bạn có quyền xem.
+        </p>
       </header>
       <div className={styles.toolbar}>
-        <h2 id="day-view-title" aria-live="polite">{formatDay(anchorDate)}</h2>
+        <h2 id="day-view-title" aria-live="polite">
+          {formatDay(anchorDate)}
+        </h2>
         <div className={styles.actions}>
-          <button type="button" onClick={() => changeDay(-1)} aria-label="Ngày trước">‹</button>
-          <button type="button" onClick={() => changeDay(1)} aria-label="Ngày sau">›</button>
-          <button type="button" onClick={() => { setError(""); setAnchorDate(new Date()); }}>Hôm nay</button>
+          <button
+            type="button"
+            onClick={() => changeDay(-1)}
+            aria-label="Ngày trước"
+          >
+            ‹
+          </button>
+          <button
+            type="button"
+            onClick={() => changeDay(1)}
+            aria-label="Ngày sau"
+          >
+            ›
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setError("");
+              setAnchorDate(new Date());
+            }}
+          >
+            Hôm nay
+          </button>
           <label htmlFor="day-jump-date">Đến ngày</label>
-          <input id="day-jump-date" type="date" value={keyDate} onChange={(event) => jumpToDate(event.target.value)} />
+          <input
+            id="day-jump-date"
+            type="date"
+            value={keyDate}
+            onChange={(event) => jumpToDate(event.target.value)}
+          />
         </div>
         <nav className={styles.viewSwitch} aria-label="Chế độ xem lịch">
           <Link href="/calendar">Tháng</Link>
           <Link href="/calendar/week">Tuần</Link>
-          <Link href="/calendar/day" aria-current="page">Ngày</Link>
+          <Link href="/calendar/day" aria-current="page">
+            Ngày
+          </Link>
           <Link href="/calendar/agenda">Agenda</Link>
         </nav>
       </div>
-      <p className={styles.eventCount} aria-live="polite">{dayEvents.length} sự kiện có quyền xem</p>
+      <p className={styles.eventCount} aria-live="polite">
+        {dayEvents.length} sự kiện có quyền xem
+      </p>
       {error && (
         <div className={styles.error} role="alert">
           <p>{error}</p>
-          <button type="button" onClick={() => { setError(""); setRetryCount((count) => count + 1); }}>Thử lại</button>
+          <button
+            type="button"
+            onClick={() => {
+              setError("");
+              setRetryCount((count) => count + 1);
+            }}
+          >
+            Thử lại
+          </button>
         </div>
       )}
       {loading ? (
-        <p className={styles.empty} role="status">Đang tải lịch ngày…</p>
+        <p className={styles.empty} role="status">
+          Đang tải lịch ngày…
+        </p>
       ) : error ? null : (
         <div className={styles.groups}>
           <section aria-label="Sự kiện cả ngày">
             <h3>Cả ngày</h3>
             {allDayEvents.length ? (
-              <ul className={styles.eventList}>{allDayEvents.map((event) => <EventItem key={event.id} event={event} keyDate={keyDate} />)}</ul>
-            ) : <p className={styles.empty}>Không có sự kiện cả ngày</p>}
+              <ul className={styles.eventList}>
+                {allDayEvents.map((event) => (
+                  <EventItem key={event.id} event={event} keyDate={keyDate} />
+                ))}
+              </ul>
+            ) : (
+              <p className={styles.empty}>Không có sự kiện cả ngày</p>
+            )}
           </section>
           <section aria-label="Sự kiện theo giờ">
             <h3>Theo giờ</h3>
             {timedEvents.length ? (
-              <ul className={styles.eventList}>{timedEvents.map((event) => <EventItem key={event.id} event={event} keyDate={keyDate} />)}</ul>
-            ) : <p className={styles.empty}>Không có sự kiện theo giờ</p>}
+              <ul className={styles.eventList}>
+                {timedEvents.map((event) => (
+                  <EventItem key={event.id} event={event} keyDate={keyDate} />
+                ))}
+              </ul>
+            ) : (
+              <p className={styles.empty}>Không có sự kiện theo giờ</p>
+            )}
           </section>
-          {!dayEvents.length && <p className={styles.empty}>Không có sự kiện nào được phép hiển thị trong ngày này.</p>}
+          {!dayEvents.length && (
+            <p className={styles.empty}>
+              Không có sự kiện nào được phép hiển thị trong ngày này.
+            </p>
+          )}
         </div>
       )}
     </section>

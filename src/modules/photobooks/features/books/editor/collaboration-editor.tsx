@@ -1,14 +1,26 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
+import {
+  HocuspocusProvider,
+  HocuspocusProviderWebsocket,
+} from "@hocuspocus/provider";
 import * as Y from "yjs";
 
 import styles from "../photobook-shared.module.css";
 import { createPageUndoManager, PAGE_EDIT_ORIGIN } from "./collaboration-undo";
 
-type TicketResponse = { token: string; expiresAt: string; websocketUrl: string; generation: string };
-type PresenceTicketResponse = { token: string; expiresAt: string; websocketUrl: string };
+type TicketResponse = {
+  token: string;
+  expiresAt: string;
+  websocketUrl: string;
+  generation: string;
+};
+type PresenceTicketResponse = {
+  token: string;
+  expiresAt: string;
+  websocketUrl: string;
+};
 type PresenceParticipant = {
   displayName: string | null;
   pageOrder: number | null;
@@ -30,12 +42,19 @@ function replaceText(sharedText: Y.Text, value: string) {
   const current = sharedText.toString();
   if (current === value) return;
   let prefix = 0;
-  while (prefix < current.length && prefix < value.length && current[prefix] === value[prefix]) prefix++;
+  while (
+    prefix < current.length &&
+    prefix < value.length &&
+    current[prefix] === value[prefix]
+  )
+    prefix++;
   let suffix = 0;
   while (
-    suffix < current.length - prefix && suffix < value.length - prefix &&
+    suffix < current.length - prefix &&
+    suffix < value.length - prefix &&
     current[current.length - 1 - suffix] === value[value.length - 1 - suffix]
-  ) suffix++;
+  )
+    suffix++;
   const removed = current.length - prefix - suffix;
   const inserted = value.slice(prefix, value.length - suffix);
   sharedText.doc?.transact(() => {
@@ -71,7 +90,11 @@ export default function PhotobookCollaborationEditor({
   const [pageText, setPageText] = useState(text);
   const [status, setStatus] = useState<EditorStatus>("connecting");
   const [synced, setSynced] = useState(false);
-  const [presenceRoster, setPresenceRoster] = useState<{ bookId: string; pageId: string; participants: PresenceParticipant[] } | null>(null);
+  const [presenceRoster, setPresenceRoster] = useState<{
+    bookId: string;
+    pageId: string;
+    participants: PresenceParticipant[];
+  } | null>(null);
   const [message, setMessage] = useState("");
   const [historyMessage, setHistoryMessage] = useState("");
   const [history, setHistory] = useState({ canUndo: false, canRedo: false });
@@ -104,7 +127,9 @@ export default function PhotobookCollaborationEditor({
         const ticket = await getTicket();
         if (!active) return;
         document = new Y.Doc();
-        websocket = new HocuspocusProviderWebsocket({ url: ticket.websocketUrl });
+        websocket = new HocuspocusProviderWebsocket({
+          url: ticket.websocketUrl,
+        });
         let nextToken: string | null = ticket.token;
         provider = new HocuspocusProvider({
           name: `photobook:${bookId}:presence`,
@@ -118,18 +143,30 @@ export default function PhotobookCollaborationEditor({
           },
         });
         provider.on("authenticated", () => {
-          if (active) provider?.sendStateless(JSON.stringify({ type: "presence-page", pageId }));
+          if (active)
+            provider?.sendStateless(
+              JSON.stringify({ type: "presence-page", pageId }),
+            );
         });
         provider.on("stateless", ({ payload }: { payload: string }) => {
           if (!active) return;
           try {
-            const message = JSON.parse(payload) as { type?: string; participants?: PresenceParticipant[] };
-            if (message.type === "book-presence" && Array.isArray(message.participants)) {
+            const message = JSON.parse(payload) as {
+              type?: string;
+              participants?: PresenceParticipant[];
+            };
+            if (
+              message.type === "book-presence" &&
+              Array.isArray(message.participants)
+            ) {
               setPresenceRoster({
                 bookId,
                 pageId,
-                participants: message.participants.filter((participant) =>
-                  participant && (typeof participant.displayName === "string" || participant.displayName === null),
+                participants: message.participants.filter(
+                  (participant) =>
+                    participant &&
+                    (typeof participant.displayName === "string" ||
+                      participant.displayName === null),
                 ),
               });
             }
@@ -160,7 +197,13 @@ export default function PhotobookCollaborationEditor({
     onPendingChangeRef.current = onPendingChange;
     onStatusChangeRef.current = onStatusChange;
     onGenerationChangedRef.current = onGenerationChanged;
-  }, [onSaved, onPageChanged, onPendingChange, onStatusChange, onGenerationChanged]);
+  }, [
+    onSaved,
+    onPageChanged,
+    onPendingChange,
+    onStatusChange,
+    onGenerationChanged,
+  ]);
 
   useEffect(() => {
     onStatusChangeRef.current(pageId, status);
@@ -194,7 +237,8 @@ export default function PhotobookCollaborationEditor({
         headers: { "Content-Type": "application/json" },
         body: "{}",
       });
-      if (!response.ok) throw new Error(response.status === 403 ? "forbidden" : "unavailable");
+      if (!response.ok)
+        throw new Error(response.status === 403 ? "forbidden" : "unavailable");
       return response.json() as Promise<TicketResponse>;
     };
 
@@ -213,7 +257,9 @@ export default function PhotobookCollaborationEditor({
               return;
             }
             if (unresolvedLocalUpdates > 0 || pendingUpdateHashes.size > 0) {
-              setMessage("Bản nháp đã được khôi phục trong phiên khác. Hãy sao chép nội dung chưa đồng bộ trước khi tải lại trang.");
+              setMessage(
+                "Bản nháp đã được khôi phục trong phiên khác. Hãy sao chép nội dung chưa đồng bộ trước khi tải lại trang.",
+              );
               setStatus("error");
               return;
             }
@@ -224,7 +270,9 @@ export default function PhotobookCollaborationEditor({
         };
         document = new Y.Doc();
         documentRef.current = document;
-        websocket = new HocuspocusProviderWebsocket({ url: ticket.websocketUrl });
+        websocket = new HocuspocusProviderWebsocket({
+          url: ticket.websocketUrl,
+        });
         let nextTicket: string | null = ticket.token;
         provider = new HocuspocusProvider({
           name: `photobook:${bookId}:page:${pageId}${ticket.generation === "1" ? "" : `:generation:${ticket.generation}`}`,
@@ -235,7 +283,8 @@ export default function PhotobookCollaborationEditor({
             nextTicket = null;
             if (current) return current;
             const renewed = await getTicket();
-            if (renewed.generation !== ticket.generation) throw new Error("forbidden");
+            if (renewed.generation !== ticket.generation)
+              throw new Error("forbidden");
             return renewed.token;
           },
         });
@@ -244,7 +293,11 @@ export default function PhotobookCollaborationEditor({
         const sharedText = document.getText("page-text");
         undoManager = createPageUndoManager(sharedTitle, sharedText);
         undoManagerRef.current = undoManager;
-        const syncHistory = () => setHistory({ canUndo: undoManager?.canUndo() ?? false, canRedo: undoManager?.canRedo() ?? false });
+        const syncHistory = () =>
+          setHistory({
+            canUndo: undoManager?.canUndo() ?? false,
+            canRedo: undoManager?.canRedo() ?? false,
+          });
         undoManager.on("stack-item-added", syncHistory);
         undoManager.on("stack-item-popped", syncHistory);
         undoManager.on("stack-cleared", syncHistory);
@@ -261,38 +314,53 @@ export default function PhotobookCollaborationEditor({
           onPendingChangeRef.current(true);
           setStatus("saving");
           if (saveRefresh) clearTimeout(saveRefresh);
-          void crypto.subtle.digest("SHA-256", new Uint8Array(update).buffer).then((digest) => {
-            if (!active) return;
-            unresolvedLocalUpdates -= 1;
-            const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-            const acknowledged = pendingAckHashes.get(hash) ?? 0;
-            if (acknowledged > 0) {
-              if (acknowledged === 1) pendingAckHashes.delete(hash);
-              else pendingAckHashes.set(hash, acknowledged - 1);
-            } else {
-              pendingUpdateHashes.set(hash, (pendingUpdateHashes.get(hash) ?? 0) + 1);
-            }
-            refreshWhenSaved();
-          }).catch(() => {
-            if (active) setStatus("error");
-          });
+          void crypto.subtle
+            .digest("SHA-256", new Uint8Array(update).buffer)
+            .then((digest) => {
+              if (!active) return;
+              unresolvedLocalUpdates -= 1;
+              const hash = Array.from(new Uint8Array(digest), (byte) =>
+                byte.toString(16).padStart(2, "0"),
+              ).join("");
+              const acknowledged = pendingAckHashes.get(hash) ?? 0;
+              if (acknowledged > 0) {
+                if (acknowledged === 1) pendingAckHashes.delete(hash);
+                else pendingAckHashes.set(hash, acknowledged - 1);
+              } else {
+                pendingUpdateHashes.set(
+                  hash,
+                  (pendingUpdateHashes.get(hash) ?? 0) + 1,
+                );
+              }
+              refreshWhenSaved();
+            })
+            .catch(() => {
+              if (active) setStatus("error");
+            });
         });
 
-        provider.on("status", ({ status: socketStatus }: { status: string }) => {
-          if (!active) return;
-          if (socketStatus === "connected") setStatus((current) => current === "saving" ? current : "connecting");
-          else if (socketStatus === "disconnected") {
-            onStatusChangeRef.current(pageId, "offline");
-            setSynced(false);
-            setStatus("offline");
-            void reconcileGeneration();
-          } else setStatus("connecting");
-        });
+        provider.on(
+          "status",
+          ({ status: socketStatus }: { status: string }) => {
+            if (!active) return;
+            if (socketStatus === "connected")
+              setStatus((current) =>
+                current === "saving" ? current : "connecting",
+              );
+            else if (socketStatus === "disconnected") {
+              onStatusChangeRef.current(pageId, "offline");
+              setSynced(false);
+              setStatus("offline");
+              void reconcileGeneration();
+            } else setStatus("connecting");
+          },
+        );
         provider.on("synced", ({ state }: { state: boolean }) => {
           if (active && state) {
             setSynced(true);
             onPageChangedRef.current();
-            if (unresolvedLocalUpdates === 0 && pendingUpdateHashes.size === 0) setStatus("saved");
+            if (unresolvedLocalUpdates === 0 && pendingUpdateHashes.size === 0)
+              setStatus("saved");
           }
         });
         provider.on("close", () => {
@@ -306,7 +374,9 @@ export default function PhotobookCollaborationEditor({
         provider.on("authenticationFailed", () => {
           if (active) {
             onStatusChangeRef.current(pageId, "error");
-            setMessage("Quyền chỉnh sửa đã thay đổi hoặc phiên đăng nhập đã hết hạn. Nội dung chưa được xác nhận vẫn ở đây để bạn sao chép.");
+            setMessage(
+              "Quyền chỉnh sửa đã thay đổi hoặc phiên đăng nhập đã hết hạn. Nội dung chưa được xác nhận vẫn ở đây để bạn sao chép.",
+            );
             setStatus("error");
             void reconcileGeneration();
           }
@@ -314,18 +384,34 @@ export default function PhotobookCollaborationEditor({
         provider.on("stateless", ({ payload }: { payload: string }) => {
           if (!active) return;
           try {
-            const acknowledgement = JSON.parse(payload) as { type?: string; updateHash?: string };
+            const acknowledgement = JSON.parse(payload) as {
+              type?: string;
+              updateHash?: string;
+            };
             if (acknowledgement.type === "page-changed") {
               onPageChangedRef.current();
               return;
             }
-            if (acknowledgement.type !== "durable-update" || !acknowledgement.updateHash) return;
-            const pending = pendingUpdateHashes.get(acknowledgement.updateHash) ?? 0;
+            if (
+              acknowledgement.type !== "durable-update" ||
+              !acknowledgement.updateHash
+            )
+              return;
+            const pending =
+              pendingUpdateHashes.get(acknowledgement.updateHash) ?? 0;
             if (pending > 0) {
-              if (pending === 1) pendingUpdateHashes.delete(acknowledgement.updateHash);
-              else pendingUpdateHashes.set(acknowledgement.updateHash, pending - 1);
+              if (pending === 1)
+                pendingUpdateHashes.delete(acknowledgement.updateHash);
+              else
+                pendingUpdateHashes.set(
+                  acknowledgement.updateHash,
+                  pending - 1,
+                );
             } else {
-              pendingAckHashes.set(acknowledgement.updateHash, (pendingAckHashes.get(acknowledgement.updateHash) ?? 0) + 1);
+              pendingAckHashes.set(
+                acknowledgement.updateHash,
+                (pendingAckHashes.get(acknowledgement.updateHash) ?? 0) + 1,
+              );
             }
             refreshWhenSaved();
           } catch {
@@ -336,9 +422,11 @@ export default function PhotobookCollaborationEditor({
         provider.attach();
       } catch (error) {
         if (active) {
-          setMessage(error instanceof Error && error.message === "forbidden"
-            ? "Tài khoản này không có quyền chỉnh sửa trang."
-            : "Không thể kết nối trình chỉnh sửa realtime.");
+          setMessage(
+            error instanceof Error && error.message === "forbidden"
+              ? "Tài khoản này không có quyền chỉnh sửa trang."
+              : "Không thể kết nối trình chỉnh sửa realtime.",
+          );
           setStatus("error");
         }
       }
@@ -368,11 +456,14 @@ export default function PhotobookCollaborationEditor({
     const beforeText = text.toString();
     manager.stopCapturing();
     const result = action === "undo" ? manager.undo() : manager.redo();
-    const changed = beforeTitle !== title.toString() || beforeText !== text.toString();
+    const changed =
+      beforeTitle !== title.toString() || beforeText !== text.toString();
     if (!result || !changed) {
-      setHistoryMessage(action === "undo"
-        ? "Người cộng tác đã thay đổi đoạn này; không thể hoàn tác an toàn."
-        : "Không thể làm lại thay đổi này an toàn sau chỉnh sửa cộng tác.");
+      setHistoryMessage(
+        action === "undo"
+          ? "Người cộng tác đã thay đổi đoạn này; không thể hoàn tác an toàn."
+          : "Không thể làm lại thay đổi này an toàn sau chỉnh sửa cộng tác.",
+      );
       if (result && action === "undo") manager.clear(false, true);
       if (result && action === "redo") manager.clear(true, false);
     } else {
@@ -381,26 +472,43 @@ export default function PhotobookCollaborationEditor({
     setHistory({ canUndo: manager.canUndo(), canRedo: manager.canRedo() });
   };
 
-  const collaborators = presenceRoster?.bookId === bookId && presenceRoster.pageId === pageId
-    ? presenceRoster.participants
-    : [];
-  const statusLabel = status === "connecting" ? "Đang kết nối"
-    : status === "offline" ? "Ngoại tuyến · Đang kết nối lại"
-      : status === "saving" ? "Đang lưu"
-        : status === "saved" ? "Đã lưu"
-          : "Lỗi đồng bộ";
+  const collaborators =
+    presenceRoster?.bookId === bookId && presenceRoster.pageId === pageId
+      ? presenceRoster.participants
+      : [];
+  const statusLabel =
+    status === "connecting"
+      ? "Đang kết nối"
+      : status === "offline"
+        ? "Ngoại tuyến · Đang kết nối lại"
+        : status === "saving"
+          ? "Đang lưu"
+          : status === "saved"
+            ? "Đã lưu"
+            : "Lỗi đồng bộ";
 
   return (
     <section className={styles.form} aria-label="Simple Editor">
-      <p className={styles.help}>Simple Editor · Nội dung được đồng bộ và lưu realtime.</p>
-      <p role="status" aria-live="polite" data-collaboration-status={status}>{statusLabel}</p>
-      {message && <p role="alert" className={styles.error}>{message}</p>}
+      <p className={styles.help}>
+        Simple Editor · Nội dung được đồng bộ và lưu realtime.
+      </p>
+      <p role="status" aria-live="polite" data-collaboration-status={status}>
+        {statusLabel}
+      </p>
+      {message && (
+        <p role="alert" className={styles.error}>
+          {message}
+        </p>
+      )}
       <div aria-label="Người đang chỉnh sửa" role="list">
         {collaborators.map((participant, index) => {
-          const name = participant.displayName ?? (participant.isSelf ? role : "Người đang chỉnh sửa");
-          const page = participant.pageOrder === null
-            ? "Trang riêng tư"
-            : `Trang ${participant.pageOrder}${participant.pageTitle ? ` · ${participant.pageTitle}` : ""}`;
+          const name =
+            participant.displayName ??
+            (participant.isSelf ? role : "Người đang chỉnh sửa");
+          const page =
+            participant.pageOrder === null
+              ? "Trang riêng tư"
+              : `Trang ${participant.pageOrder}${participant.pageTitle ? ` · ${participant.pageTitle}` : ""}`;
           return (
             <p role="listitem" key={`${index}-${participant.sessionNumber}`}>
               {name} · {page} · Phiên {participant.sessionNumber}
@@ -408,7 +516,11 @@ export default function PhotobookCollaborationEditor({
           );
         })}
       </div>
-      <div className={styles.historyActions} role="group" aria-label="Lịch sử chỉnh sửa">
+      <div
+        className={styles.historyActions}
+        role="group"
+        aria-label="Lịch sử chỉnh sửa"
+      >
         <button
           type="button"
           className={styles.inlineButton}

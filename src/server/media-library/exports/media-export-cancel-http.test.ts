@@ -14,7 +14,12 @@ function fixture(cancelled = true, allowed = true) {
     consumeRequest: vi.fn(async () => ({ allowed, retry_after: 12 })),
   };
   const media = { cancelExportRequest: vi.fn(async () => cancelled) };
-  const handler = mediaExportCancelHandler({ origin, sessions, budgets, media });
+  const handler = mediaExportCancelHandler({
+    origin,
+    sessions,
+    budgets,
+    media,
+  });
   return { handler, sessions, budgets, media };
 }
 
@@ -32,19 +37,45 @@ function cancelRequest(
 describe("M02 export cancellation HTTP boundary", () => {
   it("requires an authenticated same-origin actor before spending budget", async () => {
     const d = fixture();
-    expect((await d.handler(cancelRequest(jobId, { Origin: origin, Cookie: "" }), jobId)).status).toBe(401);
+    expect(
+      (
+        await d.handler(
+          cancelRequest(jobId, { Origin: origin, Cookie: "" }),
+          jobId,
+        )
+      ).status,
+    ).toBe(401);
     expect(d.budgets.consumeRequest).not.toHaveBeenCalled();
     expect(
-      (await d.handler(cancelRequest(jobId, { Origin: "https://foreign.invalid", Cookie: cookie }), jobId)).status,
+      (
+        await d.handler(
+          cancelRequest(jobId, {
+            Origin: "https://foreign.invalid",
+            Cookie: cookie,
+          }),
+          jobId,
+        )
+      ).status,
     ).toBe(403);
     expect(d.media.cancelExportRequest).not.toHaveBeenCalled();
-    expect((await d.handler(cancelRequest(jobId, { Cookie: cookie }), jobId)).status).toBe(403);
+    expect(
+      (await d.handler(cancelRequest(jobId, { Cookie: cookie }), jobId)).status,
+    ).toBe(403);
   });
 
   it("validates method and job id without exposing foreign job state", async () => {
     const d = fixture(false);
-    expect((await d.handler(cancelRequest(jobId, { Origin: origin, Cookie: cookie }, "GET"), jobId)).status).toBe(405);
-    expect((await d.handler(cancelRequest("invalid"), "invalid")).status).toBe(404);
+    expect(
+      (
+        await d.handler(
+          cancelRequest(jobId, { Origin: origin, Cookie: cookie }, "GET"),
+          jobId,
+        )
+      ).status,
+    ).toBe(405);
+    expect((await d.handler(cancelRequest("invalid"), "invalid")).status).toBe(
+      404,
+    );
     const response = await d.handler(cancelRequest(), jobId);
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ error: "not_cancellable" });
@@ -56,7 +87,10 @@ describe("M02 export cancellation HTTP boundary", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(await response.json()).toEqual({ jobId, status: "cancelled" });
-    expect(d.budgets.consumeRequest).toHaveBeenCalledWith(session, "media_export_request");
+    expect(d.budgets.consumeRequest).toHaveBeenCalledWith(
+      session,
+      "media_export_request",
+    );
     expect(d.media.cancelExportRequest).toHaveBeenCalledWith(session, jobId);
 
     const limited = fixture(true, false);

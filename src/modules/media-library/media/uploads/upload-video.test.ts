@@ -13,12 +13,14 @@ function box(type: string, payload: Buffer) {
   return Buffer.concat([header, payload]);
 }
 function validMp4() {
-  const ftyp = box("ftyp", Buffer.concat([
-    Buffer.from("mp42"), Buffer.alloc(4), Buffer.from("mp42"),
-  ]));
-  const hdlr = box("hdlr", Buffer.concat([
-    Buffer.alloc(8), Buffer.from("vide"), Buffer.alloc(4),
-  ]));
+  const ftyp = box(
+    "ftyp",
+    Buffer.concat([Buffer.from("mp42"), Buffer.alloc(4), Buffer.from("mp42")]),
+  );
+  const hdlr = box(
+    "hdlr",
+    Buffer.concat([Buffer.alloc(8), Buffer.from("vide"), Buffer.alloc(4)]),
+  );
   return Buffer.concat([
     ftyp,
     box("moov", box("trak", box("mdia", hdlr))),
@@ -41,7 +43,8 @@ test("uploads validated video bytes to private storage before finalizing media",
     bucket: "private-media",
     object_key: "10000000-0000-4000-8000-000000000003",
   };
-  const query = vi.fn()
+  const query = vi
+    .fn()
     .mockResolvedValueOnce({ rows: [status] })
     .mockResolvedValueOnce({ rows: [{ id: mediaId }] });
   const write = vi.fn().mockResolvedValue(undefined);
@@ -51,8 +54,9 @@ test("uploads validated video bytes to private storage before finalizing media",
     { maxBytes: 1_000, maxPixels: 100, timeoutSeconds: 5 },
   );
 
-  await expect(service.upload(randomBytes(32).toString("base64url"), status.id, bytes))
-    .resolves.toEqual({ mediaId });
+  await expect(
+    service.upload(randomBytes(32).toString("base64url"), status.id, bytes),
+  ).resolves.toEqual({ mediaId });
   expect(write).toHaveBeenCalledWith(
     expect.objectContaining({ byte_size: bytes.length, sha256: status.sha256 }),
     bytes,
@@ -79,7 +83,8 @@ test("rejects mismatched video MIME and extension at upload intent time", async 
     byteSize: 10,
     sha256: "a".repeat(64),
   };
-  await expect(service.begin(randomBytes(32).toString("base64url"), intent))
-    .rejects.toMatchObject({ kind: "invalid_input" });
+  await expect(
+    service.begin(randomBytes(32).toString("base64url"), intent),
+  ).rejects.toMatchObject({ kind: "invalid_input" });
   expect(query).not.toHaveBeenCalled();
 });

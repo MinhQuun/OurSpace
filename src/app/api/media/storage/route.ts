@@ -26,8 +26,7 @@ export async function GET(request: NextRequest) {
       (origin !== null && origin !== auth.origin)
     )
       return json({ error: "forbidden" }, 403);
-    if (request.nextUrl.search)
-      return json({ error: "invalid_input" }, 400);
+    if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
     const cookies = (request.headers.get("cookie") ?? "")
       .split(";")
       .map((value) => value.trim())
@@ -62,11 +61,7 @@ export async function GET(request: NextRequest) {
           : "unavailable";
     return json(
       { error: reason },
-      reason === "invalid_input"
-        ? 400
-        : reason === "denied"
-          ? 403
-          : 503,
+      reason === "invalid_input" ? 400 : reason === "denied" ? 403 : 503,
     );
   }
 }

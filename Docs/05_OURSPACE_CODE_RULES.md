@@ -6,10 +6,10 @@ Tài liệu này quy định cách trình bày code, đặt tên thư mục theo
 
 ## 1. Định dạng code khi lưu
 
-- VS Code được cấu hình format-on-save cho các file có formatter hỗ trợ. Dùng extension Prettier đã cài để format TypeScript, TSX, JavaScript, JSON, CSS và Markdown.
-- Cấu hình định dạng nằm trong `.prettierrc.json` và `.editorconfig`: thụt lề 2 dấu cách cho TypeScript/JavaScript, độ rộng dòng ưu tiên 100 ký tự, dấu chấm phẩy, dấu nháy kép và xuống dòng cuối file. Prettier giữ kiểu xuống dòng hiện có (`endOfLine: auto`).
+- VS Code được cấu hình format-on-save. Chọn extension `esbenp.prettier-vscode` rõ ràng cho TypeScript, TSX, JavaScript, JSX, CSS và SCSS để nhấn `Ctrl+S` sẽ định dạng bằng cùng một formatter. VS Code đề xuất extension này qua `.vscode/extensions.json`.
+- Cấu hình định dạng nằm trong `.prettierrc.json` và `.editorconfig`: thụt lề 2 dấu cách, độ rộng dòng ưu tiên 80 ký tự, dấu chấm phẩy, dấu nháy kép và xuống dòng cuối file. Prettier giữ kiểu xuống dòng hiện có (`endOfLine: auto`). `printWidth` là ngưỡng ưu tiên; một số chuỗi, biểu thức và kiểu dữ liệu có thể dài hơn nếu Prettier không thể ngắt chúng an toàn.
 - Tách câu lệnh và thuộc tính object thành nhiều dòng khi cách đó giúp dễ đọc. Không dồn cả hàm, điều kiện hoặc nhiều câu lệnh không liên quan lên một dòng chỉ để giảm số dòng. Có thể để biểu thức ngắn hoặc object đơn giản trên một dòng nếu vẫn dễ quét mắt.
-- Chỉ format các file thuộc phần việc đang sửa; không format lại cả thư mục không liên quan trong một thay đổi nhỏ.
+- Khi có yêu cầu format toàn bộ source, chạy Prettier trên `src/`; trong thay đổi thông thường chỉ format file thuộc phần việc đang sửa.
 - Nếu formatter không có hoặc tạo ra xung đột với code hiện tại, giữ code dễ đọc và ghi rõ giới hạn; không tự áp dụng một phép format hàng loạt chưa được kiểm chứng.
 
 ### Quy tắc riêng cho CSS/SCSS

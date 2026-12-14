@@ -53,13 +53,15 @@ describe("finalizeMediaExport", () => {
     const queueOrphanCleanup = vi.fn(async () => true);
     const remove = vi.fn(async () => undefined);
 
-    await expect(finalizeMediaExport({
-      complete,
-      fail,
-      removeCancelledOrphan,
-      queueOrphanCleanup,
-      remove,
-    })).resolves.toBe("unknown");
+    await expect(
+      finalizeMediaExport({
+        complete,
+        fail,
+        removeCancelledOrphan,
+        queueOrphanCleanup,
+        remove,
+      }),
+    ).resolves.toBe("unknown");
     expect(queueOrphanCleanup).toHaveBeenCalledOnce();
     expect(remove).not.toHaveBeenCalled();
   });

@@ -37,7 +37,10 @@ function setup(options?: { authenticated?: boolean; allowed?: boolean }) {
 }
 
 function request(path: string, method = "GET", body?: unknown) {
-  const headers = new Headers({ origin, cookie: `ourspace_session=${session}` });
+  const headers = new Headers({
+    origin,
+    cookie: `ourspace_session=${session}`,
+  });
   if (body !== undefined) headers.set("content-type", "application/json");
   return new NextRequest(`http://127.0.0.1:3100${path}`, {
     method,
@@ -110,23 +113,38 @@ describe("M05 calendar HTTP boundary", () => {
       request("/api/calendar/events", "POST", payload),
     );
     expect(response.status).toBe(201);
-    expect(strict.calendar.create).toHaveBeenCalledWith("A".repeat(43), payload);
+    expect(strict.calendar.create).toHaveBeenCalledWith(
+      "A".repeat(43),
+      payload,
+    );
     expect(response.headers.get("cache-control")).toBe("no-store");
   });
 
   it("reads private detail through the session and submits only the actor response", async () => {
     const { handler, calendar, budgets } = setup();
-    const detail = await handler.GET_DETAIL(request(`/api/calendar/events/${event.id}`), event.id);
+    const detail = await handler.GET_DETAIL(
+      request(`/api/calendar/events/${event.id}`),
+      event.id,
+    );
     expect(detail.status).toBe(200);
     expect(detail.headers.get("cache-control")).toBe("no-store");
     expect(calendar.detail).toHaveBeenCalledWith("A".repeat(43), event.id);
     const response = await handler.PATCH_ATTENDANCE(
-      request(`/api/calendar/events/${event.id}/attendance`, "PATCH", { response: "maybe" }),
+      request(`/api/calendar/events/${event.id}/attendance`, "PATCH", {
+        response: "maybe",
+      }),
       event.id,
     );
     expect(response.status).toBe(200);
-    expect(calendar.respond).toHaveBeenCalledWith("A".repeat(43), event.id, "maybe");
-    expect(budgets.consumeRequest).toHaveBeenLastCalledWith("A".repeat(43), "calendar_event_respond");
+    expect(calendar.respond).toHaveBeenCalledWith(
+      "A".repeat(43),
+      event.id,
+      "maybe",
+    );
+    expect(budgets.consumeRequest).toHaveBeenLastCalledWith(
+      "A".repeat(43),
+      "calendar_event_respond",
+    );
   });
 
   it("rejects attempts to choose another respondent", async () => {
@@ -147,7 +165,10 @@ describe("M05 calendar HTTP boundary", () => {
     const response = await handler.PATCH_ATTENDANCE(
       new NextRequest(`${origin}/api/calendar/events/${event.id}/attendance`, {
         method: "PATCH",
-        headers: { origin: "https://outside.example", cookie: `ourspace_session=${session}` },
+        headers: {
+          origin: "https://outside.example",
+          cookie: `ourspace_session=${session}`,
+        },
       }),
       event.id,
     );
@@ -155,7 +176,9 @@ describe("M05 calendar HTTP boundary", () => {
     expect(calendar.respond).not.toHaveBeenCalled();
     const limited = setup({ allowed: false });
     const throttled = await limited.handler.PATCH_ATTENDANCE(
-      request(`/api/calendar/events/${event.id}/attendance`, "PATCH", { response: "going" }),
+      request(`/api/calendar/events/${event.id}/attendance`, "PATCH", {
+        response: "going",
+      }),
       event.id,
     );
     expect(throttled.status).toBe(429);
@@ -166,7 +189,9 @@ describe("M05 calendar HTTP boundary", () => {
   it("rejects malformed and duplicate range parameters", async () => {
     const { handler, calendar } = setup();
     const malformed = await handler.GET(
-      request("/api/calendar/events?from=2026-01-01&through=2026-01-31&extra=1"),
+      request(
+        "/api/calendar/events?from=2026-01-01&through=2026-01-31&extra=1",
+      ),
     );
     expect(malformed.status).toBe(400);
     expect(calendar.list).not.toHaveBeenCalled();

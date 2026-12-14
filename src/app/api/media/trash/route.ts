@@ -84,7 +84,6 @@ export async function POST(request: NextRequest) {
     } finally {
       reader.releaseLock();
     }
-
   } catch (error) {
     const reason =
       error instanceof AuthProviderError

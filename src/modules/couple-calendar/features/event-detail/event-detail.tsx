@@ -12,8 +12,13 @@ const responses = [
   ["no_response", "Chưa phản hồi"],
 ] as const;
 
-const responseLabels: Record<CalendarEventDetail["attendees"][number]["response"], string> =
-  Object.fromEntries(responses) as Record<CalendarEventDetail["attendees"][number]["response"], string>;
+const responseLabels: Record<
+  CalendarEventDetail["attendees"][number]["response"],
+  string
+> = Object.fromEntries(responses) as Record<
+  CalendarEventDetail["attendees"][number]["response"],
+  string
+>;
 
 function dateLabel(value: string, timeZone?: string | null) {
   const date = new Date(`${value.slice(0, 10)}T12:00:00.000Z`);
@@ -34,14 +39,17 @@ function timingLabel(event: CalendarEventDetail) {
     timeStyle: "short",
     timeZone: event.time_zone ?? "UTC",
   });
-  const start = event.start_at ? formatter.format(new Date(event.start_at)) : event.start_local;
+  const start = event.start_at
+    ? formatter.format(new Date(event.start_at))
+    : event.start_local;
   const end = event.end_at ? formatter.format(new Date(event.end_at)) : null;
   return `${start}${end ? ` – ${end}` : ""}${event.time_zone ? ` · ${event.time_zone}` : ""}`;
 }
 
 function requestError(status: number) {
   if (status === 401) return "Đăng nhập để xem sự kiện này.";
-  if (status === 403 || status === 404) return "Bạn không có quyền xem sự kiện này.";
+  if (status === 403 || status === 404)
+    return "Bạn không có quyền xem sự kiện này.";
   return "Không thể tải sự kiện. Hãy thử lại.";
 }
 
@@ -77,7 +85,8 @@ export default function EventDetail({ eventId }: { eventId: string }) {
         setEvent(data.event);
       })
       .catch((cause: unknown) => {
-        if (cause instanceof DOMException && cause.name === "AbortError") return;
+        if (cause instanceof DOMException && cause.name === "AbortError")
+          return;
         setEvent(null);
         setError("Không thể tải sự kiện. Hãy thử lại.");
       })
@@ -88,13 +97,16 @@ export default function EventDetail({ eventId }: { eventId: string }) {
   }, [eventId, retry]);
 
   async function refreshDetail() {
-    const result = await fetch(`/api/calendar/events/${encodeURIComponent(eventId)}`, { cache: "no-store" });
+    const result = await fetch(
+      `/api/calendar/events/${encodeURIComponent(eventId)}`,
+      { cache: "no-store" },
+    );
     if (!result.ok) {
       setEvent(null);
       setError(requestError(result.status));
       return false;
     }
-    const data = await result.json() as { event: CalendarEventDetail };
+    const data = (await result.json()) as { event: CalendarEventDetail };
     setEvent(data.event);
     return true;
   }
@@ -104,17 +116,23 @@ export default function EventDetail({ eventId }: { eventId: string }) {
     setPending(participantId);
     setFeedback("");
     try {
-      const result = await fetch(`/api/calendar/events/${encodeURIComponent(eventId)}/participants`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ participantId, confirmed: true }),
-      });
+      const result = await fetch(
+        `/api/calendar/events/${encodeURIComponent(eventId)}/participants`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ participantId, confirmed: true }),
+        },
+      );
       if (!result.ok) {
-        setFeedback("Chưa gửi được lời mời. Kiểm tra quyền chia sẻ và thử lại.");
-        if (result.status === 401 || result.status === 403) await refreshDetail();
+        setFeedback(
+          "Chưa gửi được lời mời. Kiểm tra quyền chia sẻ và thử lại.",
+        );
+        if (result.status === 401 || result.status === 403)
+          await refreshDetail();
         return;
       }
-      const data = await result.json() as { event: CalendarEventDetail };
+      const data = (await result.json()) as { event: CalendarEventDetail };
       setEvent(data.event);
       setFeedback("Đã thêm người tham gia. Phản hồi ban đầu là Chưa phản hồi.");
     } catch {
@@ -138,7 +156,8 @@ export default function EventDetail({ eventId }: { eventId: string }) {
         },
       );
       if (!result.ok) {
-        if (result.status === 401 || result.status === 403) await refreshDetail();
+        if (result.status === 401 || result.status === 403)
+          await refreshDetail();
         setFeedback(
           result.status === 403
             ? "Quyền đã thay đổi. Tải lại sự kiện để kiểm tra quyền hiện tại."
@@ -162,65 +181,126 @@ export default function EventDetail({ eventId }: { eventId: string }) {
         <Link href="/calendar">← Quay lại lịch</Link>
       </nav>
       {loading ? (
-        <p className={styles.notice} role="status">Đang tải chi tiết sự kiện…</p>
+        <p className={styles.notice} role="status">
+          Đang tải chi tiết sự kiện…
+        </p>
       ) : error ? (
         <section className={styles.error} role="alert">
           <h1>Không mở được sự kiện</h1>
           <p>{error}</p>
-          <button type="button" onClick={() => { setLoading(true); setError(""); setRetry((count) => count + 1); }}>Thử lại</button>
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              setError("");
+              setRetry((count) => count + 1);
+            }}
+          >
+            Thử lại
+          </button>
         </section>
       ) : event ? (
         <article className={styles.card}>
           <header className={styles.header}>
             <p className={styles.eyebrow}>OUR SPACE · LỊCH</p>
             <h1>{event.title}</h1>
-            <p>{event.category} · {event.status === "cancelled" ? "Đã hủy" : event.status}</p>
+            <p>
+              {event.category} ·{" "}
+              {event.status === "cancelled" ? "Đã hủy" : event.status}
+            </p>
           </header>
           <dl className={styles.details}>
-            <div><dt>Thời gian</dt><dd>{timingLabel(event)}</dd></div>
-            <div><dt>Múi giờ</dt><dd>{event.time_zone ?? "Theo ngày địa phương"}</dd></div>
-            {event.description && <div><dt>Mô tả</dt><dd>{event.description}</dd></div>}
+            <div>
+              <dt>Thời gian</dt>
+              <dd>{timingLabel(event)}</dd>
+            </div>
+            <div>
+              <dt>Múi giờ</dt>
+              <dd>{event.time_zone ?? "Theo ngày địa phương"}</dd>
+            </div>
+            {event.description && (
+              <div>
+                <dt>Mô tả</dt>
+                <dd>{event.description}</dd>
+              </div>
+            )}
           </dl>
-          <section className={styles.attendance} aria-labelledby="attendance-title">
+          <section
+            className={styles.attendance}
+            aria-labelledby="attendance-title"
+          >
             <h2 id="attendance-title">Người tham gia và phản hồi</h2>
             {event.is_owner && (
               <div className={styles.responseForm}>
                 <p>Mời tham gia</p>
-                <p>Chọn người tham gia sự kiện. Mỗi người tự quyết định phản hồi của mình.</p>
+                <p>
+                  Chọn người tham gia sự kiện. Mỗi người tự quyết định phản hồi
+                  của mình.
+                </p>
                 <div className={styles.responseOptions}>
-                  {event.invitation_options.filter((option) =>
-                    !event.attendees.some((attendee) => attendee.participant_id === option.participant_id),
-                  ).map((option) => (
-                    <button key={option.participant_id} type="button" disabled={pending !== null}
-                      onClick={() => void invite(option.participant_id)}>
-                      {option.is_self ? "Thêm tôi vào người tham gia" : "Mời người được chia sẻ tham gia"}
-                    </button>
-                  ))}
+                  {event.invitation_options
+                    .filter(
+                      (option) =>
+                        !event.attendees.some(
+                          (attendee) =>
+                            attendee.participant_id === option.participant_id,
+                        ),
+                    )
+                    .map((option) => (
+                      <button
+                        key={option.participant_id}
+                        type="button"
+                        disabled={pending !== null}
+                        onClick={() => void invite(option.participant_id)}
+                      >
+                        {option.is_self
+                          ? "Thêm tôi vào người tham gia"
+                          : "Mời người được chia sẻ tham gia"}
+                      </button>
+                    ))}
                 </div>
-                <Link href={`/account/permissions/${eventId}`}>Quản lý quyền chia sẻ sự kiện</Link>
+                <Link href={`/account/permissions/${eventId}`}>
+                  Quản lý quyền chia sẻ sự kiện
+                </Link>
               </div>
             )}
             {!event.attendees.length && <p>Chưa có người tham gia được mời.</p>}
             <ul className={styles.attendeeList}>
               {event.attendees.map((attendee) => (
                 <li key={attendee.participant_id}>
-                  <span>{attendee.is_self ? "Bạn" : attendee.is_owner ? "Chủ sự kiện" : "Người được mời"}{attendee.is_self && attendee.is_owner ? " · chủ sự kiện" : ""}</span>
+                  <span>
+                    {attendee.is_self
+                      ? "Bạn"
+                      : attendee.is_owner
+                        ? "Chủ sự kiện"
+                        : "Người được mời"}
+                    {attendee.is_self && attendee.is_owner
+                      ? " · chủ sự kiện"
+                      : ""}
+                  </span>
                   <strong>{responseLabels[attendee.response]}</strong>
                 </li>
               ))}
             </ul>
             <div className={styles.responseForm} aria-label="Phản hồi lời mời">
               <p>Phản hồi của bạn</p>
-              {!event.attendees.some((attendee) => attendee.is_self) && <p>Bạn chưa được mời tham gia sự kiện này.</p>}
+              {!event.attendees.some((attendee) => attendee.is_self) && (
+                <p>Bạn chưa được mời tham gia sự kiện này.</p>
+              )}
               <div className={styles.responseOptions}>
                 {responses.map(([value, label]) => {
-                  const current = event.attendees.find((attendee) => attendee.is_self)?.response;
+                  const current = event.attendees.find(
+                    (attendee) => attendee.is_self,
+                  )?.response;
                   return (
                     <button
                       key={value}
                       type="button"
                       aria-pressed={current === value}
-                      disabled={pending !== null || !event.attendees.some((attendee) => attendee.is_self)}
+                      disabled={
+                        pending !== null ||
+                        !event.attendees.some((attendee) => attendee.is_self)
+                      }
                       onClick={() => void respond(value)}
                     >
                       {pending === value ? "Đang lưu…" : label}
@@ -228,7 +308,9 @@ export default function EventDetail({ eventId }: { eventId: string }) {
                   );
                 })}
               </div>
-              <p className={styles.feedback} role="status" aria-live="polite">{feedback}</p>
+              <p className={styles.feedback} role="status" aria-live="polite">
+                {feedback}
+              </p>
             </div>
           </section>
         </article>

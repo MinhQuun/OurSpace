@@ -20,12 +20,24 @@ describe("Photobook per-session Undo/Redo", () => {
     const { owner, editor, ownerProvider, editorProvider } = sharedPage();
     const ownerText = owner.getText("page-text");
     const editorText = editor.getText("page-text");
-    const ownerHistory = createPageUndoManager(owner.getText("page-title"), ownerText);
-    const editorHistory = createPageUndoManager(editor.getText("page-title"), editorText);
+    const ownerHistory = createPageUndoManager(
+      owner.getText("page-title"),
+      ownerText,
+    );
+    const editorHistory = createPageUndoManager(
+      editor.getText("page-title"),
+      editorText,
+    );
 
-    owner.transact(() => ownerText.insert(ownerText.length, " A"), PAGE_EDIT_ORIGIN);
+    owner.transact(
+      () => ownerText.insert(ownerText.length, " A"),
+      PAGE_EDIT_ORIGIN,
+    );
     Y.applyUpdate(editor, Y.encodeStateAsUpdate(owner), editorProvider);
-    editor.transact(() => editorText.insert(editorText.length, " B"), PAGE_EDIT_ORIGIN);
+    editor.transact(
+      () => editorText.insert(editorText.length, " B"),
+      PAGE_EDIT_ORIGIN,
+    );
     Y.applyUpdate(owner, Y.encodeStateAsUpdate(editor), ownerProvider);
 
     expect(ownerText.toString()).toBe("Shared text A B");
@@ -54,9 +66,15 @@ describe("Photobook per-session Undo/Redo", () => {
     const { owner, editor, ownerProvider, editorProvider } = sharedPage();
     const ownerText = owner.getText("page-text");
     const editorText = editor.getText("page-text");
-    const ownerHistory = createPageUndoManager(owner.getText("page-title"), ownerText);
+    const ownerHistory = createPageUndoManager(
+      owner.getText("page-title"),
+      ownerText,
+    );
 
-    owner.transact(() => ownerText.insert(ownerText.length, " A"), PAGE_EDIT_ORIGIN);
+    owner.transact(
+      () => ownerText.insert(ownerText.length, " A"),
+      PAGE_EDIT_ORIGIN,
+    );
     Y.applyUpdate(editor, Y.encodeStateAsUpdate(owner), editorProvider);
     editor.transact(() => {
       editorText.delete(editorText.length - 2, 2);

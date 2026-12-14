@@ -8,7 +8,9 @@ import {
 describe("Photobook image crop", () => {
   it("uses a safe uncropped default for absent or malformed saved state", () => {
     expect(parsePhotobookImageCrop(null)).toEqual(DEFAULT_PHOTOBOOK_IMAGE_CROP);
-    expect(parsePhotobookImageCrop({ zoom: 8, x: Number.NaN, y: 0 })).toEqual(DEFAULT_PHOTOBOOK_IMAGE_CROP);
+    expect(parsePhotobookImageCrop({ zoom: 8, x: Number.NaN, y: 0 })).toEqual(
+      DEFAULT_PHOTOBOOK_IMAGE_CROP,
+    );
   });
 
   it("keeps crop transforms bounded and produces the same normalized style", () => {

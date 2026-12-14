@@ -17,7 +17,10 @@ const json = (value: unknown, status = 200, retryAfter?: number) => {
 };
 
 async function body(request: NextRequest) {
-  if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json")
+  if (
+    request.headers.get("content-type")?.split(";")[0].trim() !==
+    "application/json"
+  )
     throw new AuthProviderError("invalid_input");
   const reader = request.body?.getReader();
   if (!reader) throw new AuthProviderError("invalid_input");
@@ -79,7 +82,8 @@ export function mediaUsageHttpHandler(deps: {
   }
 
   function failure(error: unknown) {
-    const reason = error instanceof AuthProviderError ? error.kind : "unavailable";
+    const reason =
+      error instanceof AuthProviderError ? error.kind : "unavailable";
     return json(
       { error: reason },
       reason === "invalid_input"
@@ -105,7 +109,10 @@ export function mediaUsageHttpHandler(deps: {
         )
           return json({ error: "invalid_input" }, 400);
         return json({
-          usage: await deps.media.usageLinks(access.session, params.get("mediaId")!),
+          usage: await deps.media.usageLinks(
+            access.session,
+            params.get("mediaId")!,
+          ),
         });
       } catch (error) {
         return failure(error);
@@ -115,23 +122,50 @@ export function mediaUsageHttpHandler(deps: {
       try {
         const access = await authorize(request, "write");
         if ("response" in access) return access.response!;
-        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
         const input = await body(request);
         if (input.action === "link") {
-          const keys = ["action", "commandId", "mediaId", "variantId", "consumerModule", "consumerResourceId", "placementId", "usageType", "confirmed"];
-          if (Object.keys(input).length !== keys.length || Object.keys(input).some((key) => !keys.includes(key)))
+          const keys = [
+            "action",
+            "commandId",
+            "mediaId",
+            "variantId",
+            "consumerModule",
+            "consumerResourceId",
+            "placementId",
+            "usageType",
+            "confirmed",
+          ];
+          if (
+            Object.keys(input).length !== keys.length ||
+            Object.keys(input).some((key) => !keys.includes(key))
+          )
             return json({ error: "invalid_input" }, 400);
           const link = { ...input };
           delete link.action;
-          return json({ usage: await deps.media.linkUsage(access.session, link as never) }, 201);
+          return json(
+            {
+              usage: await deps.media.linkUsage(access.session, link as never),
+            },
+            201,
+          );
         }
         if (input.action === "revoke") {
           const keys = ["action", "commandId", "usageId", "confirmed"];
-          if (Object.keys(input).length !== keys.length || Object.keys(input).some((key) => !keys.includes(key)))
+          if (
+            Object.keys(input).length !== keys.length ||
+            Object.keys(input).some((key) => !keys.includes(key))
+          )
             return json({ error: "invalid_input" }, 400);
           const revoke = { ...input };
           delete revoke.action;
-          return json({ usage: await deps.media.revokeUsage(access.session, revoke as never) });
+          return json({
+            usage: await deps.media.revokeUsage(
+              access.session,
+              revoke as never,
+            ),
+          });
         }
         return json({ error: "invalid_input" }, 400);
       } catch (error) {
