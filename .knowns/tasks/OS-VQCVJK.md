@@ -1,7 +1,7 @@
 ---
 id: OS-VQCVJK
 title: Stage05.100 — complete Diary authoring metadata and versioned autosave
-status: todo
+status: in-progress
 priority: high
 labels:
   - stage05
@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:25.659Z'
-updatedAt: '2026-12-12T23:08:25.659Z'
+updatedAt: '2026-12-14T13:31:12.545Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -27,5 +27,36 @@ DI02 §§4.3/7.1/7.3 requires basic rich text, optional mood/tags capability, ve
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
+- [x] #1 Diary authoring supports basic rich-text formatting and optional mood/tags metadata with server validation and owner-scoped persistence.
+- [x] #2 Edits autosave through versioned commands; stale versions preserve local edits and show a recoverable conflict instead of overwriting newer content.
+- [x] #3 Navigation/browser exit warns only while meaningful Diary changes are unsaved, and stops warning after autosave succeeds.
+- [x] #4 Authenticated desktop/mobile tests and PostgreSQL/API tests cover formatting/metadata persistence, autosave, conflicts, safe navigation, and denied access.
+- [ ] #5 Independent review and final-source gates/CI pass; record their exact commit and evidence before closure.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1) Read the approved DI02/Diary authoring and versioning contract; inspect the current Diary Timeline entry editor, route handlers, database update function, and existing E2E/API tests. 2) Define a focused implementation for safe inline formatting plus optional mood/tags and versioned autosave; preserve server-side validation, owner/session ACL, conflict reporting, and the existing no-realtime Diary scope. 3) Add deterministic service/HTTP/database and authenticated desktop/mobile scenarios for autosave, version conflict, metadata, navigation away, and denied access. 4) Run focused tests and required repo gates, independent source review, then update this task with exact evidence; leave final-source CI AC open until pushed source CI passes.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Started 2026-12-14 after reviewing current Stage05 status. Current authenticated Diary E2E baseline passed desktop/mobile 4/4 on synthetic ourspace_stage05_final_20261214_a1; current DB suite passed 111/111. This task remains open until the described Diary authoring behavior is implemented and verified.
+
+
+
+2026-12-14 continuation: Implemented basic Diary bold/italic authoring with safe inline preview, mood/tags, owner-scoped versioned metadata commands, recoverable stale-version handling, autosave, and dirty-state comparison against the persisted baseline. Reverting edits to the saved content now clears dirty state and cancels autosave/navigation warnings. Migration `0263_m01_diary_authoring_metadata.sql` adds constrained metadata columns and owner/session-checked list/read/create/update functions with command receipt, audit and outbox idempotency. Focused synthetic PostgreSQL test `test_m01_diary_authoring_metadata_is_owner_scoped_versioned_and_retryable` passed; diary service Vitest 7/7; targeted ESLint passed; `npm run typecheck` passed; production build passed (111 routes). Authenticated Diary E2E on fresh migrated/provisioned synthetic `ourspace_stage05_diary_authoring_20261214_01` passed desktop+mobile 6/6, covering metadata and formatting autosave, stale-session conflict/local content retention, owner/partner privacy, and media-only publish. Independent source review of this new delta and final-source commit/CI remain pending; keep AC5 unchecked and task in-progress.
+
+
+
+2026-12-14 independent review follow-up found additional blockers after the prior green gates: SQL NULL expected_version could bypass the CAS check, navigation during a pending save could apply a stale response to a different draft, ambiguous POST retries could duplicate entries after continued typing, and Next Link soft navigation could discard dirty drafts without confirmation. AC2-4 reopened; the earlier passes are historical and do not cover these newly identified cases. Fix and rerun targeted DB/E2E validation before rechecking.
+
+
+
+2026-12-14 reviewed blocker fixes: migration 0263 rejects NULL expected_version and compares with IS DISTINCT FROM; focused PostgreSQL test passed on the current migration set. DiaryTimeline now applies exact snapshot+payload+command ID on ambiguous create/update retries, blocks entry navigation during in-flight save and unresolved create, guards Next Link soft navigation, and blocks unsafe reload while unresolved writes exist while asking before discarding other dirty changes. Authenticated `e2e/photobooks/diary/diary.spec.ts` passed 8/8 desktop+mobile on fresh synthetic `ourspace_stage05_diaryauthoring20261214_b2`, including commit+503 with continued typing, exact POST retry/no duplicate, reload guard, dirty soft-navigation confirmation, successful post-save navigation. Targeted Vitest 7/7, ESLint, typecheck, build (111 routes), and focused PostgreSQL regression passed. Independent Stage05 review follow-up approved AC1–4 for this scope on the current working tree; AC5 remains open for final committed-source gates and CI.
+
+2026-12-14 final local verification on the current M01 working tree based on 2da0653, using fresh synthetic PostgreSQL `ourspace_stage05_m01qa_20261214_b3` (migrations 0260–0263) and private local Storage: full `npm run test:db` PASS 112/112 (1591.802s); Playwright CI Photobook group desktop/mobile PASS 24 with 2 intentional probes skipped (3.6m), Diary PASS 8/8 (23.9s), sharing PASS 2/2 (9.9s); isolated backup/recovery PASS 2/2 (7.8s), restoring 72 tables, 8 assets, 264 migrations. Full `npm run lint`, `npm run typecheck`, `npm test` (49 files / 268 tests), `npm run test:requirements` (18/18), and `npm run build` (111 routes) passed. An earlier combined suite had one desktop concurrency case timeout; that same case passed isolated (1/1) and in the CI-ordered full Photobook group (desktop/mobile). Independent review approved source ACs; keep final AC open until scoped-source commit/push and GitHub CI pass on the exact source SHA.
+<!-- SECTION:NOTES:END -->
 

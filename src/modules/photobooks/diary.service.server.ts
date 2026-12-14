@@ -9,6 +9,8 @@ export type DiaryEntry = {
   event_date: string;
   title: string | null;
   body: string;
+  mood: string | null;
+  tags: string[];
   status: "draft" | "published" | "archived" | "trashed";
   published_at: Date | null;
   created_at: Date;
@@ -47,8 +49,9 @@ function validDate(value: unknown): value is string {
   );
 }
 
-type DiaryDatabaseRow = Omit<DiaryEntry, "event_date" | "version"> & {
+type DiaryDatabaseRow = Omit<DiaryEntry, "event_date" | "version" | "tags"> & {
   event_date: string | Date;
+  tags: string[] | null;
   version: number | string;
 };
 
@@ -61,7 +64,13 @@ function normalizeDiaryEntry(row: DiaryDatabaseRow): DiaryEntry {
           String(row.event_date.getDate()).padStart(2, "0"),
         ].join("-")
       : String(row.event_date).slice(0, 10);
-  return { ...row, event_date: eventDate, version: Number(row.version) };
+  return {
+    ...row,
+    event_date: eventDate,
+    mood: row.mood ?? null,
+    tags: Array.isArray(row.tags) ? row.tags : [],
+    version: Number(row.version),
+  };
 }
 
 function fail(error: unknown): never {
@@ -92,14 +101,19 @@ type DiaryMediaLink = {
 export class DiaryService {
   constructor(private readonly db: ReturnType<typeof createDatabase>) {}
 
-  async create(session: string, input: unknown): Promise<{ id: string }> {
+async create(session: string, input: unknown): Promise<{ id: string }> {
     const tokenHash = sessionDigest(session);
     if (!input || typeof input !== "object" || Array.isArray(input))
       throw new AuthProviderError("invalid_input");
     const value = input as Record<string, unknown>;
+    const tags = value.tags === undefined ? [] : value.tags;
+    const mood = value.mood === undefined ? null : value.mood;
     if (
       Object.keys(value).some(
-        (key) => !["commandId", "eventDate", "title", "body"].includes(key),
+        (key) =>
+          !["commandId", "eventDate", "title", "body", "mood", "tags"].includes(
+            key,
+          ),
       ) ||
       !uuid(value.commandId) ||
       !validDate(value.eventDate) ||
@@ -108,12 +122,25 @@ export class DiaryService {
         typeof value.title !== "string") ||
       (typeof value.title === "string" && value.title.length > 300) ||
       typeof value.body !== "string" ||
-      value.body.length > 20_000
+      value.body.length > 20_000 ||
+      (mood !== null &&
+        (typeof mood !== "string" || mood.trim().length > 200)) ||
+      !Array.isArray(tags) ||
+      tags.length > 30 ||
+      tags.some(
+        (tag) =>
+          typeof tag !== "string" ||
+          tag.trim().length === 0 ||
+          tag.trim().length > 100,
+      ) ||
+      new Set(
+        (tags as string[]).map((tag) => tag.trim().toLowerCase()),
+      ).size !== tags.length
     )
       throw new AuthProviderError("invalid_input");
     try {
       const result = await this.db.query<{ id: string }>(
-        "SELECT app_internal.create_diary_entry($1,$2,$3,$4,$5) AS id",
+        "SELECT app_internal.create_diary_entry_with_metadata($1,$2,$3,$4,$5,$6,$7) AS id",
         [
           tokenHash,
           value.commandId,
@@ -122,6 +149,8 @@ export class DiaryService {
             ? value.title.trim()
             : (value.title ?? null),
           value.body,
+          typeof mood === "string" ? mood.trim() || null : null,
+          (tags as string[]).map((tag) => tag.trim()),
         ],
       );
       if (!result.rows[0]?.id) throw new AuthProviderError("denied");
@@ -135,7 +164,7 @@ export class DiaryService {
     if (cursor && (!validDate(cursor.eventDate) || !uuid(cursor.id)))
       throw new AuthProviderError("invalid_input");
     const result = await this.db.query<DiaryDatabaseRow>(
-      "SELECT id,event_date::text AS event_date,title,body,status,published_at,created_at,updated_at,version FROM app_internal.list_diary_entries_page($1,$2,$3,$4)",
+      "SELECT id,event_date::text AS event_date,title,body,mood,tags,status,published_at,created_at,updated_at,version FROM app_internal.list_diary_entries_editor_page($1,$2,$3,$4)",
       [
         sessionDigest(session),
         cursor?.eventDate ?? null,
@@ -159,13 +188,13 @@ export class DiaryService {
     const tokenHash = sessionDigest(session);
     if (!uuid(entryId)) throw new AuthProviderError("invalid_input");
     const result = await this.db.query<DiaryDatabaseRow>(
-      "SELECT id,event_date::text AS event_date,title,body,status,published_at,created_at,updated_at,version FROM app_internal.read_diary_entry($1,$2)",
+      "SELECT id,event_date::text AS event_date,title,body,mood,tags,status,published_at,created_at,updated_at,version FROM app_internal.read_diary_entry_editor($1,$2)",
       [tokenHash, entryId],
     );
     return result.rows[0] ? normalizeDiaryEntry(result.rows[0]) : null;
   }
 
-  async update(
+async update(
     session: string,
     entryId: string,
     input: unknown,
@@ -179,6 +208,8 @@ export class DiaryService {
     )
       throw new AuthProviderError("invalid_input");
     const value = input as Record<string, unknown>;
+    const tags = value.tags === undefined ? [] : value.tags;
+    const mood = value.mood === undefined ? null : value.mood;
     if (
       Object.keys(value).some(
         (key) =>
@@ -188,6 +219,8 @@ export class DiaryService {
             "eventDate",
             "title",
             "body",
+            "mood",
+            "tags",
           ].includes(key),
       ) ||
       !uuid(value.commandId) ||
@@ -199,12 +232,25 @@ export class DiaryService {
         typeof value.title !== "string") ||
       (typeof value.title === "string" && value.title.length > 300) ||
       typeof value.body !== "string" ||
-      value.body.length > 20_000
+      value.body.length > 20_000 ||
+      (mood !== null &&
+        (typeof mood !== "string" || mood.trim().length > 200)) ||
+      !Array.isArray(tags) ||
+      tags.length > 30 ||
+      tags.some(
+        (tag) =>
+          typeof tag !== "string" ||
+          tag.trim().length === 0 ||
+          tag.trim().length > 100,
+      ) ||
+      new Set(
+        (tags as string[]).map((tag) => tag.trim().toLowerCase()),
+      ).size !== tags.length
     )
       throw new AuthProviderError("invalid_input");
     try {
       const result = await this.db.query<{ version: string | number }>(
-        "SELECT app_internal.update_diary_entry($1,$2,$3,$4,$5,$6,$7) AS version",
+        "SELECT app_internal.update_diary_entry_with_metadata($1,$2,$3,$4,$5,$6,$7,$8,$9) AS version",
         [
           tokenHash,
           value.commandId,
@@ -215,6 +261,8 @@ export class DiaryService {
             ? value.title.trim()
             : (value.title ?? null),
           value.body,
+          typeof mood === "string" ? mood.trim() || null : null,
+          (tags as string[]).map((tag) => tag.trim()),
         ],
       );
       if (result.rows[0]?.version === undefined)

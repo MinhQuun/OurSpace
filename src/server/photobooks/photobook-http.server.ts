@@ -144,6 +144,7 @@ export function photobookHttpHandler(deps: {
         kind: "denied",
         response: json({ error: "unauthenticated" }, 401),
       };
+
     const budget = await deps.budgets.consumeRequest(
       match[1],
       publish
@@ -282,9 +283,18 @@ export function photobookHttpHandler(deps: {
       try {
         const access = await authorize(request, false);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search)
+        const params = request.nextUrl.searchParams;
+        if (
+          [...params.keys()].some((key) => key !== "source") ||
+          params.getAll("source").length > 1
+        )
           return json({ error: "invalid_input" }, 400);
-        const book = await deps.photobooks.detail(access.session, bookId);
+        const source = params.get("source");
+        if (source !== null && source !== "draft" && source !== "published")
+          return json({ error: "invalid_input" }, 400);
+        const book = source
+          ? await deps.photobooks.detail(access.session, bookId, source)
+          : await deps.photobooks.detail(access.session, bookId);
         return book ? json({ book }) : json({ error: "not_found" }, 404);
       } catch (error) {
         return failure(error);

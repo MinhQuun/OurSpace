@@ -24,16 +24,20 @@ describe("DiaryService", () => {
         eventDate: "2026-06-18",
         title: "  Anniversary  ",
         body: "A memory",
+        mood: "  Joyful  ",
+        tags: [" anniversary ", "trip"],
       }),
     ).resolves.toEqual({ id: entryId });
     expect(query).toHaveBeenCalledWith(
-      "SELECT app_internal.create_diary_entry($1,$2,$3,$4,$5) AS id",
+      "SELECT app_internal.create_diary_entry_with_metadata($1,$2,$3,$4,$5,$6,$7) AS id",
       [
         createHash("sha256").update(token).digest("hex"),
         commandId,
         "2026-06-18",
         "Anniversary",
         "A memory",
+        "Joyful",
+        ["anniversary", "trip"],
       ],
     );
   });
@@ -59,7 +63,7 @@ describe("DiaryService", () => {
       nextCursor: null,
     });
     expect(query).toHaveBeenCalledWith(
-      "SELECT id,event_date::text AS event_date,title,body,status,published_at,created_at,updated_at,version FROM app_internal.list_diary_entries_page($1,$2,$3,$4)",
+      "SELECT id,event_date::text AS event_date,title,body,mood,tags,status,published_at,created_at,updated_at,version FROM app_internal.list_diary_entries_editor_page($1,$2,$3,$4)",
       [createHash("sha256").update(token).digest("hex"), null, null, 100],
     );
   });
@@ -87,7 +91,7 @@ describe("DiaryService", () => {
       id: rows[99].id,
     });
     expect(query).toHaveBeenCalledWith(
-      "SELECT id,event_date::text AS event_date,title,body,status,published_at,created_at,updated_at,version FROM app_internal.list_diary_entries_page($1,$2,$3,$4)",
+      "SELECT id,event_date::text AS event_date,title,body,mood,tags,status,published_at,created_at,updated_at,version FROM app_internal.list_diary_entries_editor_page($1,$2,$3,$4)",
       [
         createHash("sha256").update(token).digest("hex"),
         "2026-06-19",
@@ -120,6 +124,24 @@ describe("DiaryService", () => {
         ownerId: entryId,
       }),
     ).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.create(token, {
+        commandId,
+        eventDate: "2026-06-18",
+        body: "text",
+        tags: ["trip", " Trip "],
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.update(token, entryId, {
+        commandId,
+        expectedVersion: 1,
+        eventDate: "2026-06-18",
+        body: "text",
+        mood: "x".repeat(201),
+        tags: [],
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
   });
 
@@ -132,10 +154,12 @@ describe("DiaryService", () => {
         eventDate: "2026-06-18",
         title: null,
         body: "Edited",
+        mood: "Peaceful",
+        tags: ["home"],
       }),
     ).resolves.toEqual({ version: 2 });
     expect(query).toHaveBeenLastCalledWith(
-      "SELECT app_internal.update_diary_entry($1,$2,$3,$4,$5,$6,$7) AS version",
+      "SELECT app_internal.update_diary_entry_with_metadata($1,$2,$3,$4,$5,$6,$7,$8,$9) AS version",
       [
         createHash("sha256").update(token).digest("hex"),
         commandId,
@@ -144,6 +168,8 @@ describe("DiaryService", () => {
         "2026-06-18",
         null,
         "Edited",
+        "Peaceful",
+        ["home"],
       ],
     );
 

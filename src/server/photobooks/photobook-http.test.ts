@@ -197,6 +197,28 @@ describe("photobook HTTP boundary", () => {
     );
     expect(hidden.status).toBe(404);
     expect(await hidden.json()).toEqual({ error: "not_found" });
+
+    photobooks.detail.mockResolvedValueOnce({
+      id: bookId,
+      source: "published",
+    } as never);
+    const published = await handler.detailGET(
+      request(`/api/photobooks/?source=published`),
+      bookId,
+    );
+    expect(published.status).toBe(200);
+    expect(photobooks.detail).toHaveBeenLastCalledWith(
+      "A".repeat(43),
+      bookId,
+      "published",
+    );
+
+    const invalidSource = await handler.detailGET(
+      request(`/api/photobooks/?source=private`),
+      bookId,
+    );
+    expect(invalidSource.status).toBe(400);
+    expect(photobooks.detail).toHaveBeenCalledTimes(2);
   });
 
   it("creates through the authenticated service and rejects invalid JSON content types", async () => {

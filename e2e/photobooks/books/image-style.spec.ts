@@ -174,7 +174,7 @@ test("image appearance preserves drafts, peer geometry, and exact history retrie
       [429, "Đã gửi quá nhiều yêu cầu. Vui lòng chờ rồi chuẩn bị PDF lại."],
       [503, "Chưa thể kiểm tra quyền và nội dung. Hãy chuẩn bị PDF lại."],
     ] as const) {
-      await page.route(`**/api/photobooks/${bookId}`, async (route) => {
+      await page.route(`**/api/photobooks/${bookId}*`, async (route) => {
         await route.fulfill({ status, json: { error: status === 429 ? "rate_limited" : "unavailable" } });
       });
       page.once("dialog", (dialog) => dialog.accept());
@@ -182,7 +182,7 @@ test("image appearance preserves drafts, peer geometry, and exact history retrie
       await expect(page.getByRole("status").filter({ hasText: message })).toBeVisible();
       await expect(page.getByRole("button", { name: "In / lưu PDF" })).toBeDisabled();
       await expect(page.locator("body")).not.toHaveAttribute("data-print-invoked", "true");
-      await page.unroute(`**/api/photobooks/${bookId}`);
+      await page.unroute(`**/api/photobooks/${bookId}*`);
       await page.getByRole("button", { name: "Kiểm tra và chuẩn bị PDF" }).click();
       await expect(page.getByRole("button", { name: "In / lưu PDF" })).toBeEnabled();
     }

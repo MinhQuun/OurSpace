@@ -39,6 +39,10 @@ export type PhotobookDetail = Photobook & {
   can_edit: boolean;
   can_manage_pages: boolean;
   can_manage_page_access: boolean;
+  source: "draft" | "published";
+  publicationId: string | null;
+  sourceOptions: { draft: boolean; published: boolean };
+
 };
 export type PhotobookCreateInput = {
   commandId: string;
@@ -277,40 +281,69 @@ export class PhotobookService {
   async detail(
     session: string,
     bookId: string,
+    source: "current" | "draft" | "published" = "current",
   ): Promise<PhotobookDetail | null> {
     const tokenHash = sessionDigest(session);
-    if (!uuid(bookId)) throw new AuthProviderError("invalid_input");
-    const result = await this.db.query<PhotobookDetail>(
-      "SELECT * FROM app_internal.read_photobook($1,$2)",
-      [tokenHash, bookId],
-    );
-    const detail = result.rows[0];
-    if (!detail) return null;
+    if (!uuid(bookId) || !["current", "draft", "published"].includes(source))
+      throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<
+      PhotobookDetail & {
+        publication_id: string | null;
+        has_draft: boolean;
+        has_published: boolean;
 
-    const manager = await this.db.query<{
-      can_manage_pages: boolean;
-      can_manage_page_access: boolean;
-      page_access_modes: { id: string; accessMode: "inherited" | "private" }[];
-      deleted_pages: {
-        id: string;
-        pageOrder: number;
-        title: string;
-        version: number;
-        accessMode: "inherited" | "private";
-      }[];
-    }>("SELECT * FROM app_internal.photobook_page_manager_state($1,$2)", [
+      }
+    >("SELECT * FROM app_internal.read_photobook_source($1,$2,$3)", [
       tokenHash,
       bookId,
+      source,
     ]);
-    const state = manager.rows[0];
+    const row = result.rows[0];
+    if (!row) return null;
+
+    const manager =
+      row.can_edit && row.source === "draft"
+        ? await this.db.query<{
+            can_manage_pages: boolean;
+            can_manage_page_access: boolean;
+            page_access_modes: {
+              id: string;
+              accessMode: "inherited" | "private";
+            }[];
+            deleted_pages: {
+              id: string;
+              pageOrder: number;
+              title: string;
+              version: number;
+              accessMode: "inherited" | "private";
+            }[];
+          }>("SELECT * FROM app_internal.photobook_page_manager_state($1,$2)", [
+            tokenHash,
+            bookId,
+          ])
+        : null;
+    const state = manager?.rows[0];
     const pageModes = new Map(
       (state?.page_access_modes ?? []).map((page) => [
         page.id,
         page.accessMode,
       ]),
     );
+    const {
+      publication_id,
+      has_draft,
+      has_published,
+
+      ...detail
+    } = row;
     return {
       ...detail,
+      publicationId: publication_id ?? null,
+      sourceOptions: {
+        draft: has_draft === true,
+        published: has_published === true,
+      },
+
       can_manage_pages: state?.can_manage_pages === true,
       can_manage_page_access: state?.can_manage_page_access === true,
       deletedPages: state?.deleted_pages ?? [],
@@ -321,7 +354,6 @@ export class PhotobookService {
       })),
     };
   }
-
   async transitionLifecycle(
     session: string,
     bookId: string,

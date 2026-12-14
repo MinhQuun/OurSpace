@@ -81,6 +81,71 @@
 .help {
   margin: 0.5rem 0 1rem;
 }
+.filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+.filters label {
+  display: grid;
+  gap: 0.35rem;
+  font-weight: 700;
+}
+.filters input,
+.filters select {
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.5rem;
+  padding: 0.65rem 0.8rem;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.filters button,
+.batchConfirm button {
+  min-height: 44px;
+  border: 0;
+  border-radius: 0.5rem;
+  padding: 0.6rem 0.9rem;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.selectMedia {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  font-weight: 700;
+}
+.selectMedia input {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+.batchConfirm,
+.batchReport {
+  margin: 1rem 0;
+  padding: 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+.batchConfirm ul {
+  margin: 0.5rem 0 1rem;
+  padding-left: 1.25rem;
+}
+.batchConfirm > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.batchReport p {
+  margin: 0.25rem 0;
+}
 .search {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

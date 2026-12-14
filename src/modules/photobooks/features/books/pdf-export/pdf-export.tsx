@@ -1,7 +1,7 @@
 "use client";
 
 import PdfCanvas from "./pdf-canvas";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "./pdf-export.module.css";
 import type { PhotobookImageCrop } from "../typography";
 
@@ -43,6 +43,9 @@ type PdfBook = {
   orientation: "portrait" | "landscape";
   status: string;
   version: string;
+  source: "draft" | "published";
+  publicationId: string | null;
+  sourceOptions: { draft: boolean; published: boolean };
   pages: PdfPage[];
 };
 function isPdfElement(value: unknown): value is PdfElement {
@@ -88,6 +91,8 @@ function samePrintableProjection(left: PdfBook, right: PdfBook) {
     left.orientation === right.orientation &&
     left.status === right.status &&
     left.version === right.version &&
+    left.source === right.source &&
+    left.publicationId === right.publicationId &&
     JSON.stringify(
       left.pages.map((page) => ({
         id: page.id,
@@ -117,10 +122,26 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
   const [overflowPages, setOverflowPages] = useState<number[]>([]);
   const [lowResolutionImageCount, setLowResolutionImageCount] = useState(0);
   const [message, setMessage] = useState("");
+  const [sourceBook, setSourceBook] = useState(book);
+  const [selectedSource, setSelectedSource] = useState(book.source);
+  const [printing, setPrinting] = useState(false);
+  const [exportStatus, setExportStatus] = useState<"idle" | "preparing" | "ready" | "processing" | "completed" | "failed">("idle");
+  const sourceGeneration = useRef(0);
+  const sourceBookRef = useRef(book);
+  const selectedSourceRef = useRef(book.source);
+
+  useEffect(
+    () => () => {
+      sourceGeneration.current += 1;
+    },
+    [],
+  );
   const pages = useMemo(
     () =>
-      [...book.pages].sort((left, right) => left.pageOrder - right.pageOrder),
-    [book.pages],
+      [...sourceBook.pages].sort(
+        (left, right) => left.pageOrder - right.pageOrder,
+      ),
+    [sourceBook.pages],
   );
   const images = useMemo(
     () =>
@@ -169,6 +190,21 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
     unsupportedCount === 0 &&
     overflowPages.length === 0;
 
+  const validationFailed = prepared && (
+    failedImages.length > 0 ||
+    (layoutMeasured && (unsupportedCount > 0 || overflowPages.length > 0))
+  );
+  const displayStatus = validationFailed
+    ? "failed"
+    : ready && exportStatus === "preparing"
+      ? "ready"
+      : exportStatus;
+  const displayMessage = validationFailed
+    ? "Không thể hoàn tất PDF. Khắc phục ảnh lỗi, nội dung chưa hỗ trợ hoặc phần bị tràn rồi chuẩn bị lại."
+    : displayStatus === "ready"
+      ? "Đã kiểm tra quyền và tải đủ nội dung được phép."
+      : message;
+
   useEffect(() => {
     if (
       !prepared ||
@@ -189,7 +225,7 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
       const measuredNodes = pageNodes.map((page) => {
         const clone = page.cloneNode(true) as HTMLElement;
         clone.classList.add(styles.measurePage);
-        clone.dataset.orientation = book.orientation;
+        clone.dataset.orientation = sourceBook.orientation;
         clone.setAttribute("aria-hidden", "true");
         document.body.append(clone);
         return clone;
@@ -239,29 +275,96 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
     return () => window.cancelAnimationFrame(frame);
   }, [
     allImagesLoaded,
-    book.orientation,
+    sourceBook.orientation,
     failedImages.length,
     layoutMeasured,
     prepared,
   ]);
 
-  const prepare = async () => {
-    if (preparing) return;
+  const chooseSource = async (nextSource: "draft" | "published") => {
+    if (nextSource === selectedSourceRef.current || preparing || printing)
+      return;
+    const generation = ++sourceGeneration.current;
+    selectedSourceRef.current = nextSource;
+    setSelectedSource(nextSource);
     setPreparing(true);
+    setPrepared(false);
+    setLayoutMeasured(false);
+    setLoadedImages([]);
+    setFailedImages([]);
+    setOverflowPages([]);
+    setExportStatus("preparing");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/photobooks/${encodeURIComponent(book.id)}?source=${nextSource}`,
+        { cache: "no-store", credentials: "same-origin" },
+      );
+      if (!response.ok) {
+        if (generation !== sourceGeneration.current) return;
+        setExportStatus("failed");
+        selectedSourceRef.current = sourceBookRef.current.source;
+        setSelectedSource(sourceBookRef.current.source);
+        setMessage(
+          response.status === 401 ||
+            response.status === 403 ||
+            response.status === 404
+            ? "Ấn bản này không còn được phép đọc."
+            : "Chưa thể tải ấn bản đã chọn. Hãy thử lại.",
+        );
+        return;
+      }
+      const data = (await response.json()) as { book?: PdfBook };
+      if (generation !== sourceGeneration.current) return;
+      if (!data.book || data.book.source !== nextSource) {
+        setExportStatus("failed");
+        selectedSourceRef.current = sourceBookRef.current.source;
+        setSelectedSource(sourceBookRef.current.source);
+        setMessage("Không thể xác minh ấn bản đã chọn. Hãy tải lại photobook.");
+        return;
+      }
+      sourceBookRef.current = data.book;
+      setSourceBook(data.book);
+      setExportStatus("idle");
+      setAttempt((value) => value + 1);
+      setMessage(
+        nextSource === "draft"
+          ? "Đang xem trước bản nháp hiện tại."
+          : "Đang xem trước ấn bản đã xuất bản.",
+      );
+    } catch {
+      if (generation !== sourceGeneration.current) return;
+      setExportStatus("failed");
+      selectedSourceRef.current = sourceBookRef.current.source;
+      setSelectedSource(sourceBookRef.current.source);
+      setMessage("Mất kết nối khi tải ấn bản. Hãy thử lại.");
+    } finally {
+      if (generation === sourceGeneration.current) setPreparing(false);
+    }
+  };
+  const prepare = async () => {
+    if (preparing || printing) return;
+    const generation = sourceGeneration.current;
+    const sourceAtStart = selectedSourceRef.current;
+    const bookAtStart = sourceBookRef.current;
+    setPreparing(true);
+    setExportStatus("preparing");
     setPrepared(false);
     setLayoutMeasured(false);
     setOverflowPages([]);
     setLowResolutionImageCount(0);
-    setMessage("");
+    setMessage("Đang kiểm tra quyền và chuẩn bị nguồn PDF đã chọn.");
     try {
       const response = await fetch(
-        `/api/photobooks/${encodeURIComponent(book.id)}`,
+        `/api/photobooks/${encodeURIComponent(bookAtStart.id)}?source=${sourceAtStart}`,
         {
           cache: "no-store",
           credentials: "same-origin",
         },
       );
       if (!response.ok) {
+        if (generation !== sourceGeneration.current) return;
+        setExportStatus("failed");
         setMessage(
           response.status === 401 ||
             response.status === 403 ||
@@ -272,7 +375,9 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
         return;
       }
       const data = (await response.json()) as { book?: PdfBook };
-      if (!data.book || !samePrintableProjection(book, data.book)) {
+      if (generation !== sourceGeneration.current) return;
+      if (!data.book || !samePrintableProjection(bookAtStart, data.book)) {
+        setExportStatus("failed");
         setMessage(
           "Sách hoặc quyền truy cập vừa thay đổi. Tải lại trang trước khi xuất PDF.",
         );
@@ -288,30 +393,50 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
           : "Nội dung được kiểm tra. Có thể lưu thành PDF.",
       );
     } catch {
-      setMessage("Mất kết nối khi kiểm tra quyền. Hãy thử lại.");
+      if (generation === sourceGeneration.current) {
+        setExportStatus("failed");
+        setMessage("Mất kết nối khi kiểm tra quyền. Hãy thử lại.");
+      }
     } finally {
-      setPreparing(false);
+      if (generation === sourceGeneration.current) setPreparing(false);
     }
   };
 
   const print = async () => {
-    if (!ready) return;
+    if (!ready || printing) return;
     if (
       !window.confirm(
         "PDF đã tải xuống là bản sao bên ngoài Our Space và không thể thu hồi khi quyền bị thay đổi. Tiếp tục?",
       )
     )
       return;
-    setMessage("");
+    const generation = sourceGeneration.current;
+    const sourceAtStart = selectedSourceRef.current;
+    const bookAtStart = sourceBookRef.current;
+    const sectionAtStart =
+      document.querySelector<HTMLElement>("[data-pdf-export]");
+    if (!sectionAtStart) {
+      setExportStatus("failed");
+      setPrepared(false);
+      setMessage(
+        "Không tìm thấy bản xem trước PDF. Hãy tải lại trang rồi thử lại.",
+      );
+      return;
+    }
+    setPrinting(true);
+    setExportStatus("processing");
+    setMessage("Đang xử lý PDF và mở hộp thoại in/lưu.");
     try {
       const response = await fetch(
-        `/api/photobooks/${encodeURIComponent(book.id)}`,
+        `/api/photobooks/${encodeURIComponent(bookAtStart.id)}?source=${sourceAtStart}`,
         {
           cache: "no-store",
           credentials: "same-origin",
         },
       );
       if (!response.ok) {
+        if (generation !== sourceGeneration.current) return;
+        setExportStatus("failed");
         setPrepared(false);
         setMessage(
           response.status === 401 ||
@@ -325,7 +450,9 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
         return;
       }
       const data = (await response.json()) as { book?: PdfBook };
-      if (!data.book || !samePrintableProjection(book, data.book)) {
+      if (generation !== sourceGeneration.current) return;
+      if (!data.book || !samePrintableProjection(bookAtStart, data.book)) {
+        setExportStatus("failed");
         setPrepared(false);
         setMessage(
           "Sách hoặc quyền truy cập vừa thay đổi. Hãy chuẩn bị lại trước khi xuất PDF.",
@@ -334,7 +461,26 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
       }
       const exportSection =
         document.querySelector<HTMLElement>("[data-pdf-export]");
+      if (
+        generation !== sourceGeneration.current ||
+        selectedSourceRef.current !== sourceAtStart ||
+        sourceBookRef.current !== bookAtStart ||
+        exportSection !== sectionAtStart ||
+        exportSection?.dataset.source !== sourceAtStart ||
+        exportSection?.dataset.publicationId !==
+          (bookAtStart.publicationId ?? "")
+      ) {
+        if (generation === sourceGeneration.current) {
+          setExportStatus("failed");
+          setPrepared(false);
+          setMessage(
+            "Nguồn nội dung đã đổi trong lúc xác minh. Hãy chuẩn bị lại PDF.",
+          );
+        }
+        return;
+      }
       if (!exportSection) {
+        setExportStatus("failed");
         setPrepared(false);
         setMessage(
           "Không tìm thấy bản xem trước PDF. Hãy tải lại trang rồi thử lại.",
@@ -368,12 +514,41 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
       await new Promise<void>((resolve) =>
         window.requestAnimationFrame(() => resolve()),
       );
+      const finalExportSection =
+        document.querySelector<HTMLElement>("[data-pdf-export]");
+      if (
+        generation !== sourceGeneration.current ||
+        selectedSourceRef.current !== sourceAtStart ||
+        sourceBookRef.current !== bookAtStart ||
+        finalExportSection !== sectionAtStart ||
+        finalExportSection?.dataset.source !== sourceAtStart ||
+        finalExportSection?.dataset.publicationId !==
+          (bookAtStart.publicationId ?? "")
+      ) {
+        window.removeEventListener("afterprint", restorePrintLayout);
+        restorePrintLayout();
+        if (generation === sourceGeneration.current) {
+          setExportStatus("failed");
+          setPrepared(false);
+          setMessage(
+            "Nguồn nội dung đã đổi trước khi mở hộp thoại in. Hãy chuẩn bị lại PDF.",
+          );
+        }
+        return;
+      }
       window.print();
+      setExportStatus("completed");
+      setMessage("Đã hoàn tất PDF và gửi nội dung đã chọn đến hộp thoại in/lưu.");
     } catch {
-      setPrepared(false);
-      setMessage(
-        "Mất kết nối khi xác minh quyền. Không mở tệp PDF; hãy thử lại.",
-      );
+      if (generation === sourceGeneration.current) {
+        setExportStatus("failed");
+        setPrepared(false);
+        setMessage(
+          "Mất kết nối khi xác minh quyền. Không mở tệp PDF; hãy thử lại.",
+        );
+      }
+    } finally {
+      if (generation === sourceGeneration.current) setPrinting(false);
     }
   };
 
@@ -381,20 +556,41 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
     <section
       className={styles.export}
       data-pdf-export
+      data-source={sourceBook.source}
+      data-publication-id={sourceBook.publicationId ?? ""}
       data-layout-measured={layoutMeasured}
       data-overflow-pages={overflowPages.join(",")}
       aria-labelledby="photobook-pdf-heading"
     >
       <div className={styles.controls}>
         <h2 id="photobook-pdf-heading">Lưu photobook thành PDF</h2>
+        {book.sourceOptions.draft && book.sourceOptions.published && (
+          <label>
+            Nguồn nội dung PDF
+            <select
+              aria-label="Chọn nguồn nội dung PDF"
+              value={selectedSource}
+              onChange={(event) =>
+                void chooseSource(
+                  event.currentTarget.value as "draft" | "published",
+                )
+              }
+              disabled={preparing || printing}
+            >
+              <option value="draft">Bản nháp hiện tại</option>
+              <option value="published">Ấn bản đã xuất bản</option>
+            </select>
+          </label>
+        )}
         <p>
           Xuất{" "}
-          {book.status === "draft"
+          {sourceBook.source === "draft"
             ? "bản nháp hiện tại bạn được phép sửa"
             : "ấn bản đã xuất bản bạn được phép đọc"}{" "}
           theo đúng thứ tự trang và khổ{" "}
-          {book.orientation === "portrait" ? "dọc" : "ngang"}.
+          {sourceBook.orientation === "portrait" ? "dọc" : "ngang"}.
         </p>
+        <p role="note">PDF chỉ bao gồm các trang và ảnh bạn có quyền truy cập.</p>
         {layoutMeasured && lowResolutionImageCount > 0 && (
           <p className={styles.warning} role="note">
             Đo được {lowResolutionImageCount} ảnh có kích thước nguồn dưới 1200
@@ -427,33 +623,32 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
           <button
             type="button"
             onClick={() => void prepare()}
-            disabled={preparing}
+            disabled={preparing || printing}
           >
             {preparing ? "Đang kiểm tra quyền…" : "Kiểm tra và chuẩn bị PDF"}
           </button>
-          <button type="button" onClick={() => void print()} disabled={!ready}>
+          <button type="button" onClick={() => void print()} disabled={!ready || printing}>
             In / lưu PDF
           </button>
         </div>
-        {message && (
-          <p className={styles.feedback} role="status">
-            {message}
+        {displayMessage && (
+          <p className={styles.feedback} role="status" data-export-status={displayStatus}>
+            {displayMessage}
           </p>
         )}
-        {ready && (
-          <p className={styles.feedback} role="status">
-            Đã tải đủ nội dung được phép. Xác nhận lần cuối để mở hộp thoại
-            in/lưu.
+        {displayStatus === "ready" && (
+          <p className={styles.feedback} role="status" data-export-status="ready">
+            PDF đã sẵn sàng. Xác nhận lần cuối để mở hộp thoại in/lưu.
           </p>
         )}
       </div>
 
       <div
         className={styles.document}
-        data-orientation={book.orientation}
+        data-orientation={sourceBook.orientation}
         aria-label="Bản xem trước PDF"
       >
-        <style>{`@page { size: A4 ${book.orientation}; margin: 12mm; }`}</style>
+        <style>{`@page { size: A4 ${sourceBook.orientation}; margin: 12mm; }`}</style>
         {pages.map((page, pageIndex) => (
           <article
             className={`${styles.page} ${pageIndex === pages.length - 1 ? styles.lastPage : ""}`}
@@ -467,13 +662,13 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
             key={page.id}
           >
             <header className={styles.pageHeader}>
-              <p>{book.title}</p>
+              <p>{sourceBook.title}</p>
               <p className={styles.pageTitle}>{page.title}</p>
             </header>
             <PdfCanvas
               pageId={page.id}
               elements={page.content.elements}
-              orientation={book.orientation}
+              orientation={sourceBook.orientation}
               attempt={attempt}
               prepared={prepared}
               onLoad={(key) =>

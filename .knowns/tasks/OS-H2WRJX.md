@@ -1,7 +1,7 @@
 ---
 id: OS-H2WRJX
 title: Stage05.99 — complete M01 asset picker album and multiple selection workflow
-status: todo
+status: in-progress
 priority: high
 labels:
   - stage05
@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:23.312Z'
-updatedAt: '2026-12-12T23:08:23.312Z'
+updatedAt: '2026-12-14T13:31:16.684Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -25,5 +25,29 @@ PB09 §5.11 requires album browsing/filter and multi-item selection. Current M01
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
+- [x] #1 Authorized album browsing, search and filters show only media the current account/session may read, including correct empty and unavailable states.
+- [x] #2 Users can preview and select multiple media items and explicitly confirm adding the selected items to the current Page.
+- [x] #3 When a selected private source is placed in a shared book, the existing scope warning and confirmation apply; each placement remains idempotent and a partial failure identifies successful/failed items and supports retry without duplicating successes.
+- [ ] #4 Desktop/mobile E2E and database/API evidence covers authorized albums, denied private media, multi-selection, confirmation, partial failure and retry; independent review and final-source gates pass.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1) Inspect M02 album/list and variant APIs plus the existing Photobook single-image picker/place flow; identify their ACL and idempotency contracts. 2) Extend the picker UI with album browsing/filtering, search, previews and multi-selection using only authorized M02 results. 3) Add a confirmed add-selected flow that reuses the existing per-item permission/share confirmation and idempotent placement contract, reports partial success and supports retry of only failed items. 4) Add focused unit/database/API and authenticated desktop/mobile E2E coverage for accessible/private media, albums, batch selection, partial failure and retry. 5) Run targeted lint/typecheck, relevant PostgreSQL integration, production build, E2E and independent review; record exact evidence before closing.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Started 2026-12-14 after Stage05.98 source-selection tests. PB-09 §5.11 specifies authorized album browse, search/filter, multi-select, preview, add-to-page and a clear scope warning when private assets enter a shared book.
+
+Independent Stage05 review follow-up on 2026-12-14 approved AC1–3 over working tree based at 2da0653: picker controls and handlers prevent search/placement overlap; exact-command retry for ambiguous share failures remains; 0262 uses ACL-filtered functions and provisioner-aligned limits. Added delayed `/api/media/picker` regression; focused desktop+mobile E2E passed 2/2 (16.7s) against synthetic DB `ourspace_stage05_picker_20261214_2da0653`. AC4 local coverage/review are satisfied; final-source commit and CI remain pending.
+
+Final local Photobook suite follow-up on the fresh synthetic DB `ourspace_stage05_final_20261214_a1` passed 24 tests with two intentional CI failure probes skipped (26 total) across desktop/mobile in 3.9m. This includes album/tag/search filtering, allowed and denied album/media access, multi-select, privacy choices, ordinary and shared-copy exact retries, the delayed-search interlock regression, image-style, copy, source selection, library/Reader/PDF and collaboration. The initial run against a previously reused DB exposed stale fixture/budget failures; the fresh DB rerun confirmed those archive/revocation/sync cases pass after the test fixes. Independent review approved AC1–3. AC4 remains open for committed-source CI.
+
+2026-12-14 continuation verification: re-ran full `npm run test:db` on the current working tree; PostgreSQL/migration suite completed `Ran 111 tests ... OK` (27m21s), including M01 copy history, publication/PDF source, Diary privacy/snapshot, leases, image styling, >1,000-page reorder, and collaboration WebSocket durability/revocation. Authenticated Diary E2E on fresh synthetic `ourspace_stage05_final_20261214_a1` passed desktop+mobile 4/4 (private Event Date/conflict and private media-only publish). Independent review follow-up examined commits after 99224cd through 2da0653 plus the M01 working-tree delta and found no new blocker in the reviewed scopes. GitHub `master` was rechecked at 2da0653a3505cc0ae75d72dbab21330bb5f18027; push-event workflow runs for that SHA are empty. Source remains uncommitted, so keep final-source AC unchecked pending staged-scope commit/push and CI.
+
+2026-12-14 final local verification on the current M01 working tree based on 2da0653, using fresh synthetic PostgreSQL `ourspace_stage05_m01qa_20261214_b3` (migrations 0260–0263) and private local Storage: full `npm run test:db` PASS 112/112 (1591.802s); Playwright CI Photobook group desktop/mobile PASS 24 with 2 intentional probes skipped (3.6m), Diary PASS 8/8 (23.9s), sharing PASS 2/2 (9.9s); isolated backup/recovery PASS 2/2 (7.8s), restoring 72 tables, 8 assets, 264 migrations. Full `npm run lint`, `npm run typecheck`, `npm test` (49 files / 268 tests), `npm run test:requirements` (18/18), and `npm run build` (111 routes) passed. An earlier combined suite had one desktop concurrency case timeout; that same case passed isolated (1/1) and in the CI-ordered full Photobook group (desktop/mobile). Independent review approved source ACs; keep final AC open until scoped-source commit/push and GitHub CI pass on the exact source SHA.
+<!-- SECTION:NOTES:END -->
 

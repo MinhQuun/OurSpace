@@ -1713,6 +1713,11 @@ describe("PhotobookService", () => {
           {
             id: bookId,
             can_edit: true,
+            source: "draft",
+            publication_id: null,
+            has_draft: true,
+            has_published: false,
+
             pages: [
               {
                 id: "page-1",
@@ -1752,11 +1757,15 @@ describe("PhotobookService", () => {
         },
       ],
       can_manage_pages: true,
+      source: "draft",
+      publicationId: null,
+      sourceOptions: { draft: true, published: false },
+
     });
     expect(query).toHaveBeenNthCalledWith(
       1,
-      "SELECT * FROM app_internal.read_photobook($1,$2)",
-      [createHash("sha256").update(token).digest("hex"), bookId],
+      "SELECT * FROM app_internal.read_photobook_source($1,$2,$3)",
+      [createHash("sha256").update(token).digest("hex"), bookId, "current"],
     );
     expect(query).toHaveBeenNthCalledWith(
       2,

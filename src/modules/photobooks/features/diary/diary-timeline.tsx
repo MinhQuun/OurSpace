@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import styles from "./diary-timeline.module.css";
 
 type DiaryEntry = {
@@ -10,6 +10,8 @@ type DiaryEntry = {
   event_date: string;
   title: string | null;
   body: string;
+  mood: string | null;
+  tags: string[];
   status: "draft" | "published" | "archived" | "trashed";
   published_at: string | null;
   created_at: string;
@@ -60,16 +62,34 @@ type Draft = {
   eventDate: string;
   title: string;
   body: string;
+  mood: string;
+  tags: string;
   version: number | null;
   status: DiaryEntry["status"];
 };
 
-type RetryCommand = { key: string; commandId: string };
+type DiaryWritePayload = {
+  eventDate: string;
+  title: string | null;
+  body: string;
+  mood: string | null;
+  tags: string[];
+};
+
+type RetryCommand = {
+  key: string;
+  commandId: string;
+  entryId: string | null;
+  snapshot: Draft;
+  payload: DiaryWritePayload;
+};
 
 const emptyDraft = (): Draft => ({
   eventDate: "",
   title: "",
   body: "",
+  mood: "",
+  tags: "",
   version: null,
   status: "draft",
 });
@@ -93,6 +113,47 @@ function todayInputValue() {
   ].join("-");
 }
 
+
+function parseDiaryTags(value: string): string[] {
+  const unique = new Map<string, string>();
+  for (const rawTag of value.split(",")) {
+    const tag = rawTag.trim();
+    if (tag) unique.set(tag.toLowerCase(), tag);
+  }
+  return [...unique.values()];
+}
+
+function renderDiaryInlinePreview(value: string) {
+  return value.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g).map((part, index) => {
+    if (part.startsWith("**") && part.endsWith("**")) {
+      return <strong key={index}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith("*") && part.endsWith("*")) {
+      return <em key={index}>{part.slice(1, -1)}</em>;
+    }
+    return <Fragment key={index}>{part}</Fragment>;
+  });
+}
+
+function sameDiaryDraft(left: Draft, right: Draft) {
+  return (
+    left.eventDate === right.eventDate &&
+    left.title === right.title &&
+    left.body === right.body &&
+    left.mood === right.mood &&
+    left.tags === right.tags
+  );
+}
+
+function hasUnsavedDiaryChanges(draft: Draft, baseline: Draft | null) {
+  if (baseline) return !sameDiaryDraft(draft, baseline);
+  return Boolean(
+    draft.title.trim() ||
+      draft.body.trim() ||
+      draft.mood.trim() ||
+      parseDiaryTags(draft.tags).length,
+  );
+}
 function requestError(status: number) {
   if (status === 401)
     return "Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại để xem nhật ký riêng tư.";
@@ -108,9 +169,17 @@ export default function DiaryTimeline() {
   const [loadingMoreEntries, setLoadingMoreEntries] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const draftRef = useRef(draft);
+  const persistedDraftRef = useRef<Draft | null>(null);
+  const persistDraftRef = useRef<
+    (showMessage?: boolean) => Promise<{ id: string; version: number } | null>
+  >(async () => null);
+  const bodyInputRef = useRef<HTMLTextAreaElement>(null);
   const [dirty, setDirty] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [createRetryPending, setCreateRetryPending] = useState(false);
+  const savingRef = useRef(false);
   const [publishing, setPublishing] = useState(false);
   const [mediaLinks, setMediaLinks] = useState<DiaryMediaLink[]>([]);
   const [mediaEntryId, setMediaEntryId] = useState<string | null>(null);
@@ -133,8 +202,8 @@ export default function DiaryTimeline() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [conflict, setConflict] = useState(false);
-  const createRetry = useRef<RetryCommand>({ key: "", commandId: "" });
-  const updateRetry = useRef<RetryCommand>({ key: "", commandId: "" });
+  const createRetry = useRef<RetryCommand | null>(null);
+  const updateRetry = useRef(new Map<string, RetryCommand>());
   const [snapshotTarget, setSnapshotTarget] = useState<{
     bookId: string;
     pageId: string;
@@ -152,7 +221,7 @@ export default function DiaryTimeline() {
   const [snapshotLoading, setSnapshotLoading] = useState(false);
   const [snapshotBusy, setSnapshotBusy] = useState(false);
   const [snapshotMessage, setSnapshotMessage] = useState("");
-  const snapshotRetry = useRef<RetryCommand>({ key: "", commandId: "" });
+  const snapshotRetry = useRef<{ key: string; commandId: string }>({ key: "", commandId: "" });
 
   async function loadDiaryMedia(entryId: string) {
     try {
@@ -210,17 +279,25 @@ export default function DiaryTimeline() {
         setSelectedId(selected?.id ?? null);
         if (selected) {
           await loadDiaryMedia(selected.id);
-          setDraft({
+          const nextDraft = {
             eventDate: selected.event_date.slice(0, 10),
             title: selected.title ?? "",
             body: selected.body,
+            mood: selected.mood ?? "",
+            tags: (selected.tags ?? []).join(", "),
             version: selected.version,
             status: selected.status,
-          });
+          };
+          persistedDraftRef.current = nextDraft;
+          draftRef.current = nextDraft;
+          setDraft(nextDraft);
           setDirty(false);
           setConflict(false);
         } else if (!nextId) {
-          setDraft(emptyDraft());
+          const nextDraft = emptyDraft();
+          persistedDraftRef.current = nextDraft;
+          draftRef.current = nextDraft;
+          setDraft(nextDraft);
           setDirty(false);
         }
       } catch {
@@ -234,6 +311,22 @@ export default function DiaryTimeline() {
     [selectedId],
   );
 
+  function reloadDiaryFromServer() {
+    if (savingRef.current) return;
+    if (createRetry.current || (selectedId && updateRetry.current.has(selectedId))) {
+      setError(
+        "Lệnh lưu trước đó chưa được xác nhận. Hãy thử lưu lại để đồng bộ trước khi tải lại nhật ký.",
+      );
+      return;
+    }
+    if (
+      dirty &&
+      !window.confirm("Bỏ các thay đổi chưa lưu và tải lại nhật ký từ máy chủ?")
+    ) {
+      return;
+    }
+    void refresh(selectedId ?? undefined);
+  }
   async function loadMoreEntries() {
     const cursor = nextCursor;
     if (!cursor || loadingMoreEntries) return;
@@ -291,13 +384,18 @@ export default function DiaryTimeline() {
         if (first) {
           setSelectedId(first.id);
           void loadDiaryMedia(first.id);
-          setDraft({
+          const nextDraft = {
             eventDate: first.event_date.slice(0, 10),
             title: first.title ?? "",
             body: first.body,
+            mood: first.mood ?? "",
+            tags: (first.tags ?? []).join(", "),
             version: first.version,
             status: first.status,
-          });
+          };
+          persistedDraftRef.current = nextDraft;
+          draftRef.current = nextDraft;
+          setDraft(nextDraft);
         }
       })
       .catch(() => {
@@ -312,14 +410,24 @@ export default function DiaryTimeline() {
     };
   }, []);
 
+  function confirmDiaryNavigation(event: MouseEvent<HTMLAnchorElement>) {
+    if (!dirty && !saving && !createRetry.current) return;
+    if (!window.confirm("Bỏ các thay đổi chưa lưu và rời nhật ký?")) {
+      event.preventDefault();
+    }
+  }
   function startNewEntry() {
+    if (savingRef.current || createRetry.current) return;
     if (
       dirty &&
       !window.confirm("Bỏ các thay đổi chưa lưu để viết nhật ký mới?")
     )
       return;
     setSelectedId(null);
-    setDraft({ ...emptyDraft(), eventDate: todayInputValue() });
+    const nextDraft = { ...emptyDraft(), eventDate: todayInputValue() };
+    persistedDraftRef.current = nextDraft;
+    draftRef.current = nextDraft;
+    setDraft(nextDraft);
     setDirty(false);
     setConflict(false);
     setError("");
@@ -327,6 +435,7 @@ export default function DiaryTimeline() {
   }
 
   function chooseEntry(entry: DiaryEntry) {
+    if (savingRef.current || createRetry.current) return;
     if (entry.id === selectedId) return;
     if (
       dirty &&
@@ -339,13 +448,18 @@ export default function DiaryTimeline() {
     setSnapshotMediaIds([]);
     setSnapshotTarget(null);
     void loadDiaryMedia(entry.id);
-    setDraft({
+    const nextDraft = {
       eventDate: entry.event_date.slice(0, 10),
       title: entry.title ?? "",
       body: entry.body,
+      mood: entry.mood ?? "",
+      tags: (entry.tags ?? []).join(", "),
       version: entry.version,
       status: entry.status,
-    });
+    };
+    persistedDraftRef.current = nextDraft;
+    draftRef.current = nextDraft;
+    setDraft(nextDraft);
     setDirty(false);
     setConflict(false);
     setError("");
@@ -353,78 +467,158 @@ export default function DiaryTimeline() {
   }
 
   function changeDraft<Key extends keyof Draft>(key: Key, value: Draft[Key]) {
-    setDraft((current) => ({ ...current, [key]: value }));
-    setDirty(true);
+    const nextDraft = { ...draftRef.current, [key]: value };
+    draftRef.current = nextDraft;
+    setDraft(nextDraft);
+    setDirty(hasUnsavedDiaryChanges(nextDraft, persistedDraftRef.current));
     setMessage("");
     setError("");
   }
 
-  async function persistDraft(): Promise<{
-    id: string;
-    version: number;
-  } | null> {
-    if (!draft.eventDate) {
+  function wrapSelection(marker: string) {
+    const input = bodyInputRef.current;
+    const start = input?.selectionStart ?? draft.body.length;
+    const end = input?.selectionEnd ?? start;
+    const selectedText = draft.body.slice(start, end) || "nội dung";
+    const insertion = marker + selectedText + marker;
+    const body = draft.body.slice(0, start) + insertion + draft.body.slice(end);
+    changeDraft("body", body);
+    window.requestAnimationFrame(() => {
+      const currentInput = bodyInputRef.current;
+      if (!currentInput) return;
+      currentInput.focus();
+      currentInput.setSelectionRange(
+        start + marker.length,
+        start + marker.length + selectedText.length,
+      );
+    });
+  }
+
+async function persistDraft(showMessage = true): Promise<{ id: string; version: number } | null> {
+    const entryId = selectedId;
+    const pendingCreate = entryId ? null : createRetry.current;
+    const pendingUpdate = entryId ? updateRetry.current.get(entryId) ?? null : null;
+    const retry = pendingCreate ?? pendingUpdate;
+    const snapshot = retry?.snapshot ?? draftRef.current;
+
+    if (!retry && !snapshot.eventDate) {
       setError("Chọn ngày sự kiện để lưu nhật ký.");
       return null;
     }
-    const payload = {
-      eventDate: draft.eventDate,
-      title: draft.title.trim() || null,
-      body: draft.body,
-    };
+    const payload: DiaryWritePayload =
+      retry?.payload ?? {
+        eventDate: snapshot.eventDate,
+        title: snapshot.title.trim() || null,
+        body: snapshot.body,
+        mood: snapshot.mood.trim() || null,
+        tags: parseDiaryTags(snapshot.tags),
+      };
+    if (!retry && snapshot.mood.trim().length > 200) {
+      setError("Tâm trạng không được dài quá 200 ký tự.");
+      return null;
+    }
+    if (
+      !retry &&
+      (payload.tags.length > 30 || payload.tags.some((tag) => tag.length > 100))
+    ) {
+      setError("Dùng tối đa 30 tag, mỗi tag không quá 100 ký tự.");
+      return null;
+    }
+
     const key = JSON.stringify({
-      id: selectedId,
+      id: entryId,
       payload,
-      version: draft.version,
+      version: snapshot.version,
     });
+    const command: RetryCommand =
+      retry ??
+      {
+        key,
+        commandId: crypto.randomUUID(),
+        entryId,
+        snapshot,
+        payload,
+      };
+    if (entryId) updateRetry.current.set(entryId, command);
+    else {
+      createRetry.current = command;
+      setCreateRetryPending(true);
+    }
+
+    if (savingRef.current) return null;
+    savingRef.current = true;
     setSaving(true);
     setError("");
-    setMessage("");
+    if (showMessage) setMessage("");
+
     try {
-      if (!selectedId) {
-        if (createRetry.current.key !== key) {
-          createRetry.current = { key, commandId: crypto.randomUUID() };
-        }
+      if (!entryId) {
         const response = await fetch("/api/diary", {
           method: "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            ...payload,
-            commandId: createRetry.current.commandId,
-          }),
+          body: JSON.stringify({ ...command.payload, commandId: command.commandId }),
         });
         if (!response.ok) {
+          if (response.status !== 429 && response.status < 500)
+            createRetry.current = null;
+          if (!entryId && createRetry.current === null) setCreateRetryPending(false);
           setError(requestError(response.status));
           return null;
         }
         const created: { id: string } = await response.json();
-        createRetry.current = { key: "", commandId: "" };
+        createRetry.current = null;
+        setCreateRetryPending(false);
         setSelectedId(created.id);
-        setDraft((current) => ({ ...current, version: 1, status: "draft" }));
-        setDirty(false);
-        await refresh(created.id);
-        setMessage("Đã lưu bản nháp riêng tư.");
+        const savedDraft = {
+          ...command.snapshot,
+          version: 1,
+          status: "draft" as const,
+        };
+        persistedDraftRef.current = savedDraft;
+        const latest = draftRef.current;
+        const nextDraft = { ...latest, version: 1, status: "draft" as const };
+        draftRef.current = nextDraft;
+        setDraft(nextDraft);
+        const unchanged = !hasUnsavedDiaryChanges(latest, savedDraft);
+        setDirty(!unchanged);
+        setConflict(false);
+        setEntries((current) => [
+          {
+            id: created.id,
+            event_date: command.payload.eventDate,
+            title: command.payload.title,
+            body: command.payload.body,
+            mood: command.payload.mood,
+            tags: command.payload.tags,
+            status: "draft",
+            published_at: null,
+            created_at: "",
+            updated_at: "",
+            version: 1,
+          },
+          ...current.filter((entry) => entry.id !== created.id),
+        ]);
+        if (showMessage && unchanged)
+          setMessage("Đã lưu bản nháp riêng tư.");
         return { id: created.id, version: 1 };
       }
 
-      if (updateRetry.current.key !== key) {
-        updateRetry.current = { key, commandId: crypto.randomUUID() };
-      }
       const response = await fetch(
-        "/api/diary/" + encodeURIComponent(selectedId),
+        "/api/diary/" + encodeURIComponent(entryId),
         {
           method: "PATCH",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            ...payload,
-            commandId: updateRetry.current.commandId,
-            expectedVersion: draft.version,
+            ...command.payload,
+            commandId: command.commandId,
+            expectedVersion: command.snapshot.version,
           }),
         },
       );
       if (response.status === 409) {
+        updateRetry.current.delete(entryId);
         setConflict(true);
         setError(
           "Nhật ký đã được thay đổi ở phiên khác. Bản bạn đang nhập vẫn được giữ nguyên.",
@@ -432,25 +626,76 @@ export default function DiaryTimeline() {
         return null;
       }
       if (!response.ok) {
+        if (response.status !== 429 && response.status < 500)
+          updateRetry.current.delete(entryId);
         setError(requestError(response.status));
         return null;
       }
       const updated: { version: number } = await response.json();
-      setDraft((current) => ({ ...current, version: updated.version }));
-      setDirty(false);
+      updateRetry.current.delete(entryId);
+      const savedDraft = { ...command.snapshot, version: updated.version };
+      persistedDraftRef.current = savedDraft;
+      const latest = draftRef.current;
+      const nextDraft = { ...latest, version: updated.version };
+      draftRef.current = nextDraft;
+      setDraft(nextDraft);
+      const unchanged = !hasUnsavedDiaryChanges(latest, savedDraft);
+      setDirty(!unchanged);
       setConflict(false);
-      await refresh(selectedId);
-      setMessage("Đã lưu nhật ký.");
-      return { id: selectedId, version: updated.version };
+      setEntries((current) =>
+        current.map((entry) =>
+          entry.id === entryId
+            ? {
+                ...entry,
+                event_date: command.payload.eventDate,
+                title: command.payload.title,
+                body: command.payload.body,
+                mood: command.payload.mood,
+                tags: command.payload.tags,
+                version: updated.version,
+                updated_at: new Date().toISOString(),
+              }
+            : entry,
+        ),
+      );
+      if (showMessage && unchanged) setMessage("Đã lưu nhật ký.");
+      return { id: entryId, version: updated.version };
     } catch {
       setError(
         "Kết nối bị gián đoạn. Bạn có thể thử lại; lệnh lưu sẽ được gửi lại an toàn.",
       );
       return null;
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
+
+
+  useEffect(() => {
+    persistDraftRef.current = persistDraft;
+  });
+
+
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
+
+  useEffect(() => {
+    if (!dirty && !saving) return;
+    const warnBeforeLeave = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warnBeforeLeave);
+    return () => window.removeEventListener("beforeunload", warnBeforeLeave);
+  }, [dirty, saving]);
+
+  useEffect(() => {
+    if (!dirty || saving || publishing || conflict || !draft.eventDate) return;
+    const timer = window.setTimeout(() => void persistDraftRef.current(false), 800);
+    return () => window.clearTimeout(timer);
+  }, [conflict, dirty, draft, publishing, saving, selectedId]);
 
   async function publishEntry() {
     if (!draft.body.trim() && currentMediaLinks.length === 0) {
@@ -542,13 +787,18 @@ export default function DiaryTimeline() {
         current.map((item) => (item.id === entry.id ? entry : item)),
       );
       await loadDiaryMedia(entry.id);
-      setDraft({
+      const nextDraft = {
         eventDate: entry.event_date.slice(0, 10),
         title: entry.title ?? "",
         body: entry.body,
+        mood: entry.mood ?? "",
+        tags: (entry.tags ?? []).join(", "),
         version: entry.version,
         status: entry.status,
-      });
+      };
+      persistedDraftRef.current = nextDraft;
+      draftRef.current = nextDraft;
+      setDraft(nextDraft);
       setDirty(false);
       setConflict(false);
       setMessage("Đã tải nội dung mới từ máy chủ.");
@@ -919,8 +1169,8 @@ export default function DiaryTimeline() {
           </span>
         </div>
         <nav className={styles.navLinks} aria-label="Điều hướng M01">
-          <Link href="/photobooks">Photobook</Link>
-          <Link href="/">Trang chủ</Link>
+          <Link href="/photobooks" onClick={confirmDiaryNavigation}>Photobook</Link>
+          <Link href="/" onClick={confirmDiaryNavigation}>Trang chủ</Link>
         </nav>
       </header>
 
@@ -939,6 +1189,7 @@ export default function DiaryTimeline() {
               className={styles.newButton}
               type="button"
               onClick={startNewEntry}
+              disabled={saving || createRetryPending}
             >
               <span aria-hidden="true">＋</span> Viết bài mới
             </button>
@@ -951,7 +1202,7 @@ export default function DiaryTimeline() {
             <div className={styles.empty} role="alert">
               <h3>Nhật ký này chỉ dành cho bạn</h3>
               <p>{error}</p>
-              <Link href="/account">Đăng nhập hoặc kiểm tra tài khoản</Link>
+              <Link href="/account" onClick={confirmDiaryNavigation}>Đăng nhập hoặc kiểm tra tài khoản</Link>
             </div>
           ) : entries.length === 0 ? (
             <div className={styles.empty}>
@@ -977,6 +1228,7 @@ export default function DiaryTimeline() {
                     }
                     aria-current={entry.id === selectedId ? "true" : undefined}
                     onClick={() => chooseEntry(entry)}
+                    disabled={saving || createRetryPending}
                   >
                     <span className={styles.dateMark} aria-hidden="true">
                       ✳
@@ -1071,7 +1323,16 @@ export default function DiaryTimeline() {
               <span className={styles.optional}>
                 (có thể xuất bản cùng ảnh)
               </span>
+              <span className={styles.formatToolbar} aria-label="Định dạng nội dung">
+                <button type="button" onClick={() => wrapSelection("**")} aria-label="In đậm">
+                  <strong>B</strong>
+                </button>
+                <button type="button" onClick={() => wrapSelection("*")} aria-label="In nghiêng">
+                  <em>I</em>
+                </button>
+              </span>
               <textarea
+                ref={bodyInputRef}
                 id="diary-body"
                 rows={12}
                 maxLength={20_000}
@@ -1082,6 +1343,36 @@ export default function DiaryTimeline() {
               <small>
                 {draft.body.length.toLocaleString("vi-VN")} / 20.000 ký tự
               </small>
+            </label>
+            <details className={styles.preview}>
+              <summary>Xem trước nội dung</summary>
+              <div aria-label="Bản xem trước câu chuyện">
+                {draft.body.split("\n").map((line, index) => (
+                  <p key={index}>{renderDiaryInlinePreview(line) || <br />}</p>
+                ))}
+              </div>
+            </details>
+            <label className={styles.field} htmlFor="diary-mood">
+              Tâm trạng <span className={styles.optional}>(không bắt buộc)</span>
+              <input
+                id="diary-mood"
+                type="text"
+                maxLength={200}
+                value={draft.mood}
+                onChange={(event) => changeDraft("mood", event.target.value)}
+                placeholder="Ví dụ: bình yên, háo hức"
+              />
+            </label>
+            <label className={styles.field} htmlFor="diary-tags">
+              Tags <span className={styles.optional}>(phân cách bằng dấu phẩy)</span>
+              <input
+                id="diary-tags"
+                type="text"
+                value={draft.tags}
+                onChange={(event) => changeDraft("tags", event.target.value)}
+                placeholder="kỷ niệm, du lịch"
+              />
+              <small>Tối đa 30 tag, mỗi tag không quá 100 ký tự.</small>
             </label>
 
             <section
@@ -1262,6 +1553,15 @@ export default function DiaryTimeline() {
             <div className={styles.formFooter}>
               <p className={styles.privacyNote}>
                 🔒 Chỉ bạn có thể đọc bài này.
+              </p>
+              <p className={styles.saveStatus} role="status">
+                {saving
+                  ? "Đang lưu…"
+                  : dirty
+                    ? "Có thay đổi đang chờ tự lưu."
+                    : draft.version
+                      ? "Đã lưu."
+                      : ""}
               </p>
               <div className={styles.actions}>
                 <button
@@ -1448,6 +1748,7 @@ export default function DiaryTimeline() {
                   {snapshotTarget && (
                     <Link
                       href={`/photobooks/${encodeURIComponent(snapshotTarget.bookId)}`}
+                      onClick={confirmDiaryNavigation}
                     >
                       Mở photobook đã nhận snapshot
                     </Link>
@@ -1470,7 +1771,8 @@ export default function DiaryTimeline() {
               ) : (
                 <button
                   type="button"
-                  onClick={() => void refresh(selectedId ?? undefined)}
+                  onClick={reloadDiaryFromServer}
+                  disabled={saving}
                 >
                   Tải lại nhật ký
                 </button>

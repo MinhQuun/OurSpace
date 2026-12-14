@@ -95,11 +95,11 @@ test("private Diary Timeline uses Event Date and prevents silent overwrites", as
 
     const olderCard = page.getByRole("listitem").filter({ hasText: "Ngày kỷ niệm đầu tiên" });
     await olderCard.getByRole("button").click();
-    await page.getByLabel("Câu chuyện").fill("Nội dung từ phiên A vẫn còn trên màn hình");
+    await page.getByRole("textbox", { name: /^Câu chuyện/ }).fill("Nội dung từ phiên A vẫn còn trên màn hình");
     await secondPage.goto("/diary");
     const secondOlderCard = secondPage.getByRole("listitem").filter({ hasText: "Ngày kỷ niệm đầu tiên" });
     await secondOlderCard.getByRole("button").click();
-    await secondPage.getByLabel("Câu chuyện").fill("Phiên B lưu nội dung trước");
+    await secondPage.getByRole("textbox", { name: /^Câu chuyện/ }).fill("Phiên B lưu nội dung trước");
     const secondSave = secondPage.waitForResponse((response) =>
       response.url().endsWith("/api/diary/" + draft.id) && response.request().method() === "PATCH",
     );
@@ -113,15 +113,15 @@ test("private Diary Timeline uses Event Date and prevents silent overwrites", as
     await page.getByRole("button", { name: "Lưu bản nháp" }).click();
     expect((await staleSave).status()).toBe(409);
     await expect(page.getByRole("alert").getByText(/thay đổi ở phiên khác/)).toBeVisible();
-    await expect(page.getByLabel("Câu chuyện")).toHaveValue("Nội dung từ phiên A vẫn còn trên màn hình");
+    await expect(page.getByRole("textbox", { name: /^Câu chuyện/ })).toHaveValue("Nội dung từ phiên A vẫn còn trên màn hình");
     expect((await db.query("SELECT body,version::int AS version FROM photobooks.diary_entries WHERE id=$1", [draft.id])).rows[0])
       .toMatchObject({ body: "Phiên B lưu nội dung trước", version: 2 });
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Tải phiên bản mới từ máy chủ" }).click();
-    await expect(page.getByLabel("Câu chuyện")).toHaveValue("Phiên B lưu nội dung trước");
+    await expect(page.getByRole("textbox", { name: /^Câu chuyện/ })).toHaveValue("Phiên B lưu nội dung trước");
     await expect(page.getByText("Đã tải nội dung mới từ máy chủ.")).toBeVisible();
 
-    await page.getByLabel("Câu chuyện").fill("Một câu chuyện đã sẵn sàng để chia sẻ trong phạm vi được cấp.");
+    await page.getByRole("textbox", { name: /^Câu chuyện/ }).fill("Một câu chuyện đã sẵn sàng để chia sẻ trong phạm vi được cấp.");
     const publishSave = page.waitForResponse((response) =>
       response.url().endsWith("/api/diary/" + draft.id) && response.request().method() === "PATCH",
     );
@@ -174,6 +174,250 @@ test("private Diary Timeline uses Event Date and prevents silent overwrites", as
 });
 
 
+test("Diary authoring formats previews and auto-saves versioned metadata", async ({ page, context }) => {
+  const db = new Pool({
+    host: "127.0.0.1",
+    port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner",
+    password: readFileSync(".local/db-password", "utf8").trim(),
+    max: 1,
+  });
+  const owner = randomUUID();
+  const session = randomUUID();
+  const token = randomBytes(32).toString("base64url");
+  const hash = createHash("sha256").update(token).digest("hex");
+  let entryId: string | null = null;
+  try {
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [owner]);
+    await db.query(
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+      [session, owner, hash],
+    );
+    await context.addCookies([{
+      name: "ourspace_session",
+      value: session + ":" + token,
+      url: "http://127.0.0.1:3103",
+      httpOnly: true,
+      sameSite: "Lax",
+    }]);
+    await page.clock.install({ time: new Date("2026-12-15T00:00:00Z") });
+    await page.goto("/diary");
+    await page.clock.pauseAt(new Date("2026-12-16T00:00:00Z"));
+    await page.getByRole("button", { name: "Viết bài mới" }).click();
+    await page.getByLabel("Ngày sự kiện").fill("2020-02-14");
+    await page.getByLabel("Tiêu đề").fill("Một kỷ niệm có định dạng");
+    const body = page.getByRole("textbox", { name: /^Câu chuyện/ });
+    await body.fill("Chuyện đẹp");
+    await body.evaluate((element) => {
+      const textarea = element as HTMLTextAreaElement;
+      textarea.setSelectionRange(0, textarea.value.length);
+    });
+    await page.getByRole("button", { name: "In đậm" }).click();
+    await expect(body).toHaveValue("**Chuyện đẹp**");
+    await page.getByText("Xem trước nội dung", { exact: true }).click();
+    await expect(page.getByLabel("Bản xem trước câu chuyện").locator("strong")).toHaveText("Chuyện đẹp");
+    await page.getByLabel("Tâm trạng").fill("Vui vẻ");
+    await page.getByLabel(/Tags/).fill("kỷ niệm, bên nhau");
+
+    const createResponse = page.waitForResponse((response) =>
+      response.url().endsWith("/api/diary") &&
+      response.request().method() === "POST",
+    );
+    await page.clock.runFor(900);
+    const created = await createResponse;
+    expect(created.status()).toBe(201);
+    entryId = (await created.json() as { id: string }).id;
+    const stored = await db.query(
+      "SELECT mood,tags,body,version::int AS version FROM photobooks.diary_entries WHERE id=$1",
+      [entryId],
+    );
+    expect(stored.rows[0]).toMatchObject({
+      mood: "Vui vẻ",
+      tags: ["kỷ niệm", "bên nhau"],
+      body: "**Chuyện đẹp**",
+      version: 1,
+    });
+    await expect(page.getByRole("status").filter({ hasText: "Đã lưu." })).toBeVisible();
+
+    const updateResponse = page.waitForResponse((response) =>
+      response.url().endsWith("/api/diary/" + entryId) &&
+      response.request().method() === "PATCH",
+    );
+    await body.fill("Đi dạo bên hồ.");
+    await page.clock.runFor(900);
+    const updated = await updateResponse;
+    expect(updated.status()).toBe(200);
+    await expect.poll(async () => (
+      await db.query(
+        "SELECT body,version::int AS version FROM photobooks.diary_entries WHERE id=$1",
+        [entryId],
+      )
+    ).rows[0]).toEqual({ body: "Đi dạo bên hồ.", version: 2 });
+
+    await body.fill("Thay đổi tạm thời.");
+    await body.fill("Đi dạo bên hồ.");
+    await expect(page.getByRole("status").filter({ hasText: "Đã lưu." })).toBeVisible();
+
+    await body.fill("Thay đổi chưa được xác nhận.");
+    const dialogPromise = page.waitForEvent("dialog");
+    const reload = page.reload({ timeout: 3_000 }).catch(() => null);
+    const dialog = await dialogPromise;
+    expect(dialog.type()).toBe("beforeunload");
+    await dialog.dismiss();
+    await reload;
+    await expect(body).toHaveValue("Thay đổi chưa được xác nhận.");
+  } finally {
+    if (entryId) {
+      await db.query(
+        "UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=$1 AND deleted_at IS NULL",
+        [entryId],
+      );
+    }
+    await db.query(
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      [session],
+    );
+    await db.end();
+  }
+});
+test("Diary retries an ambiguous create without duplicates and confirms soft navigation", async ({ page, context }) => {
+  const db = new Pool({
+    host: "127.0.0.1",
+    port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner",
+    password: readFileSync(".local/db-password", "utf8").trim(),
+    max: 1,
+  });
+  const owner = randomUUID();
+  const session = randomUUID();
+  const token = randomBytes(32).toString("base64url");
+  const hash = createHash("sha256").update(token).digest("hex");
+  let entryId: string | null = null;
+  let releaseFirstResponse: (() => void) | undefined;
+  let resolveFirstCommitted: (() => void) | undefined;
+  const firstCommitted = new Promise<void>((resolve) => {
+    resolveFirstCommitted = resolve;
+  });
+  const firstResponseReleased = new Promise<void>((resolve) => {
+    releaseFirstResponse = resolve;
+  });
+  let firstPayload: unknown;
+  let retryPayload: unknown;
+  let postCount = 0;
+
+  try {
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [owner]);
+    await db.query(
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+      [session, owner, hash],
+    );
+    await context.addCookies([{
+      name: "ourspace_session",
+      value: session + ":" + token,
+      url: "http://127.0.0.1:3103",
+      httpOnly: true,
+      sameSite: "Lax",
+    }]);
+    await page.route("**/api/diary", async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.continue();
+        return;
+      }
+      postCount += 1;
+      if (postCount === 1) {
+        firstPayload = route.request().postDataJSON();
+        const committed = await route.fetch();
+        expect(committed.status()).toBe(201);
+        entryId = (await committed.json() as { id: string }).id;
+        resolveFirstCommitted?.();
+        await firstResponseReleased;
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "Simulated lost response" }),
+        });
+        return;
+      }
+      retryPayload = route.request().postDataJSON();
+      await route.continue();
+    });
+
+    await page.clock.install({ time: new Date("2026-12-15T00:00:00Z") });
+    await page.goto("/diary");
+    await page.clock.pauseAt(new Date("2026-12-16T00:00:00Z"));
+    await page.getByRole("button", { name: "Viết bài mới" }).click();
+    await page.getByLabel("Ngày sự kiện").fill("2020-02-14");
+    const body = page.getByRole("textbox", { name: /^Câu chuyện/ });
+    await body.fill("Bản đầu đã được ghi");
+    const firstFailure = page.waitForResponse((response) =>
+      response.url().endsWith("/api/diary") &&
+      response.request().method() === "POST" &&
+      response.status() === 503,
+    );
+    await page.clock.runFor(900);
+    await firstCommitted;
+    await expect(page.getByRole("button", { name: "Viết bài mới" })).toBeDisabled();
+    await body.fill("Nội dung mới nhất sau khi mất phản hồi");
+    releaseFirstResponse?.();
+    await firstFailure;
+    await page.getByRole("button", { name: "Tải lại nhật ký" }).click();
+    await expect(page.getByRole("region", { name: "Viết nhật ký" }).getByRole("alert")).toContainText("Lệnh lưu trước đó chưa được xác nhận");
+    await expect(body).toHaveValue("Nội dung mới nhất sau khi mất phản hồi");
+    expect(postCount).toBe(1);
+
+    const retryResponse = page.waitForResponse((response) =>
+      response.url().endsWith("/api/diary") &&
+      response.request().method() === "POST" &&
+      response.status() === 201,
+    );
+    await page.clock.runFor(900);
+    const retried = await retryResponse;
+    expect(retried.status()).toBe(201);
+    expect(retryPayload).toEqual(firstPayload);
+    expect(postCount).toBe(2);
+    expect(entryId).not.toBeNull();
+    expect((await db.query(
+      "SELECT count(*)::int AS count FROM photobooks.diary_entries WHERE owner_id=$1 AND status='draft'",
+      [owner],
+    )).rows[0].count).toBe(1);
+
+    const dialogPromise = page.waitForEvent("dialog");
+    page.once("dialog", (navigationDialog) => void navigationDialog.dismiss());
+    await page.getByRole("link", { name: "Photobook" }).click();
+    const dialog = await dialogPromise;
+    expect(dialog.type()).toBe("confirm");
+    await expect(page).toHaveURL(/\/diary$/);
+    await expect(body).toHaveValue("Nội dung mới nhất sau khi mất phản hồi");
+
+    const latestUpdate = page.waitForResponse((response) =>
+      response.url().endsWith("/api/diary/" + entryId) &&
+      response.request().method() === "PATCH" &&
+      response.status() === 200,
+    );
+    await page.clock.runFor(900);
+    await latestUpdate;
+    await expect.poll(async () => (
+      await db.query("SELECT body FROM photobooks.diary_entries WHERE id=$1", [entryId])
+    ).rows[0]?.body).toBe("Nội dung mới nhất sau khi mất phản hồi");
+
+    await page.getByRole("link", { name: "Photobook" }).click();
+    await expect(page).toHaveURL(/\/photobooks$/);
+  } finally {
+    if (entryId) {
+      await db.query(
+        "UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=$1 AND deleted_at IS NULL",
+        [entryId],
+      );
+    }
+    await db.query(
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      [session],
+    );
+    await db.end();
+  }
+});
 test("Diary picker attaches private M02 media and supports media-only publish", async ({ browser, page, context }) => {
   test.setTimeout(60000);
   const db = new Pool({ host: "127.0.0.1", port: 55432, database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace", user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1 });
@@ -289,7 +533,7 @@ test("Diary picker attaches private M02 media and supports media-only publish", 
     await page.getByRole("button", { name: "Viết bài mới" }).click();
     await page.getByLabel("Ngày sự kiện").fill("2024-03-01");
     await page.getByLabel("Tiêu đề").fill("Bài có chữ và ảnh");
-    await page.getByLabel("Câu chuyện").fill("Ảnh gốc vẫn phải còn sau khi bỏ liên kết.");
+    await page.getByRole("textbox", { name: /^Câu chuyện/ }).fill("Ảnh gốc vẫn phải còn sau khi bỏ liên kết.");
     const secondCreate = page.waitForResponse((r) => r.url().endsWith("/api/diary") && r.request().method() === "POST");
     await page.getByRole("button", { name: "Lưu bản nháp" }).click();
     const second = await secondCreate;
@@ -303,7 +547,7 @@ test("Diary picker attaches private M02 media and supports media-only publish", 
     const staleAttach = page.waitForResponse((r) => r.url().endsWith("/api/diary/" + textEntry + "/media") && r.request().method() === "POST");
     await secondCard.getByRole("button", { name: "Đính kèm ảnh" }).click();
     expect((await staleAttach).status()).toBe(409);
-    await expect(page.getByLabel("Câu chuyện")).toHaveValue("Ảnh gốc vẫn phải còn sau khi bỏ liên kết.");
+    await expect(page.getByRole("textbox", { name: /^Câu chuyện/ })).toHaveValue("Ảnh gốc vẫn phải còn sau khi bỏ liên kết.");
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Tải phiên bản mới từ máy chủ" }).click();
     const secondAttach = page.waitForResponse((r) => r.url().endsWith("/api/diary/" + textEntry + "/media") && r.request().method() === "POST");

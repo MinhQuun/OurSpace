@@ -299,6 +299,11 @@
   color: var(--muted);
   font-size: 0.88rem;
 }
+.saveStatus {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -506,6 +511,42 @@
   margin: 0;
   color: var(--error-ink);
 }
+.formatToolbar {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.formatToolbar button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.45rem;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.preview {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  color: var(--ink);
+}
+
+.preview summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.preview p {
+  margin: 0 0 0.55rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 760px) {
   .page {
     padding: 1rem 1rem 3rem;

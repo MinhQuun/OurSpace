@@ -3789,6 +3789,47 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT status='published' AND published_at IS NOT NULL FROM photobooks.diary_entries WHERE id='{entry}';",self.database),'t')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.update_diary_entry(repeat('b',64),'{uuid.uuid4()}','{entry}',3,'2026-06-20'::date,'Unauthorized','No');",self.database)
+    def test_m01_diary_authoring_metadata_is_owner_scoped_versioned_and_retryable(self):
+        migrate(database=self.database)
+        seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        partner='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(partner,'b')]:
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        role='diary_authoring_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.create_diary_entry_with_metadata(text,uuid,date,text,text,text,text[]),app_internal.update_diary_entry_with_metadata(text,uuid,uuid,bigint,date,text,text,text,text[]),app_internal.read_diary_entry_editor(text,uuid),app_internal.list_diary_entries_editor_page(text,date,uuid,integer) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        command=str(uuid.uuid4())
+        create=f"SET ROLE {role}; SELECT app_internal.create_diary_entry_with_metadata(repeat('a',64),'{command}','2020-02-14'::date,'Anniversary','**A memory**','Joyful',ARRAY['anniversary','trip']);"
+        entry=sql(create,self.database)
+        self.assertEqual(sql(create,self.database),entry)
+        self.assertEqual(sql(f"SELECT mood||'|'||array_to_string(tags,',')||'|'||version::text FROM photobooks.diary_entries WHERE id='{entry}';",self.database),'Joyful|anniversary,trip|1')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT mood||'|'||array_to_string(tags,',') FROM app_internal.read_diary_entry_editor(repeat('a',64),'{entry}');",self.database),'Joyful|anniversary,trip')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_diary_entry_editor(repeat('b',64),'{entry}');",self.database),'0')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT mood||'|'||array_to_string(tags,',') FROM app_internal.list_diary_entries_editor_page(repeat('a',64),NULL,NULL,100) WHERE id='{entry}';",self.database),'Joyful|anniversary,trip')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_diary_entries_editor_page(repeat('b',64),NULL,NULL,100) WHERE id='{entry}';",self.database),'0')
+        update_command=str(uuid.uuid4())
+        update=f"SET ROLE {role}; SELECT app_internal.update_diary_entry_with_metadata(repeat('a',64),'{update_command}','{entry}',1,'2020-02-15'::date,'Anniversary','Edited story','Peaceful',ARRAY['home','family']);"
+        self.assertEqual(sql(update,self.database),'2')
+        self.assertEqual(sql(update,self.database),'2')
+        self.assertEqual(sql(f"SELECT event_date::text||'|'||mood||'|'||array_to_string(tags,',')||'|'||version::text FROM photobooks.diary_entries WHERE id='{entry}';",self.database),'2020-02-15|Peaceful|home,family|2')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE actor_id='{owner}' AND command_id='{update_command}' AND action='diary.entry.update';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE actor_id='{owner}' AND command_id='{update_command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE actor_id='{owner}' AND command_id='{update_command}';",self.database),'1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.update_diary_entry_with_metadata(repeat('a',64),'{uuid.uuid4()}','{entry}',1,'2020-02-16'::date,'Stale','Overwrite','Sad',ARRAY['stale']);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.update_diary_entry_with_metadata(repeat('a',64),'{uuid.uuid4()}','{entry}',NULL,'2020-02-16'::date,'Missing version','Overwrite','Sad',ARRAY['missing']);",self.database)
+        self.assertEqual(sql(f"SELECT version::text||'|'||body FROM photobooks.diary_entries WHERE id='{entry}';",self.database),'2|Edited story')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.update_diary_entry_with_metadata(repeat('b',64),'{uuid.uuid4()}','{entry}',2,'2020-02-16'::date,'Denied','No','Sad',ARRAY['denied']);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.update_diary_entry_with_metadata(repeat('a',64),'{uuid.uuid4()}','{entry}',2,'2020-02-16'::date,'Invalid','No','Sad',ARRAY['trip',' Trip ']);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.update_diary_entry_with_metadata(repeat('a',64),'{uuid.uuid4()}','{entry}',2,'2020-02-16'::date,'Invalid','No',repeat('x',201),ARRAY[]::text[]);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT count(*) FROM photobooks.diary_entries;",self.database)
     def test_m01_diary_cursor_pagination_reaches_all_entries_without_gaps(self):
         migrate(database=self.database)
         seed(self.database)
@@ -4413,6 +4454,122 @@ COMMIT;""",self.database)
         query("UPDATE account_platform.sessions SET revoked_at=now() WHERE token_hash=repeat('a',64)")
         self.assertIsNone(preview())
 
+    def test_m01_explicit_photobook_source_selection(self):
+        migrate(database=self.database)
+        seed(self.database)
+
+        def query(statement):
+            return sql(statement, self.database)
+
+        owner = '10000000-0000-4000-8000-000000000001'
+        editor = '10000000-0000-4000-8000-000000000002'
+        space, invitation = uuid.uuid4(), uuid.uuid4()
+        query(f"""BEGIN;
+            UPDATE account_platform.accounts SET state='active';
+            INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash)
+                VALUES ('{invitation}','{owner}',repeat('a',64));
+            UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{editor}',
+                accepted_at=now() WHERE id='{invitation}';
+            UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=now(),ended_at=now()
+                WHERE id='{invitation}';
+            INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+            INSERT INTO account_platform.couple_memberships(space_id,account_id,slot)
+                VALUES ('{space}','{owner}',1),('{space}','{editor}',2);
+            INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES
+                (gen_random_uuid(),'{owner}',repeat('a',64),now()+interval '1 hour'),
+                (gen_random_uuid(),'{editor}',repeat('b',64),now()+interval '1 hour');
+            COMMIT;""")
+        book = query("""SELECT app_internal.register_photobook(
+            repeat('a',64),gen_random_uuid(),'Source selection',NULL,'portrait')""")
+        query(f"""INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+            VALUES (gen_random_uuid(),'{book}','{owner}','{editor}','{space}','editor')""")
+        first_page = query(f"SELECT id FROM photobooks.pages WHERE book_id='{book}'")
+        second_page = query(f"""SELECT app_internal.create_photobook_page(
+            repeat('a',64),gen_random_uuid(),'{book}',1,NULL,NULL)""")
+        media = query(f"""SELECT app_internal.register_media(
+            repeat('a',64),gen_random_uuid(),'Source selection image','image/png','media',gen_random_uuid(),3,repeat('a',64))""")
+        source_binary = query(f"SELECT id FROM app_internal.binary_objects WHERE resource_id='{media}' AND purpose='original'")
+        variant = uuid.uuid4()
+        query(f"""INSERT INTO media_library.media_variants(id,media_id,source_binary_id,created_by,begin_command_id,expected_media_version,recipe,mime_type,state,byte_size,sha256,ready_at)
+            VALUES ('{variant}','{media}','{source_binary}','{owner}',gen_random_uuid(),1,'{{}}','image/png','ready',3,repeat('b',64),clock_timestamp());
+            INSERT INTO app_internal.binary_objects(id,resource_id,purpose,bucket,object_key,byte_size,sha256)
+            VALUES ('{variant}','{media}','variant','media',gen_random_uuid(),3,repeat('b',64))""")
+        text_element, image_element, hidden_element = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        query(f"""UPDATE photobooks.pages SET content='{{"elements":[
+            {{"id":"{text_element}","type":"text","text":"Published copy"}},
+            {{"id":"{image_element}","type":"image","mediaId":"{media}","variantId":"{variant}"}}]}}'
+            WHERE id='{first_page}'""")
+        publication = query(f"""SELECT app_internal.publish_photobook(
+            repeat('a',64),gen_random_uuid(),'{book}',2,true)""")
+        draft_text_element = uuid.uuid4()
+        query(f"""UPDATE photobooks.pages SET title='Draft title',
+            content='{{"elements":[
+            {{"id":"{draft_text_element}","type":"text","text":"Draft copy"}},
+            {{"id":"{image_element}","type":"image","mediaId":"{media}","variantId":"{variant}"}},
+            {{"id":"{hidden_element}","type":"text","text":"Hidden draft layer","hidden":true}}]}}'
+            WHERE id='{first_page}';
+            UPDATE photobooks.pages SET access_mode='private' WHERE id='{second_page}';
+            UPDATE photobooks.photobooks SET status='draft' WHERE id='{book}'""")
+        draft_only_private_page = query(f"""SELECT app_internal.create_photobook_page(
+            repeat('a',64),gen_random_uuid(),'{book}',
+            (SELECT version FROM photobooks.photobooks WHERE id='{book}'),NULL,NULL)""")
+        query(f"UPDATE photobooks.pages SET title='Unpublished private page title',access_mode='private' WHERE id='{draft_only_private_page}'")
+        query('GRANT USAGE ON SCHEMA app_internal TO ourspace_runtime')
+
+        def read(token, source):
+            result = query(f"""SET ROLE ourspace_runtime;
+                SELECT row_to_json(p) FROM app_internal.read_photobook_source(
+                    repeat('{token}',64),'{book}','{source}') p""")
+            return json.loads(result) if result else None
+
+        draft = read('b', 'draft')
+        self.assertEqual(draft['source'], 'draft')
+        self.assertEqual(draft['title'], 'Source selection')
+        self.assertEqual(draft['pages'][0]['content']['elements'][0]['text'], 'Draft copy')
+        self.assertEqual(len(draft['pages'][0]['content']['elements']), 2)
+        self.assertEqual(draft['pages'][0]['content']['elements'][1]['id'], str(hidden_element))
+        self.assertTrue(draft['pages'][0]['content']['elements'][1]['hidden'])
+        self.assertNotIn('omitted_private_page_count', draft)
+        self.assertTrue(draft['has_draft'])
+        self.assertTrue(draft['has_published'])
+        published = read('b', 'published')
+        self.assertEqual(published['publication_id'], publication)
+        self.assertEqual(published['title'], 'Source selection')
+        self.assertEqual(published['pages'][0]['content']['elements'][0]['text'], 'Published copy')
+        self.assertEqual(len(published['pages'][0]['content']['elements']), 1)
+        self.assertEqual([page['id'] for page in published['pages']], [first_page])
+        self.assertNotIn('omitted_private_page_count', published)
+        query(f"""INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+            VALUES (gen_random_uuid(),'{media}','{owner}','{editor}','{space}','viewer')""")
+        granted_draft = read('b', 'draft')
+        granted_published = read('b', 'published')
+        self.assertEqual(granted_draft['pages'][0]['content']['elements'][1]['id'], str(image_element))
+        self.assertEqual(granted_published['pages'][0]['content']['elements'][1]['id'], str(image_element))
+        self.assertEqual(granted_draft['pages'][0]['content']['elements'][2]['id'], str(hidden_element))
+        self.assertNotIn(str(hidden_element), json.dumps(granted_published))
+        query(f"UPDATE account_platform.resource_grants SET revoked_at=now() WHERE resource_id='{media}'")
+        revoked_draft = read('b', 'draft')
+        revoked_published = read('b', 'published')
+        self.assertEqual(len(revoked_draft['pages'][0]['content']['elements']), 2)
+        self.assertEqual(revoked_draft['pages'][0]['content']['elements'][1]['id'], str(hidden_element))
+        self.assertEqual(len(revoked_published['pages'][0]['content']['elements']), 1)
+        query(f"""UPDATE account_platform.resource_grants SET revoked_at=now()
+            WHERE resource_id='{book}' AND grantee_id='{editor}' AND revoked_at IS NULL;
+            INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+                VALUES (gen_random_uuid(),'{book}','{owner}','{editor}','{space}','viewer')""")
+        current_reader = read('b', 'current')
+        explicit_published_reader = read('b', 'published')
+        self.assertEqual(current_reader['source'], 'published')
+        self.assertEqual(current_reader['pages'], explicit_published_reader['pages'])
+        self.assertNotIn('omitted_private_page_count', current_reader)
+        self.assertNotIn('omitted_private_page_count', explicit_published_reader)
+        self.assertNotIn('Unpublished private page title', json.dumps(current_reader))
+        query(f"UPDATE account_platform.resource_grants SET revoked_at=now() WHERE resource_id='{book}' AND revoked_at IS NULL")
+        self.assertIsNone(read('b', 'published'))
+        self.assertIsNone(read('b', 'draft'))
+        owner_published = read('a', 'published')
+        self.assertEqual([page['id'] for page in owner_published['pages']], [first_page, second_page])
+        self.assertNotIn('omitted_private_page_count', owner_published)
     def test_m01_owner_publication_restore_is_atomic_and_fenced(self):
         migrate(database=self.database)
         seed(self.database)

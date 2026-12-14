@@ -10,7 +10,7 @@ labels:
   - canvas
   - clipboard
 createdAt: '2026-12-12T14:37:13.663Z'
-updatedAt: '2026-12-14T02:24:38.754Z'
+updatedAt: '2026-12-14T13:31:06.041Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -29,9 +29,9 @@ Final independent audit at99224cd found approved M01 §2.4/PB-05/§6.5 core elem
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Advanced UI copies, pastes and duplicates supported text/image/sticker/shape elements with new stable IDs and preserved supported content/style/layout on desktop/mobile.
-- [ ] #2 Server commands reauthorize source/destination and linked media, prevent unauthorized cross-Page copying and retain exact idempotency under retry/concurrent changes.
-- [ ] #3 Personal Undo/Redo reverses only the inserted element without changing source elements or peer changes; published snapshots and original media remain unchanged.
+- [x] #1 Advanced UI copies, pastes and duplicates supported text/image/sticker/shape elements with new stable IDs and preserved supported content/style/layout on desktop/mobile.
+- [x] #2 Server commands reauthorize source/destination and linked media, prevent unauthorized cross-Page copying and retain exact idempotency under retry/concurrent changes.
+- [x] #3 Personal Undo/Redo reverses only the inserted element without changing source elements or peer changes; published snapshots and original media remain unchanged.
 - [ ] #4 Fresh PostgreSQL allow/deny/idempotency tests, authenticated desktop/mobile browser scenarios, required gates and independent review pass.
 <!-- AC:END -->
 
@@ -55,5 +55,15 @@ Uncommitted first backend slice: migration0258 copies source-owned element paylo
 2026-12-14: Copy/Duplicate/reference clipboard UI across Pages and dedicated actor-owned copy Undo/Redo implemented in uncommitted source. Fresh history DB1/1 PASS34.164s (all four types, own locked copy, locked peer, exact replay, stale state, original media/source/publication preservation). Expanded authority+leasedDeleteRestore2/2 PASS32.436s satisfies independent review requests: destination owner can lease present copy but not copier's absent ID; copier still reads its image but Redo denied if destination owner loses grant. Shared locked-state/delete-recovery2/2 PASS18.762s after local Docker daemon restart. Authenticated history E2E desktop/mobile2/2 PASS10.8s includes four-type Undo/Redo and exact lost-response Undo retry. Boundaries83/83, fullunit268/268, requirements18/18, lint/typecheck/build pass. Full DB and full fresh M01 E2E running; whole UI/source review, recovery/commit/exact-source CI still required. No Copy AC accepted yet. Image task separately accepted at ac9d5c7/CI695.
 
 2026-12-14 verification: complete synthetic PostgreSQL integration suite PASS110/110 in24.5m (.local/stage05-copy-full-db.log), including all three copy tests and legacy M01 regressions. Full focused M01 browser suite with new Copy spec PASS27/28: Canvas Copy/Undo/Redo PASS desktop+mobile, Photobook/Diary/sharing cases passed except one mobile PDF print assertion whose diagnostic proves endpoint was throttled (429 budget exhausted); the exact same mobile privacy/PDF case reran alone PASS1/1 in27.6s and completed actual PDF plus revoked-reader denial (.local/stage05-copy-pdf-retry.log). This suite transient failure remains recorded, no false green claim. Recovery drill passed2/2 desktop/mobile restoring72 tables,8 assets,260 migrations (.local/stage05-copy-recovery.log), but is precommit and must rerun after commit. Independent reviewer approved source/UI, desktop screenshot and scoped DB/history/access tests; explicitly did not browser-test dirty blocking/discard. Full unit268/268, requirements18/18, boundaries83/83, lint/typecheck/build pass. Copy task not closed pending commit, postcommit recovery and exact-source CI.
+
+2026-12-14 follow-up on the current working tree based at 2da0653: reran authenticated `e2e/photobooks/books/canvas-copy.spec.ts` on synthetic `ourspace_stage05_picker_20261214_2da0653`; desktop/mobile PASS 2/2 (16.0s), covering all element types, cross-Page paste, duplicate identity and committed-response-loss retry. Earlier current-source synthetic PostgreSQL 110/110, scoped copy authority/history DB cases and focused personal-history E2E evidence remain recorded above. Independent review of all ACs and final-source CI remain pending.
+
+Independent Stage05 review follow-up on 2026-12-14 approved AC1–3 on the working tree over 2da0653: all four element types and cross-Page behavior, authorization/media/version/idempotency/concurrency, and actor-owned Undo/Redo with source/media/publication preservation. AC4's browser/database evidence and independent review are satisfied, but it explicitly requires final-source gates. Keep AC4 unchecked until the committed-source database/E2E/CI gates pass.
+
+Final local Photobook suite follow-up on fresh synthetic `ourspace_stage05_final_20261214_a1`: 24 passed, two intentional failure probes skipped (26 total) desktop/mobile in 3.9m, including all canvas-copy tests. Independent review approved AC1–3; AC4 remains open until final-source gates/CI pass.
+
+2026-12-14 continuation verification: re-ran full `npm run test:db` on the current working tree; PostgreSQL/migration suite completed `Ran 111 tests ... OK` (27m21s), including M01 copy history, publication/PDF source, Diary privacy/snapshot, leases, image styling, >1,000-page reorder, and collaboration WebSocket durability/revocation. Authenticated Diary E2E on fresh synthetic `ourspace_stage05_final_20261214_a1` passed desktop+mobile 4/4 (private Event Date/conflict and private media-only publish). Independent review follow-up examined commits after 99224cd through 2da0653 plus the M01 working-tree delta and found no new blocker in the reviewed scopes. GitHub `master` was rechecked at 2da0653a3505cc0ae75d72dbab21330bb5f18027; push-event workflow runs for that SHA are empty. Source remains uncommitted, so keep final-source AC unchecked pending staged-scope commit/push and CI.
+
+2026-12-14 final local verification on the current M01 working tree based on 2da0653, using fresh synthetic PostgreSQL `ourspace_stage05_m01qa_20261214_b3` (migrations 0260–0263) and private local Storage: full `npm run test:db` PASS 112/112 (1591.802s); Playwright CI Photobook group desktop/mobile PASS 24 with 2 intentional probes skipped (3.6m), Diary PASS 8/8 (23.9s), sharing PASS 2/2 (9.9s); isolated backup/recovery PASS 2/2 (7.8s), restoring 72 tables, 8 assets, 264 migrations. Full `npm run lint`, `npm run typecheck`, `npm test` (49 files / 268 tests), `npm run test:requirements` (18/18), and `npm run build` (111 routes) passed. An earlier combined suite had one desktop concurrency case timeout; that same case passed isolated (1/1) and in the CI-ordered full Photobook group (desktop/mobile). Independent review approved source ACs; keep final AC open until scoped-source commit/push and GitHub CI pass on the exact source SHA.
 <!-- SECTION:NOTES:END -->
 
