@@ -83,6 +83,8 @@ test("PB-12 Book owner grants and revokes sharing from the Photobook editor", as
     ]);
 
     await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
+    const permissionHistory = page.getByRole("region", { name: "Lịch sử quyền truy cập" });
+    await expect(permissionHistory).toContainText("Book chưa có thay đổi quyền nào.");
     const sharingLink = page.getByRole("link", { name: "Quản lý chia sẻ photobook" });
     await expect(sharingLink).toBeVisible();
     await sharingLink.click();
@@ -124,6 +126,10 @@ test("PB-12 Book owner grants and revokes sharing from the Photobook editor", as
       (await fetch(`/api/photobooks/${encodeURIComponent(id)}/publish-permission`)).status,
     bookId);
     expect(hiddenPublishState).toBe(404);
+    const deniedHistoryStatus = await page.evaluate(async (id) =>
+      (await fetch(`/api/photobooks/${encodeURIComponent(id)}/permission-history`)).status,
+    bookId);
+    expect(deniedHistoryStatus).toBe(403);
 
     await context.addCookies([
       {
@@ -159,6 +165,13 @@ test("PB-12 Book owner grants and revokes sharing from the Photobook editor", as
     await publishPermissions.getByRole("button", { name: "Cấp quyền xuất bản" }).click();
     expect((await successfulGrantResponse).status()).toBe(200);
     await expect(publishPermissions).toContainText("Được phép xuất bản");
+    await page.reload();
+    await expect(
+      page.getByRole("region", { name: "Lịch sử quyền truy cập" }),
+    ).toContainText("Đã cấp editor cho");
+    await expect(
+      page.getByRole("region", { name: "Lịch sử quyền truy cập" }),
+    ).toContainText("Đã cấp quyền xuất bản cho Book");
     expect((await db.query(
       "SELECT role,can_publish,revoked_at FROM account_platform.resource_grants WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL",
       [bookId, partnerId],

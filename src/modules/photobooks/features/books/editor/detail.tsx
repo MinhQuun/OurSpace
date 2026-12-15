@@ -13,6 +13,7 @@ import PhotobookTemplateLibrary from "../templates/template-library";
 import PublicationHistory from "../history/publication-history";
 import PhotobookReaderCanvas from "../reader/page-canvas";
 import PhotobookPublishPermissionManager from "../permissions/publish-permission-manager";
+import PhotobookPermissionHistory from "../permissions/permission-history";
 
 type TextElement = {
   id: string;
@@ -1219,10 +1220,13 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
         )}
         <p role="note">Chỉ các trang và ảnh được phép truy cập mới xuất hiện ở đây.</p>
         {!isReader && book.can_manage_page_access && (
-          <PhotobookPublishPermissionManager
-            key={`publish-permission:${book.id}`}
-            bookId={book.id}
-          />
+          <>
+            <PhotobookPublishPermissionManager
+              key={`publish-permission:${book.id}`}
+              bookId={book.id}
+            />
+            <PhotobookPermissionHistory bookId={book.id} />
+          </>
         )}
         {!isReader && book.status === "draft" && (
           <>

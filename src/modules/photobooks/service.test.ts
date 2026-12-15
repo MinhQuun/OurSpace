@@ -473,6 +473,46 @@ describe("PhotobookService", () => {
     ).rejects.toMatchObject({ kind: "invalid_input" });
   });
 
+  it("reads a bounded owner-only permission history projection", async () => {
+    const entries = [
+      {
+        eventId: "30000000-0000-4000-8000-000000000001",
+        action: "permission.grant",
+        actorId: "10000000-0000-4000-8000-000000000001",
+        bookId,
+        pageId: null,
+        pageOrder: null,
+        granteeId: "30000000-0000-4000-8000-000000000002",
+        granteeName: "Partner",
+        granteeRole: "editor",
+        recordedAt: "2026-12-15T01:00:00.000Z",
+      },
+    ];
+    query.mockResolvedValueOnce({ rows: [{ total_count: "1", entries }] });
+    await expect(
+      service.permissionHistory(token, bookId, 10, 20),
+    ).resolves.toEqual({ totalCount: 1, entries });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT * FROM app_internal.read_photobook_permission_history($1,$2,$3,$4)",
+      [createHash("sha256").update(token).digest("hex"), bookId, 10, 20],
+    );
+
+    query.mockReset();
+    query.mockResolvedValueOnce({ rows: [] });
+    await expect(service.permissionHistory(token, bookId)).resolves.toBeNull();
+    query.mockClear();
+    await expect(
+      service.permissionHistory(token, bookId, 101, 0),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+
+    query.mockReset();
+    query.mockRejectedValueOnce({ reason: "denied" });
+    await expect(service.permissionHistory(token, bookId)).rejects.toMatchObject({
+      kind: "denied",
+    });
+  });
+
   it("preserves publish-grant database conflicts and authorization failures", async () => {
     const input = {
       commandId,

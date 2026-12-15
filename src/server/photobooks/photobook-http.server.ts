@@ -83,6 +83,7 @@ export function photobookHttpHandler(deps: {
         | "transitionLifecycle"
         | "setPublishGrant"
         | "publishGrantState"
+        | "permissionHistory"
         | "updatePageText"
         | "updatePageLayout"
         | "acquirePageElementEditLease"
@@ -366,6 +367,38 @@ export function photobookHttpHandler(deps: {
         const state = await deps.photobooks.publishGrantState(
           access.session,
           bookId,
+        );
+        return state ? json(state) : json({ error: "not_found" }, 404);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async permissionHistoryGET(request: NextRequest, bookId: string) {
+      try {
+        const access = await authorize(request, false);
+        if (access.kind === "denied") return access.response;
+        const params = request.nextUrl.searchParams;
+        if ([...params.keys()].some((key) => key !== "limit" && key !== "offset"))
+          return json({ error: "invalid_input" }, 400);
+        const limitValue = params.get("limit");
+        const offsetValue = params.get("offset");
+        const limit = limitValue === null ? 20 : Number(limitValue);
+        const offset = offsetValue === null ? 0 : Number(offsetValue);
+        if (
+          !Number.isSafeInteger(limit) ||
+          limit < 1 ||
+          limit > 100 ||
+          !Number.isSafeInteger(offset) ||
+          offset < 0
+        )
+          return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.permissionHistory)
+          return json({ error: "unavailable" }, 503);
+        const state = await deps.photobooks.permissionHistory(
+          access.session,
+          bookId,
+          limit,
+          offset,
         );
         return state ? json(state) : json({ error: "not_found" }, 404);
       } catch (error) {

@@ -4735,7 +4735,7 @@ COMMIT;""",self.database)
         for actor,token in [(a,'a'),(b,'b')]:
             sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='photobook_probe_'+uuid.uuid4().hex
-        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.list_photobooks(text),app_internal.read_photobook(text,uuid),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.set_photobook_publish_grant(text,uuid,uuid,uuid,boolean,bigint,boolean),app_internal.edit_photobook_page_text(text,uuid,uuid,uuid,bigint,uuid,text,text,boolean),app_internal.edit_photobook_canvas_text(text,uuid,uuid,uuid,bigint,uuid,text,boolean),app_internal.edit_photobook_canvas_typography(text,uuid,uuid,uuid,bigint,uuid,text,integer,text,text,boolean),app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean),app_internal.set_photobook_page_image_crop(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean),app_internal.set_photobook_page_element_state(text,uuid,uuid,uuid,bigint,uuid,boolean,boolean,boolean),app_internal.update_photobook_page_element_transform(text,uuid,uuid,uuid,bigint,uuid,numeric,text,boolean),app_internal.set_photobook_page_access_mode(text,uuid,uuid,uuid,bigint,text,boolean),app_internal.photobook_page_manager_state(text,uuid),app_internal.create_photobook_page(text,uuid,uuid,bigint,uuid,bigint),app_internal.reorder_photobook_pages(text,uuid,uuid,bigint,jsonb),app_internal.delete_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.restore_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.can_read_photobook_page(text,uuid,uuid) TO {role};',self.database)
+        sql(f'CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.issue_resource_grant(text,uuid,uuid,uuid,uuid,text,bigint,boolean),app_internal.revoke_resource_grant(text,uuid,uuid,uuid,bigint,boolean),app_internal.list_photobooks(text),app_internal.read_photobook(text,uuid),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.set_photobook_publish_grant(text,uuid,uuid,uuid,boolean,bigint,boolean),app_internal.edit_photobook_page_text(text,uuid,uuid,uuid,bigint,uuid,text,text,boolean),app_internal.edit_photobook_canvas_text(text,uuid,uuid,uuid,bigint,uuid,text,boolean),app_internal.edit_photobook_canvas_typography(text,uuid,uuid,uuid,bigint,uuid,text,integer,text,text,boolean),app_internal.update_photobook_page_element_layout(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean),app_internal.set_photobook_page_image_crop(text,uuid,uuid,uuid,bigint,uuid,jsonb,boolean),app_internal.set_photobook_page_element_state(text,uuid,uuid,uuid,bigint,uuid,boolean,boolean,boolean),app_internal.update_photobook_page_element_transform(text,uuid,uuid,uuid,bigint,uuid,numeric,text,boolean),app_internal.set_photobook_page_access_mode(text,uuid,uuid,uuid,bigint,text,boolean),app_internal.read_photobook_permission_history(text,uuid,integer,integer),app_internal.photobook_page_manager_state(text,uuid),app_internal.create_photobook_page(text,uuid,uuid,bigint,uuid,bigint),app_internal.reorder_photobook_pages(text,uuid,uuid,bigint,jsonb),app_internal.delete_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.restore_photobook_page(text,uuid,uuid,uuid,bigint,bigint,boolean),app_internal.can_read_photobook_page(text,uuid,uuid) TO {role};',self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         first_command=str(uuid.uuid4())
         def register(command, title='First book', orientation='portrait', token='a'):
@@ -4888,12 +4888,74 @@ COMMIT;""",self.database)
         restore_sql=f"SET ROLE {role}; SELECT app_internal.set_photobook_page_access_mode(repeat('a',64),'{restore_command}','{book}','{page}',4,'inherited',true);"
         self.assertEqual(sql(restore_sql,self.database),page)
         self.assertEqual(detail(book,'b')['pages'][0]['title'],'Page 1')
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+
+        book_resource_version=int(sql(
+            f"SELECT version FROM account_platform.resources WHERE id='{book}';",
+            self.database,
+        ))
+        standard_grant_command=str(uuid.uuid4())
+        standard_grant=sql(
+            f"SET ROLE {role}; SELECT app_internal.issue_resource_grant("
+            f"repeat('a',64),'{standard_grant_command}','{book}','{space}','{b}',"
+            f"'viewer',{book_resource_version},true);",
+            self.database,
+        )
+        book_resource_version=int(sql(
+            f"SELECT version FROM account_platform.resources WHERE id='{book}';",
+            self.database,
+        ))
+        standard_revoke_command=str(uuid.uuid4())
+        sql(
+            f"SET ROLE {role}; SELECT app_internal.revoke_resource_grant("
+            f"repeat('a',64),'{standard_revoke_command}','{book}','{standard_grant}',"
+            f"{book_resource_version},true);",
+            self.database,
+        )
+
+        def permission_history(target_book, token='a', limit=100, offset=0):
+            output=sql(
+                f"SET ROLE {role}; SELECT row_to_json(h) FROM "
+                f"app_internal.read_photobook_permission_history("
+                f"repeat('{token}',64),'{target_book}',{limit},{offset}) h;",
+                self.database,
+            )
+            return json.loads(output) if output else None
+
+        history_page=permission_history(book,limit=2,offset=0)
+        self.assertGreater(history_page['total_count'],2)
+        self.assertEqual(len(history_page['entries']),2)
+        all_history=permission_history(book)['entries']
+        self.assertTrue(any(item['action']=='permission.grant'
+                            and item['granteeId']==b for item in all_history))
+        self.assertTrue(any(item['action']=='permission.revoke'
+                            and item['granteeId']==b for item in all_history))
+        self.assertTrue(any(item['action']=='photobook.publish_grant'
+                            and item['bookId']==book for item in all_history))
+        self.assertTrue(any(item['action']=='photobook.publish_revoke'
+                            and item['bookId']==book for item in all_history))
+        self.assertTrue(any(item['action']=='photobook.page.access'
+                            and item['pageId']==page for item in all_history))
+        self.assertTrue(all('title' not in item and 'content' not in item
+                            for item in all_history))
+        empty_history=permission_history(second)
+        self.assertEqual(empty_history['total_count'],0)
+        self.assertEqual(empty_history['entries'],[])
+        with self.assertRaises(subprocess.CalledProcessError):
+            permission_history(book,token='b')
+
+        history_restore_grant=str(uuid.uuid4())
+        sql(
+            f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) "
+            f"VALUES ('{history_restore_grant}','{book}','{a}','{b}','{space}','viewer');",
+            self.database,
+        )
         sql(f"UPDATE photobooks.pages SET title='Draft changed' WHERE id='{page}';",self.database)
         self.assertEqual(detail(book,'b')['pages'][0]['title'],'Page 1')
         self.assertEqual(detail(book,'a')['pages'][0]['title'],'Draft changed')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"UPDATE photobooks.photobook_publications SET title='tampered' WHERE id='{publication}';",self.database)
-        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{history_restore_grant}';",self.database)
         self.assertNotIn(book,{entry['id'] for entry in listing('b')})
         self.assertIsNone(detail(book,'b'))
         with self.assertRaises(subprocess.CalledProcessError):

@@ -69,6 +69,23 @@ export type PhotobookPublishGrantState = {
   version: string;
   grants: PhotobookPublishGrant[];
 };
+
+export type PhotobookPermissionHistoryEntry = {
+  eventId: string;
+  action: string;
+  actorId: string;
+  bookId: string;
+  pageId: string | null;
+  pageOrder: number | null;
+  granteeId: string | null;
+  granteeName: string | null;
+  granteeRole: string | null;
+  recordedAt: string;
+};
+export type PhotobookPermissionHistory = {
+  totalCount: number;
+  entries: PhotobookPermissionHistoryEntry[];
+};
 const uuid = (value: unknown): value is string =>
   typeof value === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -566,6 +583,52 @@ export class PhotobookService {
       return { version: String(state.book_version), grants: state.grants };
     } catch (error) {
       if (error instanceof AuthProviderError) throw error;
+      const code = (error as { code?: string }).code;
+      if (code === "22023") throw new AuthProviderError("invalid_input");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
+  async permissionHistory(
+    session: string,
+    bookId: string,
+    limit = 20,
+    offset = 0,
+  ): Promise<PhotobookPermissionHistory | null> {
+    const tokenHash = sessionDigest(session);
+    if (
+      !uuid(bookId) ||
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > 100 ||
+      !Number.isInteger(offset) ||
+      offset < 0
+    )
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{
+        total_count: string | number;
+        entries: PhotobookPermissionHistoryEntry[];
+      }>(
+        "SELECT * FROM app_internal.read_photobook_permission_history($1,$2,$3,$4)",
+        [tokenHash, bookId, limit, offset],
+      );
+      const state = result.rows[0];
+      if (!state) return null;
+      const totalCount = Number(state.total_count);
+      if (
+        !Number.isSafeInteger(totalCount) ||
+        totalCount < 0 ||
+        !Array.isArray(state.entries)
+      )
+        throw new Error("Invalid Photobook permission history");
+      return { totalCount, entries: state.entries };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (reason === "denied" || reason === "invalid_input")
+        throw new AuthProviderError(reason);
       const code = (error as { code?: string }).code;
       if (code === "22023") throw new AuthProviderError("invalid_input");
       if (code === "42501") throw new AuthProviderError("denied");

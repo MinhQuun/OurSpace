@@ -30,6 +30,7 @@ function createHandler(options?: {
     restorePublication: vi.fn(async () => ({ revisionId: bookId })),
     setPublishGrant: vi.fn(async () => undefined),
     publishGrantState: vi.fn(async () => ({ version: "7", grants: [] })),
+    permissionHistory: vi.fn(async () => ({ totalCount: 1, entries: [] })),
     transitionLifecycle: vi.fn(async (_session, id, input) => ({
       bookId: id,
       action: input.action,
@@ -338,6 +339,45 @@ describe("photobook HTTP boundary", () => {
     expect(denied.status).toBe(403);
     expect(forbidden.photobooks.publishGrantState).not.toHaveBeenCalled();
   });
+  it("authenticates and bounds paginated permission history reads", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const response = await handler.permissionHistoryGET(
+      request(`/api/photobooks/${bookId}/permission-history?limit=10&offset=20`),
+      bookId,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ totalCount: 1, entries: [] });
+    expect(photobooks.permissionHistory).toHaveBeenCalledWith(
+      "A".repeat(43),
+      bookId,
+      10,
+      20,
+    );
+    expect(budgets.consumeRequest).toHaveBeenCalledWith(
+      "A".repeat(43),
+      "photobook_read",
+    );
+
+    const badPage = await handler.permissionHistoryGET(
+      request(`/api/photobooks/${bookId}/permission-history?limit=101`),
+      bookId,
+    );
+    expect(badPage.status).toBe(400);
+    expect(photobooks.permissionHistory).toHaveBeenCalledTimes(1);
+
+    const unauthenticated = createHandler({ authenticated: false });
+    expect(
+      (
+        await unauthenticated.handler.permissionHistoryGET(
+          request(`/api/photobooks/${bookId}/permission-history`),
+          bookId,
+        )
+      ).status,
+    ).toBe(401);
+    expect(unauthenticated.photobooks.permissionHistory).not.toHaveBeenCalled();
+  });
+
   it("issues a scoped collaboration ticket only after authenticated same-origin authorization", async () => {
     const { handler, photobooks, budgets } = createHandler();
     const pageId = "40000000-0000-4000-8000-000000000002";
