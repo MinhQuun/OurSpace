@@ -3074,7 +3074,6 @@ test("Photobook media picker requires explicit privacy choices and honors revoca
     const copyElement = elements.find((element) => element.mediaId !== existing.id && element.mediaId !== copySource.id);
     expect(copyElement).toBeDefined();
     expect(copyElement?.variantId).toBeNull();
-    await page.reload();
     await expect(
       page.getByRole("button", { name: "Xuất bản", exact: true }),
     ).toBeEnabled();

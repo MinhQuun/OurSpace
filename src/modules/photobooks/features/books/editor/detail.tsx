@@ -741,6 +741,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const [reducedMotion, setReducedMotion] = useState(false);
   const [supportsFlip, setSupportsFlip] = useState(true);
   const [publishing, setPublishing] = useState(false);
+  const [bookRefreshing, setBookRefreshing] = useState(false);
   const [changingPageAccess, setChangingPageAccess] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -784,6 +785,8 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
     if (remoteRefreshTimer.current) clearTimeout(remoteRefreshTimer.current);
     remoteRefreshTimer.current = null;
     const sequence = ++bookRefreshSequence.current;
+    let retryScheduled = false;
+    setBookRefreshing(true);
     try {
       const query =
         requestedSource === "current" ? "" : `?source=${requestedSource}`;
@@ -824,6 +827,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           "Đang chờ để đồng bộ lại trang. Các nội dung hiện tại vẫn được giữ.",
         );
         readThrottled.current = true;
+        retryScheduled = true;
         remoteRefreshTimer.current = setTimeout(() => {
           remoteRefreshTimer.current = null;
           readThrottled.current = false;
@@ -865,6 +869,9 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
       if (sequence !== bookRefreshSequence.current) return;
       remotePageChangePending.current = true;
       setRefreshFailed(true);
+    } finally {
+      if (sequence === bookRefreshSequence.current && !retryScheduled)
+        setBookRefreshing(false);
     }
   };
 
@@ -1030,6 +1037,9 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
     if (
       !book ||
       publishing ||
+      refreshFailed ||
+      remotePageChangePending.current ||
+      readThrottled.current ||
       !canPublish ||
       collaborationPending.current ||
       advancedEditorDirty.current ||
@@ -1244,7 +1254,13 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
             <button
               type="button"
               onClick={publish}
-              disabled={publishing || changingPageAccess || !canPublish}
+              disabled={
+                publishing ||
+                bookRefreshing ||
+                refreshFailed ||
+                changingPageAccess ||
+                !canPublish
+              }
             >
               {publishing ? "Đang xuất bản…" : "Xuất bản"}
             </button>
