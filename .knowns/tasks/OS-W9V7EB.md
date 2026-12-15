@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:02.375Z'
-updatedAt: '2026-12-15T03:14:11.893Z'
+updatedAt: '2026-12-15T03:20:39.067Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -44,5 +44,9 @@ M01 §6.2 and EX-25 require later Portrait/Landscape changes with preview, confi
 2026-12-15 implementation checkpoint: Added migration 0265 with version-fenced orientation mutation, current owner/editor authorization, idempotent receipts, and recovery records that any currently authorized Book owner/editor can restore; unauthorized accounts are denied. The Book Pages and immutable Published snapshot are untouched, and changing a Published Book moves the live Book to Draft while preserving its publication. Added authenticated editor preview/confirm/recovery UI and GET/PATCH/POST handlers. Focused synthetic PostgreSQL test passed 1/1, including editor change, owner restore, outsider denial, stale version, unconfirmed request, replay, and exact Page/publication preservation. Photobook service + HTTP tests passed 87/87; typecheck, targeted ESLint and production build (111 routes) passed. Authenticated source-selection E2E with orientation assertions passed desktop/mobile 2/2 on fresh synthetic `ourspace_stage05_orientation_20261215b`; it checks affected Page count and no-crop warning, Draft orientation in overview/PDF, immutable Published portrait Reader, landscape PDF MediaBox, restore and unchanged Page/snapshot rows. Exact-source commit review and CI remain open, so the task and ACs stay in-progress.
 
 The 2026-12-15 focused evidence above now verifies AC1 through AC3. AC4 remains unchecked until independent review and exact-source CI are available.
+
+
+
+2026-12-15 independent review rejected commit 433de6f: orientation change, restore, and recovery listing did not require the editor membership and Couple Space to remain active. Added corrective migration 0266_m01_orientation_active_space.sql, which adds both active-state predicates to all three functions while leaving the already-pushed 0265 migration unchanged. Expanded the synthetic PostgreSQL regression to change orientation as an editor, start Space disconnection, then prove a second change, recovery listing, and restore all fail without changing the Book or consuming the recovery. Focused regression passed 1/1 on the migrated disposable database. Independent follow-up review and exact-source CI are still required; AC4 stays open.
 <!-- SECTION:NOTES:END -->
 

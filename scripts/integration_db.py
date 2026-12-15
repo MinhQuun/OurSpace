@@ -4161,11 +4161,28 @@ COMMIT;""",self.database)
         restored=sql(restore,self.database)
         self.assertEqual(sql(restore,self.database),restored)
         self.assertEqual(restored.split('|')[0],'portrait')
+        current_version=int(restored.split('|')[1])
         self.assertEqual(sql(f"SELECT orientation||':'||status FROM photobooks.photobooks WHERE id='{book}';",self.database),'portrait:draft')
         self.assertEqual(sql(f"SELECT row_to_json(p)::text FROM photobooks.pages p WHERE id='{page}';",self.database),page_before)
         self.assertEqual(sql(f"SELECT row_to_json(p)::text FROM photobooks.photobook_publications p WHERE id='{publication}';",self.database),published_before)
         self.assertEqual(sql(f"SELECT count(*) FROM photobooks.orientation_recoveries WHERE id='{recovery_id}' AND restored_at IS NOT NULL;",self.database),'1')
-        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id IN ('{change_command}','{restore_command}');",self.database),'2')
+
+        second_change_command=str(uuid.uuid4())
+        second_change=f"SET ROLE {role}; SELECT * FROM app_internal.set_photobook_orientation(repeat('b',64),'{second_change_command}','{book}',{current_version},'landscape',true);"
+        second_change_result=sql(second_change,self.database)
+        second_recovery_id=second_change_result.split('|')[2]
+        second_version=int(second_change_result.split('|')[1])
+        sql(f"UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space}';",self.database)
+        self.assertEqual(sql(f"SELECT state||':'||(SELECT space_state FROM account_platform.couple_memberships WHERE space_id='{space}' AND account_id='{editor}') FROM account_platform.couple_spaces WHERE id='{space}';",self.database),'disconnecting:disconnecting')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT * FROM app_internal.set_photobook_orientation(repeat('b',64),'{uuid.uuid4()}','{book}',{second_version},'portrait',true);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_photobook_orientation_recoveries(repeat('b',64),'{book}');",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT * FROM app_internal.restore_photobook_orientation(repeat('b',64),'{uuid.uuid4()}','{book}',{second_version},'{second_recovery_id}',true);",self.database)
+        self.assertEqual(sql(f"SELECT orientation FROM photobooks.photobooks WHERE id='{book}';",self.database),'landscape')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.orientation_recoveries WHERE id='{second_recovery_id}' AND restored_at IS NULL;",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id IN ('{change_command}','{restore_command}','{second_change_command}');",self.database),'3')
     def test_m01_canvas_layer_delete_and_restore_preserves_protected_elements(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
