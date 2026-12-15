@@ -3180,8 +3180,10 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
   const editorPage = await editorContext.newPage();
   let ownerWebSocket: import("@playwright/test").WebSocketRoute | undefined;
   let holdDurableAcks = false;
+  let holdEditorDurableAcks = false;
   let holdClientUpdates = false;
   const heldDurableAcks: Array<{ route: import("@playwright/test").WebSocketRoute; message: string | Buffer }> = [];
+  const heldEditorDurableAcks: Array<{ route: import("@playwright/test").WebSocketRoute; message: string | Buffer }> = [];
   const heldClientUpdates: Array<{ route: import("@playwright/test").WebSocketRoute; message: string | Buffer }> = [];
   await ownerPage.routeWebSocket(() => true, (socket) => {
     ownerWebSocket = socket;
@@ -3222,7 +3224,25 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
       }
       server.send(message);
     });
-    server.onMessage((message) => socket.send(message));
+    server.onMessage((message) => {
+      let durableAck = false;
+      if (Buffer.isBuffer(message)) {
+        try {
+          const decoder = createDecoder(new Uint8Array(message));
+          readVarString(decoder);
+          if (readVarUint(decoder) === 5) {
+            durableAck = (JSON.parse(readVarString(decoder)) as { type?: string }).type === "durable-update";
+          }
+        } catch {
+          // Other Hocuspocus frames pass through unchanged.
+        }
+      }
+      if (holdEditorDurableAcks && durableAck) {
+        heldEditorDurableAcks.push({ route: socket, message });
+        return;
+      }
+      socket.send(message);
+    });
   });
   let bookId = "";
 
@@ -3375,6 +3395,31 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     ]);
     await expect(ownerPage.getByRole("button", { name: "Xuất bản", exact: true })).toBeEnabled();
     expect(await ownerPage.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
+
+    const editorCanvasLayer = editorPage.getByLabel("Các lớp trên trang").locator(`[data-element-id="${textElement}"]`);
+    await editorCanvasLayer.locator("button[aria-pressed]").click();
+    const editorSavedX = await editorPage.getByLabel("X (%)").inputValue();
+    await editorPage.getByLabel("X (%)").fill(editorSavedX === "19" ? "20" : "19");
+    await expect(ownerPage.getByLabel("Người đang chỉnh sửa").getByText("Có thay đổi chưa lưu", { exact: false })).toBeVisible();
+    await expect(ownerPage.getByRole("button", { name: "Xuất bản", exact: true })).toBeDisabled();
+    await expect(ownerPage.getByRole("status").filter({ hasText: "Người cộng tác còn thay đổi chưa lưu" })).toBeVisible();
+    editorPage.once("dialog", (dialog) => void dialog.accept());
+    await editorPage.getByRole("button", { name: "Bỏ bản nháp bố cục chờ xác nhận" }).click();
+    await expect(editorPage.getByLabel("X (%)")).toHaveValue(editorSavedX);
+    await expect(ownerPage.getByRole("button", { name: "Xuất bản", exact: true })).toBeEnabled();
+
+    holdEditorDurableAcks = true;
+    await editorPage.getByLabel("Nội dung chữ").fill("Remote change awaiting acknowledgement");
+    await expect.poll(() => heldEditorDurableAcks.length).toBeGreaterThan(0);
+    await expect(editorPage.locator('[data-collaboration-status="saving"]')).toBeVisible();
+    await expect(ownerPage.getByLabel("Người đang chỉnh sửa").getByText("Có thay đổi chưa lưu", { exact: false })).toBeVisible();
+    await expect(ownerPage.getByRole("button", { name: "Xuất bản", exact: true })).toBeDisabled();
+    await expect(ownerPage.getByRole("status").filter({ hasText: "Người cộng tác còn thay đổi chưa lưu" })).toBeVisible();
+    for (const acknowledgement of heldEditorDurableAcks.splice(0))
+      acknowledgement.route.send(acknowledgement.message);
+    holdEditorDurableAcks = false;
+    await expect(editorPage.locator('[data-collaboration-status="saved"]')).toBeVisible();
+    await expect(ownerPage.getByRole("button", { name: "Xuất bản", exact: true })).toBeEnabled();
 
     holdClientUpdates = true;
     await Promise.all([

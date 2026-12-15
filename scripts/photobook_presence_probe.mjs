@@ -54,7 +54,27 @@ function makeProvider(token, url) {
   provider.attach();
   const authenticated = waitFor(provider, "authenticated");
   websocketProvider.connect();
-  return { provider, authenticated };
+  return { provider, authenticated, clientInstanceId: crypto.randomUUID() };
+}
+
+function sendPresence(entry, pageId, pendingChanges) {
+  entry.provider.sendStateless(JSON.stringify({
+    type: "presence-page",
+    pageId,
+    pendingChanges,
+    clientInstanceId: entry.clientInstanceId,
+  }));
+}
+
+function createGate() {
+  let release;
+  let markStarted;
+  return {
+    promise: new Promise((resolve) => { release = resolve; }),
+    started: new Promise((resolve) => { markStarted = resolve; }),
+    markStarted: () => markStarted(),
+    release: () => release(),
+  };
 }
 
 function listenRoster(provider, predicate, timeoutMs = 5000) {
@@ -66,6 +86,17 @@ function listenRoster(provider, predicate, timeoutMs = 5000) {
       return false;
     }
   }, timeoutMs).then(({ payload }) => JSON.parse(payload).participants);
+}
+
+function listenPresence(provider, predicate, timeoutMs = 5000) {
+  return waitFor(provider, "stateless", ({ payload }) => {
+    try {
+      const message = JSON.parse(payload);
+      return message.type === "book-presence" && predicate(message);
+    } catch {
+      return false;
+    }
+  }, timeoutMs).then(({ payload }) => JSON.parse(payload));
 }
 
 async function waitUntil(predicate, message, timeoutMs = 5000) {
@@ -93,9 +124,9 @@ try {
     participants.filter((participant) => participant.displayName === "Owner presence name").length === 2);
   const editorRoster = listenRoster(editor.provider, (participants) => participants.length === 3 &&
     participants.filter((participant) => participant.displayName === "Owner presence name").length === 2);
-  owner.provider.sendStateless(JSON.stringify({ type: "presence-page", pageId: PAGE_ID }));
-  ownerTab.provider.sendStateless(JSON.stringify({ type: "presence-page", pageId: PAGE_ID }));
-  editor.provider.sendStateless(JSON.stringify({ type: "presence-page", pageId: PAGE_ID }));
+  sendPresence(owner, PAGE_ID, false);
+  sendPresence(ownerTab, PAGE_ID, false);
+  sendPresence(editor, PAGE_ID, false);
   const [ownerParticipants, editorParticipants] = await Promise.all([ownerRoster, editorRoster]);
 
   const ownerSessions = editorParticipants.filter((participant) => participant.displayName === "Owner presence name");
@@ -107,9 +138,90 @@ try {
   assert(!serializedRoster.includes(EDITOR_ID));
   assert(!serializedRoster.includes(PAGE_ID));
 
+  const readOnlyAccessRefresh = listenRoster(owner.provider, (participants) =>
+    participants.some((participant) => participant.displayName === "Editor presence name"));
+  await pool.query("UPDATE account_platform.resource_grants SET role='viewer' WHERE id=$1", [GRANT_ID]);
+  await readOnlyAccessRefresh;
+  const readOnlyRoster = listenRoster(owner.provider, (participants) =>
+    participants.some((participant) =>
+      participant.displayName === "Editor presence name" && !participant.pendingChanges));
+  sendPresence(editor, PAGE_ID, true);
+  const readOnlyParticipants = await readOnlyRoster;
+  assert(readOnlyParticipants.some((participant) =>
+    participant.displayName === "Editor presence name" && !participant.pendingChanges),
+  "a read-only Book collaborator cannot block Publish with an unsaved-change signal");
+
+  const restoredAccessRefresh = listenRoster(owner.provider, (participants) =>
+    participants.some((participant) => participant.displayName === "Editor presence name"));
+  await pool.query("UPDATE account_platform.resource_grants SET role='editor' WHERE id=$1", [GRANT_ID]);
+  await restoredAccessRefresh;
+  let delayNextWriteAccess = false;
+  let nextWriteAccessGate = null;
+  const originalQuery = pool.query.bind(pool);
+  pool.query = (query, ...args) => {
+    if (delayNextWriteAccess && String(query).includes("photobook_collaboration_access")) {
+      delayNextWriteAccess = false;
+      const gate = nextWriteAccessGate;
+      nextWriteAccessGate = null;
+      gate.markStarted();
+      return gate.promise.then(() => originalQuery(query, ...args));
+    }
+    return originalQuery(query, ...args);
+  };
+  const rapidSaveGate = createGate();
+  nextWriteAccessGate = rapidSaveGate;
+  delayNextWriteAccess = true;
+  sendPresence(editor, PAGE_ID, true);
+  await rapidSaveGate.started;
+  const rapidSaveRoster = listenRoster(owner.provider, (participants) =>
+    participants.some((participant) =>
+      participant.displayName === "Editor presence name" && !participant.pendingChanges));
+  sendPresence(editor, PAGE_ID, false);
+  rapidSaveGate.release();
+  await rapidSaveRoster;
+
+  const pendingRoster = listenRoster(owner.provider, (participants) =>
+    participants.some(
+      (participant) =>
+        participant.displayName === "Editor presence name" &&
+        participant.pendingChanges,
+    ),
+  );
+  sendPresence(editor, PAGE_ID, true);
+  const pendingParticipants = await pendingRoster;
+  assert(pendingParticipants.some(
+    (participant) => participant.displayName === "Editor presence name" &&
+      participant.pendingChanges && !participant.isSelf,
+  ), "authorized Book editors see that a collaborator has unsaved changes on their current Page");
+
+  const savedRoster = listenRoster(owner.provider, (participants) =>
+    participants.every((participant) => !participant.pendingChanges),
+  );
+  sendPresence(editor, PAGE_ID, false);
+  await savedRoster;
+
+  const interruptedEditor = makeProvider(EDITOR_PRESENCE_TICKET, url);
+  await interruptedEditor.authenticated;
+  const disconnectDuringAuthGate = createGate();
+  nextWriteAccessGate = disconnectDuringAuthGate;
+  delayNextWriteAccess = true;
+  sendPresence(interruptedEditor, PAGE_ID, true);
+  await disconnectDuringAuthGate.started;
+  const interruptedPendingRoster = listenRoster(owner.provider, (participants) =>
+    participants.some((participant) => participant.displayName === "Editor presence name" &&
+      participant.connectionLost && participant.pendingChanges));
+  interruptedEditor.provider.destroy();
+  await interruptedPendingRoster;
+  disconnectDuringAuthGate.release();
+  await new Promise((resolve) => setImmediate(resolve));
+  const afterInterruptedAuthRoster = listenRoster(owner.provider, (participants) =>
+    participants.some((participant) => participant.connectionLost && participant.pendingChanges));
+  sendPresence(owner, PAGE_ID, true);
+  await afterInterruptedAuthRoster;
+
   const pageTwoRoster = listenRoster(owner.provider, (participants) =>
     participants.some((participant) => participant.pageOrder === 2 && participant.pageTitle === "Page 2"));
-  editor.provider.sendStateless(JSON.stringify({ type: "presence-page", pageId: PAGE2_ID }));
+  sendPresence(editor, PAGE2_ID, false);
   await pageTwoRoster;
 
   const privatePageRoster = listenRoster(editor.provider, (participants) =>
@@ -137,18 +249,53 @@ try {
   await pool.query("UPDATE account_platform.profile_field_grants SET revoked_at=clock_timestamp() WHERE id=$1", [DISPLAY_NAME_GRANT_ID]);
   await hiddenNameRoster;
 
+  const finalReadOnlyAccessRefresh = listenPresence(owner.provider, (message) =>
+    message.hasUnreportedSessions === false);
+  await pool.query("UPDATE account_platform.resource_grants SET role='viewer' WHERE id=$1", [GRANT_ID]);
+  await finalReadOnlyAccessRefresh;
+  const readOnlyUnreportedRoster = listenPresence(owner.provider, (message) =>
+    message.hasUnreportedSessions === false);
+  const readOnlyTab = makeProvider(EDITOR_PRESENCE_TICKET, url);
+  await readOnlyTab.authenticated;
+  const readOnlyUnreportedMessage = await readOnlyUnreportedRoster;
+  assert.equal(readOnlyUnreportedMessage.hasUnreportedSessions, false,
+    "a connected read-only session without a Page report does not block Publish");
+
   const editorClosed = waitFor(editor.provider, "close", undefined, 5000);
+  const readOnlyTabClosed = waitFor(readOnlyTab.provider, "close", undefined, 5000);
   await pool.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1", [GRANT_ID]);
-  await editorClosed;
+  await Promise.all([editorClosed, readOnlyTabClosed]);
   await waitUntil(
     () => (server.hocuspocus.documents.get(documentName)?.getConnectionsCount() ?? 0) === 2,
     `Revoking Book access did not remove only the affected realtime session (count=${server.hocuspocus.documents.get(documentName)?.getConnectionsCount() ?? "unloaded"}, closed=${[...closedProviders].join(",")}, rooms=${[...server.hocuspocus.documents.keys()].join(",")}).`,
   );
 
-  const disconnectedRoster = listenRoster(owner.provider, (participants) => participants.length === 1);
+  const pendingTabRoster = listenRoster(owner.provider, (participants) =>
+    participants.some((participant) => participant.displayName === "Owner presence name" &&
+      participant.pendingChanges && !participant.isSelf));
+  sendPresence(ownerTab, PAGE_ID, true);
+  await pendingTabRoster;
+  const disconnectedRoster = listenRoster(owner.provider, (participants) =>
+    participants.some((participant) => participant.connectionLost && participant.pendingChanges && !participant.isSelf));
   ownerTab.provider.destroy();
   const remainingParticipants = await disconnectedRoster;
-  assert.equal(remainingParticipants.length, 1, "disconnect removes the tab from the ephemeral roster");
+  assert(remainingParticipants.some((participant) => participant.connectionLost && participant.pendingChanges && !participant.isSelf),
+    "disconnect keeps the tab visible as an unverified pending editor until it reconnects or loses access");
+  const siblingUpdateRoster = listenRoster(owner.provider, (participants) =>
+    participants.some((participant) => participant.connectionLost && participant.pendingChanges && !participant.isSelf));
+  sendPresence(owner, PAGE_ID, false);
+  await siblingUpdateRoster;
+  const reconnect = makeProvider(OWNER_PRESENCE_TICKET_2, url);
+  reconnect.clientInstanceId = ownerTab.clientInstanceId;
+  await reconnect.authenticated;
+  const reconnectedRoster = listenRoster(owner.provider, (participants) =>
+    participants.every((participant) => !participant.connectionLost));
+  sendPresence(reconnect, PAGE_ID, false);
+  await reconnectedRoster;
+  const cleanDisconnectRoster = listenRoster(owner.provider, (participants) =>
+    participants.some((participant) => participant.connectionLost && !participant.pendingChanges && !participant.isSelf));
+  reconnect.provider.destroy();
+  await cleanDisconnectRoster;
   await waitUntil(
     () => (server.hocuspocus.documents.get(documentName)?.getConnectionsCount() ?? 0) === 1,
     "Disconnecting a tab did not clean up its Book-presence connection.",
@@ -156,7 +303,8 @@ try {
 
   process.stdout.write(JSON.stringify({ result: "passed", twoTabs: true, crossPage: true,
     privatePageHidden: true, revokedProfileHidden: true, revokedBookClosed: true,
-    disconnectCleanup: true }) + "\n");
+    rapidSaveWon: true, siblingCannotClearPending: true, reconnectReconciles: true,
+    cleanDisconnectRemainsSaved: true, disconnectDuringAuthorizationFailsClosed: true }) + "\n");
 } finally {
   for (const provider of providers) provider.destroy();
   for (const socket of sockets) socket.destroy();

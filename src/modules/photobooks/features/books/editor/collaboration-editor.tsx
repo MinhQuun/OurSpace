@@ -27,6 +27,8 @@ type PresenceParticipant = {
   pageTitle: string | null;
   sessionNumber: number;
   isSelf: boolean;
+  pendingChanges: boolean;
+  connectionLost: boolean;
 };
 type EditorStatus = "connecting" | "offline" | "saving" | "saved" | "error";
 
@@ -36,6 +38,19 @@ function collaborationPath(bookId: string, pageId: string) {
 
 function presencePath(bookId: string) {
   return `/api/photobooks/${encodeURIComponent(bookId)}/presence`;
+}
+
+function getPresenceClientInstanceId(bookId: string) {
+  const key = `photobook-presence-client:${bookId}`;
+  try {
+    const existing = window.sessionStorage.getItem(key);
+    if (existing && /^[0-9a-f-]{36}$/i.test(existing)) return existing;
+    const clientInstanceId = crypto.randomUUID();
+    window.sessionStorage.setItem(key, clientInstanceId);
+    return clientInstanceId;
+  } catch {
+    return crypto.randomUUID();
+  }
 }
 
 function replaceText(sharedText: Y.Text, value: string) {
@@ -74,6 +89,8 @@ export default function PhotobookCollaborationEditor({
   onPendingChange,
   onStatusChange,
   onGenerationChanged,
+  onRemotePendingChange,
+  pendingCanvasDraft,
 }: {
   bookId: string;
   pageId: string;
@@ -85,6 +102,8 @@ export default function PhotobookCollaborationEditor({
   onPendingChange: (pending: boolean) => void;
   onStatusChange: (pageId: string, status: EditorStatus) => void;
   onGenerationChanged: () => void;
+  onRemotePendingChange: (pageId: string, pending: boolean | null) => void;
+  pendingCanvasDraft: boolean;
 }) {
   const [pageTitle, setPageTitle] = useState(title);
   const [pageText, setPageText] = useState(text);
@@ -103,11 +122,33 @@ export default function PhotobookCollaborationEditor({
   const onPendingChangeRef = useRef(onPendingChange);
   const onStatusChangeRef = useRef(onStatusChange);
   const onGenerationChangedRef = useRef(onGenerationChanged);
+  const onRemotePendingChangeRef = useRef(onRemotePendingChange);
+  const editorStatusRef = useRef<EditorStatus>("connecting");
+  const pendingCanvasDraftRef = useRef(pendingCanvasDraft);
+  const presenceProviderRef = useRef<HocuspocusProvider | null>(null);
+  const presenceClientInstanceIdRef = useRef<string | null>(null);
   const documentRef = useRef<Y.Doc | null>(null);
   const undoManagerRef = useRef<Y.UndoManager | null>(null);
 
   useEffect(() => {
+    editorStatusRef.current = status;
+    pendingCanvasDraftRef.current = pendingCanvasDraft;
+    const clientInstanceId = presenceClientInstanceIdRef.current;
+    if (!clientInstanceId) return;
+    presenceProviderRef.current?.sendStateless(
+      JSON.stringify({
+        type: "presence-page",
+        pageId,
+        pendingChanges: status !== "saved" || pendingCanvasDraft,
+        clientInstanceId,
+      }),
+    );
+  }, [pageId, status, pendingCanvasDraft]);
+
+  useEffect(() => {
     let active = true;
+    const clientInstanceId = getPresenceClientInstanceId(bookId);
+    presenceClientInstanceIdRef.current = clientInstanceId;
     let document: Y.Doc | undefined;
     let provider: HocuspocusProvider | undefined;
     let websocket: HocuspocusProviderWebsocket | undefined;
@@ -142,10 +183,39 @@ export default function PhotobookCollaborationEditor({
             return (await getTicket()).token;
           },
         });
+        presenceProviderRef.current = provider;
+        provider.on(
+          "status",
+          ({ status: socketStatus }: { status: string }) => {
+            if (!active) return;
+            if (socketStatus === "disconnected") {
+              onRemotePendingChangeRef.current(pageId, null);
+              return;
+            }
+            if (socketStatus === "connected")
+              provider?.sendStateless(
+                JSON.stringify({
+                  type: "presence-page",
+                  pageId,
+                  pendingChanges:
+                    editorStatusRef.current !== "saved" ||
+                    pendingCanvasDraftRef.current,
+                  clientInstanceId,
+                }),
+              );
+          },
+        );
         provider.on("authenticated", () => {
           if (active)
             provider?.sendStateless(
-              JSON.stringify({ type: "presence-page", pageId }),
+              JSON.stringify({
+                type: "presence-page",
+                pageId,
+                pendingChanges:
+                  editorStatusRef.current !== "saved" ||
+                  pendingCanvasDraftRef.current,
+                clientInstanceId,
+              }),
             );
         });
         provider.on("stateless", ({ payload }: { payload: string }) => {
@@ -154,37 +224,55 @@ export default function PhotobookCollaborationEditor({
             const message = JSON.parse(payload) as {
               type?: string;
               participants?: PresenceParticipant[];
+              hasUnreportedSessions?: boolean;
             };
             if (
               message.type === "book-presence" &&
-              Array.isArray(message.participants)
+              Array.isArray(message.participants) &&
+              typeof message.hasUnreportedSessions === "boolean"
             ) {
-              setPresenceRoster({
-                bookId,
+              const participants = message.participants.filter(
+                (participant) =>
+                  participant &&
+                  (typeof participant.displayName === "string" ||
+                    participant.displayName === null) &&
+                  typeof participant.pendingChanges === "boolean" &&
+                  typeof participant.connectionLost === "boolean",
+              );
+              setPresenceRoster({ bookId, pageId, participants });
+              onRemotePendingChangeRef.current(
                 pageId,
-                participants: message.participants.filter(
-                  (participant) =>
-                    participant &&
-                    (typeof participant.displayName === "string" ||
-                      participant.displayName === null),
-                ),
-              });
+                message.hasUnreportedSessions
+                  ? null
+                  : participants.some((participant) =>
+                      !participant.isSelf && participant.pendingChanges,
+                    ),
+              );
             }
           } catch {
             // Ignore messages that do not match the Book-presence protocol.
           }
         });
         provider.on("authenticationFailed", () => {
-          if (active) setPresenceRoster({ bookId, pageId, participants: [] });
+          if (!active) return;
+          setPresenceRoster({ bookId, pageId, participants: [] });
+          onRemotePendingChangeRef.current(pageId, null);
         });
         provider.attach();
       } catch {
-        if (active) setPresenceRoster({ bookId, pageId, participants: [] });
+        if (!active) return;
+        setPresenceRoster({ bookId, pageId, participants: [] });
+        onRemotePendingChangeRef.current(pageId, null);
       }
     };
     void start();
     return () => {
       active = false;
+      if (presenceProviderRef.current === provider)
+        presenceProviderRef.current = null;
+      if (presenceClientInstanceIdRef.current === clientInstanceId)
+        presenceClientInstanceIdRef.current = null;
+      onRemotePendingChangeRef.current(pageId, null);
       provider?.destroy();
       websocket?.destroy();
       document?.destroy();
@@ -197,12 +285,14 @@ export default function PhotobookCollaborationEditor({
     onPendingChangeRef.current = onPendingChange;
     onStatusChangeRef.current = onStatusChange;
     onGenerationChangedRef.current = onGenerationChanged;
+    onRemotePendingChangeRef.current = onRemotePendingChange;
   }, [
     onSaved,
     onPageChanged,
     onPendingChange,
     onStatusChange,
     onGenerationChanged,
+    onRemotePendingChange,
   ]);
 
   useEffect(() => {
@@ -512,6 +602,13 @@ export default function PhotobookCollaborationEditor({
           return (
             <p role="listitem" key={`${index}-${participant.sessionNumber}`}>
               {name} · {page} · Phiên {participant.sessionNumber}
+              {participant.connectionLost && !participant.isSelf
+                ? participant.pendingChanges
+                  ? " · Mất kết nối; có thay đổi chưa lưu"
+                  : " · Mất kết nối; lần cuối đã lưu"
+                : participant.pendingChanges && !participant.isSelf
+                  ? " · Có thay đổi chưa lưu"
+                  : ""}
             </p>
           );
         })}

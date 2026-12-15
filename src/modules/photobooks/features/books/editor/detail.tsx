@@ -752,6 +752,10 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
     pageId: string;
     status: string;
   } | null>(null);
+  const [remotePendingChanges, setRemotePendingChanges] = useState<{
+    pageId: string;
+    pending: boolean | null;
+  } | null>(null);
   const collaborationStateRef = useRef<{
     pageId: string;
     status: string;
@@ -1044,7 +1048,8 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
       collaborationPending.current ||
       advancedEditorDirty.current ||
       collaborationStateRef.current?.pageId !== displayPage?.id ||
-      collaborationStateRef.current?.status !== "saved"
+      collaborationStateRef.current?.status !== "saved" ||
+      remotePendingForCurrentPage !== false
     )
       return;
     if (
@@ -1116,11 +1121,16 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
 
   const displayPage =
     book.pages.find((page) => page.id === selectedPageId) ?? book.pages[0];
+  const remotePendingForCurrentPage =
+    remotePendingChanges?.pageId === displayPage?.id
+      ? remotePendingChanges.pending
+      : null;
   const canPublish =
     !hasPendingText &&
     !hasCanvasDraft &&
     collaborationState?.pageId === displayPage?.id &&
-    collaborationState?.status === "saved";
+    collaborationState?.status === "saved" &&
+    remotePendingForCurrentPage === false;
   const isReader =
     readerPreview ||
     book.source === "published" ||
@@ -1259,6 +1269,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                 bookRefreshing ||
                 refreshFailed ||
                 changingPageAccess ||
+                remotePendingForCurrentPage !== false ||
                 !canPublish
               }
             >
@@ -1266,7 +1277,11 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
             </button>
             {!canPublish && (
               <p role="status">
-                Chờ đồng bộ và lưu mọi thay đổi trước khi xuất bản.
+                {remotePendingForCurrentPage === true
+                  ? "Người cộng tác còn thay đổi chưa lưu. Chờ trạng thái lưu của họ trước khi xuất bản."
+                  : remotePendingForCurrentPage === false
+                    ? "Chờ đồng bộ và lưu mọi thay đổi trước khi xuất bản."
+                    : "Đang xác minh hoặc kết nối lại trạng thái lưu của người cộng tác."}
               </p>
             )}
           </>
@@ -1455,6 +1470,10 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                     setCollaborationState({ pageId, status });
                   }}
                   onGenerationChanged={onCollaborationGenerationChanged}
+                  onRemotePendingChange={(pageId, pending) =>
+                    setRemotePendingChanges({ pageId, pending })
+                  }
+                  pendingCanvasDraft={hasCanvasDraft}
                 />
                 <PhotobookAdvancedLayoutEditor
                   key={`${displayPage.id}:layout`}
