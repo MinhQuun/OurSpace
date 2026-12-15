@@ -288,6 +288,7 @@ Chỉ mục trạng thái: [04_OURSPACE_REVIEW_FINDINGS.md](../04_OURSPACE_REVIE
 - Severity: MEDIUM
 - Status: VERIFIED_FIXED
 - Final verification (2026-12-13): authorized independent reviewer confirmed the recorded retry/target-binding defect on `99224cd588afa5985f491ac6f929409de18624f4` after verifying [CI #693](https://github.com/MinhQuun/OurSpace/actions/runs/48986129464) SUCCESS, including PostgreSQL and authenticated desktop/mobile regression. Fresh full M01 also passed24/24. This closes this finding's scope, not the broader P0 gaps.
+- Exact-source follow-up (2026-12-15, `5da9bf631709738954c4ae89232e558706e37d97`): independent reviewer confirmed the retained command/target and fresh-lease retry path at this SHA. The authenticated two-session Playwright regression `two authorized Photobook sessions sync durable edits and stop after revoke` passed **2/2** on fresh synthetic DB `ourspace_stage05_rev0034_20261215`, desktop and mobile. It verifies the lost-response retry resends the same command/payload to the same URL, uses a different lease token and increments the Page version once; the selection-change regression also retains the original target. GitHub Actions returned no run for this push, so current-SHA CI remains pending for the Stage 05 closure gate.
 - Affected files: `src/modules/photobooks/features/books/editor/advanced-layout-editor.tsx`
 - Introduced in commit: `8207e32a` (layout command retry path; retained at `a35a17a`)
 - Last reviewed commit: `a35a17a5f480b4a9535dc10bf8ab9076eaac1dd5`
@@ -314,6 +315,7 @@ Chỉ mục trạng thái: [04_OURSPACE_REVIEW_FINDINGS.md](../04_OURSPACE_REVIE
 - Severity: MEDIUM
 - Status: VERIFIED_FIXED
 - Final verification (2026-12-13): authorized independent reviewer confirmed acquire/renew/release wall-clock expiry and contention regressions on `99224cd588afa5985f491ac6f929409de18624f4`, independently verifying [CI #693](https://github.com/MinhQuun/OurSpace/actions/runs/48986129464) SUCCESS with full PostgreSQL/migrations and M01 browser gates.
+- Exact-source follow-up (2026-12-15, `5da9bf631709738954c4ae89232e558706e37d97`): independent reviewer rechecked the migration and contention test and confirmed the recorded scope at this SHA. `MigrationIntegrationTests.test_m01_element_lease_rechecks_session_expiry_after_lock_wait` passed **1/1** against isolated synthetic PostgreSQL; acquire, renew and release all reject after the session expires during lock wait, without changing the lease row. The exact-source push has no CI run; the earlier CI #693 remains historical evidence only.
 - Affected functions: `app_internal.acquire_photobook_element_edit_lease`, `app_internal.renew_photobook_element_edit_lease`, `app_internal.release_photobook_element_edit_lease`
 - Local detection commit: `891601dc9b9aaf3028f3e55041f4f8bd13357dd8`
 - Evidence: In a disposable synthetic database built from that commit, hold the object's advisory lock, start acquire with a valid session, set the session to expire one second later, then release the lock. The result was `expired_session=t; acquire_after_lock_wait=t; live_leases=1`.

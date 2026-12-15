@@ -501,9 +501,9 @@
       "entityType": "task",
       "entityId": "OS-68K8M2",
       "path": "tasks/OS-68K8M2.md",
-      "hash": "f6bdc57118ccbb9bc8ef38c3791c898751b56acbba69b70340c5bed1b2633ea7",
-      "revision": 5,
-      "headHash": "f6bdc57118ccbb9bc8ef38c3791c898751b56acbba69b70340c5bed1b2633ea7"
+      "hash": "96e2dc4de919b058613b31715d0565f268d89a3b2a47fb4e8acb60cee16f66e6",
+      "revision": 6,
+      "headHash": "96e2dc4de919b058613b31715d0565f268d89a3b2a47fb4e8acb60cee16f66e6"
     },
     "task:OS-6G0Z63": {
       "entityType": "task",
@@ -2165,9 +2165,9 @@
       "entityType": "task",
       "entityId": "OS-VJZ305",
       "path": "tasks/OS-VJZ305.md",
-      "hash": "8b75b576c89e6d2e1a438d6dd7c4deae29dbe85fb55305564cfc376f8a93805d",
-      "revision": 2,
-      "headHash": "8b75b576c89e6d2e1a438d6dd7c4deae29dbe85fb55305564cfc376f8a93805d"
+      "hash": "96ba7081aee741ef6174b8437fd8cd8a39805826a23e6ca903b20c90d7ce3dcb",
+      "revision": 3,
+      "headHash": "96ba7081aee741ef6174b8437fd8cd8a39805826a23e6ca903b20c90d7ce3dcb"
     },
     "task:OS-VM9ZBW": {
       "entityType": "task",

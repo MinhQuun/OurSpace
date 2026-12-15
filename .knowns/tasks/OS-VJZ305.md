@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:33.189Z'
-updatedAt: '2026-12-14T12:40:56.004Z'
+updatedAt: '2026-12-15T02:38:24.719Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -25,9 +25,9 @@ PB12 §5.14 requires permission-change history. Current shared PermissionPanel/S
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The Book owner can read a chronological history of Book grant/revoke, publish-permission and Page access-mode changes for that Book; non-owners and other modules cannot read it.
-- [ ] #2 History entries identify the changed permission type, affected Book/Page or grantee, and timestamp using current supported data, without exposing private Page content or unrelated audit events.
-- [ ] #3 Synthetic PostgreSQL/API tests cover Book owner allow, non-owner deny, supported permission event types, pagination/empty state, and isolation from unrelated resource/module events.
+- [x] #1 The Book owner can read a chronological history of Book grant/revoke, publish-permission and Page access-mode changes for that Book; non-owners and other modules cannot read it.
+- [x] #2 History entries identify the changed permission type, affected Book/Page or grantee, and timestamp using current supported data, without exposing private Page content or unrelated audit events.
+- [x] #3 Synthetic PostgreSQL/API tests cover Book owner allow, non-owner deny, supported permission event types, pagination/empty state, and isolation from unrelated resource/module events.
 - [ ] #4 Authenticated desktop/mobile UI presents the owner history and its empty/loading/error states; targeted lint/typecheck/build and independent final-source review/CI pass.
 <!-- AC:END -->
 
@@ -36,4 +36,10 @@ PB12 §5.14 requires permission-change history. Current shared PermissionPanel/S
 <!-- SECTION:PLAN:BEGIN -->
 1) Trace the current M01 Book sharing, Page access and publish-permission commands into the platform audit boundary; define the exact history fields that an owning Book user may see. 2) Add an owner/session-checked database read that returns only M01 Photobook grant/revoke, publish-permission and Page-access events for the selected Book, with no unrelated module events or private content. 3) Expose the read through the existing Photobook service/API and show it in the owner permission panel with a clear empty/loading/error state. 4) Add synthetic PostgreSQL and authenticated desktop/mobile positive/negative coverage for all supported permission changes and non-owner denial. 5) Run focused checks, independent review and final-source CI before closure.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Implemented in 5da9bf631709738954c4ae89232e558706e37d97 and pushed to origin/master. PostgreSQL integration test MigrationIntegrationTests.test_m01_photobook_private_create_list_and_opening_page passed 1/1 on the migration, including owner allow/non-owner deny, Book grant/revoke, publish grant/revoke, Page access, empty/pagination and resource/module isolation. Authenticated book-sharing E2E passed desktop/mobile 2/2 on fresh synthetic DB ourspace_stage05_m01perm_20261215b4. Targeted service/HTTP tests 85/85, lint, typecheck and build (111 routes) passed. Independent reviewer approved source scope at exact SHA 5da9bf6. GitHub Actions returned no workflow runs for push; workflow_dispatch is the only configured trigger, so final-source CI is pending and AC 4 remains unchecked.
+<!-- SECTION:NOTES:END -->
 
