@@ -1,7 +1,7 @@
 ---
 id: OS-W9V7EB
 title: Stage05.91 — preview confirm and recover Book orientation changes
-status: todo
+status: in-progress
 priority: high
 labels:
   - stage05
@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:02.375Z'
-updatedAt: '2026-12-12T23:08:02.375Z'
+updatedAt: '2026-12-15T03:14:11.893Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -26,5 +26,23 @@ M01 §6.2 and EX-25 require later Portrait/Landscape changes with preview, confi
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
+- [x] #1 The owner and authorized editors can preview the target Portrait or Landscape page shape before any mutation, with the number of affected pages and a warning that elements will not be automatically cropped or removed.
+- [x] #2 Applying an orientation requires explicit confirmation and the current Book version; stale versions conflict, and all Page content, element geometry, media references, and immutable Published snapshots remain unchanged.
+- [x] #3 The previous orientation can be restored through an authorized, idempotent recovery command; the new orientation is reflected consistently in the Book overview, Reader, and PDF output.
+- [ ] #4 Synthetic PostgreSQL/API tests and authenticated desktop/mobile E2E cover preview, allow/deny, confirm, stale-version conflict, restore, and Reader/PDF consistency; independent review and final-source CI pass.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Inspect approved M01 §6.2/EX-25, the Photobook model, Reader/PDF sizing and existing versioned mutation/recovery patterns. 2. Design an owner-authorized, versioned orientation command that previews changes, requires explicit confirmation, preserves all Page element data without cropping, records a restorable prior state and rejects stale writes. 3. Add service/HTTP/database tests and a desktop/mobile authenticated flow covering preview, confirm, conflict, restore and Reader/PDF consistency. 4. Run focused gates on a fresh synthetic database, then commit/push only Stage 05 files and request independent review; exact-source CI is a separate required closure gate.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-15 implementation checkpoint: Added migration 0265 with version-fenced orientation mutation, current owner/editor authorization, idempotent receipts, and recovery records that any currently authorized Book owner/editor can restore; unauthorized accounts are denied. The Book Pages and immutable Published snapshot are untouched, and changing a Published Book moves the live Book to Draft while preserving its publication. Added authenticated editor preview/confirm/recovery UI and GET/PATCH/POST handlers. Focused synthetic PostgreSQL test passed 1/1, including editor change, owner restore, outsider denial, stale version, unconfirmed request, replay, and exact Page/publication preservation. Photobook service + HTTP tests passed 87/87; typecheck, targeted ESLint and production build (111 routes) passed. Authenticated source-selection E2E with orientation assertions passed desktop/mobile 2/2 on fresh synthetic `ourspace_stage05_orientation_20261215b`; it checks affected Page count and no-crop warning, Draft orientation in overview/PDF, immutable Published portrait Reader, landscape PDF MediaBox, restore and unchanged Page/snapshot rows. Exact-source commit review and CI remain open, so the task and ACs stay in-progress.
+
+The 2026-12-15 focused evidence above now verifies AC1 through AC3. AC4 remains unchecked until independent review and exact-source CI are available.
+<!-- SECTION:NOTES:END -->
 

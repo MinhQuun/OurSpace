@@ -371,6 +371,152 @@ export class PhotobookService {
       })),
     };
   }
+  async orientationRecoveryList(session: string, bookId: string) {
+    if (!uuid(bookId)) throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{
+        id: string;
+        previous_orientation: "portrait" | "landscape";
+        applied_orientation: "portrait" | "landscape";
+        created_at: Date;
+      }>(
+        "SELECT * FROM app_internal.list_photobook_orientation_recoveries($1,$2)",
+        [sessionDigest(session), bookId],
+      );
+      return result.rows;
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (reason === "denied" || reason === "invalid_input")
+        throw new AuthProviderError(reason);
+      const code = (error as { code?: string }).code;
+      if (code === "42501") throw new AuthProviderError("denied");
+      if (code === "22023") throw new AuthProviderError("invalid_input");
+      throw error;
+    }
+  }
+
+  async changeOrientation(session: string, bookId: string, input: unknown) {
+    const tokenHash = sessionDigest(session);
+    if (
+      !uuid(bookId) ||
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input)
+    )
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some(
+        (key) =>
+          !["commandId", "expectedVersion", "orientation", "confirmed"].includes(
+            key,
+          ),
+      ) ||
+      !uuid(value.commandId) ||
+      typeof value.expectedVersion !== "string" ||
+      !/^[1-9]\d*$/.test(value.expectedVersion) ||
+      (value.orientation !== "portrait" && value.orientation !== "landscape") ||
+      value.confirmed !== true
+    )
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{
+        orientation: "portrait" | "landscape";
+        book_version: string | number;
+        recovery_id: string;
+      }>(
+        "SELECT * FROM app_internal.set_photobook_orientation($1,$2,$3,$4,$5,$6)",
+        [
+          tokenHash,
+          value.commandId,
+          bookId,
+          value.expectedVersion,
+          value.orientation,
+          value.confirmed,
+        ],
+      );
+      const row = result.rows[0];
+      if (!row?.recovery_id) throw new AuthProviderError("denied");
+      return {
+        orientation: row.orientation,
+        version: String(row.book_version),
+        recoveryId: row.recovery_id,
+      };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (reason === "denied" || reason === "invalid_input")
+        throw new AuthProviderError(reason);
+      if (reason === "conflict") throw new AuthProviderError("conflict");
+      const code = (error as { code?: string }).code;
+      if (code === "22023") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
+  async restoreOrientation(session: string, bookId: string, input: unknown) {
+    const tokenHash = sessionDigest(session);
+    if (
+      !uuid(bookId) ||
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input)
+    )
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some(
+        (key) =>
+          !["commandId", "expectedVersion", "recoveryId", "confirmed"].includes(
+            key,
+          ),
+      ) ||
+      !uuid(value.commandId) ||
+      typeof value.expectedVersion !== "string" ||
+      !/^[1-9]\d*$/.test(value.expectedVersion) ||
+      !uuid(value.recoveryId) ||
+      value.confirmed !== true
+    )
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{
+        orientation: "portrait" | "landscape";
+        book_version: string | number;
+        recovery_id: string;
+      }>(
+        "SELECT * FROM app_internal.restore_photobook_orientation($1,$2,$3,$4,$5,$6)",
+        [
+          tokenHash,
+          value.commandId,
+          bookId,
+          value.expectedVersion,
+          value.recoveryId,
+          value.confirmed,
+        ],
+      );
+      const row = result.rows[0];
+      if (!row?.recovery_id) throw new AuthProviderError("denied");
+      return {
+        orientation: row.orientation,
+        version: String(row.book_version),
+        recoveryId: row.recovery_id,
+      };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (reason === "denied" || reason === "invalid_input")
+        throw new AuthProviderError(reason);
+      if (reason === "conflict") throw new AuthProviderError("conflict");
+      const code = (error as { code?: string }).code;
+      if (code === "22023") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
   async transitionLifecycle(
     session: string,
     bookId: string,

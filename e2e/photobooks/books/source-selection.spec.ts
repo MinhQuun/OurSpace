@@ -411,6 +411,99 @@ test("M01 selects authorized Draft and Published sources without leaking private
       "SELECT COALESCE(jsonb_agg(to_jsonb(page) ORDER BY page.id),'[]'::jsonb) AS pages FROM photobooks.pages page WHERE book_id=$1",
       [bookId],
     )).rows[0].pages).toEqual(pagesBefore);
+
+    await context.clearCookies();
+    await context.addCookies([{
+      name: "ourspace_session",
+      value: `${sessions[0]}:${tokens[0]}`,
+      url: "http://127.0.0.1:3103",
+      httpOnly: true,
+      sameSite: "Lax",
+    }]);
+    const orientationPreview = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/orientation`) &&
+      response.request().method() === "GET",
+    );
+    await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
+    const orientationButton = page.getByRole("button", { name: "Xem trước đổi khổ" });
+    await expect(orientationButton).toBeVisible();
+    await orientationPreview;
+    await orientationButton.click();
+    const orientationDialog = page.getByRole("dialog", { name: "Xem trước đổi khổ sách" });
+    await expect(orientationDialog.getByText(/Book có 3 trang/)).toBeVisible();
+    await expect(orientationDialog.getByText(/không tự cắt ảnh hoặc xóa chữ/)).toBeVisible();
+    await expect(orientationDialog.getByText("Hiện tại: khổ Dọc")).toBeVisible();
+    await expect(orientationDialog.getByText("Sau khi đổi: khổ Ngang")).toBeVisible();
+    const pagesBeforeOrientation = (await db.query(
+      "SELECT COALESCE(jsonb_agg(to_jsonb(page) ORDER BY page.id),'[]'::jsonb) AS pages FROM photobooks.pages page WHERE book_id=$1",
+      [bookId],
+    )).rows[0].pages;
+    const publicationBeforeOrientation = (await db.query(
+      "SELECT id,pages FROM photobooks.photobook_publications WHERE id=$1",
+      [publicationId],
+    )).rows[0];
+    const orientationChangeResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/orientation`) &&
+      response.request().method() === "PATCH",
+    );
+    await orientationDialog.getByRole("button", { name: "Xác nhận đổi khổ" }).click();
+    expect((await orientationChangeResponse).status()).toBe(200);
+    await expect(page.getByRole("main").getByText(/Bản nháp hiện tại · Khổ ngang/)).toBeVisible();
+    expect((await db.query("SELECT orientation FROM photobooks.photobooks WHERE id=$1", [bookId])).rows[0].orientation).toBe("landscape");
+    expect((await db.query(
+      "SELECT COALESCE(jsonb_agg(to_jsonb(page) ORDER BY page.id),'[]'::jsonb) AS pages FROM photobooks.pages page WHERE book_id=$1",
+      [bookId],
+    )).rows[0].pages).toEqual(pagesBeforeOrientation);
+    expect((await db.query(
+      "SELECT id,pages FROM photobooks.photobook_publications WHERE id=$1",
+      [publicationId],
+    )).rows[0]).toEqual(publicationBeforeOrientation);
+
+    await page.getByLabel("Chọn ấn bản để đọc").selectOption("published");
+    await expect(page.getByRole("main").getByText(/Ấn bản đã xuất bản · Khổ dọc/)).toBeVisible();
+    await expect(page.locator("[data-reader-canvas]")).toHaveAttribute("data-orientation", "portrait");
+    const pdfChoiceAfterOrientation = page.getByLabel("Chọn nguồn nội dung PDF");
+    await pdfChoiceAfterOrientation.selectOption("draft");
+    await expect(page.locator('[data-pdf-export] [data-orientation="landscape"]')).toBeVisible();
+    const pdfOrientationPreparation = page.waitForResponse((response) =>
+      response.url().includes(`/api/photobooks/${bookId}?source=draft`) &&
+      response.request().method() === "GET",
+    );
+    await page.getByRole("button", { name: "Kiểm tra và chuẩn bị PDF" }).click();
+    expect((await pdfOrientationPreparation).status()).toBe(200);
+    const orientationPrintButton = page.getByRole("button", { name: "In / lưu PDF" });
+    await expect(orientationPrintButton).toBeEnabled();
+    await page.evaluate(() => {
+      window.print = () => document.body.setAttribute("data-orientation-print", "true");
+    });
+    await orientationPrintButton.click();
+    await expect(page.locator("body")).toHaveAttribute("data-orientation-print", "true");
+    const orientationPdf = await page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true });
+    const mediaBox = orientationPdf.toString("latin1").match(/\/MediaBox\s+\[([^\]]+)\]/);
+    expect(mediaBox).not.toBeNull();
+    const dimensions = mediaBox?.[1].trim().split(/\s+/).map(Number);
+    expect(dimensions?.[2]).toBeGreaterThan(dimensions?.[3] ?? 0);
+    await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+
+    await page.getByLabel("Chọn ấn bản để đọc").selectOption("draft");
+    await page.getByRole("button", { name: "Mở bản nháp để chỉnh sửa" }).click();
+    await expect(page.getByRole("button", { name: "Khôi phục khổ trước" })).toBeVisible();
+    const orientationRestoreResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/orientation`) &&
+      response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Khôi phục khổ trước" }).click();
+    expect((await orientationRestoreResponse).status()).toBe(200);
+    await expect(page.getByRole("main").getByText(/Bản nháp hiện tại · Khổ dọc/)).toBeVisible();
+    expect((await db.query("SELECT orientation FROM photobooks.photobooks WHERE id=$1", [bookId])).rows[0].orientation).toBe("portrait");
+    expect((await db.query(
+      "SELECT COALESCE(jsonb_agg(to_jsonb(page) ORDER BY page.id),'[]'::jsonb) AS pages FROM photobooks.pages page WHERE book_id=$1",
+      [bookId],
+    )).rows[0].pages).toEqual(pagesBeforeOrientation);
+    expect((await db.query(
+      "SELECT id,pages FROM photobooks.photobook_publications WHERE id=$1",
+      [publicationId],
+    )).rows[0]).toEqual(publicationBeforeOrientation);
   } finally {
     await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [sessions]);
     if (bookId) await db.query("UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=$1", [bookId]);

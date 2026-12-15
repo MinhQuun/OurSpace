@@ -84,6 +84,9 @@ export function photobookHttpHandler(deps: {
         | "setPublishGrant"
         | "publishGrantState"
         | "permissionHistory"
+        | "orientationRecoveryList"
+        | "changeOrientation"
+        | "restoreOrientation"
         | "updatePageText"
         | "updatePageLayout"
         | "acquirePageElementEditLease"
@@ -369,6 +372,61 @@ export function photobookHttpHandler(deps: {
           bookId,
         );
         return state ? json(state) : json({ error: "not_found" }, 404);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async orientationGET(request: NextRequest, bookId: string) {
+      try {
+        const access = await authorize(request, false);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.orientationRecoveryList)
+          return json({ error: "unavailable" }, 503);
+        const recoveries = await deps.photobooks.orientationRecoveryList(
+          access.session,
+          bookId,
+        );
+        return json({ recoveries });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async orientationPATCH(request: NextRequest, bookId: string) {
+      try {
+        const access = await authorize(request, true, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.changeOrientation)
+          return json({ error: "unavailable" }, 503);
+        const value = await body(request);
+        const result = await deps.photobooks.changeOrientation(
+          access.session,
+          bookId,
+          value,
+        );
+        return json(result);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async orientationRestorePOST(request: NextRequest, bookId: string) {
+      try {
+        const access = await authorize(request, true, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.restoreOrientation)
+          return json({ error: "unavailable" }, 503);
+        const value = await body(request);
+        const result = await deps.photobooks.restoreOrientation(
+          access.session,
+          bookId,
+          value,
+        );
+        return json(result);
       } catch (error) {
         return failure(error);
       }

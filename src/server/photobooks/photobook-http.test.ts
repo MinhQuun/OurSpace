@@ -31,6 +31,24 @@ function createHandler(options?: {
     setPublishGrant: vi.fn(async () => undefined),
     publishGrantState: vi.fn(async () => ({ version: "7", grants: [] })),
     permissionHistory: vi.fn(async () => ({ totalCount: 1, entries: [] })),
+    orientationRecoveryList: vi.fn(async () => [
+      {
+        id: "30000000-0000-4000-8000-000000000001",
+        previous_orientation: "portrait",
+        applied_orientation: "landscape",
+        created_at: "2026-12-15T00:00:00.000Z",
+      },
+    ]),
+    changeOrientation: vi.fn(async (_session, _bookId, input) => ({
+      orientation: input.orientation,
+      version: "8",
+      recoveryId: "30000000-0000-4000-8000-000000000001",
+    })),
+    restoreOrientation: vi.fn(async () => ({
+      orientation: "portrait",
+      version: "9",
+      recoveryId: "30000000-0000-4000-8000-000000000001",
+    })),
     transitionLifecycle: vi.fn(async (_session, id, input) => ({
       bookId: id,
       action: input.action,
@@ -378,6 +396,115 @@ describe("photobook HTTP boundary", () => {
     expect(unauthenticated.photobooks.permissionHistory).not.toHaveBeenCalled();
   });
 
+  it("authenticates and budgets orientation preview, apply, and restore", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const preview = await handler.orientationGET(
+      request(`/api/photobooks/${bookId}/orientation`),
+      bookId,
+    );
+    expect(preview.status).toBe(200);
+    expect(preview.headers.get("cache-control")).toBe("no-store");
+    expect(await preview.json()).toEqual({
+      recoveries: [
+        {
+          id: "30000000-0000-4000-8000-000000000001",
+          previous_orientation: "portrait",
+          applied_orientation: "landscape",
+          created_at: "2026-12-15T00:00:00.000Z",
+        },
+      ],
+    });
+    expect(photobooks.orientationRecoveryList).toHaveBeenCalledWith(
+      "A".repeat(43),
+      bookId,
+    );
+    expect(budgets.consumeRequest).toHaveBeenLastCalledWith(
+      "A".repeat(43),
+      "photobook_read",
+    );
+
+    const change = await handler.orientationPATCH(
+      request(`/api/photobooks/${bookId}/orientation`, {
+        method: "PATCH",
+        body: {
+          commandId: "10000000-0000-4000-8000-000000000001",
+          expectedVersion: "7",
+          orientation: "landscape",
+          confirmed: true,
+        },
+      }),
+      bookId,
+    );
+    expect(change.status).toBe(200);
+    expect(await change.json()).toEqual({
+      orientation: "landscape",
+      version: "8",
+      recoveryId: "30000000-0000-4000-8000-000000000001",
+    });
+    expect(photobooks.changeOrientation).toHaveBeenCalledWith(
+      "A".repeat(43),
+      bookId,
+      {
+        commandId: "10000000-0000-4000-8000-000000000001",
+        expectedVersion: "7",
+        orientation: "landscape",
+        confirmed: true,
+      },
+    );
+
+    const restore = await handler.orientationRestorePOST(
+      request(`/api/photobooks/${bookId}/orientation`, {
+        method: "POST",
+        body: {
+          commandId: "10000000-0000-4000-8000-000000000002",
+          expectedVersion: "8",
+          recoveryId: "30000000-0000-4000-8000-000000000001",
+          confirmed: true,
+        },
+      }),
+      bookId,
+    );
+    expect(restore.status).toBe(200);
+    expect(await restore.json()).toEqual({
+      orientation: "portrait",
+      version: "9",
+      recoveryId: "30000000-0000-4000-8000-000000000001",
+    });
+    expect(photobooks.restoreOrientation).toHaveBeenCalledWith(
+      "A".repeat(43),
+      bookId,
+      {
+        commandId: "10000000-0000-4000-8000-000000000002",
+        expectedVersion: "8",
+        recoveryId: "30000000-0000-4000-8000-000000000001",
+        confirmed: true,
+      },
+    );
+
+    const denied = createHandler({ authenticated: false });
+    const deniedResponse = await denied.handler.orientationGET(
+      request(`/api/photobooks/${bookId}/orientation`),
+      bookId,
+    );
+    expect(deniedResponse.status).toBe(401);
+    expect(denied.photobooks.orientationRecoveryList).not.toHaveBeenCalled();
+
+    const throttled = createHandler({ allowed: false });
+    const throttledResponse = await throttled.handler.orientationPATCH(
+      request(`/api/photobooks/${bookId}/orientation`, {
+        method: "PATCH",
+        body: {
+          commandId: "10000000-0000-4000-8000-000000000001",
+          expectedVersion: "7",
+          orientation: "landscape",
+          confirmed: true,
+        },
+      }),
+      bookId,
+    );
+    expect(throttledResponse.status).toBe(429);
+    expect(throttled.photobooks.changeOrientation).not.toHaveBeenCalled();
+  });
   it("issues a scoped collaboration ticket only after authenticated same-origin authorization", async () => {
     const { handler, photobooks, budgets } = createHandler();
     const pageId = "40000000-0000-4000-8000-000000000002";

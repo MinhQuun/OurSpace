@@ -4097,6 +4097,75 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background(repeat('a',64),'{reset}','{book}','{page}',2,NULL,true);",self.database),page)
         self.assertEqual(sql(f"SELECT version::text||':'||(content ? 'background')||':'||(content->'elements'->0->>'emoji') FROM photobooks.pages WHERE id='{page}';",self.database),'3:false:❤️')
 
+    def test_m01_photobook_orientation_change_is_versioned_recoverable_and_non_destructive(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        editor='10000000-0000-4000-8000-000000000002'
+        outsider=str(uuid.uuid4())
+        invitation,space=[str(uuid.uuid4()) for _ in range(2)]
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO account_platform.accounts(id,state) VALUES ('{outsider}','active');",self.database)
+        for actor,token in [(owner,'a'),(editor,'b'),(outsider,'c')]:
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        sql(f"""BEGIN;
+            INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('d',64));
+            UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{editor}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+            UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+            INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+            INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{editor}',2);
+            COMMIT;""",self.database)
+        role='photobook_orientation_'+uuid.uuid4().hex
+        functions=(
+            "app_internal.register_photobook(text,uuid,text,text,text),"
+            "app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),"
+            "app_internal.set_photobook_orientation(text,uuid,uuid,bigint,text,boolean),"
+            "app_internal.restore_photobook_orientation(text,uuid,uuid,bigint,uuid,boolean),"
+            "app_internal.list_photobook_orientation_recoveries(text,uuid)"
+        )
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION {functions} TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Orientation book',NULL,'portrait');",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{book}','{owner}','{editor}','{space}','editor');",self.database)
+        page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        text_id,image_id=[str(uuid.uuid4()) for _ in range(2)]
+        sql(f"""UPDATE photobooks.pages SET content=jsonb_build_object('elements',jsonb_build_array(
+            jsonb_build_object('id','{text_id}','type','text','text','Keep this text','x',17,'y',29,'width',280,'height',60),
+            jsonb_build_object('id','{image_id}','type','image','mediaId','media-fixture','variantId','variant-fixture','x',41,'y',53,'width',120,'height',90)
+        )) WHERE id='{page}';""",self.database)
+        page_before=sql(f"SELECT row_to_json(p)::text FROM photobooks.pages p WHERE id='{page}';",self.database)
+        publish_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
+        publication=sql(f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('a',64),'{uuid.uuid4()}','{book}',{publish_version},true);",self.database)
+        published_before=sql(f"SELECT row_to_json(p)::text FROM photobooks.photobook_publications p WHERE id='{publication}';",self.database)
+        version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
+        change_command=str(uuid.uuid4())
+        change=f"SET ROLE {role}; SELECT * FROM app_internal.set_photobook_orientation(repeat('b',64),'{change_command}','{book}',{version},'landscape',true);"
+        change_result=sql(change,self.database)
+        self.assertEqual(sql(change,self.database),change_result)
+        orientation,recovery_id=change_result.split('|')[0],change_result.split('|')[2]
+        self.assertEqual(orientation,'landscape')
+        current_version=int(change_result.split('|')[1])
+        self.assertEqual(sql(f"SELECT orientation||':'||status FROM photobooks.photobooks WHERE id='{book}';",self.database),'landscape:draft')
+        self.assertEqual(sql(f"SELECT row_to_json(p)::text FROM photobooks.pages p WHERE id='{page}';",self.database),page_before)
+        self.assertEqual(sql(f"SELECT row_to_json(p)::text FROM photobooks.photobook_publications p WHERE id='{publication}';",self.database),published_before)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_photobook_orientation_recoveries(repeat('b',64),'{book}');",self.database),'1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT * FROM app_internal.set_photobook_orientation(repeat('a',64),'{uuid.uuid4()}','{book}',{version},'portrait',true);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT * FROM app_internal.set_photobook_orientation(repeat('a',64),'{uuid.uuid4()}','{book}',{current_version},'portrait',false);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_photobook_orientation_recoveries(repeat('c',64),'{book}');",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT * FROM app_internal.set_photobook_orientation(repeat('c',64),'{uuid.uuid4()}','{book}',{current_version},'portrait',true);",self.database)
+        restore_command=str(uuid.uuid4())
+        restore=f"SET ROLE {role}; SELECT * FROM app_internal.restore_photobook_orientation(repeat('a',64),'{restore_command}','{book}',{current_version},'{recovery_id}',true);"
+        restored=sql(restore,self.database)
+        self.assertEqual(sql(restore,self.database),restored)
+        self.assertEqual(restored.split('|')[0],'portrait')
+        self.assertEqual(sql(f"SELECT orientation||':'||status FROM photobooks.photobooks WHERE id='{book}';",self.database),'portrait:draft')
+        self.assertEqual(sql(f"SELECT row_to_json(p)::text FROM photobooks.pages p WHERE id='{page}';",self.database),page_before)
+        self.assertEqual(sql(f"SELECT row_to_json(p)::text FROM photobooks.photobook_publications p WHERE id='{publication}';",self.database),published_before)
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.orientation_recoveries WHERE id='{recovery_id}' AND restored_at IS NOT NULL;",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id IN ('{change_command}','{restore_command}');",self.database),'2')
     def test_m01_canvas_layer_delete_and_restore_preserves_protected_elements(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'

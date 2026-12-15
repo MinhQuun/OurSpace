@@ -341,6 +341,134 @@ describe("PhotobookService", () => {
       ).rejects.toMatchObject({ kind });
     }
   });
+  it("validates Book orientation change and recovery commands", async () => {
+    const recoveryId = "30000000-0000-4000-8000-000000000001";
+    const changeInput = {
+      commandId,
+      expectedVersion: "7",
+      orientation: "landscape",
+      confirmed: true,
+    };
+    query.mockResolvedValueOnce({
+      rows: [
+        {
+          orientation: "landscape",
+          book_version: 8,
+          recovery_id: recoveryId,
+        },
+      ],
+    });
+    await expect(
+      service.changeOrientation(token, bookId, changeInput),
+    ).resolves.toEqual({
+      orientation: "landscape",
+      version: "8",
+      recoveryId,
+    });
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT * FROM app_internal.set_photobook_orientation($1,$2,$3,$4,$5,$6)",
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        "7",
+        "landscape",
+        true,
+      ],
+    );
+
+    query.mockReset();
+    query.mockResolvedValueOnce({
+      rows: [
+        {
+          id: recoveryId,
+          previous_orientation: "portrait",
+          applied_orientation: "landscape",
+          created_at: new Date("2026-12-15T00:00:00.000Z"),
+        },
+      ],
+    });
+    await expect(
+      service.orientationRecoveryList(token, bookId),
+    ).resolves.toEqual([
+      {
+        id: recoveryId,
+        previous_orientation: "portrait",
+        applied_orientation: "landscape",
+        created_at: new Date("2026-12-15T00:00:00.000Z"),
+      },
+    ]);
+
+    query.mockReset();
+    query.mockResolvedValueOnce({
+      rows: [
+        {
+          orientation: "portrait",
+          book_version: "9",
+          recovery_id: recoveryId,
+        },
+      ],
+    });
+    await expect(
+      service.restoreOrientation(token, bookId, {
+        commandId,
+        expectedVersion: "8",
+        recoveryId,
+        confirmed: true,
+      }),
+    ).resolves.toEqual({
+      orientation: "portrait",
+      version: "9",
+      recoveryId,
+    });
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT * FROM app_internal.restore_photobook_orientation($1,$2,$3,$4,$5,$6)",
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        "8",
+        recoveryId,
+        true,
+      ],
+    );
+
+    query.mockReset();
+    for (const change of [
+      { expectedVersion: 0 },
+      { expectedVersion: "7x" },
+      { orientation: "square" },
+      { confirmed: false },
+      { actorId: bookId },
+    ]) {
+      await expect(
+        service.changeOrientation(token, bookId, {
+          ...changeInput,
+          ...change,
+        }),
+      ).rejects.toMatchObject({ kind: "invalid_input" });
+    }
+    await expect(
+      service.restoreOrientation(token, bookId, {
+        commandId,
+        expectedVersion: "8",
+        recoveryId: "invalid",
+        confirmed: true,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+
+    for (const [code, kind] of [
+      ["42501", "denied"],
+      ["40001", "conflict"],
+      ["22023", "invalid_input"],
+    ] as const) {
+      query.mockRejectedValueOnce({ code });
+      await expect(
+        service.changeOrientation(token, bookId, changeInput),
+      ).rejects.toMatchObject({ kind });
+    }
+  });
 
   it("restores an owner publication through a confirmed versioned database command", async () => {
     const publicationId = "30000000-0000-4000-8000-000000000002";

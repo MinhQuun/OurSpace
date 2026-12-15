@@ -1,0 +1,107 @@
+.panel {
+  display: grid;
+  gap: 0.75rem;
+  margin-block: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--line, #d8d2c8);
+  border-radius: 1rem;
+  background: var(--surface, #fffdf9);
+}
+
+.panel h2,
+.panel h3,
+.panel p {
+  margin: 0;
+}
+
+.panel button {
+  min-height: 2.75rem;
+  padding: 0.55rem 0.9rem;
+  border: 1px solid currentColor;
+  border-radius: 0.7rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.panel button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.recoveries,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.recoveries {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+
+.recoveries li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.backdrop {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: 1rem;
+  background: rgb(26 28 31 / 62%);
+}
+
+.dialog {
+  display: grid;
+  gap: 1rem;
+  width: min(58rem, 100%);
+  max-height: min(90dvh, 54rem);
+  overflow: auto;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border-radius: 1.25rem;
+  background: var(--surface, #fffdf9);
+  box-shadow: 0 1.5rem 5rem rgb(0 0 0 / 30%);
+}
+
+.dialog h2,
+.dialog h3,
+.dialog p {
+  margin: 0;
+}
+
+.previewGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.previewGrid > div {
+  display: grid;
+  align-content: start;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.actions {
+  justify-content: flex-end;
+}
+
+@media (max-width: 38rem) {
+  .previewGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dialog {
+    max-height: 94dvh;
+  }
+}

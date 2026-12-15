@@ -2253,9 +2253,9 @@
       "entityType": "task",
       "entityId": "OS-W9V7EB",
       "path": "tasks/OS-W9V7EB.md",
-      "hash": "7cad5a1745f55f961c8ce69fbf88cf3a38cc1ce6aeb0fc6dd6bb69e4af721331",
-      "revision": 1,
-      "headHash": "7cad5a1745f55f961c8ce69fbf88cf3a38cc1ce6aeb0fc6dd6bb69e4af721331"
+      "hash": "bdb0c347f0ff17adc9669ff98fa05d76528d0a7214fce959b0e2810069dee9ad",
+      "revision": 6,
+      "headHash": "bdb0c347f0ff17adc9669ff98fa05d76528d0a7214fce959b0e2810069dee9ad"
     },
     "task:OS-WK4724": {
       "entityType": "task",

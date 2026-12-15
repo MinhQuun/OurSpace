@@ -14,6 +14,7 @@ import PublicationHistory from "../history/publication-history";
 import PhotobookReaderCanvas from "../reader/page-canvas";
 import PhotobookPublishPermissionManager from "../permissions/publish-permission-manager";
 import PhotobookPermissionHistory from "../permissions/permission-history";
+import PhotobookOrientationManager from "./orientation-manager";
 
 type TextElement = {
   id: string;
@@ -1192,6 +1193,16 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
             bookId={book.id}
             hasUnconfirmedChanges={hasPendingText || hasCanvasDraft}
             onRestored={loadBook}
+          />
+        )}
+        {!isReader && book.source === "draft" && book.can_edit && (
+          <PhotobookOrientationManager
+            key={`orientation:${book.id}`}
+            bookId={book.id}
+            orientation={book.orientation}
+            version={book.version}
+            pages={book.pages}
+            onRefresh={loadBook}
           />
         )}
         {book.sourceOptions.draft && book.sourceOptions.published && (
