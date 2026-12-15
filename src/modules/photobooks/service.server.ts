@@ -214,6 +214,123 @@ export class PhotobookService {
     return { publications: rows, nextBefore };
   }
 
+
+  async draftRevisionHistory(
+    session: string,
+    bookId: string,
+    before: string | null,
+  ) {
+    const tokenHash = sessionDigest(session);
+    if (
+      !uuid(bookId) ||
+      (before !== null &&
+        (!/^[1-9][0-9]{0,18}$/.test(before) ||
+          (before.length === 19 && before > "9223372036854775807")))
+    )
+      throw new AuthProviderError("invalid_input");
+
+    const { rows } = await this.db.query<{
+      id: string;
+      revision_number: string;
+      reason: "before_restore" | "restore";
+      created_at: Date;
+      created_by: string;
+      source_publication_id: string;
+    }>(
+      "SELECT id,revision_number::text,reason,created_at,created_by,source_publication_id FROM app_internal.list_owned_photobook_draft_revisions($1,$2,$3)",
+      [tokenHash, bookId, before],
+    );
+    const oldest = rows.at(-1)?.revision_number;
+    const nextBefore =
+      rows.length === 25 && oldest && oldest !== "1" ? oldest : null;
+    return { revisions: rows, nextBefore };
+  }
+
+  async draftRevisionPreview(
+    session: string,
+    bookId: string,
+    revisionId: string,
+  ) {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId) || !uuid(revisionId))
+      throw new AuthProviderError("invalid_input");
+    const { rows } = await this.db.query<{
+      id: string;
+      revision_number: string;
+      reason: "before_restore" | "restore";
+      created_at: Date;
+      created_by: string;
+      source_publication_id: string;
+      title: string;
+      description: string | null;
+      orientation: "portrait" | "landscape";
+      pages: PhotobookPage[];
+    }>(
+      "SELECT id,revision_number::text,reason,created_at,created_by,source_publication_id,title,description,orientation,pages FROM app_internal.read_owned_photobook_draft_revision($1,$2,$3)",
+      [tokenHash, bookId, revisionId],
+    );
+    return rows[0] ?? null;
+  }
+
+  async restoreDraftRevision(
+    session: string,
+    bookId: string,
+    revisionId: string,
+    input: unknown,
+  ) {
+    const tokenHash = sessionDigest(session);
+    if (
+      !uuid(bookId) ||
+      !uuid(revisionId) ||
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input)
+    )
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some(
+        (key) => !["commandId", "expectedVersion", "confirmed"].includes(key),
+      ) ||
+      !uuid(value.commandId) ||
+      !Number.isSafeInteger(value.expectedVersion) ||
+      Number(value.expectedVersion) < 1 ||
+      value.confirmed !== true
+    )
+      throw new AuthProviderError("invalid_input");
+
+    try {
+      const result = await this.db.query<{ revision_id: string }>(
+        "SELECT app_internal.restore_photobook_draft_revision($1,$2,$3,$4,$5,$6) AS revision_id",
+        [
+          tokenHash,
+          value.commandId,
+          bookId,
+          revisionId,
+          value.expectedVersion,
+          value.confirmed,
+        ],
+      );
+      if (!result.rows[0]?.revision_id) throw new AuthProviderError("denied");
+      return { revisionId: result.rows[0].revision_id };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      if (
+        error instanceof DatabaseUnavailableError &&
+        ["conflict", "denied", "invalid_input"].includes(error.reason)
+      )
+        throw new AuthProviderError(
+          error.reason as "conflict" | "denied" | "invalid_input",
+        );
+      const code = (error as { code?: string }).code;
+      if (code === "22023" || code === "22003")
+        throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
   async publicationPreview(
     session: string,
     bookId: string,

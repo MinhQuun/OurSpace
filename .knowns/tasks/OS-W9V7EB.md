@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:02.375Z'
-updatedAt: '2026-12-15T03:20:39.067Z'
+updatedAt: '2026-12-15T03:23:27.402Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -48,5 +48,9 @@ The 2026-12-15 focused evidence above now verifies AC1 through AC3. AC4 remains 
 
 
 2026-12-15 independent review rejected commit 433de6f: orientation change, restore, and recovery listing did not require the editor membership and Couple Space to remain active. Added corrective migration 0266_m01_orientation_active_space.sql, which adds both active-state predicates to all three functions while leaving the already-pushed 0265 migration unchanged. Expanded the synthetic PostgreSQL regression to change orientation as an editor, start Space disconnection, then prove a second change, recovery listing, and restore all fail without changing the Book or consuming the recovery. Focused regression passed 1/1 on the migrated disposable database. Independent follow-up review and exact-source CI are still required; AC4 stays open.
+
+
+
+Independent follow-up reviewer approved exact commit e00d7d2. Reviewer confirmed the migration updates all three authorization guards and the regression sends valid change/list/restore requests after `disconnecting`, then verifies orientation, outstanding recovery, and successful receipt state are unchanged. Reviewer could not run Docker in their environment; our focused PostgreSQL regression passed 1/1. Quality gates run #697 is in progress on master; leave AC4 unchecked until the exact-source run completes successfully.
 <!-- SECTION:NOTES:END -->
 

@@ -4770,6 +4770,48 @@ COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             query(f"UPDATE photobooks.photobook_draft_revisions SET snapshot='{{}}' WHERE id='{restored_revision}'")
 
+        revisions = json.loads(query(f"""SET ROLE ourspace_runtime;
+            SELECT json_agg(json_build_object('id',id,'number',revision_number,'reason',reason)
+              ORDER BY revision_number DESC)
+            FROM app_internal.list_owned_photobook_draft_revisions(repeat('a',64),'{book}',NULL)"""))
+        self.assertEqual([item['reason'] for item in revisions], ['restore','before_restore'])
+        original_before_restore = query(f"SELECT id FROM photobooks.photobook_draft_revisions WHERE book_id='{book}' AND reason='before_restore'")
+        original_restore = query(f"SELECT id FROM photobooks.photobook_draft_revisions WHERE book_id='{book}' AND reason='restore'")
+        preview = json.loads(query(f"""SET ROLE ourspace_runtime;
+            SELECT json_build_object('title',title,'description',description,'pages',pages)::text
+            FROM app_internal.read_owned_photobook_draft_revision(repeat('a',64),'{book}','{original_before_restore}')"""))
+        self.assertEqual(preview['title'], 'Current Draft title')
+        self.assertIn('Unsaved draft text', json.dumps(preview['pages']))
+        self.assertEqual(query(f"""SET ROLE ourspace_runtime;
+            SELECT count(*) FROM app_internal.list_owned_photobook_draft_revisions(repeat('b',64),'{book}',NULL)"""), '0')
+        self.assertEqual(query(f"""SET ROLE ourspace_runtime;
+            SELECT count(*) FROM app_internal.read_owned_photobook_draft_revision(repeat('b',64),'{book}','{original_before_restore}')"""), '0')
+
+        current_version = int(query(f"SELECT version FROM photobooks.photobooks WHERE id='{book}'"))
+        revision_command = str(uuid.uuid4())
+        draft_restore = query(f"""SET ROLE ourspace_runtime;
+            SELECT app_internal.restore_photobook_draft_revision(
+              repeat('a',64),'{revision_command}','{book}','{original_before_restore}',{current_version},true)""")
+        self.assertEqual(query(f"""SET ROLE ourspace_runtime;
+            SELECT app_internal.restore_photobook_draft_revision(
+              repeat('a',64),'{revision_command}','{book}','{original_before_restore}',{current_version},true)"""), draft_restore)
+        self.assertEqual(query(f"SELECT title||':'||description||':'||status FROM photobooks.photobooks WHERE id='{book}'"),
+                         'Current Draft title:Current Draft description:draft')
+        self.assertEqual(json.loads(query(f"SELECT content FROM photobooks.pages WHERE id='{page}'")), later)
+        self.assertEqual(query(f"SELECT count(*) FROM photobooks.photobook_publications WHERE id='{publication}' AND pages='{publication_pages}'::jsonb"), '1')
+        self.assertEqual(query(f"""SELECT count(*) FROM photobooks.photobook_draft_revisions
+            WHERE book_id='{book}' AND reason IN ('before_restore','restore')"""), '4')
+        self.assertEqual(query(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{revision_command}' AND action='photobook.draft_revision.restore'"), '1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            query(f"""SET ROLE ourspace_runtime;
+                SELECT app_internal.restore_photobook_draft_revision(
+                  repeat('b',64),'{uuid.uuid4()}','{book}','{original_before_restore}',{current_version + 1},true)""")
+
+        query(f"UPDATE account_platform.resource_grants SET revoked_at=now() WHERE resource_id='{media}' AND grantee_id='{owner}' AND revoked_at IS NULL")
+        filtered = json.loads(query(f"""SET ROLE ourspace_runtime;
+            SELECT pages FROM app_internal.read_owned_photobook_draft_revision(repeat('a',64),'{book}','{original_restore}')"""))
+        self.assertNotIn(media, json.dumps(filtered))
+
     def test_m01_owner_publication_milestones(self):
         migrate(database=self.database)
         seed(self.database)

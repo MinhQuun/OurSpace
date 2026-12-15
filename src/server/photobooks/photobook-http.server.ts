@@ -77,6 +77,9 @@ export function photobookHttpHandler(deps: {
       Pick<
         PhotobookService,
         | "publicationHistory"
+        | "draftRevisionHistory"
+        | "draftRevisionPreview"
+        | "restoreDraftRevision"
         | "publicationPreview"
         | "restorePublication"
         | "publish"
@@ -226,6 +229,76 @@ export function photobookHttpHandler(deps: {
             access.session,
             bookId,
             params.get("before"),
+          ),
+        );
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async draftRevisionHistoryGET(request: NextRequest, bookId: string) {
+      try {
+        const access = await authorize(request, false);
+        if (access.kind === "denied") return access.response;
+        const params = request.nextUrl.searchParams;
+        if (params.size && (params.size !== 1 || !params.has("before")))
+          return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.draftRevisionHistory)
+          return json({ error: "unavailable" }, 503);
+        return json(
+          await deps.photobooks.draftRevisionHistory(
+            access.session,
+            bookId,
+            params.get("before"),
+          ),
+        );
+      } catch (error) {
+        return failure(error);
+      }
+    },
+
+    async draftRevisionGET(
+      request: NextRequest,
+      bookId: string,
+      revisionId: string,
+    ) {
+      try {
+        const access = await authorize(request, false);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.draftRevisionPreview)
+          return json({ error: "unavailable" }, 503);
+        const revision = await deps.photobooks.draftRevisionPreview(
+          access.session,
+          bookId,
+          revisionId,
+        );
+        return revision
+          ? json({ revision })
+          : json({ error: "not_found" }, 404);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+
+    async draftRevisionRestorePOST(
+      request: NextRequest,
+      bookId: string,
+      revisionId: string,
+    ) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.restoreDraftRevision)
+          return json({ error: "unavailable" }, 503);
+        return json(
+          await deps.photobooks.restoreDraftRevision(
+            access.session,
+            bookId,
+            revisionId,
+            await body(request),
           ),
         );
       } catch (error) {

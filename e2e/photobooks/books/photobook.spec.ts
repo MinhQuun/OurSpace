@@ -102,7 +102,7 @@ test("PB-11 publication history reads only the owner's milestones", async ({ req
       await route.continue();
     });
     await toggle.click();
-    const panel = page.getByRole("region", { name: "Các lần xuất bản" });
+    const panel = page.getByRole("region", { name: "Lịch sử bản nháp và xuất bản" });
     await historyRequestStarted;
     await expect(panel.getByRole("status")).toHaveText("Đang tải lịch sử…");
     releaseHistoryResponse?.();
@@ -205,6 +205,93 @@ test("PB-11 publication history reads only the owner's milestones", async ({ req
     expect((await db.query("SELECT snapshot->>'title' AS title FROM photobooks.photobook_draft_revisions WHERE book_id=$1 AND reason='before_restore'", [book.id])).rows[0].title).toBe("Draft changed");
     expect((await db.query("SELECT title FROM photobooks.photobooks WHERE id=$1", [book.id])).rows[0].title).toBe("History");
     expect(Number((await db.query("SELECT count(*)::int AS count FROM photobooks.photobook_publications WHERE book_id=$1", [book.id])).rows[0].count)).toBe(26);
+
+    await restorePreview.getByRole("button", { name: "Quay lại lịch sử" }).click();
+    await panel.getByRole("button", { name: "Bản nháp đã lưu" }).click();
+    await expect(panel.getByRole("listitem")).toHaveCount(2);
+    const beforeRestoreRevision = (
+      await db.query(
+        "SELECT id,revision_number::text AS revision_number FROM photobooks.photobook_draft_revisions WHERE book_id=$1 AND reason='before_restore'",
+        [book.id],
+      )
+    ).rows[0];
+    const beforeRestoreEntry = panel
+      .getByRole("listitem")
+      .filter({ hasText: "Được lưu trước khi khôi phục" });
+    await beforeRestoreEntry
+      .getByRole("button", {
+        name: `Xem trước bản nháp ${beforeRestoreRevision.revision_number}`,
+      })
+      .click();
+    const draftPreview = page.getByRole("region", {
+      name: `Xem trước bản nháp số ${beforeRestoreRevision.revision_number}`,
+      exact: true,
+    });
+    await expect(
+      draftPreview.getByRole("heading", { name: "Draft changed" }),
+    ).toBeVisible();
+    await expect(draftPreview.getByText("Nội dung lần xuất bản 2")).toBeVisible();
+    await draftPreview
+      .getByRole("button", { name: "Khôi phục thành bản nháp mới" })
+      .click();
+    const draftConfirmation = page.getByRole("alertdialog", {
+      name: `Khôi phục bản nháp số ${beforeRestoreRevision.revision_number}?`,
+    });
+    await expect(draftConfirmation).toContainText(
+      "sẽ được giữ trong lịch sử",
+    );
+    const draftRestoreResponse = page.waitForResponse(
+      (response) =>
+        response.url().includes("/history/revisions/") &&
+        response.request().method() === "POST",
+    );
+    await draftConfirmation
+      .getByRole("button", { name: "Xác nhận khôi phục" })
+      .click();
+    expect((await draftRestoreResponse).status()).toBe(200);
+    await expect(
+      draftPreview.getByText(
+        new RegExp(
+          `Đã khôi phục bản nháp số ${beforeRestoreRevision.revision_number} thành phiên bản mới`,
+        ),
+      ),
+    ).toBeVisible();
+    expect(
+      (
+        await db.query(
+          "SELECT title FROM photobooks.photobooks WHERE id=$1",
+          [book.id],
+        )
+      ).rows[0].title,
+    ).toBe("Draft changed");
+    expect(
+      Number(
+        (
+          await db.query(
+            "SELECT count(*)::int AS count FROM photobooks.photobook_draft_revisions WHERE book_id=$1 AND reason='before_restore'",
+            [book.id],
+          )
+        ).rows[0].count,
+      ),
+    ).toBe(2);
+
+    const draftHistory = await request.get(`${path}/revisions`, {
+      headers: headers(0),
+    });
+    expect(draftHistory.status()).toBe(200);
+    expect((await draftHistory.json()).revisions.length).toBe(4);
+    const partnerDraftHistory = await request.get(`${path}/revisions`, {
+      headers: headers(1),
+    });
+    expect(await partnerDraftHistory.json()).toEqual({
+      revisions: [],
+      nextBefore: null,
+    });
+    const deniedDraftPreview = await request.get(
+      `${path}/revisions/${beforeRestoreRevision.id}`,
+      { headers: headers(1) },
+    );
+    expect(deniedDraftPreview.status()).toBe(404);
 
     await db.query(`UPDATE app_internal.pairing_request_budgets b SET
       requests=p.max_requests, window_started_at=clock_timestamp()
@@ -2987,6 +3074,10 @@ test("Photobook media picker requires explicit privacy choices and honors revoca
     const copyElement = elements.find((element) => element.mediaId !== existing.id && element.mediaId !== copySource.id);
     expect(copyElement).toBeDefined();
     expect(copyElement?.variantId).toBeNull();
+    await page.reload();
+    await expect(
+      page.getByRole("button", { name: "Xuất bản", exact: true }),
+    ).toBeEnabled();
     const copyId = copyElement!.mediaId;
     const existingElement = elements.find((element) => element.mediaId === existing.id);
     expect(existingElement).toBeDefined();

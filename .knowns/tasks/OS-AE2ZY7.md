@@ -1,7 +1,7 @@
 ---
 id: OS-AE2ZY7
 title: Stage05.97 — expose saved Draft revision preview and restore
-status: todo
+status: in-progress
 priority: high
 labels:
   - stage05
@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:18.796Z'
-updatedAt: '2026-12-12T23:08:18.796Z'
+updatedAt: '2026-12-15T06:36:17.108Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -28,4 +28,16 @@ PB11 §§8.9/12.4 requires useful revision history/recovery. Database writes bef
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1) Trace the existing immutable Draft revision snapshots and publication History/Restore UI, including current authorization and media/Page projection rules. 2) Add owner/editor-authorized revision list and snapshot preview APIs that return no unauthorized or currently unreadable Page/media content. 3) Add an explicit confirmed restore command that restores a selected Draft snapshot through the existing versioned restore path, snapshots the pre-restore Draft, creates a new history revision, and fences concurrent edits without changing the historical snapshot. 4) Add API/PostgreSQL and authenticated desktop/mobile tests for read/deny/privacy, preview, restore/idempotency/conflicts, and retained history. 5) Run focused gates, independent exact-source review, and final-source CI before closure.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Implementation added in working tree: migration 0267 exposes owner-only Draft revision list/read and version-fenced restore while filtering Pages/media through current permissions; service and same-origin HTTP handlers expose list/preview/restore; History UI now lists, previews and confirms restore of saved Draft revisions with collaborator-unsaved guard. PostgreSQL regression covers owner/partner access, media revocation filtering, stable Page restoration, exact retry and immutable publication retention. Authenticated PB-11 E2E was extended for revision preview/restore/privacy on desktop and mobile. Local validation on this source: npm test 49 files/274 passed; npm run lint PASS; npm run typecheck PASS; npm run test:requirements 18/18 PASS; npm run build PASS (111 routes); Playwright discovery lists affected test in desktop and mobile. Local docker_engine is unavailable, so new DB-backed E2E/regression await CI. Exact-source independent review and final gates remain pending; do not mark done yet.
+<!-- SECTION:NOTES:END -->
 

@@ -292,6 +292,72 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it("lists, previews and restores authorized Draft revisions", async () => {
+    const revisionId = "30000000-0000-4000-8000-000000000001";
+    const snapshot = {
+      id: revisionId,
+      revision_number: "3",
+      reason: "before_restore",
+      created_at: new Date("2026-12-14T12:00:00.000Z"),
+      created_by: bookId,
+      source_publication_id: bookId,
+      title: "Saved Draft",
+      description: "Earlier text",
+      orientation: "portrait",
+      pages: [{ id: bookId, pageOrder: 1, title: "Page", content: { elements: [] }, version: 2 }],
+    };
+    query.mockResolvedValueOnce({
+      rows: [{
+        id: revisionId,
+        revision_number: "3",
+        reason: "before_restore",
+        created_at: snapshot.created_at,
+        created_by: bookId,
+        source_publication_id: bookId,
+      }],
+    });
+    await expect(
+      service.draftRevisionHistory(token, bookId, null),
+    ).resolves.toMatchObject({
+      revisions: [expect.objectContaining({ id: revisionId, revision_number: "3" })],
+      nextBefore: null,
+    });
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT id,revision_number::text,reason,created_at,created_by,source_publication_id FROM app_internal.list_owned_photobook_draft_revisions($1,$2,$3)",
+      [createHash("sha256").update(token).digest("hex"), bookId, null],
+    );
+
+    query.mockResolvedValueOnce({ rows: [snapshot] });
+    await expect(
+      service.draftRevisionPreview(token, bookId, revisionId),
+    ).resolves.toMatchObject({ id: revisionId, title: "Saved Draft" });
+
+    query.mockResolvedValueOnce({ rows: [{ revision_id: revisionId }] });
+    await expect(
+      service.restoreDraftRevision(token, bookId, revisionId, {
+        commandId,
+        expectedVersion: 7,
+        confirmed: true,
+      }),
+    ).resolves.toEqual({ revisionId });
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT app_internal.restore_photobook_draft_revision($1,$2,$3,$4,$5,$6) AS revision_id",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, revisionId, 7, true],
+    );
+
+    query.mockReset();
+    await expect(
+      service.draftRevisionHistory(token, bookId, "0"),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.restoreDraftRevision(token, bookId, revisionId, {
+        commandId,
+        expectedVersion: 7,
+        confirmed: false,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
   it("publishes an explicitly confirmed version through the actor-scoped command", async () => {
     const publicationId = "30000000-0000-4000-8000-000000000001";
     query.mockResolvedValue({ rows: [{ publication_id: publicationId }] });

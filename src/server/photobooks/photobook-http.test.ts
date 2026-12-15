@@ -28,6 +28,12 @@ function createHandler(options?: {
     list: vi.fn(async () => [{ id: bookId }]),
     detail: vi.fn(async () => ({ id: bookId, pages: [{ id: "page-1" }] })),
     restorePublication: vi.fn(async () => ({ revisionId: bookId })),
+    draftRevisionHistory: vi.fn(async () => ({
+      revisions: [{ id: bookId, revision_number: "2", reason: "before_restore" }],
+      nextBefore: null,
+    })),
+    draftRevisionPreview: vi.fn(async () => ({ id: bookId, title: "Saved Draft" })),
+    restoreDraftRevision: vi.fn(async () => ({ revisionId: bookId })),
     setPublishGrant: vi.fn(async () => undefined),
     publishGrantState: vi.fn(async () => ({ version: "7", grants: [] })),
     permissionHistory: vi.fn(async () => ({ totalCount: 1, entries: [] })),
@@ -1770,6 +1776,89 @@ describe("photobook HTTP boundary", () => {
     );
     expect(denied.status).toBe(429);
     expect(limited.photobooks.transitionLifecycle).not.toHaveBeenCalled();
+  });
+  it("authenticates Draft revision history, preview and restore", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const revisionId = "30000000-0000-4000-8000-000000000001";
+    const base = `/api/photobooks/${bookId}/history/revisions`;
+    const listed = await handler.draftRevisionHistoryGET(
+      request(base + "?before=2"),
+      bookId,
+    );
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toMatchObject({
+      revisions: [expect.objectContaining({ revision_number: "2" })],
+      nextBefore: null,
+    });
+    expect(photobooks.draftRevisionHistory).toHaveBeenCalledWith(
+      "A".repeat(43),
+      bookId,
+      "2",
+    );
+
+    const invalidQuery = await handler.draftRevisionHistoryGET(
+      request(base + "?before=2&owner=me"),
+      bookId,
+    );
+    expect(invalidQuery.status).toBe(400);
+
+    const preview = await handler.draftRevisionGET(
+      request(`${base}/${revisionId}`),
+      bookId,
+      revisionId,
+    );
+    expect(preview.status).toBe(200);
+    expect(await preview.json()).toEqual({
+      revision: { id: bookId, title: "Saved Draft" },
+    });
+
+    const input = { commandId: bookId, expectedVersion: 7, confirmed: true };
+    const restored = await handler.draftRevisionRestorePOST(
+      request(`${base}/${revisionId}`, { method: "POST", body: input }),
+      bookId,
+      revisionId,
+    );
+    expect(restored.status).toBe(200);
+    expect(await restored.json()).toEqual({ revisionId: bookId });
+    expect(photobooks.restoreDraftRevision).toHaveBeenCalledWith(
+      "A".repeat(43),
+      bookId,
+      revisionId,
+      input,
+    );
+    expect(budgets.consumeRequest).toHaveBeenCalledWith(
+      "A".repeat(43),
+      "photobook_edit",
+    );
+
+    const crossSite = await handler.draftRevisionRestorePOST(
+      request(`${base}/${revisionId}`, {
+        method: "POST",
+        body: input,
+        headers: { origin: "https://example.invalid" },
+      }),
+      bookId,
+      revisionId,
+    );
+    expect(crossSite.status).toBe(403);
+    expect(photobooks.restoreDraftRevision).toHaveBeenCalledTimes(1);
+
+    const limited = createHandler({ allowed: false });
+    const rateLimited = await limited.handler.draftRevisionHistoryGET(
+      request(base),
+      bookId,
+    );
+    expect(rateLimited.status).toBe(429);
+    expect(limited.photobooks.draftRevisionHistory).not.toHaveBeenCalled();
+
+    const anonymous = createHandler({ authenticated: false });
+    const unauthenticated = await anonymous.handler.draftRevisionGET(
+      request(`${base}/${revisionId}`),
+      bookId,
+      revisionId,
+    );
+    expect(unauthenticated.status).toBe(401);
+    expect(anonymous.photobooks.draftRevisionPreview).not.toHaveBeenCalled();
   });
   it("routes confirmed publication restore through same-origin edit authorization and budget", async () => {
     const { handler, photobooks, budgets } = createHandler();
