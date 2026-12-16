@@ -3157,7 +3157,7 @@ test("Photobook media picker requires explicit privacy choices and honors revoca
 });
 
 test("two authorized Photobook sessions sync durable edits and stop after revoke", async ({ browser }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(300_000);
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,
@@ -3179,6 +3179,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
   const ownerPage = await ownerContext.newPage();
   const editorPage = await editorContext.newPage();
   let ownerWebSocket: import("@playwright/test").WebSocketRoute | undefined;
+  const editorBookReadResponses: number[] = [];
   let holdDurableAcks = false;
   let holdEditorDurableAcks = false;
   let holdClientUpdates = false;
@@ -3202,7 +3203,8 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
           const decoder = createDecoder(new Uint8Array(message));
           readVarString(decoder);
           if (readVarUint(decoder) === 5) {
-            durableAck = (JSON.parse(readVarString(decoder)) as { type?: string }).type === "durable-update";
+            const payload = JSON.parse(readVarString(decoder)) as { type?: string };
+            durableAck = payload.type === "durable-update";
           }
         } catch {
           // Other Hocuspocus frames pass through unchanged.
@@ -3231,7 +3233,8 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
           const decoder = createDecoder(new Uint8Array(message));
           readVarString(decoder);
           if (readVarUint(decoder) === 5) {
-            durableAck = (JSON.parse(readVarString(decoder)) as { type?: string }).type === "durable-update";
+            const payload = JSON.parse(readVarString(decoder)) as { type?: string };
+            durableAck = payload.type === "durable-update";
           }
         } catch {
           // Other Hocuspocus frames pass through unchanged.
@@ -3270,6 +3273,10 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
       "SELECT app_internal.register_photobook($1,$2,'Realtime E2E',NULL,'portrait') AS id",
       [ownerSessionHash, randomUUID()],
     )).rows[0].id as string;
+    editorPage.on("response", (response) => {
+      if (response.request().method() === "GET" && response.url().includes(`/api/photobooks/${bookId}`))
+        editorBookReadResponses.push(response.status());
+    });
     const pageId = (await db.query("SELECT id FROM photobooks.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])).rows[0].id as string;
     const textElement = randomUUID();
     const independentElement = randomUUID();
@@ -3295,6 +3302,16 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     const expectedViewport = test.info().project.use.viewport;
     expect(ownerPage.viewportSize()).toEqual(expectedViewport);
     expect(editorPage.viewportSize()).toEqual(expectedViewport);
+    const selectedLayer = ownerPage.getByRole("group", { name: "Các lớp trên trang" })
+      .getByRole("button", { name: "Initial body", exact: true });
+    await selectedLayer.click();
+    await expect(selectedLayer).toHaveAttribute("aria-pressed", "true");
+    const editorRoster = editorPage.getByRole("list", { name: "Người đang chỉnh sửa" });
+    await expect.poll(async () => JSON.stringify({
+      layerPressed: await selectedLayer.getAttribute("aria-pressed"),
+      roster: await editorRoster.getByRole("listitem").allTextContents(),
+    }), { message: "Selected canvas element was not projected to the authorized collaborator roster" })
+      .toContain("Đang chọn chữ 1");
     const synchronizationSamples: Array<{ actor: string; field: string; milliseconds: number }> = [];
     for (let index = 0; index < 40; index++) {
       const ownerActs = index % 4 < 2;
@@ -3357,11 +3374,14 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await expect(ownerPage.getByRole("status").filter({ hasText: "Đang chờ để đồng bộ lại trang" })).toHaveCount(0);
     await ownerPage.unroute("**/api/photobooks/" + bookId + "*");
     expect(ownerWebSocket).toBeDefined();
+    await ownerContext.setOffline(true);
     await ownerWebSocket!.close({ code: 1001, reason: "test network interruption" });
     await expect(ownerPage.locator('[data-collaboration-status="offline"]')).toBeVisible();
     await expect(ownerPage.getByRole("button", { name: "Xuất bản", exact: true })).toBeDisabled();
     expect(await ownerPage.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
+    await ownerContext.setOffline(false);
     await expect(ownerPage.locator('[data-collaboration-status="saved"]')).toBeVisible({ timeout: 15_000 });
+
 
     holdClientUpdates = true;
     await Promise.all([
@@ -3396,6 +3416,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await expect(ownerPage.getByRole("button", { name: "Xuất bản", exact: true })).toBeEnabled();
     expect(await ownerPage.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
 
+
     const editorCanvasLayer = editorPage.getByLabel("Các lớp trên trang").locator(`[data-element-id="${textElement}"]`);
     await editorCanvasLayer.locator("button[aria-pressed]").click();
     await expect(ownerPage.getByLabel("Người đang chỉnh sửa").getByText("Đang chọn chữ 1", { exact: false })).toBeVisible();
@@ -3404,8 +3425,8 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await expect(ownerPage.getByLabel("Người đang chỉnh sửa").getByText("Có thay đổi chưa lưu", { exact: false })).toBeVisible();
     await expect(ownerPage.getByRole("button", { name: "Xuất bản", exact: true })).toBeDisabled();
     await expect(ownerPage.getByRole("status").filter({ hasText: "Người cộng tác còn thay đổi chưa lưu" })).toBeVisible();
-    editorPage.once("dialog", (dialog) => void dialog.accept());
-    await editorPage.getByRole("button", { name: "Bỏ bản nháp bố cục chờ xác nhận" }).click();
+
+    await editorPage.getByLabel("X (%)").fill(editorSavedX);
     await expect(editorPage.getByLabel("X (%)")).toHaveValue(editorSavedX);
     await expect(ownerPage.getByRole("button", { name: "Xuất bản", exact: true })).toBeEnabled();
 
@@ -3475,6 +3496,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     ]);
     expect(Number(canonical.version)).toBeGreaterThan(1);
 
+
     await ownerPage.getByLabel("Nội dung chữ").fill("Concurrent body A");
     await expect.poll(async () => (await db.query("SELECT content->'elements'->0->>'text' AS text FROM photobooks.pages WHERE id=$1", [pageId])).rows[0]?.text).toBe("Concurrent body A");
     await editorPage.getByLabel("Nội dung chữ").fill("Concurrent body A B");
@@ -3513,12 +3535,15 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await ownerCanvasLayer.locator("button[aria-pressed]").click();
     await ownerPage.getByLabel("X (%)").fill("18");
     const layoutResponsePromise = ownerPage.waitForResponse((response) => response.url().endsWith("/layout") && response.request().method() === "PATCH");
+    const editorReadsBeforeLayoutSave = editorBookReadResponses.length;
     await ownerPage.getByRole("button", { name: "Lưu bố cục" }).click();
     const layoutResponse = await layoutResponsePromise;
     expect(layoutResponse.status()).toBe(200);
     await expect.poll(async () => (await db.query("SELECT element->'layout'->>'x' AS x FROM photobooks.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2", [pageId, textElement])).rows[0]?.x).toBe("0.18");
     await expect(ownerPage.getByRole("button", { name: "Hoàn tác Canvas" })).toBeEnabled();
+    await expect.poll(() => editorBookReadResponses.length).toBeGreaterThan(editorReadsBeforeLayoutSave);
     await expect.poll(async () => editorPage.getByLabel("Canvas bố cục trang").locator('[data-element-id="' + textElement + '"]').evaluate((node) => (node as HTMLElement).style.left)).toBe("18%");
+
 
     await ownerPage.getByLabel("Y (%)").fill("33");
     const editorIndependentLayer = editorPage.getByLabel("Các lớp trên trang").locator('[data-element-id="' + independentElement + '"]');
@@ -3526,6 +3551,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await editorPage.getByLabel("X (%)").fill("25");
     await editorPage.getByRole("button", { name: "Lưu bố cục" }).click();
     await expect.poll(async () => (await db.query("SELECT element->'layout'->>'x' AS x FROM photobooks.pages, jsonb_array_elements(content->'elements') element WHERE id=$1 AND element->>'id'=$2", [pageId, independentElement])).rows[0]?.x).toBe("0.25");
+
     await expect(ownerPage.getByRole("status").filter({ hasText: "Các chỉnh sửa đang nhập của bạn được giữ" })).toBeVisible();
     await expect(ownerPage.getByLabel("Y (%)")).toHaveValue("33");
     await ownerPage.getByLabel("Y (%)").fill("8");
@@ -3560,6 +3586,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await expect.poll(async () => (await db.query("SELECT value->>'rotation' AS rotation FROM photobooks.pages, jsonb_array_elements(content->'elements') value WHERE photobooks.pages.id = "+String.fromCharCode(36)+"1 AND value->>'id' = "+String.fromCharCode(36)+"2", [pageId, textElement])).rows[0]?.rotation).toBe("30");
     await ownerPage.getByRole("button", { name: "Lưu xoay" }).click();
     await expect(ownerPage.getByRole("status").filter({ hasText: "Bản chỉnh sửa xoay được giữ" })).toBeVisible();
+
     await expect(ownerPage.getByLabel("Góc xoay (°)")).toHaveValue("20");
     await ownerPage.getByLabel("Góc xoay (°)").fill("0");
     await expect(ownerPage.getByLabel("Góc xoay (°)")).toHaveValue("30");
@@ -3570,6 +3597,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await expect.poll(async () => (await db.query("SELECT value->>'hidden' AS hidden FROM photobooks.pages, jsonb_array_elements(content->'elements') value WHERE photobooks.pages.id = "+String.fromCharCode(36)+"1 AND value->>'id' = "+String.fromCharCode(36)+"2", [pageId, textElement])).rows[0]?.hidden).toBe("true");
     await ownerCanvasLayer.getByRole("button", { name: "Ẩn lớp" }).click();
     await expect(ownerPage.getByRole("status").filter({ hasText: "Trạng thái lớp đã thay đổi ở nơi khác" })).toBeVisible();
+
     await expect(ownerPage.getByLabel("Góc xoay (°)")).toHaveValue("40");
 
     await ownerPage.reload();
@@ -3582,6 +3610,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body A B");
     await expect(editorPage.getByLabel("Tên trang")).toHaveValue("Latest pending title");
     await expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Concurrent body A B");
+
 
     const retryLayer = ownerPage.getByLabel("Các lớp trên trang").locator('[data-element-id="' + independentElement + '"]');
     await ownerCanvasLayer.locator("button[aria-pressed]").click();

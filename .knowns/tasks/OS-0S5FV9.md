@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:14.737Z'
-updatedAt: '2026-12-15T07:01:47.154Z'
+updatedAt: '2026-12-16T08:23:15.224Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -27,9 +27,9 @@ M01 §8.10 UC10 EX13 explicitly covers A publishing while B edits. Current publi
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Presence reports each authorized editor session's pending-save state only for the Page the viewer can read; disconnect and access revocation clear or invalidate that state without exposing private Page metadata.
-- [ ] #2 Remote Simple text edits and Advanced Canvas drafts that are not yet acknowledged as saved block Publish with a clear explanation; no remote edits are represented as committed by the publish confirmation.
-- [ ] #3 Once all active authorized sessions report saved, Publish becomes available again; an unavailable or reconnecting presence channel fails closed until state can be verified.
+- [x] #1 Presence reports each authorized editor session's pending-save state only for the Page the viewer can read; disconnect and access revocation clear or invalidate that state without exposing private Page metadata.
+- [x] #2 Remote Simple text edits and Advanced Canvas drafts that are not yet acknowledged as saved block Publish with a clear explanation; no remote edits are represented as committed by the publish confirmation.
+- [x] #3 Once all active authorized sessions report saved, Publish becomes available again; an unavailable or reconnecting presence channel fails closed until state can be verified.
 - [ ] #4 WebSocket/database and authenticated desktop/mobile tests prove authorized pending-state visibility, private Page isolation, Publish block and recovery after durable acknowledgement, and disconnect/revoke handling; independent review and final-source CI pass.
 <!-- AC:END -->
 
@@ -38,4 +38,13 @@ M01 §8.10 UC10 EX13 explicitly covers A publishing while B edits. Current publi
 <!-- SECTION:PLAN:BEGIN -->
 1) Trace the authenticated Book presence room, current-page intent validation, permission-filtered roster projection, and server Publish/version-fence path. 2) Extend the transient presence protocol to report the active editor’s save state for the currently authorized Page; reject malformed/stale states and clear state on disconnect/revoke. 3) Surface remote pending-save status in the Book editor and disable/request confirmation for Publish until all active authorized editors on the relevant Page report saved; never claim their work was included before it is durable. 4) Add deterministic WebSocket/API and desktop/mobile E2E allow/deny, pending, ack, timeout/disconnect, and revoke coverage. 5) Run focused gates, obtain independent review, and close only on final-source CI.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-16 source inspection: detail.tsx currently requires a same-Page remote presence result (remotePendingForCurrentPage === false) before enabling Publish, renders pending/unverified explanations, and collaboration-editor clears remote state on disconnect/auth failure. All four ACs remain unverified; required DB/WebSocket and authenticated desktop/mobile allow/deny, acknowledgement, disconnect/revoke, independent review and exact-source CI evidence is missing. Do not close.
+
+
+2026-12-16 verification (local working tree based on 51fd1f7e): the authenticated two-session E2E passed on desktop and mobile against synthetic PostgreSQL `ourspace_stage05_presence_20261216`. It exercises authorized same-Page pending state, Publish disabled while remote Simple text/Canvas edits are unacknowledged, Publish enabled after durable acknowledgment, and fail-closed/offline behavior. The PostgreSQL/WebSocket presence integration passed 1/1, including read-only non-blocking behavior, disconnect pending-state handling, revocation, and sibling tab isolation. Lint, typecheck, unit 274/274, requirements 18/18, and build 111/111 passed. ACs 1–3 verified locally; AC 4 remains open for independent review and exact-source CI.
+<!-- SECTION:NOTES:END -->
 

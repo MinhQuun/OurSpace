@@ -167,13 +167,13 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
               row.page_order !== null
             ) {
               const selectedElement = await pool.query(
-                "SELECT visible.element_type, visible.position FROM (SELECT element.value->>'id' AS id, element.value->>'type' AS element_type, row_number() OVER (ORDER BY element.ordinality)::int AS position FROM photobooks.pages page CROSS JOIN LATERAL jsonb_array_elements(coalesce(page.content->'elements','[]'::jsonb)) WITH ORDINALITY AS element(value, ordinality) WHERE page.id=$1 AND element.value->>'hidden' IS DISTINCT FROM 'true') AS visible WHERE visible.id=$2 LIMIT 1",
-                [target.pageId, target.selectedElementId],
+                "SELECT element_type,element_position FROM app_internal.read_photobook_presence_selection($1,$2,$3,$4)",
+                [target.sessionHash, bookId, target.pageId, target.selectedElementId],
               );
               const elementType = selectedElement.rows[0]?.element_type;
               if (["image", "text", "shape", "sticker"].includes(elementType)) {
                 selectedElementType = elementType;
-                selectedElementPosition = selectedElement.rows[0].position;
+                selectedElementPosition = selectedElement.rows[0].element_position;
               }
             }
             participants.push({
@@ -531,7 +531,6 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
         desiredSelectedElementId: null,
         intentRevision: 0,
         connection,
-        lastIntentAt: 0,
       });
       await broadcastPresence(room.bookId);
     },
@@ -567,7 +566,6 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
         connection.close({ code: 4400, reason: "Invalid Photobook presence message." });
         return;
       }
-      const now = Date.now();
       if (state.clientInstanceId && state.clientInstanceId !== message.clientInstanceId) {
         connection.close({ code: 4400, reason: "Photobook presence client changed." });
         return;
@@ -577,9 +575,7 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
       const pageChanged = message.pageId !== desiredPageId;
       const pendingChanged = message.pendingChanges !== desiredPendingChanges;
       const selectionChanged = message.selectedElementId !== state.desiredSelectedElementId;
-      if (pageChanged && now - state.lastIntentAt < 500) return;
       if (!pageChanged && !pendingChanged && !selectionChanged && state.clientInstanceId === message.clientInstanceId) return;
-      if (pageChanged) state.lastIntentAt = now;
       state.clientInstanceId = message.clientInstanceId;
       state.desiredPageId = message.pageId;
       state.desiredPendingChanges = message.pendingChanges;
@@ -600,13 +596,13 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
         let selectedElementPosition = null;
         if (message.selectedElementId && canWrite) {
           const selectedElement = await pool.query(
-            "SELECT visible.element_type, visible.position FROM (SELECT element.value->>'id' AS id, element.value->>'type' AS element_type, row_number() OVER (ORDER BY element.ordinality)::int AS position FROM photobooks.pages page CROSS JOIN LATERAL jsonb_array_elements(coalesce(page.content->'elements','[]'::jsonb)) WITH ORDINALITY AS element(value, ordinality) WHERE page.id=$1 AND element.value->>'hidden' IS DISTINCT FROM 'true') AS visible WHERE visible.id=$2 LIMIT 1",
-            [message.pageId, message.selectedElementId],
+            "SELECT element_type,element_position FROM app_internal.read_photobook_presence_selection($1,$2,$3,$4)",
+            [state.sessionHash, room.bookId, message.pageId, message.selectedElementId],
           );
           const elementType = selectedElement.rows[0]?.element_type;
           if (["image", "text", "shape", "sticker"].includes(elementType)) {
             selectedElementType = elementType;
-            selectedElementPosition = selectedElement.rows[0].position;
+            selectedElementPosition = selectedElement.rows[0].element_position;
           }
         }
         if (!state.connected || state.intentRevision !== intentRevision) return;

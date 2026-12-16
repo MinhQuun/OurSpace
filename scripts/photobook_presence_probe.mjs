@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
 import { Pool } from "pg";
@@ -22,12 +23,15 @@ const sockets = [];
 const documents = [];
 
 function waitFor(emitter, event, predicate = () => true, timeoutMs = 5000) {
+  const callsite = new Error().stack;
+  let lastValue;
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       emitter.off(event, onEvent);
-      reject(new Error(`Timed out waiting for ${event}.`));
+      reject(new Error(`Timed out waiting for ${event}. Last event: ${JSON.stringify(lastValue)}. Providers: ${JSON.stringify(providers.map((entry) => ({ status: entry.status, authenticated: entry.authenticatedState, authFailure: entry.authFailure, closed: entry.closed, closeEvents: entry.closeEvents })))}. Created at:\n${callsite}`));
     }, timeoutMs);
     const onEvent = (value) => {
+      lastValue = value;
       if (!predicate(value)) return;
       clearTimeout(timeout);
       emitter.off(event, onEvent);
@@ -48,13 +52,28 @@ function makeProvider(token, url) {
     minDelay: 100,
   });
   const provider = new HocuspocusProvider({ name: documentName, document, websocketProvider, token });
-  providers.push(provider);
   sockets.push(websocketProvider);
   documents.push(document);
+  const entry = { provider, clientInstanceId: crypto.randomUUID(), closed: false, status: "initializing", authenticatedState: false, authFailure: null, closeEvents: [] };
+  provider.on("status", ({ status }) => { entry.status = status; });
+  provider.on("authenticated", () => { entry.authenticatedState = true; });
+  provider.on("authenticationFailed", (event) => { entry.authFailure = event?.reason ?? "unknown"; });
+  provider.on("close", (event) => {
+    entry.closed = true;
+    const close = event?.event ?? event;
+    entry.closeEvents.push({ source: "provider", code: close?.code ?? null, reason: String(close?.reason ?? "") });
+  });
+  websocketProvider.on("close", (event) => entry.closeEvents.push({
+    source: "websocket",
+    code: event?.code ?? null,
+    reason: String(event?.reason ?? ""),
+  }));
+  providers.push(entry);
   provider.attach();
   const authenticated = waitFor(provider, "authenticated");
+  entry.authenticated = authenticated;
   websocketProvider.connect();
-  return { provider, authenticated, clientInstanceId: crypto.randomUUID() };
+  return entry;
 }
 
 function sendPresence(entry, pageId, pendingChanges, selectedElementId = null) {
@@ -129,7 +148,7 @@ async function revokeGrant(grantId) {
   assert.equal(binding.rowCount, 1, "the synthetic grant exists");
   const resourceId = binding.rows[0].resource_id;
   const versionResult = await pool.query(
-    "SELECT version FROM m10.resources WHERE id=$1",
+    "SELECT version FROM account_platform.resources WHERE id=$1",
     [resourceId],
   );
   await pool.query(
@@ -147,7 +166,7 @@ async function replaceGrantRole(role) {
   await revokeGrant(activeGrantId);
   const resourceId = source.rows[0].resource_id;
   const versionResult = await pool.query(
-    "SELECT version FROM m10.resources WHERE id=$1",
+    "SELECT version FROM account_platform.resources WHERE id=$1",
     [resourceId],
   );
   const created = await pool.query(
@@ -164,7 +183,7 @@ try {
   const url = server.webSocketURL;
   const owner = makeProvider(OWNER_PRESENCE_TICKET, url);
   const ownerTab = makeProvider(OWNER_PRESENCE_TICKET_2, url);
-  const editor = makeProvider(EDITOR_PRESENCE_TICKET, url);
+  let editor = makeProvider(EDITOR_PRESENCE_TICKET, url);
   const closedProviders = new Set();
   for (const [label, entry] of [["owner", owner], ["ownerTab", ownerTab], ["editor", editor]]) {
     entry.provider.on("close", () => closedProviders.add(label));
@@ -177,9 +196,15 @@ try {
   );
   const selectedElementId = selectedElementResult.rows[0]?.id;
   assert.match(selectedElementId ?? "", /^[0-9a-f-]{36}$/i, "the synthetic Page has a visible text element");
+  const validatedSelection = await pool.query(
+    "SELECT element_type,element_position FROM app_internal.read_photobook_presence_selection($1,$2,$3,$4)",
+    [await getOwnerSessionHash(), BOOK_ID, PAGE_ID, selectedElementId],
+  );
+  assert.equal(validatedSelection.rows[0]?.element_type, "text", "the selected element is authorized and visible");
+  assert.equal(validatedSelection.rows[0]?.element_position, 1, "the selected element position is derived from the Page");
   const privatePageElementId = crypto.randomUUID();
   await pool.query(
-    "UPDATE photobooks.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2,'type','text','role','canvas','text','private presence selection'))) WHERE id=$1",
+    "UPDATE photobooks.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2::uuid,'type','text','role','canvas','text','private presence selection'))) WHERE id=$1",
     [PAGE2_ID, privatePageElementId],
   );
 
@@ -190,7 +215,13 @@ try {
   sendPresence(owner, PAGE_ID, false);
   sendPresence(ownerTab, PAGE_ID, false, selectedElementId);
   sendPresence(editor, PAGE_ID, false);
-  const [ownerParticipants, editorParticipants] = await Promise.all([ownerRoster, editorRoster]);
+  const [ownerParticipants, editorParticipants] = await Promise.all([ownerRoster, editorRoster]).catch((error) => {
+    throw new Error(`${error instanceof Error ? error.message : "presence roster failed"} Connections: ${JSON.stringify({
+      owner: { closed: owner.closed, status: owner.status, authenticated: owner.authenticatedState, authFailure: owner.authFailure, closeEvents: owner.closeEvents },
+      ownerTab: { closed: ownerTab.closed, status: ownerTab.status, authenticated: ownerTab.authenticatedState, authFailure: ownerTab.authFailure, closeEvents: ownerTab.closeEvents },
+      editor: { closed: editor.closed, status: editor.status, authenticated: editor.authenticatedState, authFailure: editor.authFailure, closeEvents: editor.closeEvents },
+    })}`);
+  });
 
   const ownerSessions = editorParticipants.filter((participant) => participant.displayName === "Owner presence name");
   assert.equal(ownerSessions.length, 2, "same-account tabs are represented as separate sessions");
@@ -199,7 +230,10 @@ try {
     participant.displayName === "Owner presence name" &&
     participant.selectedElementType === "text" &&
     participant.selectedElementPosition === 1),
-  "another same-account tab exposes the validated selected text element position");
+  `another same-account tab exposes the validated selected text element position: ${JSON.stringify({
+    participants: ownerParticipants,
+    ownerTab: { closed: ownerTab.closed, status: ownerTab.status, authenticated: ownerTab.authenticatedState, authFailure: ownerTab.authFailure, closeEvents: ownerTab.closeEvents },
+  })}`);
   assert(editorParticipants.some((participant) =>
     participant.displayName === "Owner presence name" &&
     participant.selectedElementType === "text" &&
@@ -235,14 +269,13 @@ try {
   sendPresence(ownerTab, PAGE2_ID, false);
   await pageChangedRoster;
 
-  const readOnlyAccessRefresh = listenRoster(owner.provider, (participants) =>
-    participants.some((participant) => participant.displayName === "Editor presence name"));
   await replaceGrantRole("viewer");
-  await readOnlyAccessRefresh;
+  const readOnlyEditor = makeProvider(EDITOR_PRESENCE_TICKET, url);
+  await readOnlyEditor.authenticated;
   const readOnlyRoster = listenRoster(owner.provider, (participants) =>
     participants.some((participant) =>
       participant.displayName === "Editor presence name" && !participant.pendingChanges));
-  sendPresence(editor, PAGE_ID, true);
+  sendPresence(readOnlyEditor, PAGE_ID, true);
   const readOnlyParticipants = await readOnlyRoster;
   assert(readOnlyParticipants.some((participant) =>
     participant.displayName === "Editor presence name" && !participant.pendingChanges),
@@ -251,12 +284,15 @@ try {
     participants.some((participant) =>
       participant.displayName === "Editor presence name" &&
       participant.selectedElementType === null));
-  sendPresence(editor, PAGE_ID, false, selectedElementId);
+  sendPresence(readOnlyEditor, PAGE_ID, false, selectedElementId);
   await readOnlySelection;
 
+  await replaceGrantRole("editor");
+  editor = makeProvider(EDITOR_PRESENCE_TICKET, url);
+  await editor.authenticated;
   const restoredAccessRefresh = listenRoster(owner.provider, (participants) =>
     participants.some((participant) => participant.displayName === "Editor presence name"));
-  await replaceGrantRole("editor");
+  sendPresence(editor, PAGE_ID, false);
   await restoredAccessRefresh;
   let delayNextWriteAccess = false;
   let nextWriteAccessGate = null;
@@ -322,35 +358,51 @@ try {
   sendPresence(owner, PAGE_ID, true);
   await afterInterruptedAuthRoster;
 
-  const pageTwoSelectionRoster = listenRoster(owner.provider, (participants) =>
+  const pageTwoSelectionRoster = listenRoster(ownerTab.provider, (participants) =>
     participants.some((participant) => participant.pageOrder === 2 && participant.pageTitle === "Page 2" &&
       participant.selectedElementType === "text" && participant.selectedElementPosition === 1));
   sendPresence(editor, PAGE2_ID, false, privatePageElementId);
   await pageTwoSelectionRoster;
 
-  const privatePageRoster = listenRoster(editor.provider, (participants) =>
-    participants.some((participant) => participant.displayName === "Editor presence name" &&
-      participant.pageOrder === null && participant.pageTitle === null && participant.selectedElementType === null));
-  const ownerPrivatePageRoster = listenRoster(owner.provider, (participants) =>
-    participants.some((participant) => participant.displayName === "Editor presence name" &&
-      participant.pageOrder === null && participant.pageTitle === null &&
-      participant.selectedElementType === null && participant.selectedElementPosition === null));
   const accessListener = await pool.connect();
   try {
     await accessListener.query("LISTEN photobook_presence_access_changed");
     const accessChanged = waitFor(accessListener, "notification", (notification) =>
       notification.channel === "photobook_presence_access_changed" && notification.payload === "refresh");
-    await pool.query("UPDATE photobooks.pages SET access_mode='private' WHERE id=$1", [PAGE2_ID]);
+    const pageVersion = await pool.query("SELECT version FROM photobooks.pages WHERE id=$1", [PAGE2_ID]);
+    await pool.query(
+      "SELECT app_internal.set_photobook_page_access_mode($1,$2,$3,$4,$5,'private',true)",
+      [await getOwnerSessionHash(), crypto.randomUUID(), BOOK_ID, PAGE2_ID, pageVersion.rows[0].version],
+    );
+    const editorTicketHash = createHash("sha256").update(EDITOR_PRESENCE_TICKET).digest("hex");
+    const editorSession = await pool.query(
+      "SELECT session_hash FROM app_internal.resolve_photobook_presence_ticket($1,$2)",
+      [editorTicketHash, BOOK_ID],
+    );
+    const editorProjection = await pool.query(
+      "SELECT page_order,page_title FROM app_internal.read_photobook_presence_projection($1,$2,$3,$4)",
+      [editorSession.rows[0]?.session_hash, await getOwnerSessionHash(), BOOK_ID, PAGE2_ID],
+    );
+    assert.equal(editorProjection.rows[0]?.page_order, null, "an Editor cannot read a newly private Page");
+    assert.equal(editorProjection.rows[0]?.page_title, null, "a private Page title is hidden from an Editor");
     await accessChanged;
   } finally {
     accessListener.release();
   }
+  const privatePageRoster = listenRoster(editor.provider, (participants) =>
+    participants.some((participant) => participant.displayName === "Editor presence name" &&
+      participant.pageOrder === null && participant.pageTitle === null && participant.selectedElementType === null));
+  const ownerPrivatePageRoster = listenRoster(owner.provider, (participants) =>
+    participants.some((participant) => participant.displayName === "Editor presence name" &&
+      participant.pageOrder === 2 && participant.pageTitle === "Page 2" &&
+      participant.selectedElementType === null && participant.selectedElementPosition === null));
+  sendPresence(owner, PAGE_ID, false);
   const privateParticipants = await privatePageRoster;
   const ownerPrivateParticipants = await ownerPrivatePageRoster;
   assert(privateParticipants.some((participant) => participant.displayName === "Editor presence name" &&
     participant.pageOrder === null && participant.pageTitle === null),
   `private Page metadata is hidden from the Book roster: ${JSON.stringify(privateParticipants)}`);
-  assert(!JSON.stringify(privateParticipants).includes("Page 2"));
+  assert(!JSON.stringify(privateParticipants).includes("Page 2"), JSON.stringify(privateParticipants));
   assert(!JSON.stringify(privateParticipants).includes(PAGE2_ID));
   assert(privateParticipants.every((participant) =>
     participant.selectedElementType === null && participant.selectedElementPosition === null));
@@ -364,20 +416,43 @@ try {
 
   const finalReadOnlyAccessRefresh = listenPresence(owner.provider, (message) =>
     message.hasUnreportedSessions === false);
+  const editorSelectionBeforeDowngrade = listenRoster(owner.provider, (participants) =>
+    participants.some((participant) => !participant.isSelf &&
+      participant.selectedElementType === "text" && participant.selectedElementPosition === 1));
+  sendPresence(editor, PAGE_ID, false, selectedElementId);
+  await editorSelectionBeforeDowngrade;
   await replaceGrantRole("viewer");
   await finalReadOnlyAccessRefresh;
-  const readOnlyUnreportedRoster = listenPresence(owner.provider, (message) =>
-    message.hasUnreportedSessions === false);
+  const downgradedSelectionRoster = listenRoster(owner.provider, (participants) =>
+    participants.some((participant) => !participant.isSelf && participant.pageOrder === 1 &&
+      participant.selectedElementType === null && participant.selectedElementPosition === null));
+  sendPresence(owner, PAGE_ID, false);
+  await downgradedSelectionRoster;
   const readOnlyTab = makeProvider(EDITOR_PRESENCE_TICKET, url);
   await readOnlyTab.authenticated;
+  const readOnlyUnreportedRoster = listenPresence(owner.provider, (message) =>
+    message.hasUnreportedSessions === false);
+  sendPresence(owner, PAGE_ID, true);
   const readOnlyUnreportedMessage = await readOnlyUnreportedRoster;
   assert.equal(readOnlyUnreportedMessage.hasUnreportedSessions, false,
     "a connected read-only session without a Page report does not block Publish");
 
-  const editorClosed = waitFor(editor.provider, "close", undefined, 5000);
-  const readOnlyTabClosed = waitFor(readOnlyTab.provider, "close", undefined, 5000);
+  await replaceGrantRole("editor");
+  const revocationEditor = makeProvider(EDITOR_PRESENCE_TICKET, url);
+  await revocationEditor.authenticated;
+  const selectionBeforeRevocation = listenRoster(owner.provider, (participants) =>
+    participants.some((participant) => !participant.isSelf && participant.pageOrder === 1 &&
+      participant.selectedElementType === "text" && participant.selectedElementPosition === 1));
+  sendPresence(revocationEditor, PAGE_ID, false, selectedElementId);
+  await selectionBeforeRevocation;
+  const revokedSelectionRoster = listenRoster(owner.provider, (participants) =>
+    participants.every((participant) => participant.displayName !== "Editor presence name" ||
+      (participant.selectedElementType === null && participant.selectedElementPosition === null)));
   await revokeGrant(activeGrantId);
-  await Promise.all([editorClosed, readOnlyTabClosed]);
+  const revokedParticipants = await revokedSelectionRoster;
+  assert(revokedParticipants.every((participant) => participant.displayName !== "Editor presence name" ||
+    (participant.selectedElementType === null && participant.selectedElementPosition === null)),
+  "revoking the Book grant removes or clears the Editor's selected element from authorized presence");
   await waitUntil(
     () => (server.hocuspocus.documents.get(documentName)?.getConnectionsCount() ?? 0) === 2,
     `Revoking Book access did not remove only the affected realtime session (count=${server.hocuspocus.documents.get(documentName)?.getConnectionsCount() ?? "unloaded"}, closed=${[...closedProviders].join(",")}, rooms=${[...server.hocuspocus.documents.keys()].join(",")}).`,
@@ -386,14 +461,24 @@ try {
   const pendingTabRoster = listenRoster(owner.provider, (participants) =>
     participants.some((participant) => participant.displayName === "Owner presence name" &&
       participant.pendingChanges && !participant.isSelf));
-  sendPresence(ownerTab, PAGE_ID, true);
+  sendPresence(ownerTab, PAGE_ID, true, selectedElementId);
   await pendingTabRoster;
   const disconnectedRoster = listenRoster(owner.provider, (participants) =>
-    participants.some((participant) => participant.connectionLost && participant.pendingChanges && !participant.isSelf));
+    participants.some((participant) => participant.connectionLost && participant.pendingChanges &&
+      participant.selectedElementType === null && participant.selectedElementPosition === null && !participant.isSelf));
   ownerTab.provider.destroy();
   const remainingParticipants = await disconnectedRoster;
-  assert(remainingParticipants.some((participant) => participant.connectionLost && participant.pendingChanges && !participant.isSelf),
-    "disconnect keeps the tab visible as an unverified pending editor until it reconnects or loses access");
+  assert(remainingParticipants.some((participant) => participant.connectionLost && participant.pendingChanges &&
+    participant.selectedElementType === null && participant.selectedElementPosition === null && !participant.isSelf),
+    "disconnect clears selection but keeps the tab visible as an unverified pending editor");
+  const ownerSavedRoster = listenRoster(owner.provider, (participants) =>
+    participants.some((participant) => participant.isSelf && !participant.pendingChanges));
+  sendPresence(owner, PAGE_ID, false);
+  await ownerSavedRoster;
+  const ownerPendingRoster = listenRoster(owner.provider, (participants) =>
+    participants.some((participant) => participant.isSelf && participant.pendingChanges));
+  sendPresence(owner, PAGE_ID, true);
+  await ownerPendingRoster;
   const siblingUpdateRoster = listenRoster(owner.provider, (participants) =>
     participants.some((participant) => participant.connectionLost && participant.pendingChanges && !participant.isSelf));
   sendPresence(owner, PAGE_ID, false);
@@ -416,10 +501,11 @@ try {
 
   process.stdout.write(JSON.stringify({ result: "passed", twoTabs: true, crossPage: true,
     privatePageHidden: true, revokedProfileHidden: true, revokedBookClosed: true,
+    disconnectSelectionClears: true, revokeSelectionClears: true,
     rapidSaveWon: true, siblingCannotClearPending: true, reconnectReconciles: true,
     cleanDisconnectRemainsSaved: true, disconnectDuringAuthorizationFailsClosed: true }) + "\n");
 } finally {
-  for (const provider of providers) provider.destroy();
+  for (const entry of providers) entry.provider.destroy();
   for (const socket of sockets) socket.destroy();
   for (const document of documents) document.destroy();
   await server.destroy();

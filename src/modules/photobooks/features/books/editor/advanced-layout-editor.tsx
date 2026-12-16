@@ -3164,10 +3164,19 @@ export default function PhotobookAdvancedLayoutEditor({
     if (!selected || !selectedLayout) return;
     const numeric = Number(value);
     if (!Number.isFinite(numeric)) return;
-    const next = {
-      ...latestLayouts.current,
-      [selected.id]: { ...selectedLayout, [field]: numeric / 100 },
-    };
+    const nextLayout = { ...selectedLayout, [field]: numeric / 100 };
+    const baseline = selected.layout ?? selected.fallback;
+    const next = { ...latestLayouts.current };
+    if (
+      nextLayout.x === baseline.x &&
+      nextLayout.y === baseline.y &&
+      nextLayout.width === baseline.width &&
+      nextLayout.height === baseline.height
+    ) {
+      delete next[selected.id];
+    } else {
+      next[selected.id] = nextLayout;
+    }
     latestLayouts.current = next;
     setLayouts(next);
   };
