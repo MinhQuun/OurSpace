@@ -1,7 +1,7 @@
 ---
 id: OS-5W9T7Y
 title: Stage05.90 — support Book cover theme and initial presentation choices
-status: todo
+status: in-progress
 priority: high
 labels:
   - stage05
@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:00.088Z'
-updatedAt: '2026-12-12T23:08:00.088Z'
+updatedAt: '2026-12-16T08:28:16.339Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -26,5 +26,20 @@ PB-02/03 §§4.2,5.4–5.5 require cover/theme/initial-template choices, explici
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
+- [ ] #1 Create flow offers a default cover or an explicitly selected, currently authorized M02 image; a private/revoked/deleted image is denied and never leaks in library or Overview.
+- [ ] #2 Create flow offers Portrait/Landscape, a supported M01 theme, and a canonical initial template or blank Page; the created Book and opening Page reflect those choices atomically and retries do not duplicate either.
+- [ ] #3 Create flow remains Private by default; when the owner explicitly shares, it grants only the active partner and selected supported role after server-side space/account authorization.
+- [ ] #4 Authorized Book Overview and library cards show current cover/theme, owner/collaborators, Draft/Published state, dates, authorized Page count, publication version, and recent activity without exposing Draft/private Page data to viewers.
+- [ ] #5 Synthetic PostgreSQL/API allow-deny/idempotency tests and authenticated desktop/mobile create/Overview E2E pass for defaults, selected cover, theme/template, explicit sharing, revoked media, and role/privacy projections; independent review and final-source CI pass.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Trace current Book create/list/detail models, migration invariants, template catalog, media picker authorization, and share grant commands; map PB-02/03 required fields to existing authoritative services before choosing schema changes.
+2. Extend Book create as an idempotent private-by-default command for authorized cover media/default cover, theme, template/blank starting page, and explicit optional collaborator role; server rechecks owner, media use permission, and target account/space. Preserve current create form inputs across recoverable errors.
+3. Render selected cover/theme/orientation, owner/collaborators, state, dates, page count, publication version, and permitted recent activity in overview/cards without revealing private Draft/Page metadata to Viewers.
+4. Add synthetic PostgreSQL/API allow-deny and idempotency tests plus authenticated desktop/mobile create/overview E2E for defaults, valid choices, media revocation, explicit sharing, and role projections.
+5. Run lint/typecheck/unit/requirements/PostgreSQL/migration/build and M01 desktop/mobile E2E; request independent review and exact-source CI before closing ACs.
+<!-- SECTION:PLAN:END -->
 

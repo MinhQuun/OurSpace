@@ -1,12 +1,12 @@
 # Stage 05 — M01 Photobook and Diary
 
-## Current checkpoint — 2026-12-15
+## Current checkpoint — 2026-12-16
 
-HEAD and `origin/master` are `5da9bf631709738954c4ae89232e558706e37d97`. Stage05 remains **IN_PROGRESS**: 97 tasks done, 12 todo and 5 in progress (114 total). The in-progress scope includes the newly implemented Book permission history, whose final-source CI criterion remains pending. M05 working-tree changes were preserved and excluded from the commit.
+HEAD and `origin/master` are `074bce0b574bc85654b5fe751e2836f8c17865dd`. Stage05 remains **IN_PROGRESS**: 97 tasks done, 8 todo and 9 in progress (114 total). The 17 open tasks include approved M01 P0 capabilities still under implementation/review; no bulk closure was made. M05 working-tree changes remain unstaged and excluded from Stage 05 commits.
 
-Commit `5da9bf6` adds owner-only, paginated Photobook permission history. The independent reviewer approved this source scope and separately confirmed REV-0034/0035 at this exact SHA. Fresh synthetic PostgreSQL permission-history integration passed 1/1; the authenticated sharing E2E passed desktop/mobile 2/2; the current-source layout retry regression for REV-0034 passed desktop/mobile 2/2; and the PostgreSQL lease-expiry contention regression for REV-0035 passed 1/1. Targeted service/HTTP tests passed 85/85; lint, typecheck and build (111 routes) passed.
+Commit `074bce0` adds the validated collaborator element-selection projection, closes a stale clean-layout draft over a remote update, and strengthens the authenticated two-session regression. Focused PostgreSQL/WebSocket integration passed 1/1. Authenticated E2E passed desktop/mobile 1/1 each on synthetic database `ourspace_stage05_presence_20261216`; AC-40 measured 40/40 edits under two seconds (p95 111.4ms desktop, 115.24ms mobile). Lint, typecheck, unit 274/274, requirements 18/18, and build (111 routes) passed. Independent read-only review of this exact commit found no concrete defect in the reviewed scope and agreed the recorded evidence supports those claims; the reviewer did not rerun the commands.
 
-GitHub returned no workflow run for the push to `5da9bf6`. The configured quality workflow is manually dispatched, and no final-source CI result is available. REV-0034/0035 have exact-source reviewer confirmation and local regression evidence; final-source CI remains a Stage 05 blocker. The [full P0 gap audit](../ReviewFindings/Stage-05-P0-Gap-Audit.md) remains authoritative; 12 P0 tasks are still todo and Stage 05 is not complete.
+GitHub reports no workflow run or combined status for `074bce0`. `.github/workflows/quality.yml` is `workflow_dispatch` only, and the local GitHub CLI is unavailable, so exact-source CI remains pending. The independent reviewer did not review the other open P0 capabilities. REV-0034/0035 retain their previously verified source scope; the broader final-source gate remains open. The [full P0 gap audit](../ReviewFindings/Stage-05-P0-Gap-Audit.md) remains authoritative; Stage 05 is not complete.
 
 ## Previous checkpoint — 2026-12-14 (historical)
 

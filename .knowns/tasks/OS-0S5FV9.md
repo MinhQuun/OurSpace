@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:14.737Z'
-updatedAt: '2026-12-16T08:23:15.224Z'
+updatedAt: '2026-12-16T08:29:14.285Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -46,5 +46,8 @@ M01 §8.10 UC10 EX13 explicitly covers A publishing while B edits. Current publi
 
 
 2026-12-16 verification (local working tree based on 51fd1f7e): the authenticated two-session E2E passed on desktop and mobile against synthetic PostgreSQL `ourspace_stage05_presence_20261216`. It exercises authorized same-Page pending state, Publish disabled while remote Simple text/Canvas edits are unacknowledged, Publish enabled after durable acknowledgment, and fail-closed/offline behavior. The PostgreSQL/WebSocket presence integration passed 1/1, including read-only non-blocking behavior, disconnect pending-state handling, revocation, and sibling tab isolation. Lint, typecheck, unit 274/274, requirements 18/18, and build 111/111 passed. ACs 1–3 verified locally; AC 4 remains open for independent review and exact-source CI.
+
+
+Independent read-only review of commit 074bce0b574bc85654b5fe751e2836f8c17865dd found no concrete defect in the presence/pending-Publish scope and agreed the recorded local evidence supports the desktop/mobile and PostgreSQL claims. Reviewer did not rerun tests. GitHub has no workflow run/status for 074bce0; final-source CI remains required, so AC 4 stays open.
 <!-- SECTION:NOTES:END -->
 
