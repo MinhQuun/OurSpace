@@ -452,6 +452,50 @@ try {
       participant.selectedElementType === "text" && participant.selectedElementPosition === 1));
   sendPresence(revocationEditor, PAGE_ID, false, selectedElementId);
   await selectionBeforeRevocation;
+
+  const ownerSessionForProjectionFailure = await getOwnerSessionHash();
+  const queryBeforeProjectionFailure = pool.query.bind(pool);
+  let projectionFailureInjected = false;
+  pool.query = (query, ...args) => {
+    const values = Array.isArray(args[0]) ? args[0] : [];
+    if (
+      !projectionFailureInjected &&
+      String(query).includes("read_photobook_presence_projection") &&
+      values[0] === ownerSessionForProjectionFailure &&
+      values.length === 3
+    ) {
+      projectionFailureInjected = true;
+      return Promise.reject(new Error("Synthetic Photobook presence projection failure."));
+    }
+    return queryBeforeProjectionFailure(query, ...args);
+  };
+  const failedProjectionFallback = (provider) =>
+    listenPresence(provider, (message) =>
+      message.participants?.length === 0 && message.hasUnreportedSessions === true)
+      .then((message) => message)
+      .catch(() => null);
+  const failedProjectionRoster = Promise.race([
+    failedProjectionFallback(owner.provider),
+    failedProjectionFallback(ownerTab.provider),
+  ]);
+  let failedProjectionFallbackMessage;
+  try {
+    sendPresence(revocationEditor, PAGE_ID, true, selectedElementId);
+    failedProjectionFallbackMessage = await failedProjectionRoster;
+  } finally {
+    pool.query = queryBeforeProjectionFailure;
+  }
+  assert(projectionFailureInjected, "the test injected a viewer projection failure");
+  assert(failedProjectionFallbackMessage, "an authorized owner tab received the cleared fail-closed roster");
+  const recoveredProjectionRoster = listenPresence(owner.provider, (message) =>
+    message.hasUnreportedSessions === false &&
+    message.participants.some((participant) =>
+      participant.displayName === "Editor presence name" &&
+      participant.selectedElementType === "text" &&
+      participant.selectedElementPosition === 1));
+  sendPresence(revocationEditor, PAGE_ID, false, selectedElementId);
+  await recoveredProjectionRoster;
+
   const revokedSelectionRoster = listenRoster(owner.provider, (participants) =>
     participants.every((participant) => participant.displayName !== "Editor presence name" ||
       (participant.selectedElementType === null && participant.selectedElementPosition === null)));

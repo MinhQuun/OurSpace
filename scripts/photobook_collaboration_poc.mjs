@@ -246,7 +246,26 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
           }));
         }
       } catch {
-        recipient.close({ code: 4403, reason: "Photobook presence access changed." });
+        let currentViewer;
+        try {
+          currentViewer = await pool.query(
+            "SELECT actor_id FROM app_internal.read_photobook_presence_projection($1,$1,$2,$3)",
+            [viewer.sessionHash, bookId, viewer.pageId],
+          );
+        } catch {
+          recipient.close({ code: 4403, reason: "Photobook presence access changed." });
+          continue;
+        }
+        if (currentViewer.rows[0]?.actor_id !== viewer.actorId) {
+          recipient.close({ code: 4403, reason: "Photobook presence access changed." });
+          continue;
+        }
+        if (presenceBroadcastRevisions.get(bookId) === broadcastRevision)
+          recipient.sendStateless(JSON.stringify({
+            type: "book-presence",
+            participants: [],
+            hasUnreportedSessions: true,
+          }));
       }
     }
   };
