@@ -437,16 +437,16 @@ try {
   assert.equal(readOnlyUnreportedMessage.hasUnreportedSessions, false,
     "a connected read-only session without a Page report does not block Publish");
 
+  const readOnlyPageReport = listenPresence(owner.provider, (message) =>
+    message.hasUnreportedSessions === false);
+  sendPresence(readOnlyTab, PAGE_ID, false);
+  await readOnlyPageReport;
   await replaceGrantRole("editor");
-  const connectionCountBeforeRevocationEditor =
-    server.hocuspocus.documents.get(documentName)?.getConnectionsCount() ?? 0;
+  const revocationEditorUnreported = listenPresence(owner.provider, (message) =>
+    message.hasUnreportedSessions === true);
   const revocationEditor = makeProvider(EDITOR_PRESENCE_TICKET, url);
   await revocationEditor.authenticated;
-  await waitUntil(
-    () => (server.hocuspocus.documents.get(documentName)?.getConnectionsCount() ?? 0) >
-      connectionCountBeforeRevocationEditor,
-    "The revocation Editor authenticated before its Book-presence connection was registered.",
-  );
+  await revocationEditorUnreported;
   const selectionBeforeRevocation = listenRoster(owner.provider, (participants) =>
     participants.some((participant) => !participant.isSelf && participant.pageOrder === 1 &&
       participant.selectedElementType === "text" && participant.selectedElementPosition === 1));
