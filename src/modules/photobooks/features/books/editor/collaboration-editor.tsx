@@ -29,6 +29,8 @@ type PresenceParticipant = {
   isSelf: boolean;
   pendingChanges: boolean;
   connectionLost: boolean;
+  selectedElementType: "image" | "text" | "shape" | "sticker" | null;
+  selectedElementPosition: number | null;
 };
 type EditorStatus = "connecting" | "offline" | "saving" | "saved" | "error";
 
@@ -91,6 +93,7 @@ export default function PhotobookCollaborationEditor({
   onGenerationChanged,
   onRemotePendingChange,
   pendingCanvasDraft,
+  selectedElementId,
 }: {
   bookId: string;
   pageId: string;
@@ -104,6 +107,7 @@ export default function PhotobookCollaborationEditor({
   onGenerationChanged: () => void;
   onRemotePendingChange: (pageId: string, pending: boolean | null) => void;
   pendingCanvasDraft: boolean;
+  selectedElementId: string | null;
 }) {
   const [pageTitle, setPageTitle] = useState(title);
   const [pageText, setPageText] = useState(text);
@@ -125,6 +129,7 @@ export default function PhotobookCollaborationEditor({
   const onRemotePendingChangeRef = useRef(onRemotePendingChange);
   const editorStatusRef = useRef<EditorStatus>("connecting");
   const pendingCanvasDraftRef = useRef(pendingCanvasDraft);
+  const selectedElementIdRef = useRef(selectedElementId);
   const presenceProviderRef = useRef<HocuspocusProvider | null>(null);
   const presenceClientInstanceIdRef = useRef<string | null>(null);
   const documentRef = useRef<Y.Doc | null>(null);
@@ -133,6 +138,7 @@ export default function PhotobookCollaborationEditor({
   useEffect(() => {
     editorStatusRef.current = status;
     pendingCanvasDraftRef.current = pendingCanvasDraft;
+    selectedElementIdRef.current = selectedElementId;
     const clientInstanceId = presenceClientInstanceIdRef.current;
     if (!clientInstanceId) return;
     presenceProviderRef.current?.sendStateless(
@@ -141,9 +147,10 @@ export default function PhotobookCollaborationEditor({
         pageId,
         pendingChanges: status !== "saved" || pendingCanvasDraft,
         clientInstanceId,
+        selectedElementId,
       }),
     );
-  }, [pageId, status, pendingCanvasDraft]);
+  }, [pageId, status, pendingCanvasDraft, selectedElementId]);
 
   useEffect(() => {
     let active = true;
@@ -201,6 +208,7 @@ export default function PhotobookCollaborationEditor({
                     editorStatusRef.current !== "saved" ||
                     pendingCanvasDraftRef.current,
                   clientInstanceId,
+                  selectedElementId: selectedElementIdRef.current,
                 }),
               );
           },
@@ -215,6 +223,7 @@ export default function PhotobookCollaborationEditor({
                   editorStatusRef.current !== "saved" ||
                   pendingCanvasDraftRef.current,
                 clientInstanceId,
+                selectedElementId: selectedElementIdRef.current,
               }),
             );
         });
@@ -237,7 +246,14 @@ export default function PhotobookCollaborationEditor({
                   (typeof participant.displayName === "string" ||
                     participant.displayName === null) &&
                   typeof participant.pendingChanges === "boolean" &&
-                  typeof participant.connectionLost === "boolean",
+                  typeof participant.connectionLost === "boolean" &&
+                  (participant.selectedElementType === null ||
+                    ["image", "text", "shape", "sticker"].includes(
+                      participant.selectedElementType,
+                    )) &&
+                  (participant.selectedElementPosition === null ||
+                    (Number.isInteger(participant.selectedElementPosition) &&
+                      participant.selectedElementPosition > 0)),
               );
               setPresenceRoster({ bookId, pageId, participants });
               onRemotePendingChangeRef.current(
@@ -602,6 +618,16 @@ export default function PhotobookCollaborationEditor({
           return (
             <p role="listitem" key={`${index}-${participant.sessionNumber}`}>
               {name} · {page} · Phiên {participant.sessionNumber}
+              {!participant.isSelf && participant.selectedElementType
+                ? ` · Đang chọn ${
+                    {
+                      image: "ảnh",
+                      text: "chữ",
+                      shape: "hình",
+                      sticker: "sticker",
+                    }[participant.selectedElementType]
+                  } ${participant.selectedElementPosition ?? ""}`
+                : ""}
               {participant.connectionLost && !participant.isSelf
                 ? participant.pendingChanges
                   ? " · Mất kết nối; có thay đổi chưa lưu"

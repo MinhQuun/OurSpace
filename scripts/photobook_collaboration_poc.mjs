@@ -159,6 +159,23 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
             }
             const tabNumber = (tabNumbers.get(target.actorId) ?? 0) + 1;
             tabNumbers.set(target.actorId, tabNumber);
+            let selectedElementType = null;
+            let selectedElementPosition = null;
+            if (
+              target.selectedElementId &&
+              target.pageId === viewer.pageId &&
+              row.page_order !== null
+            ) {
+              const selectedElement = await pool.query(
+                "SELECT visible.element_type, visible.position FROM (SELECT element.value->>'id' AS id, element.value->>'type' AS element_type, row_number() OVER (ORDER BY element.ordinality)::int AS position FROM photobooks.pages page CROSS JOIN LATERAL jsonb_array_elements(coalesce(page.content->'elements','[]'::jsonb)) WITH ORDINALITY AS element(value, ordinality) WHERE page.id=$1 AND element.value->>'hidden' IS DISTINCT FROM 'true') AS visible WHERE visible.id=$2 LIMIT 1",
+                [target.pageId, target.selectedElementId],
+              );
+              const elementType = selectedElement.rows[0]?.element_type;
+              if (["image", "text", "shape", "sticker"].includes(elementType)) {
+                selectedElementType = elementType;
+                selectedElementPosition = selectedElement.rows[0].position;
+              }
+            }
             participants.push({
               displayName: row.display_name ?? null,
               pageOrder: row.page_order ?? null,
@@ -170,6 +187,8 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
                 row.page_order !== null &&
                 target.pendingChanges === true,
               connectionLost: target.connected !== true,
+              selectedElementType,
+              selectedElementPosition,
             });
           } catch {
             recipient.close({ code: 4403, reason: "Photobook presence access changed." });
@@ -237,6 +256,12 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
         state.writeAccessKnown = true;
         state.writeAccessPageId = state.pageId;
         if (!state.canWrite) state.pendingChanges = false;
+        if (!state.canWrite) {
+          state.selectedElementId = null;
+          state.selectedElementType = null;
+          state.selectedElementPosition = null;
+          state.desiredSelectedElementId = null;
+        }
       } catch {
         // Preserve the last known pending state until access can be rechecked.
       }
@@ -500,6 +525,10 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
         clientInstanceId: null,
         desiredPageId: null,
         desiredPendingChanges: null,
+        selectedElementId: null,
+        selectedElementType: null,
+        selectedElementPosition: null,
+        desiredSelectedElementId: null,
         intentRevision: 0,
         connection,
         lastIntentAt: 0,
@@ -523,13 +552,17 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
         !message ||
         message.type !== "presence-page" ||
         Object.keys(message).some(
-          (key) => !["type", "pageId", "pendingChanges", "clientInstanceId"].includes(key),
+          (key) => !["type", "pageId", "pendingChanges", "clientInstanceId", "selectedElementId"].includes(key),
         ) ||
         typeof message.pageId !== "string" ||
         !/^[0-9a-f-]{36}$/i.test(message.pageId) ||
         typeof message.pendingChanges !== "boolean" ||
         typeof message.clientInstanceId !== "string" ||
-        !/^[0-9a-f-]{36}$/i.test(message.clientInstanceId)
+        !/^[0-9a-f-]{36}$/i.test(message.clientInstanceId) ||
+        !("selectedElementId" in message) ||
+        (message.selectedElementId !== null &&
+          (typeof message.selectedElementId !== "string" ||
+            !/^[0-9a-f-]{36}$/i.test(message.selectedElementId)))
       ) {
         connection.close({ code: 4400, reason: "Invalid Photobook presence message." });
         return;
@@ -543,12 +576,14 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
       const desiredPendingChanges = state.desiredPendingChanges ?? state.pendingChanges;
       const pageChanged = message.pageId !== desiredPageId;
       const pendingChanged = message.pendingChanges !== desiredPendingChanges;
+      const selectionChanged = message.selectedElementId !== state.desiredSelectedElementId;
       if (pageChanged && now - state.lastIntentAt < 500) return;
-      if (!pageChanged && !pendingChanged && state.clientInstanceId === message.clientInstanceId) return;
+      if (!pageChanged && !pendingChanged && !selectionChanged && state.clientInstanceId === message.clientInstanceId) return;
       if (pageChanged) state.lastIntentAt = now;
       state.clientInstanceId = message.clientInstanceId;
       state.desiredPageId = message.pageId;
       state.desiredPendingChanges = message.pendingChanges;
+      state.desiredSelectedElementId = message.selectedElementId;
       const intentRevision = ++state.intentRevision;
       try {
         const projection = await pool.query(
@@ -561,6 +596,19 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
           [state.sessionHash, room.bookId, message.pageId],
         );
         const canWrite = writeAccess.rows[0]?.can_write === true;
+        let selectedElementType = null;
+        let selectedElementPosition = null;
+        if (message.selectedElementId && canWrite) {
+          const selectedElement = await pool.query(
+            "SELECT visible.element_type, visible.position FROM (SELECT element.value->>'id' AS id, element.value->>'type' AS element_type, row_number() OVER (ORDER BY element.ordinality)::int AS position FROM photobooks.pages page CROSS JOIN LATERAL jsonb_array_elements(coalesce(page.content->'elements','[]'::jsonb)) WITH ORDINALITY AS element(value, ordinality) WHERE page.id=$1 AND element.value->>'hidden' IS DISTINCT FROM 'true') AS visible WHERE visible.id=$2 LIMIT 1",
+            [message.pageId, message.selectedElementId],
+          );
+          const elementType = selectedElement.rows[0]?.element_type;
+          if (["image", "text", "shape", "sticker"].includes(elementType)) {
+            selectedElementType = elementType;
+            selectedElementPosition = selectedElement.rows[0].position;
+          }
+        }
         if (!state.connected || state.intentRevision !== intentRevision) return;
         for (const [socketId, previous] of presenceConnections) {
           if (
@@ -576,6 +624,9 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
         state.writeAccessKnown = true;
         state.writeAccessPageId = message.pageId;
         state.pendingChanges = message.pendingChanges && canWrite;
+        state.selectedElementId = selectedElementType ? message.selectedElementId : null;
+        state.selectedElementType = selectedElementType;
+        state.selectedElementPosition = selectedElementPosition;
         await broadcastPresence(room.bookId);
       } catch {
         connection.close({ code: 4403, reason: "Photobook presence access changed." });
@@ -590,6 +641,9 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
         state.connected = false;
         state.connection = null;
         state.intentRevision += 1;
+        state.selectedElementId = null;
+        state.selectedElementType = null;
+        state.selectedElementPosition = null;
         if (state.desiredPendingChanges === true && desiredPendingPageId) {
           state.pageId = desiredPendingPageId;
           try {

@@ -290,6 +290,7 @@ export default function PhotobookAdvancedLayoutEditor({
   elements,
   onSaved,
   onDirtyChange,
+  onSelectionChange,
   clipboard,
   onClipboardChange,
 }: {
@@ -301,6 +302,7 @@ export default function PhotobookAdvancedLayoutEditor({
   elements: unknown[];
   onSaved: () => Promise<void>;
   onDirtyChange: (dirty: boolean) => void;
+  onSelectionChange: (elementId: string | null) => void;
   clipboard: CanvasClipboard | null;
   onClipboardChange: (value: CanvasClipboard | null) => void;
 }) {
@@ -434,6 +436,13 @@ export default function PhotobookAdvancedLayoutEditor({
   const canvasElements = getElements(elements);
   const visibleElements = canvasElements.filter((element) => !element.hidden);
   const selected = canvasElements.find((element) => element.id === selectedId);
+  const selectedElementForPresence =
+    selected && !selected.hidden ? selected.id : null;
+
+  useEffect(() => {
+    onSelectionChange(selectedElementForPresence);
+    return () => onSelectionChange(null);
+  }, [onSelectionChange, selectedElementForPresence]);
   const selectedLayout = selected
     ? (layouts[selected.id] ?? selected.layout ?? selected.fallback)
     : null;

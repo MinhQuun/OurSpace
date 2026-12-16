@@ -756,6 +756,8 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
     pageId: string;
     pending: boolean | null;
   } | null>(null);
+  const [selectedCanvasElementId, setSelectedCanvasElementId] =
+    useState<string | null>(null);
   const collaborationStateRef = useRef<{
     pageId: string;
     status: string;
@@ -1474,6 +1476,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                     setRemotePendingChanges({ pageId, pending })
                   }
                   pendingCanvasDraft={hasCanvasDraft}
+                  selectedElementId={selectedCanvasElementId}
                 />
                 <PhotobookAdvancedLayoutEditor
                   key={`${displayPage.id}:layout`}
@@ -1489,6 +1492,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                   elements={displayPage.content.elements}
                   onSaved={loadBook}
                   onDirtyChange={onAdvancedEditorDirtyChange}
+                  onSelectionChange={setSelectedCanvasElementId}
                 />
               </>
             ) : (

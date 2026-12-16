@@ -3398,6 +3398,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
 
     const editorCanvasLayer = editorPage.getByLabel("Các lớp trên trang").locator(`[data-element-id="${textElement}"]`);
     await editorCanvasLayer.locator("button[aria-pressed]").click();
+    await expect(ownerPage.getByLabel("Người đang chỉnh sửa").getByText("Đang chọn chữ 1", { exact: false })).toBeVisible();
     const editorSavedX = await editorPage.getByLabel("X (%)").inputValue();
     await editorPage.getByLabel("X (%)").fill(editorSavedX === "19" ? "20" : "19");
     await expect(ownerPage.getByLabel("Người đang chỉnh sửa").getByText("Có thay đổi chưa lưu", { exact: false })).toBeVisible();
