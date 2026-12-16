@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:18.796Z'
-updatedAt: '2026-12-15T06:36:17.108Z'
+updatedAt: '2026-12-16T08:34:13.608Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -39,5 +39,7 @@ PB11 §§8.9/12.4 requires useful revision history/recovery. Database writes bef
 
 <!-- SECTION:NOTES:BEGIN -->
 Implementation added in working tree: migration 0267 exposes owner-only Draft revision list/read and version-fenced restore while filtering Pages/media through current permissions; service and same-origin HTTP handlers expose list/preview/restore; History UI now lists, previews and confirms restore of saved Draft revisions with collaborator-unsaved guard. PostgreSQL regression covers owner/partner access, media revocation filtering, stable Page restoration, exact retry and immutable publication retention. Authenticated PB-11 E2E was extended for revision preview/restore/privacy on desktop and mobile. Local validation on this source: npm test 49 files/274 passed; npm run lint PASS; npm run typecheck PASS; npm run test:requirements 18/18 PASS; npm run build PASS (111 routes); Playwright discovery lists affected test in desktop and mobile. Local docker_engine is unavailable, so new DB-backed E2E/regression await CI. Exact-source independent review and final gates remain pending; do not mark done yet.
+
+Independent read-only review completed against M01 source from 99224cd588afa5985f491ac6f929409de18624f4 through 074bce0b574bc85654b5fe751e2836f8c17865dd. Reviewer found no concrete defect in this task's reviewed implementation scope and judged local evidence aligned, but did not rerun tests. Exact-source GitHub CI and final acceptance remain pending; this review does not close other Stage 05 P0 gaps.
 <!-- SECTION:NOTES:END -->
 
