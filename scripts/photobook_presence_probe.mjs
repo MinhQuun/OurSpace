@@ -421,11 +421,11 @@ try {
       participant.selectedElementType === "text" && participant.selectedElementPosition === 1));
   sendPresence(editor, PAGE_ID, false, selectedElementId);
   await editorSelectionBeforeDowngrade;
-  await replaceGrantRole("viewer");
-  await finalReadOnlyAccessRefresh;
   const downgradedSelectionRoster = listenRoster(owner.provider, (participants) =>
     participants.some((participant) => !participant.isSelf && participant.pageOrder === 1 &&
       participant.selectedElementType === null && participant.selectedElementPosition === null));
+  await replaceGrantRole("viewer");
+  await finalReadOnlyAccessRefresh;
   sendPresence(owner, PAGE_ID, false);
   await downgradedSelectionRoster;
   const readOnlyTab = makeProvider(EDITOR_PRESENCE_TICKET, url);
@@ -441,9 +441,9 @@ try {
     message.hasUnreportedSessions === false);
   sendPresence(readOnlyTab, PAGE_ID, false);
   await readOnlyPageReport;
-  await replaceGrantRole("editor");
   const revocationEditorUnreported = listenPresence(owner.provider, (message) =>
     message.hasUnreportedSessions === true);
+  await replaceGrantRole("editor");
   const revocationEditor = makeProvider(EDITOR_PRESENCE_TICKET, url);
   await revocationEditor.authenticated;
   await revocationEditorUnreported;
