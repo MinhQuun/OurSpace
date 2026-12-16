@@ -438,8 +438,15 @@ try {
     "a connected read-only session without a Page report does not block Publish");
 
   await replaceGrantRole("editor");
+  const connectionCountBeforeRevocationEditor =
+    server.hocuspocus.documents.get(documentName)?.getConnectionsCount() ?? 0;
   const revocationEditor = makeProvider(EDITOR_PRESENCE_TICKET, url);
   await revocationEditor.authenticated;
+  await waitUntil(
+    () => (server.hocuspocus.documents.get(documentName)?.getConnectionsCount() ?? 0) >
+      connectionCountBeforeRevocationEditor,
+    "The revocation Editor authenticated before its Book-presence connection was registered.",
+  );
   const selectionBeforeRevocation = listenRoster(owner.provider, (participants) =>
     participants.some((participant) => !participant.isSelf && participant.pageOrder === 1 &&
       participant.selectedElementType === "text" && participant.selectedElementPosition === 1));

@@ -104,7 +104,10 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
   };
 
   const presenceConnections = new Map();
+  const presenceBroadcastRevisions = new Map();
   const broadcastPresence = async (bookId) => {
+    const broadcastRevision = (presenceBroadcastRevisions.get(bookId) ?? 0) + 1;
+    presenceBroadcastRevisions.set(bookId, broadcastRevision);
     const documentName = `photobook:${bookId}:presence`;
     const document = server.hocuspocus.documents.get(documentName);
     if (!document) return;
@@ -214,11 +217,16 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
             break;
           }
         }
-        if (!viewerClosed) recipient.sendStateless(JSON.stringify({
-          type: "book-presence",
-          participants,
-          hasUnreportedSessions,
-        }));
+        if (
+          !viewerClosed &&
+          presenceBroadcastRevisions.get(bookId) === broadcastRevision
+        ) {
+          recipient.sendStateless(JSON.stringify({
+            type: "book-presence",
+            participants,
+            hasUnreportedSessions,
+          }));
+        }
       } catch {
         recipient.close({ code: 4403, reason: "Photobook presence access changed." });
       }
