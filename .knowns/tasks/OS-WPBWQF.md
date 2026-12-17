@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:06.668Z'
-updatedAt: '2026-12-17T08:49:45.187Z'
+updatedAt: '2026-12-17T08:56:37.691Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -96,5 +96,15 @@ Correction to the previous rerun count: across two 3-repeat runs, 3/6 full execu
 Further local mobile rerun on 2026-12-17 with participant logging (`--repeat-each=5`): 3/5 full runs passed; 2/5 failed earlier when Canvas DELETE returned 409; none reached/fail the Publish assertion. The remote-pending diagnostic did not reoccur in these five attempts, so the participant list has not yet been captured. All test data remained in the synthetic `ourspace_stage05_pubdiag_20261217` database.
 
 Further verification on 2026-12-17: the mobile private-Book scenario passed 5/5 sequential repeats after adding presence-participant logging. The success logs showed one live owner plus three disconnected participants, all with `Mất kết nối; lần cuối đã lưu`; Publish was enabled. This does not reproduce CI's pending collaborator, but the failure branch now logs the exact participant names/page/connection state when it returns. No product behavior changed.
+
+Source/test diagnostic checkpoint `4876238` (`test(m01): log publish presence diagnostics`) was committed and pushed to `origin/master` on 2026-12-17. It extends only the private-Book Publish E2E diagnostics: captures the last presence participant list on failure and logs full gate state on pass, preserving the `enabled:true` assertion and all product behavior. Focused mobile scenario passed 5/5 on fresh synthetic `ourspace_stage05_pubdiag_20261217`; each pass listed three disconnected participants, all last saved. `npm run lint`, `npm run typecheck`, and `git diff --check` passed. Exact-source Quality CI on `4876238` is pending; earlier #708 failed on predecessor `485c0d6`. Task remains in-progress; no AC closure.
+
+
+
+Exact-source diagnostic checkpoint: commit `4876238af38b405e30aaf2e05db69a3be8234859` is pushed to `master`; Quality run #709 (`50014616358`) is running on this exact SHA. The commit adds only Publish-gate E2E diagnostics and does not change background/sticker source or close this task. Prior #708 failed earlier at the Photobook Publish gate, so its later Diary/recovery/sharing/database/auth gates did not run. Background/sticker acceptance and independent review remain open.
+
+
+
+Quality #709 progress update: on exact source `4876238af38b405e30aaf2e05db69a3be8234859`, setup through general E2E passed; database start is currently running. Photobook/Diary and later exact-source acceptance gates have not completed.
 <!-- SECTION:NOTES:END -->
 
