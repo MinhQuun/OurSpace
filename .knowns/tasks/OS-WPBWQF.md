@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:06.668Z'
-updatedAt: '2026-12-17T07:07:26.005Z'
+updatedAt: '2026-12-17T08:05:33.086Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -52,5 +52,29 @@ Review follow-up: 0270 now filters image backgrounds in draft/published and draf
 
 
 2026-12-17 exact-source CI #706 (run 49993038790 on f852ace5adaf6a9407c03ec7671b9719766781eb) failed after all gates through db:runtime passed. Photobook E2E had 20 passed/4 failed/2 skipped: desktop+mobile Publish stayed disabled after making a Page private; desktop+mobile network interruption did not show offline after the test closed its last observed WebSocket. Investigated the latter: the route handler intercepted both presence and page-collaboration sockets but stored whichever connected last, so the test could close the presence socket. Updated the scoped E2E to track the Yjs document name and close only the owner's page-collaboration socket. Focused desktop and mobile collaboration interruption tests now pass locally. The focused private-Publish desktop test also passes locally; its CI failure remains unreproduced/root cause unconfirmed. Local shared DB migration is blocked by historical checksum drift at 0161_m02_media_export_requests.sql; did not reset it. Created isolated ourspace_stage05_check_20261217, migrated/seeded/provisioned it, and ran focused E2E against that DB. Final exact-source Quality CI and independent review are still required.
+
+
+
+CI follow-up 2026-12-17: Quality run #707 (`50000908874`) is queued on documentation checkpoint `b2a1baf65a488ca3e7aadf3d706780f93802292a`. GitHub compare confirms only Docs/Knows files differ from source/test commit `93ad442dc8abf41c063b360f98e8c67eef91d2e2`; the tested M01 source/test bytes are unchanged. Exact-source-code CI result and independent review remain pending; task remains in progress.
+
+
+
+Quality run #707 progress (2026-12-17): lint, typecheck, unit, requirements, recovery artifact, repository/dependency audits and build passed on docs-only-over-source checkpoint `b2a1baf65a488ca3e7aadf3d706780f93802292a`; GitHub compare confirms M01 source/test unchanged from `93ad442dc8abf41c063b360f98e8c67eef91d2e2`. `npm run test:db` is in progress; Photobook/Diary E2E, later DB and auth gates remain pending. Do not close before final CI and independent review.
+
+
+
+Quality #707 further progress 2026-12-17: general `npm run test:e2e` and database start/migrate/seed passed; `npm run test:db` remains in progress. Photobook/Diary E2E and later gates have not started; no task closure.
+
+
+
+Quality #707 progress 2026-12-17: `npm run test:db` and `db:runtime` passed; local Storage start is in progress. Photobook/Diary E2E, isolated recovery, sharing, later DB and auth gates remain pending. No task closure.
+
+Quality run #707 (GitHub Actions run 50000908874, dispatched on docs-only master checkpoint b2a1baf; M01 source/test remains 93ad442) progressed: local Storage start passed. Photobook privacy/responsive E2E is now in progress; all earlier listed gates through db:runtime passed. Diary, recovery, sharing, and auth gates remain pending. Do not mark Stage 05 done pending exact-source CI/review and remaining open task scope.
+
+Quality run #707 failed at Photobook privacy/responsive E2E on docs-only SHA b2a1baf (M01 source/test identical to 93ad442). Result: 22 passed, 2 failed, 2 skipped. Desktop and mobile both timed out at e2e/photobooks/books/photobook.spec.ts:2545 waiting for Publish to enable after the private-Page flow; all gates through Storage passed, and later Diary/recovery/sharing/auth gates did not run. This repeats the private-Publish failure from #706; root cause still under investigation. Keep acceptance open.
+
+Follow-up local reproduction on 2026-12-17: old shared `ourspace` DB has changed checksum for migration 0161, so no bypass or reset was attempted. A new synthetic DB `ourspace_stage05_pubdiag_20261217` was created/migrated/seeded. Private-Book test alone passed desktop/mobile 2/2. Full 26-case Photobook group: 21 passed, 3 failed, 2 skipped; desktop Publish passed, mobile failed earlier at canvas-element DELETE 409, and unrelated archive/Trash E2E failed both platforms. This does not explain CI #707's repeated desktop/mobile Publish timeout. Adding gate diagnostics to next source checkpoint; no task AC changed.
+
+2026-12-17 diagnostic follow-up: added only an E2E timeout poll at the private-Publish assertion so the next failure includes Yjs collaboration status/message and page status messages. Focused synthetic DB E2E passes desktop/mobile 2/2 with the poll; `npm run lint` and `npm run typecheck` pass. This is diagnostic test-only code, not a product fix; awaiting commit/push and exact-source CI. No acceptance criteria changed.
 <!-- SECTION:NOTES:END -->
 

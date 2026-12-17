@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:09.584Z'
-updatedAt: '2026-12-17T07:19:17.696Z'
+updatedAt: '2026-12-17T08:05:30.558Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -45,5 +45,29 @@ M01 §8.2 UC05 AC26 covers any supported text box. Current Yjs only materializes
 
 
 2026-12-17 resumed goal verification: GitHub API confirms local HEAD and `master` at `93ad442dc8abf41c063b360f98e8c67eef91d2e2`; no Quality run exists for that SHA. Rechecked open Stage05 inventory: 114 total, 97 done / 6 todo / 11 in progress (17 open). The code-intelligence index currently returns no symbols; shell search confirms Yjs still materializes only `page-title`/`page-text`, while Advanced `submitTextEdit` persists arbitrary canvas text as a whole-string leased mutation. No implementation or acceptance evidence added in this checkpoint. Exact-source CI is pending; the ego-browser GitHub page showed logged-out state despite the user's report of GitHub login and was handed back for user sign-in.
+
+
+
+CI follow-up 2026-12-17: Quality workflow #707 (run `50000908874`) is queued on `b2a1baf65a488ca3e7aadf3d706780f93802292a`. GitHub compare confirms `b2a1baf` adds only Docs/Knows changes over source/test `93ad442dc8abf41c063b360f98e8c67eef91d2e2`; the M01 source and test files are unchanged. CI result remains pending.
+
+
+
+Quality run #707 progress (2026-12-17): lint, typecheck, unit, requirements, recovery artifact, repository/dependency audits and build passed on `b2a1baf65a488ca3e7aadf3d706780f93802292a`; `npm run test:db` is in progress. Runtime, Photobook/Diary E2E, sharing, DB runtime and auth gates have not completed. No task acceptance change.
+
+
+
+Quality #707 further progress 2026-12-17: general `npm run test:e2e` and database start/migrate/seed passed; `npm run test:db` remains in progress. No acceptance criteria changed.
+
+
+
+Quality #707 progress 2026-12-17: `npm run test:db` and `db:runtime` passed; local Storage start is in progress. Photobook/Diary E2E, isolated recovery, sharing, later DB and auth gates have not completed. No acceptance criteria changed.
+
+Quality run #707 (GitHub Actions run 50000908874, dispatched on docs-only master checkpoint b2a1baf; M01 source/test remains 93ad442) progressed: local Storage start passed. Photobook privacy/responsive E2E is now in progress; all earlier listed gates through db:runtime passed. Diary, recovery, sharing, and auth gates remain pending. Do not mark Stage 05 done pending exact-source CI/review and remaining open task scope.
+
+Quality run #707 failed at Photobook privacy/responsive E2E on docs-only SHA b2a1baf (M01 source/test identical to 93ad442). Result: 22 passed, 2 failed, 2 skipped. Desktop and mobile both timed out at e2e/photobooks/books/photobook.spec.ts:2545 waiting for Publish to enable after the private-Page flow; all gates through Storage passed, and later Diary/recovery/sharing/auth gates did not run. This repeats the private-Publish failure from #706; root cause still under investigation. Keep acceptance open.
+
+Follow-up local reproduction on 2026-12-17: old shared `ourspace` DB has changed checksum for migration 0161, so no bypass or reset was attempted. A new synthetic DB `ourspace_stage05_pubdiag_20261217` was created/migrated/seeded. Private-Book test alone passed desktop/mobile 2/2. Full 26-case Photobook group: 21 passed, 3 failed, 2 skipped; desktop Publish passed, mobile failed earlier at canvas-element DELETE 409, and unrelated archive/Trash E2E failed both platforms. This does not explain CI #707's repeated desktop/mobile Publish timeout. Adding gate diagnostics to next source checkpoint; no task AC changed.
+
+2026-12-17 diagnostic follow-up: added only an E2E timeout poll at the private-Publish assertion so the next failure includes Yjs collaboration status/message and page status messages. Focused synthetic DB E2E passes desktop/mobile 2/2 with the poll; `npm run lint` and `npm run typecheck` pass. This is diagnostic test-only code, not a product fix; awaiting commit/push and exact-source CI. No acceptance criteria changed.
 <!-- SECTION:NOTES:END -->
 
