@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:33.189Z'
-updatedAt: '2026-12-16T08:34:16.145Z'
+updatedAt: '2026-12-17T09:08:29.455Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -43,5 +43,13 @@ PB12 §5.14 requires permission-change history. Current shared PermissionPanel/S
 Implemented in 5da9bf631709738954c4ae89232e558706e37d97 and pushed to origin/master. PostgreSQL integration test MigrationIntegrationTests.test_m01_photobook_private_create_list_and_opening_page passed 1/1 on the migration, including owner allow/non-owner deny, Book grant/revoke, publish grant/revoke, Page access, empty/pagination and resource/module isolation. Authenticated book-sharing E2E passed desktop/mobile 2/2 on fresh synthetic DB ourspace_stage05_m01perm_20261215b4. Targeted service/HTTP tests 85/85, lint, typecheck and build (111 routes) passed. Independent reviewer approved source scope at exact SHA 5da9bf6. GitHub Actions returned no workflow runs for push; workflow_dispatch is the only configured trigger, so final-source CI is pending and AC 4 remains unchecked.
 
 Independent read-only review completed against M01 source from 99224cd588afa5985f491ac6f929409de18624f4 through 074bce0b574bc85654b5fe751e2836f8c17865dd. Reviewer found no concrete defect in this task's reviewed implementation scope and judged local evidence aligned, but did not rerun tests. Exact-source GitHub CI and final acceptance remain pending; this review does not close other Stage 05 P0 gaps.
+
+
+
+Quality #709 exact-source CI milestone: run `50014616358` on source/test SHA `4876238af38b405e30aaf2e05db69a3be8234859` passed lint, typecheck, unit, requirements, recovery artifact, audits, build, general E2E, DB setup/migration/seed, PostgreSQL integration (`npm run test:db`), and `db:runtime`. Storage startup is in progress. Task acceptance stays open pending its remaining focused evidence/review and final exact-source CI result.
+
+
+
+Quality #709 update: Storage startup and failure-propagation probe passed on exact source/test SHA `4876238af38b405e30aaf2e05db69a3be8234859`; Photobook privacy/responsive E2E is now running. No task acceptance was closed at this interim gate.
 <!-- SECTION:NOTES:END -->
 

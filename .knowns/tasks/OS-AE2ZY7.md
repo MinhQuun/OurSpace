@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:18.796Z'
-updatedAt: '2026-12-16T08:34:13.608Z'
+updatedAt: '2026-12-17T09:08:03.782Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -41,5 +41,13 @@ PB11 §§8.9/12.4 requires useful revision history/recovery. Database writes bef
 Implementation added in working tree: migration 0267 exposes owner-only Draft revision list/read and version-fenced restore while filtering Pages/media through current permissions; service and same-origin HTTP handlers expose list/preview/restore; History UI now lists, previews and confirms restore of saved Draft revisions with collaborator-unsaved guard. PostgreSQL regression covers owner/partner access, media revocation filtering, stable Page restoration, exact retry and immutable publication retention. Authenticated PB-11 E2E was extended for revision preview/restore/privacy on desktop and mobile. Local validation on this source: npm test 49 files/274 passed; npm run lint PASS; npm run typecheck PASS; npm run test:requirements 18/18 PASS; npm run build PASS (111 routes); Playwright discovery lists affected test in desktop and mobile. Local docker_engine is unavailable, so new DB-backed E2E/regression await CI. Exact-source independent review and final gates remain pending; do not mark done yet.
 
 Independent read-only review completed against M01 source from 99224cd588afa5985f491ac6f929409de18624f4 through 074bce0b574bc85654b5fe751e2836f8c17865dd. Reviewer found no concrete defect in this task's reviewed implementation scope and judged local evidence aligned, but did not rerun tests. Exact-source GitHub CI and final acceptance remain pending; this review does not close other Stage 05 P0 gaps.
+
+
+
+Quality #709 exact-source CI milestone: run `50014616358` on source/test SHA `4876238af38b405e30aaf2e05db69a3be8234859` passed lint, typecheck, unit, requirements, recovery artifact, audits, build, general E2E, DB setup/migration/seed, PostgreSQL integration (`npm run test:db`), and `db:runtime`. Storage startup is in progress. Task acceptance stays open pending its remaining focused evidence/review and final exact-source CI result.
+
+
+
+Quality #709 update: Storage startup and failure-propagation probe passed on exact source/test SHA `4876238af38b405e30aaf2e05db69a3be8234859`; Photobook privacy/responsive E2E is now running. No task acceptance was closed at this interim gate.
 <!-- SECTION:NOTES:END -->
 
