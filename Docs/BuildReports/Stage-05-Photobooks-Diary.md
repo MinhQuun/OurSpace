@@ -1,6 +1,16 @@
 # Stage 05 — M01 Photobook and Diary
 
-## Current checkpoint — 2026-12-16
+## Current checkpoint — 2026-12-17
+
+The M01 source commit is `f852ace5adaf6a9407c03ec7671b9719766781eb` (`feat(m01): add image and pattern page backgrounds`); this checkpoint is a documentation-only update on that source. Knowns currently reports **97 done / 6 todo / 11 in progress** (114 Stage 05 tasks); no Stage 05 task is in review or blocked. Stage 05 remains **IN_PROGRESS**.
+
+The `f852ace` milestone adds color/image/pattern Page backgrounds and in-place sticker replacement, with draft/published/history audience filtering and media-usage restoration covered by migrations 0269–0271. The latest task evidence for `OS-WPBWQF` records synthetic PostgreSQL authorization/history/retry coverage and authenticated editor/PDF desktop/mobile E2E **2/2**. Independent review and exact-source CI are still required; the task remains in progress. The full M01 P0 audit now has one accepted capability group (image appearance), two in progress (copy/paste and backgrounds), and 15 todo.
+
+Quality run [#706](https://github.com/MinhQuun/OurSpace/actions/runs/49993038790) is **queued on exact SHA `f852ace5adaf6a9407c03ec7671b9719766781eb`**; no result is claimed yet. Prior run [#705](https://github.com/MinhQuun/OurSpace/actions/runs/49968035666) was manually dispatched on ancestor `113535ccb82fa771b7c7932e969c837a3cd19f9c` and failed. Its lint, typecheck, unit, requirements, build, general E2E, database and failure-propagation gates passed; the Photobook privacy/responsive E2E then failed on desktop and mobile because Publish remained disabled after making a Page private, refreshing, and reloading. Diary, recovery, sharing and later auth gates were skipped. The #705 failure is not exact-source evidence for `f852ace`, and its cause is not yet established on current source.
+
+The follow-up read-only review through `074bce0` does not cover `f852ace` or the background/sticker implementation. The current-source acceptance review, final-source CI, full M01 gates, and remaining task acceptance are outstanding. Keep all M05 user changes and the pre-existing photobook CSS change unstaged and untouched; do not close tasks in bulk.
+
+## Previous checkpoint — 2026-12-16 (historical)
 
 Current HEAD and `origin/master` are `6fb2dbb9e93df3eafbce6fe66f34a14d317a9ac8`, a documentation-only checkpoint; the source reviewed below is `074bce0b574bc85654b5fe751e2836f8c17865dd`. Stage05 remains **IN_PROGRESS**: 97 tasks done, 8 todo and 9 in progress (114 total). The 17 open tasks include approved M01 P0 capabilities still under implementation/review; no bulk closure was made. M05 working-tree changes remain unstaged and excluded from Stage 05 commits.
 

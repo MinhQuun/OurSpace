@@ -1,5 +1,11 @@
 # Stage 05 — remaining approved P0 scope audit
 
+## Current checkpoint — 2026-12-17
+
+Current M01 source commit is `f852ace5adaf6a9407c03ec7671b9719766781eb`; the report update is documentation-only. Knowns reports 97 done, 6 todo, and 11 in progress (114 tasks; 17 open). Across the 18 capability groups below, image appearance is accepted; copy/paste and backgrounds are in progress; the remaining 15 groups are todo. Background/sticker source evidence is recorded under `OS-WPBWQF`, including synthetic PostgreSQL checks and authenticated desktop/mobile E2E 2/2; independent review and exact-source CI remain open.
+
+Exact-source Quality run [#706](https://github.com/MinhQuun/OurSpace/actions/runs/49993038790) is queued for `f852ace`; its result and independent review are pending. Run [#705](https://github.com/MinhQuun/OurSpace/actions/runs/49968035666) failed on ancestor `113535c` in the Photobook privacy/responsive E2E on the Publish-enabled assertion after a private-Page refresh; later gates were skipped. This failure has not been reclassified as a failure of `f852ace` or as fixed by it. The prior scoped review through `074bce0` does not approve the current milestone. Stage 05 remains **IN_PROGRESS**; the capability table below records the original audit gaps and is not current-source acceptance evidence.
+
 Audit source: approved M01 in [Master Spec](../01_OURSPACE_MASTER_SPEC_APPROVED.md), independently inspected by the user-authorized `stage05_complete_review` agent. Source checkpoint: `99224cd588afa5985f491ac6f929409de18624f4`; [CI #693](https://github.com/MinhQuun/OurSpace/actions/runs/48986129464) passed. Updated 2026-12-13.
 
 **Stage05 remains IN_PROGRESS.** The 72-row acceptance map is a traceability aid, not an exhaustive implementation proof. The full screen responsibilities, core tools, exceptions and DoD contain requirements that the previous tests did not cover. These are existing approved requirements; their implementation is not optional merely because a corresponding input is optional for users.
