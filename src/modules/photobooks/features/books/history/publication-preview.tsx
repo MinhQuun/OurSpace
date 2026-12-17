@@ -11,7 +11,7 @@ export type Snapshot = {
   pages: {
     id: string;
     title: string;
-    content: { elements: unknown[]; background?: { color: string } | null };
+    content: { elements: unknown[]; background?: unknown };
   }[];
 };
 
@@ -229,7 +229,7 @@ export default function PublicationPreview({
               <PhotobookReaderCanvas
                 key={page.id}
                 elements={page.content.elements}
-                background={page.content.background?.color}
+                background={page.content.background}
                 orientation={snapshot.orientation}
                 transition="simple"
               />

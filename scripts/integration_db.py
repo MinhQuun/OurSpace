@@ -4073,29 +4073,95 @@ COMMIT;""",self.database)
         for actor,token in [(owner,'a'),(outsider,'b')]:
             sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
         role='photobook_background_probe_'+uuid.uuid4().hex
-        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.set_photobook_page_background(text,uuid,uuid,uuid,bigint,text,boolean) TO {role};",self.database)
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.set_photobook_page_background_choice(text,uuid,uuid,uuid,bigint,jsonb,boolean) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Background book',NULL,'portrait');",self.database)
         page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
         media=str(uuid.uuid4())
         sql(f"UPDATE photobooks.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{media}','type','sticker','emoji','❤️'))) WHERE id='{page}';",self.database)
         command=str(uuid.uuid4())
-        set_sql=f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background(repeat('a',64),'{command}','{book}','{page}',1,'#fefaf2',true);"
+        set_sql=f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background_choice(repeat('a',64),'{command}','{book}','{page}',1,'{{\"type\":\"background\",\"color\":\"#fefaf2\"}}'::jsonb,true);"
         self.assertEqual(sql(set_sql,self.database),page)
         self.assertEqual(sql(set_sql,self.database),page)
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background(repeat('a',64),'{command}','{book}','{page}',1,'#fff000',true);",self.database)
+            sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background_choice(repeat('a',64),'{command}','{book}','{page}',1,'{{\"type\":\"background\",\"color\":\"#fff000\"}}'::jsonb,true);",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',2,'#fff000',true);",self.database)
+            sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background_choice(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',2,'{{\"type\":\"background\",\"color\":\"#fff000\"}}'::jsonb,true);",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',1,'#fff000',true);",self.database)
+            sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background_choice(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',1,'{{\"type\":\"background\",\"color\":\"#fff000\"}}'::jsonb,true);",self.database)
         self.assertEqual(sql(f"SELECT version::text||':'||(content->'background'->>'color')||':'||(content->'elements'->0->>'emoji') FROM photobooks.pages WHERE id='{page}';",self.database),'2:#FEFAF2:❤️')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{command}' AND action='photobook.page.background';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}';",self.database),'1')
         reset=str(uuid.uuid4())
-        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background(repeat('a',64),'{reset}','{book}','{page}',2,NULL,true);",self.database),page)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background_choice(repeat('a',64),'{reset}','{book}','{page}',2,NULL,true);",self.database),page)
         self.assertEqual(sql(f"SELECT version::text||':'||(content ? 'background')||':'||(content->'elements'->0->>'emoji') FROM photobooks.pages WHERE id='{page}';",self.database),'3:false:❤️')
+
+    def test_m01_photobook_image_pattern_backgrounds_and_sticker_replacement_are_authorized(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        outsider='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(outsider,'b')]:
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        invitation,space=[str(uuid.uuid4()) for _ in range(2)]
+        sql(f"""BEGIN;
+            INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('d',64));
+            UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{outsider}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+            UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+            INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+            INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{outsider}',2);
+            COMMIT;""",self.database)
+        role='photobook_bg_probe_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook(text,uuid,text,text,text),app_internal.register_media(text,uuid,text,text,text,uuid,bigint,text),app_internal.set_photobook_page_background_choice(text,uuid,uuid,uuid,bigint,jsonb,boolean),app_internal.replace_photobook_page_sticker(text,uuid,uuid,uuid,bigint,uuid,text,boolean),app_internal.publish_photobook(text,uuid,uuid,bigint,boolean),app_internal.restore_photobook_publication(text,uuid,uuid,uuid,bigint,boolean) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        book=sql(f"SET ROLE {role}; SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Background choices',NULL,'portrait');",self.database)
+        page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{book}' ORDER BY page_order LIMIT 1;",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{book}','{owner}','{outsider}','{space}','editor');",self.database)
+        sticker=str(uuid.uuid4())
+        sql(f"UPDATE photobooks.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{sticker}','type','sticker','emoji','❤️','layout',jsonb_build_object('x',0.2,'y',0.3,'width',0.2,'height',0.2)))) WHERE id='{page}';",self.database)
+        pattern_command=str(uuid.uuid4())
+        pattern=f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background_choice(repeat('a',64),'{pattern_command}','{book}','{page}',1,'{{\"type\":\"pattern\",\"pattern\":\"dots\",\"color\":\"#112233\",\"backgroundColor\":\"#FEFAF2\"}}'::jsonb,true);"
+        self.assertEqual(sql(pattern,self.database),page)
+        self.assertEqual(sql(pattern,self.database),page)
+        self.assertEqual(sql(f"SELECT content->'background'->>'pattern' FROM photobooks.pages WHERE id='{page}';",self.database),'dots')
+        media=sql(f"SET ROLE {role}; SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Authorized background','image/png','media','{uuid.uuid4()}',3,repeat('c',64));",self.database)
+        image_command=str(uuid.uuid4())
+        image=f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background_choice(repeat('a',64),'{image_command}','{book}','{page}',2,'{{\"type\":\"image\",\"mediaId\":\"{media}\"}}'::jsonb,true);"
+        self.assertEqual(sql(image,self.database),page)
+        self.assertEqual(sql(f"SELECT content->'background'->>'mediaId' FROM photobooks.pages WHERE id='{page}';",self.database),media)
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE media_id='{media}' AND consumer_resource_id='{page}' AND placement_id='{page}' AND usage_type='photobook_page' AND revoked_at IS NULL;",self.database),'1')
+        # A reader without source-media access cannot receive the background,
+        # and the same committed command remains replayable after revocation.
+        self.assertEqual(sql(f"SET ROLE ourspace_runtime; SELECT pages->0->'content'->'background' FROM app_internal.read_photobook_source(repeat('b',64),'{book}','draft');",self.database),'null')
+        self.assertEqual(sql(image,self.database),page)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background_choice(repeat('b',64),'{uuid.uuid4()}','{book}','{page}',3,'{{\"type\":\"image\",\"mediaId\":\"{media}\"}}'::jsonb,true);",self.database)
+        replacement=str(uuid.uuid4())
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.replace_photobook_page_sticker(repeat('a',64),'{replacement}','{book}','{page}',3,'{sticker}','🌸',true);",self.database),page)
+        self.assertEqual(sql(f"SELECT version::text||':'||(content->'elements'->0->>'emoji')||':'||(content->'elements'->0->'layout'->>'x') FROM photobooks.pages WHERE id='{page}';",self.database),'4:🌸:0.2')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{replacement}' AND action='photobook.page.sticker_replace';",self.database),'1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.replace_photobook_page_sticker(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',4,'{uuid.uuid4()}','⭐',true);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            book_version=sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database)
+            sql(f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('a',64),'{uuid.uuid4()}','{book}',{book_version},true);",self.database)
+        media_grant=str(uuid.uuid4())
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{media_grant}','{media}','{owner}','{outsider}','{space}','viewer');",self.database)
+        book_version=sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database)
+        publication=sql(f"SET ROLE {role}; SELECT app_internal.publish_photobook(repeat('a',64),'{uuid.uuid4()}','{book}',{book_version},true);",self.database)
+        self.assertEqual(sql(f"SET ROLE ourspace_runtime; SELECT pages->0->'content'->'background'->>'mediaId' FROM app_internal.read_photobook_source(repeat('b',64),'{book}','published');",self.database),media)
+        self.assertEqual(sql(f"SET ROLE ourspace_runtime; SELECT pages->0->'content'->'background'->>'mediaId' FROM app_internal.read_owned_photobook_publication(repeat('a',64),'{book}','{publication}');",self.database),media)
+        book_version=sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database)
+        sql(f"SET ROLE {role}; SELECT app_internal.restore_photobook_publication(repeat('a',64),'{uuid.uuid4()}','{book}','{publication}',{book_version},true);",self.database)
+        self.assertEqual(sql(f"SELECT content->'background'->>'mediaId' FROM photobooks.pages WHERE id='{page}';",self.database),media)
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE media_id='{media}' AND consumer_resource_id='{page}' AND placement_id='{page}' AND usage_type='photobook_page' AND revoked_at IS NULL;",self.database),'1')
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{media_grant}';",self.database)
+        self.assertEqual(sql(f"SET ROLE ourspace_runtime; SELECT pages->0->'content'->'background' FROM app_internal.read_photobook_source(repeat('b',64),'{book}','published');",self.database),'null')
+        sql(f"UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id='{media}';",self.database)
+        self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('a',64),'{media}');",self.database),'f')
+        self.assertEqual(sql(f"SET ROLE ourspace_runtime; SELECT pages->0->'content'->'background' FROM app_internal.read_owned_photobook_publication(repeat('a',64),'{book}','{publication}');",self.database),'null')
+        self.assertEqual(sql(image,self.database),page)
 
     def test_m01_photobook_orientation_change_is_versioned_recoverable_and_non_destructive(self):
         migrate(database=self.database); seed(self.database)

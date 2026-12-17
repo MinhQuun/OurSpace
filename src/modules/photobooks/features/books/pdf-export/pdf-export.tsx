@@ -4,6 +4,7 @@ import PdfCanvas from "./pdf-canvas";
 import { useEffect, useMemo, useRef, useState } from "react";
 import styles from "./pdf-export.module.css";
 import type { PhotobookImageCrop } from "../typography";
+import { photobookBackgroundStyle } from "../page-layout";
 
 type PdfImage = {
   id: string;
@@ -33,7 +34,7 @@ type PdfPage = {
   title: string;
   content: {
     elements: unknown[];
-    background?: { type: "background"; color: string };
+    background?: unknown;
   };
 };
 type PdfBook = {
@@ -652,11 +653,7 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
         {pages.map((page, pageIndex) => (
           <article
             className={`${styles.page} ${pageIndex === pages.length - 1 ? styles.lastPage : ""}`}
-            style={
-              page.content.background
-                ? { backgroundColor: page.content.background.color }
-                : undefined
-            }
+            style={photobookBackgroundStyle(page.content.background)}
             data-pdf-page={pageIndex + 1}
             aria-label={`Trang ${pageIndex + 1}: ${page.title}`}
             key={page.id}
@@ -669,6 +666,7 @@ export default function PhotobookPdfExport({ book }: { book: PdfBook }) {
               pageId={page.id}
               elements={page.content.elements}
               orientation={sourceBook.orientation}
+              background={page.content.background}
               attempt={attempt}
               prepared={prepared}
               onLoad={(key) =>

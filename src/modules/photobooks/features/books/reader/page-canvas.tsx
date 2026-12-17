@@ -3,7 +3,10 @@
 import Image from "next/image";
 import { photobookImageFrameStyle } from "../image-style/image-style";
 import { useEffect, useRef, useState } from "react";
-import { getPhotobookCanvasElements } from "../page-layout";
+import {
+  getPhotobookCanvasElements,
+  photobookBackgroundStyle,
+} from "../page-layout";
 import {
   photobookImageCropStyle,
   photobookTypographyStyle,
@@ -20,7 +23,7 @@ export default function PhotobookReaderCanvas({
 }: {
   elements: unknown[];
   orientation: "portrait" | "landscape";
-  background?: string;
+  background?: unknown;
   transition: "flip-forward" | "flip-backward" | "simple";
   companion?: boolean;
   thumbnail?: boolean;
@@ -143,7 +146,7 @@ export default function PhotobookReaderCanvas({
             width,
             height,
             transform: `scale(${scale})`,
-            backgroundColor: background,
+            ...photobookBackgroundStyle(background),
           }}
         >
           {projected.map((element) => {

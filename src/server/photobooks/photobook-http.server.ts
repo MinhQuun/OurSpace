@@ -101,6 +101,7 @@ export function photobookHttpHandler(deps: {
         | "restorePageCanvasElement"
         | "updatePageElementState"
         | "addPageSticker"
+        | "replacePageSticker"
         | "addPageTextElement"
         | "addPageShape"
         | "setPageShapeStyle"
@@ -880,6 +881,30 @@ export function photobookHttpHandler(deps: {
           await body(request),
         );
         return json(result, 201);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+
+    async pageStickerPATCH(
+      request: NextRequest,
+      bookId: string,
+      pageId: string,
+    ) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.replacePageSticker)
+          return json({ error: "unavailable" }, 503);
+        const result = await deps.photobooks.replacePageSticker(
+          access.session,
+          bookId,
+          pageId,
+          await body(request),
+        );
+        return json(result, 200);
       } catch (error) {
         return failure(error);
       }

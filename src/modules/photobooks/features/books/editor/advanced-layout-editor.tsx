@@ -36,7 +36,9 @@ type ShapeStyle = {
 };
 import {
   getPhotobookCanvasElements as getElements,
+  photobookBackgroundStyle,
   type LayoutElement,
+  type PhotobookBackground,
 } from "../page-layout";
 const STICKERS = [
   { emoji: "❤️", label: "Trái tim" },
@@ -55,6 +57,7 @@ type StickerCommand = {
   elementId: string;
   emoji: string;
   confirmed: true;
+  replace?: boolean;
 };
 type TextElementCommand = {
   commandId: string;
@@ -128,7 +131,7 @@ type PendingShapeStyle = {
 type BackgroundCommand = {
   commandId: string;
   expectedVersion: number;
-  color: string | null;
+  background: PhotobookBackground | null;
   confirmed: true;
 };
 type Command = {
@@ -285,7 +288,7 @@ export default function PhotobookAdvancedLayoutEditor({
   bookId,
   pageId,
   pageVersion,
-  backgroundColor,
+  background,
   orientation,
   elements,
   onSaved,
@@ -297,7 +300,7 @@ export default function PhotobookAdvancedLayoutEditor({
   bookId: string;
   pageId: string;
   pageVersion: number;
-  backgroundColor: string | null;
+  background: unknown;
   orientation: "portrait" | "landscape";
   elements: unknown[];
   onSaved: () => Promise<void>;
@@ -413,12 +416,16 @@ export default function PhotobookAdvancedLayoutEditor({
   const [backgroundPending, setBackgroundPending] = useState(false);
   const [backgroundSelection, setBackgroundSelection] = useState<{
     version: number;
-    color: string;
+    background: PhotobookBackground | null;
   } | null>(null);
   const backgroundDraft =
     backgroundSelection?.version === pageVersion
-      ? backgroundSelection.color
-      : (backgroundColor ?? "#fffdf8");
+      ? backgroundSelection.background
+      : (background as PhotobookBackground | null);
+  const backgroundDraftColor =
+    backgroundDraft && "color" in backgroundDraft
+      ? backgroundDraft.color
+      : "#fffdf8";
   const [newShapeStyle, setNewShapeStyle] = useState<ShapeStyle>({
     fillColor: "#F4C7D9",
     borderColor: "#7C3F5C",
@@ -546,7 +553,7 @@ export default function PhotobookAdvancedLayoutEditor({
       );
     }) ||
     (backgroundSelection?.version === pageVersion &&
-      backgroundSelection.color !== (backgroundColor ?? "#fffdf8")) ||
+      JSON.stringify(backgroundSelection.background) !== JSON.stringify(background)) ||
     newText !== "Văn bản mới";
   const editorBusy =
     copyBusy ||
@@ -1695,27 +1702,30 @@ export default function PhotobookAdvancedLayoutEditor({
           textEditPending))
     )
       return;
-    const command = retry
+    const replace = !retry && selected?.type === "sticker";
+    const command: StickerCommand | null = retry
       ? pendingStickerRequest.current
       : {
           commandId: crypto.randomUUID(),
           expectedVersion: pageVersion,
-          elementId: crypto.randomUUID(),
+          elementId: replace ? selected.id : crypto.randomUUID(),
           emoji,
-          confirmed: true as const,
+          confirmed: true,
+          ...(replace ? { replace: true } : {}),
         };
     if (!command) return;
     if (!retry) pendingStickerRequest.current = command;
     setStickerSaving(true);
     setFeedback("");
     try {
+      const { replace: isReplacement, ...requestBody } = command;
       const response = await fetch(
         `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/stickers`,
         {
-          method: "POST",
+          method: isReplacement ? "PATCH" : "POST",
           credentials: "same-origin",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(command),
+          body: JSON.stringify(requestBody),
         },
       );
       if (!response.ok) {
@@ -1729,7 +1739,7 @@ export default function PhotobookAdvancedLayoutEditor({
           setStickerPending(false);
           setFeedback(
             response.status === 409
-              ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi thêm sticker."
+              ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi sửa sticker."
               : response.status === 403 || response.status === 404
                 ? "Quyền sửa trang đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục."
                 : "Sticker không hợp lệ.",
@@ -1737,7 +1747,7 @@ export default function PhotobookAdvancedLayoutEditor({
         } else {
           setStickerPending(true);
           setFeedback(
-            "Chưa xác nhận được lần thêm sticker. Thử lại đúng thao tác đã gửi để kiểm tra trạng thái.",
+            "Chưa xác nhận được lần lưu sticker. Thử lại đúng thao tác đã gửi để kiểm tra trạng thái.",
           );
         }
         return;
@@ -1745,12 +1755,12 @@ export default function PhotobookAdvancedLayoutEditor({
       pendingStickerRequest.current = null;
       setStickerPending(false);
       setSelectedId(command.elementId);
-      setFeedback("Đã thêm sticker vào trang.");
+      setFeedback(isReplacement ? "Đã thay sticker." : "Đã thêm sticker vào trang.");
       await onSaved();
     } catch {
       setStickerPending(true);
       setFeedback(
-        "Kết nối bị gián đoạn. Có thể thử lại đúng lệnh thêm sticker.",
+        "Kết nối bị gián đoạn. Có thể thử lại đúng lệnh lưu sticker.",
       );
     } finally {
       setStickerSaving(false);
@@ -2314,7 +2324,7 @@ export default function PhotobookAdvancedLayoutEditor({
     }
   };
 
-  const submitBackground = async (color: string | null, retry = false) => {
+  const submitBackground = async (choice: PhotobookBackground | null, retry = false) => {
     if (imageStyleSaving || imageStylePending) return;
     if (backgroundSaving || (!retry && backgroundPending)) return;
     const command = retry
@@ -2322,7 +2332,7 @@ export default function PhotobookAdvancedLayoutEditor({
       : {
           commandId: crypto.randomUUID(),
           expectedVersion: pageVersion,
-          color,
+          background: choice,
           confirmed: true as const,
         };
     if (!command) return;
@@ -2360,10 +2370,10 @@ export default function PhotobookAdvancedLayoutEditor({
       setBackgroundPending(false);
       setBackgroundSelection({
         version: pageVersion + 1,
-        color: command.color ?? "#fffdf8",
+        background: command.background,
       });
       setFeedback(
-        command.color ? "Đã lưu nền trang." : "Đã xóa nền tùy chỉnh.",
+        command.background ? "Đã lưu nền trang." : "Đã xóa nền tùy chỉnh.",
       );
       await onSaved();
     } catch {
@@ -3353,15 +3363,26 @@ export default function PhotobookAdvancedLayoutEditor({
             <div
               className={styles.stickerLibrary}
               role="group"
-              aria-label="Thư viện sticker cơ bản"
+              aria-label={
+                selected?.type === "sticker"
+                  ? "Thay sticker đang chọn"
+                  : "Thư viện sticker cơ bản"
+              }
             >
-              <h3>Sticker cơ bản</h3>
+              <h3>
+                {selected?.type === "sticker"
+                  ? "Thay sticker đang chọn"
+                  : "Sticker cơ bản"}
+              </h3>
+              {selected?.type === "sticker" && (
+                <p>Vị trí, kích thước và thứ tự lớp của sticker được giữ nguyên.</p>
+              )}
               <div className={styles.stickerChoices}>
                 {STICKERS.map((sticker) => (
                   <button
                     type="button"
                     key={sticker.emoji}
-                    aria-label={`Thêm sticker ${sticker.label}`}
+                    aria-label={`${selected?.type === "sticker" ? "Thay sticker đang chọn bằng" : "Thêm sticker"} ${sticker.label}`}
                     onClick={() => void submitSticker(sticker.emoji)}
                     disabled={
                       saving ||
@@ -3532,29 +3553,80 @@ export default function PhotobookAdvancedLayoutEditor({
                 Màu nền trang
                 <input
                   type="color"
-                  value={backgroundDraft}
+                  value={backgroundDraftColor}
                   aria-label="Chọn màu nền trang"
                   disabled={backgroundSaving}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    const color = event.target.value.toUpperCase();
                     setBackgroundSelection({
                       version: pageVersion,
-                      color: event.target.value.toUpperCase(),
-                    })
-                  }
+                      background:
+                        backgroundDraft?.type === "pattern"
+                          ? { ...backgroundDraft, color }
+                          : { type: "background", color },
+                    });
+                  }}
                 />
               </label>
               <button
                 type="button"
                 onClick={() => void submitBackground(backgroundDraft)}
-                disabled={backgroundSaving || backgroundPending}
+                disabled={backgroundSaving || backgroundPending || !backgroundDraft}
               >
                 {backgroundSaving ? "Đang lưu nền…" : "Lưu nền trang"}
               </button>
+              <div role="group" aria-label="Mẫu nền trang">
+                {([
+                  ["dots", "Chấm"],
+                  ["grid", "Lưới"],
+                  ["stripes", "Sọc"],
+                ] as const).map(([pattern, label]) => (
+                  <button
+                    type="button"
+                    key={pattern}
+                    aria-pressed={
+                      backgroundDraft?.type === "pattern" &&
+                      backgroundDraft.pattern === pattern
+                    }
+                    onClick={() =>
+                      setBackgroundSelection({
+                        version: pageVersion,
+                        background: {
+                          type: "pattern",
+                          pattern,
+                          color: backgroundDraftColor,
+                          backgroundColor: "#FFFDF8",
+                        },
+                      })
+                    }
+                    disabled={backgroundSaving}
+                  >
+                    Nền {label.toLowerCase()}
+                  </button>
+                ))}
+              </div>
+              {selected?.type === "image" && typeof selected.mediaId === "string" && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBackgroundSelection({
+                      version: pageVersion,
+                      background: {
+                        type: "image",
+                        mediaId: selected.mediaId!,
+                      },
+                    })
+                  }
+                  disabled={backgroundSaving}
+                >
+                  Dùng ảnh đang chọn làm nền
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void submitBackground(null)}
                 disabled={
-                  backgroundSaving || backgroundPending || !backgroundColor
+                  backgroundSaving || backgroundPending || !backgroundDraft
                 }
               >
                 Xóa nền tùy chỉnh
@@ -3612,7 +3684,7 @@ export default function PhotobookAdvancedLayoutEditor({
             className={`${styles.canvas} ${orientation === "landscape" ? styles.landscape : styles.portrait}`}
             aria-label="Canvas bố cục trang"
             style={{
-              backgroundColor: backgroundDraft,
+              ...photobookBackgroundStyle(backgroundDraft),
               transform: `translate(${viewportPan.x}px, ${viewportPan.y}px) scale(${viewportZoom})`,
             }}
             onPointerDown={startCanvasNavigation}
@@ -4545,7 +4617,7 @@ export default function PhotobookAdvancedLayoutEditor({
             }
             disabled={stickerSaving}
           >
-            Thử lại lần thêm sticker
+            Thử lại lần lưu sticker
           </button>
         )}
         {textElementPending && (

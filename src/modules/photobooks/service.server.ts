@@ -25,7 +25,7 @@ export type PhotobookPage = {
   pageOrder: number;
   title: string;
   accessMode?: "inherited" | "private";
-  content: { elements: unknown[] };
+  content: { elements: unknown[]; background?: unknown };
   version: number;
   canManage?: boolean;
 };
@@ -1699,6 +1699,65 @@ export class PhotobookService {
       throw error;
     }
   }
+  async replacePageSticker(
+    session: string,
+    bookId: string,
+    pageId: string,
+    input: unknown,
+  ): Promise<{ pageId: string }> {
+    const tokenHash = sessionDigest(session);
+    if (
+      !uuid(bookId) ||
+      !uuid(pageId) ||
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input)
+    )
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some(
+        (key) =>
+          !["commandId", "expectedVersion", "elementId", "emoji", "confirmed"].includes(key),
+      ) ||
+      !uuid(value.commandId) ||
+      !Number.isSafeInteger(value.expectedVersion) ||
+      Number(value.expectedVersion) < 1 ||
+      !uuid(value.elementId) ||
+      typeof value.emoji !== "string" ||
+      !["❤️", "✨", "🌸", "🌙", "☀️", "🎈", "🌿", "⭐"].includes(value.emoji) ||
+      value.confirmed !== true
+    )
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{
+        replace_photobook_page_sticker: string;
+      }>(
+        "SELECT app_internal.replace_photobook_page_sticker($1,$2,$3,$4,$5,$6,$7,$8)",
+        [
+          tokenHash,
+          value.commandId,
+          bookId,
+          pageId,
+          value.expectedVersion,
+          value.elementId,
+          value.emoji,
+          value.confirmed,
+        ],
+      );
+      if (result.rows[0]?.replace_photobook_page_sticker !== pageId)
+        throw new AuthProviderError("denied");
+      return { pageId };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const code = (error as { code?: string }).code;
+      if (code === "22023" || code === "22003")
+        throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
 
   async addPageTextElement(
     session: string,
@@ -2055,35 +2114,84 @@ export class PhotobookService {
     if (
       Object.keys(value).some(
         (key) =>
-          !["commandId", "expectedVersion", "color", "confirmed"].includes(key),
+          !["commandId", "expectedVersion", "color", "background", "confirmed"].includes(key),
       ) ||
+      Object.hasOwn(value, "color") === Object.hasOwn(value, "background") ||
       !uuid(value.commandId) ||
       !Number.isSafeInteger(value.expectedVersion) ||
       Number(value.expectedVersion) < 1 ||
-      !(
-        value.color === null ||
-        (typeof value.color === "string" &&
-          /^#[0-9a-fA-F]{6}$/.test(value.color))
-      ) ||
       value.confirmed !== true
     )
       throw new AuthProviderError("invalid_input");
+
+    let background: Record<string, unknown> | null;
+    if (Object.hasOwn(value, "color")) {
+      if (
+        value.color !== null &&
+        (typeof value.color !== "string" ||
+          !/^#[0-9a-fA-F]{6}$/.test(value.color))
+      )
+        throw new AuthProviderError("invalid_input");
+      background =
+        value.color === null
+          ? null
+          : { type: "background", color: value.color.toUpperCase() };
+    } else if (value.background === null) {
+      background = null;
+    } else if (
+      !value.background ||
+      typeof value.background !== "object" ||
+      Array.isArray(value.background)
+    ) {
+      throw new AuthProviderError("invalid_input");
+    } else {
+      const choice = value.background as Record<string, unknown>;
+      const allowed =
+        choice.type === "background"
+          ? Object.keys(choice).every((key) => ["type", "color"].includes(key)) &&
+            typeof choice.color === "string" &&
+            /^#[0-9a-fA-F]{6}$/.test(choice.color)
+          : choice.type === "pattern"
+            ? Object.keys(choice).every((key) =>
+                ["type", "pattern", "color", "backgroundColor"].includes(key),
+              ) &&
+              ["dots", "grid", "stripes"].includes(String(choice.pattern)) &&
+              typeof choice.color === "string" &&
+              /^#[0-9a-fA-F]{6}$/.test(choice.color) &&
+              typeof choice.backgroundColor === "string" &&
+              /^#[0-9a-fA-F]{6}$/.test(choice.backgroundColor)
+            : choice.type === "image"
+              ? Object.keys(choice).every((key) => ["type", "mediaId"].includes(key)) &&
+                uuid(choice.mediaId)
+              : false;
+      if (!allowed) throw new AuthProviderError("invalid_input");
+      background = {
+        ...choice,
+        ...(typeof choice.color === "string"
+          ? { color: choice.color.toUpperCase() }
+          : {}),
+        ...(typeof choice.backgroundColor === "string"
+          ? { backgroundColor: choice.backgroundColor.toUpperCase() }
+          : {}),
+      };
+    }
+
     try {
       const result = await this.db.query<{
-        set_photobook_page_background: string;
+        set_photobook_page_background_choice: string;
       }>(
-        "SELECT app_internal.set_photobook_page_background($1,$2,$3,$4,$5,$6,$7)",
+        "SELECT app_internal.set_photobook_page_background_choice($1,$2,$3,$4,$5,$6::jsonb,$7)",
         [
           tokenHash,
           value.commandId,
           bookId,
           pageId,
           value.expectedVersion,
-          value.color,
+          background === null ? null : JSON.stringify(background),
           value.confirmed,
         ],
       );
-      if (result.rows[0]?.set_photobook_page_background !== pageId)
+      if (result.rows[0]?.set_photobook_page_background_choice !== pageId)
         throw new AuthProviderError("denied");
       return { pageId };
     } catch (error) {

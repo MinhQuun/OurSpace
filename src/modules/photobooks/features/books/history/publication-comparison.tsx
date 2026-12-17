@@ -148,7 +148,7 @@ export default function PublicationComparison({
                   <PhotobookReaderCanvas
                     elements={before.page.content.elements}
                     orientation={snapshot.orientation}
-                    background={before.page.content.background?.color}
+                    background={before.page.content.background}
                     transition="simple"
                   />
                 </div>
@@ -161,7 +161,7 @@ export default function PublicationComparison({
                   <PhotobookReaderCanvas
                     elements={after.page.content.elements}
                     orientation={current.orientation}
-                    background={after.page.content.background?.color}
+                    background={after.page.content.background}
                     transition="simple"
                   />
                 </div>

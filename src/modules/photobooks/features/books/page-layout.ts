@@ -133,3 +133,63 @@ export function getPhotobookCanvasElements(
     ];
   });
 }
+export type PhotobookBackground =
+  | { type: "background"; color: string }
+  | {
+      type: "pattern";
+      pattern: "dots" | "grid" | "stripes";
+      color: string;
+      backgroundColor: string;
+    }
+  | { type: "image"; mediaId: string };
+
+export function photobookBackgroundStyle(background: unknown) {
+  if (!isElement(background)) return {};
+  if (
+    background.type === "background" &&
+    typeof background.color === "string" &&
+    /^#[0-9a-fA-F]{6}$/.test(background.color)
+  )
+    return { backgroundColor: background.color };
+  if (
+    background.type === "image" &&
+    typeof background.mediaId === "string" &&
+    /^[0-9a-f-]{36}$/i.test(background.mediaId)
+  )
+    return {
+      backgroundColor: "#fffdf8",
+      backgroundImage: `url("/api/media/preview/${encodeURIComponent(background.mediaId)}")`,
+      backgroundPosition: "center",
+      backgroundRepeat: "no-repeat",
+      backgroundSize: "cover",
+    };
+  if (
+    background.type !== "pattern" ||
+    typeof background.pattern !== "string" ||
+    typeof background.color !== "string" ||
+    !/^#[0-9a-fA-F]{6}$/.test(background.color) ||
+    typeof background.backgroundColor !== "string" ||
+    !/^#[0-9a-fA-F]{6}$/.test(background.backgroundColor)
+  )
+    return {};
+  const color = background.color;
+  const backgroundColor = background.backgroundColor;
+  if (background.pattern === "dots")
+    return {
+      backgroundColor,
+      backgroundImage: `radial-gradient(circle, ${color} 1.5px, transparent 1.6px)`,
+      backgroundSize: "20px 20px",
+    };
+  if (background.pattern === "grid")
+    return {
+      backgroundColor,
+      backgroundImage: `linear-gradient(${color} 1px, transparent 1px), linear-gradient(90deg, ${color} 1px, transparent 1px)`,
+      backgroundSize: "24px 24px",
+    };
+  if (background.pattern === "stripes")
+    return {
+      backgroundColor,
+      backgroundImage: `repeating-linear-gradient(45deg, ${color} 0, ${color} 3px, transparent 3px, transparent 18px)`,
+    };
+  return {};
+}

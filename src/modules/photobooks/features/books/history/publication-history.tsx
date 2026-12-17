@@ -244,7 +244,7 @@ function DraftRevisionPreview({
               <PhotobookReaderCanvas
                 key={page.id}
                 elements={page.content.elements}
-                background={page.content.background?.color}
+                background={page.content.background}
                 orientation={snapshot.orientation}
                 transition="simple"
               />

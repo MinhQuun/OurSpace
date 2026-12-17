@@ -3,7 +3,10 @@
 import Image from "next/image";
 import { photobookImageFrameStyle } from "../image-style/image-style";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { getPhotobookCanvasElements } from "../page-layout";
+import {
+  getPhotobookCanvasElements,
+  photobookBackgroundStyle,
+} from "../page-layout";
 import {
   photobookImageCropStyle,
   photobookTypographyStyle,
@@ -14,6 +17,7 @@ export default function PdfCanvas({
   pageId,
   elements,
   orientation,
+  background,
   attempt,
   prepared,
   onLoad,
@@ -22,6 +26,7 @@ export default function PdfCanvas({
   pageId: string;
   elements: unknown[];
   orientation: "portrait" | "landscape";
+  background: unknown;
   attempt: number;
   prepared: boolean;
   onLoad: (key: string) => void;
@@ -54,7 +59,7 @@ export default function PdfCanvas({
         } as CSSProperties
       }
     >
-      <div className={styles.layoutCanvas} data-pdf-canvas style={{ height }}>
+      <div className={styles.layoutCanvas} data-pdf-canvas style={{ height, ...photobookBackgroundStyle(background) }}>
         {getPhotobookCanvasElements(elements)
           .filter((element) => !element.hidden)
           .map((element) => {

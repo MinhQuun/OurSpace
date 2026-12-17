@@ -15,6 +15,7 @@ import PhotobookReaderCanvas from "../reader/page-canvas";
 import PhotobookPublishPermissionManager from "../permissions/publish-permission-manager";
 import PhotobookPermissionHistory from "../permissions/permission-history";
 import PhotobookOrientationManager from "./orientation-manager";
+import { photobookBackgroundStyle } from "../page-layout";
 
 type TextElement = {
   id: string;
@@ -46,7 +47,7 @@ type BookDetail = {
     canManage?: boolean;
     content: {
       elements: unknown[];
-      background?: { type: "background"; color: string };
+      background?: unknown;
     };
   }[];
   deletedPages: {
@@ -1372,7 +1373,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                   <PhotobookReaderCanvas
                     elements={page.content.elements}
                     orientation={book.orientation}
-                    background={page.content.background?.color}
+                    background={page.content.background}
                     transition="simple"
                     thumbnail
                   />
@@ -1391,7 +1392,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
         <section
           className={styles.createCard}
           style={{
-            backgroundColor: displayPage?.content.background?.color,
+            ...photobookBackgroundStyle(displayPage?.content.background),
             touchAction: isReader ? "pan-y pinch-zoom" : undefined,
           }}
           aria-labelledby="opening-page-title"
@@ -1485,9 +1486,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                   bookId={bookId}
                   pageId={displayPage.id}
                   pageVersion={displayPage.version}
-                  backgroundColor={
-                    displayPage.content.background?.color ?? null
-                  }
+                  background={displayPage.content.background ?? null}
                   orientation={book.orientation}
                   elements={displayPage.content.elements}
                   onSaved={loadBook}
@@ -1519,7 +1518,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                   key={displayPage.id + ":" + displayPage.version}
                   elements={displayPage.content.elements}
                   orientation={book.orientation}
-                  background={displayPage.content.background?.color}
+                  background={displayPage.content.background}
                   transition={
                     effectiveReaderMotion === "simple"
                       ? "simple"
@@ -1551,7 +1550,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
               companionBefore ? styles.readerCompanionBefore : ""
             }`}
             aria-label={`Trang kề: ${companionPage.title}`}
-            style={{ backgroundColor: companionPage.content.background?.color }}
+            style={photobookBackgroundStyle(companionPage.content.background)}
           >
             <p className={styles.kicker}>TRANG {companionPage.pageOrder}</p>
             <h2>{companionPage.title}</h2>
@@ -1566,7 +1565,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
               key={companionPage.id + ":" + companionPage.version}
               elements={companionPage.content.elements}
               orientation={book.orientation}
-              background={companionPage.content.background?.color}
+              background={companionPage.content.background}
               transition="simple"
               companion
             />

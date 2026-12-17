@@ -1942,6 +1942,27 @@ test("photobook library creates a private book and hides it from another account
       layout: { x: 0.43, y: 0.38, width: 0.14, height: 0.14 },
     });
     await expect(page.locator(`[data-element-type][data-element-id="${stickerId}"]`)).toBeVisible();
+    await page.locator(`[data-element-type="sticker"][data-element-id="${stickerId}"]`).click();
+    const replaceStickerResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/stickers`) && response.request().method() === "PATCH",
+    );
+    const replaceStickerRefresh = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/photobooks/${bookId}` && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Thay sticker đang chọn bằng Lấp lánh" }).click();
+    expect((await replaceStickerResponse).status()).toBe(200);
+    await replaceStickerRefresh;
+    const replacedSticker = (await db.query(
+      "SELECT value FROM photobooks.pages, jsonb_array_elements(content->'elements') AS value WHERE photobooks.pages.id=$1 AND value->>'id'=$2",
+      [pageId, stickerId],
+    )).rows[0].value as Record<string, unknown>;
+    expect(replacedSticker).toMatchObject({ ...addedSticker, emoji: "✨" });
+    await page.locator(`[data-element-type="sticker"][data-element-id="${stickerId}"]`).click();
+    const restoreStickerResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/stickers`) && response.request().method() === "PATCH",
+    );
+    const restoreStickerRefresh = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/photobooks/${bookId}` && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Thay sticker đang chọn bằng Trái tim" }).click();
+    expect((await restoreStickerResponse).status()).toBe(200);
+    await restoreStickerRefresh;
     const rectangleResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/shapes`) && response.request().method() === "POST");
     const rectangleRefresh = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/photobooks/${bookId}` && response.request().method() === "GET");
     await page.getByRole("button", { name: "Thêm hình chữ nhật" }).click();
@@ -2068,6 +2089,28 @@ test("photobook library creates a private book and hides it from another account
     expect((await resetBackgroundResponse).status()).toBe(200);
     await resetBackgroundRefresh;
     expect((await db.query("SELECT content ? 'background' AS has_background FROM photobooks.pages WHERE id=$1", [pageId])).rows[0].has_background).toBe(false);
+    await page.getByRole("button", { name: "Nền chấm" }).click();
+    const patternBackgroundResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/background`) && response.request().method() === "PATCH");
+    const patternBackgroundRefresh = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/photobooks/${bookId}` && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Lưu nền trang" }).click();
+    expect((await patternBackgroundResponse).status()).toBe(200);
+    await patternBackgroundRefresh;
+    expect((await db.query("SELECT content->'background' AS background FROM photobooks.pages WHERE id=$1", [pageId])).rows[0].background).toMatchObject({ type: "pattern", pattern: "dots" });
+    await page.locator(`[data-element-type="image"][data-element-id="${placedElement!.id}"]`).click();
+    await page.getByRole("button", { name: "Dùng ảnh đang chọn làm nền" }).click();
+    const imageBackgroundResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/background`) && response.request().method() === "PATCH");
+    const imageBackgroundRefresh = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/photobooks/${bookId}` && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Lưu nền trang" }).click();
+    expect((await imageBackgroundResponse).status()).toBe(200);
+    await imageBackgroundRefresh;
+    expect((await db.query("SELECT content->'background' AS background FROM photobooks.pages WHERE id=$1", [pageId])).rows[0].background).toEqual({ type: "image", mediaId });
+    await expect(page.getByLabel("Canvas bố cục trang")).toHaveCSS("background-image", new RegExp(`/api/media/preview/${mediaId}`));
+    await expect(page.locator("[data-pdf-page]").first().locator("[data-pdf-canvas]")).toHaveCSS("background-image", new RegExp(`/api/media/preview/${mediaId}`));
+    const finalResetResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/background`) && response.request().method() === "PATCH");
+    const finalResetRefresh = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/photobooks/${bookId}` && response.request().method() === "GET");
+    await page.getByRole("button", { name: "Xóa nền tùy chỉnh" }).click();
+    expect((await finalResetResponse).status()).toBe(200);
+    await finalResetRefresh;
     await backgroundInput.fill("#e6f0ff");
     const finalBackgroundResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/background`) && response.request().method() === "PATCH");
     const finalBackgroundRefresh = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/photobooks/${bookId}` && response.request().method() === "GET");
