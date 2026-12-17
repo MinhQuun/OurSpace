@@ -3221,7 +3221,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
   const editorContext = await browser.newContext();
   const ownerPage = await ownerContext.newPage();
   const editorPage = await editorContext.newPage();
-  let ownerWebSocket: import("@playwright/test").WebSocketRoute | undefined;
+  let ownerCollaborationWebSocket: import("@playwright/test").WebSocketRoute | undefined;
   const editorBookReadResponses: number[] = [];
   let holdDurableAcks = false;
   let holdEditorDurableAcks = false;
@@ -3230,9 +3230,18 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
   const heldEditorDurableAcks: Array<{ route: import("@playwright/test").WebSocketRoute; message: string | Buffer }> = [];
   const heldClientUpdates: Array<{ route: import("@playwright/test").WebSocketRoute; message: string | Buffer }> = [];
   await ownerPage.routeWebSocket(() => true, (socket) => {
-    ownerWebSocket = socket;
     const server = socket.connectToServer();
     socket.onMessage((message) => {
+      if (Buffer.isBuffer(message)) {
+        try {
+          const decoder = createDecoder(new Uint8Array(message));
+          const documentName = readVarString(decoder);
+          if (documentName.startsWith(`photobook:${bookId}:page:`))
+            ownerCollaborationWebSocket = socket;
+        } catch {
+          // Other Hocuspocus frames do not identify a collaboration document.
+        }
+      }
       if (holdClientUpdates) {
         heldClientUpdates.push({ route: server, message });
         return;
@@ -3416,9 +3425,9 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await expect.poll(() => readAttempts).toBeGreaterThanOrEqual(2);
     await expect(ownerPage.getByRole("status").filter({ hasText: "Đang chờ để đồng bộ lại trang" })).toHaveCount(0);
     await ownerPage.unroute("**/api/photobooks/" + bookId + "*");
-    expect(ownerWebSocket).toBeDefined();
+    expect(ownerCollaborationWebSocket).toBeDefined();
     await ownerContext.setOffline(true);
-    await ownerWebSocket!.close({ code: 1001, reason: "test network interruption" });
+    await ownerCollaborationWebSocket!.close({ code: 1001, reason: "test network interruption" });
     await expect(ownerPage.locator('[data-collaboration-status="offline"]')).toBeVisible();
     await expect(ownerPage.getByRole("button", { name: "Xuất bản", exact: true })).toBeDisabled();
     expect(await ownerPage.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
