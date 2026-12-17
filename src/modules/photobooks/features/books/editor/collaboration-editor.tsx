@@ -42,17 +42,57 @@ function presencePath(bookId: string) {
   return `/api/photobooks/${encodeURIComponent(bookId)}/presence`;
 }
 
-function getPresenceClientInstanceId(bookId: string) {
+async function claimPresenceClientInstanceId(bookId: string) {
   const key = `photobook-presence-client:${bookId}`;
+  let clientInstanceId: string | null = null;
   try {
     const existing = window.sessionStorage.getItem(key);
-    if (existing && /^[0-9a-f-]{36}$/i.test(existing)) return existing;
-    const clientInstanceId = crypto.randomUUID();
-    window.sessionStorage.setItem(key, clientInstanceId);
-    return clientInstanceId;
+    if (existing && /^[0-9a-f-]{36}$/i.test(existing))
+      clientInstanceId = existing;
   } catch {
-    return crypto.randomUUID();
+    // Use a page-scoped ID when storage is unavailable.
   }
+
+  const locks = window.navigator.locks;
+  const claim = async (candidate: string) => {
+    let resolveClaim!: (release: (() => void) | null) => void;
+    let releaseLock!: () => void;
+    const claimed = new Promise<(() => void) | null>((resolve) => {
+      resolveClaim = resolve;
+    });
+    void locks
+      .request(
+        `photobook-presence:${bookId}:${candidate}`,
+        { ifAvailable: true },
+        async (lock) => {
+          if (!lock) {
+            resolveClaim(null);
+            return;
+          }
+          resolveClaim(() => releaseLock());
+          await new Promise<void>((resolve) => {
+            releaseLock = resolve;
+          });
+        },
+      )
+      .catch(() => resolveClaim(null));
+    return claimed;
+  };
+
+  if (locks && clientInstanceId) {
+    const release = await claim(clientInstanceId);
+    if (release) return { clientInstanceId, release };
+  }
+
+  clientInstanceId = crypto.randomUUID();
+  try {
+    window.sessionStorage.setItem(key, clientInstanceId);
+  } catch {
+    // The page-scoped ID still keeps this connection distinct.
+  }
+  if (!locks) return { clientInstanceId, release: () => {} };
+  const release = await claim(clientInstanceId);
+  return { clientInstanceId, release: release ?? (() => {}) };
 }
 
 function replaceText(sharedText: Y.Text, value: string) {
@@ -154,8 +194,8 @@ export default function PhotobookCollaborationEditor({
 
   useEffect(() => {
     let active = true;
-    const clientInstanceId = getPresenceClientInstanceId(bookId);
-    presenceClientInstanceIdRef.current = clientInstanceId;
+    let releaseClientInstance: (() => void) | null = null;
+    let clientInstanceId: string | null = null;
     let document: Y.Doc | undefined;
     let provider: HocuspocusProvider | undefined;
     let websocket: HocuspocusProviderWebsocket | undefined;
@@ -172,6 +212,15 @@ export default function PhotobookCollaborationEditor({
     };
     const start = async () => {
       try {
+        const claimedClientInstance = await claimPresenceClientInstanceId(bookId);
+        if (!active) {
+          claimedClientInstance.release();
+          return;
+        }
+        clientInstanceId = claimedClientInstance.clientInstanceId;
+        releaseClientInstance = claimedClientInstance.release;
+        const activeClientInstanceId = claimedClientInstance.clientInstanceId;
+        presenceClientInstanceIdRef.current = activeClientInstanceId;
         const ticket = await getTicket();
         if (!active) return;
         document = new Y.Doc();
@@ -207,7 +256,7 @@ export default function PhotobookCollaborationEditor({
                   pendingChanges:
                     editorStatusRef.current !== "saved" ||
                     pendingCanvasDraftRef.current,
-                  clientInstanceId,
+                  clientInstanceId: activeClientInstanceId,
                   selectedElementId: selectedElementIdRef.current,
                 }),
               );
@@ -222,7 +271,7 @@ export default function PhotobookCollaborationEditor({
                 pendingChanges:
                   editorStatusRef.current !== "saved" ||
                   pendingCanvasDraftRef.current,
-                clientInstanceId,
+                clientInstanceId: activeClientInstanceId,
                 selectedElementId: selectedElementIdRef.current,
               }),
             );
@@ -292,6 +341,8 @@ export default function PhotobookCollaborationEditor({
       provider?.destroy();
       websocket?.destroy();
       document?.destroy();
+      releaseClientInstance?.();
+      releaseClientInstance = null;
     };
   }, [bookId, pageId]);
 

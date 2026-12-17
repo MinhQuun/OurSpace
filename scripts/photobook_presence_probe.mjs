@@ -550,6 +550,35 @@ try {
     "Disconnecting a tab did not clean up its Book-presence connection.",
   );
 
+  const reconnectClientInstanceId = crypto.randomUUID();
+  const reconnectOld = makeProvider(OWNER_PRESENCE_TICKET_2, url);
+  reconnectOld.clientInstanceId = reconnectClientInstanceId;
+  await reconnectOld.authenticated;
+  const oldPendingRoster = listenRoster(owner.provider, (participants) =>
+    participants.some((participant) => !participant.isSelf && participant.pendingChanges && !participant.connectionLost));
+  sendPresence(reconnectOld, PAGE_ID, true);
+  await oldPendingRoster;
+
+  const reconnectNew = makeProvider(OWNER_PRESENCE_TICKET_2, url);
+  reconnectNew.clientInstanceId = reconnectClientInstanceId;
+  await reconnectNew.authenticated;
+  const oldAndNewRoster = listenRoster(owner.provider, (participants) =>
+    participants.some((participant) => !participant.isSelf && participant.pendingChanges && !participant.connectionLost) &&
+    participants.some((participant) => !participant.isSelf && !participant.pendingChanges && !participant.connectionLost));
+  sendPresence(reconnectNew, PAGE_ID, false);
+  await oldAndNewRoster;
+
+  const replacedSessionRoster = listenRoster(owner.provider, (participants) =>
+    participants.filter((participant) => !participant.isSelf).length === 2 &&
+    participants.every((participant) => !participant.pendingChanges));
+  reconnectOld.provider.destroy();
+  await replacedSessionRoster;
+  reconnectNew.provider.destroy();
+  await waitUntil(
+    () => (server.hocuspocus.documents.get(documentName)?.getConnectionsCount() ?? 0) === 1,
+    "A reloaded tab left a stale disconnected presence session.",
+  );
+
   process.stdout.write(JSON.stringify({ result: "passed", twoTabs: true, crossPage: true,
     privatePageHidden: true, revokedProfileHidden: true, revokedBookClosed: true,
     disconnectSelectionClears: true, revokeSelectionClears: true,

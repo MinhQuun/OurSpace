@@ -662,6 +662,8 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
           if (
             socketId !== connection.socketId &&
             previous.bookId === room.bookId &&
+            previous.actorId === state.actorId &&
+            previous.sessionHash === state.sessionHash &&
             previous.clientInstanceId === message.clientInstanceId &&
             !previous.connected
           )
@@ -684,7 +686,20 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
       const room = parsePresenceDocumentName(documentName);
       if (!room || context.presence !== true) return;
       const state = presenceConnections.get(socketId);
-      if (state) {
+      const replacedByLiveConnection =
+        typeof state?.clientInstanceId === "string" &&
+        Array.from(presenceConnections.entries()).some(
+          ([otherSocketId, other]) =>
+            otherSocketId !== socketId &&
+            other.bookId === room.bookId &&
+            other.actorId === state.actorId &&
+            other.sessionHash === state.sessionHash &&
+            other.clientInstanceId === state.clientInstanceId &&
+            other.connected,
+        );
+      if (state && replacedByLiveConnection) {
+        presenceConnections.delete(socketId);
+      } else if (state) {
         const desiredPendingPageId = state.desiredPageId;
         state.connected = false;
         state.connection = null;
