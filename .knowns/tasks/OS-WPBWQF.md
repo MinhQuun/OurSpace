@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:06.668Z'
-updatedAt: '2026-12-17T08:14:20.153Z'
+updatedAt: '2026-12-17T08:49:45.187Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -82,5 +82,19 @@ Source/test checkpoint 485c0d64bda1877cac67b0dc94694cce05e38905 was committed an
 Quality #708 progress on exact M01 source/test SHA 485c0d64bda1877cac67b0dc94694cce05e38905 (latest docs-only master checkpoint 2e81517e6fe0cbdf03ba20bc7fffdf20d0931891): setup, lint, typecheck, unit, requirements, recovery artifact, repository/dependency audit, and npm audit passed. Build is running; general E2E, DB, Photobook/Diary, recovery, sharing and auth remain pending. No acceptance criteria changed.
 
 Quality #708 progressed on source SHA 485c0d64bda1877cac67b0dc94694cce05e38905 (docs-only master checkpoint 4a01d4c): build and general E2E passed, DB start/migrate/seed passed, PostgreSQL integration (`npm run test:db`) is running. Previously recorded lint/typecheck/unit/requirements/recovery artifact/audits all passed. Photobook and later gates remain pending. No task AC changed.
+
+Quality #708 has now passed build, general E2E, database start/migrations/seed, the full PostgreSQL integration suite, and db:runtime on exact source SHA 485c0d64bda1877cac67b0dc94694cce05e38905. Local Storage startup is currently in progress; Photobook/Diary/recovery/sharing/auth E2E gates remain pending. Latest docs-only master checkpoint before this update is da61bbf. No task AC changed.
+
+Quality #708 further passed build, general E2E, DB start/migrate/seed, full PostgreSQL integration, db:runtime, local Storage startup, and the failure-propagation probe on exact source SHA 485c0d64bda1877cac67b0dc94694cce05e38905. Photobook privacy/responsive E2E is currently running; Diary, recovery, sharing, later DB and auth gates remain pending. No acceptance criteria changed; task remains open.
+
+Quality #708 failed on exact source SHA 485c0d64bda1877cac67b0dc94694cce05e38905 during Photobook privacy/responsive E2E: 23 passed, 1 failed, 2 skipped. Only mobile failed, at the private-Book Publish-enabled assertion; desktop passed that flow. The diagnostic poll still reported only enabled=false in Playwright's matcher output, so the collaboration/save root cause remains unknown. All gates through Storage and the failure-propagation probe passed; Diary, recovery, sharing, later DB and auth gates did not run. No acceptance criteria changed; keep task open.
+
+Follow-up local diagnosis on 2026-12-17 using fresh synthetic `ourspace_stage05_pubdiag_20261217`: the mobile Publish timeout is intermittent. On a failed repeat, final state was `enabled:false`, own collaboration status `saved`/`Đã lưu`, and a status message said a collaborator still had unsaved changes. The E2E now logs the last presence participant list too, to identify the stale/pending peer. Across two 3-repeat runs, 5/6 executions passed the Publish flow and one failed; one additional run failed earlier at Canvas delete with HTTP 409. Lint/typecheck pass after the diagnostic update. The strict publish rule remains unchanged; task stays in progress pending source root cause, review, and final CI.
+
+Correction to the previous rerun count: across two 3-repeat runs, 3/6 full executions passed; 1/6 reached Publish and failed on the remote-pending gate; 2/6 failed earlier at Canvas DELETE HTTP 409. Thus 3/4 executions that reached the Publish assertion passed. (The earlier note overstated full-flow passes.)
+
+Further local mobile rerun on 2026-12-17 with participant logging (`--repeat-each=5`): 3/5 full runs passed; 2/5 failed earlier when Canvas DELETE returned 409; none reached/fail the Publish assertion. The remote-pending diagnostic did not reoccur in these five attempts, so the participant list has not yet been captured. All test data remained in the synthetic `ourspace_stage05_pubdiag_20261217` database.
+
+Further verification on 2026-12-17: the mobile private-Book scenario passed 5/5 sequential repeats after adding presence-participant logging. The success logs showed one live owner plus three disconnected participants, all with `Mất kết nối; lần cuối đã lưu`; Publish was enabled. This does not reproduce CI's pending collaborator, but the failure branch now logs the exact participant names/page/connection state when it returns. No product behavior changed.
 <!-- SECTION:NOTES:END -->
 

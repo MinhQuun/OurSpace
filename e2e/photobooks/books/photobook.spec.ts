@@ -2543,23 +2543,38 @@ test("photobook library creates a private book and hides it from another account
     await privateReaderRefresh;
     await page.reload();
     const publishButton = page.getByRole("button", { name: "Xuất bản", exact: true });
-    await expect
-      .poll(
-        async () => ({
-          enabled: await publishButton.isEnabled(),
-          collaborationStatus: await page
-            .locator("[data-collaboration-status]")
-            .getAttribute("data-collaboration-status")
-            .catch(() => null),
-          collaborationMessage: await page
-            .locator("[data-collaboration-status]")
-            .innerText()
-            .catch(() => null),
-          statusMessages: await page.getByRole("status").allInnerTexts(),
-        }),
-        { message: "Publish remains blocked; final presence/save state is included below." },
-      )
-      .toMatchObject({ enabled: true });
+    const readPublishState = async () => ({
+      enabled: await publishButton.isEnabled(),
+      collaborationStatus: await page
+        .locator("[data-collaboration-status]")
+        .getAttribute("data-collaboration-status")
+        .catch(() => null),
+      collaborationMessage: await page
+        .locator("[data-collaboration-status]")
+        .innerText()
+        .catch(() => null),
+      presenceParticipants: await page
+        .getByRole("list", { name: "Người đang chỉnh sửa" })
+        .getByRole("listitem")
+        .allInnerTexts(),
+      statusMessages: await page.getByRole("status").allInnerTexts(),
+    });
+    let finalPublishState: Awaited<ReturnType<typeof readPublishState>> | null = null;
+    try {
+      await expect
+        .poll(
+          async () => {
+            finalPublishState = await readPublishState();
+            return finalPublishState;
+          },
+          { message: "Publish remains blocked; final presence/save state is included below." },
+        )
+        .toMatchObject({ enabled: true });
+      console.info(`[photobook-e2e] Publish gate state: ${JSON.stringify(finalPublishState)}`);
+    } catch (error) {
+      console.info(`[photobook-e2e] Publish blocked diagnostic: ${JSON.stringify(finalPublishState)}`);
+      throw error;
+    }
     page.once("dialog", (dialog) => dialog.accept());
     const publishResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/api/photobooks/${bookId}/publish`) && response.request().method() === "POST",
