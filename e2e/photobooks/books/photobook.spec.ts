@@ -1877,7 +1877,31 @@ test("photobook library creates a private book and hides it from another account
       "SELECT count(*) FROM photobooks.pages,jsonb_array_elements(content->'elements') e WHERE id=$1 AND e->>'id'=$2",
       [pageId, peerSticker.id],
     )).rows[0].count)).toBe(0);
+    const getPendingEditorState = async () => {
+      const participants = await page
+        .getByRole("list", { name: "Người đang chỉnh sửa" })
+        .getByRole("listitem")
+        .allInnerTexts();
+      return {
+        participants,
+        hasPendingEditor: participants.some((participant) =>
+          participant.includes("có thay đổi chưa lưu"),
+        ),
+      };
+    };
+    await expect(cropPeer.locator('[data-collaboration-status="saved"]')).toBeVisible();
+    await expect
+      .poll(async () => {
+        const state = await getPendingEditorState();
+        return state.participants.length >= 2 && !state.hasPendingEditor;
+      }, { message: "Wait for every editor tab to acknowledge its saved state before closing the peer." })
+      .toBe(true);
     await cropPeer.close();
+    await expect
+      .poll(async () => !(await getPendingEditorState()).hasPendingEditor, {
+        message: "Closing a saved peer tab must not leave a stale pending-save participant.",
+      })
+      .toBe(true);
     await page.reload();
     await page.locator(`[data-element-type="image"][data-element-id="${placedElement!.id}"]`).click();
     let rejectNextCropRefresh = false;
