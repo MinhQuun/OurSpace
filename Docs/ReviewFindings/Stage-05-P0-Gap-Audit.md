@@ -40,3 +40,5 @@ Implementation proceeds through canonical tasks, with per-group plans, real allo
 The audit does **not** add Photobook video/music, sophisticated animation, commercial prepress, full offline editing, Diary realtime co-typing, exact marketing template names or unspecified RPO/RTO as P0. Place/Trip/Event links and M09 comments are conditional on their source contracts; safely represent unavailable integrations without implementing other stages under this goal. Panels may satisfy screen responsibilities; separate routes are not required.
 
 Latest gate checkpoint (2026-12-17): exact-source Quality #710 passed Photobook privacy/responsive E2E; Diary privacy/conflict-safe responsive E2E is running. This does not close any listed P0 group; the gap audit remains open, particularly arbitrary Advanced canvas text co-editing (`OS-M35RJ0`).
+
+CI #710 has since passed Diary privacy/responsive E2E, isolated M01 recovery, Photobook sharing, database tests, and Auth startup/environment/unit gates; Auth HTTP is running. No P0 group is closed by these gates.
