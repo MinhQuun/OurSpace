@@ -154,10 +154,21 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
                 viewerClosed = true;
                 break;
               }
-              if (targetConnection)
-                targetConnection.close({ code: 4403, reason: "Photobook presence access changed." });
-              else
-                presenceConnections.delete(targetSocketId);
+              let currentTarget;
+              try {
+                currentTarget = await pool.query(
+                  "SELECT actor_id FROM app_internal.read_photobook_presence_projection($1,$1,$2,$3)",
+                  [target.sessionHash, bookId, target.pageId],
+                );
+              } catch {
+                continue;
+              }
+              if (currentTarget.rows[0]?.actor_id !== target.actorId) {
+                if (targetConnection)
+                  targetConnection.close({ code: 4403, reason: "Photobook presence access changed." });
+                else
+                  presenceConnections.delete(targetSocketId);
+              }
               continue;
             }
             const tabNumber = (tabNumbers.get(target.actorId) ?? 0) + 1;
@@ -210,10 +221,6 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
               viewerClosed = true;
               break;
             }
-            if (targetConnection)
-              targetConnection.close({ code: 4403, reason: "Photobook presence access changed." });
-            else
-              presenceConnections.delete(targetSocketId);
             continue;
           }
         }
