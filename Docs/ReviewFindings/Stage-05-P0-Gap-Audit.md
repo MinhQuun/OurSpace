@@ -8,6 +8,8 @@ Quality [#712](https://github.com/MinhQuun/OurSpace/actions/runs/50206365414) co
 
 On synthetic PostgreSQL, the current local library slice passed focused Photobook service/HTTP tests **92/92** and `MigrationIntegrationTests.test_authorized_discovery_and_duplicate` **1/1**. Authenticated duplicate and private Publish/Reader/PDF flows passed desktop/mobile **4/4** on synthetic DB `ourspace_stage05_library6`. An earlier mobile run had a single non-reproducible Canvas-delete 409; isolated and combined reruns passed. These local results do not replace independent review or exact-source Quality CI.
 
+The current-source two-session collaboration/retry/revoke E2E also passed **2/2** desktop/mobile on `36bcf1b4`; AC-40 was 40/40 under two seconds. Quality #713 and the required current-scope independent review remain pending, so this does not close any P0 group or REV finding.
+
 Known search for `Stage05` currently returns 116 tasks with 22 open: 13 in progress, 4 todo and 5 in review. This replaces the older 119-task combined inventory below. Stage 06/M05 is a separate workstream and its activity does not close Stage 05/M01.
 
 ### Earlier 2026-12-18 checkpoint
