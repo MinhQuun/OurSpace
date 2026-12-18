@@ -28,8 +28,14 @@ export function monthGridDates(year: number, month: number): Date[] {
   const first = new Date(year, month, 1);
   const mondayOffset = (first.getDay() + 6) % 7;
   const gridStart = new Date(year, month, 1 - mondayOffset);
-  return Array.from({ length: 42 }, (_, index) =>
-    new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + index),
+  return Array.from(
+    { length: 42 },
+    (_, index) =>
+      new Date(
+        gridStart.getFullYear(),
+        gridStart.getMonth(),
+        gridStart.getDate() + index,
+      ),
   );
 }
 
@@ -39,6 +45,9 @@ export function eventEndDateKey(event: CalendarRangeEvent): string {
   return event.end_local.slice(0, 10);
 }
 
-export function eventCoversDate(event: CalendarRangeEvent, key: string): boolean {
+export function eventCoversDate(
+  event: CalendarRangeEvent,
+  key: string,
+): boolean {
   return event.start_date <= key && eventEndDateKey(event) >= key;
 }

@@ -2,9 +2,16 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { createDatabase } from "@/server/shared/database.server";
 import { StorageObjectUnavailableError } from "@/server/shared/private-storage.server";
-import type { BinaryLocation, PrivateStorage } from "@/server/shared/private-storage.server";
+import type {
+  BinaryLocation,
+  PrivateStorage,
+} from "@/server/shared/private-storage.server";
 import { finalizeMediaExport } from "./export-finalization";
-import { createStoredZipStream, inspectStoredZipSource, type ZipStreamSource } from "./zip-archive";
+import {
+  createStoredZipStream,
+  inspectStoredZipSource,
+  type ZipStreamSource,
+} from "./zip-archive";
 
 type ClaimedJob = {
   job_id: string;
@@ -66,7 +73,11 @@ export class MediaExportWorker {
     private readonly storage: PrivateStorage,
     private readonly maxBytes: number,
   ) {
-    if (!Number.isSafeInteger(maxBytes) || maxBytes < 1024 || maxBytes > 524288000)
+    if (
+      !Number.isSafeInteger(maxBytes) ||
+      maxBytes < 1024 ||
+      maxBytes > 524288000
+    )
       throw new Error("Invalid media export limit");
   }
 
@@ -80,7 +91,9 @@ export class MediaExportWorker {
     if (job.scope === "library") return this.processLibrary(job);
     let artifact: BinaryLocation | undefined;
     try {
-      const entries: Array<{ name: string; bytes: Uint8Array } | ZipStreamSource> = [];
+      const entries: Array<
+        { name: string; bytes: Uint8Array } | ZipStreamSource
+      > = [];
       const exported: ExportedItem[] = [];
       let albumTitle: string | null = null;
       let skipped = 0;
@@ -97,7 +110,8 @@ export class MediaExportWorker {
           continue;
         }
         if (job.scope === "album") {
-          if (!source.album_title) throw new Error("Album export authorization changed");
+          if (!source.album_title)
+            throw new Error("Album export authorization changed");
           albumTitle = source.album_title;
         }
         const location = {
@@ -146,7 +160,8 @@ export class MediaExportWorker {
         });
         await this.recordProgress(job, exported.length, skipped);
       }
-      if (exported.length === 0) throw new Error("No currently authorized media");
+      if (exported.length === 0)
+        throw new Error("No currently authorized media");
 
       const manifest = Buffer.from(
         JSON.stringify(
@@ -155,7 +170,9 @@ export class MediaExportWorker {
             version: 2,
             jobId: job.job_id,
             scope: job.scope,
-            album: job.album_id ? { id: job.album_id, title: albumTitle } : null,
+            album: job.album_id
+              ? { id: job.album_id, title: albumTitle }
+              : null,
             requestedCount: job.media_ids.length,
             exportedCount: exported.length,
             skippedCount: skipped,
@@ -200,10 +217,10 @@ export class MediaExportWorker {
         fail: async () => {
           const result = await this.db.query<{
             fail_media_export_job: boolean;
-          }>("SELECT app_internal.fail_media_export_job($1,$2) AS fail_media_export_job", [
-            job.job_id,
-            job.lease_token,
-          ]);
+          }>(
+            "SELECT app_internal.fail_media_export_job($1,$2) AS fail_media_export_job",
+            [job.job_id, job.lease_token],
+          );
           return result.rows[0]?.fail_media_export_job === true;
         },
         removeCancelledOrphan: async () => {
@@ -213,7 +230,9 @@ export class MediaExportWorker {
             "SELECT app_internal.can_remove_cancelled_media_export_artifact($1,$2) AS can_remove_cancelled_media_export_artifact",
             [job.job_id, location.object_key],
           );
-          return result.rows[0]?.can_remove_cancelled_media_export_artifact === true;
+          return (
+            result.rows[0]?.can_remove_cancelled_media_export_artifact === true
+          );
         },
         queueOrphanCleanup: async () => {
           const result = await this.db.query<{
@@ -230,12 +249,13 @@ export class MediaExportWorker {
       try {
         const failed = await this.db.query<{
           fail_media_export_job: boolean;
-        }>("SELECT app_internal.fail_media_export_job($1,$2) AS fail_media_export_job", [
-          job.job_id,
-          job.lease_token,
-        ]);
+        }>(
+          "SELECT app_internal.fail_media_export_job($1,$2) AS fail_media_export_job",
+          [job.job_id, job.lease_token],
+        );
         if (failed.rows[0]?.fail_media_export_job === true) {
-          if (artifact) await this.storage.remove(artifact).catch(() => undefined);
+          if (artifact)
+            await this.storage.remove(artifact).catch(() => undefined);
           return "failed";
         }
         if (artifact) {
@@ -245,7 +265,10 @@ export class MediaExportWorker {
             "SELECT app_internal.can_remove_cancelled_media_export_artifact($1,$2) AS can_remove_cancelled_media_export_artifact",
             [job.job_id, artifact.object_key],
           );
-          if (cancelled.rows[0]?.can_remove_cancelled_media_export_artifact === true) {
+          if (
+            cancelled.rows[0]?.can_remove_cancelled_media_export_artifact ===
+            true
+          ) {
             await this.storage.remove(artifact).catch(() => undefined);
             return "failed";
           }
@@ -261,7 +284,9 @@ export class MediaExportWorker {
     }
   }
 
-  private async processLibrary(job: ClaimedJob): Promise<"completed" | "failed" | "unknown"> {
+  private async processLibrary(
+    job: ClaimedJob,
+  ): Promise<"completed" | "failed" | "unknown"> {
     const partByteLimit = Math.min(this.maxBytes, 67108864);
     const archiveReserve = 2 * 1024 * 1024;
     const maxSourceBytes = Math.max(1024, this.maxBytes - archiveReserve);
@@ -269,7 +294,8 @@ export class MediaExportWorker {
     let nextPart = job.next_part;
     let completedExported = Number(job.exported_count);
     let completedSkipped = Number(job.skipped_count);
-    let entries: Array<{ name: string; bytes: Uint8Array } | ZipStreamSource> = [];
+    let entries: Array<{ name: string; bytes: Uint8Array } | ZipStreamSource> =
+      [];
     let exported: ExportedItem[] = [];
     let exportedIds: string[] = [];
     let skippedIds: string[] = [];
@@ -281,17 +307,27 @@ export class MediaExportWorker {
       if (exportedIds.length === 0 && skippedIds.length === 0) return true;
       let location: BinaryLocation | null = null;
       if (exported.length > 0) {
-        entries.push({ name: "manifest.json", bytes: Buffer.from(JSON.stringify({
-          format: "our-space.media-export",
-          version: 3,
-          jobId: job.job_id,
-          scope: "library",
-          partNumber: nextPart,
-          requestedCount: Number(job.item_count),
-          exportedCount: exported.length,
-          skippedCount: skippedIds.length,
-          items: exported,
-        }, null, 2), "utf8") });
+        entries.push({
+          name: "manifest.json",
+          bytes: Buffer.from(
+            JSON.stringify(
+              {
+                format: "our-space.media-export",
+                version: 3,
+                jobId: job.job_id,
+                scope: "library",
+                partNumber: nextPart,
+                requestedCount: Number(job.item_count),
+                exportedCount: exported.length,
+                skippedCount: skippedIds.length,
+                items: exported,
+              },
+              null,
+              2,
+            ),
+            "utf8",
+          ),
+        });
         const archive = createStoredZipStream(entries, this.maxBytes);
         location = {
           bucket: "media-exports",
@@ -305,13 +341,22 @@ export class MediaExportWorker {
       }
       const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
       const args = [
-        job.job_id, job.lease_token, nextPart, location?.object_key ?? null,
-        location?.byte_size ?? null, location?.sha256 ?? null, exportedIds, skippedIds,
-        after, expiresAt,
+        job.job_id,
+        job.lease_token,
+        nextPart,
+        location?.object_key ?? null,
+        location?.byte_size ?? null,
+        location?.sha256 ?? null,
+        exportedIds,
+        skippedIds,
+        after,
+        expiresAt,
       ];
       let committed = false;
       try {
-        const result = await this.db.query<{ complete_media_export_library_part: boolean }>(
+        const result = await this.db.query<{
+          complete_media_export_library_part: boolean;
+        }>(
           "SELECT app_internal.complete_media_export_library_part($1,$2,$3,$4,$5,$6,$7::uuid[],$8::uuid[],$9,$10) AS complete_media_export_library_part",
           args,
         );
@@ -320,22 +365,28 @@ export class MediaExportWorker {
         // The database may have committed while its response was lost. Repeat
         // the exact checkpoint so SQL can confirm the persisted artifact.
         try {
-          const retry = await this.db.query<{ complete_media_export_library_part: boolean }>(
+          const retry = await this.db.query<{
+            complete_media_export_library_part: boolean;
+          }>(
             "SELECT app_internal.complete_media_export_library_part($1,$2,$3,$4,$5,$6,$7::uuid[],$8::uuid[],$9,$10) AS complete_media_export_library_part",
             args,
           );
-          committed = retry.rows[0]?.complete_media_export_library_part === true;
+          committed =
+            retry.rows[0]?.complete_media_export_library_part === true;
         } catch {
           committed = false;
         }
       }
       if (!committed) {
         try {
-          const terminal = await this.db.query<{ fail_media_export_library_part: boolean }>(
+          const terminal = await this.db.query<{
+            fail_media_export_library_part: boolean;
+          }>(
             "SELECT app_internal.fail_media_export_library_part($1,$2,$3) AS fail_media_export_library_part",
             [job.job_id, job.lease_token, location?.object_key ?? null],
           );
-          checkpointFailed = terminal.rows[0]?.fail_media_export_library_part === true;
+          checkpointFailed =
+            terminal.rows[0]?.fail_media_export_library_part === true;
         } catch {
           checkpointFailed = false;
         }
@@ -366,7 +417,10 @@ export class MediaExportWorker {
 
     try {
       while (cursor < Number(job.item_count)) {
-        const page = await this.db.query<{ ordinal: string | number; media_id: string }>(
+        const page = await this.db.query<{
+          ordinal: string | number;
+          media_id: string;
+        }>(
           "SELECT ordinal,media_id FROM app_internal.list_media_export_snapshot_page($1,$2,$3,$4)",
           [job.job_id, job.lease_token, cursor, 200],
         );
@@ -380,22 +434,44 @@ export class MediaExportWorker {
           const source = resolved.rows[0];
           if (!source) {
             skippedIds.push(item.media_id);
-            await this.recordProgress(job, completedExported + exportedIds.length, completedSkipped + skippedIds.length);
+            await this.recordProgress(
+              job,
+              completedExported + exportedIds.length,
+              completedSkipped + skippedIds.length,
+            );
             cursor = ordinal;
-            if (exportedIds.length + skippedIds.length >= 1000 && !(await flush(cursor))) return checkpointFailed ? "failed" : "unknown";
+            if (
+              exportedIds.length + skippedIds.length >= 1000 &&
+              !(await flush(cursor))
+            )
+              return checkpointFailed ? "failed" : "unknown";
             continue;
           }
           const byteSize = Number(source.byte_size);
-          if (!Number.isSafeInteger(byteSize) || byteSize < 1 || byteSize > maxSourceBytes) {
+          if (
+            !Number.isSafeInteger(byteSize) ||
+            byteSize < 1 ||
+            byteSize > maxSourceBytes
+          ) {
             skippedIds.push(item.media_id);
-            await this.recordProgress(job, completedExported + exportedIds.length, completedSkipped + skippedIds.length);
+            await this.recordProgress(
+              job,
+              completedExported + exportedIds.length,
+              completedSkipped + skippedIds.length,
+            );
             cursor = ordinal;
-            if (exportedIds.length + skippedIds.length >= 1000 && !(await flush(cursor))) return checkpointFailed ? "failed" : "unknown";
+            if (
+              exportedIds.length + skippedIds.length >= 1000 &&
+              !(await flush(cursor))
+            )
+              return checkpointFailed ? "failed" : "unknown";
             continue;
           }
-          const wouldOverflow = exportedIds.length + skippedIds.length >= 1000
-            || (exported.length > 0 && (sourceBytes + byteSize > partByteLimit));
-          if (wouldOverflow && !(await flush(cursor))) return checkpointFailed ? "failed" : "unknown";
+          const wouldOverflow =
+            exportedIds.length + skippedIds.length >= 1000 ||
+            (exported.length > 0 && sourceBytes + byteSize > partByteLimit);
+          if (wouldOverflow && !(await flush(cursor)))
+            return checkpointFailed ? "failed" : "unknown";
           const location = {
             bucket: source.bucket,
             object_key: source.object_key,
@@ -409,9 +485,17 @@ export class MediaExportWorker {
           } catch (error) {
             if (!(error instanceof StorageObjectUnavailableError)) throw error;
             skippedIds.push(item.media_id);
-            await this.recordProgress(job, completedExported + exportedIds.length, completedSkipped + skippedIds.length);
+            await this.recordProgress(
+              job,
+              completedExported + exportedIds.length,
+              completedSkipped + skippedIds.length,
+            );
             cursor = ordinal;
-            if (exportedIds.length + skippedIds.length >= 1000 && !(await flush(cursor))) return checkpointFailed ? "failed" : "unknown";
+            if (
+              exportedIds.length + skippedIds.length >= 1000 &&
+              !(await flush(cursor))
+            )
+              return checkpointFailed ? "failed" : "unknown";
             continue;
           }
           if (inspected.byteSize !== location.byte_size)
@@ -437,11 +521,20 @@ export class MediaExportWorker {
           exportedIds.push(item.media_id);
           sourceBytes += byteSize;
           cursor = ordinal;
-          await this.recordProgress(job, completedExported + exportedIds.length, completedSkipped + skippedIds.length);
-          if (exportedIds.length + skippedIds.length >= 1000 && !(await flush(cursor))) return checkpointFailed ? "failed" : "unknown";
+          await this.recordProgress(
+            job,
+            completedExported + exportedIds.length,
+            completedSkipped + skippedIds.length,
+          );
+          if (
+            exportedIds.length + skippedIds.length >= 1000 &&
+            !(await flush(cursor))
+          )
+            return checkpointFailed ? "failed" : "unknown";
         }
       }
-      if (exportedIds.length + skippedIds.length > 0 && !(await flush(cursor))) return checkpointFailed ? "failed" : "unknown";
+      if (exportedIds.length + skippedIds.length > 0 && !(await flush(cursor)))
+        return checkpointFailed ? "failed" : "unknown";
       return "completed";
     } catch {
       try {

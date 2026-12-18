@@ -6,7 +6,9 @@ export const runtime = "nodejs";
 
 export async function DELETE(
   request: NextRequest,
-  context: { params: Promise<{ bookId: string; pageId: string; elementId: string }> },
+  context: {
+    params: Promise<{ bookId: string; pageId: string; elementId: string }>;
+  },
 ) {
   const { bookId, pageId, elementId } = await context.params;
   const auth = authRuntime();

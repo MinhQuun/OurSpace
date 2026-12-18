@@ -48,9 +48,11 @@ export default function PhotobookPublishedDraftEditor({
         },
       );
       if (!response.ok) {
-        setError(response.status === 403
-          ? "Tài khoản này không có quyền tạo bản nháp."
-          : "Chưa thể tạo bản nháp. Hãy tải lại rồi thử lại.");
+        setError(
+          response.status === 403
+            ? "Tài khoản này không có quyền tạo bản nháp."
+            : "Chưa thể tạo bản nháp. Hãy tải lại rồi thử lại.",
+        );
         return;
       }
       await onSaved();
@@ -63,19 +65,38 @@ export default function PhotobookPublishedDraftEditor({
 
   return (
     <section className={styles.form} aria-label="Tạo bản nháp từ ấn bản">
-      <p className={styles.help}>Lưu thay đổi để tạo bản nháp mới; ấn bản đã xuất bản vẫn được giữ nguyên.</p>
+      <p className={styles.help}>
+        Lưu thay đổi để tạo bản nháp mới; ấn bản đã xuất bản vẫn được giữ
+        nguyên.
+      </p>
       <label className={styles.field}>
         Tên trang
-        <input value={pageTitle} onChange={(event) => setPageTitle(event.target.value)} />
+        <input
+          value={pageTitle}
+          onChange={(event) => setPageTitle(event.target.value)}
+        />
       </label>
       <label className={styles.field}>
         Nội dung chữ
-        <textarea rows={5} value={pageText} onChange={(event) => setPageText(event.target.value)} />
+        <textarea
+          rows={5}
+          value={pageText}
+          onChange={(event) => setPageText(event.target.value)}
+        />
       </label>
-      <button className={styles.primaryButton} type="button" onClick={() => void createDraft()} disabled={saving}>
+      <button
+        className={styles.primaryButton}
+        type="button"
+        onClick={() => void createDraft()}
+        disabled={saving}
+      >
         {saving ? "Đang tạo bản nháp…" : "Tạo bản nháp để lưu"}
       </button>
-      {error && <p role="alert" className={styles.error}>{error}</p>}
+      {error && (
+        <p role="alert" className={styles.error}>
+          {error}
+        </p>
+      )}
     </section>
   );
 }

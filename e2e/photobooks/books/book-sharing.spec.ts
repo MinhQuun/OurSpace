@@ -27,12 +27,12 @@ test("PB-12 Book owner grants and revokes sharing from the Photobook editor", as
   let bookId = "";
 
   try {
-    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')", [
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')", [
       ownerId,
       partnerId,
     ]);
     await db.query(
-      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
       [ownerSessionId, ownerId, tokenHashes[0], partnerSessionId, partnerId, tokenHashes[1]],
     );
 
@@ -41,23 +41,23 @@ test("PB-12 Book owner grants and revokes sharing from the Photobook editor", as
     await db.query("BEGIN");
     try {
       await db.query(
-        "INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+        "INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
         [invitationId, ownerId, createHash("sha256").update(randomBytes(32)).digest("hex")],
       );
       await db.query(
-        "UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+        "UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
         [invitationId, partnerId],
       );
       await db.query(
-        "UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+        "UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
         [invitationId],
       );
-      await db.query("INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)", [
+      await db.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [
         spaceId,
         invitationId,
       ]);
       await db.query(
-        "INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
+        "INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
         [spaceId, ownerId, partnerId],
       );
       await db.query("COMMIT");
@@ -83,6 +83,8 @@ test("PB-12 Book owner grants and revokes sharing from the Photobook editor", as
     ]);
 
     await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
+    const permissionHistory = page.getByRole("region", { name: "Lịch sử quyền truy cập" });
+    await expect(permissionHistory).toContainText("Book chưa có thay đổi quyền nào.");
     const sharingLink = page.getByRole("link", { name: "Quản lý chia sẻ photobook" });
     await expect(sharingLink).toBeVisible();
     await sharingLink.click();
@@ -100,7 +102,7 @@ test("PB-12 Book owner grants and revokes sharing from the Photobook editor", as
     await expect(page.getByText(/Partner.*Người chỉnh sửa|Tài khoản đã được cấp quyền — Người chỉnh sửa/)).toBeVisible();
 
     const grant = await db.query(
-      "SELECT id FROM m10.resource_grants WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL",
+      "SELECT id FROM account_platform.resource_grants WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL",
       [bookId, partnerId],
     );
     expect(grant.rowCount).toBe(1);
@@ -124,6 +126,10 @@ test("PB-12 Book owner grants and revokes sharing from the Photobook editor", as
       (await fetch(`/api/photobooks/${encodeURIComponent(id)}/publish-permission`)).status,
     bookId);
     expect(hiddenPublishState).toBe(404);
+    const deniedHistoryStatus = await page.evaluate(async (id) =>
+      (await fetch(`/api/photobooks/${encodeURIComponent(id)}/permission-history`)).status,
+    bookId);
+    expect(deniedHistoryStatus).toBe(403);
 
     await context.addCookies([
       {
@@ -139,7 +145,7 @@ test("PB-12 Book owner grants and revokes sharing from the Photobook editor", as
     const partnerPublishConsent = publishPermissions.getByRole("checkbox");
     await expect(partnerPublishConsent).toBeVisible();
     await expect(publishPermissions).toContainText("Chỉ được sửa nội dung");
-    await db.query("UPDATE m01.photobooks SET version=version+1 WHERE id=$1", [bookId]);
+    await db.query("UPDATE photobooks.photobooks SET version=version+1 WHERE id=$1", [bookId]);
     await partnerPublishConsent.check();
     const staleGrantResponse = page.waitForResponse((response) =>
       response.url().endsWith("/api/photobooks/" + bookId + "/publish-permission") && response.request().method() === "POST",
@@ -148,7 +154,7 @@ test("PB-12 Book owner grants and revokes sharing from the Photobook editor", as
     expect((await staleGrantResponse).status()).toBe(409);
     await expect(page.getByText(/Photobook vừa thay đổi/)).toBeVisible();
     expect((await db.query(
-      "SELECT can_publish FROM m10.resource_grants WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL",
+      "SELECT can_publish FROM account_platform.resource_grants WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL",
       [bookId, partnerId],
     )).rows[0].can_publish).toBe(false);
 
@@ -159,8 +165,15 @@ test("PB-12 Book owner grants and revokes sharing from the Photobook editor", as
     await publishPermissions.getByRole("button", { name: "Cấp quyền xuất bản" }).click();
     expect((await successfulGrantResponse).status()).toBe(200);
     await expect(publishPermissions).toContainText("Được phép xuất bản");
+    await page.reload();
+    await expect(
+      page.getByRole("region", { name: "Lịch sử quyền truy cập" }),
+    ).toContainText("Đã cấp editor cho");
+    await expect(
+      page.getByRole("region", { name: "Lịch sử quyền truy cập" }),
+    ).toContainText("Đã cấp quyền xuất bản cho Book");
     expect((await db.query(
-      "SELECT role,can_publish,revoked_at FROM m10.resource_grants WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL",
+      "SELECT role,can_publish,revoked_at FROM account_platform.resource_grants WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL",
       [bookId, partnerId],
     )).rows[0]).toMatchObject({ role: "editor", can_publish: true, revoked_at: null });
 
@@ -173,7 +186,7 @@ test("PB-12 Book owner grants and revokes sharing from the Photobook editor", as
         sameSite: "Lax",
       },
     ]);
-    const currentVersion = Number((await db.query("SELECT version FROM m01.photobooks WHERE id=$1", [bookId])).rows[0].version);
+    const currentVersion = Number((await db.query("SELECT version FROM photobooks.photobooks WHERE id=$1", [bookId])).rows[0].version);
     const unauthorizedPermissionMutation = await page.evaluate(async ({ id, partner, version }) => {
       const response = await fetch(`/api/photobooks/${encodeURIComponent(id)}/publish-permission`, {
         method: "POST",
@@ -184,7 +197,7 @@ test("PB-12 Book owner grants and revokes sharing from the Photobook editor", as
     }, { id: bookId, partner: partnerId, version: currentVersion });
     expect(unauthorizedPermissionMutation).toBe(403);
     expect((await db.query(
-      "SELECT can_publish FROM m10.resource_grants WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL",
+      "SELECT can_publish FROM account_platform.resource_grants WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL",
       [bookId, partnerId],
     )).rows[0].can_publish).toBe(true);
     const publishResult = await page.evaluate(async (id) => {
@@ -198,7 +211,7 @@ test("PB-12 Book owner grants and revokes sharing from the Photobook editor", as
       return response.status;
     }, bookId);
     expect(publishResult).toBe(201);
-    expect((await db.query("SELECT status FROM m01.photobooks WHERE id=$1", [bookId])).rows[0].status).toBe("published");
+    expect((await db.query("SELECT status FROM photobooks.photobooks WHERE id=$1", [bookId])).rows[0].status).toBe("published");
 
     await context.addCookies([
       {
@@ -220,7 +233,7 @@ test("PB-12 Book owner grants and revokes sharing from the Photobook editor", as
     expect((await revokePublishResponse).status()).toBe(200);
     await expect(publishedPermissions).toContainText("Chỉ được sửa nội dung");
     expect((await db.query(
-      "SELECT role,can_publish,revoked_at FROM m10.resource_grants WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL",
+      "SELECT role,can_publish,revoked_at FROM account_platform.resource_grants WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL",
       [bookId, partnerId],
     )).rows[0]).toMatchObject({ role: "editor", can_publish: false, revoked_at: null });
 
@@ -267,7 +280,7 @@ test("PB-12 Book owner grants and revokes sharing from the Photobook editor", as
     expect(
       (
         await db.query(
-          "SELECT revoked_at FROM m10.resource_grants WHERE id=$1",
+          "SELECT revoked_at FROM account_platform.resource_grants WHERE id=$1",
           [grant.rows[0].id],
         )
       ).rows[0].revoked_at,

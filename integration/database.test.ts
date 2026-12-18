@@ -13,9 +13,10 @@ import {
   DatabaseUnavailableError,
 } from "../src/server/shared/database.server";
 
+const databaseName = process.env.OURSPACE_E2E_DATABASE ?? "ourspace";
 const password = readFileSync(".local/runtime-db-password", "utf8").trim();
 const db = createDatabase(
-  `postgresql://ourspace_runtime:${password}@127.0.0.1:55432/ourspace`,
+  `postgresql://ourspace_runtime:${password}@127.0.0.1:55432/${databaseName}`,
 );
 const privateStorage = new PrivateStorage(
   "http://127.0.0.1:55435",
@@ -35,7 +36,7 @@ test("configuration errors never disclose supplied credentials", () => {
 });
 
 test("runtime connection parameterizes data and keeps transactions on one connection", async () => {
-  const input = "'; DROP SCHEMA m10 CASCADE; --";
+  const input = "'; DROP SCHEMA account_platform CASCADE; --";
   expect(
     (await db.query("SELECT $1::text AS value", [input])).rows[0].value,
   ).toBe(input);
@@ -62,8 +63,8 @@ test("failed transaction rolls back and pool remains usable", async () => {
 
 test("runtime cannot read private tables or modify schema", async () => {
   for (const sql of [
-    "SELECT * FROM m10.accounts",
-    "SELECT * FROM m10.sessions",
+    "SELECT * FROM account_platform.accounts",
+    "SELECT * FROM account_platform.sessions",
     "CREATE TABLE public.forbidden (id integer)",
     "SET ROLE ourspace_owner",
   ]) {
@@ -74,7 +75,7 @@ test("runtime cannot read private tables or modify schema", async () => {
 });
 
 test("database errors expose only allowlisted categories without SQL details", async () => {
-  await expect(db.query("SELECT * FROM m10.accounts")).rejects.toMatchObject({
+  await expect(db.query("SELECT * FROM account_platform.accounts")).rejects.toMatchObject({
     reason: "denied",
     message: "Database operation unavailable",
   });
@@ -107,15 +108,15 @@ test("database errors expose only allowlisted categories without SQL details", a
 
 test("M02 variant read discards private Storage bytes after a live viewer grant is revoked", async () => {
   const ownerPassword = readFileSync(".local/db-password", "utf8").trim();
-  const owner = new Pool({ host: "127.0.0.1", port: 55432, database: "ourspace", user: "ourspace_owner", password: ownerPassword, max: 1 });
+  const owner = new Pool({ host: "127.0.0.1", port: 55432, database: databaseName, user: "ourspace_owner", password: ownerPassword, max: 1 });
   const users = [randomUUID(), randomUUID()];
   const sessions = users.map(() => randomUUID());
   const tokens = users.map(() => randomBytes(32).toString("base64url"));
   let mediaId: string | undefined;
   try {
     for (let i = 0; i < users.length; i++) {
-      await owner.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [users[i]]);
-      await owner.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[i], users[i], createHash("sha256").update(tokens[i]).digest("hex")]);
+      await owner.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [users[i]]);
+      await owner.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[i], users[i], createHash("sha256").update(tokens[i]).digest("hex")]);
     }
     const original = await sharp({ create: { width: 12, height: 10, channels: 3, background: "#305070" } }).png().toBuffer();
     const originalKey = randomUUID();
@@ -129,19 +130,19 @@ test("M02 variant read discards private Storage bytes after a live viewer grant 
 
     const invitation = randomUUID(), space = randomUUID(), grant = randomUUID();
     await owner.query("BEGIN");
-    await owner.query("INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, users[0], createHash("sha256").update(randomBytes(32)).digest("hex")]);
-    await owner.query("UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, users[1]]);
-    await owner.query("UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
-    await owner.query("INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
-    await owner.query("INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, users[0], users[1]]);
-    await owner.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')", [grant, mediaId, users[0], users[1], space]);
+    await owner.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, users[0], createHash("sha256").update(randomBytes(32)).digest("hex")]);
+    await owner.query("UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, users[1]]);
+    await owner.query("UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+    await owner.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
+    await owner.query("INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, users[0], users[1]]);
+    await owner.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')", [grant, mediaId, users[0], users[1], space]);
     await owner.query("COMMIT");
 
     const storageWithRevocation = {
       read: async (location: Parameters<PrivateStorage["read"]>[0], signal?: AbortSignal) => {
         const bytes = await privateStorage.read(location, signal);
         if (location.object_key === variantKey) {
-          await owner.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1 AND revoked_at IS NULL", [grant]);
+          await owner.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1 AND revoked_at IS NULL", [grant]);
         }
         return bytes;
       },
@@ -151,7 +152,7 @@ test("M02 variant read discards private Storage bytes after a live viewer grant 
     await expect(reader.read(tokens[1], saved.variantId)).resolves.toBeNull();
     expect((await db.query("SELECT count(*)::int AS n FROM app_internal.resolve_media_variant($1,$2)", [createHash("sha256").update(tokens[1]).digest("hex"), saved.variantId])).rows[0].n).toBe(0);
   } finally {
-    await owner.query("UPDATE m10.sessions SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE account_id=ANY($1::uuid[])", [users]);
+    await owner.query("UPDATE account_platform.sessions SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE account_id=ANY($1::uuid[])", [users]);
     await owner.end();
   }
 }, 60_000);
@@ -160,7 +161,7 @@ test("permission service inspects current owner access without private enumerati
   const owner = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: databaseName,
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -173,7 +174,7 @@ test("permission service inspects current owner access without private enumerati
   const service = new PermissionService(db);
   try {
     await owner.query(
-      "INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')",
+      "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')",
       [actor, outsider],
     );
     for (const [id, value] of [
@@ -181,12 +182,12 @@ test("permission service inspects current owner access without private enumerati
       [outsider, otherToken],
     ]) {
       await owner.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [randomUUID(), id, createHash("sha256").update(value).digest("hex")],
       );
     }
     await owner.query(
-      "INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ($1,'M01','diary',$2)",
+      "INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ($1,'M01','diary',$2)",
       [resource, actor],
     );
     expect(await service.inspect(token, resource)).toEqual({
@@ -204,7 +205,7 @@ test("permission service inspects current owner access without private enumerati
     await expect(service.inspect(token, "' OR true --")).rejects.toThrow();
     await expect(service.inspect("invalid", resource)).rejects.toThrow();
     await owner.query(
-      "UPDATE m10.resources SET access_mode='conditional' WHERE id=$1",
+      "UPDATE account_platform.resources SET access_mode='conditional' WHERE id=$1",
       [resource],
     );
     expect(await service.inspect(token, resource)).toMatchObject({
@@ -213,13 +214,13 @@ test("permission service inspects current owner access without private enumerati
       resource_version: "2",
     });
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1",
       [actor],
     );
     expect(await service.inspect(token, resource)).toBeNull();
     for (const statement of [
-      "SELECT * FROM m10.resources",
-      "SELECT * FROM m10.resource_grants",
+      "SELECT * FROM account_platform.resources",
+      "SELECT * FROM account_platform.resource_grants",
       "SELECT app_internal.can_read_resource('invalid',NULL)",
       "SELECT app_internal.lock_shared_resource_edit('invalid',NULL,NULL)",
     ]) {
@@ -228,12 +229,12 @@ test("permission service inspects current owner access without private enumerati
       });
     }
   } finally {
-    await owner.query("DELETE FROM m10.resources WHERE id=$1", [resource]);
+    await owner.query("DELETE FROM account_platform.resources WHERE id=$1", [resource]);
     await owner.query(
-      "DELETE FROM m10.sessions WHERE account_id=ANY($1::uuid[])",
+      "DELETE FROM account_platform.sessions WHERE account_id=ANY($1::uuid[])",
       [[actor, outsider]],
     );
-    await owner.query("DELETE FROM m10.accounts WHERE id=ANY($1::uuid[])", [
+    await owner.query("DELETE FROM account_platform.accounts WHERE id=ANY($1::uuid[])", [
       [actor, outsider],
     ]);
     await owner.end();
@@ -244,7 +245,7 @@ test("profile service preserves own identity, date-only values and private optio
   const owner = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: databaseName,
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -258,15 +259,15 @@ test("profile service preserves own identity, date-only values and private optio
   try {
     for (let i = 0; i < 2; i++) {
       await owner.query(
-        "INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",
+        "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",
         [users[i]],
       );
       await owner.query(
-        "INSERT INTO m10.profiles(user_id,display_name) VALUES ($1,'Synthetic profile')",
+        "INSERT INTO account_platform.profiles(user_id,display_name) VALUES ($1,'Synthetic profile')",
         [users[i]],
       );
       await owner.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [
           randomUUID(),
           users[i],
@@ -341,7 +342,7 @@ test("profile service preserves own identity, date-only values and private optio
       }),
     ).rejects.toMatchObject({ reason: "invalid_input" });
     await expect(
-      db.query("SELECT * FROM m10.personal_preferences"),
+      db.query("SELECT * FROM account_platform.personal_preferences"),
     ).rejects.toMatchObject({ reason: "denied" });
     expect(await service.read(tokens[0])).toMatchObject({
       user_id: users[0],
@@ -421,7 +422,7 @@ test("profile service preserves own identity, date-only values and private optio
     const media = Array.from({ length: 5 }, () => randomUUID());
     for (let i = 0; i < media.length; i++) {
       await owner.query(
-        "INSERT INTO m10.resources(id,module,kind,owner_id,access_mode,deleted_at) VALUES ($1,$2,'media',$3,$4,$5)",
+        "INSERT INTO account_platform.resources(id,module,kind,owner_id,access_mode,deleted_at) VALUES ($1,$2,'media',$3,$4,$5)",
         [
           media[i],
           i === 2 ? "M01" : "M02",
@@ -470,7 +471,7 @@ test("profile service preserves own identity, date-only values and private optio
       version: "5",
     });
     await owner.query(
-      "UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=$1",
       [media[0]],
     );
     expect((await service.read(tokens[0]))?.avatar_ref).toBeNull();
@@ -489,7 +490,7 @@ test("profile service preserves own identity, date-only values and private optio
     await owner.query("BEGIN");
     try {
       await owner.query(
-        "INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+        "INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
         [
           invitation,
           users[0],
@@ -497,19 +498,19 @@ test("profile service preserves own identity, date-only values and private optio
         ],
       );
       await owner.query(
-        "UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+        "UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
         [invitation, users[1]],
       );
       await owner.query(
-        "UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+        "UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
         [invitation],
       );
       await owner.query(
-        "INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)",
+        "INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)",
         [space, invitation],
       );
       await owner.query(
-        "INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
+        "INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
         [space, users[0], users[1]],
       );
       await owner.query("COMMIT");
@@ -615,7 +616,7 @@ test("profile service preserves own identity, date-only values and private optio
     expect(await service.coupleHistory(tokens[0], randomUUID())).toEqual([]);
     for (const table of ["couple_profiles", "couple_profile_revisions"]) {
       await expect(
-        db.query(`SELECT * FROM m10.${table}`),
+        db.query(`SELECT * FROM account_platform.${table}`),
       ).rejects.toMatchObject({ reason: "denied" });
     }
     expect(await service.partner(tokens[1], space)).toEqual({});
@@ -675,13 +676,13 @@ test("profile service preserves own identity, date-only values and private optio
       Date,
     );
     await expect(
-      db.query("SELECT * FROM m10.profile_field_grants"),
+      db.query("SELECT * FROM account_platform.profile_field_grants"),
     ).rejects.toMatchObject({ reason: "denied" });
-    await expect(db.query("SELECT * FROM m10.profiles")).rejects.toMatchObject({
+    await expect(db.query("SELECT * FROM account_platform.profiles")).rejects.toMatchObject({
       reason: "denied",
     });
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1 AND revoked_at IS NULL",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1 AND revoked_at IS NULL",
       [users[0]],
     );
     expect(await service.read(tokens[0])).toBeNull();
@@ -703,7 +704,7 @@ test("profile service preserves own identity, date-only values and private optio
     expect((await service.read(tokens[1]))?.user_id).toBe(users[1]);
   } finally {
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
       [users],
     );
     await owner.end();

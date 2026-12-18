@@ -116,31 +116,31 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
     try {
       await ownerPool.query("BEGIN");
       await ownerPool.query(
-        "INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')",
+        "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')",
         [ownerId, partnerId],
       );
       await ownerPool.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,clock_timestamp()+interval '1 hour'),($4,$5,$6,clock_timestamp()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,clock_timestamp()+interval '1 hour'),($4,$5,$6,clock_timestamp()+interval '1 hour')",
         [ownerSessionId, ownerId, ownerHash, partnerSessionId, partnerId, partnerHash],
       );
       await ownerPool.query(
-        "INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+        "INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
         [invitationId, ownerId, digest(randomBytes(32).toString("base64url"))],
       );
       await ownerPool.query(
-        "UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+        "UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
         [invitationId, partnerId],
       );
       await ownerPool.query(
-        "UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+        "UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
         [invitationId],
       );
       await ownerPool.query(
-        "INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)",
+        "INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)",
         [spaceId, invitationId],
       );
       await ownerPool.query(
-        "INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
+        "INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
         [spaceId, ownerId, partnerId],
       );
       await ownerPool.query("COMMIT");
@@ -158,11 +158,11 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
         [ownerHash, randomUUID(), "Synthetic library album"],
       )).rows[0]!.id;
       await ownerPool.query(
-        "INSERT INTO m02.media_album(media_id,album_id) SELECT media_id,$1 FROM unnest($2::uuid[]) media_id",
+        "INSERT INTO media_library.album_items(media_id,album_id) SELECT media_id,$1 FROM unnest($2::uuid[]) media_id",
         [albumId, mediaIds.slice(0, 2)],
       );
       await ownerPool.query(
-        "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role,can_download) SELECT grant_id,media_id,$3,$4,$5,'viewer',true FROM unnest($1::uuid[],$2::uuid[]) AS grants(grant_id,media_id)",
+        "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role,can_download) SELECT grant_id,media_id,$3,$4,$5,'viewer',true FROM unnest($1::uuid[],$2::uuid[]) AS grants(grant_id,media_id)",
         [grantIds, mediaIds.slice(0, 5), ownerId, partnerId, spaceId],
       );
       jobId = (await runtimeDb.query<{ id: string }>(
@@ -196,12 +196,12 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
       const workerResult = await worker.processNext();
       expect(workerResult, workerOperations.join("; ")).toBe("completed");
       const job = await ownerPool.query<{ item_count: string; exported_count: string; skipped_count: string; status: string }>(
-        "SELECT item_count::text,exported_count::text,skipped_count::text,status FROM m02.media_export_jobs WHERE id=$1",
+        "SELECT item_count::text,exported_count::text,skipped_count::text,status FROM media_library.media_export_jobs WHERE id=$1",
         [jobId],
       );
       expect(job.rows[0]).toMatchObject({ item_count: "5", exported_count: "5", skipped_count: "0", status: "completed" });
       const parts = await ownerPool.query<{ part_number: number; object_key: string; byte_size: string }>(
-        "SELECT part_number,object_key,byte_size::text FROM m02.media_export_artifacts WHERE job_id=$1 ORDER BY part_number",
+        "SELECT part_number,object_key,byte_size::text FROM media_library.media_export_artifacts WHERE job_id=$1 ORDER BY part_number",
         [jobId],
       );
       expect(parts.rows.map((part) => part.part_number)).toEqual([1, 2]);
@@ -251,7 +251,7 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
       expect(new Set(deliveredIds)).toEqual(new Set(mediaIds.slice(0, 5)));
 
       await ownerPool.query(
-        "UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND revoked_at IS NULL",
+        "UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND revoked_at IS NULL",
         [grantIds],
       );
       for (const part of parts.rows) {
@@ -261,11 +261,11 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
       }
 
       await ownerPool.query(
-        "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role,can_download) SELECT grant_id,media_id,$3,$4,$5,'viewer',true FROM unnest($1::uuid[],$2::uuid[]) AS grants(grant_id,media_id)",
+        "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role,can_download) SELECT grant_id,media_id,$3,$4,$5,'viewer',true FROM unnest($1::uuid[],$2::uuid[]) AS grants(grant_id,media_id)",
         [expiryGrantIds, mediaIds.slice(0, 5), ownerId, partnerId, spaceId],
       );
       await ownerPool.query(
-        "UPDATE m02.media_export_artifacts SET expires_at=clock_timestamp()-interval '1 second' WHERE job_id=$1",
+        "UPDATE media_library.media_export_artifacts SET expires_at=clock_timestamp()-interval '1 second' WHERE job_id=$1",
         [jobId],
       );
       const progressHandler = mediaExportHandler({
@@ -294,28 +294,28 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
       await ownerPool.query("ROLLBACK").catch(() => undefined);
       await Promise.all([...artifactLocations, ...sources].map((location) => storage.remove(location).catch(() => undefined)));
       if (jobId) {
-        await ownerPool.query("DELETE FROM m02.media_export_part_checkpoints WHERE job_id=$1", [jobId]).catch(() => undefined);
-        await ownerPool.query("DELETE FROM m02.media_export_items WHERE job_id=$1", [jobId]).catch(() => undefined);
-        await ownerPool.query("DELETE FROM m02.media_export_artifacts WHERE job_id=$1", [jobId]).catch(() => undefined);
-        await ownerPool.query("DELETE FROM m02.media_export_jobs WHERE id=$1", [jobId]).catch(() => undefined);
+        await ownerPool.query("DELETE FROM media_library.media_export_part_checkpoints WHERE job_id=$1", [jobId]).catch(() => undefined);
+        await ownerPool.query("DELETE FROM media_library.media_export_items WHERE job_id=$1", [jobId]).catch(() => undefined);
+        await ownerPool.query("DELETE FROM media_library.media_export_artifacts WHERE job_id=$1", [jobId]).catch(() => undefined);
+        await ownerPool.query("DELETE FROM media_library.media_export_jobs WHERE id=$1", [jobId]).catch(() => undefined);
       }
-      await ownerPool.query("DELETE FROM m10.resource_grants WHERE id=ANY($1::uuid[])", [grantIds]).catch(() => undefined);
-      await ownerPool.query("DELETE FROM m10.resource_grants WHERE id=ANY($1::uuid[])", [expiryGrantIds]).catch(() => undefined);
-      await ownerPool.query("DELETE FROM m02.media_album WHERE media_id=ANY($1::uuid[])", [mediaIds]).catch(() => undefined);
-      if (albumId) await ownerPool.query("DELETE FROM m02.album WHERE id=$1", [albumId]).catch(() => undefined);
+      await ownerPool.query("DELETE FROM account_platform.resource_grants WHERE id=ANY($1::uuid[])", [grantIds]).catch(() => undefined);
+      await ownerPool.query("DELETE FROM account_platform.resource_grants WHERE id=ANY($1::uuid[])", [expiryGrantIds]).catch(() => undefined);
+      await ownerPool.query("DELETE FROM media_library.album_items WHERE media_id=ANY($1::uuid[])", [mediaIds]).catch(() => undefined);
+      if (albumId) await ownerPool.query("DELETE FROM media_library.albums WHERE id=$1", [albumId]).catch(() => undefined);
       await ownerPool.query("DELETE FROM app_internal.binary_objects WHERE resource_id=ANY($1::uuid[])", [mediaIds]).catch(() => undefined);
-      await ownerPool.query("DELETE FROM m02.media WHERE id=ANY($1::uuid[])", [mediaIds]).catch(() => undefined);
-      await ownerPool.query("DELETE FROM m10.resources WHERE id=ANY($1::uuid[])", [mediaIds]).catch(() => undefined);
-      if (albumId) await ownerPool.query("DELETE FROM m10.resources WHERE id=$1", [albumId]).catch(() => undefined);
-      await ownerPool.query("DELETE FROM m10.sessions WHERE id=ANY($1::uuid[])", [[ownerSessionId, partnerSessionId]]).catch(() => undefined);
-      await ownerPool.query("DELETE FROM m10.couple_memberships WHERE space_id=$1", [spaceId]).catch(() => undefined);
-      await ownerPool.query("DELETE FROM m10.couple_spaces WHERE id=$1", [spaceId]).catch(() => undefined);
-      await ownerPool.query("DELETE FROM m10.pairing_invitations WHERE id=$1", [invitationId]).catch(() => undefined);
+      await ownerPool.query("DELETE FROM media_library.media WHERE id=ANY($1::uuid[])", [mediaIds]).catch(() => undefined);
+      await ownerPool.query("DELETE FROM account_platform.resources WHERE id=ANY($1::uuid[])", [mediaIds]).catch(() => undefined);
+      if (albumId) await ownerPool.query("DELETE FROM account_platform.resources WHERE id=$1", [albumId]).catch(() => undefined);
+      await ownerPool.query("DELETE FROM account_platform.sessions WHERE id=ANY($1::uuid[])", [[ownerSessionId, partnerSessionId]]).catch(() => undefined);
+      await ownerPool.query("DELETE FROM account_platform.couple_memberships WHERE space_id=$1", [spaceId]).catch(() => undefined);
+      await ownerPool.query("DELETE FROM account_platform.couple_spaces WHERE id=$1", [spaceId]).catch(() => undefined);
+      await ownerPool.query("DELETE FROM account_platform.pairing_invitations WHERE id=$1", [invitationId]).catch(() => undefined);
       for (const accountId of [ownerId, partnerId]) {
         await ownerPool.query("DELETE FROM app_internal.outbox WHERE actor_id=$1", [accountId]).catch(() => undefined);
         await ownerPool.query("DELETE FROM app_internal.audit_events WHERE actor_id=$1", [accountId]).catch(() => undefined);
         await ownerPool.query("DELETE FROM app_internal.command_receipts WHERE actor_id=$1", [accountId]).catch(() => undefined);
-        await ownerPool.query("DELETE FROM m10.accounts WHERE id=$1", [accountId]).catch(() => undefined);
+        await ownerPool.query("DELETE FROM account_platform.accounts WHERE id=$1", [accountId]).catch(() => undefined);
       }
     }
   }, 120_000);
@@ -344,28 +344,28 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
       try {
         await ownerPool.query("BEGIN");
         await ownerPool.query(
-          "INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')",
+          "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')",
           [ownerId, partnerId],
         );
         await ownerPool.query(
-          "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,clock_timestamp()+interval '1 hour'),($4,$5,$6,clock_timestamp()+interval '1 hour')",
+          "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,clock_timestamp()+interval '1 hour'),($4,$5,$6,clock_timestamp()+interval '1 hour')",
           [ownerSessionId, ownerId, ownerHash, partnerSessionId, partnerId, digest(partnerToken)],
         );
         await ownerPool.query(
-          "INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+          "INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
           [invitationId, ownerId, digest(randomBytes(32).toString("base64url"))],
         );
         await ownerPool.query(
-          "UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+          "UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
           [invitationId, partnerId],
         );
         await ownerPool.query(
-          "UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+          "UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
           [invitationId],
         );
-        await ownerPool.query("INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)", [spaceId, invitationId]);
+        await ownerPool.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [spaceId, invitationId]);
         await ownerPool.query(
-          "INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
+          "INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
           [spaceId, ownerId, partnerId],
         );
         await ownerPool.query("COMMIT");
@@ -424,11 +424,11 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
         expect(lostCompletionResponse).toBe(!cancelAfterUpload);
 
         const job = await ownerPool.query<{ status: string; exported_count: string; skipped_count: string }>(
-          "SELECT status,exported_count::text,skipped_count::text FROM m02.media_export_jobs WHERE id=$1",
+          "SELECT status,exported_count::text,skipped_count::text FROM media_library.media_export_jobs WHERE id=$1",
           [jobId],
         );
         const artifacts = await ownerPool.query<{ object_key: string }>(
-          "SELECT object_key FROM m02.media_export_artifacts WHERE job_id=$1",
+          "SELECT object_key FROM media_library.media_export_artifacts WHERE job_id=$1",
           [jobId],
         );
         const retainedSource = await storage.read(source);
@@ -453,7 +453,7 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
         );
         expect(cancelled.rows[0]?.cancel_media_export_request).toBe(false);
         const afterCancel = await ownerPool.query<{ status: string }>(
-          "SELECT status FROM m02.media_export_jobs WHERE id=$1",
+          "SELECT status FROM media_library.media_export_jobs WHERE id=$1",
           [jobId],
         );
         expect(afterCancel.rows[0]?.status).toBe("completed");
@@ -489,25 +489,25 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
         await ownerPool.query("ROLLBACK").catch(() => undefined);
         await Promise.all([source, ...artifactLocations].map((location) => storage.remove(location).catch(() => undefined)));
         if (jobId) {
-          await ownerPool.query("DELETE FROM m02.media_export_part_checkpoints WHERE job_id=$1", [jobId]).catch(() => undefined);
-          await ownerPool.query("DELETE FROM m02.media_export_items WHERE job_id=$1", [jobId]).catch(() => undefined);
-          await ownerPool.query("DELETE FROM m02.media_export_artifacts WHERE job_id=$1", [jobId]).catch(() => undefined);
-          await ownerPool.query("DELETE FROM m02.media_export_jobs WHERE id=$1", [jobId]).catch(() => undefined);
+          await ownerPool.query("DELETE FROM media_library.media_export_part_checkpoints WHERE job_id=$1", [jobId]).catch(() => undefined);
+          await ownerPool.query("DELETE FROM media_library.media_export_items WHERE job_id=$1", [jobId]).catch(() => undefined);
+          await ownerPool.query("DELETE FROM media_library.media_export_artifacts WHERE job_id=$1", [jobId]).catch(() => undefined);
+          await ownerPool.query("DELETE FROM media_library.media_export_jobs WHERE id=$1", [jobId]).catch(() => undefined);
         }
         if (mediaId) {
           await ownerPool.query("DELETE FROM app_internal.binary_objects WHERE resource_id=$1", [mediaId]).catch(() => undefined);
-          await ownerPool.query("DELETE FROM m02.media WHERE id=$1", [mediaId]).catch(() => undefined);
-          await ownerPool.query("DELETE FROM m10.resources WHERE id=$1", [mediaId]).catch(() => undefined);
+          await ownerPool.query("DELETE FROM media_library.media WHERE id=$1", [mediaId]).catch(() => undefined);
+          await ownerPool.query("DELETE FROM account_platform.resources WHERE id=$1", [mediaId]).catch(() => undefined);
         }
-        await ownerPool.query("DELETE FROM m10.sessions WHERE id=ANY($1::uuid[])", [[ownerSessionId, partnerSessionId]]).catch(() => undefined);
-        await ownerPool.query("DELETE FROM m10.couple_memberships WHERE space_id=$1", [spaceId]).catch(() => undefined);
-        await ownerPool.query("DELETE FROM m10.couple_spaces WHERE id=$1", [spaceId]).catch(() => undefined);
-        await ownerPool.query("DELETE FROM m10.pairing_invitations WHERE id=$1", [invitationId]).catch(() => undefined);
+        await ownerPool.query("DELETE FROM account_platform.sessions WHERE id=ANY($1::uuid[])", [[ownerSessionId, partnerSessionId]]).catch(() => undefined);
+        await ownerPool.query("DELETE FROM account_platform.couple_memberships WHERE space_id=$1", [spaceId]).catch(() => undefined);
+        await ownerPool.query("DELETE FROM account_platform.couple_spaces WHERE id=$1", [spaceId]).catch(() => undefined);
+        await ownerPool.query("DELETE FROM account_platform.pairing_invitations WHERE id=$1", [invitationId]).catch(() => undefined);
         for (const accountId of [ownerId, partnerId]) {
           await ownerPool.query("DELETE FROM app_internal.outbox WHERE actor_id=$1", [accountId]).catch(() => undefined);
           await ownerPool.query("DELETE FROM app_internal.audit_events WHERE actor_id=$1", [accountId]).catch(() => undefined);
           await ownerPool.query("DELETE FROM app_internal.command_receipts WHERE actor_id=$1", [accountId]).catch(() => undefined);
-          await ownerPool.query("DELETE FROM m10.accounts WHERE id=$1", [accountId]).catch(() => undefined);
+          await ownerPool.query("DELETE FROM account_platform.accounts WHERE id=$1", [accountId]).catch(() => undefined);
         }
       }
     };
@@ -518,7 +518,7 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
 
   it("constructs the authenticated worker runtime and safely polls an empty local queue", async () => {
     const pending = await ownerPool.query<{ count: string }>(
-      "SELECT count(*)::text AS count FROM m02.media_export_jobs WHERE status IN ('queued','processing')",
+      "SELECT count(*)::text AS count FROM media_library.media_export_jobs WHERE status IN ('queued','processing')",
     );
     expect(pending.rows[0]?.count).toBe("0");
     const keys = [
@@ -557,9 +557,9 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
     let mediaId: string | undefined;
 
     try {
-      await ownerPool.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [accountId]);
+      await ownerPool.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [accountId]);
       await ownerPool.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,clock_timestamp()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,clock_timestamp()+interval '1 hour')",
         [sessionId, accountId, digest(token)],
       );
       const input = {
@@ -594,14 +594,14 @@ describe("M02 private artifact HTTP delivery against local PostgreSQL and Storag
     } finally {
       if (mediaId) {
         await ownerPool.query("DELETE FROM app_internal.binary_objects WHERE resource_id=$1", [mediaId]).catch(() => undefined);
-        await ownerPool.query("DELETE FROM m02.media WHERE id=$1", [mediaId]).catch(() => undefined);
-        await ownerPool.query("DELETE FROM m10.resources WHERE id=$1", [mediaId]).catch(() => undefined);
+        await ownerPool.query("DELETE FROM media_library.media WHERE id=$1", [mediaId]).catch(() => undefined);
+        await ownerPool.query("DELETE FROM account_platform.resources WHERE id=$1", [mediaId]).catch(() => undefined);
       }
-      await ownerPool.query("DELETE FROM m10.sessions WHERE id=$1", [sessionId]).catch(() => undefined);
+      await ownerPool.query("DELETE FROM account_platform.sessions WHERE id=$1", [sessionId]).catch(() => undefined);
       await ownerPool.query("DELETE FROM app_internal.outbox WHERE actor_id=$1", [accountId]).catch(() => undefined);
       await ownerPool.query("DELETE FROM app_internal.audit_events WHERE actor_id=$1", [accountId]).catch(() => undefined);
       await ownerPool.query("DELETE FROM app_internal.command_receipts WHERE actor_id=$1", [accountId]).catch(() => undefined);
-      await ownerPool.query("DELETE FROM m10.accounts WHERE id=$1", [accountId]).catch(() => undefined);
+      await ownerPool.query("DELETE FROM account_platform.accounts WHERE id=$1", [accountId]).catch(() => undefined);
     }
   }, 30_000);
 });

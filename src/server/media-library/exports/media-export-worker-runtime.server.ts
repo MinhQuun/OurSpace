@@ -19,7 +19,11 @@ export function mediaExportWorkerRuntime() {
   );
   handler = mediaExportWorkerHandler({
     token: process.env.MEDIA_EXPORT_WORKER_TOKEN ?? "",
-    worker: new MediaExportWorker(createDatabase(process.env.DATABASE_URL ?? ""), storage, maxBytes),
+    worker: new MediaExportWorker(
+      createDatabase(process.env.DATABASE_URL ?? ""),
+      storage,
+      maxBytes,
+    ),
   });
   return handler;
 }

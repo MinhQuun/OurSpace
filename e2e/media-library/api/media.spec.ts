@@ -27,7 +27,7 @@ function syntheticVideo(brand: string) {
 
 test("video upload HTTP validates MP4 and QuickTime before private storage", async ({ request }) => {
   test.setTimeout(120000);
-  const db = new Pool({ host: "127.0.0.1", port: 55432, database: "ourspace", user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1 });
+  const db = new Pool({ host: "127.0.0.1", port: 55432, database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace", user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1 });
   const users = [randomUUID(), randomUUID()], sessions = users.map(() => randomUUID()), tokens = users.map(() => randomBytes(32).toString("base64url"));
   const headers = (index = 0) => ({ Origin: "http://127.0.0.1:3103", Cookie: `ourspace_session=${sessions[index]}:${tokens[index]}` });
   const storageHeaders = { Authorization: `Bearer ${localStorageToken()}`, "Content-Type": "application/octet-stream" };
@@ -37,8 +37,8 @@ test("video upload HTTP validates MP4 and QuickTime before private storage", asy
   try {
     await request.post("http://127.0.0.1:55435/bucket", { headers: { ...storageHeaders, "Content-Type": "application/json" }, data: { id: "media", name: "media", public: false } });
     for (let index = 0; index < users.length; index++) {
-      await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [users[index]]);
-      await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[index], users[index], createHash("sha256").update(tokens[index]).digest("hex")]);
+      await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [users[index]]);
+      await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[index], users[index], createHash("sha256").update(tokens[index]).digest("hex")]);
     }
     for (const sample of [
       { mimeType: "video/mp4", originalName: "clip.mp4", brand: "mp42" },
@@ -69,7 +69,7 @@ test("video upload HTTP validates MP4 and QuickTime before private storage", asy
       const object = await request.get(`http://127.0.0.1:55435/object/media/${binary.object_key}`, { headers: storageHeaders });
       expect(object.status()).toBe(200);
       expect(await object.body()).toEqual(bytes);
-      expect((await db.query("SELECT mime_type,original_name FROM m02.media WHERE id=$1", [mediaId])).rows[0]).toEqual({ mime_type: sample.mimeType, original_name: sample.originalName });
+      expect((await db.query("SELECT mime_type,original_name FROM media_library.media WHERE id=$1", [mediaId])).rows[0]).toEqual({ mime_type: sample.mimeType, original_name: sample.originalName });
 
       const duplicateIntent = { ...intent, commandId: randomUUID(), originalName: `copy-${sample.originalName}` };
       const duplicateStart = await request.post(endpoint, { headers: headers(), data: duplicateIntent });
@@ -89,14 +89,14 @@ test("video upload HTTP validates MP4 and QuickTime before private storage", asy
     }
   } finally {
     if (storageKeys.length) await request.delete("http://127.0.0.1:55435/object/media", { headers: { ...storageHeaders, "Content-Type": "application/json" }, data: { prefixes: storageKeys } });
-    await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL", [users]);
+    await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL", [users]);
     await db.end();
   }
 });
 
 test("HEIC upload HTTP preserves the private original and serves decoded previews and variants", async ({ request }) => {
   test.setTimeout(120000);
-  const db = new Pool({ host: "127.0.0.1", port: 55432, database: "ourspace", user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1 });
+  const db = new Pool({ host: "127.0.0.1", port: 55432, database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace", user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1 });
   const users = [randomUUID(), randomUUID()], sessions = users.map(() => randomUUID()), tokens = users.map(() => randomBytes(32).toString("base64url"));
   const headers = (index = 0) => ({ Origin: "http://127.0.0.1:3103", Cookie: `ourspace_session=${sessions[index]}:${tokens[index]}` });
   const storageHeaders = { Authorization: `Bearer ${localStorageToken()}`, "Content-Type": "application/octet-stream" };
@@ -104,8 +104,8 @@ test("HEIC upload HTTP preserves the private original and serves decoded preview
   try {
     await request.post("http://127.0.0.1:55435/bucket", { headers: { ...storageHeaders, "Content-Type": "application/json" }, data: { id: "media", name: "media", public: false } });
     for (let index = 0; index < users.length; index++) {
-      await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [users[index]]);
-      await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[index], users[index], createHash("sha256").update(tokens[index]).digest("hex")]);
+      await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [users[index]]);
+      await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[index], users[index], createHash("sha256").update(tokens[index]).digest("hex")]);
     }
     const bytes = readFileSync("e2e/media-library/fixtures/heic-cc0-chart.heic");
     const intent = { commandId: randomUUID(), title: "CC0 chart", originalName: "chart.heic", mimeType: "image/heic", byteSize: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
@@ -120,7 +120,7 @@ test("HEIC upload HTTP preserves the private original and serves decoded preview
     const uploaded = await request.put(uploadPath, { headers: { ...headers(), "Content-Type": "application/octet-stream" }, data: bytes });
     expect(uploaded.status()).toBe(200);
     const { mediaId } = await uploaded.json();
-    expect((await db.query("SELECT mime_type,original_name FROM m02.media WHERE id=$1", [mediaId])).rows[0]).toEqual({ mime_type: "image/heic", original_name: "chart.heic" });
+    expect((await db.query("SELECT mime_type,original_name FROM media_library.media WHERE id=$1", [mediaId])).rows[0]).toEqual({ mime_type: "image/heic", original_name: "chart.heic" });
     const original = (await db.query("SELECT object_key,byte_size,sha256 FROM app_internal.binary_objects WHERE resource_id=$1 AND purpose='original'", [mediaId])).rows[0];
     storageKeys.push(original.object_key);
     expect(Number(original.byte_size)).toBe(bytes.length);
@@ -135,13 +135,13 @@ test("HEIC upload HTTP preserves the private original and serves decoded preview
     expect(dimensions.status()).toBe(200);
     expect(await dimensions.json()).toEqual({ width: 1600, height: 1200 });
     const variant = await request.post("/api/media/variants", { headers: headers(), data: {
-      commandId: randomUUID(), mediaId, expectedMediaVersion: (await db.query("SELECT version::text AS version FROM m02.media WHERE id=$1", [mediaId])).rows[0].version,
+      commandId: randomUUID(), mediaId, expectedMediaVersion: (await db.query("SELECT version::text AS version FROM media_library.media WHERE id=$1", [mediaId])).rows[0].version,
       recipe: { version: 1, crop: { left: 100, top: 100, width: 400, height: 300 }, rotate: 0, flipHorizontal: false, flipVertical: false, brightness: 1, contrast: 1, saturation: 1 },
     } });
     const variantResult = await variant.json();
     expect(variant.status(), JSON.stringify(variantResult)).toBe(200);
     expect(variantResult).toMatchObject({ mimeType: "image/webp", width: 400, height: 300 });
-    const persisted = await db.query("SELECT v.mime_type,v.state,b.object_key,b.sha256,b.byte_size FROM m02.media_variants v JOIN app_internal.binary_objects b ON b.id=v.id WHERE v.media_id=$1", [mediaId]);
+    const persisted = await db.query("SELECT v.mime_type,v.state,b.object_key,b.sha256,b.byte_size FROM media_library.media_variants v JOIN app_internal.binary_objects b ON b.id=v.id WHERE v.media_id=$1", [mediaId]);
     expect(persisted.rows).toHaveLength(1);
     expect(persisted.rows[0]).toMatchObject({ mime_type: "image/webp", state: "ready" });
     storageKeys.push(persisted.rows[0].object_key);
@@ -149,20 +149,20 @@ test("HEIC upload HTTP preserves the private original and serves decoded preview
     expect((await request.post("/api/media/variants", { headers: headers(1), data: { commandId: randomUUID(), mediaId, expectedMediaVersion: "1", recipe: { version: 1, rotate: 0, flipHorizontal: false, flipVertical: false, brightness: 1, contrast: 1, saturation: 1 } } })).status()).toBe(403);
   } finally {
     if (storageKeys.length) await request.delete("http://127.0.0.1:55435/object/media", { headers: { ...storageHeaders, "Content-Type": "application/json" }, data: { prefixes: storageKeys } });
-    await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL", [users]);
+    await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL", [users]);
     await db.end();
   }
 });
 
 test("album HTTP library filters and pages private results",async({request})=>{
- const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
+ const db=new Pool({host:"127.0.0.1",port:55432,database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
  const users=[randomUUID(),randomUUID()],sessions=users.map(()=>randomUUID()),tokens=users.map(()=>randomBytes(32).toString("base64url"));
  const headers=(i=0)=>({Origin:"http://127.0.0.1:3103",Cookie:`ourspace_session=${sessions[i]}:${tokens[i]}`});
  const path="/api/media/album?library=true";
  try{
   for(let i=0;i<2;i++){
-   await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[users[i]]);
-   await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[sessions[i],users[i],createHash("sha256").update(tokens[i]).digest("hex")]);
+   await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",[users[i]]);
+   await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[sessions[i],users[i],createHash("sha256").update(tokens[i]).digest("hex")]);
   }
   await db.query("SELECT app_internal.register_album($1,gen_random_uuid(),'Library '||lpad(n::text,3,'0'),NULL) FROM generate_series(1,53) n",[createHash("sha256").update(tokens[0]).digest("hex")]);
   const firstResponse=await request.get(path+"&sort=name",{headers:headers()});
@@ -185,12 +185,12 @@ test("album HTTP library filters and pages private results",async({request})=>{
   expect((await request.get(path,{headers:{...headers(),Origin:"https://example.invalid"}})).status()).toBe(403);
   for(const extra of ["&scope=bad","&sort=bad","&q="+ "x".repeat(201),"&library=true","&id="+randomUUID(),"&after=bad","&sort=updated&after="+first.nextCursor,"&sort=name&q=other&after="+first.nextCursor])
    expect((await request.get(path+extra,{headers:headers()})).status()).toBe(400);
- }finally{await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",[users]);await db.end();}
+ }finally{await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",[users]);await db.end();}
 });
 
 test("M02 Save Version writes a private immutable variant with current authorization", async ({ request }) => {
   test.setTimeout(60000);
-  const owner = new Pool({ host: "127.0.0.1", port: 55432, database: "ourspace", user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1 });
+  const owner = new Pool({ host: "127.0.0.1", port: 55432, database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace", user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1 });
   const users = [randomUUID(), randomUUID()], sessions = users.map(() => randomUUID()), tokens = users.map(() => randomBytes(32).toString("base64url"));
   const headers = (i = 0) => ({ Origin: "http://127.0.0.1:3103", Cookie: `ourspace_session=${sessions[i]}:${tokens[i]}` });
   const storageHeaders = { Authorization: `Bearer ${localStorageToken()}`, "Content-Type": "application/octet-stream" };
@@ -200,8 +200,8 @@ test("M02 Save Version writes a private immutable variant with current authoriza
   const endpoint = "/api/media/variants";
   try {
     for (let i = 0; i < 2; i++) {
-      await owner.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [users[i]]);
-      await owner.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[i], users[i], createHash("sha256").update(tokens[i]).digest("hex")]);
+      await owner.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [users[i]]);
+      await owner.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[i], users[i], createHash("sha256").update(tokens[i]).digest("hex")]);
     }
     const source = await sharp({ create: { width: 12, height: 10, channels: 3, background: "#204080" } }).png().toBuffer();
     sourceKey = randomUUID();
@@ -225,7 +225,7 @@ test("M02 Save Version writes a private immutable variant with current authoriza
     expect(Object.keys(saved).sort()).toEqual(["height", "mimeType", "variantId", "width"]);
     expect(JSON.stringify(saved)).not.toMatch(/bucket|object_key|sha256/i);
     expect(await (await request.post(endpoint, { headers: headers(), data: command })).json()).toEqual(saved);
-    const rows = await owner.query("SELECT v.state,v.source_binary_id,v.source_variant_id,v.recipe,b.purpose,b.resource_id,b.object_key,b.byte_size,b.sha256 FROM m02.media_variants v JOIN app_internal.binary_objects b ON b.id=v.id WHERE v.id=$1", [saved.variantId]);
+    const rows = await owner.query("SELECT v.state,v.source_binary_id,v.source_variant_id,v.recipe,b.purpose,b.resource_id,b.object_key,b.byte_size,b.sha256 FROM media_library.media_variants v JOIN app_internal.binary_objects b ON b.id=v.id WHERE v.id=$1", [saved.variantId]);
     expect(rows.rows).toHaveLength(1);
     expect(rows.rows[0]).toMatchObject({ state: "ready", source_variant_id: null, purpose: "variant", resource_id: media, recipe: command.recipe });
     expect(rows.rows[0].source_binary_id).toBe((await owner.query("SELECT id FROM app_internal.binary_objects WHERE resource_id=$1 AND purpose='original'", [media])).rows[0].id);
@@ -236,7 +236,7 @@ test("M02 Save Version writes a private immutable variant with current authoriza
     const decoded = await sharp(bytes).metadata();
     expect(decoded).toMatchObject({ format: "png", width: 6, height: 8 });
     expect(decoded.exif).toBeUndefined();
-    expect((await owner.query("SELECT count(*)::int AS n FROM m02.media_variants WHERE media_id=$1 AND state='ready'", [media])).rows[0].n).toBe(1);
+    expect((await owner.query("SELECT count(*)::int AS n FROM media_library.media_variants WHERE media_id=$1 AND state='ready'", [media])).rows[0].n).toBe(1);
 
     const listed = await request.get(`/api/media/variants?mediaId=${media}`, { headers: headers() });
     expect(listed.status()).toBe(200);
@@ -262,20 +262,20 @@ test("M02 Save Version writes a private immutable variant with current authoriza
 
     const invitation = randomUUID(), space = randomUUID();
     await owner.query("BEGIN");
-    await owner.query("INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, users[0], createHash("sha256").update(randomBytes(32)).digest("hex")]);
-    await owner.query("UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, users[1]]);
-    await owner.query("UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
-    await owner.query("INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
-    await owner.query("INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, users[0], users[1]]);
-    await owner.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')", [randomUUID(), media, users[0], users[1], space]);
+    await owner.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, users[0], createHash("sha256").update(randomBytes(32)).digest("hex")]);
+    await owner.query("UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, users[1]]);
+    await owner.query("UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+    await owner.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
+    await owner.query("INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, users[0], users[1]]);
+    await owner.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')", [randomUUID(), media, users[0], users[1], space]);
     await owner.query("COMMIT");
     expect((await (await request.get(`/api/media/variants?mediaId=${media}`, { headers: headers(1) })).json()).variants).toHaveLength(1);
     expect((await request.get(streamUrl, { headers: headers(1) })).status()).toBe(200);
-    await owner.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND revoked_at IS NULL", [media]);
+    await owner.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND revoked_at IS NULL", [media]);
     expect((await request.get(streamUrl, { headers: headers(1) })).status()).toBe(404);
-    await owner.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')", [randomUUID(), media, users[0], users[1], space]);
+    await owner.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')", [randomUUID(), media, users[0], users[1], space]);
     expect((await request.get(streamUrl, { headers: headers(1) })).status()).toBe(200);
-    await owner.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND revoked_at IS NULL", [media]);
+    await owner.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND revoked_at IS NULL", [media]);
     expect((await request.get(streamUrl, { headers: headers(1) })).status()).toBe(404);
 
     const damagedKey = randomUUID();
@@ -283,29 +283,29 @@ test("M02 Save Version writes a private immutable variant with current authoriza
     expect((await request.post(`http://127.0.0.1:55435/object/media/${damagedKey}`, { headers: storageHeaders, data: source })).ok()).toBe(true);
     const damagedCommand = { ...command, commandId: randomUUID(), mediaId: damagedMedia };
     expect((await request.post(endpoint, { headers: headers(), data: damagedCommand })).status()).toBe(503);
-    const pending = (await owner.query("SELECT id,state FROM m02.media_variants WHERE media_id=$1", [damagedMedia])).rows[0];
+    const pending = (await owner.query("SELECT id,state FROM media_library.media_variants WHERE media_id=$1", [damagedMedia])).rows[0];
     expect(pending.state).toBe("processing");
     expect((await owner.query("SELECT count(*)::int AS n FROM app_internal.binary_objects WHERE id=$1", [pending.id])).rows[0].n).toBe(0);
     expect((await request.get(`/api/media/variants/${pending.id}`, { headers: headers() })).status()).toBe(404);
   } finally {
-    await owner.query("UPDATE m10.sessions SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE account_id=ANY($1::uuid[])", [users]);
+    await owner.query("UPDATE account_platform.sessions SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE account_id=ANY($1::uuid[])", [users]);
     await owner.end();
   }
 });
 
 test("album HTTP trash restores source and preserves media",async({request})=>{
- const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
+ const db=new Pool({host:"127.0.0.1",port:55432,database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
  const users=[randomUUID(),randomUUID()],sessions=users.map(()=>randomUUID()),tokens=users.map(()=>randomBytes(32).toString("base64url"));
  const headers=(i=0)=>({Origin:"http://127.0.0.1:3103",Cookie:`ourspace_session=${sessions[i]}:${tokens[i]}`});
  try{
   for(let i=0;i<2;i++){
-   await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[users[i]]);
-   await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[sessions[i],users[i],createHash("sha256").update(tokens[i]).digest("hex")]);
+   await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",[users[i]]);
+   await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[sessions[i],users[i],createHash("sha256").update(tokens[i]).digest("hex")]);
   }
   const hash=createHash("sha256").update(tokens[0]).digest("hex");
   const album=(await db.query("SELECT app_internal.register_album($1,gen_random_uuid(),'Trash HTTP album',NULL) AS id",[hash])).rows[0].id;
   const media=(await db.query("SELECT app_internal.register_media($1,gen_random_uuid(),'Preserved media','image/png','media',gen_random_uuid(),3,repeat('a',64)) AS id",[hash])).rows[0].id;
-  await db.query("INSERT INTO m02.media_album(media_id,album_id) VALUES ($1,$2)",[media,album]);
+  await db.query("INSERT INTO media_library.album_items(media_id,album_id) VALUES ($1,$2)",[media,album]);
   const input={commandId:randomUUID(),albumId:album,version:"1",confirmed:true};
   const remove=(data:unknown=input,i=0)=>request.delete("/api/media/album",{headers:headers(i),data});
   expect((await remove(input,1)).status()).toBe(403);
@@ -326,18 +326,18 @@ test("album HTTP trash restores source and preserves media",async({request})=>{
    expect(response.status()).toBe(200);expect(await response.json()).toEqual({restored:result.id});
   }
   expect((await request.get("/api/media/album?id="+album,{headers:headers()})).status()).toBe(200);
-  expect((await db.query("SELECT media_id FROM m02.media_album WHERE album_id=$1",[album])).rows).toEqual([{media_id:media}]);
-  expect((await db.query("SELECT deleted_at FROM m10.resources WHERE id=$1",[media])).rows[0].deleted_at).toBeNull();
- }finally{await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",[users]);await db.end();}
+  expect((await db.query("SELECT media_id FROM media_library.album_items WHERE album_id=$1",[album])).rows).toEqual([{media_id:media}]);
+  expect((await db.query("SELECT deleted_at FROM account_platform.resources WHERE id=$1",[media])).rows[0].deleted_at).toBeNull();
+ }finally{await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",[users]);await db.end();}
 });
 test("media HTTP trash restores the authorized source on safe retry",async({request})=>{
- const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
+ const db=new Pool({host:"127.0.0.1",port:55432,database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
  const users=[randomUUID(),randomUUID()],sessions=users.map(()=>randomUUID()),tokens=users.map(()=>randomBytes(32).toString("base64url"));
  const headers=(i=0)=>({Origin:"http://127.0.0.1:3103",Cookie:`ourspace_session=${sessions[i]}:${tokens[i]}`});
  try{
   for(let i=0;i<2;i++){
-   await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[users[i]]);
-   await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[sessions[i],users[i],createHash("sha256").update(tokens[i]).digest("hex")]);
+   await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",[users[i]]);
+   await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[sessions[i],users[i],createHash("sha256").update(tokens[i]).digest("hex")]);
   }
   const media=(await db.query("SELECT app_internal.register_media($1,gen_random_uuid(),'Trash HTTP media','image/png','media',gen_random_uuid(),3,repeat('a',64)) AS id",[createHash("sha256").update(tokens[0]).digest("hex")])).rows[0].id;
   const path="/api/media/trash",commandId=randomUUID();
@@ -359,19 +359,19 @@ test("media HTTP trash restores the authorized source on safe retry",async({requ
    expect(response.status()).toBe(200);expect(await response.json()).toEqual({restored:result.id});
   }
   expect((await request.get("/api/media/detail/"+media,{headers:headers()})).status()).toBe(200);
-  expect((await db.query("SELECT count(*) FROM m02.media WHERE id=$1",[media])).rows[0].count).toBe("1");
- }finally{await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",[users]);await db.end();}
+  expect((await db.query("SELECT count(*) FROM media_library.media WHERE id=$1",[media])).rows[0].count).toBe("1");
+ }finally{await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",[users]);await db.end();}
 });
 
 test("album HTTP creation persists one private album on retry",async({request})=>{
  test.setTimeout(60000);
- const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
+ const db=new Pool({host:"127.0.0.1",port:55432,database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
  const users=[randomUUID(),randomUUID()],sessions=users.map(()=>randomUUID()),tokens=users.map(()=>randomBytes(32).toString("base64url"));
  const headers=(i=0)=>({Origin:"http://127.0.0.1:3103",Cookie:`ourspace_session=${sessions[i]}:${tokens[i]}`});
  try {
   for(let i=0;i<2;i++){
-   await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[users[i]]);
-   await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[sessions[i],users[i],createHash("sha256").update(tokens[i]).digest("hex")]);
+   await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",[users[i]]);
+   await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[sessions[i],users[i],createHash("sha256").update(tokens[i]).digest("hex")]);
   }
   const input={commandId:randomUUID(),title:"Synthetic album HTTP",description:"Private fixture"};
   const created=await request.post("/api/media/album",{headers:headers(),data:input});
@@ -384,7 +384,7 @@ test("album HTTP creation persists one private album on retry",async({request})=
   expect(await (await request.get("/api/media/album",{headers:headers(1)})).json()).toEqual({albums:[],nextCursor:null});
   expect((await request.post("/api/media/album",{headers:{...headers(),Origin:"https://example.invalid"},data:{...input,commandId:randomUUID()}})).status()).toBe(403);
   expect((await request.post("/api/media/album",{headers:headers(),data:{...input,title:"Changed retry"}})).status()).toBe(400);
-  expect((await db.query("SELECT count(*)::int n FROM m02.album WHERE created_by=$1",[users[0]])).rows[0].n).toBe(1);
+  expect((await db.query("SELECT count(*)::int n FROM media_library.albums WHERE created_by=$1",[users[0]])).rows[0].n).toBe(1);
   await db.query("SELECT app_internal.register_album($1,gen_random_uuid(),'Synthetic paged album',NULL) FROM generate_series(1,51)",[createHash("sha256").update(tokens[0]).digest("hex")]);
   const albumPage=await (await request.get("/api/media/album",{headers:headers()})).json();
   expect(albumPage.albums).toHaveLength(50);
@@ -425,7 +425,7 @@ test("album HTTP creation persists one private album on retry",async({request})=
   }
   expect((await patch({...metadata,title:"Changed retry"})).status()).toBe(400);
   expect((await patch({...metadata,commandId:randomUUID()})).status()).toBe(409);
-  expect((await db.query("SELECT title,description,version::text FROM m02.album WHERE id=$1",[result.id])).rows[0]).toEqual({title:"Renamed album",description:null,version:"2"});
+  expect((await db.query("SELECT title,description,version::text FROM media_library.albums WHERE id=$1",[result.id])).rows[0]).toEqual({title:"Renamed album",description:null,version:"2"});
   const hash=createHash("sha256").update(tokens[0]).digest("hex");
   const member=(await db.query("SELECT app_internal.register_media($1,gen_random_uuid(),'Synthetic membership photo','image/png','media',gen_random_uuid(),3,repeat('a',64)) AS id",[hash])).rows[0].id;
   const cover={commandId:randomUUID(),albumId:result.id,version:"2",mediaId:member};
@@ -451,14 +451,14 @@ test("album HTTP creation persists one private album on retry",async({request})=
   const removal={...membership,commandId:randomUUID()};
   expect((await request.delete(endpoint,{headers:headers(1),data:removal})).status()).toBe(403);
   for(let i=0;i<2;i++)expect((await request.delete(endpoint,{headers:headers(),data:removal})).status()).toBe(200);
-  expect((await db.query("SELECT album_id FROM m02.media_album WHERE media_id=$1",[member])).rows).toEqual([{album_id:otherAlbum}]);
-  expect((await db.query("SELECT deleted_at FROM m10.resources WHERE id=$1",[member])).rows[0].deleted_at).toBeNull();
+  expect((await db.query("SELECT album_id FROM media_library.album_items WHERE media_id=$1",[member])).rows).toEqual([{album_id:otherAlbum}]);
+  expect((await db.query("SELECT deleted_at FROM account_platform.resources WHERE id=$1",[member])).rows[0].deleted_at).toBeNull();
   expect((await request.post(endpoint,{headers:headers(),data:{...membership,commandId:randomUUID()}})).status()).toBe(200);
   expect((await request.delete(endpoint,{headers:headers(),data:{...membership,commandId:randomUUID()}})).status()).toBe(200);
   const query="/api/media/list?album="+result.id;
   expect(await (await request.get(query,{headers:headers()})).json()).toEqual({media:[],nextCursor:null});
   await db.query("SELECT app_internal.register_media($1,gen_random_uuid(),'Synthetic album photo','image/png','media',gen_random_uuid(),3,repeat('a',64)) FROM generate_series(1,52)",[createHash("sha256").update(tokens[0]).digest("hex")]);
-  await db.query("INSERT INTO m02.media_album(media_id,album_id) SELECT id,$1 FROM m02.media WHERE uploaded_by=$2 AND id<>$3",[result.id,users[0],member]);
+  await db.query("INSERT INTO media_library.album_items(media_id,album_id) SELECT id,$1 FROM media_library.media WHERE uploaded_by=$2 AND id<>$3",[result.id,users[0],member]);
   const filtered=query+"&type=photo&q=ALBUM&uploader="+users[0];
   const first=await (await request.get(filtered,{headers:headers()})).json();
   expect(first.media).toHaveLength(50);
@@ -481,24 +481,24 @@ test("album HTTP creation persists one private album on retry",async({request})=
   expect((await request.get(filtered.replace(result.id,randomUUID())+"&after="+encodeURIComponent(first.nextCursor),{headers:headers()})).status()).toBe(400);
   const invitation=randomUUID(),space=randomUUID();
   await db.query("BEGIN");
-  await db.query("INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",[invitation,users[0],createHash("sha256").update(randomBytes(32)).digest("hex")]);
-  await db.query("UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",[invitation,users[1]]);
-  await db.query("UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",[invitation]);
-  await db.query("INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)",[space,invitation]);
-  await db.query("INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",[space,users[0],users[1]]);
-  await db.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",[randomUUID(),result.id,users[0],users[1],space]);
+  await db.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",[invitation,users[0],createHash("sha256").update(randomBytes(32)).digest("hex")]);
+  await db.query("UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",[invitation,users[1]]);
+  await db.query("UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",[invitation]);
+  await db.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)",[space,invitation]);
+  await db.query("INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",[space,users[0],users[1]]);
+  await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",[randomUUID(),result.id,users[0],users[1],space]);
   await db.query("COMMIT");
   const partnerAlbum=()=>request.get("/api/media/album?id="+result.id,{headers:headers(1)});
   const partnerLibrary=async()=>{const response=await request.get("/api/media/album?library=true&scope=shared",{headers:headers(1)});expect(response.status()).toBe(200);return (await response.json()).albums;};
   expect(await partnerLibrary()).toEqual([expect.objectContaining({id:result.id,is_shared:true,cover_media_id:null})]);
   expect(await (await partnerAlbum()).json()).toMatchObject({can_edit:true,cover_media_id:null,can_trash:false});
-  await db.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND revoked_at IS NULL",[result.id]);
+  await db.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND revoked_at IS NULL",[result.id]);
   expect((await partnerAlbum()).status()).toBe(404);
   expect(await partnerLibrary()).toEqual([]);
-  await db.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",[randomUUID(),result.id,users[0],users[1],space]);
+  await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",[randomUUID(),result.id,users[0],users[1],space]);
   expect(await (await partnerAlbum()).json()).toMatchObject({id:result.id,can_edit:false,is_shared:true});
-  await db.query("UPDATE m10.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND revoked_at IS NULL",[result.id]);
-  await db.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",[randomUUID(),result.id,users[0],users[1],space]);
+  await db.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND revoked_at IS NULL",[result.id]);
+  await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",[randomUUID(),result.id,users[0],users[1],space]);
   const decision={commandId:randomUUID(),albumId:result.id,mediaId:member,mode:"private",sourceVersion:null as string|null,confirmed:true};
   for(const invalid of [{...decision,confirmed:false},{...decision,mode:"unknown"},{...decision,sourceVersion:1},{...decision,sourceVersion:"01"},{...decision,sourceVersion:"9223372036854775808"},{...decision,mode:"shared_copy"},{...decision,granteeId:users[1]}])
    expect((await request.post(endpoint,{headers:headers(),data:invalid})).status()).toBe(400);
@@ -523,8 +523,8 @@ test("album HTTP creation persists one private album on retry",async({request})=
   expect((await (await partnerAlbum()).json()).cover_media_id).toBe(member);
   expect(await partnerLibrary()).toEqual([expect.objectContaining({id:result.id,cover_media_id:member})]);
   expect(sharedSource.version).toBe(sourceDetail.version);
-  expect((await db.query("SELECT count(*)::int n FROM m02.media_copy_sources WHERE source_media_id=$1",[member])).rows[0].n).toBe(1);
-  await db.query("UPDATE m10.couple_spaces SET state='disconnecting' WHERE id=$1",[space]);
+  expect((await db.query("SELECT count(*)::int n FROM media_library.media_copy_sources WHERE source_media_id=$1",[member])).rows[0].n).toBe(1);
+  await db.query("UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id=$1",[space]);
   expect((await request.post(endpoint,{headers:headers(),data:copyDecision})).status()).toBe(403);
   expect((await (await detail()).json()).can_edit).toBe(false);
   expect((await partnerAlbum()).status()).toBe(404);
@@ -532,20 +532,20 @@ test("album HTTP creation persists one private album on retry",async({request})=
   for(const value of ["","invalid",result.id+"&album="+result.id])
     expect((await request.get("/api/media/list?album="+value,{headers:headers()})).status()).toBe(400);
  } finally {
-  await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",[users]);
+  await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",[users]);
   await db.end();
  }
 });
 
 test("favorite HTTP state is personal and retries preserve newer choices",async({request})=>{
  test.setTimeout(120_000);
- const db=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
+ const db=new Pool({host:"127.0.0.1",port:55432,database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
  const users=[randomUUID(),randomUUID()], sessions=users.map(()=>randomUUID()),tokens=users.map(()=>randomBytes(32).toString("base64url"));
  const headers=(i=0)=>({Origin:"http://127.0.0.1:3103",Cookie:`ourspace_session=${sessions[i]}:${tokens[i]}`});
  try {
   for(let i=0;i<2;i++){
-   await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[users[i]]);
-   await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[sessions[i],users[i],createHash("sha256").update(tokens[i]).digest("hex")]);
+   await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",[users[i]]);
+   await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[sessions[i],users[i],createHash("sha256").update(tokens[i]).digest("hex")]);
   }
   const media=(await db.query("SELECT app_internal.register_media($1,$2,'Synthetic favorite','image/png','media',$3,3,repeat('a',64)) AS id",[createHash("sha256").update(tokens[0]).digest("hex"),randomUUID(),randomUUID()])).rows[0].id;
   const path="/api/media/detail/"+media;
@@ -570,7 +570,7 @@ test("favorite HTTP state is personal and retries preserve newer choices",async(
   expect((await read()).favorite).toEqual({favorited:false,version:"2"});
   expect(await (await request.get("/api/media/list?favorites=true",{headers:headers()})).json()).toEqual({media:[],nextCursor:null});
   await db.query("SELECT app_internal.register_media($1,gen_random_uuid(),'Synthetic favorite page','image/png','media',gen_random_uuid(),3,repeat('b',64)) FROM generate_series(1,52)",[createHash("sha256").update(tokens[0]).digest("hex")]);
-  await db.query("INSERT INTO m02.media_favorites(account_id,media_id,favorited) SELECT $1,id,true FROM m02.media WHERE uploaded_by=$1 AND id<>$2",[users[0],media]);
+  await db.query("INSERT INTO media_library.media_favorites(account_id,media_id,favorited) SELECT $1,id,true FROM media_library.media WHERE uploaded_by=$1 AND id<>$2",[users[0],media]);
   const first=await (await request.get("/api/media/list?favorites=true",{headers:headers()})).json();
   expect(first.media).toHaveLength(50);
   const second=await (await request.get("/api/media/list?favorites=true&after="+encodeURIComponent(first.nextCursor),{headers:headers()})).json();
@@ -585,8 +585,8 @@ test("favorite HTTP state is personal and retries preserve newer choices",async(
   expect((await request.get("/api/media/uploaders")).status()).toBe(401);
   expect((await request.get("/api/media/uploaders",{headers:{...headers(),Origin:"https://example.invalid"}})).status()).toBe(403);
   expect(await (await request.get("/api/media/list?memoryFrom=0001-01-01",{headers:headers()})).json()).toEqual({media:[],nextCursor:null});
-  await db.query("UPDATE m02.media SET memory_date='2024-02-29',memory_date_set_by=$1,memory_date_set_at=clock_timestamp() WHERE uploaded_by=$1 AND id<>$2",[users[0],media]);
-  await db.query("UPDATE m02.media SET created_at='2024-03-10 04:59:59+00' WHERE uploaded_by=$1 AND id<>$2",[users[0],media]);
+  await db.query("UPDATE media_library.media SET memory_date='2024-02-29',memory_date_set_by=$1,memory_date_set_at=clock_timestamp() WHERE uploaded_by=$1 AND id<>$2",[users[0],media]);
+  await db.query("UPDATE media_library.media SET created_at='2024-03-10 04:59:59+00' WHERE uploaded_by=$1 AND id<>$2",[users[0],media]);
   const uploadQuery="uploadedFrom=2024-03-09&uploadedTo=2024-03-09&timezone=America%2FNew_York&favorites=true";
   const uploadPage=await (await request.get("/api/media/list?"+uploadQuery,{headers:headers()})).json();
   expect(uploadPage.media).toHaveLength(50);
@@ -642,14 +642,14 @@ test("favorite HTTP state is personal and retries preserve newer choices",async(
   expect(new Set([...first.media,...second.media].map((item:{id:string})=>item.id)).size).toBe(52);
   // Metadata-only fixture proves filtering, not video ingestion/playback.
   const videoId=first.media[0].id;
-  await db.query("UPDATE m02.media SET mime_type='video/mp4' WHERE id=$1",[videoId]);
+  await db.query("UPDATE media_library.media SET mime_type='video/mp4' WHERE id=$1",[videoId]);
   const videos=await (await request.get("/api/media/list?type=video&q=PAGE&favorites=true",{headers:headers()})).json();
   expect(videos.media.map((item:{id:string})=>item.id)).toEqual([videoId]);
   expect(await (await request.get("/api/media/list?type=video",{headers:headers(1)})).json()).toEqual({media:[],nextCursor:null});
-  await db.query("UPDATE m02.media SET mime_type='image/png' WHERE id=$1",[videoId]);
+  await db.query("UPDATE media_library.media SET mime_type='image/png' WHERE id=$1",[videoId]);
   expect((await request.get("/api/media/list?after="+encodeURIComponent(first.nextCursor),{headers:headers()})).status()).toBe(400);
   expect((await db.query("SELECT count(*)::int n FROM app_internal.audit_events WHERE command_id=$1",[command.commandId])).rows[0].n).toBe(1);
-  expect((await db.query("SELECT count(*)::int n FROM m10.resource_grants WHERE resource_id=$1",[media])).rows[0].n).toBe(0);
+  expect((await db.query("SELECT count(*)::int n FROM account_platform.resource_grants WHERE resource_id=$1",[media])).rows[0].n).toBe(0);
   expect((await read()).tags).toEqual([]);
   const tagCommand={commandId:randomUUID(),spaceId:null,version:"1",tags:["Synthetic tag","<b>plain tag</b>"]};
   for(const tags of [[""],["duplicate","duplicate"],[null]])
@@ -665,17 +665,17 @@ test("favorite HTTP state is personal and retries preserve newer choices",async(
   expect((await request.patch(path,{headers:headers(),data:{...tagCommand,commandId:randomUUID()}})).status()).toBe(409);
   expect((await request.patch(path,{headers:headers(),data:{...tagCommand,commandId:randomUUID(),version:"2",tags:[]}})).status()).toBe(200);
   expect((await read()).tags).toEqual([]);
-  await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1",[sessions[0]]);
+  await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",[sessions[0]]);
   expect((await request.patch(path,{headers:headers(),data:command})).status()).toBe(401);
  } finally {
-  await db.query("UPDATE m10.sessions SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE id=ANY($1::uuid[])",[sessions]);
+  await db.query("UPDATE account_platform.sessions SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE id=ANY($1::uuid[])",[sessions]);
   await db.end();
  }
 });
 
 test("Next upload HTTP stores real images and preserves private ownership",async({request})=>{
  test.setTimeout(240000);
- const owner=new Pool({host:"127.0.0.1",port:55432,database:"ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
+ const owner=new Pool({host:"127.0.0.1",port:55432,database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",user:"ourspace_owner",password:readFileSync(".local/db-password","utf8").trim(),max:1});
  const users=[randomUUID(),randomUUID()], sessions=users.map(()=>randomUUID()),tokens=users.map(()=>randomBytes(32).toString("base64url"));
  const headers=(i=0)=>({Origin:"http://127.0.0.1:3103",Cookie:`ourspace_session=${sessions[i]}:${tokens[i]}`});
  const storageHeaders={Authorization:`Bearer ${localStorageToken()}`,"Content-Type":"application/json"};
@@ -685,8 +685,8 @@ test("Next upload HTTP stores real images and preserves private ownership",async
   const bucket=await request.get("http://127.0.0.1:55435/bucket/media",{headers:storageHeaders});
   expect(bucket.status()).toBe(200); expect((await bucket.json()).public).toBe(false);
   for(let i=0;i<2;i++) {
-   await owner.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",[users[i]]);
-   await owner.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[sessions[i],users[i],createHash("sha256").update(tokens[i]).digest("hex")]);
+   await owner.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",[users[i]]);
+   await owner.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",[sessions[i],users[i],createHash("sha256").update(tokens[i]).digest("hex")]);
   }
   for(const format of ["png","jpeg","webp"] as const) {
    const bytes=await sharp({create:{width:12,height:10,channels:3,background:"blue"}}).toFormat(format).toBuffer();
@@ -749,16 +749,16 @@ test("Next upload HTTP stores real images and preserves private ownership",async
    }
    expect(await (await request.get(reusePath,{headers:headers()})).json()).toEqual({uploadId:reuseId,mediaId:completed.mediaId,state:"reused"});
    expect((await request.put(reusePath,{headers:{...headers(),"Content-Type":"application/octet-stream"},data:bytes})).status()).toBe(409);
-   const unused=(await owner.query("SELECT object_key FROM m02.upload_items WHERE id=$1",[reuseId])).rows[0];
+   const unused=(await owner.query("SELECT object_key FROM media_library.upload_items WHERE id=$1",[reuseId])).rows[0];
    const missing=await request.get("http://127.0.0.1:55435/object/media/"+unused.object_key,{headers:storageHeaders});
    expect(missing.ok()).toBe(false);
-   expect((await owner.query("SELECT count(*)::int AS n FROM m02.media WHERE uploaded_by=$1 AND mime_type=$2",[users[0],intent.mimeType])).rows[0].n).toBe(1);
+   expect((await owner.query("SELECT count(*)::int AS n FROM media_library.media WHERE uploaded_by=$1 AND mime_type=$2",[users[0],intent.mimeType])).rows[0].n).toBe(1);
    const separateStart=await request.post(endpoint,{headers:headers(),data:{...intent,commandId:randomUUID()}});
    expect(separateStart.status()).toBe(200);const separateId=(await separateStart.json()).uploadId;uploads.push(separateId);
    const separatePath=endpoint+"?uploadId="+separateId;
    const separateChoice={mode:"separate",confirmed:true};
    expect((await request.put(separatePath,{headers:{...headers(),"Content-Type":"application/octet-stream"},data:bytes})).status()).toBe(409);
-   const blockedKey=(await owner.query("SELECT object_key FROM m02.upload_items WHERE id=$1",[separateId])).rows[0].object_key;
+   const blockedKey=(await owner.query("SELECT object_key FROM media_library.upload_items WHERE id=$1",[separateId])).rows[0].object_key;
    expect((await request.get("http://127.0.0.1:55435/object/media/"+blockedKey,{headers:storageHeaders})).ok()).toBe(false);
    expect((await request.patch(separatePath,{headers:headers(1),data:separateChoice})).status()).toBe(403);
    expect((await request.patch(separatePath,{headers:headers(),data:{mode:"separate"}})).status()).toBe(400);
@@ -771,7 +771,7 @@ test("Next upload HTTP stores real images and preserves private ownership",async
    expect((await request.patch(separatePath,{headers:headers(),data:separateChoice})).status()).toBe(200);
    const separateKey=(await owner.query("SELECT object_key FROM app_internal.binary_objects WHERE resource_id=$1",[separateMedia])).rows[0].object_key;
    expect(await (await request.get("http://127.0.0.1:55435/object/media/"+separateKey,{headers:storageHeaders})).body()).toEqual(bytes);
-   expect((await owner.query("SELECT count(*)::int AS n FROM m10.resource_grants WHERE resource_id=$1",[separateMedia])).rows[0].n).toBe(0);
+   expect((await owner.query("SELECT count(*)::int AS n FROM account_platform.resource_grants WHERE resource_id=$1",[separateMedia])).rows[0].n).toBe(0);
    const binary=(await owner.query("SELECT object_key FROM app_internal.binary_objects WHERE resource_id=$1",[completed.mediaId])).rows[0];
    const stored=await request.get("http://127.0.0.1:55435/object/media/"+binary.object_key,{headers:storageHeaders});
    expect(await stored.body()).toEqual(bytes);
@@ -872,7 +872,7 @@ test("Next upload HTTP stores real images and preserves private ownership",async
   const page2=await (await request.get(endpoint+"?after="+page1.nextCursor,{headers:headers()})).json();
   expect(page2.items).toHaveLength(2);expect(page2.nextCursor).toBeNull();
   expect(new Set([...page1.items,...page2.items].map((row:{uploadId:string})=>row.uploadId))).toEqual(new Set(extra));
-  await owner.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1",[sessions[0]]);
+  await owner.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",[sessions[0]]);
   expect((await request.get(endpoint+"?uploadId="+uploads[0],{headers:headers()})).status()).toBe(401);
   expect((await request.get(endpoint+"?uploadId="+uploads[0]+"&duplicates=true",{headers:headers()})).status()).toBe(401);
   expect((await request.get(endpoint,{headers:headers()})).status()).toBe(401);
@@ -882,9 +882,9 @@ test("Next upload HTTP stores real images and preserves private ownership",async
   expect((await request.get(viewerPath,{headers:headers()})).status()).toBe(401);
   expect((await request.get(detailPath,{headers:headers()})).status()).toBe(401);
  } finally {
-  const keys=(await owner.query("SELECT object_key FROM m02.upload_items WHERE id=ANY($1::uuid[])",[uploads])).rows.map(r=>r.object_key);
+  const keys=(await owner.query("SELECT object_key FROM media_library.upload_items WHERE id=ANY($1::uuid[])",[uploads])).rows.map(r=>r.object_key);
   if(keys.length) expect((await request.delete("http://127.0.0.1:55435/object/media",{headers:storageHeaders,data:{prefixes:keys}})).status()).toBe(200);
-  await owner.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",[users]);
+  await owner.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",[users]);
   await owner.end();
  }
 });

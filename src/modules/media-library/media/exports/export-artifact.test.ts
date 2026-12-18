@@ -17,12 +17,24 @@ describe("MediaExportArtifactService", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("rechecks actor ACL and immutable artifact metadata after the private read", async () => {
-    const query = vi.fn().mockResolvedValueOnce({ rows: [row] }).mockResolvedValueOnce({ rows: [row] });
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce({ rows: [row] })
+      .mockResolvedValueOnce({ rows: [row] });
     const verify = vi.fn(async () => undefined);
-    const openReadStream = vi.fn(async () => new ReadableStream<Uint8Array>({
-      start(controller) { controller.enqueue(Buffer.from("zip!")); controller.close(); },
-    }));
-    const service = new MediaExportArtifactService({ query } as never, { verify, openReadStream } as never);
+    const openReadStream = vi.fn(
+      async () =>
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(Buffer.from("zip!"));
+            controller.close();
+          },
+        }),
+    );
+    const service = new MediaExportArtifactService(
+      { query } as never,
+      { verify, openReadStream } as never,
+    );
     const artifact = await service.read(session, jobId);
     expect(artifact).toMatchObject({ byteSize: 4 });
     const reader = artifact!.stream.getReader();
@@ -31,19 +43,28 @@ describe("MediaExportArtifactService", () => {
     await reader.cancel();
     expect(query).toHaveBeenCalledTimes(2);
     expect(query.mock.calls[0]?.[1]?.[0]).not.toBe(session);
-    expect(verify).toHaveBeenCalledWith({
-      bucket: row.bucket,
-      object_key: row.object_key,
-      byte_size: 4,
-      sha256: row.sha256,
-    }, undefined);
+    expect(verify).toHaveBeenCalledWith(
+      {
+        bucket: row.bucket,
+        object_key: row.object_key,
+        byte_size: 4,
+        sha256: row.sha256,
+      },
+      undefined,
+    );
   });
 
   it("discards bytes if access is revoked during Storage I/O", async () => {
-    const query = vi.fn().mockResolvedValueOnce({ rows: [row] }).mockResolvedValueOnce({ rows: [] });
+    const query = vi
+      .fn()
+      .mockResolvedValueOnce({ rows: [row] })
+      .mockResolvedValueOnce({ rows: [] });
     const verify = vi.fn(async () => undefined);
     const openReadStream = vi.fn(async () => new ReadableStream<Uint8Array>());
-    const service = new MediaExportArtifactService({ query } as never, { verify, openReadStream } as never);
+    const service = new MediaExportArtifactService(
+      { query } as never,
+      { verify, openReadStream } as never,
+    );
     await expect(service.read(session, jobId)).resolves.toBeNull();
     expect(openReadStream).not.toHaveBeenCalled();
   });
@@ -51,7 +72,10 @@ describe("MediaExportArtifactService", () => {
   it("rejects malformed session tokens without querying or reading storage", async () => {
     const query = vi.fn();
     const read = vi.fn();
-    const service = new MediaExportArtifactService({ query } as never, { read } as never);
+    const service = new MediaExportArtifactService(
+      { query } as never,
+      { read } as never,
+    );
     await expect(service.read("invalid", jobId)).resolves.toBeNull();
     expect(query).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();

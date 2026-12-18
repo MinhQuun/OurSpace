@@ -28,25 +28,45 @@ function ImageView({
   updated: (item: ViewerItem, favorited?: boolean) => void;
   dirtyChanged: (dirty: boolean) => void;
 }) {
-  const drafts = useRef({ metadata: false, favorite: false, album: false, editor: false });
+  const drafts = useRef({
+    metadata: false,
+    favorite: false,
+    album: false,
+    editor: false,
+  });
   const metadataDirty = useCallback(
     (dirty: boolean) => {
       drafts.current.metadata = dirty;
-      dirtyChanged(dirty || drafts.current.favorite || drafts.current.album || drafts.current.editor);
+      dirtyChanged(
+        dirty ||
+          drafts.current.favorite ||
+          drafts.current.album ||
+          drafts.current.editor,
+      );
     },
     [dirtyChanged],
   );
   const favoriteDirty = useCallback(
     (dirty: boolean) => {
       drafts.current.favorite = dirty;
-      dirtyChanged(dirty || drafts.current.metadata || drafts.current.album || drafts.current.editor);
+      dirtyChanged(
+        dirty ||
+          drafts.current.metadata ||
+          drafts.current.album ||
+          drafts.current.editor,
+      );
     },
     [dirtyChanged],
   );
   const albumDirty = useCallback(
     (dirty: boolean) => {
       drafts.current.album = dirty;
-      dirtyChanged(dirty || drafts.current.metadata || drafts.current.favorite || drafts.current.editor);
+      dirtyChanged(
+        dirty ||
+          drafts.current.metadata ||
+          drafts.current.favorite ||
+          drafts.current.editor,
+      );
     },
     [dirtyChanged],
   );
@@ -91,9 +111,9 @@ function ImageView({
             ? `/api/media/video/${item.id}`
             : `/api/media/view/${item.id}`,
           {
-          cache: "no-store",
-          credentials: "same-origin",
-          signal: controller.signal,
+            cache: "no-store",
+            credentials: "same-origin",
+            signal: controller.signal,
           },
         );
         if (controller.signal.aborted) return;
@@ -329,7 +349,12 @@ function ImageView({
                 selectedVariant={setVariantSource}
                 dirtyChanged={(isDirty) => {
                   drafts.current.editor = isDirty;
-                  dirtyChanged(isDirty || drafts.current.metadata || drafts.current.favorite || drafts.current.album);
+                  dirtyChanged(
+                    isDirty ||
+                      drafts.current.metadata ||
+                      drafts.current.favorite ||
+                      drafts.current.album,
+                  );
                 }}
               />
             )}

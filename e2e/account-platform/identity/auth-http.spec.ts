@@ -662,7 +662,7 @@ test("pairing HTTP enforces session, origin, capability and two-party consent", 
     const aclOwner = new Pool({
       host: "127.0.0.1",
       port: 55432,
-      database: "ourspace",
+      database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
       user: "ourspace_owner",
       password: readFileSync(".local/db-password", "utf8").trim(),
       max: 1,
@@ -672,12 +672,12 @@ test("pairing HTTP enforces session, origin, capability and two-party consent", 
     try {
       const members = (
         await aclOwner.query(
-          "SELECT account_id FROM m10.couple_memberships WHERE space_id=$1 ORDER BY slot",
+          "SELECT account_id FROM account_platform.couple_memberships WHERE space_id=$1 ORDER BY slot",
           [current.id],
         )
       ).rows;
       await aclOwner.query(
-        "INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ($1,'M01',$2,$3)",
+        "INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ($1,'M01',$2,$3)",
         [resourceId, kind, members[0].account_id],
       );
       await aclOwner.query(
@@ -901,7 +901,7 @@ test("permission Inspector HTTP hides private objects and rechecks sessions", as
   const owner = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -916,15 +916,15 @@ test("permission Inspector HTTP hides private objects and rechecks sessions", as
   try {
     expect((await request.get(url)).status()).toBe(401);
     await owner.query(
-      "INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')",
+      "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')",
       [actor, outsider],
     );
     await owner.query(
-      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
       [session, actor, createHash("sha256").update(token).digest("hex")],
     );
     await owner.query(
-      "INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ($1,'M01','diary',$2)",
+      "INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ($1,'M01','diary',$2)",
       [resource, outsider],
     );
     const hidden = await request.get(url, { headers });
@@ -955,7 +955,7 @@ test("permission Inspector HTTP hides private objects and rechecks sessions", as
     ).toBe(400);
     const mine = randomUUID();
     await owner.query(
-      "INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ($1,'M01','diary',$2)",
+      "INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ($1,'M01','diary',$2)",
       [mine, actor],
     );
     const visible = await request.get(
@@ -981,21 +981,21 @@ test("permission Inspector HTTP hides private objects and rechecks sessions", as
     expect(limited.status()).toBe(429);
     expect(Number(limited.headers()["retry-after"])).toBeGreaterThan(0);
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
       [session],
     );
     expect((await request.get(url, { headers })).status()).toBe(401);
   } finally {
     await owner.query(
-      "DELETE FROM m10.resources WHERE owner_id=ANY($1::uuid[])",
+      "DELETE FROM account_platform.resources WHERE owner_id=ANY($1::uuid[])",
       [[actor, outsider]],
     );
     await owner.query(
       "DELETE FROM app_internal.pairing_request_budgets WHERE account_id=$1",
       [actor],
     );
-    await owner.query("DELETE FROM m10.sessions WHERE id=$1", [session]);
-    await owner.query("DELETE FROM m10.accounts WHERE id=ANY($1::uuid[])", [
+    await owner.query("DELETE FROM account_platform.sessions WHERE id=$1", [session]);
+    await owner.query("DELETE FROM account_platform.accounts WHERE id=ANY($1::uuid[])", [
       [actor, outsider],
     ]);
     await owner.end();
@@ -1008,7 +1008,7 @@ test("own profile HTTP isolates accounts, validates writes and separates request
   const owner = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -1035,15 +1035,15 @@ test("own profile HTTP isolates accounts, validates writes and separates request
     expect((await request.get("/api/profile")).status()).toBe(401);
     for (let i = 0; i < 2; i++) {
       await owner.query(
-        "INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",
+        "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",
         [users[i]],
       );
       await owner.query(
-        "INSERT INTO m10.profiles(user_id,display_name) VALUES ($1,'Synthetic initial profile')",
+        "INSERT INTO account_platform.profiles(user_id,display_name) VALUES ($1,'Synthetic initial profile')",
         [users[i]],
       );
       await owner.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [
           sessions[i],
           users[i],
@@ -1169,7 +1169,7 @@ test("own profile HTTP isolates accounts, validates writes and separates request
       ).status(),
     ).toBe(429);
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
       [sessions[0]],
     );
     expect(
@@ -1185,7 +1185,7 @@ test("own profile HTTP isolates accounts, validates writes and separates request
     ).toBe(200);
   } finally {
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND revoked_at IS NULL",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND revoked_at IS NULL",
       [sessions],
     );
     await owner.end();
@@ -1198,7 +1198,7 @@ test("profile sharing HTTP isolates fields and preserves revoke budget", async (
   const owner = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -1217,15 +1217,15 @@ test("profile sharing HTTP isolates fields and preserves revoke budget", async (
     expect((await request.get("/api/profile")).status()).toBe(401);
     for (let i = 0; i < 2; i++) {
       await owner.query(
-        "INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",
+        "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",
         [users[i]],
       );
       await owner.query(
-        "INSERT INTO m10.profiles(user_id,display_name) VALUES ($1,'Synthetic initial profile')",
+        "INSERT INTO account_platform.profiles(user_id,display_name) VALUES ($1,'Synthetic initial profile')",
         [users[i]],
       );
       await owner.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [
           sessions[i],
           users[i],
@@ -1238,7 +1238,7 @@ test("profile sharing HTTP isolates fields and preserves revoke budget", async (
     await owner.query("BEGIN");
     try {
       await owner.query(
-        "INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+        "INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
         [
           invitation,
           users[0],
@@ -1246,19 +1246,19 @@ test("profile sharing HTTP isolates fields and preserves revoke budget", async (
         ],
       );
       await owner.query(
-        "UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+        "UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
         [invitation, users[1]],
       );
       await owner.query(
-        "UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+        "UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
         [invitation],
       );
       await owner.query(
-        "INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)",
+        "INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)",
         [space, invitation],
       );
       await owner.query(
-        "INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
+        "INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
         [space, users[0], users[1]],
       );
       await owner.query("COMMIT");
@@ -1383,7 +1383,7 @@ test("profile sharing HTTP isolates fields and preserves revoke budget", async (
       await (await request.get(partner, { headers: headers(1) })).json(),
     ).toEqual({ profile: {} });
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
       [sessions[1]],
     );
     expect((await request.get(partner, { headers: headers(1) })).status()).toBe(
@@ -1391,7 +1391,7 @@ test("profile sharing HTTP isolates fields and preserves revoke budget", async (
     );
   } finally {
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
       [users],
     );
     await owner.end();
@@ -1404,7 +1404,7 @@ test("Account section export HTTP returns protected actual bytes", async ({
   const owner = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -1422,15 +1422,15 @@ test("Account section export HTTP returns protected actual bytes", async ({
   try {
     for (let i = 0; i < 2; i++) {
       await owner.query(
-        "INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",
+        "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",
         [users[i]],
       );
       await owner.query(
-        "INSERT INTO m10.profiles(user_id,display_name) VALUES ($1,$2)",
+        "INSERT INTO account_platform.profiles(user_id,display_name) VALUES ($1,$2)",
         [users[i], "Synthetic export " + i],
       );
       await owner.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [
           sessions[i],
           users[i],
@@ -1486,7 +1486,7 @@ test("Account section export HTTP returns protected actual bytes", async ({
       profile: { display_name: "Synthetic export 0" },
     });
     const stored = await owner.query(
-      "SELECT sha256 FROM m10.account_export_artifacts WHERE id=$1",
+      "SELECT sha256 FROM account_platform.account_export_artifacts WHERE id=$1",
       [result.artifactId],
     );
     expect(
@@ -1521,7 +1521,7 @@ test("Account section export HTTP returns protected actual bytes", async ({
     ).toBe(400);
     const expired = randomUUID();
     await owner.query(
-      "INSERT INTO m10.account_export_artifacts(id,account_id,section,payload,created_at,expires_at) VALUES ($1,$2,'m10.account_profile_preferences',$3,now()-interval '2 hours',now()-interval '1 hour')",
+      "INSERT INTO account_platform.account_export_artifacts(id,account_id,section,payload,created_at,expires_at) VALUES ($1,$2,'m10.account_profile_preferences',$3,now()-interval '2 hours',now()-interval '1 hour')",
       [expired, users[0], Buffer.from("expired")],
     );
     expect(
@@ -1542,7 +1542,7 @@ test("Account section export HTTP returns protected actual bytes", async ({
       200,
     );
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
       [sessions[0]],
     );
     expect((await request.get(path, { headers: headers() })).status()).toBe(
@@ -1553,7 +1553,7 @@ test("Account section export HTTP returns protected actual bytes", async ({
     ).toBe(401);
   } finally {
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
       [users],
     );
     await owner.end();
@@ -1566,7 +1566,7 @@ test("Personal preferences HTTP isolates accounts and budgets", async ({
   const owner = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -1596,11 +1596,11 @@ test("Personal preferences HTTP isolates accounts and budgets", async ({
   try {
     for (let i = 0; i < 2; i++) {
       await owner.query(
-        "INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",
+        "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",
         [users[i]],
       );
       await owner.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [
           sessions[i],
           users[i],
@@ -1681,7 +1681,7 @@ test("Personal preferences HTTP isolates accounts and budgets", async ({
       200,
     );
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
       [sessions[0]],
     );
     expect((await request.get(path, { headers: headers() })).status()).toBe(
@@ -1690,7 +1690,7 @@ test("Personal preferences HTTP isolates accounts and budgets", async ({
     expect((await post(input)).status()).toBe(401);
   } finally {
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
       [users],
     );
     await owner.end();
@@ -1703,7 +1703,7 @@ test("Media sharing HTTP requires confirmation and isolates copy", async ({
   const owner = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -1718,11 +1718,11 @@ test("Media sharing HTTP requires confirmation and isolates copy", async ({
   try {
     for (let i = 0; i < 2; i++) {
       await owner.query(
-        "INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",
+        "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",
         [users[i]],
       );
       await owner.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [
           sessions[i],
           users[i],
@@ -1735,7 +1735,7 @@ test("Media sharing HTTP requires confirmation and isolates copy", async ({
     await owner.query("BEGIN");
     try {
       await owner.query(
-        "INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+        "INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
         [
           invitation,
           users[0],
@@ -1743,19 +1743,19 @@ test("Media sharing HTTP requires confirmation and isolates copy", async ({
         ],
       );
       await owner.query(
-        "UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+        "UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
         [invitation, users[1]],
       );
       await owner.query(
-        "UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+        "UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
         [invitation],
       );
       await owner.query(
-        "INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)",
+        "INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)",
         [space, invitation],
       );
       await owner.query(
-        "INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
+        "INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
         [space, users[0], users[1]],
       );
       await owner.query("COMMIT");
@@ -1820,7 +1820,7 @@ test("Media sharing HTTP requires confirmation and isolates copy", async ({
     expect(
       (
         await owner.query(
-          "SELECT source_media_id FROM m02.media_copy_sources WHERE copy_id=$1",
+          "SELECT source_media_id FROM media_library.media_copy_sources WHERE copy_id=$1",
           [copied.id],
         )
       ).rows[0].source_media_id,
@@ -1833,13 +1833,13 @@ test("Media sharing HTTP requires confirmation and isolates copy", async ({
     expect(visible).toContain(copied.id);
     expect(visible).not.toContain(media);
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
       [sessions[0]],
     );
     expect((await post(data)).status()).toBe(401);
   } finally {
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
       [users],
     );
     await owner.end();
@@ -1852,7 +1852,7 @@ test("Couple Profile HTTP enforces versions and independent budgets", async ({
   const owner = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -1871,15 +1871,15 @@ test("Couple Profile HTTP enforces versions and independent budgets", async ({
     expect((await request.get("/api/profile")).status()).toBe(401);
     for (let i = 0; i < 2; i++) {
       await owner.query(
-        "INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",
+        "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",
         [users[i]],
       );
       await owner.query(
-        "INSERT INTO m10.profiles(user_id,display_name) VALUES ($1,'Synthetic initial profile')",
+        "INSERT INTO account_platform.profiles(user_id,display_name) VALUES ($1,'Synthetic initial profile')",
         [users[i]],
       );
       await owner.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [
           sessions[i],
           users[i],
@@ -1892,7 +1892,7 @@ test("Couple Profile HTTP enforces versions and independent budgets", async ({
     await owner.query("BEGIN");
     try {
       await owner.query(
-        "INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+        "INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
         [
           invitation,
           users[0],
@@ -1900,19 +1900,19 @@ test("Couple Profile HTTP enforces versions and independent budgets", async ({
         ],
       );
       await owner.query(
-        "UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+        "UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
         [invitation, users[1]],
       );
       await owner.query(
-        "UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+        "UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
         [invitation],
       );
       await owner.query(
-        "INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)",
+        "INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)",
         [space, invitation],
       );
       await owner.query(
-        "INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
+        "INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
         [space, users[0], users[1]],
       );
       await owner.query("COMMIT");
@@ -2008,7 +2008,7 @@ test("Couple Profile HTTP enforces versions and independent budgets", async ({
       200,
     );
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
       [sessions[1]],
     );
     expect((await request.get(path, { headers: headers(1) })).status()).toBe(
@@ -2016,7 +2016,7 @@ test("Couple Profile HTTP enforces versions and independent budgets", async ({
     );
   } finally {
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
       [users],
     );
     await owner.end();

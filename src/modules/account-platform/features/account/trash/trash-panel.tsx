@@ -13,7 +13,9 @@ type TrashedItem = {
   expires_at: string;
 };
 
-const moduleLabel = (item: Pick<TrashedItem, "source_module" | "source_type">) => {
+const moduleLabel = (
+  item: Pick<TrashedItem, "source_module" | "source_type">,
+) => {
   switch (item.source_module) {
     case "M01":
       return item.source_type === "photobook" ? "Photobook" : "Nhật ký";
@@ -315,7 +317,7 @@ export default function TrashPanel() {
                     <div>
                       <strong>{item.title_key}</strong>
                       <span style={{ opacity: 0.7, marginLeft: "0.5rem" }}>
-                      {moduleLabel(item)}
+                        {moduleLabel(item)}
                       </span>
                     </div>
                     <div style={{ fontSize: "0.875rem", opacity: 0.7 }}>

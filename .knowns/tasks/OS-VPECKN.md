@@ -1,7 +1,7 @@
 ---
 id: OS-VPECKN
 title: Stage05.55 — preserve unsynced text when current Page is removed
-status: in-review
+status: done
 priority: high
 labels:
   - stage05
@@ -12,7 +12,8 @@ labels:
   - draft
   - authorization
 createdAt: '2026-12-08T14:11:04.757Z'
-updatedAt: '2026-12-08T14:14:47.381Z'
+updatedAt: '2026-12-12T04:10:10.145Z'
+completedAt: '2026-12-12T04:10:10.145Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 ---
@@ -41,5 +42,7 @@ Expose a stable callback for local Yjs pending acknowledgments, integrate it wit
 
 <!-- SECTION:NOTES:BEGIN -->
 Local Yjs updates synchronously mark the parent pending until matching durable acknowledgments. Book refresh and Page Manager navigation defer while pending, preserving the mounted editor; disconnect triggers a guarded refresh so a clean deleted Page reconciles. Offline/error fields are read-only, selectable and copyable. Authenticated desktop/mobile E2E passed 2/2: clean deleted Page switches to an authorized Page; a held outbound update survives deletion visibly, is read-only, blocks accidental navigation, and is absent from canonical DB before and after held frames are released. Lint, typecheck and production build passed. This preserves the in-memory session only; reload/tab close persistence and other navigation surfaces remain outside this slice. CI pending.
+
+Individual acceptance2026-12-12: AC1 traced collaboration-editor document.update synchronous pending callback and matching SHA acknowledgement accounting; detail.loadBook rechecks pending before replacing Book state. AC2 traced readonly/selectable interrupted editor and guarded clean reconciliation. AC3 verified current two-account scenario's clean Page removal, held outbound text through peer deletion, blocked navigation and canonical DB denial before/after frame release, passing in full authenticated M01 desktop/mobile22/22 on084e444. Earlier source was independently reviewed througha35a17a, and later guarded refresh changes through409cfdc. All three scoped criteria accepted. In-memory draft preservation is the stated scope; Stage05 final source/CI gate remains open.
 <!-- SECTION:NOTES:END -->
 

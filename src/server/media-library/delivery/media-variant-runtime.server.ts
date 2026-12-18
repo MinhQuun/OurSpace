@@ -24,7 +24,11 @@ export function mediaVariantRuntime() {
     maxBodyBytes: 16_384,
     sessions: auth.sessions,
     budgets: auth.pairing,
-    variants: new MediaVariantService(createDatabase(process.env.DATABASE_URL ?? ""), storage, limits),
+    variants: new MediaVariantService(
+      createDatabase(process.env.DATABASE_URL ?? ""),
+      storage,
+      limits,
+    ),
   });
   return handler;
 }

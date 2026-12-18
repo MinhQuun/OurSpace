@@ -3,7 +3,10 @@ import { MediaPreviewService } from "@/modules/media-library/media/delivery/prev
 import { MediaVideoService } from "@/modules/media-library/media/delivery/video.server";
 import { authRuntime } from "@/server/account-platform/auth-runtime.server";
 import { createDatabase } from "@/server/shared/database.server";
-import { mediaPreviewHandler, mediaVideoHandler } from "./media-preview-http.server";
+import {
+  mediaPreviewHandler,
+  mediaVideoHandler,
+} from "./media-preview-http.server";
 import { PrivateStorage } from "@/server/shared/private-storage.server";
 
 const handlers: Partial<

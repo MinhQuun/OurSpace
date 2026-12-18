@@ -156,11 +156,18 @@ const templates: readonly PhotobookTemplate[] = [
         fontSize: 24,
       }),
       photoSlot(0.1, 0.2, 0.8, 0.42),
-      text("Viết lại điều mình muốn nhớ về ngày hôm nay…", 0.1, 0.68, 0.8, 0.22, {
-        fontFamily: "Georgia",
-        fontSize: 16,
-        color: "#514A42",
-      }),
+      text(
+        "Viết lại điều mình muốn nhớ về ngày hôm nay…",
+        0.1,
+        0.68,
+        0.8,
+        0.22,
+        {
+          fontFamily: "Georgia",
+          fontSize: 16,
+          color: "#514A42",
+        },
+      ),
     ],
   },
   {
@@ -176,10 +183,17 @@ const templates: readonly PhotobookTemplate[] = [
         fontFamily: "Georgia",
         fontSize: 28,
       }),
-      text("Một câu chuyện nhỏ về chuyến đi của chúng mình.", 0.68, 0.57, 0.25, 0.2, {
-        fontSize: 14,
-        color: "#6D655C",
-      }),
+      text(
+        "Một câu chuyện nhỏ về chuyến đi của chúng mình.",
+        0.68,
+        0.57,
+        0.25,
+        0.2,
+        {
+          fontSize: 14,
+          color: "#6D655C",
+        },
+      ),
     ],
   },
   {
@@ -217,11 +231,18 @@ const templates: readonly PhotobookTemplate[] = [
         fontFamily: "Georgia",
         fontSize: 24,
       }),
-      text("Có những điều giản dị khiến mỗi ngày trở nên đặc biệt…", 0.1, 0.28, 0.8, 0.27, {
-        fontFamily: "Georgia",
-        fontSize: 17,
-        color: "#514A42",
-      }),
+      text(
+        "Có những điều giản dị khiến mỗi ngày trở nên đặc biệt…",
+        0.1,
+        0.28,
+        0.8,
+        0.27,
+        {
+          fontFamily: "Georgia",
+          fontSize: 17,
+          color: "#514A42",
+        },
+      ),
       photoSlot(0.58, 0.66, 0.32, 0.22, "#F0E8DE"),
       text("Luôn ở bên nhau", 0.1, 0.78, 0.4, 0.07, {
         fontFamily: "Georgia",
@@ -276,7 +297,9 @@ export function getPhotobookTemplates(): readonly PhotobookTemplate[] {
   return templates;
 }
 
-export function getPhotobookTemplate(templateId: string): PhotobookTemplate | undefined {
+export function getPhotobookTemplate(
+  templateId: string,
+): PhotobookTemplate | undefined {
   return templates.find((template) => template.id === templateId);
 }
 
@@ -284,5 +307,7 @@ export function templateFitsOrientation(
   template: PhotobookTemplate,
   orientation: "portrait" | "landscape",
 ): boolean {
-  return template.orientation === "either" || template.orientation === orientation;
+  return (
+    template.orientation === "either" || template.orientation === orientation
+  );
 }

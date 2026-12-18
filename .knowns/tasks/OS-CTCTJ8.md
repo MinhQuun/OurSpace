@@ -1,7 +1,7 @@
 ---
 id: OS-CTCTJ8
 title: Stage05.60 — implement browser element lease client
-status: in-review
+status: done
 priority: high
 labels:
   - stage05
@@ -11,7 +11,8 @@ labels:
   - object-lease
   - browser
 createdAt: '2026-12-09T03:30:11.956Z'
-updatedAt: '2026-12-09T03:34:57.945Z'
+updatedAt: '2026-12-11T04:00:18.401Z'
+completedAt: '2026-12-11T04:00:18.401Z'
 timeSpent: 202
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -47,5 +48,7 @@ Read approved M01 realtime requirements and Next 16 client-component guide; add 
 Implemented real same-origin JSON lease transport with 256-bit canonical random token held only in memory. Distinguishes granted/busy/denied, tracks held token for later fenced layout writes, renews, releases once, and deletes a late successful acquisition after cancellation. Focused Vitest 4/4, targeted ESLint, typecheck and production build (108 routes) passed. This client is not yet wired to pointer drag; SQL layout-write fencing and two-session E2E remain subsequent slices. Commit/push evidence to follow.
 
 Source/task commit be0f6802e930f0cf0c7d0528bc0fd91ef26ce216 (`feat(m01): add browser element lease client`) pushed to origin/master; git ls-remote matched exact SHA. Build Report Stage 05.60 records focused tests 4/4, lint/typecheck/build 108 routes and the remaining pointer/SQL fencing work. Quality Gates automatic push trigger is paused by pre-existing user commit a06ea53, so no CI success is claimed.
+
+2026-12-11 task-by-task local acceptance review completed against current source. AC1: newLeaseToken uses crypto.getRandomValues(Uint8Array(32)), canonical unpadded base64url, per-instance private in-memory field; constructor encodes each resource URL component. AC2: acquire/renew/release classify busy/denied/cancelled, clear usable token on loss and clean up late grants after cancellation. AC3: source has no storage writes or token logging; dedicated ElementEditLeaseClient suite passed 5/5 now, checking independent tokens, method/body/path, busy/denied, renewal loss and cancelled-acquire cleanup. AC4: current lint/typecheck, unit 247/247, requirements 18/18 and 111-route build pass; original scoped commit be0f6802e930f0cf0c7d0528bc0fd91ef26ce216 is an ancestor of verified origin/master 678fe67. Reviewed source contains no embedded credentials. All four task AC are verified, so this bounded protocol task is done. This is local acceptance evidence; the independent post-a35a17a commit review, REV-0034 reviewer confirmation and Stage05 CI gates remain open.
 <!-- SECTION:NOTES:END -->
 

@@ -5,14 +5,22 @@ import { AuthProviderError } from "@/modules/account-platform/auth/provider.serv
 import { DatabaseUnavailableError } from "@/server/shared/database.server";
 import type { createDatabase } from "@/server/shared/database.server";
 import type { PrivateStorage } from "@/server/shared/private-storage.server";
-import { InvalidMediaError, validateImage, type ImageLimits } from "../images/validate-image";
-import { parseImageEditRecipe, renderImageVariant } from "../images/image-variant";
+import {
+  InvalidMediaError,
+  validateImage,
+  type ImageLimits,
+} from "../images/validate-image";
+import {
+  parseImageEditRecipe,
+  renderImageVariant,
+} from "../images/image-variant";
 
 const uuid = (value: unknown): value is string =>
   typeof value === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 const version = (value: unknown): value is string =>
-  typeof value === "string" && /^[1-9][0-9]{0,18}$/.test(value) &&
+  typeof value === "string" &&
+  /^[1-9][0-9]{0,18}$/.test(value) &&
   BigInt(value) <= 9_223_372_036_854_775_807n;
 
 function tokenHash(session: string) {
@@ -80,9 +88,12 @@ export class MediaVariantService {
     private readonly storage: PrivateStorage,
     limits: ImageLimits,
   ) {
-    if (![limits.maxBytes, limits.maxPixels, limits.timeoutSeconds].every(
-      (n) => Number.isSafeInteger(n) && n > 0,
-    )) throw new AuthProviderError("unavailable");
+    if (
+      ![limits.maxBytes, limits.maxPixels, limits.timeoutSeconds].every(
+        (n) => Number.isSafeInteger(n) && n > 0,
+      )
+    )
+      throw new AuthProviderError("unavailable");
     this.limits = Object.freeze({ ...limits });
   }
 
@@ -92,43 +103,88 @@ export class MediaVariantService {
       throw new AuthProviderError("invalid_input");
     const value = input as Record<string, unknown>;
     if (
-      Object.keys(value).some((key) => !["commandId", "mediaId", "expectedMediaVersion", "sourceVariantId", "recipe"].includes(key)) ||
-      !uuid(value.commandId) || !uuid(value.mediaId) ||
+      Object.keys(value).some(
+        (key) =>
+          ![
+            "commandId",
+            "mediaId",
+            "expectedMediaVersion",
+            "sourceVariantId",
+            "recipe",
+          ].includes(key),
+      ) ||
+      !uuid(value.commandId) ||
+      !uuid(value.mediaId) ||
       !version(value.expectedMediaVersion) ||
-      (value.sourceVariantId !== undefined && value.sourceVariantId !== null && !uuid(value.sourceVariantId))
-    ) throw new AuthProviderError("invalid_input");
+      (value.sourceVariantId !== undefined &&
+        value.sourceVariantId !== null &&
+        !uuid(value.sourceVariantId))
+    )
+      throw new AuthProviderError("invalid_input");
     const recipe = parseImageEditRecipe(value.recipe);
     const reservationResult = await this.db.query<Reservation>(
       "SELECT * FROM app_internal.begin_media_variant($1,$2,$3,$4,$5,$6::jsonb)",
-      [actor, value.commandId, value.mediaId, value.expectedMediaVersion, value.sourceVariantId ?? null, JSON.stringify(recipe)],
+      [
+        actor,
+        value.commandId,
+        value.mediaId,
+        value.expectedMediaVersion,
+        value.sourceVariantId ?? null,
+        JSON.stringify(recipe),
+      ],
     );
     const reservation = reservationResult.rows[0];
     if (!reservation) throw new DatabaseUnavailableError("denied");
     const byteSize = Number(reservation.source_byte_size);
-    if (!Number.isSafeInteger(byteSize) || byteSize < 1 || byteSize > this.limits.maxBytes)
+    if (
+      !Number.isSafeInteger(byteSize) ||
+      byteSize < 1 ||
+      byteSize > this.limits.maxBytes
+    )
       throw new InvalidMediaError();
-    const source = await this.storage.read({
-      bucket: reservation.source_bucket,
-      object_key: reservation.source_object_key,
-      byte_size: byteSize,
-      sha256: reservation.source_sha256,
-    }, signal);
+    const source = await this.storage.read(
+      {
+        bucket: reservation.source_bucket,
+        object_key: reservation.source_object_key,
+        byte_size: byteSize,
+        sha256: reservation.source_sha256,
+      },
+      signal,
+    );
     await validateImage(source, reservation.source_mime_type, this.limits);
     if (signal?.aborted) throw new AuthProviderError("unavailable");
-    const rendered = await renderImageVariant(source, reservation.source_mime_type, recipe, this.limits);
-    if (rendered.bytes.byteLength < 1 || rendered.bytes.byteLength > this.limits.maxBytes)
+    const rendered = await renderImageVariant(
+      source,
+      reservation.source_mime_type,
+      recipe,
+      this.limits,
+    );
+    if (
+      rendered.bytes.byteLength < 1 ||
+      rendered.bytes.byteLength > this.limits.maxBytes
+    )
       throw new InvalidMediaError();
     const digest = createHash("sha256").update(rendered.bytes).digest("hex");
-    await this.storage.write({
-      bucket: reservation.bucket,
-      object_key: reservation.object_key,
-      byte_size: rendered.bytes.byteLength,
-      sha256: digest,
-    }, rendered.bytes, signal);
+    await this.storage.write(
+      {
+        bucket: reservation.bucket,
+        object_key: reservation.object_key,
+        byte_size: rendered.bytes.byteLength,
+        sha256: digest,
+      },
+      rendered.bytes,
+      signal,
+    );
     if (signal?.aborted) throw new AuthProviderError("unavailable");
     await this.db.query(
       "SELECT app_internal.finalize_media_variant($1,$2,$3,$4,$5)",
-      [actor, finalizeCommandId(value.commandId), reservation.variant_id, rendered.bytes.byteLength, digest],
+      [
+        actor,
+        finalizeCommandId(value.commandId),
+        reservation.variant_id,
+        rendered.bytes.byteLength,
+        digest,
+      ],
     );
     return {
       variantId: reservation.variant_id,
@@ -155,7 +211,11 @@ export class MediaVariantService {
     }));
   }
 
-  async sourceDimensions(session: string, mediaId: string, signal?: AbortSignal) {
+  async sourceDimensions(
+    session: string,
+    mediaId: string,
+    signal?: AbortSignal,
+  ) {
     const actor = tokenHash(session);
     if (!uuid(mediaId) || signal?.aborted) return null;
     const resolve = async () =>
@@ -172,7 +232,12 @@ export class MediaVariantService {
     if (!Number.isSafeInteger(size) || size < 1 || size > this.limits.maxBytes)
       throw new InvalidMediaError();
     const bytes = await this.storage.read(
-      { bucket: first.bucket, object_key: first.object_key, byte_size: size, sha256: first.sha256 },
+      {
+        bucket: first.bucket,
+        object_key: first.object_key,
+        byte_size: size,
+        sha256: first.sha256,
+      },
       signal,
     );
     const valid = await validateImage(bytes, first.mime_type, this.limits);
@@ -185,7 +250,11 @@ export class MediaVariantService {
       .rotate()
       .toBuffer({ resolveWithObject: true });
     const current = await resolve();
-    if (!current?.can_edit || JSON.stringify(current) !== JSON.stringify(first) || signal?.aborted)
+    if (
+      !current?.can_edit ||
+      JSON.stringify(current) !== JSON.stringify(first) ||
+      signal?.aborted
+    )
       return null;
     return { width: oriented.info.width, height: oriented.info.height };
   }
@@ -203,15 +272,28 @@ export class MediaVariantService {
     const first = await resolve();
     if (!first) return null;
     const byteSize = Number(first.byte_size);
-    if (!Number.isSafeInteger(byteSize) || byteSize < 1 || byteSize > this.limits.maxBytes)
+    if (
+      !Number.isSafeInteger(byteSize) ||
+      byteSize < 1 ||
+      byteSize > this.limits.maxBytes
+    )
       throw new InvalidMediaError();
     const bytes = await this.storage.read(
-      { bucket: first.bucket, object_key: first.object_key, byte_size: byteSize, sha256: first.sha256 },
+      {
+        bucket: first.bucket,
+        object_key: first.object_key,
+        byte_size: byteSize,
+        sha256: first.sha256,
+      },
       signal,
     );
     // Authorization and immutable binding are checked again after private Storage I/O.
     const current = await resolve();
-    if (!current || JSON.stringify(current) !== JSON.stringify(first) || signal?.aborted)
+    if (
+      !current ||
+      JSON.stringify(current) !== JSON.stringify(first) ||
+      signal?.aborted
+    )
       return null;
     return { bytes, mimeType: first.mime_type };
   }

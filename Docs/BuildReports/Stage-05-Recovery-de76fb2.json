@@ -1,0 +1,11 @@
+{
+  "commit": "de76fb2a3184847c6e75a3d822d9f653700726a3",
+  "stage": "Stage 05 — M01 Photobook and Diary",
+  "result": "PASS",
+  "desktop_mobile_cases": 2,
+  "database_tables_restored": 72,
+  "real_binary_assets_restored": 8,
+  "migrations_restored": 260,
+  "synthetic_only": true,
+  "evidence_log": ".local/stage05-copy-postcommit-recovery.log"
+}

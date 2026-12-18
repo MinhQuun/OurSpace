@@ -40,7 +40,10 @@ function parseLocalDateTime(value: string): LocalDateTime {
   return parts;
 }
 
-function localParts(epochMilliseconds: number, timeZone: string): LocalDateTime {
+function localParts(
+  epochMilliseconds: number,
+  timeZone: string,
+): LocalDateTime {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone,
     year: "numeric",
@@ -51,7 +54,9 @@ function localParts(epochMilliseconds: number, timeZone: string): LocalDateTime 
     second: "2-digit",
     hourCycle: "h23",
   }).formatToParts(epochMilliseconds);
-  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  const values = Object.fromEntries(
+    parts.map((part) => [part.type, part.value]),
+  );
   return {
     year: Number(values.year),
     month: Number(values.month),
@@ -106,7 +111,9 @@ export function possibleOffsetMinutes(localDateTime: string, timeZone: string) {
   );
   const possibleOffsets = new Set<number>();
   for (let delta = -36; delta <= 36; delta += 6) {
-    possibleOffsets.add(offsetAt(localAsUtc + delta * 60 * 60 * 1000, timeZone));
+    possibleOffsets.add(
+      offsetAt(localAsUtc + delta * 60 * 60 * 1000, timeZone),
+    );
   }
   return [...possibleOffsets]
     .map((offsetMinutes) => ({

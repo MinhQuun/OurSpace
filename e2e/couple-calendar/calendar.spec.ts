@@ -21,9 +21,9 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
   const privateEventIds: string[] = [];
 
   try {
-    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')", owners);
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')", owners);
     await db.query(
-      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
       [sessions[0], owners[0], hashes[0], sessions[1], owners[1], hashes[1]],
     );
     const created = await db.query<{ id: string }>(
@@ -137,7 +137,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     const partnerEvents = await partnerRead.json() as { events?: Array<{ title: string }> };
     expect(partnerEvents.events?.map((event) => event.title)).not.toContain(retryTitle);
     const duplicateCount = await db.query<{ count: string }>(
-      "SELECT count(*)::text AS count FROM m05.events WHERE owner_id=$1 AND title=$2",
+      "SELECT count(*)::text AS count FROM couple_calendar.events WHERE owner_id=$1 AND title=$2",
       [owners[0], retryTitle],
     );
     expect(duplicateCount.rows[0].count).toBe("1");
@@ -159,7 +159,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     privateEventIds.push(timedResult.event.id);
     await expect(page.getByText("Timed event in Paris", { exact: true })).toBeVisible();
     const timedRecord = await db.query<{ start_date: string; time_zone: string; start_local: string; start_offset_minutes: number }>(
-      "SELECT start_date::text,time_zone,start_local::text,start_offset_minutes FROM m05.events WHERE id=$1",
+      "SELECT start_date::text,time_zone,start_local::text,start_offset_minutes FROM couple_calendar.events WHERE id=$1",
       [timedResult.event.id],
     );
     expect(timedRecord.rows[0]).toMatchObject({
@@ -182,7 +182,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await page.getByRole("button", { name: "Lưu sự kiện riêng tư" }).click();
     await expect(page.getByText(/Chọn độ lệch UTC cho lần xuất hiện/)).toBeVisible();
     const repeatedHourBeforeChoice = await db.query<{ count: string }>(
-      "SELECT count(*)::text AS count FROM m05.events WHERE owner_id=$1 AND title=$2",
+      "SELECT count(*)::text AS count FROM couple_calendar.events WHERE owner_id=$1 AND title=$2",
       [owners[0], "Repeated hour requires an offset"],
     );
     expect(repeatedHourBeforeChoice.rows[0].count).toBe("0");
@@ -197,7 +197,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     const repeatedHourResult = await repeatedHourCreate.json() as { event: { id: string } };
     privateEventIds.push(repeatedHourResult.event.id);
     const repeatedHourRecord = await db.query<{ start_offset_minutes: number }>(
-      "SELECT start_offset_minutes FROM m05.events WHERE id=$1",
+      "SELECT start_offset_minutes FROM couple_calendar.events WHERE id=$1",
       [repeatedHourResult.event.id],
     );
     expect(repeatedHourRecord.rows[0].start_offset_minutes).toBe(-240);
@@ -213,7 +213,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await expect(page.getByText("Giờ bắt đầu này không tồn tại do đổi giờ mùa hè. Chọn giờ khác.")).toBeVisible();
     await expect(page.getByLabel("Bắt đầu")).toHaveValue("2025-03-09T02:30");
     const invalidDstCount = await db.query<{ count: string }>(
-      "SELECT count(*)::text AS count FROM m05.events WHERE owner_id=$1 AND title=$2",
+      "SELECT count(*)::text AS count FROM couple_calendar.events WHERE owner_id=$1 AND title=$2",
       [owners[0], "Invalid DST gap must not save"],
     );
     expect(invalidDstCount.rows[0].count).toBe("0");
@@ -259,6 +259,66 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await page.getByRole("button", { name: "Tuần trước" }).click();
     await expect(page.getByLabel("Đến ngày")).toHaveValue("2028-02-29");
     await expect(page.getByText("Overnight return", { exact: true })).toHaveCount(2);
+
+    await page.goto("/calendar/day");
+    const dayReadResponsePromise = page.waitForResponse((response) =>
+      response.url().includes("/api/calendar/events?from=2028-02-29&through=2028-02-29") &&
+      response.request().method() === "GET",
+    );
+    await page.getByLabel("Đến ngày").fill("2028-02-29");
+    await expect(page.getByRole("heading", { name: /thứ ba, 29 tháng 2, 2028/i })).toBeVisible();
+    const dayReadResponse = await dayReadResponsePromise;
+    expect(dayReadResponse.status()).toBe(200);
+    await expect(page.getByText("6 sự kiện có quyền xem", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Sự kiện cả ngày" }).getByText("Our anniversary", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Sự kiện theo giờ" }).getByText("Dinner together", { exact: true })).toBeVisible();
+    await expect(page.getByText("Overnight return", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("23:30–01:00", { exact: true })).toBeVisible();
+    await expect(page.getByText("Partner private plan", { exact: true })).toHaveCount(0);
+    await expect(page.locator("html")).toHaveJSProperty(
+      "scrollWidth",
+      await page.locator("html").evaluate((node) => node.clientWidth),
+    );
+    const nextDayRead = page.waitForResponse((response) =>
+      response.url().includes("/api/calendar/events?from=2028-03-01&through=2028-03-01") &&
+      response.request().method() === "GET",
+    );
+    await page.getByRole("button", { name: "Ngày sau" }).click();
+    expect((await nextDayRead).status()).toBe(200);
+    await expect(page.getByLabel("Đến ngày")).toHaveValue("2028-03-01");
+    await expect(page.getByText("Overnight return", { exact: true })).toHaveCount(1);
+    await expect(page.getByText("Tiếp diễn · đến 01:00", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Ngày trước" }).click();
+    await expect(page.getByLabel("Đến ngày")).toHaveValue("2028-02-29");
+
+    await page.goto("/calendar/agenda");
+    const agendaReadPromise = page.waitForResponse((response) =>
+      response.url().includes("/api/calendar/events?from=2028-02-29&through=2028-03-13") &&
+      response.request().method() === "GET",
+    );
+    await page.getByLabel("Từ ngày").fill("2028-02-29");
+    const agendaResponse = await agendaReadPromise;
+    expect(agendaResponse.status()).toBe(200);
+    await expect(page.getByRole("heading", { name: /29.*2.*13.*3.*2028/ })).toBeVisible();
+    await expect(page.getByRole("article", { name: /thứ ba, 29 tháng 2, 2028/i }).getByText("Our anniversary", { exact: true })).toBeVisible();
+    await expect(page.getByText("Dinner together", { exact: true })).toBeVisible();
+    await expect(page.getByText("Partner private plan", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Overnight return", { exact: true })).toHaveCount(2);
+    await expect(page.getByText("Tiếp diễn · đến 01:00", { exact: true })).toBeVisible();
+    await expect(page.locator("html")).toHaveJSProperty(
+      "scrollWidth",
+      await page.locator("html").evaluate((node) => node.clientWidth),
+    );
+    const nextAgendaRead = page.waitForResponse((response) =>
+      response.url().includes("/api/calendar/events?from=2028-03-14&through=2028-03-27") &&
+      response.request().method() === "GET",
+    );
+    await page.getByRole("button", { name: "Khoảng thời gian sau" }).click();
+    expect((await nextAgendaRead).status()).toBe(200);
+    await expect(page.getByLabel("Từ ngày")).toHaveValue("2028-03-14");
+    await page.getByRole("button", { name: "Khoảng thời gian trước" }).click();
+    await expect(page.getByLabel("Từ ngày")).toHaveValue("2028-02-29");
+
     await page.goto("/calendar");
     await expect(page.getByRole("heading", { name: "Lịch của chúng mình" })).toBeVisible();
     await page.getByLabel("Đến ngày").fill("2028-02-29");
@@ -297,11 +357,11 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
   } finally {
     if (privateEventIds.length) {
       await db.query(
-        "UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND deleted_at IS NULL",
+        "UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND deleted_at IS NULL",
         [privateEventIds],
       );
     }
-    await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [sessions]);
+    await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [sessions]);
     await secondContext.close();
     await db.end();
   }

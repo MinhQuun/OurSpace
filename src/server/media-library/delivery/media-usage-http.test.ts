@@ -73,7 +73,9 @@ describe("M02 media usage HTTP boundary", () => {
       "10000000-0000-4000-8000-000000000001",
     );
     const malformed = await handler.GET(
-      request("/api/media/usage?mediaId=10000000-0000-4000-8000-000000000001&extra=1"),
+      request(
+        "/api/media/usage?mediaId=10000000-0000-4000-8000-000000000001&extra=1",
+      ),
     );
     expect(malformed.status).toBe(400);
   });
@@ -117,7 +119,9 @@ describe("M02 media usage HTTP boundary", () => {
       usageType: "photobook_page",
       confirmed: true,
     };
-    const linked = await handler.POST(request("/api/media/usage", "POST", link));
+    const linked = await handler.POST(
+      request("/api/media/usage", "POST", link),
+    );
     expect(linked.status).toBe(201);
     expect(media.linkUsage).toHaveBeenCalledWith("A".repeat(43), {
       commandId: link.commandId,

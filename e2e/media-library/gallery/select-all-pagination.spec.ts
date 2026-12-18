@@ -24,11 +24,11 @@ test("Gallery select-all follows every ACL-filtered result page", async ({
   const mediaIds: string[] = [];
   let originalMediaShareMax: number | null = null;
   try {
-    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [
       user,
     ]);
     await db.query(
-      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
       [session, user, hash],
     );
     const mediaSharePolicy = await db.query<{ max_requests: number }>(
@@ -97,13 +97,13 @@ test("Gallery select-all follows every ACL-filtered result page", async ({
         .filter({ hasText: "Đã cập nhật yêu thích cho 51 media." }),
     ).toBeVisible({ timeout: 20_000 });
     const favorites = await db.query(
-      "SELECT count(*)::integer AS total FROM m02.media_favorites WHERE account_id=$1 AND media_id=ANY($2::uuid[]) AND favorited",
+      "SELECT count(*)::integer AS total FROM media_library.media_favorites WHERE account_id=$1 AND media_id=ANY($2::uuid[]) AND favorited",
       [user, mediaIds],
     );
     expect(favorites.rows[0].total).toBe(51);
   } finally {
     await db.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
       [session],
     );
     if (originalMediaShareMax !== null)

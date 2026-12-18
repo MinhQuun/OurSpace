@@ -9,7 +9,7 @@ test("profile sharing UI confirms and revokes a single field", async ({
   const owner = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -23,15 +23,15 @@ test("profile sharing UI confirms and revokes a single field", async ({
   try {
     for (let i = 0; i < 2; i++) {
       await owner.query(
-        "INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",
+        "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",
         [users[i]],
       );
       await owner.query(
-        "INSERT INTO m10.profiles(user_id,display_name) VALUES ($1,'Synthetic initial profile')",
+        "INSERT INTO account_platform.profiles(user_id,display_name) VALUES ($1,'Synthetic initial profile')",
         [users[i]],
       );
       await owner.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [
           sessions[i],
           users[i],
@@ -44,7 +44,7 @@ test("profile sharing UI confirms and revokes a single field", async ({
     await owner.query("BEGIN");
     try {
       await owner.query(
-        "INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+        "INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
         [
           invitation,
           users[0],
@@ -52,19 +52,19 @@ test("profile sharing UI confirms and revokes a single field", async ({
         ],
       );
       await owner.query(
-        "UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+        "UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
         [invitation, users[1]],
       );
       await owner.query(
-        "UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+        "UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
         [invitation],
       );
       await owner.query(
-        "INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)",
+        "INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)",
         [space, invitation],
       );
       await owner.query(
-        "INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
+        "INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
         [space, users[0], users[1]],
       );
       await owner.query("COMMIT");
@@ -92,13 +92,13 @@ test("profile sharing UI confirms and revokes a single field", async ({
     expect(
       (
         await owner.query(
-          "SELECT count(*)::int AS count FROM m10.profile_field_grants WHERE profile_id=$1",
+          "SELECT count(*)::int AS count FROM account_platform.profile_field_grants WHERE profile_id=$1",
           [users[0]],
         )
       ).rows[0].count,
     ).toBe(0);
     await owner.query(
-      "UPDATE m10.profiles SET nickname='Concurrent synthetic edit' WHERE user_id=$1",
+      "UPDATE account_platform.profiles SET nickname='Concurrent synthetic edit' WHERE user_id=$1",
       [users[0]],
     );
     await page
@@ -115,7 +115,7 @@ test("profile sharing UI confirms and revokes a single field", async ({
     expect(
       (
         await owner.query(
-          "SELECT count(*)::int AS count FROM m10.profile_field_grants WHERE profile_id=$1",
+          "SELECT count(*)::int AS count FROM account_platform.profile_field_grants WHERE profile_id=$1",
           [users[0]],
         )
       ).rows[0].count,
@@ -142,17 +142,17 @@ test("profile sharing UI confirms and revokes a single field", async ({
     expect(
       (
         await owner.query(
-          "SELECT field FROM m10.profile_field_grants WHERE profile_id=$1 AND revoked_at IS NULL",
+          "SELECT field FROM account_platform.profile_field_grants WHERE profile_id=$1 AND revoked_at IS NULL",
           [users[0]],
         )
       ).rows,
     ).toEqual([{ field: "birthday" }]);
     await owner.query(
-      "UPDATE m10.couple_spaces SET state='disconnecting' WHERE id=$1",
+      "UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id=$1",
       [space],
     );
     await owner.query(
-      "UPDATE m10.couple_spaces SET state='frozen' WHERE id=$1",
+      "UPDATE account_platform.couple_spaces SET state='frozen' WHERE id=$1",
       [space],
     );
     await page
@@ -172,7 +172,7 @@ test("profile sharing UI confirms and revokes a single field", async ({
     expect(
       (
         await owner.query(
-          "SELECT field FROM m10.profile_field_grants WHERE profile_id=$1 AND revoked_at IS NULL",
+          "SELECT field FROM account_platform.profile_field_grants WHERE profile_id=$1 AND revoked_at IS NULL",
           [users[0]],
         )
       ).rows,
@@ -198,7 +198,7 @@ test("profile sharing UI confirms and revokes a single field", async ({
       ),
     ).toBe(true);
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
       [sessions[0]],
     );
     await page.getByRole("button", { name: "Làm mới quyền hồ sơ" }).click();
@@ -210,7 +210,7 @@ test("profile sharing UI confirms and revokes a single field", async ({
     ).toHaveCount(0);
   } finally {
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
       [users],
     );
     await owner.end();

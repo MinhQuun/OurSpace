@@ -1,0 +1,22 @@
+{
+  "sourceCommit": "9bf4c43d072ac69258bcc4a5601d2f756e469a15",
+  "sourceFiles": {
+    "scripts/local_recovery_artifact.mjs": "1845a339239d1093dbd81749c0393a6490f5986810ea558d8e812c80e58b9f92",
+    "scripts/photobook_recovery_drill.mjs": "45e193544ac9df3d178d237bfa37d0fa9130dbd5304f920e3a12c099f376bef7",
+    "playwright.recovery.config.ts": "37df3d83215c82d4c53dcc310eb80a05baa5cce8806f45a7b7b91becd3d96b22",
+    "playwright.media.global-setup.ts": "66b88d48eb89333f7c745db7e0321bf67011b766e89504d2a8d60fdbc4172b7c",
+    "e2e/photobooks/recovery/backup.spec.ts": "2726508c9153726e7ac77e6ab540982557aae0e4d3faa1bfac8f74da41be5b95",
+    "scripts/local_recovery_artifact.test.mjs": "025f0833ee336e5a07c2263d774fb7624d6655945838382f52458aa2ad80c1d3",
+    "src/modules/photobooks/service.server.ts": "6474c3927b356bc04d566939dd1051b83d36c1ebd7ca7707ca349eee34a9239f",
+    "src/modules/photobooks/service.test.ts": "8d07494ac79e675add21c384a30580b10b9a99259488b352272e94c29e397ad4",
+    "package.json": "e694ecb9df172798da0f32bc5e0cbe8522083deb79dfa7f5c068d472d2639205",
+    ".github/workflows/quality.yml": "d6adef608936fb4c32fe4273912ae8881f243d9871f39fcf6f447dc01331940b"
+  },
+  "artifactSha256": "acc3257518bbd1b277a6b04176ba5f1a56bc458b9fb10d487a38cd06aa70307a",
+  "tables": 71,
+  "assets": 8,
+  "migrations": 258,
+  "corruptRejected": true,
+  "replayRejected": true,
+  "browser": "desktop/mobile passed"
+}

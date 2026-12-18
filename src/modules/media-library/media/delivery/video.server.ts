@@ -12,7 +12,10 @@ type Source = {
   sha256: string;
 };
 
-export type MediaVideo = { bytes: Buffer; mimeType: "video/mp4" | "video/webm" };
+export type MediaVideo = {
+  bytes: Buffer;
+  mimeType: "video/mp4" | "video/webm";
+};
 
 const supportedTypes = new Set<MediaVideo["mimeType"]>([
   "video/mp4",
@@ -54,7 +57,10 @@ export class MediaVideoService {
         )
       ).rows[0];
     const source = await resolve();
-    if (!source || !supportedTypes.has(source.mime_type as MediaVideo["mimeType"]))
+    if (
+      !source ||
+      !supportedTypes.has(source.mime_type as MediaVideo["mimeType"])
+    )
       return null;
 
     const byteSize = Number(source.byte_size);

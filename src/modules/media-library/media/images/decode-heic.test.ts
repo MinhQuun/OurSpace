@@ -1,6 +1,8 @@
 import { afterEach, expect, test, vi } from "vitest";
 
-const workerState = vi.hoisted(() => ({ workers: [] as Array<{ terminate: ReturnType<typeof vi.fn> }> }));
+const workerState = vi.hoisted(() => ({
+  workers: [] as Array<{ terminate: ReturnType<typeof vi.fn> }>,
+}));
 
 vi.mock("server-only", () => ({}));
 vi.mock("node:worker_threads", () => ({
@@ -13,7 +15,10 @@ vi.mock("node:worker_threads", () => ({
     }
 
     once(event: string, listener: (...args: unknown[]) => void) {
-      this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener]);
+      this.listeners.set(event, [
+        ...(this.listeners.get(event) ?? []),
+        listener,
+      ]);
       return this;
     }
 

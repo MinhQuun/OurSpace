@@ -11,7 +11,7 @@ test("album reorder controls load every readable page and retry safely", async (
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -30,11 +30,11 @@ test("album reorder controls load every readable page and retry safely", async (
   let hiddenMedia = "";
   try {
     for (let i = 0; i < users.length; i++) {
-      await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [
+      await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [
         users[i],
       ]);
       await db.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [sessions[i], users[i], hashes[i]],
       );
     }
@@ -55,35 +55,35 @@ test("album reorder controls load every readable page and retry safely", async (
       )
     ).rows[0].id;
     await db.query(
-      `INSERT INTO m02.media_album(media_id,album_id)
-      SELECT id,$2::uuid FROM m02.media WHERE title LIKE 'Reorder fixture '||$1||' %'
+      `INSERT INTO media_library.album_items(media_id,album_id)
+      SELECT id,$2::uuid FROM media_library.media WHERE title LIKE 'Reorder fixture '||$1||' %'
       UNION ALL SELECT $3::uuid,$2::uuid`,
       [marker, album, hiddenMedia],
     );
     await db.query(
-      "UPDATE m02.media_album SET position=position+200 WHERE album_id=$1",
+      "UPDATE media_library.album_items SET position=position+200 WHERE album_id=$1",
       [album],
     );
     await db.query(
       `WITH ranked AS (
         SELECT media.id,row_number() OVER (ORDER BY media.title)::integer AS ordinal
-        FROM m02.media_album JOIN m02.media ON media.id=media_album.media_id
+        FROM media_library.album_items JOIN media_library.media ON media.id=media_album.media_id
         WHERE album_id=$1
       )
-      UPDATE m02.media_album ma SET position=CASE WHEN ranked.id=$2 THEN 2 ELSE ranked.ordinal*2-1 END
+      UPDATE media_library.album_items ma SET position=CASE WHEN ranked.id=$2 THEN 2 ELSE ranked.ordinal*2-1 END
       FROM ranked WHERE ma.album_id=$1 AND ma.media_id=ranked.id`,
       [album, hiddenMedia],
     );
     const initial = (
       await db.query(
-        "SELECT id,title,position FROM m02.media_album JOIN m02.media ON media.id=media_album.media_id WHERE album_id=$1 AND media.title LIKE 'Reorder fixture '||$2||' %' ORDER BY position",
+        "SELECT id,title,position FROM media_library.album_items JOIN media_library.media ON media.id=media_album.media_id WHERE album_id=$1 AND media.title LIKE 'Reorder fixture '||$2||' %' ORDER BY position",
         [album, marker],
       )
     ).rows;
     expect(initial).toHaveLength(51);
     const hiddenSlot = (
       await db.query(
-        "SELECT position FROM m02.media_album WHERE album_id=$1 AND media_id=$2",
+        "SELECT position FROM media_library.album_items WHERE album_id=$1 AND media_id=$2",
         [album, hiddenMedia],
       )
     ).rows[0].position;
@@ -163,7 +163,7 @@ test("album reorder controls load every readable page and retry safely", async (
 
     const persisted = (
       await db.query(
-        "SELECT media.title,media_album.position FROM m02.media_album JOIN m02.media ON media.id=media_album.media_id WHERE album_id=$1 AND (media.title LIKE 'Reorder fixture '||$2||' %' OR media.id=$3) ORDER BY position",
+        "SELECT media.title,media_album.position FROM media_library.album_items JOIN media_library.media ON media.id=media_album.media_id WHERE album_id=$1 AND (media.title LIKE 'Reorder fixture '||$2||' %' OR media.id=$3) ORDER BY position",
         [album, marker, hiddenMedia],
       )
     ).rows;
@@ -181,7 +181,7 @@ test("album reorder controls load every readable page and retry safely", async (
     await expect(cards.nth(1)).toContainText(initial[0].title);
   } finally {
     await db.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[])",
       [users],
     );
     await db.end();

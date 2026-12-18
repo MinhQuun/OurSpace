@@ -24,9 +24,9 @@ test("private Diary Timeline uses Event Date and prevents silent overwrites", as
   const secondPage = await secondContext.newPage();
   const partnerPage = await partnerContext.newPage();
   try {
-    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')", [owner, partner]);
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')", [owner, partner]);
     await db.query(
-      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
       [sessionIds[0], owner, hashes[0], sessionIds[1], partner, hashes[1]],
     );
     await context.addCookies([{
@@ -67,7 +67,7 @@ test("private Diary Timeline uses Event Date and prevents silent overwrites", as
     entryIds.push(draft.id);
     await expect(page.getByRole("status").getByText("Đã lưu bản nháp riêng tư.")).toBeVisible();
     const savedDate = await db.query(
-      "SELECT e.event_date::text,r.owner_id,e.created_at<=clock_timestamp() AS server_time,e.status FROM m01.diary_entries e JOIN m10.resources r ON r.id=e.id WHERE e.id=$1",
+      "SELECT e.event_date::text,r.owner_id,e.created_at<=clock_timestamp() AS server_time,e.status FROM photobooks.diary_entries e JOIN account_platform.resources r ON r.id=e.id WHERE e.id=$1",
       [draft.id],
     );
     expect(savedDate.rows[0]).toEqual({
@@ -95,11 +95,11 @@ test("private Diary Timeline uses Event Date and prevents silent overwrites", as
 
     const olderCard = page.getByRole("listitem").filter({ hasText: "Ngày kỷ niệm đầu tiên" });
     await olderCard.getByRole("button").click();
-    await page.getByLabel("Câu chuyện").fill("Nội dung từ phiên A vẫn còn trên màn hình");
+    await page.getByRole("textbox", { name: /^Câu chuyện/ }).fill("Nội dung từ phiên A vẫn còn trên màn hình");
     await secondPage.goto("/diary");
     const secondOlderCard = secondPage.getByRole("listitem").filter({ hasText: "Ngày kỷ niệm đầu tiên" });
     await secondOlderCard.getByRole("button").click();
-    await secondPage.getByLabel("Câu chuyện").fill("Phiên B lưu nội dung trước");
+    await secondPage.getByRole("textbox", { name: /^Câu chuyện/ }).fill("Phiên B lưu nội dung trước");
     const secondSave = secondPage.waitForResponse((response) =>
       response.url().endsWith("/api/diary/" + draft.id) && response.request().method() === "PATCH",
     );
@@ -113,15 +113,15 @@ test("private Diary Timeline uses Event Date and prevents silent overwrites", as
     await page.getByRole("button", { name: "Lưu bản nháp" }).click();
     expect((await staleSave).status()).toBe(409);
     await expect(page.getByRole("alert").getByText(/thay đổi ở phiên khác/)).toBeVisible();
-    await expect(page.getByLabel("Câu chuyện")).toHaveValue("Nội dung từ phiên A vẫn còn trên màn hình");
-    expect((await db.query("SELECT body,version::int AS version FROM m01.diary_entries WHERE id=$1", [draft.id])).rows[0])
+    await expect(page.getByRole("textbox", { name: /^Câu chuyện/ })).toHaveValue("Nội dung từ phiên A vẫn còn trên màn hình");
+    expect((await db.query("SELECT body,version::int AS version FROM photobooks.diary_entries WHERE id=$1", [draft.id])).rows[0])
       .toMatchObject({ body: "Phiên B lưu nội dung trước", version: 2 });
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Tải phiên bản mới từ máy chủ" }).click();
-    await expect(page.getByLabel("Câu chuyện")).toHaveValue("Phiên B lưu nội dung trước");
+    await expect(page.getByRole("textbox", { name: /^Câu chuyện/ })).toHaveValue("Phiên B lưu nội dung trước");
     await expect(page.getByText("Đã tải nội dung mới từ máy chủ.")).toBeVisible();
 
-    await page.getByLabel("Câu chuyện").fill("Một câu chuyện đã sẵn sàng để chia sẻ trong phạm vi được cấp.");
+    await page.getByRole("textbox", { name: /^Câu chuyện/ }).fill("Một câu chuyện đã sẵn sàng để chia sẻ trong phạm vi được cấp.");
     const publishSave = page.waitForResponse((response) =>
       response.url().endsWith("/api/diary/" + draft.id) && response.request().method() === "PATCH",
     );
@@ -134,7 +134,7 @@ test("private Diary Timeline uses Event Date and prevents silent overwrites", as
     await page.getByRole("button", { name: "Xuất bản" }).click();
     expect((await publishResponse).status()).toBe(200);
     await expect(page.getByRole("status").getByText("Nhật ký đã được xuất bản.")).toBeVisible();
-    expect((await db.query("SELECT status,published_at IS NOT NULL AS published FROM m01.diary_entries WHERE id=$1", [draft.id])).rows[0])
+    expect((await db.query("SELECT status,published_at IS NOT NULL AS published FROM photobooks.diary_entries WHERE id=$1", [draft.id])).rows[0])
       .toEqual({ status: "published", published: true });
 
     await partnerPage.goto("/diary");
@@ -162,11 +162,11 @@ test("private Diary Timeline uses Event Date and prevents silent overwrites", as
   } finally {
     if (entryIds.length) {
       await db.query(
-        "UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND deleted_at IS NULL",
+        "UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND deleted_at IS NULL",
         [entryIds],
       );
     }
-    await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [sessionIds]);
+    await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [sessionIds]);
     await secondContext.close();
     await partnerContext.close();
     await db.end();
@@ -174,6 +174,250 @@ test("private Diary Timeline uses Event Date and prevents silent overwrites", as
 });
 
 
+test("Diary authoring formats previews and auto-saves versioned metadata", async ({ page, context }) => {
+  const db = new Pool({
+    host: "127.0.0.1",
+    port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner",
+    password: readFileSync(".local/db-password", "utf8").trim(),
+    max: 1,
+  });
+  const owner = randomUUID();
+  const session = randomUUID();
+  const token = randomBytes(32).toString("base64url");
+  const hash = createHash("sha256").update(token).digest("hex");
+  let entryId: string | null = null;
+  try {
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [owner]);
+    await db.query(
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+      [session, owner, hash],
+    );
+    await context.addCookies([{
+      name: "ourspace_session",
+      value: session + ":" + token,
+      url: "http://127.0.0.1:3103",
+      httpOnly: true,
+      sameSite: "Lax",
+    }]);
+    await page.clock.install({ time: new Date("2026-12-15T00:00:00Z") });
+    await page.goto("/diary");
+    await page.clock.pauseAt(new Date("2026-12-16T00:00:00Z"));
+    await page.getByRole("button", { name: "Viết bài mới" }).click();
+    await page.getByLabel("Ngày sự kiện").fill("2020-02-14");
+    await page.getByLabel("Tiêu đề").fill("Một kỷ niệm có định dạng");
+    const body = page.getByRole("textbox", { name: /^Câu chuyện/ });
+    await body.fill("Chuyện đẹp");
+    await body.evaluate((element) => {
+      const textarea = element as HTMLTextAreaElement;
+      textarea.setSelectionRange(0, textarea.value.length);
+    });
+    await page.getByRole("button", { name: "In đậm" }).click();
+    await expect(body).toHaveValue("**Chuyện đẹp**");
+    await page.getByText("Xem trước nội dung", { exact: true }).click();
+    await expect(page.getByLabel("Bản xem trước câu chuyện").locator("strong")).toHaveText("Chuyện đẹp");
+    await page.getByLabel("Tâm trạng").fill("Vui vẻ");
+    await page.getByLabel(/Tags/).fill("kỷ niệm, bên nhau");
+
+    const createResponse = page.waitForResponse((response) =>
+      response.url().endsWith("/api/diary") &&
+      response.request().method() === "POST",
+    );
+    await page.clock.runFor(900);
+    const created = await createResponse;
+    expect(created.status()).toBe(201);
+    entryId = (await created.json() as { id: string }).id;
+    const stored = await db.query(
+      "SELECT mood,tags,body,version::int AS version FROM photobooks.diary_entries WHERE id=$1",
+      [entryId],
+    );
+    expect(stored.rows[0]).toMatchObject({
+      mood: "Vui vẻ",
+      tags: ["kỷ niệm", "bên nhau"],
+      body: "**Chuyện đẹp**",
+      version: 1,
+    });
+    await expect(page.getByRole("status").filter({ hasText: "Đã lưu." })).toBeVisible();
+
+    const updateResponse = page.waitForResponse((response) =>
+      response.url().endsWith("/api/diary/" + entryId) &&
+      response.request().method() === "PATCH",
+    );
+    await body.fill("Đi dạo bên hồ.");
+    await page.clock.runFor(900);
+    const updated = await updateResponse;
+    expect(updated.status()).toBe(200);
+    await expect.poll(async () => (
+      await db.query(
+        "SELECT body,version::int AS version FROM photobooks.diary_entries WHERE id=$1",
+        [entryId],
+      )
+    ).rows[0]).toEqual({ body: "Đi dạo bên hồ.", version: 2 });
+
+    await body.fill("Thay đổi tạm thời.");
+    await body.fill("Đi dạo bên hồ.");
+    await expect(page.getByRole("status").filter({ hasText: "Đã lưu." })).toBeVisible();
+
+    await body.fill("Thay đổi chưa được xác nhận.");
+    const dialogPromise = page.waitForEvent("dialog");
+    const reload = page.reload({ timeout: 3_000 }).catch(() => null);
+    const dialog = await dialogPromise;
+    expect(dialog.type()).toBe("beforeunload");
+    await dialog.dismiss();
+    await reload;
+    await expect(body).toHaveValue("Thay đổi chưa được xác nhận.");
+  } finally {
+    if (entryId) {
+      await db.query(
+        "UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=$1 AND deleted_at IS NULL",
+        [entryId],
+      );
+    }
+    await db.query(
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      [session],
+    );
+    await db.end();
+  }
+});
+test("Diary retries an ambiguous create without duplicates and confirms soft navigation", async ({ page, context }) => {
+  const db = new Pool({
+    host: "127.0.0.1",
+    port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner",
+    password: readFileSync(".local/db-password", "utf8").trim(),
+    max: 1,
+  });
+  const owner = randomUUID();
+  const session = randomUUID();
+  const token = randomBytes(32).toString("base64url");
+  const hash = createHash("sha256").update(token).digest("hex");
+  let entryId: string | null = null;
+  let releaseFirstResponse: (() => void) | undefined;
+  let resolveFirstCommitted: (() => void) | undefined;
+  const firstCommitted = new Promise<void>((resolve) => {
+    resolveFirstCommitted = resolve;
+  });
+  const firstResponseReleased = new Promise<void>((resolve) => {
+    releaseFirstResponse = resolve;
+  });
+  let firstPayload: unknown;
+  let retryPayload: unknown;
+  let postCount = 0;
+
+  try {
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [owner]);
+    await db.query(
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+      [session, owner, hash],
+    );
+    await context.addCookies([{
+      name: "ourspace_session",
+      value: session + ":" + token,
+      url: "http://127.0.0.1:3103",
+      httpOnly: true,
+      sameSite: "Lax",
+    }]);
+    await page.route("**/api/diary", async (route) => {
+      if (route.request().method() !== "POST") {
+        await route.continue();
+        return;
+      }
+      postCount += 1;
+      if (postCount === 1) {
+        firstPayload = route.request().postDataJSON();
+        const committed = await route.fetch();
+        expect(committed.status()).toBe(201);
+        entryId = (await committed.json() as { id: string }).id;
+        resolveFirstCommitted?.();
+        await firstResponseReleased;
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "Simulated lost response" }),
+        });
+        return;
+      }
+      retryPayload = route.request().postDataJSON();
+      await route.continue();
+    });
+
+    await page.clock.install({ time: new Date("2026-12-15T00:00:00Z") });
+    await page.goto("/diary");
+    await page.clock.pauseAt(new Date("2026-12-16T00:00:00Z"));
+    await page.getByRole("button", { name: "Viết bài mới" }).click();
+    await page.getByLabel("Ngày sự kiện").fill("2020-02-14");
+    const body = page.getByRole("textbox", { name: /^Câu chuyện/ });
+    await body.fill("Bản đầu đã được ghi");
+    const firstFailure = page.waitForResponse((response) =>
+      response.url().endsWith("/api/diary") &&
+      response.request().method() === "POST" &&
+      response.status() === 503,
+    );
+    await page.clock.runFor(900);
+    await firstCommitted;
+    await expect(page.getByRole("button", { name: "Viết bài mới" })).toBeDisabled();
+    await body.fill("Nội dung mới nhất sau khi mất phản hồi");
+    releaseFirstResponse?.();
+    await firstFailure;
+    await page.getByRole("button", { name: "Tải lại nhật ký" }).click();
+    await expect(page.getByRole("region", { name: "Viết nhật ký" }).getByRole("alert")).toContainText("Lệnh lưu trước đó chưa được xác nhận");
+    await expect(body).toHaveValue("Nội dung mới nhất sau khi mất phản hồi");
+    expect(postCount).toBe(1);
+
+    const retryResponse = page.waitForResponse((response) =>
+      response.url().endsWith("/api/diary") &&
+      response.request().method() === "POST" &&
+      response.status() === 201,
+    );
+    await page.clock.runFor(900);
+    const retried = await retryResponse;
+    expect(retried.status()).toBe(201);
+    expect(retryPayload).toEqual(firstPayload);
+    expect(postCount).toBe(2);
+    expect(entryId).not.toBeNull();
+    expect((await db.query(
+      "SELECT count(*)::int AS count FROM photobooks.diary_entries WHERE owner_id=$1 AND status='draft'",
+      [owner],
+    )).rows[0].count).toBe(1);
+
+    const dialogPromise = page.waitForEvent("dialog");
+    page.once("dialog", (navigationDialog) => void navigationDialog.dismiss());
+    await page.getByRole("link", { name: "Photobook" }).click();
+    const dialog = await dialogPromise;
+    expect(dialog.type()).toBe("confirm");
+    await expect(page).toHaveURL(/\/diary$/);
+    await expect(body).toHaveValue("Nội dung mới nhất sau khi mất phản hồi");
+
+    const latestUpdate = page.waitForResponse((response) =>
+      response.url().endsWith("/api/diary/" + entryId) &&
+      response.request().method() === "PATCH" &&
+      response.status() === 200,
+    );
+    await page.clock.runFor(900);
+    await latestUpdate;
+    await expect.poll(async () => (
+      await db.query("SELECT body FROM photobooks.diary_entries WHERE id=$1", [entryId])
+    ).rows[0]?.body).toBe("Nội dung mới nhất sau khi mất phản hồi");
+
+    await page.getByRole("link", { name: "Photobook" }).click();
+    await expect(page).toHaveURL(/\/photobooks$/);
+  } finally {
+    if (entryId) {
+      await db.query(
+        "UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=$1 AND deleted_at IS NULL",
+        [entryId],
+      );
+    }
+    await db.query(
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      [session],
+    );
+    await db.end();
+  }
+});
 test("Diary picker attaches private M02 media and supports media-only publish", async ({ browser, page, context }) => {
   test.setTimeout(60000);
   const db = new Pool({ host: "127.0.0.1", port: 55432, database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace", user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1 });
@@ -184,8 +428,8 @@ test("Diary picker attaches private M02 media and supports media-only publish", 
   const partnerContext = await browser.newContext();
   const partnerPage = await partnerContext.newPage();
   try {
-    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')", [owner, partner]);
-    await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')", [session, owner, hash, partnerSession, partner, partnerHash]);
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')", [owner, partner]);
+    await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')", [session, owner, hash, partnerSession, partner, partnerHash]);
     const headers = { Origin: "http://127.0.0.1:3103", Cookie: "ourspace_session=" + session + ":" + token };
     const image = await sharp({ create: { width: 12, height: 9, channels: 3, background: "#c98482" } }).png().toBuffer();
     const begin = await context.request.post("/api/media/upload", { headers, data: { commandId: randomUUID(), title: "Diary gallery fixture", originalName: "diary-gallery.png", mimeType: "image/png", byteSize: image.length, sha256: createHash("sha256").update(image).digest("hex") } });
@@ -214,11 +458,11 @@ test("Diary picker attaches private M02 media and supports media-only publish", 
     await card.getByRole("button", { name: "Đính kèm ảnh" }).click();
     expect((await attach).status()).toBe(201);
     await expect(page.getByRole("button", { name: "Xuất bản" })).toBeEnabled();
-    expect((await db.query("SELECT version::int FROM m01.diary_entries WHERE id=$1", [entryId])).rows[0].version).toBe(2);
+    expect((await db.query("SELECT version::int FROM photobooks.diary_entries WHERE id=$1", [entryId])).rows[0].version).toBe(2);
     const publish = page.waitForResponse((r) => r.url().endsWith("/api/diary/" + entryId + "/publish") && r.request().method() === "POST");
     await page.getByRole("button", { name: "Xuất bản" }).click();
     expect((await publish).status()).toBe(200);
-    expect((await db.query("SELECT status FROM m01.diary_entries WHERE id=$1", [entryId])).rows[0].status).toBe("published");
+    expect((await db.query("SELECT status FROM photobooks.diary_entries WHERE id=$1", [entryId])).rows[0].status).toBe("published");
     await partnerContext.addCookies([{ name: "ourspace_session", value: partnerSession + ":" + partnerToken, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
     await partnerPage.goto("/diary");
     expect(await partnerPage.evaluate(async (id) => (await fetch("/api/diary/" + id + "/media", { cache: "no-store" })).json(), entryId)).toMatchObject({ media: [] });
@@ -229,11 +473,11 @@ test("Diary picker attaches private M02 media and supports media-only publish", 
     const pairingTx = await db.connect();
     try {
       await pairingTx.query("BEGIN");
-      await pairingTx.query("INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, owner, createHash("sha256").update(randomBytes(32)).digest("hex")]);
-      await pairingTx.query("UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, partner]);
-      await pairingTx.query("UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
-      await pairingTx.query("INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
-      await pairingTx.query("INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, owner, partner]);
+      await pairingTx.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, owner, createHash("sha256").update(randomBytes(32)).digest("hex")]);
+      await pairingTx.query("UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, partner]);
+      await pairingTx.query("UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+      await pairingTx.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
+      await pairingTx.query("INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, owner, partner]);
       await pairingTx.query("COMMIT");
     } catch (error) {
       await pairingTx.query("ROLLBACK");
@@ -249,7 +493,7 @@ test("Diary picker attaches private M02 media and supports media-only publish", 
     const book = (await bookDetails.json()).book as { version: string; pages: { id: string; version: number }[] };
     const pageId = book.pages[0].id;
     await db.query(
-      "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor'),($6,$7,$3,$4,$5,'viewer')",
+      "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor'),($6,$7,$3,$4,$5,'viewer')",
       [randomUUID(), bookId, owner, partner, space, randomUUID(), mediaId],
     );
     await page.getByRole("button", { name: "Thêm vào photobook" }).click();
@@ -269,16 +513,16 @@ test("Diary picker attaches private M02 media and supports media-only publish", 
     expect((await snapshotResponse).status()).toBe(201);
     await expect(page.getByText(/Đã chèn bản sao độc lập/)).toBeVisible();
     const storedSnapshot = await db.query(
-      "SELECT p.version::int AS page_version,p.content->'elements' AS elements FROM m01.pages p WHERE p.id=$1",
+      "SELECT p.version::int AS page_version,p.content->'elements' AS elements FROM photobooks.pages p WHERE p.id=$1",
       [pageId],
     );
     const originalSnapshotElements = storedSnapshot.rows[0].elements as { type: string; text?: string; mediaId?: string }[];
     expect(originalSnapshotElements.some((element) => element.type === "text" && element.text?.includes("Kỷ niệm chỉ bằng một bức ảnh"))).toBe(true);
     expect(originalSnapshotElements.some((element) => element.type === "image" && element.mediaId === mediaId)).toBe(true);
-    expect((await db.query("SELECT count(*)::int AS n FROM m01.diary_snapshot_provenance WHERE page_id=$1 AND source_entry_id=$2", [pageId, entryId])).rows[0].n).toBe(1);
-    expect((await db.query("SELECT count(*)::int AS n FROM m02.media_usage_links WHERE consumer_resource_id=$1 AND revoked_at IS NULL", [pageId])).rows[0].n).toBe(1);
-    await db.query("UPDATE m01.diary_entries SET title='Changed source title',body='Changed source body',version=version+1 WHERE id=$1", [entryId]);
-    await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1", [entryId]);
+    expect((await db.query("SELECT count(*)::int AS n FROM photobooks.diary_snapshot_provenance WHERE page_id=$1 AND source_entry_id=$2", [pageId, entryId])).rows[0].n).toBe(1);
+    expect((await db.query("SELECT count(*)::int AS n FROM media_library.media_usage_links WHERE consumer_resource_id=$1 AND revoked_at IS NULL", [pageId])).rows[0].n).toBe(1);
+    await db.query("UPDATE photobooks.diary_entries SET title='Changed source title',body='Changed source body',version=version+1 WHERE id=$1", [entryId]);
+    await db.query("UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=$1", [entryId]);
     const partnerBook = await partnerContext.request.get("/api/photobooks/" + bookId, { headers: { Origin: "http://127.0.0.1:3103", Cookie: "ourspace_session=" + partnerSession + ":" + partnerToken } });
     expect(partnerBook.status()).toBe(200);
     const partnerSnapshot = (await partnerBook.json()).book.pages[0].content.elements as { type: string; text?: string }[];
@@ -289,7 +533,7 @@ test("Diary picker attaches private M02 media and supports media-only publish", 
     await page.getByRole("button", { name: "Viết bài mới" }).click();
     await page.getByLabel("Ngày sự kiện").fill("2024-03-01");
     await page.getByLabel("Tiêu đề").fill("Bài có chữ và ảnh");
-    await page.getByLabel("Câu chuyện").fill("Ảnh gốc vẫn phải còn sau khi bỏ liên kết.");
+    await page.getByRole("textbox", { name: /^Câu chuyện/ }).fill("Ảnh gốc vẫn phải còn sau khi bỏ liên kết.");
     const secondCreate = page.waitForResponse((r) => r.url().endsWith("/api/diary") && r.request().method() === "POST");
     await page.getByRole("button", { name: "Lưu bản nháp" }).click();
     const second = await secondCreate;
@@ -299,11 +543,11 @@ test("Diary picker attaches private M02 media and supports media-only publish", 
     await page.getByLabel("Tìm trong thư viện").fill("Diary gallery fixture");
     await page.getByRole("button", { name: "Tìm ảnh", exact: true }).click();
     const secondCard = page.getByRole("listitem").filter({ hasText: "Diary gallery fixture" }).last();
-    await db.query("UPDATE m01.diary_entries SET version=version+1 WHERE id=$1", [textEntry]);
+    await db.query("UPDATE photobooks.diary_entries SET version=version+1 WHERE id=$1", [textEntry]);
     const staleAttach = page.waitForResponse((r) => r.url().endsWith("/api/diary/" + textEntry + "/media") && r.request().method() === "POST");
     await secondCard.getByRole("button", { name: "Đính kèm ảnh" }).click();
     expect((await staleAttach).status()).toBe(409);
-    await expect(page.getByLabel("Câu chuyện")).toHaveValue("Ảnh gốc vẫn phải còn sau khi bỏ liên kết.");
+    await expect(page.getByRole("textbox", { name: /^Câu chuyện/ })).toHaveValue("Ảnh gốc vẫn phải còn sau khi bỏ liên kết.");
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Tải phiên bản mới từ máy chủ" }).click();
     const secondAttach = page.waitForResponse((r) => r.url().endsWith("/api/diary/" + textEntry + "/media") && r.request().method() === "POST");
@@ -313,17 +557,17 @@ test("Diary picker attaches private M02 media and supports media-only publish", 
     const unlink = page.waitForResponse((r) => r.url().endsWith("/api/diary/" + textEntry + "/media") && r.request().method() === "DELETE");
     await page.getByRole("button", { name: "Gỡ ảnh", exact: true }).last().click();
     expect((await unlink).status()).toBe(200);
-    expect((await db.query("SELECT count(*)::int AS n FROM m02.media WHERE id=$1", [mediaId])).rows[0].n).toBe(1);
+    expect((await db.query("SELECT count(*)::int AS n FROM media_library.media WHERE id=$1", [mediaId])).rows[0].n).toBe(1);
     expect((await db.query("SELECT count(*)::int AS n FROM app_internal.binary_objects WHERE resource_id=$1 AND purpose='original'", [mediaId])).rows[0].n).toBe(1);
-    expect((await db.query("SELECT count(*)::int AS n FROM m02.media_usage_links WHERE consumer_resource_id=$1 AND revoked_at IS NULL", [textEntry])).rows[0].n).toBe(0);
-    await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=$1", [mediaId]);
+    expect((await db.query("SELECT count(*)::int AS n FROM media_library.media_usage_links WHERE consumer_resource_id=$1 AND revoked_at IS NULL", [textEntry])).rows[0].n).toBe(0);
+    await db.query("UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=$1", [mediaId]);
     await page.getByLabel("Tìm trong thư viện").fill("Diary gallery fixture");
     await page.getByRole("button", { name: "Tìm ảnh", exact: true }).click();
     await expect(page.getByRole("listitem").filter({ hasText: "Diary gallery fixture" })).toHaveCount(0);
   } finally {
     const resources = [entryId, textEntry, mediaId].filter((id): id is string => Boolean(id));
-    if (resources.length) await db.query("UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND deleted_at IS NULL", [resources]);
-    await db.query("UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [[session, partnerSession]]);
+    if (resources.length) await db.query("UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND deleted_at IS NULL", [resources]);
+    await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [[session, partnerSession]]);
     await partnerContext.close();
     await db.end();
   }

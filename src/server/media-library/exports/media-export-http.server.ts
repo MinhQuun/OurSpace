@@ -71,7 +71,9 @@ export function mediaExportHandler(dependencies: {
           headers.set("Retry-After", String(budget.retry_after));
           return json({ error: "rate_limited" }, 429);
         }
-        return json({ jobs: await dependencies.media.listExportRequests(session) });
+        return json({
+          jobs: await dependencies.media.listExportRequests(session),
+        });
       }
 
       if (
@@ -131,7 +133,9 @@ export function mediaExportHandler(dependencies: {
         ].includes(keys) ||
         typeof value.commandId !== "string" ||
         !uuid.test(value.commandId) ||
-        (value.scope !== "album" && value.scope !== "selection" && value.scope !== "library") ||
+        (value.scope !== "album" &&
+          value.scope !== "selection" &&
+          value.scope !== "library") ||
         (value.scope === "library" &&
           !["commandId,scope", "commandId,scope,variantChoices"].includes(keys))
       )
@@ -142,7 +146,8 @@ export function mediaExportHandler(dependencies: {
       if (
         (albumScope &&
           (typeof value.albumId !== "string" || !uuid.test(value.albumId))) ||
-        (!albumScope && !libraryScope &&
+        (!albumScope &&
+          !libraryScope &&
           (!Array.isArray(value.mediaIds) ||
             value.mediaIds.length < 1 ||
             value.mediaIds.length > 100 ||
@@ -197,8 +202,12 @@ export function mediaExportHandler(dependencies: {
         commandId: value.commandId,
         scope,
         albumId: albumScope ? (value.albumId as string) : null,
-        mediaIds: albumScope || libraryScope ? [] : (value.mediaIds as string[]),
-        variantChoices: variantChoices as Array<{ mediaId: string; variantId: string }>,
+        mediaIds:
+          albumScope || libraryScope ? [] : (value.mediaIds as string[]),
+        variantChoices: variantChoices as Array<{
+          mediaId: string;
+          variantId: string;
+        }>,
       });
       return json({ jobId, scope, status: "queued" }, 202);
     } catch (error) {

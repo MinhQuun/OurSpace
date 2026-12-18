@@ -19,9 +19,19 @@ export type WeekEvent = CalendarRangeEvent & {
 
 export function weekDates(date: Date): Date[] {
   const mondayOffset = (date.getDay() + 6) % 7;
-  const monday = new Date(date.getFullYear(), date.getMonth(), date.getDate() - mondayOffset);
-  return Array.from({ length: 7 }, (_, index) =>
-    new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + index),
+  const monday = new Date(
+    date.getFullYear(),
+    date.getMonth(),
+    date.getDate() - mondayOffset,
+  );
+  return Array.from(
+    { length: 7 },
+    (_, index) =>
+      new Date(
+        monday.getFullYear(),
+        monday.getMonth(),
+        monday.getDate() + index,
+      ),
   );
 }
 
@@ -30,22 +40,30 @@ export function weekRange(date: Date): { from: string; through: string } {
   return { from: dateKey(dates[0]), through: dateKey(dates[dates.length - 1]) };
 }
 
-export function eventsForWeekDate(events: WeekEvent[], key: string): WeekEvent[] {
+export function eventsForWeekDate(
+  events: WeekEvent[],
+  key: string,
+): WeekEvent[] {
   return events
     .filter((event) => eventCoversDate(event, key))
     .sort((left, right) => {
       if (left.is_all_day !== right.is_all_day) return left.is_all_day ? -1 : 1;
       const leftTime = left.start_at ?? left.start_local ?? "";
       const rightTime = right.start_at ?? right.start_local ?? "";
-      return leftTime.localeCompare(rightTime) || left.title.localeCompare(right.title);
+      return (
+        leftTime.localeCompare(rightTime) ||
+        left.title.localeCompare(right.title)
+      );
     });
 }
 
-export function eventContinuesFromPreviousDay(event: WeekEvent, key: string): boolean {
+export function eventContinuesFromPreviousDay(
+  event: WeekEvent,
+  key: string,
+): boolean {
   return event.start_date < key && eventEndDateKey(event) >= key;
 }
 
 export function eventContinuesNextDay(event: WeekEvent, key: string): boolean {
   return event.start_date <= key && eventEndDateKey(event) > key;
 }
-

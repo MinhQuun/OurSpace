@@ -17,7 +17,9 @@ const intent = {
   sha256: "a".repeat(64),
 };
 
-function service(query = vi.fn().mockResolvedValue({ rows: [{ id: "upload-id" }] })) {
+function service(
+  query = vi.fn().mockResolvedValue({ rows: [{ id: "upload-id" }] }),
+) {
   return {
     instance: new MediaUploadService(
       { query } as unknown as ReturnType<typeof createDatabase>,
@@ -47,13 +49,16 @@ test("upload intent sends originalName separately from title", async () => {
   );
 });
 
-test.each(["../private.png", "folder\\private.png", "line\nbreak.png", " ", "x".repeat(256)])(
-  "rejects unsafe or overlong original filename %s",
-  async (originalName) => {
-    const { instance, query } = service();
-    await expect(
-      instance.begin(session, { ...intent, originalName }),
-    ).rejects.toThrow();
-    expect(query).not.toHaveBeenCalled();
-  },
-);
+test.each([
+  "../private.png",
+  "folder\\private.png",
+  "line\nbreak.png",
+  " ",
+  "x".repeat(256),
+])("rejects unsafe or overlong original filename %s", async (originalName) => {
+  const { instance, query } = service();
+  await expect(
+    instance.begin(session, { ...intent, originalName }),
+  ).rejects.toThrow();
+  expect(query).not.toHaveBeenCalled();
+});

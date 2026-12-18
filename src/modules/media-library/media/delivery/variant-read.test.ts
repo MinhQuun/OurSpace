@@ -28,7 +28,11 @@ function serviceAfterRead(resolveAfterRead: () => typeof binding | undefined) {
     read: vi.fn(async () => Buffer.from("bytes")),
   };
   return {
-    service: new MediaVariantService(db as never, storage as never, { maxBytes: 1024, maxPixels: 1024, timeoutSeconds: 5 }),
+    service: new MediaVariantService(db as never, storage as never, {
+      maxBytes: 1024,
+      maxPixels: 1024,
+      timeoutSeconds: 5,
+    }),
     db,
     storage,
   };
@@ -37,7 +41,7 @@ function serviceAfterRead(resolveAfterRead: () => typeof binding | undefined) {
 describe("M02 variant authorized binary read", () => {
   it("discards bytes when a grant is revoked during the private storage read", async () => {
     let authorized = true;
-    const d = serviceAfterRead(() => authorized ? binding : undefined);
+    const d = serviceAfterRead(() => (authorized ? binding : undefined));
     d.storage.read.mockImplementationOnce(async () => {
       authorized = false;
       return Buffer.from("bytes");

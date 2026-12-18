@@ -31,11 +31,11 @@ test("M02 Viewer securely plays a synthetic WebM on desktop and mobile", async (
   const objectKeys: string[] = [];
   try {
     await db.query(
-      "INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')",
+      "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')",
       [owner, partner],
     );
     await db.query(
-      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
       [
         session,
         owner,
@@ -101,7 +101,7 @@ test("M02 Viewer securely plays a synthetic WebM on desktop and mobile", async (
         [ownerHash, objectKey, original.byteLength, sha256],
       )
     ).rows[0].id as string;
-    await db.query("UPDATE m02.media SET original_name='synthetic-playback.webm' WHERE id=$1", [mediaId]);
+    await db.query("UPDATE media_library.media SET original_name='synthetic-playback.webm' WHERE id=$1", [mediaId]);
     const stored = await context.request.post(
       `http://127.0.0.1:55435/object/media/${objectKey}`,
       {
@@ -125,7 +125,7 @@ test("M02 Viewer securely plays a synthetic WebM on desktop and mobile", async (
       )
     ).rows[0].id as string;
     await db.query(
-      "UPDATE m02.media SET original_name='synthetic-unsupported-codec.webm' WHERE id=$1",
+      "UPDATE media_library.media SET original_name='synthetic-unsupported-codec.webm' WHERE id=$1",
       [fallbackMediaId],
     );
     const fallbackStored = await context.request.post(
@@ -202,12 +202,12 @@ test("M02 Viewer securely plays a synthetic WebM on desktop and mobile", async (
     ).toBeVisible();
 
     await db.query(`BEGIN;
-      INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ('${randomUUID()}','${owner}','${createHash("sha256").update(randomBytes(32)).digest("hex")}');
-      UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by='${partner}',accepted_at=clock_timestamp() WHERE creator_id='${owner}' AND accepted_by IS NULL;
-      UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE creator_id='${owner}' AND accepted_by='${partner}' AND state='awaiting_confirmation';
-      INSERT INTO m10.couple_spaces(id,invitation_id) SELECT '${space}',id FROM m10.pairing_invitations WHERE creator_id='${owner}' AND accepted_by='${partner}' AND state='consumed' ORDER BY confirmed_at DESC LIMIT 1;
-      INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ('${space}','${owner}',1),('${space}','${partner}',2);
-      INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('${randomUUID()}','${fallbackMediaId}','${owner}','${partner}','${space}','viewer');
+      INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('${randomUUID()}','${owner}','${createHash("sha256").update(randomBytes(32)).digest("hex")}');
+      UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='${partner}',accepted_at=clock_timestamp() WHERE creator_id='${owner}' AND accepted_by IS NULL;
+      UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE creator_id='${owner}' AND accepted_by='${partner}' AND state='awaiting_confirmation';
+      INSERT INTO account_platform.couple_spaces(id,invitation_id) SELECT '${space}',id FROM account_platform.pairing_invitations WHERE creator_id='${owner}' AND accepted_by='${partner}' AND state='consumed' ORDER BY confirmed_at DESC LIMIT 1;
+      INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('${space}','${owner}',1),('${space}','${partner}',2);
+      INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('${randomUUID()}','${fallbackMediaId}','${owner}','${partner}','${space}','viewer');
       COMMIT;`);
     await context.addCookies([
       {
@@ -234,7 +234,7 @@ test("M02 Viewer securely plays a synthetic WebM on desktop and mobile", async (
     );
     if (mediaIds.length)
       await db.query(
-        "UPDATE m10.resources SET deleted_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND deleted_at IS NULL",
+        "UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND deleted_at IS NULL",
         [mediaIds],
       );
     if (objectKeys.length)
@@ -246,7 +246,7 @@ test("M02 Viewer securely plays a synthetic WebM on desktop and mobile", async (
         data: { prefixes: objectKeys },
       });
     await db.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])",
       [[session, partnerSession]],
     );
     await db.end();

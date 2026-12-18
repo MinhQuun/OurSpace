@@ -11,7 +11,7 @@ test("Gallery trashes all pages and retries only a stale media command", async (
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -23,11 +23,11 @@ test("Gallery trashes all pages and retries only a stale media command", async (
   const marker = randomUUID();
   const mediaIds: string[] = [];
   try {
-    await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [
       user,
     ]);
     await db.query(
-      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
       [session, user, hash],
     );
     for (let i = 0; i < 51; i++) {
@@ -93,7 +93,7 @@ test("Gallery trashes all pages and retries only a stale media command", async (
         .filter({ hasText: "Đã chuyển 50 media vào Thùng rác; 1 media chưa chuyển" }),
     ).toBeVisible({ timeout: 15_000 });
     const partial = await db.query(
-      "SELECT count(*)::integer AS trashed FROM m10.resources WHERE id=ANY($1::uuid[]) AND deleted_at IS NOT NULL",
+      "SELECT count(*)::integer AS trashed FROM account_platform.resources WHERE id=ANY($1::uuid[]) AND deleted_at IS NOT NULL",
       [mediaIds],
     );
     expect(partial.rows[0].trashed).toBe(50);
@@ -115,12 +115,12 @@ test("Gallery trashes all pages and retries only a stale media command", async (
     expect(staleCommands).toHaveLength(2);
     expect(staleCommands[0]).not.toBe(staleCommands[1]);
     const complete = await db.query(
-      "SELECT count(*)::integer AS trashed FROM m10.resources WHERE id=ANY($1::uuid[]) AND deleted_at IS NOT NULL",
+      "SELECT count(*)::integer AS trashed FROM account_platform.resources WHERE id=ANY($1::uuid[]) AND deleted_at IS NOT NULL",
       [mediaIds],
     );
     expect(complete.rows[0].trashed).toBe(51);
     const entries = await db.query(
-      "SELECT count(*)::integer AS total FROM m10.trashed_items WHERE source_module='M02' AND source_type='media' AND source_id=ANY($1::uuid[]) AND state='trashed'",
+      "SELECT count(*)::integer AS total FROM account_platform.trashed_items WHERE source_module='M02' AND source_type='media' AND source_id=ANY($1::uuid[]) AND state='trashed'",
       [mediaIds],
     );
     expect(entries.rows[0].total).toBe(51);
@@ -137,13 +137,13 @@ test("Gallery trashes all pages and retries only a stale media command", async (
       page.getByRole("status").filter({ hasText: "Đã khôi phục nội dung." }),
     ).toBeVisible();
     const restored = await db.query(
-      "SELECT deleted_at FROM m10.resources WHERE id=$1",
+      "SELECT deleted_at FROM account_platform.resources WHERE id=$1",
       [mediaIds[0]],
     );
     expect(restored.rows[0].deleted_at).toBeNull();
   } finally {
     await db.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1",
       [user],
     );
     await db.end();

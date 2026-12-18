@@ -22,14 +22,16 @@ export function mediaOriginalDownloadHeaders() {
 }
 
 function disposition(filename: string) {
-  const safe = Array.from(filename.normalize("NFC"))
-    .filter((char) => !/[\\/\u0000-\u001f\u007f]/.test(char))
-    .join("")
-    .trim()
-    .slice(0, 160) || "original";
+  const safe =
+    Array.from(filename.normalize("NFC"))
+      .filter((char) => !/[\\/\u0000-\u001f\u007f]/.test(char))
+      .join("")
+      .trim()
+      .slice(0, 160) || "original";
   const fallback = safe.replace(/[^\x20-\x7e]|["\\]/g, "_") || "original";
-  const encoded = encodeURIComponent(safe).replace(/[!'()*]/g, (char) =>
-    `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  const encoded = encodeURIComponent(safe).replace(
+    /[!'()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
   );
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
@@ -74,13 +76,9 @@ export function mediaOriginalDownloadHandler(d: {
         headers.set("Retry-After", String(budget.retry_after));
         return fail("rate_limited", 429);
       }
-      if (
-        new URL(request.url).search ||
-        !mediaIdPattern.test(mediaId)
-      )
+      if (new URL(request.url).search || !mediaIdPattern.test(mediaId))
         return fail("invalid_input", 400);
-      if (request.headers.has("range"))
-        return fail("range_not_supported", 416);
+      if (request.headers.has("range")) return fail("range_not_supported", 416);
       const download = await d.downloads.read(
         match[1],
         mediaId,

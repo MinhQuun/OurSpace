@@ -19,7 +19,8 @@ export function mediaExportArtifactRuntime() {
     sessions: auth.sessions,
     budgets: auth.pairing,
     artifacts: new MediaExportArtifactService(
-      createDatabase(process.env.DATABASE_URL ?? ""), storage,
+      createDatabase(process.env.DATABASE_URL ?? ""),
+      storage,
     ),
   });
   return handler;

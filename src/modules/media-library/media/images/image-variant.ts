@@ -24,7 +24,12 @@ export type RenderedImageVariant = Readonly<{
   height: number;
 }>;
 
-const supportedTypes = ["image/jpeg", "image/png", "image/webp", "image/heic"] as const;
+const supportedTypes = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/heic",
+] as const;
 const uuidSafeInteger = (value: number) =>
   Number.isSafeInteger(value) && value > 0;
 
@@ -66,7 +71,11 @@ export function parseImageEditRecipe(input: unknown): ImageEditRecipe {
 
   let crop: ImageEditRecipe["crop"];
   if (value.crop !== undefined) {
-    if (!value.crop || typeof value.crop !== "object" || Array.isArray(value.crop))
+    if (
+      !value.crop ||
+      typeof value.crop !== "object" ||
+      Array.isArray(value.crop)
+    )
       throw new InvalidMediaError();
     const candidate = value.crop as Record<string, unknown>;
     if (
@@ -164,7 +173,8 @@ export async function renderImageVariant(
         : mimeType === "image/png"
           ? "image/png"
           : "image/webp";
-    if (outputMimeType === "image/jpeg") pipeline = pipeline.jpeg({ quality: 90 });
+    if (outputMimeType === "image/jpeg")
+      pipeline = pipeline.jpeg({ quality: 90 });
     else if (outputMimeType === "image/png")
       pipeline = pipeline.png({ compressionLevel: 9 });
     else pipeline = pipeline.webp({ quality: 90 });

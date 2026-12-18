@@ -16,7 +16,222 @@ describe("PhotobookService", () => {
   const query = vi.fn();
   const service = new PhotobookService({ query } as never);
 
-  beforeEach(() => query.mockReset());
+  beforeEach(() => {
+    query.mockReset();
+  });
+
+  it("scopes copy history to frozen server records and hashes its live lease", async () => {
+    const pageId = "30000000-0000-4000-8000-000000000001";
+    const input = {
+      commandId,
+      expectedVersion: 8,
+      copyCommandId: bookId,
+      expectedHistoryVersion: 2,
+      isPresent: true,
+      confirmed: true,
+      leaseToken: "A".repeat(43),
+    };
+    query.mockResolvedValue({
+      rows: [{ set_photobook_copy_presence: pageId }],
+    });
+    await expect(
+      service.setCopyPresence(token, bookId, pageId, input),
+    ).resolves.toEqual({ pageId, commandId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.set_photobook_copy_presence($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        pageId,
+        8,
+        bookId,
+        2,
+        true,
+        true,
+        createHash("sha256").update(input.leaseToken).digest("hex"),
+      ],
+    );
+    for (const change of [
+      { expectedVersion: 0 },
+      { expectedHistoryVersion: Infinity },
+      { expectedHistoryVersion: 1.5 },
+      { copyCommandId: "invalid" },
+      { isPresent: "true" },
+      { confirmed: false },
+      { leaseToken: "short" },
+      { element: { text: "client payload" } },
+      { actorId: bookId },
+      { elementId: pageId },
+    ]) {
+      query.mockClear();
+      await expect(
+        service.setCopyPresence(token, bookId, pageId, { ...input, ...change }),
+      ).rejects.toMatchObject({ kind: "invalid_input" });
+      expect(query).not.toHaveBeenCalled();
+    }
+    for (const reason of ["denied", "conflict", "invalid_input"] as const) {
+      query.mockRejectedValueOnce(new DatabaseUnavailableError(reason));
+      await expect(
+        service.setCopyPresence(token, bookId, pageId, input),
+      ).rejects.toMatchObject({ kind: reason });
+    }
+    query.mockResolvedValueOnce({
+      rows: [{ set_photobook_copy_presence: bookId }],
+    });
+    await expect(
+      service.setCopyPresence(token, bookId, pageId, input),
+    ).rejects.toMatchObject({ kind: "denied" });
+  });
+
+  it("copies only a versioned source reference and preserves stable target and command IDs", async () => {
+    const pageId = "30000000-0000-4000-8000-000000000001";
+    const elementId = "40000000-0000-4000-8000-000000000001";
+    const sourceElementId = "40000000-0000-4000-8000-000000000002";
+    const input = {
+      commandId,
+      expectedVersion: 8,
+      elementId,
+      sourceBookId: bookId,
+      sourcePageId: pageId,
+      sourceElementId,
+      expectedSourceVersion: 7,
+      confirmed: true,
+    };
+    query.mockResolvedValue({
+      rows: [{ copy_photobook_canvas_element: pageId }],
+    });
+    await expect(
+      service.copyPageCanvasElement(token, bookId, pageId, input),
+    ).resolves.toEqual({ pageId, elementId, commandId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.copy_photobook_canvas_element($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        pageId,
+        8,
+        elementId,
+        bookId,
+        pageId,
+        sourceElementId,
+        7,
+        true,
+      ],
+    );
+    for (const change of [
+      { expectedVersion: 0 },
+      { expectedSourceVersion: 1.5 },
+      { expectedSourceVersion: Infinity },
+      { confirmed: false },
+      { sourcePageId: "unknown" },
+      { elementId: sourceElementId },
+      { element: { text: "untrusted content" } },
+      { mediaId: elementId },
+    ]) {
+      query.mockClear();
+      await expect(
+        service.copyPageCanvasElement(token, bookId, pageId, {
+          ...input,
+          ...change,
+        }),
+      ).rejects.toMatchObject({ kind: "invalid_input" });
+      expect(query).not.toHaveBeenCalled();
+    }
+    for (const reason of ["denied", "conflict", "invalid_input"] as const) {
+      query.mockRejectedValueOnce(new DatabaseUnavailableError(reason));
+      await expect(
+        service.copyPageCanvasElement(token, bookId, pageId, input),
+      ).rejects.toMatchObject({ kind: reason });
+    }
+    query.mockResolvedValueOnce({
+      rows: [{ copy_photobook_canvas_element: bookId }],
+    });
+    await expect(
+      service.copyPageCanvasElement(token, bookId, pageId, input),
+    ).rejects.toMatchObject({ kind: "denied" });
+  });
+
+  it("validates image appearance, hashes the lease and preserves database denial/conflict results", async () => {
+    const pageId = "30000000-0000-4000-8000-000000000001";
+    const elementId = "40000000-0000-4000-8000-000000000001";
+    const leaseToken = Buffer.alloc(32, 12).toString("base64url");
+    const input = {
+      commandId,
+      expectedVersion: 8,
+      opacity: 0,
+      borderColor: "#aabbcc",
+      borderWidth: 24,
+      confirmed: true,
+      leaseToken,
+    };
+    query.mockResolvedValue({
+      rows: [{ set_photobook_canvas_image_style: pageId }],
+    });
+    await expect(
+      service.setPageImageStyle(token, bookId, pageId, elementId, input),
+    ).resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.set_photobook_canvas_image_style($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        pageId,
+        8,
+        elementId,
+        0,
+        "#aabbcc",
+        24,
+        true,
+        createHash("sha256").update(leaseToken).digest("hex"),
+      ],
+    );
+    for (const change of [
+      { opacity: -0.1 },
+      { opacity: 1.1 },
+      { opacity: NaN },
+      { opacity: Infinity },
+      { borderWidth: -1 },
+      { borderWidth: 25 },
+      { borderWidth: 0.5 },
+      { borderColor: "url(https://example.test)" },
+      { borderColor: "#abc" },
+      { confirmed: false },
+      { expectedVersion: 0 },
+      { leaseToken: "" },
+      { crop: { zoom: 2 } },
+      { mediaId: elementId },
+    ]) {
+      query.mockClear();
+      await expect(
+        service.setPageImageStyle(token, bookId, pageId, elementId, {
+          ...input,
+          ...change,
+        }),
+      ).rejects.toMatchObject({ kind: "invalid_input" });
+      expect(query).not.toHaveBeenCalled();
+    }
+    for (const [code, kind] of [
+      ["42501", "denied"],
+      ["40001", "conflict"],
+      ["22023", "invalid_input"],
+    ] as const) {
+      query.mockRejectedValue({ code });
+      await expect(
+        service.setPageImageStyle(token, bookId, pageId, elementId, input),
+      ).rejects.toMatchObject({ kind });
+    }
+    for (const reason of ["denied", "conflict", "invalid_input"] as const) {
+      const failure = new DatabaseUnavailableError(reason);
+      expect(failure.reason).toBe(reason);
+      query.mockRejectedValueOnce(failure);
+      await expect(
+        service.setPageImageStyle(token, bookId, pageId, elementId, input),
+      ).rejects.toMatchObject({ kind: reason });
+    }
+  });
 
   it("hashes the active session and creates a trimmed private-book command", async () => {
     query.mockResolvedValue({ rows: [{ id: bookId }] });
@@ -27,19 +242,70 @@ describe("PhotobookService", () => {
         title: "  First memories  ",
         description: "A book",
         orientation: "landscape",
+        theme: "warm",
+        templateId: "minimal-magazine",
       }),
     ).resolves.toEqual({ id: bookId });
 
     expect(query).toHaveBeenCalledWith(
-      "SELECT app_internal.register_photobook($1,$2,$3,$4,$5) AS id",
+      "SELECT app_internal.register_photobook_with_presentation($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) AS id",
       [
         createHash("sha256").update(token).digest("hex"),
         commandId,
         "First memories",
         "A book",
         "landscape",
+        "warm",
+        "minimal-magazine",
+        "private",
+        JSON.stringify(getPhotobookTemplate("minimal-magazine")?.elements),
       ],
     );
+
+    query.mockClear();
+    await expect(
+      service.create(token, {
+        commandId,
+        title: "Book",
+        orientation: "landscape",
+        templateId: "one-hero-photo",
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("duplicates only a versioned source reference with an idempotent command ID", async () => {
+    query.mockResolvedValue({ rows: [{ id: bookId }] });
+    await expect(service.duplicate(token, bookId, {
+      commandId,
+      expectedVersion: "8",
+    })).resolves.toEqual({ id: bookId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.duplicate_photobook($1,$2,$3,$4) AS id",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, "8"],
+    );
+
+    for (const invalid of [
+      { commandId, expectedVersion: 0 },
+      { commandId, expectedVersion: "01" },
+      { commandId, expectedVersion: "9223372036854775808" },
+      { commandId, expectedVersion: 2, ownerId: bookId },
+    ]) {
+      query.mockClear();
+      await expect(service.duplicate(token, bookId, invalid)).rejects.toMatchObject({ kind: "invalid_input" });
+      expect(query).not.toHaveBeenCalled();
+    }
+    query.mockRejectedValueOnce({ code: "40001" });
+    await expect(service.duplicate(token, bookId, { commandId, expectedVersion: 8 }))
+      .rejects.toMatchObject({ kind: "conflict" });
+    query.mockRejectedValueOnce({ code: "42501" });
+    await expect(service.duplicate(token, bookId, { commandId, expectedVersion: 8 }))
+      .rejects.toMatchObject({ kind: "denied" });
+    for (const reason of ["denied", "conflict", "invalid_input"] as const) {
+      query.mockRejectedValueOnce(new DatabaseUnavailableError(reason));
+      await expect(service.duplicate(token, bookId, { commandId, expectedVersion: 8 }))
+        .rejects.toMatchObject({ kind: reason });
+    }
   });
 
   it("rejects client-supplied owner or access fields before touching the database", async () => {
@@ -69,12 +335,80 @@ describe("PhotobookService", () => {
         orientation: "square",
       }),
     ).rejects.toMatchObject({ kind: "invalid_input" });
-    await expect(service.list("not-a-session-capability")).rejects.toMatchObject({
+    await expect(
+      service.list("not-a-session-capability"),
+    ).rejects.toMatchObject({
       kind: "denied",
     });
     expect(query).not.toHaveBeenCalled();
   });
 
+  it("lists, previews and restores authorized Draft revisions", async () => {
+    const revisionId = "30000000-0000-4000-8000-000000000001";
+    const snapshot = {
+      id: revisionId,
+      revision_number: "3",
+      reason: "before_restore",
+      created_at: new Date("2026-12-14T12:00:00.000Z"),
+      created_by: bookId,
+      source_publication_id: bookId,
+      title: "Saved Draft",
+      description: "Earlier text",
+      orientation: "portrait",
+      pages: [{ id: bookId, pageOrder: 1, title: "Page", content: { elements: [] }, version: 2 }],
+    };
+    query.mockResolvedValueOnce({
+      rows: [{
+        id: revisionId,
+        revision_number: "3",
+        reason: "before_restore",
+        created_at: snapshot.created_at,
+        created_by: bookId,
+        source_publication_id: bookId,
+      }],
+    });
+    await expect(
+      service.draftRevisionHistory(token, bookId, null),
+    ).resolves.toMatchObject({
+      revisions: [expect.objectContaining({ id: revisionId, revision_number: "3" })],
+      nextBefore: null,
+    });
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT id,revision_number::text,reason,created_at,created_by,source_publication_id FROM app_internal.list_owned_photobook_draft_revisions($1,$2,$3)",
+      [createHash("sha256").update(token).digest("hex"), bookId, null],
+    );
+
+    query.mockResolvedValueOnce({ rows: [snapshot] });
+    await expect(
+      service.draftRevisionPreview(token, bookId, revisionId),
+    ).resolves.toMatchObject({ id: revisionId, title: "Saved Draft" });
+
+    query.mockResolvedValueOnce({ rows: [{ revision_id: revisionId }] });
+    await expect(
+      service.restoreDraftRevision(token, bookId, revisionId, {
+        commandId,
+        expectedVersion: 7,
+        confirmed: true,
+      }),
+    ).resolves.toEqual({ revisionId });
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT app_internal.restore_photobook_draft_revision($1,$2,$3,$4,$5,$6) AS revision_id",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, revisionId, 7, true],
+    );
+
+    query.mockReset();
+    await expect(
+      service.draftRevisionHistory(token, bookId, "0"),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.restoreDraftRevision(token, bookId, revisionId, {
+        commandId,
+        expectedVersion: 7,
+        confirmed: false,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
   it("publishes an explicitly confirmed version through the actor-scoped command", async () => {
     const publicationId = "30000000-0000-4000-8000-000000000001";
     query.mockResolvedValue({ rows: [{ publication_id: publicationId }] });
@@ -89,7 +423,13 @@ describe("PhotobookService", () => {
 
     expect(query).toHaveBeenCalledWith(
       "SELECT app_internal.publish_photobook($1,$2,$3,$4,$5) AS publication_id",
-      [createHash("sha256").update(token).digest("hex"), commandId, bookId, 7, true],
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        7,
+        true,
+      ],
     );
 
     query.mockReset();
@@ -104,10 +444,145 @@ describe("PhotobookService", () => {
   });
 
   it("maps publication authorization and stale-version database results", async () => {
-    for (const [reason, kind] of [["denied", "denied"], ["conflict", "conflict"]] as const) {
+    for (const [reason, kind] of [
+      ["denied", "denied"],
+      ["conflict", "conflict"],
+    ] as const) {
       query.mockRejectedValueOnce(new DatabaseUnavailableError(reason));
       await expect(
-        service.publish(token, bookId, { commandId, version: 7, confirmed: true }),
+        service.publish(token, bookId, {
+          commandId,
+          version: 7,
+          confirmed: true,
+        }),
+      ).rejects.toMatchObject({ kind });
+    }
+  });
+  it("validates Book orientation change and recovery commands", async () => {
+    const recoveryId = "30000000-0000-4000-8000-000000000001";
+    const changeInput = {
+      commandId,
+      expectedVersion: "7",
+      orientation: "landscape",
+      confirmed: true,
+    };
+    query.mockResolvedValueOnce({
+      rows: [
+        {
+          orientation: "landscape",
+          book_version: 8,
+          recovery_id: recoveryId,
+        },
+      ],
+    });
+    await expect(
+      service.changeOrientation(token, bookId, changeInput),
+    ).resolves.toEqual({
+      orientation: "landscape",
+      version: "8",
+      recoveryId,
+    });
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT * FROM app_internal.set_photobook_orientation($1,$2,$3,$4,$5,$6)",
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        "7",
+        "landscape",
+        true,
+      ],
+    );
+
+    query.mockReset();
+    query.mockResolvedValueOnce({
+      rows: [
+        {
+          id: recoveryId,
+          previous_orientation: "portrait",
+          applied_orientation: "landscape",
+          created_at: new Date("2026-12-15T00:00:00.000Z"),
+        },
+      ],
+    });
+    await expect(
+      service.orientationRecoveryList(token, bookId),
+    ).resolves.toEqual([
+      {
+        id: recoveryId,
+        previous_orientation: "portrait",
+        applied_orientation: "landscape",
+        created_at: new Date("2026-12-15T00:00:00.000Z"),
+      },
+    ]);
+
+    query.mockReset();
+    query.mockResolvedValueOnce({
+      rows: [
+        {
+          orientation: "portrait",
+          book_version: "9",
+          recovery_id: recoveryId,
+        },
+      ],
+    });
+    await expect(
+      service.restoreOrientation(token, bookId, {
+        commandId,
+        expectedVersion: "8",
+        recoveryId,
+        confirmed: true,
+      }),
+    ).resolves.toEqual({
+      orientation: "portrait",
+      version: "9",
+      recoveryId,
+    });
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT * FROM app_internal.restore_photobook_orientation($1,$2,$3,$4,$5,$6)",
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        "8",
+        recoveryId,
+        true,
+      ],
+    );
+
+    query.mockReset();
+    for (const change of [
+      { expectedVersion: 0 },
+      { expectedVersion: "7x" },
+      { orientation: "square" },
+      { confirmed: false },
+      { actorId: bookId },
+    ]) {
+      await expect(
+        service.changeOrientation(token, bookId, {
+          ...changeInput,
+          ...change,
+        }),
+      ).rejects.toMatchObject({ kind: "invalid_input" });
+    }
+    await expect(
+      service.restoreOrientation(token, bookId, {
+        commandId,
+        expectedVersion: "8",
+        recoveryId: "invalid",
+        confirmed: true,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+
+    for (const [code, kind] of [
+      ["42501", "denied"],
+      ["40001", "conflict"],
+      ["22023", "invalid_input"],
+    ] as const) {
+      query.mockRejectedValueOnce({ code });
+      await expect(
+        service.changeOrientation(token, bookId, changeInput),
       ).rejects.toMatchObject({ kind });
     }
   });
@@ -126,7 +601,14 @@ describe("PhotobookService", () => {
     ).resolves.toEqual({ revisionId });
     expect(query).toHaveBeenCalledWith(
       "SELECT app_internal.restore_photobook_publication($1,$2,$3,$4,$5,$6) AS revision_id",
-      [createHash("sha256").update(token).digest("hex"), commandId, bookId, publicationId, 9, true],
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        publicationId,
+        9,
+        true,
+      ],
     );
 
     query.mockReset();
@@ -155,11 +637,16 @@ describe("PhotobookService", () => {
     ] as const) {
       query.mockRejectedValueOnce(new DatabaseUnavailableError(reason));
       await expect(
-        service.restorePublication(token, bookId, "30000000-0000-4000-8000-000000000002", {
-          commandId,
-          expectedVersion: 9,
-          confirmed: true,
-        }),
+        service.restorePublication(
+          token,
+          bookId,
+          "30000000-0000-4000-8000-000000000002",
+          {
+            commandId,
+            expectedVersion: 9,
+            confirmed: true,
+          },
+        ),
       ).rejects.toMatchObject({ kind });
     }
   });
@@ -205,14 +692,19 @@ describe("PhotobookService", () => {
   });
 
   it("reads publish permissions through an owner-scoped state projection", async () => {
-    const grants = [{
-      grantId: "30000000-0000-4000-8000-000000000001",
-      granteeId: "30000000-0000-4000-8000-000000000002",
-      granteeName: "Partner",
-      canPublish: false,
-    }];
+    const grants = [
+      {
+        grantId: "30000000-0000-4000-8000-000000000001",
+        granteeId: "30000000-0000-4000-8000-000000000002",
+        granteeName: "Partner",
+        canPublish: false,
+      },
+    ];
     query.mockResolvedValue({ rows: [{ book_version: "7", grants }] });
-    await expect(service.publishGrantState(token, bookId)).resolves.toEqual({ version: "7", grants });
+    await expect(service.publishGrantState(token, bookId)).resolves.toEqual({
+      version: "7",
+      grants,
+    });
     expect(query).toHaveBeenCalledWith(
       "SELECT * FROM app_internal.read_photobook_publish_grants($1,$2)",
       [createHash("sha256").update(token).digest("hex"), bookId],
@@ -221,7 +713,49 @@ describe("PhotobookService", () => {
     query.mockReset();
     query.mockResolvedValue({ rows: [] });
     await expect(service.publishGrantState(token, bookId)).resolves.toBeNull();
-    await expect(service.publishGrantState(token, "not-a-book-id")).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.publishGrantState(token, "not-a-book-id"),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+  });
+
+  it("reads a bounded owner-only permission history projection", async () => {
+    const entries = [
+      {
+        eventId: "30000000-0000-4000-8000-000000000001",
+        action: "permission.grant",
+        actorId: "10000000-0000-4000-8000-000000000001",
+        bookId,
+        pageId: null,
+        pageOrder: null,
+        granteeId: "30000000-0000-4000-8000-000000000002",
+        granteeName: "Partner",
+        granteeRole: "editor",
+        recordedAt: "2026-12-15T01:00:00.000Z",
+      },
+    ];
+    query.mockResolvedValueOnce({ rows: [{ total_count: "1", entries }] });
+    await expect(
+      service.permissionHistory(token, bookId, 10, 20),
+    ).resolves.toEqual({ totalCount: 1, entries });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT * FROM app_internal.read_photobook_permission_history($1,$2,$3,$4)",
+      [createHash("sha256").update(token).digest("hex"), bookId, 10, 20],
+    );
+
+    query.mockReset();
+    query.mockResolvedValueOnce({ rows: [] });
+    await expect(service.permissionHistory(token, bookId)).resolves.toBeNull();
+    query.mockClear();
+    await expect(
+      service.permissionHistory(token, bookId, 101, 0),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+
+    query.mockReset();
+    query.mockRejectedValueOnce({ reason: "denied" });
+    await expect(service.permissionHistory(token, bookId)).rejects.toMatchObject({
+      kind: "denied",
+    });
   });
 
   it("preserves publish-grant database conflicts and authorization failures", async () => {
@@ -234,14 +768,20 @@ describe("PhotobookService", () => {
       confirmed: true,
     };
     query.mockRejectedValueOnce(new DatabaseUnavailableError("conflict"));
-    await expect(service.setPublishGrant(token, input)).rejects.toMatchObject({ kind: "conflict" });
+    await expect(service.setPublishGrant(token, input)).rejects.toMatchObject({
+      kind: "conflict",
+    });
     query.mockRejectedValueOnce(new DatabaseUnavailableError("denied"));
-    await expect(service.setPublishGrant(token, input)).rejects.toMatchObject({ kind: "denied" });
+    await expect(service.setPublishGrant(token, input)).rejects.toMatchObject({
+      kind: "denied",
+    });
   });
 
   it("issues a random short-lived Book/Page ticket without returning a session token", async () => {
     const expiresAt = new Date("2026-12-04T04:00:00.000Z");
-    query.mockResolvedValue({ rows: [{ expires_at: expiresAt, generation: "1" }] });
+    query.mockResolvedValue({
+      rows: [{ expires_at: expiresAt, generation: "1" }],
+    });
 
     const ticket = await service.issueCollaborationTicket(
       token,
@@ -265,7 +805,9 @@ describe("PhotobookService", () => {
   });
   it("issues a random short-lived Book presence ticket and stores only its hash", async () => {
     const expiresAt = new Date("2026-12-04T04:10:00.000Z");
-    query.mockResolvedValue({ rows: [{ issue_photobook_presence_ticket: expiresAt }] });
+    query.mockResolvedValue({
+      rows: [{ issue_photobook_presence_ticket: expiresAt }],
+    });
 
     const ticket = await service.issuePresenceTicket(token, bookId);
 
@@ -283,8 +825,12 @@ describe("PhotobookService", () => {
   });
   it("maps presence ticket denial and invalid input without leaking database errors", async () => {
     query.mockRejectedValueOnce(new DatabaseUnavailableError("denied"));
-    await expect(service.issuePresenceTicket(token, bookId)).rejects.toMatchObject({ kind: "denied" });
-    await expect(service.issuePresenceTicket(token, "not-a-book-id")).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.issuePresenceTicket(token, bookId),
+    ).rejects.toMatchObject({ kind: "denied" });
+    await expect(
+      service.issuePresenceTicket(token, "not-a-book-id"),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
   });
 
   it("validates and stores an image placement without accepting binary fields", async () => {
@@ -301,7 +847,9 @@ describe("PhotobookService", () => {
       variantId,
       confirmed: true,
     };
-    await expect(service.placePageMedia(token, bookId, pageId, input)).resolves.toEqual({ pageId });
+    await expect(
+      service.placePageMedia(token, bookId, pageId, input),
+    ).resolves.toEqual({ pageId });
     expect(query).toHaveBeenCalledWith(
       "SELECT app_internal.place_photobook_page_media($1,$2,$3,$4,$5,$6,$7,$8,$9)",
       [
@@ -318,18 +866,23 @@ describe("PhotobookService", () => {
     );
     query.mockReset();
     await expect(
-      service.placePageMedia(token, bookId, pageId, { ...input, bucket: "private" }),
+      service.placePageMedia(token, bookId, pageId, {
+        ...input,
+        bucket: "private",
+      }),
     ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
   });
   it("validates and stores a Page image unlink command", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";
-    query.mockResolvedValue({ rows: [{ unlink_photobook_page_media: pageId }] });
+    query.mockResolvedValue({
+      rows: [{ unlink_photobook_page_media: pageId }],
+    });
     const input = { commandId, expectedVersion: 3, confirmed: true };
-    await expect(service.removePageMedia(token, bookId, pageId, elementId, input)).resolves.toEqual(
-      { pageId },
-    );
+    await expect(
+      service.removePageMedia(token, bookId, pageId, elementId, input),
+    ).resolves.toEqual({ pageId });
     expect(query).toHaveBeenCalledWith(
       "SELECT app_internal.unlink_photobook_page_media($1,$2,$3,$4,$5,$6,$7)",
       [
@@ -344,7 +897,10 @@ describe("PhotobookService", () => {
     );
     query.mockReset();
     await expect(
-      service.removePageMedia(token, bookId, pageId, elementId, { ...input, mediaId: elementId }),
+      service.removePageMedia(token, bookId, pageId, elementId, {
+        ...input,
+        mediaId: elementId,
+      }),
     ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
   });
@@ -401,12 +957,32 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it.each(["denied", "conflict", "invalid_input"] as const)(
+    "maps sanitized Page text failure %s",
+    async (reason) => {
+      const pageId = "40000000-0000-4000-8000-000000000001";
+      query.mockRejectedValueOnce(new DatabaseUnavailableError(reason));
+      await expect(
+        service.updatePageText(token, bookId, pageId, {
+          commandId,
+          expectedVersion: 2,
+          elementId: "50000000-0000-4000-8000-000000000001",
+          title: "Opening",
+          text: "Text",
+          confirmed: true,
+        }),
+      ).rejects.toMatchObject({ kind: reason });
+    },
+  );
+
   it("validates and sends element layouts to the versioned command", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";
     const layout = { x: 0.1, y: 0.2, width: 0.5, height: 0.3 };
     const leaseToken = "A".repeat(43);
-    query.mockResolvedValue({ rows: [{ update_photobook_page_element_layout: pageId }] });
+    query.mockResolvedValue({
+      rows: [{ update_photobook_page_element_layout: pageId }],
+    });
     await expect(
       service.updatePageLayout(token, bookId, pageId, {
         commandId,
@@ -451,64 +1027,166 @@ describe("PhotobookService", () => {
     const leaseToken = "B".repeat(42) + "A";
     const leaseHash = createHash("sha256").update(leaseToken).digest("hex");
     const expiresAt = new Date("2026-12-09T03:00:00.000Z");
-    query.mockResolvedValue({ rows: [{ acquired: true, expires_at: expiresAt }] });
-    await expect(service.acquirePageElementEditLease(token, bookId, pageId, elementId, { leaseToken }))
-      .resolves.toEqual({ acquired: true, expiresAt: expiresAt.toISOString() });
+    query.mockResolvedValue({
+      rows: [{ acquired: true, expires_at: expiresAt }],
+    });
+    await expect(
+      service.acquirePageElementEditLease(token, bookId, pageId, elementId, {
+        leaseToken,
+      }),
+    ).resolves.toEqual({ acquired: true, expiresAt: expiresAt.toISOString() });
     expect(query).toHaveBeenLastCalledWith(
       "SELECT acquired, expires_at FROM app_internal.acquire_photobook_element_edit_lease($1,$2,$3,$4,$5)",
-      [createHash("sha256").update(token).digest("hex"), bookId, pageId, elementId, leaseHash],
+      [
+        createHash("sha256").update(token).digest("hex"),
+        bookId,
+        pageId,
+        elementId,
+        leaseHash,
+      ],
     );
     expect(JSON.stringify(query.mock.calls)).not.toContain(leaseToken);
 
     query.mockResolvedValue({ rows: [{ renewed: false }] });
-    await expect(service.renewPageElementEditLease(token, bookId, pageId, elementId, { leaseToken }))
-      .resolves.toEqual({ renewed: false });
+    await expect(
+      service.renewPageElementEditLease(token, bookId, pageId, elementId, {
+        leaseToken,
+      }),
+    ).resolves.toEqual({ renewed: false });
     expect(query).toHaveBeenLastCalledWith(
       "SELECT app_internal.renew_photobook_element_edit_lease($1,$2,$3,$4,$5) AS renewed",
-      [createHash("sha256").update(token).digest("hex"), bookId, pageId, elementId, leaseHash],
+      [
+        createHash("sha256").update(token).digest("hex"),
+        bookId,
+        pageId,
+        elementId,
+        leaseHash,
+      ],
     );
 
     query.mockResolvedValue({ rows: [{ released: true }] });
-    await expect(service.releasePageElementEditLease(token, bookId, pageId, elementId, { leaseToken }))
-      .resolves.toEqual({ released: true });
+    await expect(
+      service.releasePageElementEditLease(token, bookId, pageId, elementId, {
+        leaseToken,
+      }),
+    ).resolves.toEqual({ released: true });
     expect(query).toHaveBeenLastCalledWith(
       "SELECT app_internal.release_photobook_element_edit_lease($1,$2,$3,$4,$5) AS released",
-      [createHash("sha256").update(token).digest("hex"), bookId, pageId, elementId, leaseHash],
+      [
+        createHash("sha256").update(token).digest("hex"),
+        bookId,
+        pageId,
+        elementId,
+        leaseHash,
+      ],
     );
 
     query.mockReset();
-    await expect(service.acquirePageElementEditLease(token, bookId, pageId, elementId, { leaseToken: "bad" }))
-      .rejects.toMatchObject({ kind: "invalid_input" });
-    await expect(service.acquirePageElementEditLease(token, bookId, pageId, elementId, { leaseToken, extra: true }))
-      .rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.acquirePageElementEditLease(token, bookId, pageId, elementId, {
+        leaseToken: "bad",
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.acquirePageElementEditLease(token, bookId, pageId, elementId, {
+        leaseToken,
+        extra: true,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
   });
+
+  it.each(["denied", "invalid_input"] as const)(
+    "preserves sanitized %s errors from element lease operations",
+    async (reason) => {
+      const pageId = "40000000-0000-4000-8000-000000000001";
+      const elementId = "50000000-0000-4000-8000-000000000001";
+
+      for (const operation of [
+        service.acquirePageElementEditLease.bind(service),
+        service.renewPageElementEditLease.bind(service),
+        service.releasePageElementEditLease.bind(service),
+      ]) {
+        query.mockRejectedValueOnce(new DatabaseUnavailableError(reason));
+        await expect(
+          operation(token, bookId, pageId, elementId, {
+            leaseToken: "A".repeat(43),
+          }),
+        ).rejects.toMatchObject({ kind: reason });
+      }
+    },
+  );
 
   it("validates and persists a non-destructive image crop command", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";
     const crop = { zoom: 2.25, x: -0.4, y: 0.7 };
     const leaseToken = "A".repeat(43);
-    query.mockResolvedValue({ rows: [{ set_photobook_page_image_crop: pageId }] });
-    await expect(service.updatePageImageCrop(token, bookId, pageId, {
-      commandId, expectedVersion: 3, elementId, crop, confirmed: true, leaseToken,
-    })).resolves.toEqual({ pageId });
+    query.mockResolvedValue({
+      rows: [{ set_photobook_page_image_crop: pageId }],
+    });
+    await expect(
+      service.updatePageImageCrop(token, bookId, pageId, {
+        commandId,
+        expectedVersion: 3,
+        elementId,
+        crop,
+        confirmed: true,
+        leaseToken,
+      }),
+    ).resolves.toEqual({ pageId });
     expect(query).toHaveBeenCalledWith(
       "SELECT app_internal.set_photobook_page_image_crop($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9)",
-      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 3, elementId, JSON.stringify(crop), true, createHash("sha256").update(leaseToken).digest("hex")],
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        pageId,
+        3,
+        elementId,
+        JSON.stringify(crop),
+        true,
+        createHash("sha256").update(leaseToken).digest("hex"),
+      ],
     );
     query.mockReset();
-    await expect(service.updatePageImageCrop(token, bookId, pageId, {
-      commandId, expectedVersion: 3, elementId, crop: { ...crop, zoom: 3.1 }, confirmed: true, leaseToken,
-    })).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.updatePageImageCrop(token, bookId, pageId, {
+        commandId,
+        expectedVersion: 3,
+        elementId,
+        crop: { ...crop, zoom: 3.1 },
+        confirmed: true,
+        leaseToken,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
-    query.mockResolvedValue({ rows: [{ set_photobook_page_image_crop: pageId }] });
-    await expect(service.updatePageImageCrop(token, bookId, pageId, {
-      commandId, expectedVersion: 3, elementId, crop: null, confirmed: true, leaseToken,
-    })).resolves.toEqual({ pageId });
+    query.mockResolvedValue({
+      rows: [{ set_photobook_page_image_crop: pageId }],
+    });
+    await expect(
+      service.updatePageImageCrop(token, bookId, pageId, {
+        commandId,
+        expectedVersion: 3,
+        elementId,
+        crop: null,
+        confirmed: true,
+        leaseToken,
+      }),
+    ).resolves.toEqual({ pageId });
     expect(query).toHaveBeenCalledWith(
       "SELECT app_internal.set_photobook_page_image_crop($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9)",
-      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 3, elementId, null, true, createHash("sha256").update(leaseToken).digest("hex")],
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        pageId,
+        3,
+        elementId,
+        null,
+        true,
+        createHash("sha256").update(leaseToken).digest("hex"),
+      ],
     );
   });
 
@@ -516,7 +1194,9 @@ describe("PhotobookService", () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";
     const leaseToken = "A".repeat(43);
-    query.mockResolvedValue({ rows: [{ update_photobook_page_element_transform: pageId }] });
+    query.mockResolvedValue({
+      rows: [{ update_photobook_page_element_transform: pageId }],
+    });
     const input = {
       commandId,
       expectedVersion: 3,
@@ -526,11 +1206,16 @@ describe("PhotobookService", () => {
       confirmed: true,
       leaseToken,
     };
-    await expect(service.updatePageTransform(token, bookId, pageId, input)).resolves.toEqual({
+    await expect(
+      service.updatePageTransform(token, bookId, pageId, input),
+    ).resolves.toEqual({
       pageId,
     });
     await expect(
-      service.updatePageTransform(token, bookId, pageId, { ...input, layerAction: "set:2" }),
+      service.updatePageTransform(token, bookId, pageId, {
+        ...input,
+        layerAction: "set:2",
+      }),
     ).resolves.toEqual({ pageId });
     expect(query).toHaveBeenCalledWith(
       "SELECT app_internal.update_photobook_page_element_transform($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
@@ -549,13 +1234,22 @@ describe("PhotobookService", () => {
     );
     query.mockReset();
     await expect(
-      service.updatePageTransform(token, bookId, pageId, { ...input, rotation: 181 }),
+      service.updatePageTransform(token, bookId, pageId, {
+        ...input,
+        rotation: 181,
+      }),
     ).rejects.toMatchObject({ kind: "invalid_input" });
     await expect(
-      service.updatePageTransform(token, bookId, pageId, { ...input, layerAction: "delete" }),
+      service.updatePageTransform(token, bookId, pageId, {
+        ...input,
+        layerAction: "delete",
+      }),
     ).rejects.toMatchObject({ kind: "invalid_input" });
     await expect(
-      service.updatePageTransform(token, bookId, pageId, { ...input, layerAction: "set:-1" }),
+      service.updatePageTransform(token, bookId, pageId, {
+        ...input,
+        layerAction: "set:-1",
+      }),
     ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
   });
@@ -563,7 +1257,9 @@ describe("PhotobookService", () => {
   it("validates and sends lock/visibility states to the versioned command", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";
-    query.mockResolvedValue({ rows: [{ set_photobook_page_element_state: pageId }] });
+    query.mockResolvedValue({
+      rows: [{ set_photobook_page_element_state: pageId }],
+    });
     const leaseToken = "A".repeat(43);
     const input = {
       commandId,
@@ -574,7 +1270,9 @@ describe("PhotobookService", () => {
       confirmed: true,
       leaseToken,
     };
-    await expect(service.updatePageElementState(token, bookId, pageId, input)).resolves.toEqual({
+    await expect(
+      service.updatePageElementState(token, bookId, pageId, input),
+    ).resolves.toEqual({
       pageId,
     });
     expect(query).toHaveBeenCalledWith(
@@ -594,7 +1292,10 @@ describe("PhotobookService", () => {
     );
     query.mockReset();
     await expect(
-      service.updatePageElementState(token, bookId, pageId, { ...input, hidden: "yes" }),
+      service.updatePageElementState(token, bookId, pageId, {
+        ...input,
+        hidden: "yes",
+      }),
     ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
   });
@@ -638,10 +1339,42 @@ describe("PhotobookService", () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it("replaces an existing sticker through a versioned scoped command", async () => {
+    const pageId = "40000000-0000-4000-8000-000000000001";
+    const elementId = "50000000-0000-4000-8000-000000000001";
+    query.mockResolvedValue({ rows: [{ replace_photobook_page_sticker: pageId }] });
+    await expect(
+      service.replacePageSticker(token, bookId, pageId, {
+        commandId,
+        expectedVersion: 4,
+        elementId,
+        emoji: "🌸",
+        confirmed: true,
+      }),
+    ).resolves.toEqual({ pageId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.replace_photobook_page_sticker($1,$2,$3,$4,$5,$6,$7,$8)",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 4, elementId, "🌸", true],
+    );
+    query.mockReset();
+    await expect(
+      service.replacePageSticker(token, bookId, pageId, {
+        commandId,
+        expectedVersion: 4,
+        elementId,
+        emoji: "<script>",
+        confirmed: true,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it("validates and sends freeform Page text elements to the versioned command", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";
-    query.mockResolvedValue({ rows: [{ add_photobook_page_text_element: pageId }] });
+    query.mockResolvedValue({
+      rows: [{ add_photobook_page_text_element: pageId }],
+    });
     const input = {
       commandId,
       expectedVersion: 3,
@@ -649,7 +1382,9 @@ describe("PhotobookService", () => {
       text: "Our first trip",
       confirmed: true,
     };
-    await expect(service.addPageTextElement(token, bookId, pageId, input)).resolves.toEqual({
+    await expect(
+      service.addPageTextElement(token, bookId, pageId, input),
+    ).resolves.toEqual({
       pageId,
     });
     expect(query).toHaveBeenCalledWith(
@@ -667,7 +1402,10 @@ describe("PhotobookService", () => {
     );
     query.mockReset();
     await expect(
-      service.addPageTextElement(token, bookId, pageId, { ...input, confirmed: false }),
+      service.addPageTextElement(token, bookId, pageId, {
+        ...input,
+        confirmed: false,
+      }),
     ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
   });
@@ -687,7 +1425,9 @@ describe("PhotobookService", () => {
       opacity: 0.75,
       confirmed: true,
     };
-    await expect(service.addPageShape(token, bookId, pageId, input)).resolves.toEqual({ pageId });
+    await expect(
+      service.addPageShape(token, bookId, pageId, input),
+    ).resolves.toEqual({ pageId });
     expect(query).toHaveBeenCalledWith(
       "SELECT app_internal.add_photobook_canvas_shape($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
       [
@@ -715,36 +1455,131 @@ describe("PhotobookService", () => {
   it("validates and sends a version-fenced shape style update", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";
-    query.mockResolvedValue({ rows: [{ set_photobook_canvas_shape_style: pageId }] });
+    query.mockResolvedValue({
+      rows: [{ set_photobook_canvas_shape_style: pageId }],
+    });
     const leaseToken = "A".repeat(43);
-    const input = { commandId, expectedVersion: 4, fillColor: "#010203", borderColor: "#aabbcc", borderWidth: 2, opacity: 0.6, confirmed: true, leaseToken };
-    await expect(service.setPageShapeStyle(token, bookId, pageId, elementId, input)).resolves.toEqual({ pageId });
+    const input = {
+      commandId,
+      expectedVersion: 4,
+      fillColor: "#010203",
+      borderColor: "#aabbcc",
+      borderWidth: 2,
+      opacity: 0.6,
+      confirmed: true,
+      leaseToken,
+    };
+    await expect(
+      service.setPageShapeStyle(token, bookId, pageId, elementId, input),
+    ).resolves.toEqual({ pageId });
     expect(query).toHaveBeenCalledWith(
       "SELECT app_internal.set_photobook_canvas_shape_style($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
-      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 4, elementId, "#010203", "#aabbcc", 2, 0.6, true, createHash("sha256").update(leaseToken).digest("hex")],
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        pageId,
+        4,
+        elementId,
+        "#010203",
+        "#aabbcc",
+        2,
+        0.6,
+        true,
+        createHash("sha256").update(leaseToken).digest("hex"),
+      ],
     );
     query.mockReset();
-    await expect(service.setPageShapeStyle(token, bookId, pageId, elementId, { ...input, borderWidth: 25 })).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.setPageShapeStyle(token, bookId, pageId, elementId, {
+        ...input,
+        borderWidth: 25,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
   });
 
+  it.each(["denied", "conflict", "invalid_input"] as const)(
+    "maps sanitized shape style %s errors to the public mutation result",
+    async (reason) => {
+      query.mockRejectedValueOnce(new DatabaseUnavailableError(reason));
+      await expect(
+        service.setPageShapeStyle(
+          token,
+          bookId,
+          "40000000-0000-4000-8000-000000000001",
+          "50000000-0000-4000-8000-000000000001",
+          {
+            commandId,
+            expectedVersion: 4,
+            fillColor: "#010203",
+            borderColor: "#aabbcc",
+            borderWidth: 2,
+            opacity: 0.6,
+            confirmed: true,
+            leaseToken: "A".repeat(43),
+          },
+        ),
+      ).rejects.toMatchObject({ kind: reason });
+    },
+  );
+
   it("validates and sends a version-fenced Page background set and reset", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
-    query.mockResolvedValue({ rows: [{ set_photobook_page_background: pageId }] });
-    const input = { commandId, expectedVersion: 5, color: "#aabbcc", confirmed: true };
-    await expect(service.setPageBackground(token, bookId, pageId, input)).resolves.toEqual({ pageId });
+    query.mockResolvedValue({
+      rows: [{ set_photobook_page_background_choice: pageId }],
+    });
+    const input = {
+      commandId,
+      expectedVersion: 5,
+      color: "#aabbcc",
+      confirmed: true,
+    };
+    await expect(
+      service.setPageBackground(token, bookId, pageId, input),
+    ).resolves.toEqual({ pageId });
     expect(query).toHaveBeenCalledWith(
-      "SELECT app_internal.set_photobook_page_background($1,$2,$3,$4,$5,$6,$7)",
-      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 5, "#aabbcc", true],
+      "SELECT app_internal.set_photobook_page_background_choice($1,$2,$3,$4,$5,$6::jsonb,$7)",
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        pageId,
+        5,
+        JSON.stringify({ type: "background", color: "#AABBCC" }),
+        true,
+      ],
     );
     query.mockClear();
-    await expect(service.setPageBackground(token, bookId, pageId, { ...input, commandId: "50000000-0000-4000-8000-000000000001", color: null })).resolves.toEqual({ pageId });
+    await expect(
+      service.setPageBackground(token, bookId, pageId, {
+        expectedVersion: 5,
+        commandId: "50000000-0000-4000-8000-000000000001",
+        background: null,
+        confirmed: true,
+      }),
+    ).resolves.toEqual({ pageId });
     expect(query).toHaveBeenCalledWith(
-      "SELECT app_internal.set_photobook_page_background($1,$2,$3,$4,$5,$6,$7)",
-      [createHash("sha256").update(token).digest("hex"), "50000000-0000-4000-8000-000000000001", bookId, pageId, 5, null, true],
+      "SELECT app_internal.set_photobook_page_background_choice($1,$2,$3,$4,$5,$6::jsonb,$7)",
+      [
+        createHash("sha256").update(token).digest("hex"),
+        "50000000-0000-4000-8000-000000000001",
+        bookId,
+        pageId,
+        5,
+        null,
+        true,
+      ],
     );
     query.mockReset();
-    await expect(service.setPageBackground(token, bookId, pageId, { ...input, color: "url(secret)" })).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.setPageBackground(token, bookId, pageId, {
+        commandId,
+        expectedVersion: 5,
+        background: { type: "image", mediaId: "not-a-uuid" },
+        confirmed: true,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
   });
 
@@ -752,28 +1587,94 @@ describe("PhotobookService", () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";
     const leaseToken = "A".repeat(43);
-    query.mockResolvedValue({ rows: [{ delete_photobook_canvas_element: pageId }] });
-    const deletion = { commandId, expectedVersion: 7, confirmed: true, leaseToken };
-    await expect(service.deletePageCanvasElement(token, bookId, pageId, elementId, deletion)).resolves.toEqual({ pageId, commandId });
+    query.mockResolvedValue({
+      rows: [{ delete_photobook_canvas_element: pageId }],
+    });
+    const deletion = {
+      commandId,
+      expectedVersion: 7,
+      confirmed: true,
+      leaseToken,
+    };
+    await expect(
+      service.deletePageCanvasElement(
+        token,
+        bookId,
+        pageId,
+        elementId,
+        deletion,
+      ),
+    ).resolves.toEqual({ pageId, commandId });
     expect(query).toHaveBeenCalledWith(
       "SELECT app_internal.delete_photobook_canvas_element($1,$2,$3,$4,$5,$6,$7,$8)",
-      [createHash("sha256").update(token).digest("hex"), commandId, bookId, pageId, 7, elementId, true, createHash("sha256").update(leaseToken).digest("hex")],
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        pageId,
+        7,
+        elementId,
+        true,
+        createHash("sha256").update(leaseToken).digest("hex"),
+      ],
     );
     query.mockReset();
-    await expect(service.deletePageCanvasElement(token, bookId, pageId, elementId, { ...deletion, extra: true })).rejects.toMatchObject({ kind: "invalid_input" });
-    await expect(service.deletePageCanvasElement(token, bookId, pageId, elementId, { commandId, expectedVersion: 7, confirmed: true })).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.deletePageCanvasElement(token, bookId, pageId, elementId, {
+        ...deletion,
+        extra: true,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.deletePageCanvasElement(token, bookId, pageId, elementId, {
+        commandId,
+        expectedVersion: 7,
+        confirmed: true,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
     const deleteCommandId = "60000000-0000-4000-8000-000000000001";
-    query.mockResolvedValue({ rows: [{ restore_photobook_canvas_element: pageId }] });
-    const restoration = { commandId: "70000000-0000-4000-8000-000000000001", expectedVersion: 8, deleteCommandId, elementId, confirmed: true, leaseToken };
-    await expect(service.restorePageCanvasElement(token, bookId, pageId, restoration)).resolves.toEqual({ pageId });
+    query.mockResolvedValue({
+      rows: [{ restore_photobook_canvas_element: pageId }],
+    });
+    const restoration = {
+      commandId: "70000000-0000-4000-8000-000000000001",
+      expectedVersion: 8,
+      deleteCommandId,
+      elementId,
+      confirmed: true,
+      leaseToken,
+    };
+    await expect(
+      service.restorePageCanvasElement(token, bookId, pageId, restoration),
+    ).resolves.toEqual({ pageId });
     expect(query).toHaveBeenCalledWith(
       "SELECT app_internal.restore_photobook_canvas_element($1,$2,$3,$4,$5,$6,$7,$8,$9)",
-      [createHash("sha256").update(token).digest("hex"), restoration.commandId, bookId, pageId, 8, deleteCommandId, true, elementId, createHash("sha256").update(leaseToken).digest("hex")],
+      [
+        createHash("sha256").update(token).digest("hex"),
+        restoration.commandId,
+        bookId,
+        pageId,
+        8,
+        deleteCommandId,
+        true,
+        elementId,
+        createHash("sha256").update(leaseToken).digest("hex"),
+      ],
     );
     query.mockReset();
-    await expect(service.restorePageCanvasElement(token, bookId, pageId, { ...restoration, elementId: "invalid" })).rejects.toMatchObject({ kind: "invalid_input" });
-    await expect(service.restorePageCanvasElement(token, bookId, pageId, { ...restoration, leaseToken: undefined })).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.restorePageCanvasElement(token, bookId, pageId, {
+        ...restoration,
+        elementId: "invalid",
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    await expect(
+      service.restorePageCanvasElement(token, bookId, pageId, {
+        ...restoration,
+        leaseToken: undefined,
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
   });
 
@@ -782,7 +1683,13 @@ describe("PhotobookService", () => {
     const elementId = "50000000-0000-4000-8000-000000000001";
     const leaseToken = "A".repeat(43);
     query.mockResolvedValue({ rows: [{ edit_photobook_canvas_text: pageId }] });
-    const input = { commandId, expectedVersion: 3, text: "Our first journey", confirmed: true, leaseToken };
+    const input = {
+      commandId,
+      expectedVersion: 3,
+      text: "Our first journey",
+      confirmed: true,
+      leaseToken,
+    };
     await expect(
       service.editPageCanvasText(token, bookId, pageId, elementId, input),
     ).resolves.toEqual({ pageId });
@@ -802,16 +1709,46 @@ describe("PhotobookService", () => {
     );
     query.mockReset();
     await expect(
-      service.editPageCanvasText(token, bookId, pageId, elementId, { ...input, extra: true }),
+      service.editPageCanvasText(token, bookId, pageId, elementId, {
+        ...input,
+        extra: true,
+      }),
     ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
   });
+
+  it.each(["denied", "conflict", "invalid_input"] as const)(
+    "maps sanitized typography %s errors to the public mutation result",
+    async (reason) => {
+      query.mockRejectedValueOnce(new DatabaseUnavailableError(reason));
+      await expect(
+        service.editPageCanvasTypography(
+          token,
+          bookId,
+          "40000000-0000-4000-8000-000000000001",
+          "50000000-0000-4000-8000-000000000001",
+          {
+            commandId,
+            expectedVersion: 4,
+            fontFamily: "Arial",
+            fontSize: 18,
+            color: "#010203",
+            textAlign: "left",
+            confirmed: true,
+            leaseToken: "A".repeat(43),
+          },
+        ),
+      ).rejects.toMatchObject({ kind: reason });
+    },
+  );
 
   it("validates canvas typography and sends a constrained style command to PostgreSQL", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
     const elementId = "50000000-0000-4000-8000-000000000001";
     const leaseToken = "A".repeat(43);
-    query.mockResolvedValue({ rows: [{ edit_photobook_canvas_typography: pageId }] });
+    query.mockResolvedValue({
+      rows: [{ edit_photobook_canvas_typography: pageId }],
+    });
     const input = {
       commandId,
       expectedVersion: 3,
@@ -908,7 +1845,14 @@ describe("PhotobookService", () => {
     ).resolves.toEqual({ pageId });
     expect(query).toHaveBeenCalledWith(
       "SELECT app_internal.create_photobook_page($1,$2,$3,$4,$5,$6)",
-      [createHash("sha256").update(token).digest("hex"), commandId, bookId, "12", null, null],
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        "12",
+        null,
+        null,
+      ],
     );
 
     query.mockReset();
@@ -923,7 +1867,14 @@ describe("PhotobookService", () => {
     ).resolves.toEqual({ pageId });
     expect(query).toHaveBeenCalledWith(
       "SELECT app_internal.create_photobook_page($1,$2,$3,$4,$5,$6)",
-      [createHash("sha256").update(token).digest("hex"), commandId, bookId, "12", pageId, 3],
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        "12",
+        pageId,
+        3,
+      ],
     );
 
     query.mockReset();
@@ -931,7 +1882,10 @@ describe("PhotobookService", () => {
       service.createPage(token, bookId, { commandId, expectedBookVersion: 0 }),
     ).rejects.toMatchObject({ kind: "invalid_input" });
     await expect(
-      service.createPage(token, bookId, { commandId, expectedBookVersion: "1x" }),
+      service.createPage(token, bookId, {
+        commandId,
+        expectedBookVersion: "1x",
+      }),
     ).rejects.toMatchObject({ kind: "invalid_input" });
     await expect(
       service.createPage(token, bookId, {
@@ -945,7 +1899,9 @@ describe("PhotobookService", () => {
 
   it("creates a new Page from a canonical template without accepting template content from the request", async () => {
     const pageId = "40000000-0000-4000-8000-000000000001";
-    query.mockResolvedValue({ rows: [{ create_photobook_page_from_template: pageId }] });
+    query.mockResolvedValue({
+      rows: [{ create_photobook_page_from_template: pageId }],
+    });
     await expect(
       service.createPage(token, bookId, {
         commandId,
@@ -1020,18 +1976,43 @@ describe("PhotobookService", () => {
   });
   it("sends confirmed versioned delete and restore commands to their scoped database functions", async () => {
     query.mockResolvedValue({ rows: [{ page_id: bookId }] });
-    const input = { commandId, expectedBookVersion: "7", expectedPageVersion: 3, confirmed: true };
-    await expect(service.deletePage(token, bookId, bookId, input)).resolves.toBeUndefined();
+    const input = {
+      commandId,
+      expectedBookVersion: "7",
+      expectedPageVersion: 3,
+      confirmed: true,
+    };
+    await expect(
+      service.deletePage(token, bookId, bookId, input),
+    ).resolves.toBeUndefined();
     expect(query).toHaveBeenLastCalledWith(
       "SELECT app_internal.delete_photobook_page($1,$2,$3,$4,$5,$6,$7) AS page_id",
-      [createHash("sha256").update(token).digest("hex"), commandId, bookId, bookId, "7", 3, true],
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        bookId,
+        "7",
+        3,
+        true,
+      ],
     );
     query.mockReset();
     query.mockResolvedValue({ rows: [{ page_id: bookId }] });
-    await expect(service.restorePage(token, bookId, bookId, input)).resolves.toBeUndefined();
+    await expect(
+      service.restorePage(token, bookId, bookId, input),
+    ).resolves.toBeUndefined();
     expect(query).toHaveBeenLastCalledWith(
       "SELECT app_internal.restore_photobook_page($1,$2,$3,$4,$5,$6,$7) AS page_id",
-      [createHash("sha256").update(token).digest("hex"), commandId, bookId, bookId, "7", 3, true],
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        bookId,
+        bookId,
+        "7",
+        3,
+        true,
+      ],
     );
     query.mockReset();
     await expect(
@@ -1050,6 +2031,11 @@ describe("PhotobookService", () => {
           {
             id: bookId,
             can_edit: true,
+            source: "draft",
+            publication_id: null,
+            has_draft: true,
+            has_published: false,
+
             pages: [
               {
                 id: "page-1",
@@ -1089,11 +2075,16 @@ describe("PhotobookService", () => {
         },
       ],
       can_manage_pages: true,
+      source: "draft",
+      publicationId: null,
+      sourceOptions: { draft: true, published: false },
+
     });
-    expect(query).toHaveBeenNthCalledWith(1, "SELECT * FROM app_internal.read_photobook($1,$2)", [
-      createHash("sha256").update(token).digest("hex"),
-      bookId,
-    ]);
+    expect(query).toHaveBeenNthCalledWith(
+      1,
+      "SELECT * FROM app_internal.read_photobook_source($1,$2,$3)",
+      [createHash("sha256").update(token).digest("hex"), bookId, "current"],
+    );
     expect(query).toHaveBeenNthCalledWith(
       2,
       "SELECT * FROM app_internal.photobook_page_manager_state($1,$2)",

@@ -10,7 +10,7 @@ test("profile UI saves private fields and refreshes conflicting edits", async ({
   const owner = new Pool({
     host: "127.0.0.1",
     port: 55432,
-    database: "ourspace",
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
     user: "ourspace_owner",
     password: readFileSync(".local/db-password", "utf8").trim(),
     max: 1,
@@ -20,15 +20,15 @@ test("profile UI saves private fields and refreshes conflicting edits", async ({
     token = randomBytes(32).toString("base64url");
   try {
     await owner.query(
-      "INSERT INTO m10.accounts(id,state) VALUES ($1,'active')",
+      "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",
       [actor],
     );
     await owner.query(
-      "INSERT INTO m10.profiles(user_id,display_name) VALUES ($1,'Synthetic profile')",
+      "INSERT INTO account_platform.profiles(user_id,display_name) VALUES ($1,'Synthetic profile')",
       [actor],
     );
     await owner.query(
-      "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
       [session, actor, createHash("sha256").update(token).digest("hex")],
     );
     await context.addCookies([
@@ -62,7 +62,7 @@ test("profile UI saves private fields and refreshes conflicting edits", async ({
     );
     await name.fill("Stale draft");
     await owner.query(
-      "UPDATE m10.profiles SET display_name='Concurrent saved' WHERE user_id=$1",
+      "UPDATE account_platform.profiles SET display_name='Concurrent saved' WHERE user_id=$1",
       [actor],
     );
     await save.click();
@@ -81,7 +81,7 @@ test("profile UI saves private fields and refreshes conflicting edits", async ({
       ),
     ).toBe(true);
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",
       [session],
     );
     await save.click();
@@ -93,7 +93,7 @@ test("profile UI saves private fields and refreshes conflicting edits", async ({
     ).toBeVisible();
   } finally {
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE id=$1 AND revoked_at IS NULL",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1 AND revoked_at IS NULL",
       [session],
     );
     await owner.end();

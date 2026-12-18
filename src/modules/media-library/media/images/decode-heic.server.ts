@@ -119,11 +119,17 @@ function runHeicWorker(
         void worker.terminate();
         reject(new Error("HEIC decode timed out"));
       }, timeoutMilliseconds);
-      worker.once("message", (result: WorkerResult) => finish(undefined, result));
+      worker.once("message", (result: WorkerResult) =>
+        finish(undefined, result),
+      );
       worker.once("error", (error) => finish(error));
       worker.once("exit", (code) => {
         if (!settled)
-          finish(new Error(`HEIC decoder worker exited without a result (code ${code})`));
+          finish(
+            new Error(
+              `HEIC decoder worker exited without a result (code ${code})`,
+            ),
+          );
       });
     },
   );

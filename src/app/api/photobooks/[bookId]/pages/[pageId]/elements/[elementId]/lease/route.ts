@@ -14,7 +14,9 @@ function handler() {
   });
 }
 
-type Context = { params: Promise<{ bookId: string; pageId: string; elementId: string }> };
+type Context = {
+  params: Promise<{ bookId: string; pageId: string; elementId: string }>;
+};
 
 export async function POST(request: NextRequest, context: Context) {
   const { bookId, pageId, elementId } = await context.params;

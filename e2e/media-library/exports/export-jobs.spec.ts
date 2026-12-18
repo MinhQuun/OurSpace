@@ -10,7 +10,7 @@ for (const width of [390, 1280]) {
     const db = new Pool({
       host: "127.0.0.1",
       port: 55432,
-      database: "ourspace",
+      database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
       user: "ourspace_owner",
       password: readFileSync(".local/db-password", "utf8").trim(),
       max: 1,
@@ -28,9 +28,9 @@ for (const width of [390, 1280]) {
     const requests: Array<Record<string, unknown>> = [];
     const jobs: Array<Record<string, unknown>> = [];
     try {
-      await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [user]);
+      await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [user]);
       await db.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [sessionId, user, sessionHash],
       );
       albumId = (await db.query(
@@ -192,7 +192,7 @@ for (const width of [390, 1280]) {
       expect(requests[2]).toMatchObject({ scope: "album", albumId, variantChoices: [{ mediaId, variantId }] });
     } finally {
       await db.query(
-        "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1 AND revoked_at IS NULL",
+        "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1 AND revoked_at IS NULL",
         [user],
       );
       await db.end();

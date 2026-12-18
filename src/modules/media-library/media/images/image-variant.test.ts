@@ -2,10 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import sharp from "sharp";
 vi.mock("server-only", () => ({}));
-import {
-  InvalidMediaError,
-  validateImage,
-} from "./validate-image";
+import { InvalidMediaError, validateImage } from "./validate-image";
 import {
   parseImageEditRecipe,
   renderImageVariant,
@@ -41,15 +38,23 @@ async function image() {
 
 describe("M02 image variant transform kernel", () => {
   test("creates an editable WebP variant from a real HEIC original", async () => {
-  const original = readFileSync("e2e/media-library/fixtures/heic-cc0-chart.heic");
+    const original = readFileSync(
+      "e2e/media-library/fixtures/heic-cc0-chart.heic",
+    );
     const rendered = await renderImageVariant(
       original,
       "image/heic",
       recipe({ crop: { left: 100, top: 100, width: 400, height: 300 } }),
       { maxBytes: 300_000, maxPixels: 2_000_000, timeoutSeconds: 5 },
     );
-    expect(rendered).toMatchObject({ mimeType: "image/webp", width: 400, height: 300 });
-    expect(original).toEqual(readFileSync("e2e/media-library/fixtures/heic-cc0-chart.heic"));
+    expect(rendered).toMatchObject({
+      mimeType: "image/webp",
+      width: 400,
+      height: 300,
+    });
+    expect(original).toEqual(
+      readFileSync("e2e/media-library/fixtures/heic-cc0-chart.heic"),
+    );
     expect(await sharp(rendered.bytes).metadata()).not.toHaveProperty("exif");
   });
 
@@ -62,7 +67,11 @@ describe("M02 image variant transform kernel", () => {
       recipe({ crop: { left: 2, top: 1, width: 7, height: 5 }, rotate: 90 }),
       limits,
     );
-    expect(rendered).toMatchObject({ mimeType: "image/png", width: 5, height: 7 });
+    expect(rendered).toMatchObject({
+      mimeType: "image/png",
+      width: 5,
+      height: 7,
+    });
     expect(original).toEqual(before);
     expect(rendered.bytes).not.toEqual(original);
   });
@@ -136,7 +145,12 @@ describe("M02 image variant transform kernel", () => {
       renderImageVariant(Buffer.from("video"), "video/mp4", recipe(), limits),
     ).rejects.toThrow(InvalidMediaError);
     await expect(
-      renderImageVariant(Buffer.from("not an image"), "image/png", recipe(), limits),
+      renderImageVariant(
+        Buffer.from("not an image"),
+        "image/png",
+        recipe(),
+        limits,
+      ),
     ).rejects.toThrow(InvalidMediaError);
     const valid = await image();
     await expect(
@@ -145,7 +159,9 @@ describe("M02 image variant transform kernel", () => {
         maxBytes: valid.length - 1,
       }),
     ).rejects.toThrow(InvalidMediaError);
-    await expect(validateImage(valid, "image/png", limits)).resolves.toMatchObject({
+    await expect(
+      validateImage(valid, "image/png", limits),
+    ).resolves.toMatchObject({
       width: 12,
       height: 8,
       frames: 1,

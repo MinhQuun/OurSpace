@@ -47,12 +47,12 @@ test("open WebSocket stops private delivery after grant or session revocation", 
   const sockets: WebSocket[] = [];
   try {
     await owner.query(
-      "INSERT INTO m10.accounts(id,state) VALUES ($1,'active'),($2,'active')",
+      "INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')",
       [a, b],
     );
     for (let i = 0; i < 2; i++)
       await owner.query(
-        "INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
         [
           randomUUID(),
           [a, b][i],
@@ -61,32 +61,32 @@ test("open WebSocket stops private delivery after grant or session revocation", 
       );
     await owner.query("BEGIN");
     await owner.query(
-      "INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+      "INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
       [invitation, a, createHash("sha256").update(randomUUID()).digest("hex")],
     );
     await owner.query(
-      "UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
       [invitation, b],
     );
     await owner.query(
-      "UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+      "UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
       [invitation],
     );
     await owner.query(
-      "INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)",
+      "INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)",
       [space, invitation],
     );
     await owner.query(
-      "INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
+      "INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
       [space, a, b],
     );
     await owner.query("COMMIT");
     await owner.query(
-      "INSERT INTO m10.resources(id,module,kind,owner_id) VALUES ($1,'M01','channel_poc',$3),($2,'M02','channel_child_poc',$3)",
+      "INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ($1,'M01','channel_poc',$3),($2,'M02','channel_child_poc',$3)",
       [resource, child, a],
     );
     await owner.query(
-      "INSERT INTO m10.resource_links(source_id,target_id,relation) VALUES ($1,$2,'embedded')",
+      "INSERT INTO account_platform.resource_links(source_id,target_id,relation) VALUES ($1,$2,'embedded')",
       [resource, child],
     );
     server.listen(0, "127.0.0.1");
@@ -130,7 +130,7 @@ test("open WebSocket stops private delivery after grant or session revocation", 
       ownerMessages.push(Buffer.from(data as Buffer)),
     );
     await owner.query(
-      "INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
+      "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
       [grant, resource, a, b, space],
     );
     await rejected(child, 1); // Parent Viewer does not authorize linked Private child.
@@ -168,7 +168,7 @@ test("open WebSocket stops private delivery after grant or session revocation", 
     expect((await writerClosed)[0]).toBe(1008);
     const ownerClosed = once(first, "close");
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1 AND revoked_at IS NULL",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=$1 AND revoked_at IS NULL",
       [a],
     );
     await channel.revalidate();
@@ -181,7 +181,7 @@ test("open WebSocket stops private delivery after grant or session revocation", 
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await owner.query("ROLLBACK");
     await owner.query(
-      "UPDATE m10.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
+      "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE account_id=ANY($1::uuid[]) AND revoked_at IS NULL",
       [[a, b]],
     );
     await db.close();

@@ -135,44 +135,52 @@ export class PrivateStorage {
       let received = 0;
       let pending: Uint8Array | undefined;
       let pendingOffset = 0;
-      const countedBody = new ReadableStream<Uint8Array>({
-        async pull(controller) {
-          try {
-            if (pending) {
-              const end = Math.min(pendingOffset + storageStreamChunkBytes, pending.byteLength);
-              controller.enqueue(pending.subarray(pendingOffset, end));
+      const countedBody = new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            try {
+              if (pending) {
+                const end = Math.min(
+                  pendingOffset + storageStreamChunkBytes,
+                  pending.byteLength,
+                );
+                controller.enqueue(pending.subarray(pendingOffset, end));
+                pendingOffset = end;
+                if (pendingOffset === pending.byteLength) {
+                  pending = undefined;
+                  pendingOffset = 0;
+                }
+                return;
+              }
+              const part = await reader!.read();
+              if (part.done) {
+                if (received !== address.byte_size)
+                  throw new Error("Unexpected stream length");
+                controller.close();
+                return;
+              }
+              received += part.value.byteLength;
+              if (received > address.byte_size)
+                throw new Error("Stream exceeds declared length");
+              hash.update(part.value);
+              pending = part.value;
+              const end = Math.min(storageStreamChunkBytes, pending.byteLength);
+              controller.enqueue(pending.subarray(0, end));
               pendingOffset = end;
               if (pendingOffset === pending.byteLength) {
                 pending = undefined;
                 pendingOffset = 0;
               }
-              return;
+            } catch (error) {
+              controller.error(error);
             }
-            const part = await reader!.read();
-            if (part.done) {
-              if (received !== address.byte_size) throw new Error("Unexpected stream length");
-              controller.close();
-              return;
-            }
-            received += part.value.byteLength;
-            if (received > address.byte_size) throw new Error("Stream exceeds declared length");
-            hash.update(part.value);
-            pending = part.value;
-            const end = Math.min(storageStreamChunkBytes, pending.byteLength);
-            controller.enqueue(pending.subarray(0, end));
-            pendingOffset = end;
-            if (pendingOffset === pending.byteLength) {
-              pending = undefined;
-              pendingOffset = 0;
-            }
-          } catch (error) {
-            controller.error(error);
-          }
+          },
+          async cancel(reason) {
+            await reader?.cancel(reason).catch(() => undefined);
+          },
         },
-        async cancel(reason) {
-          await reader?.cancel(reason).catch(() => undefined);
-        },
-      }, { highWaterMark: 1 });
+        { highWaterMark: 1 },
+      );
       const abort = signal
         ? AbortSignal.any([signal, AbortSignal.timeout(30_000)])
         : AbortSignal.timeout(30_000);
@@ -180,7 +188,7 @@ export class PrivateStorage {
       if (!credential || /[\r\n]/.test(credential)) throw new Error();
       const response = await fetch(
         `${this.base}/object/${address.bucket}/${address.object_key}`,
-        ({
+        {
           method: "POST",
           headers: {
             Authorization: `Bearer ${credential}`,
@@ -193,10 +201,13 @@ export class PrivateStorage {
           cache: "no-store",
           redirect: "error",
           signal: abort,
-        } as RequestInit & { duplex: "half" }),
+        } as RequestInit & { duplex: "half" },
       );
       await response.body?.cancel();
-      if (![200, 201, 400, 409].includes(response.status) || received !== address.byte_size)
+      if (
+        ![200, 201, 400, 409].includes(response.status) ||
+        received !== address.byte_size
+      )
         throw new Error();
       const location = { ...address, sha256: hash.digest("hex") };
       await this.verify(location, abort);
@@ -251,17 +262,25 @@ export class PrivateStorage {
         let missing = false;
         try {
           const body: unknown = await response.json();
-          missing = !!body && typeof body === "object" &&
+          missing =
+            !!body &&
+            typeof body === "object" &&
             (("statusCode" in body && body.statusCode === "404") ||
-             ("code" in body && body.code === "NoSuchKey"));
-        } catch { throw new StorageUnavailableError(); }
+              ("code" in body && body.code === "NoSuchKey"));
+        } catch {
+          throw new StorageUnavailableError();
+        }
         if (missing) throw new StorageObjectUnavailableError();
         throw new StorageUnavailableError();
       }
       source = response.body?.getReader();
-      if (response.status !== 200 || !source) throw new StorageUnavailableError();
+      if (response.status !== 200 || !source)
+        throw new StorageUnavailableError();
       const length = response.headers.get("content-length");
-      if (length !== null && (!/^\d+$/.test(length) || Number(length) !== location.byte_size))
+      if (
+        length !== null &&
+        (!/^\d+$/.test(length) || Number(length) !== location.byte_size)
+      )
         throw new StorageObjectUnavailableError();
       const hash = createHash("sha256");
       let received = 0;
@@ -269,49 +288,65 @@ export class PrivateStorage {
       const maxBytes = this.maxBytes;
       let pending: Uint8Array | undefined;
       let pendingOffset = 0;
-      return new ReadableStream<Uint8Array>({
-        async pull(controller) {
-          try {
-            if (pending) {
-              const end = Math.min(pendingOffset + storageStreamChunkBytes, pending.byteLength);
-              controller.enqueue(pending.subarray(pendingOffset, end));
+      return new ReadableStream<Uint8Array>(
+        {
+          async pull(controller) {
+            try {
+              if (pending) {
+                const end = Math.min(
+                  pendingOffset + storageStreamChunkBytes,
+                  pending.byteLength,
+                );
+                controller.enqueue(pending.subarray(pendingOffset, end));
+                pendingOffset = end;
+                if (pendingOffset === pending.byteLength) {
+                  pending = undefined;
+                  pendingOffset = 0;
+                }
+                return;
+              }
+              const part = await sourceReader.read();
+              if (part.done) {
+                if (
+                  received !== location.byte_size ||
+                  hash.digest("hex") !== location.sha256
+                )
+                  throw new StorageObjectUnavailableError();
+                controller.close();
+                return;
+              }
+              received += part.value.byteLength;
+              if (received > location.byte_size || received > maxBytes)
+                throw new StorageObjectUnavailableError();
+              hash.update(part.value);
+              pending = part.value;
+              const end = Math.min(storageStreamChunkBytes, pending.byteLength);
+              controller.enqueue(pending.subarray(0, end));
               pendingOffset = end;
               if (pendingOffset === pending.byteLength) {
                 pending = undefined;
                 pendingOffset = 0;
               }
-              return;
+            } catch (error) {
+              controller.error(
+                error instanceof StorageObjectUnavailableError
+                  ? error
+                  : new StorageUnavailableError(),
+              );
             }
-            const part = await sourceReader.read();
-            if (part.done) {
-              if (received !== location.byte_size || hash.digest("hex") !== location.sha256)
-                throw new StorageObjectUnavailableError();
-              controller.close();
-              return;
-            }
-            received += part.value.byteLength;
-            if (received > location.byte_size || received > maxBytes)
-              throw new StorageObjectUnavailableError();
-            hash.update(part.value);
-            pending = part.value;
-            const end = Math.min(storageStreamChunkBytes, pending.byteLength);
-            controller.enqueue(pending.subarray(0, end));
-            pendingOffset = end;
-            if (pendingOffset === pending.byteLength) {
-              pending = undefined;
-              pendingOffset = 0;
-            }
-          } catch (error) {
-            controller.error(error instanceof StorageObjectUnavailableError ? error : new StorageUnavailableError());
-          }
+          },
+          async cancel(reason) {
+            await sourceReader.cancel(reason).catch(() => undefined);
+          },
         },
-        async cancel(reason) {
-          await sourceReader.cancel(reason).catch(() => undefined);
-        },
-      }, { highWaterMark: 1 });
+        { highWaterMark: 1 },
+      );
     } catch (error) {
       await source?.cancel().catch(() => undefined);
-      if (error instanceof StorageObjectUnavailableError || error instanceof StorageUnavailableError)
+      if (
+        error instanceof StorageObjectUnavailableError ||
+        error instanceof StorageUnavailableError
+      )
         throw error;
       throw new StorageUnavailableError();
     }

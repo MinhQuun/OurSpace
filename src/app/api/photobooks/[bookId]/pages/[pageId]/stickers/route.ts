@@ -17,3 +17,17 @@ export async function POST(
     photobooks: auth.photobook,
   }).pageStickerPOST(request, bookId, pageId);
 }
+
+export async function PATCH(
+  request: NextRequest,
+  context: { params: Promise<{ bookId: string; pageId: string }> },
+) {
+  const { bookId, pageId } = await context.params;
+  const auth = authRuntime();
+  return photobookHttpHandler({
+    origin: auth.origin,
+    sessions: auth.sessions,
+    budgets: auth.pairing,
+    photobooks: auth.photobook,
+  }).pageStickerPATCH(request, bookId, pageId);
+}

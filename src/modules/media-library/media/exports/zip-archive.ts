@@ -21,7 +21,6 @@ function crc32(bytes: Uint8Array) {
   return (checksum ^ 0xffffffff) >>> 0;
 }
 
-
 export async function inspectStoredZipSource(
   stream: ReadableStream<Uint8Array>,
 ): Promise<{ checksum: number; byteSize: number }> {
@@ -66,7 +65,9 @@ export function createStoredZip(entries: ZipEntry[], maxBytes: number): Buffer {
       typeof entry.name !== "string" ||
       !/^[A-Za-z0-9._/-]{1,180}$/.test(entry.name) ||
       entry.name.startsWith("/") ||
-      entry.name.split("/").some((part) => part === "" || part === "." || part === "..") ||
+      entry.name
+        .split("/")
+        .some((part) => part === "" || part === "." || part === "..") ||
       names.has(entry.name) ||
       !(entry.bytes instanceof Uint8Array)
     )
@@ -127,10 +128,10 @@ export function createStoredZip(entries: ZipEntry[], maxBytes: number): Buffer {
   end.writeUInt32LE(offset, 16);
   end.writeUInt16LE(0, 20);
   const archive = Buffer.concat([...localParts, ...centralParts, end]);
-  if (archive.byteLength > maxBytes) throw new Error("Export archive too large");
+  if (archive.byteLength > maxBytes)
+    throw new Error("Export archive too large");
   return archive;
 }
-
 
 const zipChunkBytes = 64 * 1024;
 
@@ -146,23 +147,33 @@ export function createStoredZipStream(
     !Number.isSafeInteger(maxBytes) ||
     maxBytes < 1 ||
     maxBytes > 524288000
-  ) throw new Error("Invalid export archive");
+  )
+    throw new Error("Invalid export archive");
 
   const names = new Set<string>();
-  const localParts: Array<{ header: Buffer; payload: Uint8Array | ZipStreamSource }> = [];
+  const localParts: Array<{
+    header: Buffer;
+    payload: Uint8Array | ZipStreamSource;
+  }> = [];
   const centralParts: Buffer[] = [];
   let offset = 0;
   let centralSize = 0;
   for (const entry of entries) {
     const isStream = !!entry && "open" in entry;
     const payloadSize = isStream ? entry.byteSize : entry?.bytes?.byteLength;
-    const checksum = isStream ? entry.checksum : entry?.bytes instanceof Uint8Array ? crc32(entry.bytes) : -1;
+    const checksum = isStream
+      ? entry.checksum
+      : entry?.bytes instanceof Uint8Array
+        ? crc32(entry.bytes)
+        : -1;
     if (
       !entry ||
       typeof entry.name !== "string" ||
       !/^[A-Za-z0-9._/-]{1,180}$/.test(entry.name) ||
       entry.name.startsWith("/") ||
-      entry.name.split("/").some((part) => part === "" || part === "." || part === "..") ||
+      entry.name
+        .split("/")
+        .some((part) => part === "" || part === "." || part === "..") ||
       names.has(entry.name) ||
       !Number.isSafeInteger(payloadSize) ||
       payloadSize < 0 ||
@@ -172,7 +183,8 @@ export function createStoredZipStream(
       checksum > 0xffffffff ||
       (isStream && typeof entry.open !== "function") ||
       (!isStream && !(entry.bytes instanceof Uint8Array))
-    ) throw new Error("Invalid export entry");
+    )
+      throw new Error("Invalid export entry");
     names.add(entry.name);
     const name = Buffer.from(entry.name, "utf8");
     if (offset + payloadSize > maxBytes)
@@ -228,11 +240,14 @@ export function createStoredZipStream(
   const byteSize = offset + centralSize + end.byteLength;
   if (byteSize > maxBytes) throw new Error("Export archive too large");
 
-  type Part = { bytes: Uint8Array; chunked: boolean } | { source: ZipStreamSource };
+  type Part =
+    | { bytes: Uint8Array; chunked: boolean }
+    | { source: ZipStreamSource };
   const parts: Part[] = [];
   for (const entry of localParts) {
     parts.push({ bytes: entry.header, chunked: false });
-    if (entry.payload instanceof Uint8Array) parts.push({ bytes: entry.payload, chunked: true });
+    if (entry.payload instanceof Uint8Array)
+      parts.push({ bytes: entry.payload, chunked: true });
     else parts.push({ source: entry.payload });
   }
   for (const part of centralParts) parts.push({ bytes: part, chunked: false });
@@ -243,56 +258,69 @@ export function createStoredZipStream(
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let sourceReceived = 0;
   let sourceChecksum = 0xffffffff;
-  const stream = new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        while (partIndex < parts.length) {
-          const part = parts[partIndex]!;
-          if ("source" in part) {
-            const source = part.source;
-            if (!reader) {
-              reader = (await source.open()).getReader();
-              sourceReceived = 0;
-              sourceChecksum = 0xffffffff;
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        try {
+          while (partIndex < parts.length) {
+            const part = parts[partIndex]!;
+            if ("source" in part) {
+              const source = part.source;
+              if (!reader) {
+                reader = (await source.open()).getReader();
+                sourceReceived = 0;
+                sourceChecksum = 0xffffffff;
+              }
+              const next = await reader.read();
+              if (!next.done) {
+                sourceReceived += next.value.byteLength;
+                if (sourceReceived > source.byteSize)
+                  throw new Error("ZIP source exceeds declared size");
+                for (const byte of next.value)
+                  sourceChecksum =
+                    crcTable[(sourceChecksum ^ byte) & 0xff]! ^
+                    (sourceChecksum >>> 8);
+                controller.enqueue(next.value);
+                return;
+              }
+              reader.releaseLock();
+              reader = undefined;
+              if (
+                sourceReceived !== source.byteSize ||
+                (sourceChecksum ^ 0xffffffff) >>> 0 !== source.checksum
+              )
+                throw new Error("ZIP source integrity mismatch");
+              partIndex++;
+              continue;
             }
-            const next = await reader.read();
-            if (!next.done) {
-              sourceReceived += next.value.byteLength;
-              if (sourceReceived > source.byteSize)
-                throw new Error("ZIP source exceeds declared size");
-              for (const byte of next.value)
-                sourceChecksum = crcTable[(sourceChecksum ^ byte) & 0xff]! ^ (sourceChecksum >>> 8);
-              controller.enqueue(next.value);
-              return;
+            const remaining = part.bytes.byteLength - partOffset;
+            const size = part.chunked
+              ? Math.min(remaining, zipChunkBytes)
+              : remaining;
+            if (size > 0)
+              controller.enqueue(
+                part.bytes.subarray(partOffset, partOffset + size),
+              );
+            partOffset += size;
+            if (partOffset === part.bytes.byteLength) {
+              partIndex++;
+              partOffset = 0;
             }
-            reader.releaseLock();
-            reader = undefined;
-            if (sourceReceived !== source.byteSize || ((sourceChecksum ^ 0xffffffff) >>> 0) !== source.checksum)
-              throw new Error("ZIP source integrity mismatch");
-            partIndex++;
-            continue;
+            return;
           }
-          const remaining = part.bytes.byteLength - partOffset;
-          const size = part.chunked ? Math.min(remaining, zipChunkBytes) : remaining;
-          if (size > 0) controller.enqueue(part.bytes.subarray(partOffset, partOffset + size));
-          partOffset += size;
-          if (partOffset === part.bytes.byteLength) {
-            partIndex++;
-            partOffset = 0;
-          }
-          return;
+          controller.close();
+        } catch (error) {
+          controller.error(error);
         }
-        controller.close();
-      } catch (error) {
-        controller.error(error);
-      }
+      },
+      async cancel(reason) {
+        partIndex = parts.length;
+        await reader?.cancel(reason).catch(() => undefined);
+        reader?.releaseLock();
+        reader = undefined;
+      },
     },
-    async cancel(reason) {
-      partIndex = parts.length;
-      await reader?.cancel(reason).catch(() => undefined);
-      reader?.releaseLock();
-      reader = undefined;
-    },
-  }, { highWaterMark: 1 });
+    { highWaterMark: 1 },
+  );
   return { stream, byteSize };
 }

@@ -17,13 +17,13 @@ test("M02 editor previews, resets, saves an immutable version, and lets the view
   let originalKey: string | undefined;
   try {
     for (let i = 0; i < users.length; i++) {
-      await db.query("INSERT INTO m10.accounts(id,state) VALUES ($1,'active')", [users[i]]);
-      await db.query("INSERT INTO m10.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[i], users[i], createHash("sha256").update(tokens[i]).digest("hex")]);
+      await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [users[i]]);
+      await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[i], users[i], createHash("sha256").update(tokens[i]).digest("hex")]);
     }
     const original = await sharp({ create: { width: 100, height: 80, channels: 3, background: "#306090" } }).png().toBuffer();
     originalKey = randomUUID();
     mediaId = (await db.query("SELECT app_internal.register_media($1,gen_random_uuid(),'Editor fixture.png','image/png','media',$2,$3,$4) AS id", [ownerHash, originalKey, original.byteLength, createHash("sha256").update(original).digest("hex")])).rows[0].id;
-    await db.query("UPDATE m02.media SET original_name='Editor fixture.png' WHERE id=$1", [mediaId]);
+    await db.query("UPDATE media_library.media SET original_name='Editor fixture.png' WHERE id=$1", [mediaId]);
     expect((await request.post(`http://127.0.0.1:55435/object/media/${originalKey}`, { headers: storageHeaders, data: original })).ok()).toBe(true);
     expect((await db.query("SELECT * FROM app_internal.read_media_preview_source($1,$2)", [ownerHash, mediaId])).rows).toHaveLength(1);
     expect((await request.get(`http://127.0.0.1:55435/object/media/${originalKey}`, { headers: { Authorization: storageHeaders.Authorization } })).status()).toBe(200);
@@ -96,7 +96,7 @@ test("M02 editor previews, resets, saves an immutable version, and lets the view
     expect(commands).toHaveLength(2);
     expect(JSON.parse(commands[0])).toEqual(JSON.parse(commands[1]));
     await expect.poll(() => viewer.locator("img").evaluate((node) => (node as HTMLImageElement).naturalWidth)).toBe(80);
-    const stored = await db.query("SELECT v.id,v.state,v.recipe,b.byte_size,b.sha256,b.object_key FROM m02.media_variants v JOIN app_internal.binary_objects b ON b.id=v.id WHERE v.media_id=$1", [mediaId]);
+    const stored = await db.query("SELECT v.id,v.state,v.recipe,b.byte_size,b.sha256,b.object_key FROM media_library.media_variants v JOIN app_internal.binary_objects b ON b.id=v.id WHERE v.media_id=$1", [mediaId]);
     expect(stored.rows).toHaveLength(1);
     expect(stored.rows[0]).toMatchObject({ state: "ready", recipe: JSON.parse(commands[0]).recipe });
     expect((await db.query("SELECT row_to_json(b) AS value FROM app_internal.binary_objects b WHERE b.resource_id=$1 AND b.purpose='original'", [mediaId])).rows[0].value).toEqual(originalBinding);
@@ -109,12 +109,12 @@ test("M02 editor previews, resets, saves an immutable version, and lets the view
 
     const invitation = randomUUID(), space = randomUUID();
     await db.query("BEGIN");
-    await db.query("INSERT INTO m10.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, users[0], createHash("sha256").update(randomBytes(32)).digest("hex")]);
-    await db.query("UPDATE m10.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, users[1]]);
-    await db.query("UPDATE m10.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
-    await db.query("INSERT INTO m10.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
-    await db.query("INSERT INTO m10.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, users[0], users[1]]);
-    await db.query("INSERT INTO m10.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')", [randomUUID(), mediaId, users[0], users[1], space]);
+    await db.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, users[0], createHash("sha256").update(randomBytes(32)).digest("hex")]);
+    await db.query("UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, users[1]]);
+    await db.query("UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+    await db.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
+    await db.query("INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, users[0], users[1]]);
+    await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')", [randomUUID(), mediaId, users[0], users[1], space]);
     await db.query("COMMIT");
     await context.addCookies([{ name: "ourspace_session", value: `${sessions[1]}:${tokens[1]}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
     await page.reload();
@@ -130,9 +130,9 @@ test("M02 editor previews, resets, saves an immutable version, and lets the view
     await viewerPanel.getByLabel("Chọn phiên bản ảnh", { exact: true }).selectOption(stored.rows[0].id);
     await expect.poll(() => viewerOnly.locator("img").evaluate((node) => (node as HTMLImageElement).naturalWidth)).toBe(80);
   } finally {
-    await db.query("UPDATE m10.sessions SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE account_id=ANY($1::uuid[])", [users]);
+    await db.query("UPDATE account_platform.sessions SET revoked_at=coalesce(revoked_at,clock_timestamp()) WHERE account_id=ANY($1::uuid[])", [users]);
     if (mediaId) {
-      const keys = (await db.query("SELECT object_key FROM app_internal.binary_objects WHERE resource_id=$1 OR id IN (SELECT id FROM m02.media_variants WHERE media_id=$1)", [mediaId])).rows.map((row) => row.object_key);
+      const keys = (await db.query("SELECT object_key FROM app_internal.binary_objects WHERE resource_id=$1 OR id IN (SELECT id FROM media_library.media_variants WHERE media_id=$1)", [mediaId])).rows.map((row) => row.object_key);
       if (keys.length) await request.delete("http://127.0.0.1:55435/object/media", { headers: storageHeaders, data: { prefixes: keys } });
     }
     await db.end();

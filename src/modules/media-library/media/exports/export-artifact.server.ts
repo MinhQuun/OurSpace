@@ -17,9 +17,16 @@ export class MediaExportArtifactService {
     private readonly storage: PrivateStorage,
   ) {}
 
-  async read(session: string, jobId: string, partNumber = 0, signal?: AbortSignal) {
-    if (!/^[A-Za-z0-9_-]{43}$/.test(session) ||
-      Buffer.from(session, "base64url").toString("base64url") !== session)
+  async read(
+    session: string,
+    jobId: string,
+    partNumber = 0,
+    signal?: AbortSignal,
+  ) {
+    if (
+      !/^[A-Za-z0-9_-]{43}$/.test(session) ||
+      Buffer.from(session, "base64url").toString("base64url") !== session
+    )
       return null;
     const sessionHash = createHash("sha256").update(session).digest("hex");
     if (!Number.isSafeInteger(partNumber) || partNumber < 0) return null;
@@ -28,7 +35,9 @@ export class MediaExportArtifactService {
         partNumber === 0
           ? "SELECT bucket,object_key,byte_size,sha256,expires_at FROM app_internal.read_media_export_artifact($1,$2)"
           : "SELECT bucket,object_key,byte_size,sha256,expires_at FROM app_internal.read_media_export_artifact_part($1,$2,$3)",
-        partNumber === 0 ? [sessionHash, jobId] : [sessionHash, jobId, partNumber],
+        partNumber === 0
+          ? [sessionHash, jobId]
+          : [sessionHash, jobId, partNumber],
       );
     const first = (await query()).rows[0];
     if (!first || signal?.aborted) return null;
@@ -42,14 +51,20 @@ export class MediaExportArtifactService {
     if (signal?.aborted) return null;
     const latest = (await query()).rows[0];
     if (
-      !latest || latest.bucket !== first.bucket ||
+      !latest ||
+      latest.bucket !== first.bucket ||
       latest.object_key !== first.object_key ||
       Number(latest.byte_size) !== location.byte_size ||
       latest.sha256 !== location.sha256 ||
       new Date(latest.expires_at).getTime() <= Date.now()
-    ) return null;
+    )
+      return null;
     const stream = await this.storage.openReadStream(location, signal);
     if (signal?.aborted) return null;
-    return { stream, byteSize: location.byte_size, expiresAt: new Date(latest.expires_at) };
+    return {
+      stream,
+      byteSize: location.byte_size,
+      expiresAt: new Date(latest.expires_at),
+    };
   }
 }

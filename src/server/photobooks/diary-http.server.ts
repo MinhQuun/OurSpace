@@ -16,7 +16,10 @@ const json = (value: unknown, status = 200) =>
   });
 
 async function body(request: NextRequest): Promise<unknown> {
-  if (request.headers.get("content-type")?.split(";")[0].trim() !== "application/json")
+  if (
+    request.headers.get("content-type")?.split(";")[0].trim() !==
+    "application/json"
+  )
     throw new AuthProviderError("invalid_input");
   const reader = request.body?.getReader();
   if (!reader) throw new AuthProviderError("invalid_input");
@@ -50,7 +53,18 @@ export function diaryHttpHandler(deps: {
   origin: string;
   sessions: Pick<SessionService, "actor">;
   budgets: Pick<PairingService, "consumeRequest">;
-  diary: Pick<DiaryService, "create" | "list" | "detail" | "update" | "publish" | "mediaLinks" | "attachMedia" | "unlinkMedia" | "createPhotobookSnapshot">;
+  diary: Pick<
+    DiaryService,
+    | "create"
+    | "list"
+    | "detail"
+    | "update"
+    | "publish"
+    | "mediaLinks"
+    | "attachMedia"
+    | "unlinkMedia"
+    | "createPhotobookSnapshot"
+  >;
 }) {
   type Access =
     | { kind: "denied"; response: NextResponse }
@@ -64,17 +78,25 @@ export function diaryHttpHandler(deps: {
     const origin = request.headers.get("origin");
     if (
       request.headers.get("sec-fetch-site") === "cross-site" ||
-      (write ? origin !== deps.origin : origin !== null && origin !== deps.origin)
+      (write
+        ? origin !== deps.origin
+        : origin !== null && origin !== deps.origin)
     )
       return { kind: "denied", response: json({ error: "forbidden" }, 403) };
     const match = /^[0-9a-f-]{36}:([A-Za-z0-9_-]{43})$/.exec(
       request.cookies.get("ourspace_session")?.value ?? "",
     );
     if (!match || !(await deps.sessions.actor(match[1])))
-      return { kind: "denied", response: json({ error: "unauthenticated" }, 401) };
+      return {
+        kind: "denied",
+        response: json({ error: "unauthenticated" }, 401),
+      };
     const budget = await deps.budgets.consumeRequest(match[1], action);
     if (!budget.allowed) {
-      const response = json({ error: "rate_limited", retryAfter: budget.retry_after }, 429);
+      const response = json(
+        { error: "rate_limited", retryAfter: budget.retry_after },
+        429,
+      );
       response.headers.set("Retry-After", String(budget.retry_after));
       return { kind: "denied", response };
     }
@@ -82,10 +104,17 @@ export function diaryHttpHandler(deps: {
   }
 
   function failure(error: unknown) {
-    const reason = error instanceof AuthProviderError ? error.kind : "unavailable";
+    const reason =
+      error instanceof AuthProviderError ? error.kind : "unavailable";
     return json(
       { error: reason },
-      reason === "invalid_input" ? 400 : reason === "denied" ? 403 : reason === "conflict" ? 409 : 503,
+      reason === "invalid_input"
+        ? 400
+        : reason === "denied"
+          ? 403
+          : reason === "conflict"
+            ? 409
+            : 503,
     );
   }
 
@@ -96,18 +125,23 @@ export function diaryHttpHandler(deps: {
         if (access.kind === "denied") return access.response;
         const params = request.nextUrl.searchParams;
         const keys = [...params.keys()];
-        const allowed = keys.every((key) => key === "beforeEventDate" || key === "beforeId");
+        const allowed = keys.every(
+          (key) => key === "beforeEventDate" || key === "beforeId",
+        );
         const beforeEventDate = params.get("beforeEventDate");
         const beforeId = params.get("beforeId");
         if (
           !allowed ||
           (beforeEventDate === null) !== (beforeId === null) ||
-          (beforeEventDate !== null && params.getAll("beforeEventDate").length !== 1) ||
+          (beforeEventDate !== null &&
+            params.getAll("beforeEventDate").length !== 1) ||
           (beforeId !== null && params.getAll("beforeId").length !== 1)
-        ) return json({ error: "invalid_input" }, 400);
-        const cursor = beforeEventDate !== null && beforeId !== null
-          ? { eventDate: beforeEventDate, id: beforeId }
-          : undefined;
+        )
+          return json({ error: "invalid_input" }, 400);
+        const cursor =
+          beforeEventDate !== null && beforeId !== null
+            ? { eventDate: beforeEventDate, id: beforeId }
+            : undefined;
         return json(await deps.diary.list(access.session, cursor));
       } catch (error) {
         return failure(error);
@@ -117,8 +151,12 @@ export function diaryHttpHandler(deps: {
       try {
         const access = await authorize(request, "diary_entry_create", true);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
-        return json(await deps.diary.create(access.session, await body(request)), 201);
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        return json(
+          await deps.diary.create(access.session, await body(request)),
+          201,
+        );
       } catch (error) {
         return failure(error);
       }
@@ -127,7 +165,8 @@ export function diaryHttpHandler(deps: {
       try {
         const access = await authorize(request, "diary_entry_read", false);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
         const entry = await deps.diary.detail(access.session, entryId);
         return entry ? json({ entry }) : json({ error: "not_found" }, 404);
       } catch (error) {
@@ -138,8 +177,11 @@ export function diaryHttpHandler(deps: {
       try {
         const access = await authorize(request, "diary_entry_edit", true);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
-        return json(await deps.diary.update(access.session, entryId, await body(request)));
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        return json(
+          await deps.diary.update(access.session, entryId, await body(request)),
+        );
       } catch (error) {
         return failure(error);
       }
@@ -148,8 +190,15 @@ export function diaryHttpHandler(deps: {
       try {
         const access = await authorize(request, "diary_entry_publish", true);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
-        return json(await deps.diary.publish(access.session, entryId, await body(request)));
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        return json(
+          await deps.diary.publish(
+            access.session,
+            entryId,
+            await body(request),
+          ),
+        );
       } catch (error) {
         return failure(error);
       }
@@ -159,34 +208,63 @@ export function diaryHttpHandler(deps: {
       try {
         const access = await authorize(request, "diary_entry_read", false);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
-        return json({ media: await deps.diary.mediaLinks(access.session, entryId) });
-      } catch (error) { return failure(error); }
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        return json({
+          media: await deps.diary.mediaLinks(access.session, entryId),
+        });
+      } catch (error) {
+        return failure(error);
+      }
     },
     async mediaPOST(request: NextRequest, entryId: string) {
       try {
         const access = await authorize(request, "diary_entry_edit", true);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
-        return json(await deps.diary.attachMedia(access.session, entryId, await body(request)), 201);
-      } catch (error) { return failure(error); }
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        return json(
+          await deps.diary.attachMedia(
+            access.session,
+            entryId,
+            await body(request),
+          ),
+          201,
+        );
+      } catch (error) {
+        return failure(error);
+      }
     },
     async mediaDELETE(request: NextRequest, entryId: string) {
       try {
         const access = await authorize(request, "diary_entry_edit", true);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
-        return json(await deps.diary.unlinkMedia(access.session, entryId, await body(request)));
-      } catch (error) { return failure(error); }
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        return json(
+          await deps.diary.unlinkMedia(
+            access.session,
+            entryId,
+            await body(request),
+          ),
+        );
+      } catch (error) {
+        return failure(error);
+      }
     },
 
     async snapshotPOST(request: NextRequest, entryId: string) {
       try {
         const access = await authorize(request, "diary_entry_edit", true);
         if (access.kind === "denied") return access.response;
-        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
         return json(
-          await deps.diary.createPhotobookSnapshot(access.session, entryId, await body(request)),
+          await deps.diary.createPhotobookSnapshot(
+            access.session,
+            entryId,
+            await body(request),
+          ),
           201,
         );
       } catch (error) {

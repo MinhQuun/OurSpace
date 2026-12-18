@@ -1,0 +1,106 @@
+---
+id: OS-5W9T7Y
+title: Stage05.90 — support Book cover theme and initial presentation choices
+status: in-progress
+priority: high
+labels:
+  - stage05
+  - m01
+  - p0
+  - scope-audit
+createdAt: '2026-12-12T23:08:00.088Z'
+updatedAt: '2026-12-18T08:24:05.631Z'
+timeSpent: 0
+spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
+fulfills:
+  - M01 PB-02
+  - M01 PB-03
+---
+# Stage05.90 — support Book cover theme and initial presentation choices
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+PB-02/03 §§4.2,5.4–5.5 require cover/theme/initial-template choices, explicit sharing choice and Book overview metadata/activity. Current create accepts title/description/orientation only. Implement the approved choices with Private default and deliberate sharing; preserve permission boundaries and defaults. Independently verified missing at99224cd by stage05_complete_review; requires source implementation, meaningful allow/deny and desktop/mobile evidence, independent review and final-source gates before completion.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Create flow offers a default cover or an explicitly selected, currently authorized M02 image; a private/revoked/deleted image is denied and never leaks in library or Overview.
+- [x] #2 Create flow offers Portrait/Landscape, a supported M01 theme, and a canonical initial template or blank Page; the created Book and opening Page reflect those choices atomically and retries do not duplicate either.
+- [ ] #3 Create flow remains Private by default; when the owner explicitly shares, it grants only the active partner and selected supported role after server-side space/account authorization.
+- [ ] #4 Authorized Book Overview and library cards show current cover/theme, owner/collaborators, Draft/Published state, dates, authorized Page count, publication version, and recent activity without exposing Draft/private Page data to viewers.
+- [ ] #5 Synthetic PostgreSQL/API allow-deny/idempotency tests and authenticated desktop/mobile create/Overview E2E pass for defaults, selected cover, theme/template, explicit sharing, revoked media, and role/privacy projections; independent review and final-source CI pass.
+<!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Trace current Book create/list/detail models, migration invariants, template catalog, media picker authorization, and share grant commands; map PB-02/03 required fields to existing authoritative services before choosing schema changes.
+2. Extend Book create as an idempotent private-by-default command for authorized cover media/default cover, theme, template/blank starting page, and explicit optional collaborator role; server rechecks owner, media use permission, and target account/space. Preserve current create form inputs across recoverable errors.
+3. Render selected cover/theme/orientation, owner/collaborators, state, dates, page count, publication version, and permitted recent activity in overview/cards without revealing private Draft/Page metadata to Viewers.
+4. Add synthetic PostgreSQL/API allow-deny and idempotency tests plus authenticated desktop/mobile create/overview E2E for defaults, valid choices, media revocation, explicit sharing, and role projections.
+5. Run lint/typecheck/unit/requirements/PostgreSQL/migration/build and M01 desktop/mobile E2E; request independent review and exact-source CI before closing ACs.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Quality #709 exact-source CI milestone: run `50014616358` on source/test SHA `4876238af38b405e30aaf2e05db69a3be8234859` passed lint, typecheck, unit, requirements, recovery artifact, audits, build, general E2E, DB setup/migration/seed, PostgreSQL integration (`npm run test:db`), and `db:runtime`. Storage startup is in progress. Task acceptance stays open pending its remaining focused evidence/review and final exact-source CI result.
+
+
+
+Quality #709 update: Storage startup and failure-propagation probe passed on exact source/test SHA `4876238af38b405e30aaf2e05db69a3be8234859`; Photobook privacy/responsive E2E is now running. No task acceptance was closed at this interim gate.
+
+
+
+Quality #709 final result (run `50014616358`, exact source/test `4876238af38b405e30aaf2e05db69a3be8234859`): setup through Storage/failure-propagation passed, including 49 unit files/275 tests and PostgreSQL integration. Photobook E2E failed 22 passed/2 failed/2 skipped: desktop Canvas DELETE expected 200 but received 409; mobile Publish remained disabled because disconnected presence session 2 reported unsaved changes while sessions 3 and 4 were last saved. Diary, recovery, sharing, later DB and auth gates were skipped. Local synthetic DB repeat passed 5/5. No AC was closed; synchronize/reproduce the E2E state before deciding whether product behavior needs change.
+
+Exact-source checkpoint 2026-12-17: source/test commit `8d6bb3984927303d20e8f9c5aff238dc7f92c23b` is pushed and remote verified. Quality #710 (`50020422345`) was manually dispatched from the authorized Stage 05 taskspace; GitHub API confirms workflow_dispatch, branch master, and exact head_sha. At note update, setup/checkout/toolchain/install passed and lint was running. No AC closed; CI and independent review remain pending.
+
+Quality #710 progress update: exact source remains `8d6bb3984927303d20e8f9c5aff238dc7f92c23b`. GitHub jobs API now shows setup, checkout, toolchain/install, lint, typecheck, unit, requirements, recovery artifact, repository/dependency audit, and npm audit passed; production build is in progress. No AC closed; exact-source downstream gates and independent review remain pending.
+
+Quality #710 progress update: exact source `8d6bb3984927303d20e8f9c5aff238dc7f92c23b`. GitHub jobs API confirms lint, typecheck, unit, requirements, recovery artifact, repository/dependency audit, npm audit, build, Playwright install, general E2E, DB start/migrate/seed passed. PostgreSQL integration (`npm run test:db`) is running; later M01-specific gates are pending. No AC closed.
+
+Quality #710 progress update: exact source `8d6bb3984927303d20e8f9c5aff238dc7f92c23b`. PostgreSQL integration (`npm run test:db`) has now passed after all previous setup, lint, typecheck, unit, requirements, audit, build, general E2E and migration/seed gates passed. `db:runtime` is in progress; Storage, failure-propagation, Photobook/Diary, recovery, sharing and auth gates remain pending. No AC closed.
+
+Quality #710 progress update: exact source `8d6bb3984927303d20e8f9c5aff238dc7f92c23b`. PostgreSQL integration, db:runtime, local Storage startup, and Photobook failure-propagation probe have passed. Photobook privacy/responsive E2E is in progress; Diary, recovery, sharing, later database and auth gates remain pending. No AC closed.
+
+
+2026-12-17 quality checkpoint: exact-source CI #710 (run 50020422345) passed Photobook privacy/responsive E2E after the previously recorded DB/runtime, Storage, and failure-propagation gates. Diary privacy/conflict-safe responsive E2E is now running. Task acceptance criteria/status remain unchanged; Stage 05 is not DONE.
+
+
+2026-12-17 quality checkpoint: exact-source CI #710 also passed Diary privacy/conflict-safe responsive E2E, isolated M01 database/asset recovery, Photobook sharing, test:database, auth:start, test:auth-env, and test:auth. test:auth-http is running. Acceptance criteria and task status remain unchanged; Stage 05 is not DONE.
+
+
+2026-12-17 final CI checkpoint: Quality workflow #710 completed SUCCESS on exact source/test SHA 8d6bb3984927303d20e8f9c5aff238dc7f92c23b (workflow_dispatch, run 50020422345). All setup, lint/typecheck/unit/requirements/audits/build, general E2E, full PostgreSQL, Photobook and Diary privacy/responsive E2E, isolated M01 recovery, sharing, database/auth tests, and cleanup steps passed. No task AC or task status changed; broader Stage 05 P0 remains open.
+
+
+
+2026-12-18 theme slice: Added a supported Book theme choice (classic default, warm, minimal) to the create form and an additive migration that persists the selected value atomically with the private Book/opening Page and command receipt. TypeScript service tests passed 54/54; `npm run lint`, `npm run typecheck`, and `npm run build` (111 routes) passed. Synthetic PostgreSQL `test_m01_photobook_create_persists_supported_theme_idempotently` passed 1/1, including selected theme/orientation, private grant default, same-command replay, conflicting retry denial, and unsupported-theme denial. Authenticated create/private-visibility E2E passed desktop/mobile 2/2 on synthetic `ourspace_stage05_library6`, after rebuilding so the production E2E server included the current theme selector. This verifies only a theme slice: cover choice, initial template selection, explicit sharing and full Overview metadata/activity are still outstanding. No task AC is checked and the task remains in progress; this slice has no independent review or exact-source CI yet.
+
+
+
+Source/test checkpoint: the verified theme slice and the first matching Docs/Knows evidence were committed together as `f35c1e61260ad3945a86ee37346850048d50b5af` (`feat(m01): persist photobook creation theme`). At note time, `origin/master` remains `ee98512567fba587d8e4d0e024662a9fc3cc29fd`; push and exact-source Quality CI are pending. Independent review is also pending, and the task remains in progress with all AC unchecked.
+
+
+
+2026-12-18 initial-template slice (local synthetic evidence): Added orientation-compatible selection from the canonical M01 template catalog to Photobook creation. The service resolves template IDs server-side and passes only catalog elements; migration 0276 seeds stable, freshly identified opening-page elements atomically with Book/Page creation, theme and idempotency receipt. Unit service tests passed 54/54; lint and typecheck passed; focused synthetic PostgreSQL test `test_m01_photobook_create_persists_supported_theme_idempotently` passed 1/1, covering selected `minimal-magazine`, persisted IDs, same-command replay, conflicting retry, and invalid fields/template. Authenticated create + private visibility + Reader/PDF E2E passed desktop/mobile 2/2 on synthetic database `ourspace_stage05_library6`; it verified the saved template ID and 3 unique canonical elements before exercising the existing flow. Build passed with 111 routes. AC2 is now locally checked. Cover selection, explicit creation-time sharing, full Overview metadata/activity, independent review, and exact-source CI for this slice remain open; no task closure.
+
+2026-12-18: PB-02 initial-template slice committed as bf803459be9fb4abc8debcd548f0674a02cedbc8 and fast-forward pushed; verified origin/master matches. Quality #714 succeeded on predecessor fb72b6c and does not cover this change. Quality #715 (run 50250566569, workflow_dispatch) is running on exact SHA bf803459be9fb4abc8debcd548f0674a02cedbc8. AC2 remains checked from local service, synthetic PostgreSQL, and fresh-DB authenticated create/Reader/PDF evidence; cover, sharing, Overview and review remain open.
+
+Quality #715 progress: GitHub jobs API confirms exact source/test SHA bf803459be9fb4abc8debcd548f0674a02cedbc8. Lint, typecheck, unit, requirements, recovery artifact, audits, build, general E2E, DB startup/migration/seed, PostgreSQL integration, and db:runtime all passed. Local Storage startup is in progress; Photobook/Diary/recovery/sharing/auth gates remain pending. No further AC or finding status changed.
+
+Quality #715 progress update: local Storage startup and Photobook E2E failure-propagation probe passed on exact source/test SHA bf803459be9fb4abc8debcd548f0674a02cedbc8. Photobook privacy/responsive E2E is now running; Diary, recovery, sharing, database/Auth gates remain pending. No acceptance criterion or finding status changed.
+
+Quality #715 exact-source progress: Photobook privacy/responsive E2E and Diary privacy/conflict-safe responsive E2E both passed after the earlier lint/typecheck/unit/requirements/audit/build/general E2E/DB/storage gates. Isolated M01 database and asset recovery is in progress; sharing and final database/Auth gates remain pending. Task/finding status unchanged.
+
+Quality #715 exact-source progress: isolated M01 database/asset recovery, Photobook sharing E2E, test:database, auth:start, and test:auth-env passed. test:auth is in progress; test:auth-http and final cleanup are pending. All listed code and M01-specific CI gates before auth passed; ACs/findings/status unchanged pending complete exact-source CI and review.
+
+Quality #715 exact-source progress: test:auth passed after all prior M01, DB and setup gates. test:auth-http is in progress; service cleanup steps are pending. No task acceptance/finding status changed before complete run and independent review.
+
+Quality #715 final exact-source result: run 50250566569, workflow_dispatch, head SHA bf803459be9fb4abc8debcd548f0674a02cedbc8, completed SUCCESS. GitHub jobs API confirms every gate and cleanup step succeeded, including PostgreSQL integration, Photobook/Diary privacy E2E, M01 recovery, sharing, test:database, auth and auth-http. This supports final-source CI for the template slice, but does not close AC1, AC3, AC4, AC5 or the task; cover, explicit initial sharing, full Overview and independent review remain open.
+
+2026-12-18 explicit creation-time sharing slice (local, uncommitted): added migration 0277 and a `shareRole` create choice (private by default; viewer/commenter/editor). The DB routine includes the role in the idempotency fingerprint, derives the only recipient from the authenticated actor's active paired space, rechecks/locks that space and active partner, and inserts the grant in the same transaction as Book/Page creation. No target account/space is accepted from the client. Focused evidence on current worktree: `npx vitest run src/modules/photobooks/service.test.ts` 54/54; migration integration `MigrationIntegrationTests.test_m01_photobook_create_persists_supported_theme_idempotently` 1/1 including private default, active partner editor grant, idempotent retry, unpaired denial, and invalid-input denials; lint, typecheck and build (111 routes) pass; new authenticated create-sharing E2E 2/2 (desktop/mobile) on fresh synthetic `ourspace_stage05_create_share_20261218`, including partner denial for private and editor access after explicit sharing. Exact SHA, independent review and final-source CI are pending, so no AC/status changed. The older full private-book E2E on the same synthetic DB reached an existing intermittent desktop Publish gate with a disconnected session reporting unsaved changes (task `OS-0S5FV9`); do not treat that run as passing. The focused create-sharing E2E is green on both devices.
+<!-- SECTION:NOTES:END -->
+

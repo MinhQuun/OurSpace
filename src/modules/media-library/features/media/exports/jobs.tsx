@@ -6,7 +6,13 @@ import styles from "./jobs.module.css";
 type Job = {
   id: string;
   scope: "selection" | "album" | "library";
-  status: "queued" | "processing" | "completed" | "failed" | "cancelled" | "expired";
+  status:
+    | "queued"
+    | "processing"
+    | "completed"
+    | "failed"
+    | "cancelled"
+    | "expired";
   item_count: number;
   exported_count: number;
   skipped_count: number;
@@ -47,10 +53,13 @@ export default function MediaExportJobs({
       variants: Array<{ id: string; mimeType: string; byteSize: number }>;
     }>
   >([]);
-  const [variantChoices, setVariantChoices] = useState<Record<string, string>>({});
+  const [variantChoices, setVariantChoices] = useState<Record<string, string>>(
+    {},
+  );
   const [variantsLoading, setVariantsLoading] = useState(false);
   const [variantsOpen, setVariantsOpen] = useState(false);
-  const canCreate = library || (albumId ? true : !!mediaIds?.length && mediaIds.length <= 100);
+  const canCreate =
+    library || (albumId ? true : !!mediaIds?.length && mediaIds.length <= 100);
   const canChooseVariants = !library && (!!albumId || !!mediaIds?.length);
 
   useEffect(() => {
@@ -66,10 +75,15 @@ export default function MediaExportJobs({
         if (!response.ok) throw new Error();
         const data = (await response.json()) as { jobs: Job[] };
         setJobs(data.jobs);
-        if (data.jobs.some((job) => job.status === "queued" || job.status === "processing"))
+        if (
+          data.jobs.some(
+            (job) => job.status === "queued" || job.status === "processing",
+          )
+        )
           timer = setTimeout(() => void load(), 2500);
       } catch {
-        if (!controller.signal.aborted) setError("Không tải được trạng thái gói xuất.");
+        if (!controller.signal.aborted)
+          setError("Không tải được trạng thái gói xuất.");
       }
     };
     void load();
@@ -103,7 +117,11 @@ export default function MediaExportJobs({
             media: Array<{
               id: string;
               title: string;
-              variants?: Array<{ id: string; mimeType: string; byteSize: number }>;
+              variants?: Array<{
+                id: string;
+                mimeType: string;
+                byteSize: number;
+              }>;
             }>;
             nextCursor: string | null;
           };
@@ -156,14 +174,21 @@ export default function MediaExportJobs({
     setError("");
     setMessage("");
     try {
-      const choices = Object.entries(variantChoices).map(([mediaId, variantId]) => ({
-        mediaId,
-        variantId,
-      }));
+      const choices = Object.entries(variantChoices).map(
+        ([mediaId, variantId]) => ({
+          mediaId,
+          variantId,
+        }),
+      );
       const body = library
         ? { commandId: crypto.randomUUID(), scope: "library" }
         : albumId
-          ? { commandId: crypto.randomUUID(), scope: "album", albumId, variantChoices: choices }
+          ? {
+              commandId: crypto.randomUUID(),
+              scope: "album",
+              albumId,
+              variantChoices: choices,
+            }
           : {
               commandId: crypto.randomUUID(),
               scope: "selection",
@@ -178,7 +203,9 @@ export default function MediaExportJobs({
         body: JSON.stringify(body),
       });
       if (!response.ok) throw new Error();
-      setMessage("Đã gửi yêu cầu. Gói sẽ xuất hiện ở trạng thái bên dưới khi sẵn sàng.");
+      setMessage(
+        "Đã gửi yêu cầu. Gói sẽ xuất hiện ở trạng thái bên dưới khi sẵn sàng.",
+      );
       setRefresh((value) => value + 1);
     } catch {
       setError("Không gửi được yêu cầu xuất. Hãy thử lại sau.");
@@ -215,7 +242,9 @@ export default function MediaExportJobs({
           <button
             type="button"
             disabled={variantsLoading || busy}
-            onClick={() => (variantsOpen ? setVariantsOpen(false) : void loadVariantChoices())}
+            onClick={() =>
+              variantsOpen ? setVariantsOpen(false) : void loadVariantChoices()
+            }
           >
             {variantsLoading
               ? "Đang tải phiên bản…"
@@ -224,7 +253,11 @@ export default function MediaExportJobs({
                 : "Chọn phiên bản xuất"}
           </button>
         )}
-        <button type="button" disabled={!canCreate || busy} onClick={() => void createExport()}>
+        <button
+          type="button"
+          disabled={!canCreate || busy}
+          onClick={() => void createExport()}
+        >
           {busy
             ? "Đang gửi…"
             : library
@@ -240,14 +273,17 @@ export default function MediaExportJobs({
         )}
         {library && (
           <span role="note">
-            Thư viện lớn được chia thành nhiều gói ZIP. Mỗi gói có thể tải trong 24 giờ sau khi hoàn
-            tất.
+            Thư viện lớn được chia thành nhiều gói ZIP. Mỗi gói có thể tải trong
+            24 giờ sau khi hoàn tất.
           </span>
         )}
       </div>
       {variantsOpen && (
         <div className={styles.variants} aria-label="Phiên bản cho gói xuất">
-          <p>Bản gốc có thể chứa EXIF/GPS. Chọn một bản đã xử lý nếu muốn xuất bản đó.</p>
+          <p>
+            Bản gốc có thể chứa EXIF/GPS. Chọn một bản đã xử lý nếu muốn xuất
+            bản đó.
+          </p>
           {variantItems.map((item) => (
             <label className={styles.variant} key={item.id}>
               <span>{item.title || item.id}</span>
@@ -292,7 +328,8 @@ export default function MediaExportJobs({
                 : {labels[job.status]}
               </span>
               <span>
-                {job.exported_count}/{job.item_count} đã đóng gói · {job.skipped_count} bỏ qua
+                {job.exported_count}/{job.item_count} đã đóng gói ·{" "}
+                {job.skipped_count} bỏ qua
               </span>
               {(job.status === "queued" || job.status === "processing") && (
                 <button
@@ -305,14 +342,18 @@ export default function MediaExportJobs({
               )}
               {job.status === "completed" &&
                 (job.parts ?? [])
-                  .filter((part) => new Date(part.expiresAt).getTime() > Date.now())
+                  .filter(
+                    (part) => new Date(part.expiresAt).getTime() > Date.now(),
+                  )
                   .map((part) => (
                     <a
                       key={part.partNumber}
                       href={`/api/media/export/${job.id}${part.partNumber ? `?part=${part.partNumber}` : ""}`}
                       download
                     >
-                      {job.scope === "library" ? `Tải gói ZIP ${part.partNumber}` : "Tải gói ZIP"}
+                      {job.scope === "library"
+                        ? `Tải gói ZIP ${part.partNumber}`
+                        : "Tải gói ZIP"}
                     </a>
                   ))}
             </li>

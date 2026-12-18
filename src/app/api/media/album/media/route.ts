@@ -100,26 +100,48 @@ export const POST = async (request: NextRequest) => {
 export const PATCH = async (request: NextRequest) => {
   try {
     const auth = authRuntime();
-    if (request.headers.get("sec-fetch-site") === "cross-site" ||
-        request.headers.get("origin") !== auth.origin)
+    if (
+      request.headers.get("sec-fetch-site") === "cross-site" ||
+      request.headers.get("origin") !== auth.origin
+    )
       return json({ error: "forbidden" }, 403);
     const match = /^[0-9a-f-]{36}:([A-Za-z0-9_-]{43})$/.exec(
       request.cookies.get("ourspace_session")?.value ?? "",
     );
     if (!match || !(await auth.sessions.actor(match[1])))
       return json({ error: "unauthenticated" }, 401);
-    const budget = await auth.pairing.consumeRequest(match[1], "media_album_update");
+    const budget = await auth.pairing.consumeRequest(
+      match[1],
+      "media_album_update",
+    );
     if (!budget.allowed) {
-      const response = json({ error: "rate_limited", retryAfter: budget.retry_after }, 429);
+      const response = json(
+        { error: "rate_limited", retryAfter: budget.retry_after },
+        429,
+      );
       response.headers.set("Retry-After", String(budget.retry_after));
       return response;
     }
-    return json(await auth.album.reorder(match[1], await body(request, 1_048_576)));
+    return json(
+      await auth.album.reorder(match[1], await body(request, 1_048_576)),
+    );
   } catch (error) {
-    const reason = error instanceof AuthProviderError ? error.kind :
-      error instanceof DatabaseUnavailableError ? error.reason : "unavailable";
-    return json({ error: reason }, reason === "invalid_input" ? 400 :
-      reason === "denied" ? 403 : reason === "conflict" ? 409 : 503);
+    const reason =
+      error instanceof AuthProviderError
+        ? error.kind
+        : error instanceof DatabaseUnavailableError
+          ? error.reason
+          : "unavailable";
+    return json(
+      { error: reason },
+      reason === "invalid_input"
+        ? 400
+        : reason === "denied"
+          ? 403
+          : reason === "conflict"
+            ? 409
+            : 503,
+    );
   }
 };
 export const DELETE = async (request: NextRequest) => {

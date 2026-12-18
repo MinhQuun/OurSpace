@@ -1,7 +1,7 @@
 ---
 id: OS-YJ2YWM
 title: Stage05.56 — guard Publish and browser exit for unsaved collaboration
-status: in-review
+status: done
 priority: high
 labels:
   - stage05
@@ -12,7 +12,8 @@ labels:
   - publish
   - draft
 createdAt: '2026-12-08T14:15:53.384Z'
-updatedAt: '2026-12-08T14:51:10.128Z'
+updatedAt: '2026-12-12T04:10:42.659Z'
+completedAt: '2026-12-12T04:10:42.659Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 ---
@@ -41,5 +42,7 @@ Expose collaboration save status to the parent without restarting its WebSocket;
 
 <!-- SECTION:NOTES:BEGIN -->
 On the combined worktree, the authenticated two-session desktop/mobile E2E passed 2/2 with an actual beforeunload dialog dismissed during held Yjs frames, Publish disabled while pending/offline and enabled after durable ACK, and clean synthetic beforeunload events not canceled. Lint, typecheck and production build passed; full Photobook suite also passed 10/10 with two deliberate probes skipped before the final 429-only guard additions. The Canvas new-text input resets after successful insertion so a committed value is not mistaken for an unsaved draft. This guards the active Page and in-memory draft; local persistence across reload or other collaborators' pending work remains outside this slice. CI pending.
+
+Individual acceptance2026-12-12. AC1 verified publish callback and rendered controls require active Page status saved, no collaboration pending and no advanced-editor draft; connecting/offline/saving/error retain explanatory feedback. AC2 inspected ref-based beforeunload handler and synchronous pending acknowledgement path. AC3 matched current real two-account browser assertions: connecting Publish disabled without false unload warning; held outbound edit disables Publish and cancels native beforeunload, dismissed dialog preserves draft; released update becomes durable/saved and clean unload no longer cancels. These assertions passed desktop/mobile in fullM01 22/22 on084e444; source reviewed througha35a17a plus guarded refresh followups through409cfdc. All three scoped criteria accepted; final Stage05 gates remain separate.
 <!-- SECTION:NOTES:END -->
 

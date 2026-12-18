@@ -33,23 +33,37 @@ export function mediaExportWorkerHandler(d: {
   if (!/^[A-Za-z0-9_-]{43,}$/.test(d.token))
     throw new Error("Invalid media export worker token configuration");
   return async (request: Request): Promise<Response> => {
-    const json = (body: unknown, status = 200) => Response.json(body, {
-      status,
-      headers: {
-        "Cache-Control": "no-store",
-        "X-Content-Type-Options": "nosniff",
-      },
-    });
+    const json = (body: unknown, status = 200) =>
+      Response.json(body, {
+        status,
+        headers: {
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
     if (request.method !== "POST")
       return new Response(null, { status: 405, headers: { Allow: "POST" } });
-    if (new URL(request.url).search || request.headers.has("cookie") || await hasRequestBody(request))
+    if (
+      new URL(request.url).search ||
+      request.headers.has("cookie") ||
+      (await hasRequestBody(request))
+    )
       return json({ error: "invalid_request" }, 400);
     const authorization = request.headers.get("authorization") ?? "";
-    const supplied = authorization.startsWith("Bearer ") ? authorization.slice(7) : "";
+    const supplied = authorization.startsWith("Bearer ")
+      ? authorization.slice(7)
+      : "";
     const expectedBytes = Buffer.from(d.token);
     const suppliedBytes = Buffer.from(supplied);
-    if (suppliedBytes.length !== expectedBytes.length ||
-      !timingSafeEqual(suppliedBytes.length === expectedBytes.length ? suppliedBytes : expectedBytes, expectedBytes))
+    if (
+      suppliedBytes.length !== expectedBytes.length ||
+      !timingSafeEqual(
+        suppliedBytes.length === expectedBytes.length
+          ? suppliedBytes
+          : expectedBytes,
+        expectedBytes,
+      )
+    )
       return json({ error: "unauthenticated" }, 401);
     try {
       return json({ result: await d.worker.processNext() });
