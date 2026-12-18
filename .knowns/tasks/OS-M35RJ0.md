@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:09.584Z'
-updatedAt: '2026-12-18T01:59:44.872Z'
+updatedAt: '2026-12-18T02:02:13.462Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -37,10 +37,10 @@ M01 §8.2 UC05 AC26 covers any supported text box. Current Yjs only materializes
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Current M01.94 implementation for OS-M35RJ0 (2026-12-18): migrations 0272–0273 and per-element Yjs collaboration for supported canvas text boxes are in source/test commit dea02042de909fba7743f5977e18fa58858d9f4a. PostgreSQL/WebSocket durability, generation fencing and revocation passed 2/2; authenticated two-session desktop/mobile E2E passed 2/2 on synthetic DB ourspace_stage05_canvas_20261217_01, covering concurrent character merge, persistence, personal Undo/Redo and revoke denial. AC-40 passed 40/40 samples under two seconds (p95 desktop 205.24 ms, mobile 223.47 ms).
+Current M01.94 implementation for OS-M35RJ0 (2026-12-18): migrations 0272–0273 and per-element Yjs collaboration for supported canvas text boxes are in source/test commit dea02042de909fba7743f5977d2832d0c24c803. PostgreSQL/WebSocket durability, generation fencing and revocation passed 2/2; authenticated two-session desktop/mobile E2E passed 2/2 on synthetic DB ourspace_stage05_canvas_20261217_01, covering concurrent character merge, persistence, personal Undo/Redo and revoke denial. AC-40 passed 40/40 samples under two seconds (p95 desktop 205.24 ms, mobile 223.47 ms).
 
-Follow-up test commit 1aed3a142db54980eed3fd7a77d2832d0c24c803 adds denial probes for locked/deleted text, >10,000-character updates and fresh epoch after restore. Synthetic PostgreSQL/WebSocket test passed 1/1; npm run lint passed. Docs-only current master checkpoint b84f7f83a2609ae50b4030589b75fc0e26d0479e leaves the 1aed source/test tree unchanged; GitHub API confirms master at b84f7f83.
+Follow-up test commit 1aed3a142db54980eed3fd7a77d2832d0c24c803 adds denial probes for locked/deleted text, >10,000-character updates and fresh epoch after restore. Synthetic PostgreSQL/WebSocket test passed 1/1; npm run lint passed. The test and all later docs-only descendants are pushed; those descendants preserve the 1aed source/test tree.
 
-Quality #711 (run 50202063706) completed SUCCESS on docs-only dd62baeceddbb9269b102b5771eac3b8d44f9a44, whose source/test tree is dea02042. It does not cover follow-up test 1aed3a14. Exact-source Quality CI for current master and independent review of M35 remain pending. Keep task in progress until both and its acceptance evidence are complete. Stage 05 remains in progress with other P0 tasks and review items open.
+Quality #711 (run 50202063706) completed SUCCESS on docs-only dd62baeceddbb9269b102b5771eac3b8d44f9a44, whose source/test tree is dea02042. It does not cover follow-up test 1aed3a14. Exact-source Quality CI for the pushed 1aed source/test tree and independent review of M35 remain pending. Keep task in progress until both and its acceptance evidence are complete. Stage 05 remains in progress with other P0 tasks and review items open.
 <!-- SECTION:NOTES:END -->
 
