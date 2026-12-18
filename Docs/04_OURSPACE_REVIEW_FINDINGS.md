@@ -2,7 +2,7 @@
 
 ## Review Overview
 
-- 2026-12-18 local `OS-M35RJ0` checkpoint over `84a6a24`: migrations 0272–0273 and canvas text collaboration passed PostgreSQL/WebSocket 2/2 and authenticated desktop/mobile E2E 2/2 on synthetic DB `ourspace_stage05_canvas_20261217_01`; personal Undo/Redo and revoked-write rejection were exercised. Exact-source CI and independent review are pending. See [2026-12-18 checkpoint history](ReviewFindings/History/2026-12-18.md). No finding is newly closed; Stage 05 remains **IN_PROGRESS**.
+- 2026-12-18 source/test commit `dea02042de909fba7743f5977e18fa58858d9f4a` for `OS-M35RJ0` over `84a6a24`: migrations 0272–0273 and canvas text collaboration passed PostgreSQL/WebSocket 2/2 and authenticated desktop/mobile E2E 2/2 on synthetic DB `ourspace_stage05_canvas_20261217_01`; personal Undo/Redo and revoked-write rejection were exercised. The commit is not pushed; exact-source CI and independent review are pending. See [2026-12-18 checkpoint history](ReviewFindings/History/2026-12-18.md). No finding is newly closed; Stage 05 remains **IN_PROGRESS**.
 
 - Knowns returned 114 tasks tagged `stage05` (97 done, 12 in progress, 5 todo). Searching `Stage05` also identified five untagged tasks in review (`OS-SBT0RV`, `OS-CES984`, `OS-HE7ZNY`, `OS-HXBW88`, `OS-8TFAJE`). The combined inventory has 119 tasks with 22 open. Stage 05 remains **IN_PROGRESS**.
 
