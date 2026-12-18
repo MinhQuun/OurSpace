@@ -1,11 +1,12 @@
 ---
 id: OS-8TFAJE
 title: Stage05.64h — Isolate collaboration rooms after revision changes
-status: in-review
+status: done
 priority: medium
 labels: []
 createdAt: '2026-12-09T14:22:37.389Z'
-updatedAt: '2026-12-10T01:09:42.413Z'
+updatedAt: '2026-12-18T10:04:32.476Z'
+completedAt: '2026-12-18T10:04:32.476Z'
 timeSpent: 125
 ---
 # Stage05.64h — Isolate collaboration rooms after revision changes
@@ -33,5 +34,7 @@ Archive current document/updates transactionally when generation changes, isolat
 
 <!-- SECTION:NOTES:BEGIN -->
 Fresh PostgreSQL test passed for generation transition and immutable archive. The live two-provider WebSocket/database regression passed with generation 1 archived, generation 2 seeded from canonical Page state, old-session closure, no old update replay, and existing realtime/revocation behavior. Lint and typecheck passed. Full restore UI/transaction is still outstanding.
+
+Generation isolation accepted. Review History 2026-12-10 batch 4 covered 8287cb5f. Checked migration 0247 archive immutability and active-state reset, generation-specific room authentication, and the two-provider WebSocket probe confirming archived updates and no stale replay. The desktop/mobile PB-11 reconnect test loads the restored snapshot, verifies a durable editor write in generation 2 and preserves an unsent edit locally without overwriting generation 3, including reload. Verified against Quality #718 on 49c74e89f82b09fe57e6247ea1ed3036cf873e03 (run 50267199371). Acceptance is limited to this task.
 <!-- SECTION:NOTES:END -->
 

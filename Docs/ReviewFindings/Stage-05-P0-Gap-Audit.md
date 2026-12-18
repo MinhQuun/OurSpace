@@ -1,6 +1,14 @@
 # Stage 05 — remaining approved P0 scope audit
 
-## Current checkpoint — 2026-12-18 template follow-up
+## Current checkpoint — 2026-12-18 — PB-11
+
+Quality [#718](https://github.com/MinhQuun/OurSpace/actions/runs/50267199371) passed on `49c74e89f82b09fe57e6247ea1ed3036cf873e03`. Verified docs base `9013c226` on local and remote `master`. Stage 05 remains **IN_PROGRESS**. **17 open** (13 in progress, 4 todo, 0 in review). The 114 tagged tasks plus five PB-11 tasks and two completed M01 tasks (`OS-RZCM4P`, `OS-PSYPXN`) give 121 total, 104 done. The earlier count of 119 omitted the last two. M02 integration tasks owned by Stage 04 are excluded.
+
+PB-02 now includes explicit sharing with Private selected by default. Next work covers M02 image authorization for covers and PB-03 Overview. Current-scope independent review remains open.
+
+The [PB-11 decisions](History/2026-12-18.md#pb-11-acceptance-by-criterion) cover snapshot read, preview, comparison, write fencing and room isolation. They do not close the separate Draft revision history audit.
+
+### Earlier template checkpoint
 
 Local `HEAD` and verified `origin/master` are docs checkpoint `45b8e5f3b9079462cf6ff227f98844248cf61673`; source/test commit `bf803459be9fb4abc8debcd548f0674a02cedbc8` is the exact source covered by Quality #715, which completed SUCCESS. Quality #713 and #714 also passed on their respective earlier SHAs. Current-scope independent review remains pending; Stage 05 remains **IN_PROGRESS**.
 

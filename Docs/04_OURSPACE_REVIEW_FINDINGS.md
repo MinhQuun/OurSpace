@@ -2,6 +2,10 @@
 
 ## Review Overview
 
+Quality [#718](https://github.com/MinhQuun/OurSpace/actions/runs/50267199371) passed on `49c74e89f82b09fe57e6247ea1ed3036cf873e03`. Five PB-11 task decisions are recorded in the [dated review](ReviewFindings/History/2026-12-18.md#pb-11-acceptance-by-criterion). **17 open** (13 in progress, 4 todo, 0 in review). The 114 tagged tasks plus five PB-11 tasks and two completed M01 tasks (`OS-RZCM4P`, `OS-PSYPXN`) give 121 total, 104 done. The earlier count of 119 omitted the last two. M02 integration tasks owned by Stage 04 are excluded. REV-0034/0035/0036 retain their recorded status. Stage 05 remains **IN_PROGRESS**.
+
+### Earlier checkpoints
+
 - Stage 05 progress (2026-12-18): Quality #716 failed at Photobook privacy/responsive E2E; the owner/partner cookie fix passed locally desktop/mobile 2/2. Quality #717 then failed only in the mobile canvas deletion assertion with HTTP 409 when the Page version changed; its desktop variant passed, with 27 tests passed, 2 skipped and 1 failed. Test commit `49c74e89f82b09fe57e6247ea1ed3036cf873e03` verifies the stale-version 409 leaves the element intact, waits for UI refresh, and retries once; focused desktop/mobile passed 2/2 on synthetic DB. Exact-source Quality [#718](https://github.com/MinhQuun/OurSpace/actions/runs/50267199371) completed **SUCCESS** on that commit, including M01, database, Auth and cleanup gates. Independent review and Stage 05 task/finding closure remain open.
 - Current 2026-12-18 PB-02 template slice: canonical, orientation-compatible opening templates are selected in the create form and persisted atomically with private Book/Page creation; synthetic PostgreSQL 1/1, service unit 54/54, lint, typecheck, and build pass. With hardened migration 0276 on a fresh DB, authenticated create/Reader/PDF passed desktop 1/1 and isolated mobile 1/1; two combined fresh-DB mobile runs failed later on a separate canvas DELETE HTTP 409. `OS-5W9T7Y` AC2 is checked; cover, explicit sharing, Overview and independent review remain open. No REV finding status changed. Quality #715 (run 50250566569) completed SUCCESS on exact source `bf803459be9fb4abc8debcd548f0674a02cedbc8`.
 - Local and remote `master` are docs checkpoint `45b8e5f3b9079462cf6ff227f98844248cf61673`; source/test `bf803459` is the exact commit verified by Quality #715 SUCCESS. Quality #713 and #714 also succeeded on earlier source trees. Current Known inventory is 114 tagged Stage05 tasks (97 done, 13 in progress, 4 todo) plus 5 untagged Stage05 tasks in review, for 22 open. Stage 05 remains IN_PROGRESS.
@@ -107,6 +111,8 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 - [Review 2026-12-08](ReviewFindings/History/2026-12-08.md)
 - [Review 2026-12-10](ReviewFindings/History/2026-12-10.md)
 - [Stage 05 review 2026-12-12](ReviewFindings/History/2026-12-12.md)
+- [Stage 05 review 2026-12-17](ReviewFindings/History/2026-12-17.md)
+- [Stage 05 review 2026-12-18](ReviewFindings/History/2026-12-18.md)
 
 ## Cách sử dụng
 
