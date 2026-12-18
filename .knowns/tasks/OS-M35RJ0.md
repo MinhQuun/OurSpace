@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:09.584Z'
-updatedAt: '2026-12-18T01:31:39.003Z'
+updatedAt: '2026-12-18T01:36:15.110Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -143,5 +143,13 @@ Verification addendum: `npm run lint`, `npm run typecheck`, and `git diff --chec
 
 
 Source/test commit `dea02042de909fba7743f5977e18fa58858d9f4a` was created locally on 2026-12-18 with scoped M01 code, E2E and report/Knows checkpoint. It is not pushed yet. Quality #710 is a predecessor SHA only; no exact-source workflow run/status exists for `dea02042`. Independent review and final acceptance remain pending; task stays in-progress.
+
+
+
+Push and exact-source CI checkpoint (2026-12-18): `origin/master` verified at `dd62baeceddbb9269b102b5771eac3b8d44f9a44`. Source/test commit `dea02042de909fba7743f5977e18fa58858d9f4a` is pushed; following `dd62bae` changes only Docs/Knows, so source/tests are identical. Quality #711 (`50202063706`) was manually dispatched through the authorized ego-browser taskspace on `master` at `dd62bae`; GitHub page confirms `workflow_dispatch`, exact head commit and status in progress. Independent review and CI completion remain pending; task status is unchanged.
+
+
+
+Post-dispatch report checkpoint: Docs and Knowns now record that Quality #711 (run `50202063706`) is in progress on docs-only `dd62bae`, whose source/test tree is unchanged from `dea02042`; `dd62bae` was verified as remote master at dispatch. Exact-source CI result and independent review are still pending; no acceptance/status closure.
 <!-- SECTION:NOTES:END -->
 
