@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:00.088Z'
-updatedAt: '2026-12-18T08:47:54.892Z'
+updatedAt: '2026-12-18T09:14:21.782Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -110,5 +110,13 @@ Exact-source Quality workflow dispatch: using the newly authorized ego-browser t
 
 
 Quality #716 progress update: GitHub jobs API confirms exact application/test tree (source commit d94d45fc; workflow head 6c0ede903db592a52af69f7297338219f36155cc) has passed lint, typecheck, unit, requirements, recovery artifact, repository/dependency audits, build, general E2E, DB start/migrate/seed, PostgreSQL integration (`npm run test:db`), and `db:runtime`. Local Storage startup is now in progress; Photobook and Diary E2E, recovery/sharing, database/auth and cleanup gates remain pending. No acceptance criteria, task status, or review finding changed.
+
+
+
+Quality CI #716 failure diagnosis and local reproduction (2026-12-18): GitHub run 50257655193 failed in the broad Photobook privacy/responsive E2E. Root cause was test session state, not the sharing API: the test switched the shared Playwright context to the partner account and later assumed owner identity when creating a new explicitly shared book. Restored the owner cookie before creation, then explicitly restored the partner cookie before the final private-book visibility assertion. Added request payload assertion for shareRole=editor and verified the persisted grant is editor to partner by owner. Re-ran the exact focused spec on isolated synthetic DB ourspace_stage05_ci716_repro_20261218: desktop 1/1 and mobile 1/1 passed (51.7s). Other CI #716 steps were successful through cleanup; only Photobook privacy/responsive E2E failed, so downstream skipped gates remain unverified. Need dispatch exact-source Quality CI after committing the corrected E2E test and require terminal success; do not mark ACs complete based on local focused test.
+
+
+
+Exact-source Quality follow-up: source/test fix `4c7d8ba47dde50e9aed76419575a945201289e9b` committed and fast-forward pushed to `origin/master`. Manually dispatched Quality #717 (`50263883098`) via the authorized ego-browser taskspace. GitHub run page confirms `workflow_dispatch`, branch `master`, exact full SHA `4c7d8ba47dde50e9aed76419575a945201289e9b`, status IN_PROGRESS. Focused local desktop/mobile E2E passed 2/2; full CI terminal outcome and independent review remain open.
 <!-- SECTION:NOTES:END -->
 
