@@ -95,7 +95,7 @@ async function claimPresenceClientInstanceId(bookId: string) {
   return { clientInstanceId, release: release ?? (() => {}) };
 }
 
-function replaceText(sharedText: Y.Text, value: string) {
+export function replaceText(sharedText: Y.Text, value: string) {
   const current = sharedText.toString();
   if (current === value) return;
   let prefix = 0;
@@ -134,6 +134,7 @@ export default function PhotobookCollaborationEditor({
   onRemotePendingChange,
   pendingCanvasDraft,
   selectedElementId,
+  onProvider,
 }: {
   bookId: string;
   pageId: string;
@@ -148,6 +149,7 @@ export default function PhotobookCollaborationEditor({
   onRemotePendingChange: (pageId: string, pending: boolean | null) => void;
   pendingCanvasDraft: boolean;
   selectedElementId: string | null;
+  onProvider: (provider: HocuspocusProvider | null) => void;
 }) {
   const [pageTitle, setPageTitle] = useState(title);
   const [pageText, setPageText] = useState(text);
@@ -446,6 +448,7 @@ export default function PhotobookCollaborationEditor({
           },
         });
 
+        onProvider(provider);
         const sharedTitle = document.getText("page-title");
         const sharedText = document.getText("page-text");
         undoManager = createPageUndoManager(sharedTitle, sharedText);
@@ -600,8 +603,9 @@ export default function PhotobookCollaborationEditor({
       setHistory({ canUndo: false, canRedo: false });
       document?.destroy();
       documentRef.current = null;
+      onProvider(null);
     };
-  }, [bookId, pageId, role]);
+  }, [bookId, pageId, role, onProvider]);
 
   const applyHistoryAction = (action: "undo" | "redo") => {
     const manager = undoManagerRef.current;

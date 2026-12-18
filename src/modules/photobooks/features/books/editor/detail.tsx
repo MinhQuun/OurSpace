@@ -728,6 +728,9 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
     "loading",
   );
   const [collaborationEpoch, setCollaborationEpoch] = useState(0);
+  const [pageProvider, setPageProvider] = useState<
+    import("@hocuspocus/provider").HocuspocusProvider | null
+  >(null);
   const readerTouch = useRef<{ x: number; y: number } | null>(null);
   const [readerMotion, setReaderMotion] = useState<"auto" | "flip" | "simple">(
     "auto",
@@ -1478,9 +1481,11 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                   }
                   pendingCanvasDraft={hasCanvasDraft}
                   selectedElementId={selectedCanvasElementId}
+                  onProvider={setPageProvider}
                 />
                 <PhotobookAdvancedLayoutEditor
                   key={`${displayPage.id}:layout`}
+                  provider={pageProvider}
                   clipboard={canvasClipboard}
                   onClipboardChange={setCanvasClipboard}
                   bookId={bookId}
@@ -1489,6 +1494,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                   background={displayPage.content.background ?? null}
                   orientation={book.orientation}
                   elements={displayPage.content.elements}
+                  bodyTextElementId={pageTextElement(displayPage)?.id ?? null}
                   onSaved={loadBook}
                   onDirtyChange={onAdvancedEditorDirtyChange}
                   onSelectionChange={setSelectedCanvasElementId}

@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { useCanvasText } from "./use-canvas-text";
 import CanvasCopyControls, {
   type CanvasClipboard,
 } from "./canvas-copy-controls";
@@ -66,13 +67,6 @@ type TextElementCommand = {
   text: string;
   confirmed: true;
 };
-type TextEditCommand = {
-  commandId: string;
-  expectedVersion: number;
-  text: string;
-  confirmed: true;
-};
-type PendingTextEdit = { elementId: string; command: TextEditCommand };
 type TypographyCommand = {
   commandId: string;
   expectedVersion: number;
@@ -285,6 +279,8 @@ function orderAfterAction(
 }
 
 export default function PhotobookAdvancedLayoutEditor({
+  provider,
+  bodyTextElementId,
   bookId,
   pageId,
   pageVersion,
@@ -299,8 +295,10 @@ export default function PhotobookAdvancedLayoutEditor({
 }: {
   bookId: string;
   pageId: string;
+  provider: import("@hocuspocus/provider").HocuspocusProvider | null;
   pageVersion: number;
   background: unknown;
+  bodyTextElementId: string | null;
   orientation: "portrait" | "landscape";
   elements: unknown[];
   onSaved: () => Promise<void>;
@@ -351,7 +349,7 @@ export default function PhotobookAdvancedLayoutEditor({
   const pendingStateRequest = useRef<ElementStateCommand | null>(null);
   const pendingStickerRequest = useRef<StickerCommand | null>(null);
   const pendingTextElementRequest = useRef<TextElementCommand | null>(null);
-  const pendingTextEditRequest = useRef<PendingTextEdit | null>(null);
+
   const pendingTypographyRequest = useRef<PendingTypographyEdit | null>(null);
   const pendingImageCropRequest = useRef<{
     elementId: string;
@@ -385,8 +383,6 @@ export default function PhotobookAdvancedLayoutEditor({
   const [stickerPending, setStickerPending] = useState(false);
   const [textElementSaving, setTextElementSaving] = useState(false);
   const [textElementPending, setTextElementPending] = useState(false);
-  const [textEditSaving, setTextEditSaving] = useState(false);
-  const [textEditPending, setTextEditPending] = useState(false);
   const [typographySaving, setTypographySaving] = useState(false);
   const [typographyPending, setTypographyPending] = useState(false);
   const [savedImageStyles, setSavedImageStyles] = useState<
@@ -432,7 +428,7 @@ export default function PhotobookAdvancedLayoutEditor({
     borderWidth: 2,
     opacity: 1,
   });
-  const [textDrafts, setTextDrafts] = useState<Record<string, string>>({});
+
   const [newText, setNewText] = useState("Văn bản mới");
   const [historyAvailability, setHistoryAvailability] = useState({
     canUndo: false,
@@ -470,10 +466,14 @@ export default function PhotobookAdvancedLayoutEditor({
     selected?.type === "image"
       ? (imageStyleDrafts[selected.id] ?? canonicalImageStyle(selected))
       : parsePhotobookImageStyle(null);
-  const selectedTextDraft =
-    selected?.type === "text"
-      ? (textDrafts[selected.id] ?? selected.text ?? "")
-      : "";
+  const canvasTextId =
+    selected?.type === "text" && !selected.locked &&
+    selected.id !== bodyTextElementId
+      ? selected.id
+      : null;
+  const liveText = useCanvasText(provider, canvasTextId);
+  const textEditSaving = !!liveText?.saving;
+  const textEditPending = !!liveText?.failed.length;
   const selectedTypography =
     selected?.type === "text"
       ? (typographyDrafts[selected.id] ??
@@ -504,13 +504,6 @@ export default function PhotobookAdvancedLayoutEditor({
     Object.entries(rotations).some(([id, value]) => {
       const element = activeElement(id);
       return !!element && value !== element.rotation;
-    }) ||
-    Object.entries(textDrafts).some(([id, value]) => {
-      const element = activeElement(id);
-      return (
-        !!element &&
-        value !== (element.type === "text" ? (element.text ?? "") : "")
-      );
     }) ||
     Object.entries(imageCropDrafts).some(([id, value]) => {
       const element = activeElement(id);
@@ -2384,125 +2377,6 @@ export default function PhotobookAdvancedLayoutEditor({
     }
   };
 
-  const submitTextEdit = async (retry = false) => {
-    if (imageStyleSaving || imageStylePending) return;
-    if (
-      !retry &&
-      (selected?.type !== "text" ||
-        selected.locked ||
-        selectedTextDraft === selected.text)
-    )
-      return;
-    if (
-      saving ||
-      transformSaving ||
-      stateSaving ||
-      stickerSaving ||
-      textElementSaving ||
-      textEditSaving ||
-      (!retry &&
-        (pending ||
-          transformPending ||
-          statePending ||
-          stickerPending ||
-          textElementPending ||
-          textEditPending))
-    )
-      return;
-    const elementId = retry
-      ? pendingTextEditRequest.current?.elementId
-      : selected?.id;
-    const command = retry
-      ? pendingTextEditRequest.current?.command
-      : selected
-        ? {
-            commandId: crypto.randomUUID(),
-            expectedVersion: pageVersion,
-            text: selectedTextDraft,
-            confirmed: true as const,
-          }
-        : null;
-    if (!elementId || !command) return;
-    if (!retry) pendingTextEditRequest.current = { elementId, command };
-    setTextEditSaving(true);
-    setFeedback("");
-    const lease = new ElementEditLeaseClient(bookId, pageId, elementId);
-    let renewalTimer: number | null = null;
-    let leaseReleased = false;
-    const releaseLease = async () => {
-      if (leaseReleased) return;
-      leaseReleased = true;
-      if (renewalTimer !== null) window.clearInterval(renewalTimer);
-      await lease.release().catch(() => false);
-    };
-    try {
-      const acquired = await lease.acquire();
-      if (acquired.kind !== "acquired") {
-        setTextEditPending(true);
-        setFeedback(
-          acquired.kind === "busy"
-            ? "Lớp văn bản đang được chỉnh sửa ở phiên khác. Bản nháp vẫn được giữ."
-            : "Không thể xác nhận quyền sửa lớp văn bản. Bản nháp vẫn được giữ.",
-        );
-        return;
-      }
-      renewalTimer = window.setInterval(() => {
-        void lease.renew();
-      }, 5_000);
-      const response = await fetch(
-        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(elementId)}/text`,
-        {
-          method: "PATCH",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...command, leaseToken: lease.heldToken }),
-        },
-      );
-      if (!response.ok) {
-        if (
-          response.status === 409 ||
-          response.status === 403 ||
-          response.status === 404 ||
-          response.status === 400
-        ) {
-          pendingTextEditRequest.current = null;
-          setTextEditPending(false);
-          setFeedback(
-            response.status === 409
-              ? "Trang đã thay đổi ở nơi khác. Tải lại trước khi lưu văn bản."
-              : response.status === 403 || response.status === 404
-                ? "Quyền sửa trang đã thay đổi. Tải lại trạng thái trang trước khi tiếp tục."
-                : "Không thể lưu văn bản này.",
-          );
-        } else {
-          setTextEditPending(true);
-          setFeedback(
-            "Chưa xác nhận được lần lưu văn bản. Thử lại đúng thao tác đã gửi để kiểm tra trạng thái.",
-          );
-        }
-        return;
-      }
-      pendingTextEditRequest.current = null;
-      setTextEditPending(false);
-      setTextDrafts((current) => {
-        const remaining = { ...current };
-        delete remaining[elementId];
-        return remaining;
-      });
-      setFeedback("Đã lưu văn bản.");
-      await releaseLease();
-      await onSaved();
-    } catch {
-      setTextEditPending(true);
-      setFeedback(
-        "Kết nối bị gián đoạn. Có thể thử lại đúng lệnh lưu văn bản.",
-      );
-    } finally {
-      await releaseLease();
-      setTextEditSaving(false);
-    }
-  };
-
   const submitTypographyEdit = async (retry = false) => {
     if (imageStyleSaving || imageStylePending) return;
     if (
@@ -3739,7 +3613,7 @@ export default function PhotobookAdvancedLayoutEditor({
                       className={styles.textElement}
                       style={typographyDrafts[element.id] ?? element.typography}
                     >
-                      {element.text}
+                      {element.id === canvasTextId ? liveText?.value ?? element.text : element.text}
                     </span>
                   ) : element.type === "sticker" ? (
                     <span
@@ -3901,46 +3775,32 @@ export default function PhotobookAdvancedLayoutEditor({
             </div>
           ))}
         </div>
-        {selected?.type === "text" && (
-          <fieldset
-            className={styles.controls}
-            disabled={
-              saving ||
-              transformSaving ||
-              stateSaving ||
-              textEditSaving ||
-              textEditPending ||
-              selected.locked
-            }
-          >
+        {canvasTextId && selected && (
+          <fieldset className={styles.controls} disabled={saving || transformSaving || stateSaving}>
             <legend>Chỉnh sửa nội dung văn bản</legend>
             <label>
               Nội dung lớp văn bản
               <textarea
                 rows={4}
-                value={selectedTextDraft}
-                onChange={(event) =>
-                  setTextDrafts((current) => ({
-                    ...current,
-                    [selected.id]: event.target.value,
-                  }))
-                }
+                value={liveText?.value ?? selected.text ?? ""}
+                readOnly={!liveText?.ready}
+                onBlur={() => liveText?.history?.stopCapturing()}
+                onChange={(event) => liveText?.change(event.target.value)}
               />
             </label>
-            <button
-              type="button"
-              onClick={() => void submitTextEdit()}
-              disabled={
-                selectedTextDraft === (selected.text ?? "") ||
-                pending ||
-                transformPending ||
-                statePending ||
-                stickerPending ||
-                textElementPending
-              }
-            >
-              {textEditSaving ? "Đang lưu văn bản…" : "Lưu văn bản"}
-            </button>
+            <p role="status" data-canvas-text-status={
+              textEditPending ? "error" : textEditSaving ? "saving" : liveText?.ready ? "saved" : "connecting"
+            }>
+              {textEditPending ? "Chưa xác nhận được thay đổi." :
+                liveText?.denied ? "Không thể sửa lớp này. Hãy tải lại trang." :
+                liveText?.offline ? "Đã mất kết nối. Bản nháp được giữ trên thiết bị này." :
+                textEditSaving ? "Đang lưu văn bản…" :
+                liveText?.ready ? "Đã lưu văn bản." : "Đang đồng bộ văn bản…"}
+            </p>
+            <button type="button" disabled={!liveText?.ready || !liveText.history?.canUndo()}
+              onClick={() => liveText?.history?.undo()}>Hoàn tác chữ của tôi</button>
+            <button type="button" disabled={!liveText?.ready || !liveText.history?.canRedo()}
+              onClick={() => liveText?.history?.redo()}>Làm lại chữ của tôi</button>
           </fieldset>
         )}
         {selected?.type === "image" && (
@@ -4629,15 +4489,15 @@ export default function PhotobookAdvancedLayoutEditor({
             Thử lại lần thêm văn bản
           </button>
         )}
-        {textEditPending && (
-          <button
-            type="button"
-            onClick={() => void submitTextEdit(true)}
-            disabled={textEditSaving}
-          >
-            Thử lại lần lưu văn bản
-          </button>
-        )}
+        {liveText?.failed.map((item) => (
+          <div key={item.key} role="alert">
+            <label>Văn bản chưa xác nhận<textarea readOnly value={item.draft} /></label>
+            <button type="button" onClick={item.retry} disabled={liveText.offline}>
+              Thử lại lần lưu văn bản
+            </button>
+            <button type="button" onClick={item.discard}>Bỏ bản nháp chưa xác nhận</button>
+          </div>
+        ))}
         {typographyPending && selected && (
           <button
             type="button"

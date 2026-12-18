@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:09.584Z'
-updatedAt: '2026-12-17T09:55:04.410Z'
+updatedAt: '2026-12-18T01:29:59.880Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -130,5 +130,14 @@ Quality #710 progress update: exact source `8d6bb3984927303d20e8f9c5aff238dc7f92
 
 
 2026-12-17 final CI checkpoint: Quality workflow #710 completed SUCCESS on exact source/test SHA 8d6bb3984927303d20e8f9c5aff238dc7f92c23b (workflow_dispatch, run 50020422345). All setup, lint/typecheck/unit/requirements/audits/build, general E2E, full PostgreSQL, Photobook and Diary privacy/responsive E2E, isolated M01 recovery, sharing, database/auth tests, and cleanup steps passed. No task AC or task status changed; broader Stage 05 P0 remains open.
+
+`OS-M35RJ0` backend on local changes over `84a6a24` (migration 0272). `python scripts/integration_db.py` passed `MigrationIntegrationTests.test_m01_collaboration_generation_fence` and `MigrationIntegrationTests.test_m01_yjs_collaboration_websocket_durability_and_revocation` (2/2, disposable PostgreSQL). The latter verified concurrent prefix/suffix edits, duplicate replay, per-user undo, stale epoch and wrong-target rejection and restart recovery. Browser integration and new-source review/CI remain open.
+
+
+
+Local M01.94 verification checkpoint (2026-12-17, synthetic DB only): added migration 0273 to enforce the collaboration text-length bound, applied it to `ourspace_stage05_canvas_20261217_01`, and reran `MigrationIntegrationTests.test_m01_yjs_collaboration_websocket_durability_and_revocation` plus `MigrationIntegrationTests.test_m01_collaboration_generation_fence` (2/2 PASS). Authenticated two-session browser E2E on the same synthetic database passed desktop and mobile (2/2); it covers concurrent canvas-text inserts/merge, persistence, per-session Undo/Redo, and write rejection after grant revocation. AC-40 also passed 40/40 samples within two seconds (p95 205.24ms desktop, 223.47ms mobile in local loopback). Initial sandboxed migration attempt was denied Docker pipe access; the approved elevated retry applied successfully. This is local evidence only: implementation remains uncommitted at this checkpoint, exact-source Quality CI and independent review are pending, and task status/acceptance remains open.
+
+
+Verification addendum: `npm run lint`, `npm run typecheck`, and `git diff --check` also passed on the same working tree after the desktop/mobile E2E.
 <!-- SECTION:NOTES:END -->
 

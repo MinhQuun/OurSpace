@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 
 import { createDecoder, readVarString, readVarUint, readVarUint8Array } from "lib0/decoding";
 import { Server } from "@hocuspocus/server";
+import { handleCanvasText } from "./photobook_canvas_text.mjs";
 import { Pool } from "pg";
 import * as Y from "yjs";
 
@@ -587,6 +588,9 @@ export function createCollaborationServer({ pool, port = 0, address = "127.0.0.1
       await broadcastPresence(room.bookId);
     },
     async onStateless({ documentName, connection, payload }) {
+      if (connection.context.presence !== true) {
+        return handleCanvasText(pool, connection, payload);
+      }
       const room = parsePresenceDocumentName(documentName);
       if (!room || connection.context.presence !== true) return;
       const state = presenceConnections.get(connection.socketId);

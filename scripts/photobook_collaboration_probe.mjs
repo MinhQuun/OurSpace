@@ -203,6 +203,52 @@ try {
     assert.equal(denied.document.getText("page-title").length, 0);
   }
 
+  const box = (await pool.query(
+    "SELECT e->>'id' AS id,e->>'text' AS text FROM photobooks.pages p, jsonb_array_elements(p.content->'elements') e WHERE p.id=$1 AND e->>'role'='canvas'", [PAGE_ID],
+  )).rows[0];
+  async function exchange(peer, fields = {}) {
+    const requestId = crypto.randomUUID();
+    const reply = waitFor(peer.provider, "stateless", ({ payload }) => JSON.parse(payload).requestId === requestId);
+    peer.provider.sendStateless(JSON.stringify({
+      type: "canvas-text", elementId: box.id, requestId, ...fields,
+    }));
+    return JSON.parse((await reply).payload);
+  }
+  const [first, second] = await Promise.all([exchange(owner), exchange(editor)]);
+  assert.ok(first.state && first.epoch);
+  assert.equal(first.epoch, second.epoch);
+  function replica(snapshot) {
+    const doc = new Y.Doc();
+    const value = doc.getText(snapshot.epoch);
+    Y.applyUpdate(doc, Buffer.from(snapshot.state, "base64"));
+    const undo = new Y.UndoManager(value);
+    docs.push(doc);
+    return { doc, value, undo };
+  }
+  const a = replica(first);
+  const b = replica(second);
+  const change = (target, edit) => {
+    const vector = Y.encodeStateVector(target.doc);
+    edit();
+    return { epoch: first.epoch, update: Buffer.from(Y.encodeStateAsUpdate(target.doc, vector)).toString("base64") };
+  };
+  const start = change(a, () => a.value.insert(0, "A🌙"));
+  const end = change(b, () => b.value.insert(b.value.length, "B"));
+  const responses = await Promise.all([exchange(owner, start), exchange(editor, end)]);
+  assert.deepEqual(responses.map(r => Number(r.revision)).sort(), [1, 2]);
+  const duplicate = await exchange(owner, start);
+  assert.equal(Number(duplicate.revision), 2);
+  for (const peer of [a, b]) {
+    Y.applyUpdate(peer.doc, Buffer.from(duplicate.state, "base64"), "remote");
+    assert.equal(peer.value.toString(), "A🌙" + box.text + "B");
+  }
+  const undone = await exchange(owner, change(a, () => a.undo.undo()));
+  assert.equal(replica(undone).value.toString(), box.text + "B");
+  Y.applyUpdate(b.doc, Buffer.from(undone.state, "base64"), "remote");
+  const restored = await exchange(editor, change(b, () => b.undo.undo()));
+  assert.equal(replica(restored).value.toString(), box.text);
+  assert.equal((await exchange(owner, { ...start, epoch: crypto.randomUUID() })).error, "unavailable");
+  assert.equal((await exchange(editor, { elementId: COLLABORATION_TEXT_ELEMENT_ID })).state, undefined);
   const ownerText = owner.document.getText("page-title");
   const editorText = editor.document.getText("page-title");
   const ownerBody = owner.document.getText("page-text");
@@ -269,6 +315,9 @@ try {
     { id: "owner-page", order: 1 },
   ]);
 
+  const resumed = await exchange(reconnected);
+  assert.equal(Number(resumed.revision), 4);
+  assert.equal(replica(resumed).value.toString(), box.text);
   const actorHash = createHash("sha256").update(EDITOR_TOKEN).digest("hex");
   await pool.query(
     "UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=app_internal.session_actor($2) AND role='editor' AND revoked_at IS NULL",
@@ -305,7 +354,7 @@ try {
   assert.equal(Number((await pool.query(
     "SELECT version FROM photobooks.pages WHERE id=$1",
     [PAGE_ID],
-  )).rows[0].version), 8);
+  )).rows[0].version), 8 + 4);
 
   const priorGeneration = makeProvider(ownerTicket);
   await connect(priorGeneration, server.webSocketURL);

@@ -2068,13 +2068,11 @@ test("photobook library creates a private book and hides it from another account
       rotation: 0,
       layout: { x: 0.12, y: 0.18, width: 0.76, height: 0.2 },
     });
-    await page.getByLabel("Nội dung lớp văn bản").fill("Ngày đầu tiên cùng nhau ở Đà Lạt");
-    const editTextResponse = page.waitForResponse((response) =>
-      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${textElementId}/text`) && response.request().method() === "PATCH",
-    );
+    const textInput = page.getByLabel("Nội dung lớp văn bản");
+    await expect(textInput).toBeEditable();
     const editTextRefresh = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/photobooks/${bookId}` && response.request().method() === "GET");
-    await page.getByRole("button", { name: "Lưu văn bản" }).click();
-    expect((await editTextResponse).status()).toBe(200);
+    await textInput.fill("Ngày đầu tiên cùng nhau ở Đà Lạt");
+    await expect(page.locator('[data-canvas-text-status="saved"]')).toBeVisible();
     await editTextRefresh;
     const editedTextElement = (await db.query("SELECT value FROM photobooks.pages, jsonb_array_elements(content->'elements') AS value WHERE photobooks.pages.id=$1 AND value->>'id'=$2", [pageId, textElementId])).rows[0].value;
     expect(editedTextElement).toMatchObject({ ...originalTextElement, text: "Ngày đầu tiên cùng nhau ở Đà Lạt" });
@@ -3388,7 +3386,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     const pageId = (await db.query("SELECT id FROM photobooks.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])).rows[0].id as string;
     const textElement = randomUUID();
     const independentElement = randomUUID();
-    await db.query("UPDATE photobooks.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2::text,'type','text','text','Initial body'),jsonb_build_object('id',$3::text,'type','text','text','Independent body'))) WHERE id=$1", [pageId, textElement, independentElement]);
+    await db.query("UPDATE photobooks.pages SET content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id',$2::text,'type','text','text','Initial body'),jsonb_build_object('id',$3::text,'type','text','role','canvas','text','Independent body'))) WHERE id=$1", [pageId, textElement, independentElement]);
     await db.query(
       "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",
       [randomUUID(), bookId, owner, editor, spaceId],
@@ -3407,6 +3405,37 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     await expect(ownerPage.getByLabel("Nội dung chữ")).toHaveValue("Initial body");
     await expect(editorPage.getByLabel("Nội dung chữ")).toHaveValue("Initial body");
     const initialTitle = await ownerPage.getByLabel("Tên trang").inputValue();
+    for (const tab of [ownerPage, editorPage]) {
+      await tab.getByLabel("Các lớp trên trang").getByRole("button", { name: "Independent body", exact: true }).click();
+      await expect(tab.getByLabel("Nội dung lớp văn bản")).toBeEditable();
+    }
+    const ownerBox = ownerPage.getByLabel("Nội dung lớp văn bản");
+    const editorBox = editorPage.getByLabel("Nội dung lớp văn bản");
+    holdClientUpdates = true;
+    await Promise.all([ownerBox.fill("A🌙Independent body"), editorBox.fill("Independent bodyB")]);
+    for (const tab of [ownerPage, editorPage]) {
+      await expect(tab.locator('[data-canvas-text-status="saving"]')).toBeVisible();
+      if (tab === ownerPage) await expect(tab.getByRole("button", { name: "Xuất bản", exact: true })).toBeDisabled();
+    }
+    holdClientUpdates = false;
+    for (const held of heldClientUpdates.splice(0)) held.route.send(held.message);
+    const expectBox = async (expected: string) => {
+      await expect(ownerBox).toHaveValue(expected);
+      await expect(editorBox).toHaveValue(expected);
+      await expect.poll(async () => (await db.query(
+        "SELECT content->'elements'->1->>'text' AS text FROM photobooks.pages WHERE id=$1", [pageId],
+      )).rows[0].text).toBe(expected);
+    };
+    await expectBox("A🌙Independent bodyB");
+    const undoBox = ownerPage.getByRole("button", { name: "Hoàn tác chữ của tôi" });
+    await undoBox.click();
+    await expectBox("Independent bodyB");
+    await ownerPage.getByRole("button", { name: "Làm lại chữ của tôi" }).click();
+    await expectBox("A🌙Independent bodyB");
+    await undoBox.click();
+    await expectBox("Independent bodyB");
+    await editorPage.getByRole("button", { name: "Hoàn tác chữ của tôi" }).click();
+    await expectBox("Independent body");
     const expectedViewport = test.info().project.use.viewport;
     expect(ownerPage.viewportSize()).toEqual(expectedViewport);
     expect(editorPage.viewportSize()).toEqual(expectedViewport);
@@ -3600,7 +3629,7 @@ test("two authorized Photobook sessions sync durable edits and stop after revoke
     expect(canonical.title).toBe("Latest pending title");
     expect(canonical.content.elements).toEqual([
       { id: textElement, type: "text", text: "Concurrent body" },
-      { id: independentElement, type: "text", text: "Independent body" },
+      { id: independentElement, type: "text", role: "canvas", text: "Independent body" },
     ]);
     expect(Number(canonical.version)).toBeGreaterThan(1);
 
