@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:06.668Z'
-updatedAt: '2026-12-17T09:55:38.143Z'
+updatedAt: '2026-12-18T04:43:43.426Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -26,9 +26,9 @@ M01 §6.4/PB-07 requires color/image/pattern background choices and replacing a 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Background choices accept only color, allowlisted image/pattern variants, and reset; sticker replacement updates one selected sticker in place while preserving identity and layout.
-- [ ] #2 Background image reads enforce current media ACL in draft, published, PDF, publication history, and draft revision history; publish/restore reject unavailable audience assets and restore rebuilds active media usage links.
-- [ ] #3 Database coverage verifies allow/deny, versioning/idempotent retry after source ACL loss, publication, history projection, and restore usage links; authenticated desktop and mobile E2E verifies saved sticker/background behavior and rendered editor/PDF backgrounds.
+- [x] #1 Background choices accept only color, allowlisted image/pattern variants, and reset; sticker replacement updates one selected sticker in place while preserving identity and layout.
+- [x] #2 Background image reads enforce current media ACL in draft, published, PDF, publication history, and draft revision history; publish/restore reject unavailable audience assets and restore rebuilds active media usage links.
+- [x] #3 Database coverage verifies allow/deny, versioning/idempotent retry after source ACL loss, publication, history projection, and restore usage links; authenticated desktop and mobile E2E verifies saved sticker/background behavior and rendered editor/PDF backgrounds.
 - [ ] #4 Task remains open until independent review and exact-source quality CI both approve the final commit.
 <!-- AC:END -->
 
@@ -137,5 +137,9 @@ Quality #710 progress update: exact source `8d6bb3984927303d20e8f9c5aff238dc7f92
 
 
 2026-12-17 final CI checkpoint: Quality workflow #710 completed SUCCESS on exact source/test SHA 8d6bb3984927303d20e8f9c5aff238dc7f92c23b (workflow_dispatch, run 50020422345). All setup, lint/typecheck/unit/requirements/audits/build, general E2E, full PostgreSQL, Photobook and Diary privacy/responsive E2E, isolated M01 recovery, sharing, database/auth tests, and cleanup steps passed. No task AC or task status changed; broader Stage 05 P0 remains open.
+
+
+
+2026-12-18 current-source revalidation on `36bcf1b4e65fc916534a52997d66f4160ccd8953`: `python -m unittest discover -s scripts -p integration_db.py -k photobook_image_pattern_backgrounds_and_sticker_replacement_are_authorized -v` passed 1/1 on fresh synthetic PostgreSQL, including denied background asset, unavailable sticker, and denied publication for an unshared asset. The authenticated private Photobook desktop/mobile scenario (which covers saved sticker replacement and color/pattern/image background rendering in editor/PDF) passed 4/4 on synthetic `ourspace_stage05_library6`. These results support AC1–3. Quality #713 is running on the exact source; AC4/task closure remain open until current exact-source CI and current-scope review are confirmed.
 <!-- SECTION:NOTES:END -->
 

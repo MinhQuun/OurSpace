@@ -3,6 +3,7 @@
 ## Review Overview
 
 - Current-source regression follow-up: the two-session collaboration/retry/revoke E2E on `36bcf1b4` passed desktop/mobile 2/2, with AC-40 40/40 within 2s (p95 223.02ms desktop / 231.5ms mobile). Quality #713 and current-scope independent review remain pending; no finding status changed.
+- `OS-WPBWQF` current-source revalidation: synthetic PostgreSQL background/sticker allow/deny and publication test passed 1/1; authenticated desktop/mobile UI/PDF background scenario passed 4/4. AC1–3 are locally checked in Knowns; AC4 remains open pending exact-source Quality #713 and current-scope review.
 
 - 2026-12-18 follow-up: Quality [#712](https://github.com/MinhQuun/OurSpace/actions/runs/50206365414) completed FAILURE on SHA `6a273dcb`; Photobook privacy E2E blocked Publish because one disconnected presence session was reported to have unsaved changes. Source/test commit `36bcf1b4` is pushed and remote verified; exact-source Quality [#713](https://github.com/MinhQuun/OurSpace/actions/runs/50225250062) is running on that SHA. Local library/duplicate and privacy E2E passed desktop/mobile 4/4, service/API 92/92 and PostgreSQL 1/1. The 25-line CSS presentation diff remains outside the commit after automatic review flagged it as user-modified; local E2E included it, so #713 will verify the committed tree without it. Independent review remains pending; no finding or Stage 05 task is newly closed. Current Known inventory is 116 tasks / 22 open. See [2026-12-18 checkpoint history](ReviewFindings/History/2026-12-18.md).
 

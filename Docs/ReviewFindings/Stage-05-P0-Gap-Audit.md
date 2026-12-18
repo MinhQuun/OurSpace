@@ -10,6 +10,8 @@ On synthetic PostgreSQL, the current local library slice passed focused Photoboo
 
 The current-source two-session collaboration/retry/revoke E2E also passed **2/2** desktop/mobile on `36bcf1b4`; AC-40 was 40/40 under two seconds. Quality #713 and the required current-scope independent review remain pending, so this does not close any P0 group or REV finding.
 
+For `OS-WPBWQF`, current local synthetic PostgreSQL coverage passed `test_m01_photobook_image_pattern_backgrounds_and_sticker_replacement_are_authorized` **1/1**; the authenticated desktop/mobile private-Book flow covering sticker replacement and editor/PDF background rendering passed **4/4**. Knowns AC1–3 are now locally checked; exact-source CI #713 and current-scope review are still required for AC4/task closure.
+
 Known search for `Stage05` currently returns 116 tasks with 22 open: 13 in progress, 4 todo and 5 in review. This replaces the older 119-task combined inventory below. Stage 06/M05 is a separate workstream and its activity does not close Stage 05/M01.
 
 ### Earlier 2026-12-18 checkpoint
