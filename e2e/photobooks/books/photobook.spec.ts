@@ -2936,19 +2936,23 @@ test("photobook library creates a private book and hides it from another account
     );
     await expect(page.getByText("Draft-only change", { exact: true })).toHaveCount(0);
     await expect(page.getByLabel("Nội dung chữ")).toHaveCount(0);
+    await context.addCookies([{ name: "ourspace_session", value: `${session}:${token}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
     await page.goto("/photobooks");
     await expect(page.getByRole("region", { name: "Thư viện" }).getByText(title, { exact: true })).toBeVisible();
 
     await page.getByLabel("Tên photobook").fill("Sách chia sẻ có chủ đích");
     await page.getByRole("radio", { name: "Chia sẻ quyền chỉnh sửa" }).check();
+    await expect(page.getByRole("radio", { name: "Chia sẻ quyền chỉnh sửa" })).toBeChecked();
     const sharedCreateResponse = page.waitForResponse((response) => response.url().endsWith("/api/photobooks") && response.request().method() === "POST");
     await page.getByRole("button", { name: "Tạo photobook", exact: true }).click();
     const sharedCreated = await sharedCreateResponse;
     expect(sharedCreated.status(), "Explicitly shared Photobook API must create a Book").toBe(201);
+    expect(sharedCreated.request().postDataJSON()).toMatchObject({ shareRole: "editor" });
     await expect(page).toHaveURL(/\/photobooks\/[0-9a-f-]+$/);
     sharedBookId = page.url().split("/").at(-1) ?? "";
     expect(sharedBookId).toMatch(/^[0-9a-f-]+$/);
-    expect((await db.query("SELECT role,grantee_id FROM account_platform.resource_grants WHERE resource_id=$1 AND granted_by=$2 AND revoked_at IS NULL", [sharedBookId, owner])).rows[0]).toEqual({ role: "editor", grantee_id: other });
+    const sharedGrant = await db.query("SELECT role,grantee_id FROM account_platform.resource_grants WHERE resource_id=$1 AND granted_by=$2 AND revoked_at IS NULL", [sharedBookId, owner]);
+    expect(sharedGrant.rows[0]).toEqual({ role: "editor", grantee_id: other });
     const sharedContext = await context.browser()!.newContext();
     try {
       await sharedContext.addCookies([{ name: "ourspace_session", value: `${otherSession}:${otherToken}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
@@ -2961,6 +2965,7 @@ test("photobook library creates a private book and hides it from another account
     }
 
     await db.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=$2 AND role='viewer' AND revoked_at IS NULL", [bookId, other]);
+    await context.addCookies([{ name: "ourspace_session", value: `${otherSession}:${otherToken}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
     await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
     await expect(page.getByRole("heading", { name: "Không tìm thấy photobook" })).toBeVisible();
   } finally {
