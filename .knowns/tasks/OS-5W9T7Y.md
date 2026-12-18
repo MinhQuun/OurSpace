@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:00.088Z'
-updatedAt: '2026-12-18T09:14:21.782Z'
+updatedAt: '2026-12-18T09:32:59.565Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -118,5 +118,13 @@ Quality CI #716 failure diagnosis and local reproduction (2026-12-18): GitHub ru
 
 
 Exact-source Quality follow-up: source/test fix `4c7d8ba47dde50e9aed76419575a945201289e9b` committed and fast-forward pushed to `origin/master`. Manually dispatched Quality #717 (`50263883098`) via the authorized ego-browser taskspace. GitHub run page confirms `workflow_dispatch`, branch `master`, exact full SHA `4c7d8ba47dde50e9aed76419575a945201289e9b`, status IN_PROGRESS. Focused local desktop/mobile E2E passed 2/2; full CI terminal outcome and independent review remain open.
+
+
+
+Quality #717 final outcome (2026-12-18): terminal FAILURE at Photobook privacy/responsive E2E on the mobile variant, line 2250: canvas element DELETE returned HTTP 409 (stale Page version). Desktop passed; 27 tests passed, 2 skipped, 1 failed. All preceding gates through PostgreSQL integration, `db:runtime`, Storage startup and failure-propagation passed. Downstream Diary, M01 recovery, sharing, database/Auth and cleanup gates were skipped. The owner/partner cookie correction is working; the next remaining issue was test handling of the editor's supported 409 path (UI preserves the element and reloads the Page). Test now verifies the element remains, awaits refresh, then retries deletion once. Focused E2E on isolated synthetic DB passed desktop/mobile 2/2 (55.9s). Fix commit `49c74e89` was pushed; dispatch exact-source Quality again and keep task ACs and independent review open.
+
+
+
+Exact-source Quality retry: after pushing test commit `49c74e89f82b09fe57e6247ea1ed3036cf873e03`, manually dispatched Quality #718 (`50267199371`) through the authorized ego-browser taskspace. GitHub API confirms `workflow_dispatch`, branch `master`, exact head SHA `49c74e89f82b09fe57e6247ea1ed3036cf873e03`, and status QUEUED. Earlier #717 is terminal FAILURE on `4c7d8ba`; the new commit includes its stale-version conflict recovery assertion. Local focused desktop/mobile E2E passed 2/2. Full CI and independent review remain open.
 <!-- SECTION:NOTES:END -->
 
