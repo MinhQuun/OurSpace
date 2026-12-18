@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:00.088Z'
-updatedAt: '2026-12-18T07:44:37.190Z'
+updatedAt: '2026-12-18T08:10:39.296Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -88,5 +88,17 @@ Source/test checkpoint: the verified theme slice and the first matching Docs/Kno
 2026-12-18 initial-template slice (local synthetic evidence): Added orientation-compatible selection from the canonical M01 template catalog to Photobook creation. The service resolves template IDs server-side and passes only catalog elements; migration 0276 seeds stable, freshly identified opening-page elements atomically with Book/Page creation, theme and idempotency receipt. Unit service tests passed 54/54; lint and typecheck passed; focused synthetic PostgreSQL test `test_m01_photobook_create_persists_supported_theme_idempotently` passed 1/1, covering selected `minimal-magazine`, persisted IDs, same-command replay, conflicting retry, and invalid fields/template. Authenticated create + private visibility + Reader/PDF E2E passed desktop/mobile 2/2 on synthetic database `ourspace_stage05_library6`; it verified the saved template ID and 3 unique canonical elements before exercising the existing flow. Build passed with 111 routes. AC2 is now locally checked. Cover selection, explicit creation-time sharing, full Overview metadata/activity, independent review, and exact-source CI for this slice remain open; no task closure.
 
 2026-12-18: PB-02 initial-template slice committed as bf803459be9fb4abc8debcd548f0674a02cedbc8 and fast-forward pushed; verified origin/master matches. Quality #714 succeeded on predecessor fb72b6c and does not cover this change. Quality #715 (run 50250566569, workflow_dispatch) is running on exact SHA bf803459be9fb4abc8debcd548f0674a02cedbc8. AC2 remains checked from local service, synthetic PostgreSQL, and fresh-DB authenticated create/Reader/PDF evidence; cover, sharing, Overview and review remain open.
+
+Quality #715 progress: GitHub jobs API confirms exact source/test SHA bf803459be9fb4abc8debcd548f0674a02cedbc8. Lint, typecheck, unit, requirements, recovery artifact, audits, build, general E2E, DB startup/migration/seed, PostgreSQL integration, and db:runtime all passed. Local Storage startup is in progress; Photobook/Diary/recovery/sharing/auth gates remain pending. No further AC or finding status changed.
+
+Quality #715 progress update: local Storage startup and Photobook E2E failure-propagation probe passed on exact source/test SHA bf803459be9fb4abc8debcd548f0674a02cedbc8. Photobook privacy/responsive E2E is now running; Diary, recovery, sharing, database/Auth gates remain pending. No acceptance criterion or finding status changed.
+
+Quality #715 exact-source progress: Photobook privacy/responsive E2E and Diary privacy/conflict-safe responsive E2E both passed after the earlier lint/typecheck/unit/requirements/audit/build/general E2E/DB/storage gates. Isolated M01 database and asset recovery is in progress; sharing and final database/Auth gates remain pending. Task/finding status unchanged.
+
+Quality #715 exact-source progress: isolated M01 database/asset recovery, Photobook sharing E2E, test:database, auth:start, and test:auth-env passed. test:auth is in progress; test:auth-http and final cleanup are pending. All listed code and M01-specific CI gates before auth passed; ACs/findings/status unchanged pending complete exact-source CI and review.
+
+Quality #715 exact-source progress: test:auth passed after all prior M01, DB and setup gates. test:auth-http is in progress; service cleanup steps are pending. No task acceptance/finding status changed before complete run and independent review.
+
+Quality #715 final exact-source result: run 50250566569, workflow_dispatch, head SHA bf803459be9fb4abc8debcd548f0674a02cedbc8, completed SUCCESS. GitHub jobs API confirms every gate and cleanup step succeeded, including PostgreSQL integration, Photobook/Diary privacy E2E, M01 recovery, sharing, test:database, auth and auth-http. This supports final-source CI for the template slice, but does not close AC1, AC3, AC4, AC5 or the task; cover, explicit initial sharing, full Overview and independent review remain open.
 <!-- SECTION:NOTES:END -->
 
