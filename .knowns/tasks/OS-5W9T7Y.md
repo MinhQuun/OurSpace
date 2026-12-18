@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:00.088Z'
-updatedAt: '2026-12-18T07:12:08.558Z'
+updatedAt: '2026-12-18T07:14:55.295Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -78,5 +78,9 @@ Quality #710 progress update: exact source `8d6bb3984927303d20e8f9c5aff238dc7f92
 
 
 2026-12-18 theme slice: Added a supported Book theme choice (classic default, warm, minimal) to the create form and an additive migration that persists the selected value atomically with the private Book/opening Page and command receipt. TypeScript service tests passed 54/54; `npm run lint`, `npm run typecheck`, and `npm run build` (111 routes) passed. Synthetic PostgreSQL `test_m01_photobook_create_persists_supported_theme_idempotently` passed 1/1, including selected theme/orientation, private grant default, same-command replay, conflicting retry denial, and unsupported-theme denial. Authenticated create/private-visibility E2E passed desktop/mobile 2/2 on synthetic `ourspace_stage05_library6`, after rebuilding so the production E2E server included the current theme selector. This verifies only a theme slice: cover choice, initial template selection, explicit sharing and full Overview metadata/activity are still outstanding. No task AC is checked and the task remains in progress; this slice has no independent review or exact-source CI yet.
+
+
+
+Source/test checkpoint: the verified theme slice and the first matching Docs/Knows evidence were committed together as `f35c1e61260ad3945a86ee37346850048d50b5af` (`feat(m01): persist photobook creation theme`). At note time, `origin/master` remains `ee98512567fba587d8e4d0e024662a9fc3cc29fd`; push and exact-source Quality CI are pending. Independent review is also pending, and the task remains in progress with all AC unchecked.
 <!-- SECTION:NOTES:END -->
 
