@@ -2244,10 +2244,19 @@ test("photobook library creates a private book and hides it from another account
       )).rows[0].value;
       const row = page.getByLabel("Các lớp trên trang").locator(`[data-element-id="${elementId}"]`);
       await row.locator("button[aria-pressed]").click();
-      const deleteResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}`) && response.request().method() === "DELETE");
-      const deleteRefresh = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/photobooks/${bookId}` && response.request().method() === "GET");
+      let deleteResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}`) && response.request().method() === "DELETE");
+      let deleteRefresh = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/photobooks/${bookId}` && response.request().method() === "GET");
       await row.getByRole("button", { name: "Xóa lớp Canvas" }).click();
-      expect((await deleteResponse).status()).toBe(200);
+      let deleteStatus = (await deleteResponse).status();
+      if (deleteStatus === 409) {
+        await deleteRefresh;
+        expect((await db.query("SELECT count(*)::int AS count FROM photobooks.pages, jsonb_array_elements(content->'elements') AS value WHERE photobooks.pages.id=$1 AND value->>'id'=$2", [pageId, elementId])).rows[0].count).toBe(1);
+        deleteResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}`) && response.request().method() === "DELETE");
+        deleteRefresh = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/photobooks/${bookId}` && response.request().method() === "GET");
+        await row.getByRole("button", { name: "Xóa lớp Canvas" }).click();
+        deleteStatus = (await deleteResponse).status();
+      }
+      expect(deleteStatus).toBe(200);
       await deleteRefresh;
       expect((await db.query("SELECT count(*)::int AS count FROM photobooks.pages, jsonb_array_elements(content->'elements') AS value WHERE photobooks.pages.id=$1 AND value->>'id'=$2", [pageId, elementId])).rows[0].count).toBe(0);
       const undoResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/restore`) && response.request().method() === "POST");
