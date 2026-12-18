@@ -25,6 +25,7 @@ function createHandler(options?: {
   };
   const photobooks = {
     create: vi.fn(async () => ({ id: bookId })),
+    duplicate: vi.fn(async () => ({ id: bookId })),
     list: vi.fn(async () => [{ id: bookId }]),
     detail: vi.fn(async () => ({ id: bookId, pages: [{ id: "page-1" }] })),
     restorePublication: vi.fn(async () => ({ revisionId: bookId })),
@@ -274,6 +275,36 @@ describe("photobook HTTP boundary", () => {
       }),
     );
     expect(invalid.status).toBe(400);
+  });
+
+  it("authenticates and rate-limits whole-Book duplication", async () => {
+    const { handler, photobooks, budgets } = createHandler();
+    const commandId = "30000000-0000-4000-8000-000000000001";
+    const response = await handler.duplicatePOST(
+      request(`/api/photobooks/${bookId}/duplicate`, {
+        method: "POST",
+        body: { commandId, expectedVersion: "8" },
+      }),
+      bookId,
+    );
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ id: bookId });
+    expect(photobooks.duplicate).toHaveBeenCalledWith("A".repeat(43), bookId, {
+      commandId,
+      expectedVersion: "8",
+    });
+    expect(budgets.consumeRequest).toHaveBeenLastCalledWith("A".repeat(43), "photobook_edit");
+
+    const crossSite = await handler.duplicatePOST(
+      request(`/api/photobooks/${bookId}/duplicate`, {
+        method: "POST",
+        body: { commandId, expectedVersion: "8" },
+        headers: { origin: "https://outside.example", "sec-fetch-site": "cross-site" },
+      }),
+      bookId,
+    );
+    expect(crossSite.status).toBe(403);
+    expect(photobooks.duplicate).toHaveBeenCalledTimes(1);
   });
 
   it("authenticates and rate-limits separate publish-permission mutations", async () => {

@@ -16,6 +16,9 @@ type Book = {
   version: string;
   opening_page_id: string | null;
   can_manage_lifecycle: boolean;
+  can_duplicate: boolean;
+  owner_display_name: string;
+  readable_page_count: number;
 };
 type LibraryFilter =
   | "all"
@@ -49,9 +52,15 @@ export default function PhotobookLibrary() {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<LibraryFilter>("all");
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<"updated" | "created" | "title">("updated");
   const [lifecycleBookId, setLifecycleBookId] = useState("");
+  const [duplicateBookId, setDuplicateBookId] = useState("");
   const retry = useRef({ payload: "", commandId: "" });
   const lifecycleRetries = useRef(
+    new Map<string, { payload: string; commandId: string }>(),
+  );
+  const duplicateRetries = useRef(
     new Map<string, { payload: string; commandId: string }>(),
   );
   const router = useRouter();
@@ -203,13 +212,63 @@ export default function PhotobookLibrary() {
     }
   }
 
-  const visibleBooks = books.filter((book) => {
-    if (filter === "mine") return book.can_manage_lifecycle;
-    if (filter === "shared") return !book.can_manage_lifecycle;
-    if (filter === "draft" || filter === "published" || filter === "archived")
-      return book.status === filter;
-    return true;
-  });
+  async function duplicateBook(book: Book) {
+    if (!book.can_duplicate || duplicateBookId) return;
+    const key = `${book.id}:${book.version}`;
+    const payload = JSON.stringify({ expectedVersion: book.version });
+    let command = duplicateRetries.current.get(key);
+    if (!command || command.payload !== payload) {
+      command = { payload, commandId: crypto.randomUUID() };
+      duplicateRetries.current.set(key, command);
+    }
+    setDuplicateBookId(book.id);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(
+        `/api/photobooks/${encodeURIComponent(book.id)}/duplicate`,
+        {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...JSON.parse(command.payload), commandId: command.commandId }),
+        },
+      );
+      if (!response.ok) {
+        if (response.status === 409) duplicateRetries.current.delete(key);
+        setError(errorMessage(response.status));
+        if (response.status === 409) await refresh();
+        return;
+      }
+      const copy: { id: string } = await response.json();
+      duplicateRetries.current.delete(key);
+      setMessage("Đã tạo bản sao riêng tư của photobook.");
+      await refresh();
+      router.push(`/photobooks/${encodeURIComponent(copy.id)}`);
+    } catch {
+      setError("Không kết nối được. Bạn có thể thử lại an toàn với cùng mã lệnh.");
+    } finally {
+      setDuplicateBookId("");
+    }
+  }
+
+  const visibleBooks = books
+    .filter((book) => {
+      if (filter === "mine" && !book.can_manage_lifecycle) return false;
+      if (filter === "shared" && book.can_manage_lifecycle) return false;
+      if ((filter === "draft" || filter === "published" || filter === "archived") && book.status !== filter)
+        return false;
+      const query = search.trim().toLocaleLowerCase("vi");
+      return !query || [book.title, book.description ?? "", book.owner_display_name]
+        .some((value) => value.toLocaleLowerCase("vi").includes(query));
+    })
+    .sort((a, b) => {
+      const byDate = (left: string, right: string) => Date.parse(right) - Date.parse(left);
+      const primary = sort === "title"
+        ? a.title.localeCompare(b.title, "vi", { sensitivity: "base" })
+        : byDate(sort === "created" ? a.created_at : a.updated_at, sort === "created" ? b.created_at : b.updated_at);
+      return primary || a.id.localeCompare(b.id);
+    });
 
   return (
     <div className={styles.shell}>
@@ -351,6 +410,23 @@ export default function PhotobookLibrary() {
           role="group"
           aria-label="Lọc photobook"
         >
+          <label className={styles.librarySearch}>
+            Tìm trong thư viện
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Tên sách, mô tả hoặc chủ sở hữu"
+            />
+          </label>
+          <label className={styles.librarySort}>
+            Sắp xếp
+            <select value={sort} onChange={(event) => setSort(event.target.value as typeof sort)}>
+              <option value="updated">Chỉnh sửa gần đây</option>
+              <option value="created">Mới tạo</option>
+              <option value="title">Tên sách A–Z</option>
+            </select>
+          </label>
           {(
             [
               ["all", "Tất cả"],
@@ -420,8 +496,9 @@ export default function PhotobookLibrary() {
                     <p className={styles.description}>{book.description}</p>
                   )}
                   <p className={styles.meta}>
-                    {book.orientation === "portrait" ? "Khổ dọc" : "Khổ ngang"}{" "}
-                    · {new Date(book.updated_at).toLocaleDateString("vi-VN")}
+                    {book.orientation === "portrait" ? "Khổ dọc" : "Khổ ngang"} · {book.owner_display_name}
+                    {" · "}{book.readable_page_count} trang có thể xem
+                    {" · "}Cập nhật {new Date(book.updated_at).toLocaleDateString("vi-VN")}
                   </p>
                   <Link
                     className={styles.openLink}
@@ -475,6 +552,17 @@ export default function PhotobookLibrary() {
                             : "Chuyển vào thùng rác"}
                         </button>
                       )}
+                    </div>
+                  )}
+                  {book.can_duplicate && (
+                    <div className={styles.lifecycleActions}>
+                      <button
+                        type="button"
+                        disabled={Boolean(duplicateBookId)}
+                        onClick={() => void duplicateBook(book)}
+                      >
+                        {duplicateBookId === book.id ? "Đang tạo bản sao…" : "Tạo bản sao riêng tư"}
+                      </button>
                     </div>
                   )}
                 </div>

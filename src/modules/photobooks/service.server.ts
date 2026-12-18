@@ -19,6 +19,8 @@ export type Photobook = {
 export type PhotobookSummary = Photobook & {
   opening_page_id: string | null;
   can_manage_lifecycle: boolean;
+  owner_display_name: string;
+  readable_page_count: number;
 };
 export type PhotobookPage = {
   id: string;
@@ -183,6 +185,44 @@ export class PhotobookService {
       [sessionDigest(session)],
     );
     return result.rows;
+  }
+
+  async duplicate(
+    session: string,
+    bookId: string,
+    input: unknown,
+  ): Promise<{ id: string }> {
+    const tokenHash = sessionDigest(session);
+    if (!uuid(bookId) || !input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some((key) => !["commandId", "expectedVersion"].includes(key)) ||
+      !uuid(value.commandId) ||
+      (typeof value.expectedVersion !== "number" && typeof value.expectedVersion !== "string") ||
+      !/^[1-9][0-9]{0,18}$/.test(String(value.expectedVersion)) ||
+      String(value.expectedVersion).length === 19 && String(value.expectedVersion) > "9223372036854775807"
+    )
+      throw new AuthProviderError("invalid_input");
+
+    try {
+      const result = await this.db.query<{ id: string }>(
+        "SELECT app_internal.duplicate_photobook($1,$2,$3,$4) AS id",
+        [tokenHash, value.commandId, bookId, String(value.expectedVersion)],
+      );
+      if (!result.rows[0]?.id) throw new AuthProviderError("denied");
+      return { id: result.rows[0].id };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (reason === "denied" || reason === "conflict" || reason === "invalid_input")
+        throw new AuthProviderError(reason);
+      const code = (error as { code?: string }).code;
+      if (code === "22023") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
   }
 
   async publicationHistory(

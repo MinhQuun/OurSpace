@@ -550,6 +550,96 @@ test("Photobook owner can archive, move to Trash, and restore a book", async ({ 
   }
 });
 
+test("Photobook library searches, sorts and duplicates an authorized Book privately", async ({ page, context, request }) => {
+  test.setTimeout(90_000);
+  const db = new Pool({
+    host: "127.0.0.1", port: 55432, database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1,
+  });
+  const owner = randomUUID();
+  const stranger = randomUUID();
+  const sessions = [randomUUID(), randomUUID()];
+  const tokens = [randomBytes(32).toString("base64url"), randomBytes(32).toString("base64url")];
+  const hashes = tokens.map((token) => createHash("sha256").update(token).digest("hex"));
+  const elementId = randomUUID();
+  let sourceId = "";
+  let duplicateId = "";
+  let sourceVersion = "";
+  try {
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')", [owner, stranger]);
+    await db.query("INSERT INTO account_platform.profiles(user_id,display_name) VALUES ($1,'Library Owner')", [owner]);
+    for (const [index, account] of [owner, stranger].entries()) {
+      await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        [sessions[index], account, hashes[index]]);
+    }
+    sourceId = (await db.query("SELECT app_internal.register_photobook($1,$2,'Discovery Source','searchable description','landscape') AS id",
+      [hashes[0], randomUUID()])).rows[0].id as string;
+    const firstPageId = (await db.query("SELECT id FROM photobooks.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [sourceId])).rows[0].id as string;
+    await db.query("SELECT app_internal.create_photobook_page($1,$2,$3,1,NULL,NULL)", [hashes[0], randomUUID(), sourceId]);
+    await db.query("UPDATE photobooks.pages SET title='Opening scene',content=$1::jsonb WHERE id=$2", [JSON.stringify({
+      elements: [{ id: elementId, type: "text", role: "canvas", text: "A preserved story", layout: { x: 0.1, y: 0.1, width: 0.5, height: 0.2 } }],
+    }), firstPageId]);
+    sourceVersion = String((await db.query("SELECT version::text AS version FROM photobooks.photobooks WHERE id=$1", [sourceId])).rows[0].version);
+    await context.addCookies([{
+      name: "ourspace_session", value: `${sessions[0]}:${tokens[0]}`,
+      url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax",
+    }]);
+    await page.goto("/photobooks");
+    const library = page.getByRole("region", { name: "Thư viện" });
+    await expect(library.getByText("Discovery Source", { exact: true })).toBeVisible();
+    await expect(library.getByText(/Library Owner · 2 trang có thể xem/)).toBeVisible();
+    await page.getByRole("searchbox", { name: "Tìm trong thư viện" }).fill("searchable description");
+    await expect(library.getByText("Discovery Source", { exact: true })).toBeVisible();
+    await page.getByRole("searchbox", { name: "Tìm trong thư viện" }).fill("no matching book");
+    await expect(library.getByText("Discovery Source", { exact: true })).toHaveCount(0);
+    await page.getByRole("searchbox", { name: "Tìm trong thư viện" }).fill("Discovery");
+    await page.getByLabel("Sắp xếp").selectOption("title");
+    const duplicateResponse = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/photobooks/${sourceId}/duplicate`) && response.request().method() === "POST",
+    );
+    await library.getByRole("button", { name: "Tạo bản sao riêng tư" }).click();
+    const response = await duplicateResponse;
+    expect(response.status()).toBe(201);
+    const requestBody = response.request().postDataJSON() as { commandId: string; expectedVersion: string };
+    duplicateId = (await response.json() as { id: string }).id;
+    expect(duplicateId).not.toBe(sourceId);
+    await expect(page).toHaveURL(new RegExp(`/photobooks/${duplicateId}$`));
+
+    const retry = await request.post(`/api/photobooks/${sourceId}/duplicate`, {
+      headers: { cookie: `ourspace_session=${sessions[0]}:${tokens[0]}`, origin: "http://127.0.0.1:3103" },
+      data: requestBody,
+    });
+    expect(retry.status()).toBe(201);
+    expect(await retry.json()).toEqual({ id: duplicateId });
+    const denied = await request.post(`/api/photobooks/${sourceId}/duplicate`, {
+      headers: { cookie: `ourspace_session=${sessions[1]}:${tokens[1]}`, origin: "http://127.0.0.1:3103" },
+      data: { commandId: randomUUID(), expectedVersion: sourceVersion },
+    });
+    expect(denied.status(), JSON.stringify(await denied.json())).toBe(403);
+    const stale = await request.post(`/api/photobooks/${sourceId}/duplicate`, {
+      headers: { cookie: `ourspace_session=${sessions[0]}:${tokens[0]}`, origin: "http://127.0.0.1:3103" },
+      data: { commandId: randomUUID(), expectedVersion: String(Number(sourceVersion) - 1) },
+    });
+    expect(stale.status()).toBe(409);
+
+    const copy = (await db.query("SELECT owner_id,status,title,orientation,description,version FROM photobooks.photobooks WHERE id=$1", [duplicateId])).rows[0];
+    expect(copy).toMatchObject({ owner_id: owner, status: "draft", title: "Discovery Source — bản sao", orientation: "landscape", description: "searchable description" });
+    const pages = (await db.query("SELECT id,page_order,title,access_mode,content FROM photobooks.pages WHERE book_id=$1 ORDER BY page_order", [duplicateId])).rows;
+    expect(pages).toHaveLength(2);
+    expect(pages.map((item) => item.id)).not.toContain(firstPageId);
+    expect(pages[0]).toMatchObject({ title: "Opening scene", access_mode: "inherited" });
+    expect(pages[0].content.elements[0]).toMatchObject({ type: "text", text: "A preserved story" });
+    expect(pages[0].content.elements[0].id).not.toBe(elementId);
+    expect((await db.query("SELECT count(*)::int AS count FROM photobooks.photobook_publications WHERE book_id=$1", [duplicateId])).rows[0].count).toBe(0);
+    expect((await db.query("SELECT count(*)::int AS count FROM account_platform.resource_grants WHERE resource_id=$1", [duplicateId])).rows[0].count).toBe(0);
+    expect((await db.query("SELECT count(*)::int AS count FROM app_internal.command_receipts WHERE actor_id=$1 AND action='photobook.duplicate'", [owner])).rows[0].count).toBe(1);
+  } finally {
+    await db.query("UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [[sourceId, duplicateId].filter(Boolean)]);
+    await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [sessions]);
+    await db.end();
+  }
+});
+
 test("two Photobook browser sessions serialize canvas drags by element lease", async ({ browser }) => {
   test.setTimeout(90_000);
   const db = new Pool({

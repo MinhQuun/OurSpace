@@ -257,6 +257,40 @@ describe("PhotobookService", () => {
     );
   });
 
+  it("duplicates only a versioned source reference with an idempotent command ID", async () => {
+    query.mockResolvedValue({ rows: [{ id: bookId }] });
+    await expect(service.duplicate(token, bookId, {
+      commandId,
+      expectedVersion: "8",
+    })).resolves.toEqual({ id: bookId });
+    expect(query).toHaveBeenCalledWith(
+      "SELECT app_internal.duplicate_photobook($1,$2,$3,$4) AS id",
+      [createHash("sha256").update(token).digest("hex"), commandId, bookId, "8"],
+    );
+
+    for (const invalid of [
+      { commandId, expectedVersion: 0 },
+      { commandId, expectedVersion: "01" },
+      { commandId, expectedVersion: "9223372036854775808" },
+      { commandId, expectedVersion: 2, ownerId: bookId },
+    ]) {
+      query.mockClear();
+      await expect(service.duplicate(token, bookId, invalid)).rejects.toMatchObject({ kind: "invalid_input" });
+      expect(query).not.toHaveBeenCalled();
+    }
+    query.mockRejectedValueOnce({ code: "40001" });
+    await expect(service.duplicate(token, bookId, { commandId, expectedVersion: 8 }))
+      .rejects.toMatchObject({ kind: "conflict" });
+    query.mockRejectedValueOnce({ code: "42501" });
+    await expect(service.duplicate(token, bookId, { commandId, expectedVersion: 8 }))
+      .rejects.toMatchObject({ kind: "denied" });
+    for (const reason of ["denied", "conflict", "invalid_input"] as const) {
+      query.mockRejectedValueOnce(new DatabaseUnavailableError(reason));
+      await expect(service.duplicate(token, bookId, { commandId, expectedVersion: 8 }))
+        .rejects.toMatchObject({ kind: reason });
+    }
+  });
+
   it("rejects client-supplied owner or access fields before touching the database", async () => {
     await expect(
       service.create(token, {

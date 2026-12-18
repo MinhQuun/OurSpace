@@ -5422,6 +5422,94 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT version FROM photobooks.pages WHERE id='{last_page}';",self.database),str(published_page_version))
 
 
+    def test_m01_photobook_library_authorized_discovery_and_duplicate(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        editor='10000000-0000-4000-8000-000000000002'
+        stranger=str(uuid.uuid4())
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO account_platform.accounts(id,state) VALUES ('{stranger}','active');",self.database)
+        sql(f"INSERT INTO account_platform.profiles(user_id,display_name) VALUES ('{owner}','Library owner'),('{editor}','Library editor') ON CONFLICT (user_id) DO UPDATE SET display_name=EXCLUDED.display_name;",self.database)
+        for actor,token in [(owner,'a'),(editor,'b'),(stranger,'c')]:
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        invitation,space=[str(uuid.uuid4()) for _ in range(2)]
+        sql(f"""BEGIN;
+        INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('d',64));
+        UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{editor}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+        UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+        INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+        INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{editor}',2);
+        COMMIT;""",self.database)
+        source=sql(f"SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Discovery source','authorized description','landscape');",self.database)
+        unprofiled_source=sql(f"SELECT app_internal.register_photobook(repeat('c',64),'{uuid.uuid4()}','Unprofiled owner source',NULL,'portrait');",self.database)
+        first_page=sql(f"SELECT id FROM photobooks.pages WHERE book_id='{source}' ORDER BY page_order LIMIT 1;",self.database)
+        sql(f"SELECT app_internal.create_photobook_page(repeat('a',64),'{uuid.uuid4()}','{source}',1,NULL,NULL);",self.database)
+        editor_grant=str(uuid.uuid4())
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{editor_grant}','{source}','{owner}','{editor}','{space}','editor');",self.database)
+        media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Authorized media','image/jpeg','media','{uuid.uuid4()}',8,repeat('e',64));",self.database)
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{media}','{owner}','{editor}','{space}','viewer');",self.database)
+        element_id=str(uuid.uuid4())
+        inaccessible_media=sql(f"SELECT app_internal.register_media(repeat('c',64),'{uuid.uuid4()}','Private media','image/jpeg','media','{uuid.uuid4()}',8,repeat('f',64));",self.database)
+        text_element_id=str(uuid.uuid4())
+        image_layout={"x":0.13,"y":0.21,"width":0.41,"height":0.36,"rotation":7}
+        text_layout={"x":0.62,"y":0.18,"width":0.29,"height":0.24,"rotation":0}
+        sql(f"UPDATE photobooks.pages SET title='Cover',content=jsonb_build_object('elements',jsonb_build_array(jsonb_build_object('id','{element_id}','type','image','mediaId','{media}','variantId',NULL,'layout','{json.dumps(image_layout)}'::jsonb),jsonb_build_object('id','{text_element_id}','type','text','text','Shared story','layout','{json.dumps(text_layout)}'::jsonb))) WHERE id='{first_page}';",self.database)
+        version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{source}';",self.database))
+
+        role='photobook_duplicate_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.list_photobook_library(text),app_internal.duplicate_photobook(text,uuid,uuid,bigint) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        def duplicate(token,command,expected):
+            return sql(f"SET ROLE {role}; SELECT app_internal.duplicate_photobook(repeat('{token}',64),'{command}','{source}',{expected});",self.database)
+        owner_library=json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(row_to_json(book)),'[]'::json) FROM app_internal.list_photobook_library(repeat('a',64)) book;",self.database))
+        editor_library=json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(row_to_json(book)),'[]'::json) FROM app_internal.list_photobook_library(repeat('b',64)) book;",self.database))
+        stranger_library=json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(row_to_json(book)),'[]'::json) FROM app_internal.list_photobook_library(repeat('c',64)) book;",self.database))
+        owner_entry=next(item for item in owner_library if item['id']==source)
+        editor_entry=next(item for item in editor_library if item['id']==source)
+        self.assertEqual((owner_entry['owner_display_name'],owner_entry['readable_page_count'],owner_entry['can_duplicate']),('Library owner',2,True))
+        self.assertEqual((editor_entry['owner_display_name'],editor_entry['readable_page_count'],editor_entry['can_duplicate']),('Library owner',2,True))
+        self.assertNotIn(source,{item['id'] for item in stranger_library})
+        stranger_entry=next(item for item in stranger_library if item['id']==unprofiled_source)
+        self.assertEqual(stranger_entry['owner_display_name'],'Người dùng OurSpace')
+
+        failed_command=str(uuid.uuid4())
+        sql(f"UPDATE photobooks.pages SET content=jsonb_set(content,'{{elements}}',content->'elements'||jsonb_build_array(jsonb_build_object('id','{uuid.uuid4()}','type','image','mediaId','{inaccessible_media}','variantId',NULL))) WHERE id='{first_page}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            duplicate('b',failed_command,version)
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobooks WHERE owner_id='{editor}' AND title LIKE 'Discovery source%';",self.database),'0')
+        sql(f"UPDATE photobooks.pages SET content=jsonb_set(content,'{{elements}}',(SELECT jsonb_agg(element ORDER BY ord) FROM jsonb_array_elements(content->'elements') WITH ORDINALITY item(element,ord) WHERE element->>'mediaId' IS DISTINCT FROM '{inaccessible_media}')) WHERE id='{first_page}';",self.database)
+        editor_copy=duplicate('b',failed_command,version)
+        self.assertEqual(duplicate('b',failed_command,version),editor_copy)
+        editor_pages=json.loads(sql(f"SELECT json_agg(json_build_object('id',id,'title',title,'content',content,'access_mode',access_mode) ORDER BY page_order) FROM photobooks.pages WHERE book_id='{editor_copy}';",self.database))
+        self.assertEqual(len(editor_pages),2)
+        self.assertNotEqual(editor_pages[0]['id'],first_page)
+        copied_element=editor_pages[0]['content']['elements'][0]
+        self.assertEqual(copied_element['mediaId'],media)
+        self.assertNotEqual(copied_element['id'],element_id)
+        self.assertEqual(copied_element['layout'],image_layout)
+        copied_text=editor_pages[0]['content']['elements'][1]
+        self.assertEqual(copied_text['text'],'Shared story')
+        self.assertNotEqual(copied_text['id'],text_element_id)
+        self.assertEqual(copied_text['layout'],text_layout)
+        self.assertEqual(editor_pages[0]['access_mode'],'inherited')
+        self.assertEqual(sql(f"SELECT owner_id||':'||status||':'||orientation FROM photobooks.photobooks WHERE id='{editor_copy}';",self.database),f'{editor}:draft:landscape')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{editor_copy}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobook_publications WHERE book_id='{editor_copy}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{editor_pages[0]['id']}' AND media_id='{media}' AND placement_id='{copied_element['id']}' AND revoked_at IS NULL;",self.database),'1')
+        owner_copy_command=str(uuid.uuid4())
+        owner_copy=duplicate('a',owner_copy_command,version)
+        self.assertEqual(duplicate('a',owner_copy_command,version),owner_copy)
+        with self.assertRaises(subprocess.CalledProcessError):
+            duplicate('c',str(uuid.uuid4()),version)
+        with self.assertRaises(subprocess.CalledProcessError):
+            duplicate('a',str(uuid.uuid4()),version-1)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{editor_grant}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            duplicate('b',failed_command,version)
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobooks WHERE owner_id='{editor}' AND title LIKE 'Discovery source%';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.photobooks WHERE owner_id='{owner}' AND title LIKE 'Discovery source%';",self.database),'2')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE action='photobook.duplicate' AND actor_id IN ('{owner}','{editor}');",self.database),'2')
+
     def test_m01_photobook_archive_trash_and_restore_lifecycle(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'

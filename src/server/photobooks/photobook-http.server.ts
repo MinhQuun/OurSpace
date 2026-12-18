@@ -76,6 +76,7 @@ export function photobookHttpHandler(deps: {
     Partial<
       Pick<
         PhotobookService,
+        | "duplicate"
         | "publicationHistory"
         | "draftRevisionHistory"
         | "draftRevisionPreview"
@@ -212,6 +213,22 @@ export function photobookHttpHandler(deps: {
           await body(request),
         );
         return json(result, 201);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async duplicatePOST(request: NextRequest, bookId: string) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.duplicate)
+          return json({ error: "unavailable" }, 503);
+        return json(
+          await deps.photobooks.duplicate(access.session, bookId, await body(request)),
+          201,
+        );
       } catch (error) {
         return failure(error);
       }

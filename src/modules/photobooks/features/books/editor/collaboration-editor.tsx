@@ -169,7 +169,7 @@ export default function PhotobookCollaborationEditor({
   const onStatusChangeRef = useRef(onStatusChange);
   const onGenerationChangedRef = useRef(onGenerationChanged);
   const onRemotePendingChangeRef = useRef(onRemotePendingChange);
-  const editorStatusRef = useRef<EditorStatus>("connecting");
+  const unsavedTextRef = useRef(false);
   const pendingCanvasDraftRef = useRef(pendingCanvasDraft);
   const selectedElementIdRef = useRef(selectedElementId);
   const presenceProviderRef = useRef<HocuspocusProvider | null>(null);
@@ -178,7 +178,6 @@ export default function PhotobookCollaborationEditor({
   const undoManagerRef = useRef<Y.UndoManager | null>(null);
 
   useEffect(() => {
-    editorStatusRef.current = status;
     pendingCanvasDraftRef.current = pendingCanvasDraft;
     selectedElementIdRef.current = selectedElementId;
     const clientInstanceId = presenceClientInstanceIdRef.current;
@@ -187,7 +186,7 @@ export default function PhotobookCollaborationEditor({
       JSON.stringify({
         type: "presence-page",
         pageId,
-        pendingChanges: status !== "saved" || pendingCanvasDraft,
+        pendingChanges: unsavedTextRef.current || pendingCanvasDraft,
         clientInstanceId,
         selectedElementId,
       }),
@@ -256,8 +255,7 @@ export default function PhotobookCollaborationEditor({
                   type: "presence-page",
                   pageId,
                   pendingChanges:
-                    editorStatusRef.current !== "saved" ||
-                    pendingCanvasDraftRef.current,
+                    unsavedTextRef.current || pendingCanvasDraftRef.current,
                   clientInstanceId: activeClientInstanceId,
                   selectedElementId: selectedElementIdRef.current,
                 }),
@@ -271,8 +269,7 @@ export default function PhotobookCollaborationEditor({
                 type: "presence-page",
                 pageId,
                 pendingChanges:
-                  editorStatusRef.current !== "saved" ||
-                  pendingCanvasDraftRef.current,
+                  unsavedTextRef.current || pendingCanvasDraftRef.current,
                 clientInstanceId: activeClientInstanceId,
                 selectedElementId: selectedElementIdRef.current,
               }),
@@ -381,6 +378,7 @@ export default function PhotobookCollaborationEditor({
     const pendingAckHashes = new Map<string, number>();
     const refreshWhenSaved = () => {
       if (unresolvedLocalUpdates > 0 || pendingUpdateHashes.size > 0) return;
+      unsavedTextRef.current = false;
       onPendingChangeRef.current(false);
       setStatus("saved");
       if (saveRefresh) clearTimeout(saveRefresh);
@@ -470,6 +468,7 @@ export default function PhotobookCollaborationEditor({
         sharedText.observe(syncFields);
         document.on("update", (update, origin) => {
           if (origin === provider || !active) return;
+          unsavedTextRef.current = true;
           unresolvedLocalUpdates += 1;
           onPendingChangeRef.current(true);
           setStatus("saving");
