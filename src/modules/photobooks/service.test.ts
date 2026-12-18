@@ -248,7 +248,7 @@ describe("PhotobookService", () => {
     ).resolves.toEqual({ id: bookId });
 
     expect(query).toHaveBeenCalledWith(
-      "SELECT app_internal.register_photobook_with_presentation($1,$2,$3,$4,$5,$6,$7,$8::jsonb) AS id",
+      "SELECT app_internal.register_photobook_with_presentation($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) AS id",
       [
         createHash("sha256").update(token).digest("hex"),
         commandId,
@@ -257,6 +257,7 @@ describe("PhotobookService", () => {
         "landscape",
         "warm",
         "minimal-magazine",
+        "private",
         JSON.stringify(getPhotobookTemplate("minimal-magazine")?.elements),
       ],
     );

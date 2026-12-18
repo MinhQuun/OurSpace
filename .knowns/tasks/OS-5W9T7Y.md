@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:00.088Z'
-updatedAt: '2026-12-18T08:10:39.296Z'
+updatedAt: '2026-12-18T08:24:05.631Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -100,5 +100,7 @@ Quality #715 exact-source progress: isolated M01 database/asset recovery, Photob
 Quality #715 exact-source progress: test:auth passed after all prior M01, DB and setup gates. test:auth-http is in progress; service cleanup steps are pending. No task acceptance/finding status changed before complete run and independent review.
 
 Quality #715 final exact-source result: run 50250566569, workflow_dispatch, head SHA bf803459be9fb4abc8debcd548f0674a02cedbc8, completed SUCCESS. GitHub jobs API confirms every gate and cleanup step succeeded, including PostgreSQL integration, Photobook/Diary privacy E2E, M01 recovery, sharing, test:database, auth and auth-http. This supports final-source CI for the template slice, but does not close AC1, AC3, AC4, AC5 or the task; cover, explicit initial sharing, full Overview and independent review remain open.
+
+2026-12-18 explicit creation-time sharing slice (local, uncommitted): added migration 0277 and a `shareRole` create choice (private by default; viewer/commenter/editor). The DB routine includes the role in the idempotency fingerprint, derives the only recipient from the authenticated actor's active paired space, rechecks/locks that space and active partner, and inserts the grant in the same transaction as Book/Page creation. No target account/space is accepted from the client. Focused evidence on current worktree: `npx vitest run src/modules/photobooks/service.test.ts` 54/54; migration integration `MigrationIntegrationTests.test_m01_photobook_create_persists_supported_theme_idempotently` 1/1 including private default, active partner editor grant, idempotent retry, unpaired denial, and invalid-input denials; lint, typecheck and build (111 routes) pass; new authenticated create-sharing E2E 2/2 (desktop/mobile) on fresh synthetic `ourspace_stage05_create_share_20261218`, including partner denial for private and editor access after explicit sharing. Exact SHA, independent review and final-source CI are pending, so no AC/status changed. The older full private-book E2E on the same synthetic DB reached an existing intermittent desktop Publish gate with a disconnected session reporting unsaved changes (task `OS-0S5FV9`); do not treat that run as passing. The focused create-sharing E2E is green on both devices.
 <!-- SECTION:NOTES:END -->
 

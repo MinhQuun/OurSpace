@@ -4102,28 +4102,48 @@ COMMIT;""",self.database)
         owner='10000000-0000-4000-8000-000000000001'
         sql("UPDATE account_platform.accounts SET state='active';",self.database)
         sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}',repeat('a',64),now()+interval '1 hour');",self.database)
+        partner='10000000-0000-4000-8000-000000000002'
+        invitation,space=[str(uuid.uuid4()) for _ in range(2)]
+        sql(f"""BEGIN;
+            INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('d',64));
+            UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+            UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+            INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+            INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+            COMMIT;""",self.database)
         role='photobook_theme_'+uuid.uuid4().hex
-        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook_with_presentation(text,uuid,text,text,text,text,text,jsonb) TO {role};",self.database)
+        signature='text,uuid,text,text,text,text,text,text,jsonb'
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook_with_presentation({signature}) TO {role};",self.database)
         command=str(uuid.uuid4())
         elements=json.dumps([
             {"type":"shape","role":"canvas","shape":"rectangle","fillColor":"#F3EEE8","borderColor":"#C8BFB2","borderWidth":1,"opacity":1,"layout":{"x":0.08,"y":0.1,"width":0.48,"height":0.78}},
             {"type":"text","role":"canvas","text":"Một câu chuyện ngắn","layout":{"x":0.58,"y":0.18,"width":0.34,"height":0.12},"typography":{"fontFamily":"Georgia","fontSize":22,"color":"#292520","textAlign":"left"}},
         ],ensure_ascii=False,separators=(',',':'))
-        create=f"SET ROLE {role}; SELECT app_internal.register_photobook_with_presentation(repeat('a',64),'{command}','Theme book','Description','landscape','warm','minimal-magazine','{elements}'::jsonb);"
+        create=f"SET ROLE {role}; SELECT app_internal.register_photobook_with_presentation(repeat('a',64),'{command}','Theme book','Description','landscape','warm','minimal-magazine','private','{elements}'::jsonb);"
         book=sql(create,self.database)
         self.assertEqual(sql(create,self.database),book)
         self.assertEqual(sql(f"SELECT theme||':'||orientation FROM photobooks.photobooks WHERE id='{book}';",self.database),'warm:landscape')
         self.assertEqual(sql(f"SELECT count(*) FROM photobooks.pages WHERE book_id='{book}';",self.database),'1')
         self.assertEqual(sql(f"SELECT content->>'templateId'||':'||jsonb_array_length(content->'elements')::text||':'||(content->'elements'->0 ? 'id')::text FROM photobooks.pages WHERE book_id='{book}';",self.database),'minimal-magazine:2:true')
         self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{book}' AND revoked_at IS NULL;",self.database),'0')
+        shared_command=str(uuid.uuid4())
+        shared=f"SET ROLE {role}; SELECT app_internal.register_photobook_with_presentation(repeat('a',64),'{shared_command}','Shared book',NULL,'portrait','classic','blank-canvas','editor','[]'::jsonb);"
+        shared_book=sql(shared,self.database)
+        self.assertEqual(sql(f"SELECT g.role||':'||g.grantee_id::text FROM account_platform.resource_grants g WHERE g.resource_id='{shared_book}' AND g.revoked_at IS NULL;",self.database),f'editor:{partner}')
+        self.assertEqual(sql(shared,self.database),shared_book)
+        outsider='10000000-0000-4000-8000-000000000003'
+        sql(f"INSERT INTO account_platform.accounts(id,state) VALUES ('{outsider}','active');",self.database)
+        sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{outsider}',repeat('b',64),now()+interval '1 hour');",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"SET ROLE {role}; SELECT app_internal.register_photobook_with_presentation(repeat('a',64),'{command}','Theme book','Description','landscape','minimal','minimal-magazine','{elements}'::jsonb);",self.database)
+            sql(f"SET ROLE {role}; SELECT app_internal.register_photobook_with_presentation(repeat('b',64),'{uuid.uuid4()}','Denied share',NULL,'portrait','classic','blank-canvas','viewer','[]'::jsonb);",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"SET ROLE {role}; SELECT app_internal.register_photobook_with_presentation(repeat('a',64),'{uuid.uuid4()}','Invalid theme',NULL,'portrait','not-supported','blank-canvas','[]'::jsonb);",self.database)
+            sql(f"SET ROLE {role}; SELECT app_internal.register_photobook_with_presentation(repeat('a',64),'{command}','Theme book','Description','landscape','minimal','minimal-magazine','private','{elements}'::jsonb);",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"SET ROLE {role}; SELECT app_internal.register_photobook_with_presentation(repeat('a',64),'{uuid.uuid4()}','Invalid template',NULL,'portrait','classic','unknown-template','[]'::jsonb);",self.database)
+            sql(f"SET ROLE {role}; SELECT app_internal.register_photobook_with_presentation(repeat('a',64),'{uuid.uuid4()}','Invalid theme',NULL,'portrait','not-supported','blank-canvas','private','[]'::jsonb);",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"SET ROLE {role}; SELECT app_internal.register_photobook_with_presentation(repeat('a',64),'{uuid.uuid4()}','Wrong orientation',NULL,'landscape','classic','one-hero-photo','{elements}'::jsonb);",self.database)
+            sql(f"SET ROLE {role}; SELECT app_internal.register_photobook_with_presentation(repeat('a',64),'{uuid.uuid4()}','Invalid template',NULL,'portrait','classic','unknown-template','private','[]'::jsonb);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.register_photobook_with_presentation(repeat('a',64),'{uuid.uuid4()}','Wrong orientation',NULL,'landscape','classic','one-hero-photo','private','{elements}'::jsonb);",self.database)
 
     def test_m01_photobook_image_pattern_backgrounds_and_sticker_replacement_are_authorized(self):
         migrate(database=self.database); seed(self.database)

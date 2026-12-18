@@ -1533,6 +1533,7 @@ test("photobook library creates a private book and hides it from another account
   const token = randomBytes(32).toString("base64url");
   const otherToken = randomBytes(32).toString("base64url");
   let bookId = "";
+  let sharedBookId = "";
   let stickerId = "";
   let rectangleId = "";
   let ellipseId = "";
@@ -2938,12 +2939,109 @@ test("photobook library creates a private book and hides it from another account
     await page.goto("/photobooks");
     await expect(page.getByRole("region", { name: "Thư viện" }).getByText(title, { exact: true })).toBeVisible();
 
+    await page.getByLabel("Tên photobook").fill("Sách chia sẻ có chủ đích");
+    await page.getByRole("radio", { name: "Chia sẻ quyền chỉnh sửa" }).check();
+    const sharedCreateResponse = page.waitForResponse((response) => response.url().endsWith("/api/photobooks") && response.request().method() === "POST");
+    await page.getByRole("button", { name: "Tạo photobook", exact: true }).click();
+    const sharedCreated = await sharedCreateResponse;
+    expect(sharedCreated.status(), "Explicitly shared Photobook API must create a Book").toBe(201);
+    await expect(page).toHaveURL(/\/photobooks\/[0-9a-f-]+$/);
+    sharedBookId = page.url().split("/").at(-1) ?? "";
+    expect(sharedBookId).toMatch(/^[0-9a-f-]+$/);
+    expect((await db.query("SELECT role,grantee_id FROM account_platform.resource_grants WHERE resource_id=$1 AND granted_by=$2 AND revoked_at IS NULL", [sharedBookId, owner])).rows[0]).toEqual({ role: "editor", grantee_id: other });
+    const sharedContext = await context.browser()!.newContext();
+    try {
+      await sharedContext.addCookies([{ name: "ourspace_session", value: `${otherSession}:${otherToken}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
+      const sharedPage = await sharedContext.newPage();
+      await sharedPage.goto(`/photobooks/${encodeURIComponent(sharedBookId)}`);
+      await expect(sharedPage.getByRole("heading", { name: "Sách chia sẻ có chủ đích", exact: true })).toBeVisible();
+      await sharedPage.close();
+    } finally {
+      await sharedContext.close();
+    }
+
     await db.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=$2 AND role='viewer' AND revoked_at IS NULL", [bookId, other]);
     await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
     await expect(page.getByRole("heading", { name: "Không tìm thấy photobook" })).toBeVisible();
   } finally {
     if (bookId) await db.query("UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=$1", [bookId]);
+    if (sharedBookId) await db.query("UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=$1", [sharedBookId]);
     await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id IN ($1,$2)", [session, otherSession]);
+    await db.end();
+  }
+});
+
+test("Photobook creation defaults private and grants only the selected active partner", async ({ page, context }) => {
+  const db = new Pool({
+    host: "127.0.0.1",
+    port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner",
+    password: readFileSync(".local/db-password", "utf8").trim(),
+    max: 1,
+  });
+  const owner = randomUUID();
+  const partner = randomUUID();
+  const ownerSession = randomUUID();
+  const partnerSession = randomUUID();
+  const ownerToken = randomBytes(32).toString("base64url");
+  const partnerToken = randomBytes(32).toString("base64url");
+  const books: string[] = [];
+  let partnerContext: import("@playwright/test").BrowserContext | undefined;
+  try {
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')", [owner, partner]);
+    await db.query(
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
+      [ownerSession, owner, createHash("sha256").update(ownerToken).digest("hex"), partnerSession, partner, createHash("sha256").update(partnerToken).digest("hex")],
+    );
+    const invitation = randomUUID();
+    const space = randomUUID();
+    await db.query("BEGIN");
+    try {
+      await db.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, owner, createHash("sha256").update(randomBytes(32)).digest("hex")]);
+      await db.query("UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, partner]);
+      await db.query("UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+      await db.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
+      await db.query("INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, owner, partner]);
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK");
+      throw error;
+    }
+    await context.addCookies([{ name: "ourspace_session", value: `${ownerSession}:${ownerToken}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
+    partnerContext = await context.browser()!.newContext();
+    await partnerContext.addCookies([{ name: "ourspace_session", value: `${partnerSession}:${partnerToken}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" }]);
+    const partnerPage = await partnerContext.newPage();
+
+    await page.goto("/photobooks");
+    await expect(page.getByRole("radio", { name: "Chỉ mình tôi" })).toBeChecked();
+    await page.getByLabel("Tên photobook").fill("Mặc định riêng tư");
+    const privateResponse = page.waitForResponse((response) => response.url().endsWith("/api/photobooks") && response.request().method() === "POST");
+    await page.getByRole("button", { name: "Tạo photobook", exact: true }).click();
+    expect((await privateResponse).status()).toBe(201);
+    await expect(page).toHaveURL(/\/photobooks\/[0-9a-f-]+$/);
+    const privateBook = page.url().split("/").at(-1)!;
+    books.push(privateBook);
+    expect((await db.query("SELECT count(*)::int AS count FROM account_platform.resource_grants WHERE resource_id=$1 AND revoked_at IS NULL", [privateBook])).rows[0].count).toBe(0);
+    await partnerPage.goto(`/photobooks/${encodeURIComponent(privateBook)}`);
+    await expect(partnerPage.getByRole("heading", { name: "Không tìm thấy photobook", exact: true })).toBeVisible();
+
+    await page.goto("/photobooks");
+    await page.getByLabel("Tên photobook").fill("Chia sẻ với partner đang hoạt động");
+    await page.getByRole("radio", { name: "Chia sẻ quyền chỉnh sửa" }).check();
+    const sharedResponse = page.waitForResponse((response) => response.url().endsWith("/api/photobooks") && response.request().method() === "POST");
+    await page.getByRole("button", { name: "Tạo photobook", exact: true }).click();
+    expect((await sharedResponse).status()).toBe(201);
+    await expect(page).toHaveURL(/\/photobooks\/[0-9a-f-]+$/);
+    const sharedBook = page.url().split("/").at(-1)!;
+    books.push(sharedBook);
+    expect((await db.query("SELECT role,grantee_id FROM account_platform.resource_grants WHERE resource_id=$1 AND granted_by=$2 AND revoked_at IS NULL", [sharedBook, owner])).rows[0]).toEqual({ role: "editor", grantee_id: partner });
+    await partnerPage.goto(`/photobooks/${encodeURIComponent(sharedBook)}`);
+    await expect(partnerPage.getByRole("heading", { name: "Chia sẻ với partner đang hoạt động", exact: true })).toBeVisible();
+  } finally {
+    if (books.length) await db.query("UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [books]);
+    await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [[ownerSession, partnerSession]]);
+    await partnerContext?.close();
     await db.end();
   }
 });

@@ -56,6 +56,7 @@ export type PhotobookCreateInput = {
   orientation: "portrait" | "landscape";
   theme?: "classic" | "warm" | "minimal";
   templateId?: string;
+  shareRole?: "private" | "viewer" | "commenter" | "editor";
 };
 
 export type PhotobookPageMediaInput = {
@@ -149,6 +150,7 @@ export class PhotobookService {
     const value = input as Record<string, unknown>;
     const theme = value.theme ?? "classic";
     const templateId = value.templateId ?? "blank-canvas";
+    const shareRole = value.shareRole ?? "private";
     const template =
       typeof templateId === "string" ? getPhotobookTemplate(templateId) : undefined;
     if (
@@ -161,6 +163,7 @@ export class PhotobookService {
             "orientation",
             "theme",
             "templateId",
+            "shareRole",
           ].includes(key),
       ) ||
       !uuid(value.commandId) ||
@@ -171,6 +174,7 @@ export class PhotobookService {
         typeof value.description !== "string") ||
       (value.orientation !== "portrait" && value.orientation !== "landscape") ||
       (theme !== "classic" && theme !== "warm" && theme !== "minimal") ||
+      (shareRole !== "private" && shareRole !== "viewer" && shareRole !== "commenter" && shareRole !== "editor") ||
       !template ||
       !templateFitsOrientation(template, value.orientation)
     )
@@ -178,7 +182,7 @@ export class PhotobookService {
 
     try {
       const result = await this.db.query<{ id: string }>(
-        "SELECT app_internal.register_photobook_with_presentation($1,$2,$3,$4,$5,$6,$7,$8::jsonb) AS id",
+        "SELECT app_internal.register_photobook_with_presentation($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) AS id",
         [
           tokenHash,
           value.commandId,
@@ -187,6 +191,7 @@ export class PhotobookService {
           value.orientation,
           theme,
           template.id,
+          shareRole,
           JSON.stringify(template.elements),
         ],
       );

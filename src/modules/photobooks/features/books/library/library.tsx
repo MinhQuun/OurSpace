@@ -54,6 +54,7 @@ export default function PhotobookLibrary() {
     useState<Book["orientation"]>("portrait");
   const [theme, setTheme] = useState<"classic" | "warm" | "minimal">("classic");
   const [templateId, setTemplateId] = useState("blank-canvas");
+  const [shareRole, setShareRole] = useState<"private" | "viewer" | "commenter" | "editor">("private");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -122,6 +123,7 @@ export default function PhotobookLibrary() {
       orientation,
       theme,
       templateId,
+      shareRole,
     });
     if (retry.current.payload !== payload)
       retry.current = { payload, commandId: crypto.randomUUID() };
@@ -139,7 +141,11 @@ export default function PhotobookLibrary() {
         }),
       });
       if (!response.ok) {
-        setError(errorMessage(response.status));
+        setError(
+          response.status === 403
+            ? "Không thể chia sẻ sách. Hãy kiểm tra trạng thái ghép đôi và thử lại."
+            : errorMessage(response.status),
+        );
         return;
       }
       const created: { id: string } = await response.json();
@@ -149,7 +155,8 @@ export default function PhotobookLibrary() {
       setOrientation("portrait");
       setTheme("classic");
       setTemplateId("blank-canvas");
-      setMessage("Photobook riêng tư đã được tạo.");
+      setShareRole("private");
+      setMessage(shareRole === "private" ? "Photobook riêng tư đã được tạo." : "Photobook đã được tạo và chia sẻ với người đồng hành.");
       await refresh();
       router.push(`/photobooks/${encodeURIComponent(created.id)}`);
     } catch {
@@ -304,11 +311,10 @@ export default function PhotobookLibrary() {
             <p className={styles.kicker}>BẮT ĐẦU MỘT CÂU CHUYỆN</p>
             <h2 id="create-title">Tạo photobook</h2>
           </div>
-          <span className={styles.privacy}>🔒 Riêng tư</span>
+          <span className={styles.privacy}>{shareRole === "private" ? "🔒 Riêng tư" : "Đã chọn chia sẻ"}</span>
         </div>
         <p className={styles.help}>
-          Chỉ bạn có thể xem cuốn sách này. Bạn có thể quản lý quyền chia sẻ
-          sau.
+          Sách mặc định ở chế độ riêng tư. Nếu chọn chia sẻ, quyền chỉ được cấp cho người đồng hành đang ghép đôi.
         </p>
         <form className={styles.form} onSubmit={createBook}>
           <label className={styles.field}>
@@ -415,9 +421,28 @@ export default function PhotobookLibrary() {
               ))}
             </select>
           </label>
+          <fieldset className={styles.orientation}>
+            <legend>Quyền xem ban đầu</legend>
+            <label>
+              <input type="radio" name="photobook-share-role" value="private" checked={shareRole === "private"} onChange={() => setShareRole("private")} />{" "}
+              Chỉ mình tôi
+            </label>
+            <label>
+              <input type="radio" name="photobook-share-role" value="viewer" checked={shareRole === "viewer"} onChange={() => setShareRole("viewer")} />{" "}
+              Chia sẻ để xem bản đã xuất bản
+            </label>
+            <label>
+              <input type="radio" name="photobook-share-role" value="commenter" checked={shareRole === "commenter"} onChange={() => setShareRole("commenter")} />{" "}
+              Chia sẻ để nhận xét
+            </label>
+            <label>
+              <input type="radio" name="photobook-share-role" value="editor" checked={shareRole === "editor"} onChange={() => setShareRole("editor")} />{" "}
+              Chia sẻ quyền chỉnh sửa
+            </label>
+          </fieldset>
           <div className={styles.formFooter}>
             <span className={styles.privacyNote}>
-              Mặc định riêng tư · Bạn là người sở hữu
+              {shareRole === "private" ? "Mặc định riêng tư" : "Chỉ chia sẻ với người đồng hành đang ghép đôi"} · Bạn là người sở hữu
             </span>
             <button
               className={styles.primaryButton}
