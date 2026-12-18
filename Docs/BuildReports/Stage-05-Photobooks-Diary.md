@@ -2,7 +2,7 @@
 
 ## Current checkpoint — 2026-12-18
 
-GitHub and local `master` matched `84a6a241932bc4af89840087244e1b5b47401a23` (documentation checkpoint). [Quality #710](https://github.com/MinhQuun/OurSpace/actions/runs/50020422345) completed **SUCCESS** on `8d6bb3984927303d20e8f9c5aff238dc7f92c23b`, including authenticated Photobook, Diary, sharing, isolated recovery and Auth HTTP. The private Book flow passed 4/4 local repeats (two per viewport). The new canvas work requires its own review and CI.
+Source/test `1aed3a14` and its docs-only descendants are pushed on `master`. Exact-source Quality [#712](https://github.com/MinhQuun/OurSpace/actions/runs/50206365414) is running on docs-only checkpoint `6a273dcb`, which preserves the `1aed3a14` source/test tree. Quality #710 previously completed **SUCCESS** on `8d6bb3984927303d20e8f9c5aff238dc7f92c23b`, including authenticated Photobook, Diary, sharing, isolated recovery and Auth HTTP. The private Book flow passed 4/4 local repeats (two per viewport). M35 independent review and other Stage 05 P0 work remain open.
 
 Knowns returned 114 tasks tagged `stage05` (97 done, 12 in progress, 5 todo). Searching `Stage05` also identified five untagged tasks in review (`OS-SBT0RV`, `OS-CES984`, `OS-HE7ZNY`, `OS-HXBW88`, `OS-8TFAJE`). The combined inventory has 119 tasks with 22 open. Stage 05 remains **IN_PROGRESS**.
 
@@ -10,7 +10,7 @@ Knowns returned 114 tasks tagged `stage05` (97 done, 12 in progress, 5 todo). Se
 
 Quality [#712](https://github.com/MinhQuun/OurSpace/actions/runs/50206365414) was dispatched with `workflow_dispatch` on master at `6a273dcb1388c345446bccb1b3b2fdb4156d2993`. The GitHub API confirms the run's exact head SHA; local comparison shows this docs-only checkpoint changes only Knowns/report files relative to test commit `1aed3a14`. Run #712 is in progress. It covers the locked/deleted/oversized-text denial and restore-epoch probe that #711 predates; task acceptance remains open pending the final run result and independent review.
 
-The test follow-up extending `scripts/photobook_collaboration_probe.mjs` to reject writes to locked/deleted text elements and updates over 10,000 characters, and to verify a fresh epoch after unlock/restore, is source/test commit `1aed3a142db54980eed3fd7a77d2832d0c24c803`, now pushed. Docs-only checkpoint `b84f7f83a2609ae50b4030589b75fc0e26d0479e` has the same source/test tree. Synthetic PostgreSQL/WebSocket passed 1/1 and `npm run lint` passed. Quality #711 runs on the older source/test tree and does not include this probe; exact-source CI for `1aed3a14` remains to be dispatched. Task status is unchanged.
+The test follow-up extending `scripts/photobook_collaboration_probe.mjs` to reject writes to locked/deleted text elements and updates over 10,000 characters, and to verify a fresh epoch after unlock/restore, is source/test commit `1aed3a142db54980eed3fd7a77d2832d0c24c803`, now pushed. Synthetic PostgreSQL/WebSocket passed 1/1 and `npm run lint` passed. Quality #711 runs on the older source/test tree and does not include this probe; exact-source CI #712 is now running on a docs-only checkpoint with the same source/test tree. Task status is unchanged.
 
 ## Earlier evidence
 
