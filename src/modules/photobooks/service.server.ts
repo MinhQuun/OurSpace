@@ -3,7 +3,10 @@ import { createHash, randomBytes } from "node:crypto";
 import { DatabaseUnavailableError } from "@/server/shared/database.server";
 import type { createDatabase } from "@/server/shared/database.server";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
-import { getPhotobookTemplate } from "@/modules/photobooks/features/books/templates/catalog";
+import {
+  getPhotobookTemplate,
+  templateFitsOrientation,
+} from "@/modules/photobooks/features/books/templates/catalog";
 
 export type Photobook = {
   id: string;
@@ -52,6 +55,7 @@ export type PhotobookCreateInput = {
   description?: string | null;
   orientation: "portrait" | "landscape";
   theme?: "classic" | "warm" | "minimal";
+  templateId?: string;
 };
 
 export type PhotobookPageMediaInput = {
@@ -144,12 +148,20 @@ export class PhotobookService {
       throw new AuthProviderError("invalid_input");
     const value = input as Record<string, unknown>;
     const theme = value.theme ?? "classic";
+    const templateId = value.templateId ?? "blank-canvas";
+    const template =
+      typeof templateId === "string" ? getPhotobookTemplate(templateId) : undefined;
     if (
       Object.keys(value).some(
         (key) =>
-          !["commandId", "title", "description", "orientation", "theme"].includes(
-            key,
-          ),
+          ![
+            "commandId",
+            "title",
+            "description",
+            "orientation",
+            "theme",
+            "templateId",
+          ].includes(key),
       ) ||
       !uuid(value.commandId) ||
       typeof value.title !== "string" ||
@@ -158,13 +170,15 @@ export class PhotobookService {
         value.description !== null &&
         typeof value.description !== "string") ||
       (value.orientation !== "portrait" && value.orientation !== "landscape") ||
-      (theme !== "classic" && theme !== "warm" && theme !== "minimal")
+      (theme !== "classic" && theme !== "warm" && theme !== "minimal") ||
+      !template ||
+      !templateFitsOrientation(template, value.orientation)
     )
       throw new AuthProviderError("invalid_input");
 
     try {
       const result = await this.db.query<{ id: string }>(
-        "SELECT app_internal.register_photobook_with_theme($1,$2,$3,$4,$5,$6) AS id",
+        "SELECT app_internal.register_photobook_with_presentation($1,$2,$3,$4,$5,$6,$7,$8::jsonb) AS id",
         [
           tokenHash,
           value.commandId,
@@ -172,6 +186,8 @@ export class PhotobookService {
           value.description ?? null,
           value.orientation,
           theme,
+          template.id,
+          JSON.stringify(template.elements),
         ],
       );
       if (!result.rows[0]?.id) throw new AuthProviderError("denied");

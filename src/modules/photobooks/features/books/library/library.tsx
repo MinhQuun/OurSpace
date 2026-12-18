@@ -3,6 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  getPhotobookTemplate,
+  getPhotobookTemplates,
+  templateFitsOrientation,
+} from "@/modules/photobooks/features/books/templates/catalog";
 import styles from "../photobook-shared.module.css";
 
 type Book = {
@@ -48,6 +53,7 @@ export default function PhotobookLibrary() {
   const [orientation, setOrientation] =
     useState<Book["orientation"]>("portrait");
   const [theme, setTheme] = useState<"classic" | "warm" | "minimal">("classic");
+  const [templateId, setTemplateId] = useState("blank-canvas");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -65,6 +71,9 @@ export default function PhotobookLibrary() {
     new Map<string, { payload: string; commandId: string }>(),
   );
   const router = useRouter();
+  const initialTemplates = getPhotobookTemplates().filter((template) =>
+    templateFitsOrientation(template, orientation),
+  );
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -112,6 +121,7 @@ export default function PhotobookLibrary() {
       description: description.trim() || null,
       orientation,
       theme,
+      templateId,
     });
     if (retry.current.payload !== payload)
       retry.current = { payload, commandId: crypto.randomUUID() };
@@ -138,6 +148,7 @@ export default function PhotobookLibrary() {
       setDescription("");
       setOrientation("portrait");
       setTheme("classic");
+      setTemplateId("blank-canvas");
       setMessage("Photobook riêng tư đã được tạo.");
       await refresh();
       router.push(`/photobooks/${encodeURIComponent(created.id)}`);
@@ -347,7 +358,15 @@ export default function PhotobookLibrary() {
                 name="orientation"
                 value="portrait"
                 checked={orientation === "portrait"}
-                onChange={() => setOrientation("portrait")}
+                onChange={() => {
+                  setOrientation("portrait");
+                  setTemplateId((current) => {
+                    const selected = getPhotobookTemplate(current);
+                    return selected && templateFitsOrientation(selected, "portrait")
+                      ? current
+                      : "blank-canvas";
+                  });
+                }}
               />{" "}
               Dọc
             </label>
@@ -357,7 +376,15 @@ export default function PhotobookLibrary() {
                 name="orientation"
                 value="landscape"
                 checked={orientation === "landscape"}
-                onChange={() => setOrientation("landscape")}
+                onChange={() => {
+                  setOrientation("landscape");
+                  setTemplateId((current) => {
+                    const selected = getPhotobookTemplate(current);
+                    return selected && templateFitsOrientation(selected, "landscape")
+                      ? current
+                      : "blank-canvas";
+                  });
+                }}
               />{" "}
               Ngang
             </label>
@@ -373,6 +400,19 @@ export default function PhotobookLibrary() {
               <option value="classic">Cổ điển</option>
               <option value="warm">Ấm áp</option>
               <option value="minimal">Tối giản</option>
+            </select>
+          </label>
+          <label className={styles.librarySort}>
+            Mẫu trang đầu
+            <select
+              value={templateId}
+              onChange={(event) => setTemplateId(event.target.value)}
+            >
+              {initialTemplates.map((template) => (
+                <option key={template.id} value={template.id}>
+                  {template.id === "blank-canvas" ? "Trang trắng" : template.name}
+                </option>
+              ))}
             </select>
           </label>
           <div className={styles.formFooter}>

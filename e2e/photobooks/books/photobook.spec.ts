@@ -1591,6 +1591,7 @@ test("photobook library creates a private book and hides it from another account
     await page.getByLabel("Lời giới thiệu (không bắt buộc)").fill(description);
     await page.getByLabel("Ngang", { exact: true }).check();
     await page.getByLabel("Chủ đề photobook").selectOption("warm");
+    await page.getByLabel("Mẫu trang đầu").selectOption("minimal-magazine");
     const createResponse = page.waitForResponse((response) => response.url().endsWith("/api/photobooks") && response.request().method() === "POST");
     await page.getByRole("button", { name: "Tạo photobook", exact: true }).click();
     const created = await createResponse;
@@ -1608,6 +1609,8 @@ test("photobook library creates a private book and hides it from another account
     expect(grants.rowCount).toBe(0);
     await expect(page.locator("html")).toHaveJSProperty("scrollWidth", await page.locator("html").evaluate((node) => node.clientWidth));
     const pageId = (await db.query("SELECT id FROM photobooks.pages WHERE book_id=$1 ORDER BY page_order LIMIT 1", [bookId])).rows[0].id;
+    const openingPage = await db.query("SELECT content->>'templateId' AS template_id, jsonb_array_length(content->'elements') AS element_count, count(DISTINCT element->>'id')::int AS unique_ids FROM photobooks.pages, jsonb_array_elements(content->'elements') element WHERE photobooks.pages.id=$1 GROUP BY content", [pageId]);
+    expect(openingPage.rows[0]).toEqual({ template_id: "minimal-magazine", element_count: 3, unique_ids: 3 });
     await expect(page.getByRole("heading", { name: "Quyền riêng tư từng trang" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Đặt riêng tư cho trang 1" })).toBeVisible();
     const legacyElementId = randomUUID();

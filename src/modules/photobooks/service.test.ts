@@ -243,11 +243,12 @@ describe("PhotobookService", () => {
         description: "A book",
         orientation: "landscape",
         theme: "warm",
+        templateId: "minimal-magazine",
       }),
     ).resolves.toEqual({ id: bookId });
 
     expect(query).toHaveBeenCalledWith(
-      "SELECT app_internal.register_photobook_with_theme($1,$2,$3,$4,$5,$6) AS id",
+      "SELECT app_internal.register_photobook_with_presentation($1,$2,$3,$4,$5,$6,$7,$8::jsonb) AS id",
       [
         createHash("sha256").update(token).digest("hex"),
         commandId,
@@ -255,8 +256,21 @@ describe("PhotobookService", () => {
         "A book",
         "landscape",
         "warm",
+        "minimal-magazine",
+        JSON.stringify(getPhotobookTemplate("minimal-magazine")?.elements),
       ],
     );
+
+    query.mockClear();
+    await expect(
+      service.create(token, {
+        commandId,
+        title: "Book",
+        orientation: "landscape",
+        templateId: "one-hero-photo",
+      }),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
   });
 
   it("duplicates only a versioned source reference with an idempotent command ID", async () => {

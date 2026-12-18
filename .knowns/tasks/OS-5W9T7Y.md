@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:00.088Z'
-updatedAt: '2026-12-18T07:14:55.295Z'
+updatedAt: '2026-12-18T07:28:46.071Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -27,7 +27,7 @@ PB-02/03 §§4.2,5.4–5.5 require cover/theme/initial-template choices, explici
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Create flow offers a default cover or an explicitly selected, currently authorized M02 image; a private/revoked/deleted image is denied and never leaks in library or Overview.
-- [ ] #2 Create flow offers Portrait/Landscape, a supported M01 theme, and a canonical initial template or blank Page; the created Book and opening Page reflect those choices atomically and retries do not duplicate either.
+- [x] #2 Create flow offers Portrait/Landscape, a supported M01 theme, and a canonical initial template or blank Page; the created Book and opening Page reflect those choices atomically and retries do not duplicate either.
 - [ ] #3 Create flow remains Private by default; when the owner explicitly shares, it grants only the active partner and selected supported role after server-side space/account authorization.
 - [ ] #4 Authorized Book Overview and library cards show current cover/theme, owner/collaborators, Draft/Published state, dates, authorized Page count, publication version, and recent activity without exposing Draft/private Page data to viewers.
 - [ ] #5 Synthetic PostgreSQL/API allow-deny/idempotency tests and authenticated desktop/mobile create/Overview E2E pass for defaults, selected cover, theme/template, explicit sharing, revoked media, and role/privacy projections; independent review and final-source CI pass.
@@ -82,5 +82,9 @@ Quality #710 progress update: exact source `8d6bb3984927303d20e8f9c5aff238dc7f92
 
 
 Source/test checkpoint: the verified theme slice and the first matching Docs/Knows evidence were committed together as `f35c1e61260ad3945a86ee37346850048d50b5af` (`feat(m01): persist photobook creation theme`). At note time, `origin/master` remains `ee98512567fba587d8e4d0e024662a9fc3cc29fd`; push and exact-source Quality CI are pending. Independent review is also pending, and the task remains in progress with all AC unchecked.
+
+
+
+2026-12-18 initial-template slice (local synthetic evidence): Added orientation-compatible selection from the canonical M01 template catalog to Photobook creation. The service resolves template IDs server-side and passes only catalog elements; migration 0276 seeds stable, freshly identified opening-page elements atomically with Book/Page creation, theme and idempotency receipt. Unit service tests passed 54/54; lint and typecheck passed; focused synthetic PostgreSQL test `test_m01_photobook_create_persists_supported_theme_idempotently` passed 1/1, covering selected `minimal-magazine`, persisted IDs, same-command replay, conflicting retry, and invalid fields/template. Authenticated create + private visibility + Reader/PDF E2E passed desktop/mobile 2/2 on synthetic database `ourspace_stage05_library6`; it verified the saved template ID and 3 unique canonical elements before exercising the existing flow. Build passed with 111 routes. AC2 is now locally checked. Cover selection, explicit creation-time sharing, full Overview metadata/activity, independent review, and exact-source CI for this slice remain open; no task closure.
 <!-- SECTION:NOTES:END -->
 
