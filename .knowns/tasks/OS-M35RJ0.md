@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:09.584Z'
-updatedAt: '2026-12-18T02:02:13.462Z'
+updatedAt: '2026-12-18T02:05:52.914Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -42,5 +42,8 @@ Current M01.94 implementation for OS-M35RJ0 (2026-12-18): migrations 0272–0273
 Follow-up test commit 1aed3a142db54980eed3fd7a77d2832d0c24c803 adds denial probes for locked/deleted text, >10,000-character updates and fresh epoch after restore. Synthetic PostgreSQL/WebSocket test passed 1/1; npm run lint passed. The test and all later docs-only descendants are pushed; those descendants preserve the 1aed source/test tree.
 
 Quality #711 (run 50202063706) completed SUCCESS on docs-only dd62baeceddbb9269b102b5771eac3b8d44f9a44, whose source/test tree is dea02042. It does not cover follow-up test 1aed3a14. Exact-source Quality CI for the pushed 1aed source/test tree and independent review of M35 remain pending. Keep task in progress until both and its acceptance evidence are complete. Stage 05 remains in progress with other P0 tasks and review items open.
+
+
+Exact-source Quality #712 (`50206365414`) was dispatched via the authorized ego-browser taskspace on master at `6a273dcb1388c345446bccb1b3b2fdb4156d2993`. GitHub API confirms exact head and status in_progress; local diff confirms the run head changes only Docs/Knows from source/test `1aed3a14`, so the run includes the negative locked/deleted/oversized-text and restore-epoch probe. Final run result and independent review remain pending; task stays in progress.
 <!-- SECTION:NOTES:END -->
 
