@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:09.584Z'
-updatedAt: '2026-12-18T01:36:15.110Z'
+updatedAt: '2026-12-18T01:49:24.599Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -151,5 +151,9 @@ Push and exact-source CI checkpoint (2026-12-18): `origin/master` verified at `d
 
 
 Post-dispatch report checkpoint: Docs and Knowns now record that Quality #711 (run `50202063706`) is in progress on docs-only `dd62bae`, whose source/test tree is unchanged from `dea02042`; `dd62bae` was verified as remote master at dispatch. Exact-source CI result and independent review are still pending; no acceptance/status closure.
+
+
+
+Negative-gate probe follow-up (2026-12-18, local synthetic DB): extended photobook_collaboration_probe.mjs to assert that locked and deleted canvas text elements are denied, the element reopens with a fresh Yjs epoch after unlock/restore, and updates over 10,000 characters are rejected without changing canonical text. MigrationIntegrationTests.test_m01_yjs_collaboration_websocket_durability_and_revocation passed 1/1; probe output confirms all three deny cases plus existing revocation/generation checks. npm run lint passed. This probe change is currently uncommitted and is not part of Quality #711's checked-out source/test SHA; it requires its own scoped commit and exact-source CI. Task remains in progress.
 <!-- SECTION:NOTES:END -->
 

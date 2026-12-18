@@ -318,6 +318,53 @@ try {
   const resumed = await exchange(reconnected);
   assert.equal(Number(resumed.revision), 4);
   assert.equal(replica(resumed).value.toString(), box.text);
+
+  const pageContent = (await pool.query(
+    "SELECT content FROM photobooks.pages WHERE id=$1", [PAGE_ID],
+  )).rows[0].content;
+  const canvasElement = pageContent.elements.find((element) => element.id === box.id);
+  assert.ok(canvasElement);
+  async function setCanvasElement(nextElement) {
+    const current = (await pool.query(
+      "SELECT content FROM photobooks.pages WHERE id=$1", [PAGE_ID],
+    )).rows[0].content;
+    let replaced = false;
+    const elements = current.elements.flatMap((element) => {
+      if (element.id !== box.id) return [element];
+      replaced = true;
+      return nextElement ? [nextElement] : [];
+    });
+    if (nextElement && !replaced) elements.push(nextElement);
+    await pool.query(
+      "UPDATE photobooks.pages SET content=$2::jsonb WHERE id=$1",
+      [PAGE_ID, JSON.stringify({ ...current, elements })],
+    );
+  }
+
+  await setCanvasElement({ ...canvasElement, locked: true });
+  assert.equal((await exchange(reconnected)).error, "unavailable");
+  await setCanvasElement(canvasElement);
+  const unlocked = await exchange(reconnected);
+  assert.ok(unlocked.state);
+  assert.notEqual(unlocked.epoch, resumed.epoch);
+  assert.equal(replica(unlocked).value.toString(), box.text);
+
+  const oversized = replica(unlocked);
+  const oversizedUpdate = change(oversized, () => oversized.value.insert(0, "x".repeat(10_001)));
+  assert.equal((await exchange(reconnected, oversizedUpdate)).error, "unavailable");
+  assert.equal((await exchange(reconnected)).state &&
+    (await pool.query(
+      "SELECT e->>'text' AS text FROM photobooks.pages p, jsonb_array_elements(p.content->'elements') e WHERE p.id=$1 AND e->>'id'=$2",
+      [PAGE_ID, box.id],
+    )).rows[0].text, box.text);
+
+  await setCanvasElement(null);
+  assert.equal((await exchange(reconnected)).error, "unavailable");
+  await setCanvasElement(canvasElement);
+  const restoredCanvas = await exchange(reconnected);
+  assert.ok(restoredCanvas.state);
+  assert.equal(replica(restoredCanvas).value.toString(), box.text);
+
   const actorHash = createHash("sha256").update(EDITOR_TOKEN).digest("hex");
   await pool.query(
     "UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=app_internal.session_actor($2) AND role='editor' AND revoked_at IS NULL",
@@ -385,6 +432,9 @@ try {
     reconnectRestored: true,
     revokedWriteBlocked: true,
     staleGenerationBlocked: true,
+    lockedCanvasTextDenied: true,
+    deletedCanvasTextDenied: true,
+    oversizedCanvasTextDenied: true,
     propagationMs: Number(propagationMs.toFixed(2)),
   }) + "\n");
 } finally {
