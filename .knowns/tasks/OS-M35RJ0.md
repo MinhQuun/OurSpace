@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:09.584Z'
-updatedAt: '2026-12-18T01:49:24.599Z'
+updatedAt: '2026-12-18T01:51:32.368Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -155,5 +155,9 @@ Post-dispatch report checkpoint: Docs and Knowns now record that Quality #711 (r
 
 
 Negative-gate probe follow-up (2026-12-18, local synthetic DB): extended photobook_collaboration_probe.mjs to assert that locked and deleted canvas text elements are denied, the element reopens with a fresh Yjs epoch after unlock/restore, and updates over 10,000 characters are rejected without changing canonical text. MigrationIntegrationTests.test_m01_yjs_collaboration_websocket_durability_and_revocation passed 1/1; probe output confirms all three deny cases plus existing revocation/generation checks. npm run lint passed. This probe change is currently uncommitted and is not part of Quality #711's checked-out source/test SHA; it requires its own scoped commit and exact-source CI. Task remains in progress.
+
+
+
+Follow-up test/report commit 1aed3a142db54980eed3fd7a77d2832d0c24c803 was created locally on 2026-12-18. It adds locked/deleted/oversized canvas text denial and restore-epoch assertions, plus updated Docs/Knows evidence. It is not pushed; Quality #711 predates this test change and does not cover it. New exact-source CI and independent review remain pending; task stays in progress.
 <!-- SECTION:NOTES:END -->
 

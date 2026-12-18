@@ -4,7 +4,7 @@
 
 - 2026-12-18 source/test commit `dea02042de909fba7743f5977e18fa58858d9f4a` for `OS-M35RJ0` is pushed. Docs-only `dd62bae` was the remote `master` head at Quality #711 dispatch and leaves the source/test tree unchanged. PostgreSQL/WebSocket passed 2/2 and authenticated desktop/mobile E2E passed 2/2 on synthetic DB; personal Undo/Redo and revoked-write rejection were exercised. Exact-source Quality [#711](https://github.com/MinhQuun/OurSpace/actions/runs/50202063706) is in progress; independent review is pending. See [2026-12-18 checkpoint history](ReviewFindings/History/2026-12-18.md). No finding is newly closed; Stage 05 remains **IN_PROGRESS**.
 
-- Newer local test follow-up for `OS-M35RJ0` (not in #711): synthetic PostgreSQL/WebSocket passed 1/1 with explicit locked/deleted text and >10,000-character denial, and fresh epoch after restore; lint passed. Probe change is uncommitted, so its exact-source CI and independent review remain pending. No AC/finding was closed.
+- Follow-up test commit `1aed3a142db54980eed3fd7a77d2832d0c24c803` for `OS-M35RJ0` adds negative assertions for locked/deleted text and >10,000-character updates, plus fresh epoch after restore. Synthetic PostgreSQL/WebSocket passed 1/1 and lint passed. Commit is local and not pushed; #711 predates it, so exact-source CI and independent review remain pending. No AC/finding was closed.
 
 - Knowns returned 114 tasks tagged `stage05` (97 done, 12 in progress, 5 todo). Searching `Stage05` also identified five untagged tasks in review (`OS-SBT0RV`, `OS-CES984`, `OS-HE7ZNY`, `OS-HXBW88`, `OS-8TFAJE`). The combined inventory has 119 tasks with 22 open. Stage 05 remains **IN_PROGRESS**.
 
