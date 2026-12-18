@@ -2,7 +2,7 @@
 
 ## Current checkpoint — 2026-12-18 follow-up
 
-Current local `master` starts at `d6504355e85734bc1837373c55452551db314762`, also confirmed as remote `master`. Uncommitted work implements `OS-C2Y8JS` library discovery/whole-Book duplication and corrects presence state so transient connection setup does not masquerade as unsaved edits. Exact-source review/CI for this work is pending; Stage 05 remains **IN_PROGRESS**.
+Source/test checkpoint `36bcf1b4e65fc916534a52997d66f4160ccd8953` is committed and pushed to `origin/master`; GitHub's branch API confirms the exact SHA. It implements `OS-C2Y8JS` library discovery/whole-Book duplication and corrects presence state so transient connection setup does not masquerade as unsaved edits. Quality [#713](https://github.com/MinhQuun/OurSpace/actions/runs/50225250062) is running via `workflow_dispatch` on this exact SHA. The custom search/sort CSS diff remains unstaged and is not in the CI source. Independent review remains pending; Stage 05 remains **IN_PROGRESS**.
 
 Quality [#712](https://github.com/MinhQuun/OurSpace/actions/runs/50206365414) completed **FAILURE** on `6a273dcb1388c345446bccb1b3b2fdb4156d2993`: all steps through the database/migration gates passed, but desktop Photobook privacy E2E failed because a disconnected session was shown as “has unsaved changes” and blocked private Publish. This is the older source tree, before the current presence fix. The remaining workflow gates were skipped after this failure.
 
