@@ -242,17 +242,19 @@ describe("PhotobookService", () => {
         title: "  First memories  ",
         description: "A book",
         orientation: "landscape",
+        theme: "warm",
       }),
     ).resolves.toEqual({ id: bookId });
 
     expect(query).toHaveBeenCalledWith(
-      "SELECT app_internal.register_photobook($1,$2,$3,$4,$5) AS id",
+      "SELECT app_internal.register_photobook_with_theme($1,$2,$3,$4,$5,$6) AS id",
       [
         createHash("sha256").update(token).digest("hex"),
         commandId,
         "First memories",
         "A book",
         "landscape",
+        "warm",
       ],
     );
   });

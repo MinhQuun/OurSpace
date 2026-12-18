@@ -51,6 +51,7 @@ export type PhotobookCreateInput = {
   title: string;
   description?: string | null;
   orientation: "portrait" | "landscape";
+  theme?: "classic" | "warm" | "minimal";
 };
 
 export type PhotobookPageMediaInput = {
@@ -142,10 +143,13 @@ export class PhotobookService {
     if (!input || typeof input !== "object" || Array.isArray(input))
       throw new AuthProviderError("invalid_input");
     const value = input as Record<string, unknown>;
+    const theme = value.theme ?? "classic";
     if (
       Object.keys(value).some(
         (key) =>
-          !["commandId", "title", "description", "orientation"].includes(key),
+          !["commandId", "title", "description", "orientation", "theme"].includes(
+            key,
+          ),
       ) ||
       !uuid(value.commandId) ||
       typeof value.title !== "string" ||
@@ -153,19 +157,21 @@ export class PhotobookService {
       (value.description !== undefined &&
         value.description !== null &&
         typeof value.description !== "string") ||
-      (value.orientation !== "portrait" && value.orientation !== "landscape")
+      (value.orientation !== "portrait" && value.orientation !== "landscape") ||
+      (theme !== "classic" && theme !== "warm" && theme !== "minimal")
     )
       throw new AuthProviderError("invalid_input");
 
     try {
       const result = await this.db.query<{ id: string }>(
-        "SELECT app_internal.register_photobook($1,$2,$3,$4,$5) AS id",
+        "SELECT app_internal.register_photobook_with_theme($1,$2,$3,$4,$5,$6) AS id",
         [
           tokenHash,
           value.commandId,
           value.title.trim(),
           value.description ?? null,
           value.orientation,
+          theme,
         ],
       );
       if (!result.rows[0]?.id) throw new AuthProviderError("denied");

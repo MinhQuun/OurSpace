@@ -4097,6 +4097,25 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background_choice(repeat('a',64),'{reset}','{book}','{page}',2,NULL,true);",self.database),page)
         self.assertEqual(sql(f"SELECT version::text||':'||(content ? 'background')||':'||(content->'elements'->0->>'emoji') FROM photobooks.pages WHERE id='{page}';",self.database),'3:false:❤️')
 
+    def test_m01_photobook_create_persists_supported_theme_idempotently(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}',repeat('a',64),now()+interval '1 hour');",self.database)
+        role='photobook_theme_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_photobook_with_theme(text,uuid,text,text,text,text) TO {role};",self.database)
+        command=str(uuid.uuid4())
+        create=f"SET ROLE {role}; SELECT app_internal.register_photobook_with_theme(repeat('a',64),'{command}','Theme book','Description','landscape','warm');"
+        book=sql(create,self.database)
+        self.assertEqual(sql(create,self.database),book)
+        self.assertEqual(sql(f"SELECT theme||':'||orientation FROM photobooks.photobooks WHERE id='{book}';",self.database),'warm:landscape')
+        self.assertEqual(sql(f"SELECT count(*) FROM photobooks.pages WHERE book_id='{book}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{book}' AND revoked_at IS NULL;",self.database),'0')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.register_photobook_with_theme(repeat('a',64),'{command}','Theme book','Description','landscape','minimal');",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.register_photobook_with_theme(repeat('a',64),'{uuid.uuid4()}','Invalid theme',NULL,'portrait','not-supported');",self.database)
+
     def test_m01_photobook_image_pattern_backgrounds_and_sticker_replacement_are_authorized(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'

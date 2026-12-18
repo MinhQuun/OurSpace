@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:07:57.494Z'
-updatedAt: '2026-12-18T04:24:18.833Z'
+updatedAt: '2026-12-18T06:59:28.503Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -45,5 +45,9 @@ PB-01 §5.3 requires search, sorting, Book duplication and authorized card metad
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-18 local synthetic evidence: OS-C2Y8JS implementation now covers server-authorized library discovery/search/sort, safe owner/page metadata with a fallback display name when no profile exists, and actor-owned private Book duplication. `npx vitest run src/modules/photobooks/service.test.ts src/server/photobooks/photobook-http.test.ts` passed 92/92; `MigrationIntegrationTests.test_authorized_discovery_and_duplicate` passed 1/1 against synthetic PostgreSQL, including content/layout preservation, idempotent replay, inaccessible-media denial, stranger denial, stale-version denial, and revoked-source replay denial. Authenticated library and private Publish/Reader/PDF flows passed desktop/mobile 4/4 on `ourspace_stage05_library6`. An earlier mobile run produced one non-reproducible 409 during Canvas delete; the mobile flow then passed isolated 1/1 and the combined rerun passed 4/4. Quality #712 failed on older source `6a273dcb` at the private-Publish presence gate; a local collaboration-presence fix now reports actual unsaved Yjs edits rather than transient `connecting` status, and the full local privacy flow passed on desktop/mobile. Independent review and exact-source CI for current source remain pending; AC5 and task closure remain open.
+
+
+
+2026-12-18 final Quality evidence: GitHub Actions Quality #713 (run 50225250062) completed SUCCESS via workflow_dispatch on exact source/test SHA 36bcf1b4e65fc916534a52997d66f4160ccd8953. The verify job confirms all gates passed, including Photobook privacy/responsive E2E, full PostgreSQL integration, unit, requirements, lint, typecheck and build. This supplies the exact-source CI criterion for the 36bcf1b4 code tree. AC5 and task remain in progress pending independently reviewable approval evidence for this task; later uncommitted theme changes are outside this run.
 <!-- SECTION:NOTES:END -->
 

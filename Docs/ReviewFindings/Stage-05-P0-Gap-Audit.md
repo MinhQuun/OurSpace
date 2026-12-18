@@ -2,7 +2,7 @@
 
 ## Current checkpoint — 2026-12-18 follow-up
 
-Source/test checkpoint `36bcf1b4e65fc916534a52997d66f4160ccd8953` is committed and pushed to `origin/master`; GitHub's branch API confirms the exact SHA. It implements `OS-C2Y8JS` library discovery/whole-Book duplication and corrects presence state so transient connection setup does not masquerade as unsaved edits. Quality [#713](https://github.com/MinhQuun/OurSpace/actions/runs/50225250062) is running via `workflow_dispatch` on this exact SHA. The custom search/sort CSS diff remains unstaged and is not in the CI source. Independent review remains pending; Stage 05 remains **IN_PROGRESS**.
+Source/test checkpoint `36bcf1b4e65fc916534a52997d66f4160ccd8953` is committed and pushed to `origin/master`. It implements `OS-C2Y8JS` library discovery/whole-Book duplication and corrects presence state so transient connection setup does not masquerade as unsaved edits. Quality [#713](https://github.com/MinhQuun/OurSpace/actions/runs/50225250062) completed **SUCCESS** via `workflow_dispatch` on this exact SHA; the verify job confirms all workflow steps passed. Three later commits only update Docs/Knows. A separate uncommitted Photobook theme-creation source slice is not covered by #713. The custom search/sort CSS diff remains unstaged and is not in the CI source. Current-scope independent review remains pending; Stage 05 remains **IN_PROGRESS**.
 
 Quality [#712](https://github.com/MinhQuun/OurSpace/actions/runs/50206365414) completed **FAILURE** on `6a273dcb1388c345446bccb1b3b2fdb4156d2993`: all steps through the database/migration gates passed, but desktop Photobook privacy E2E failed because a disconnected session was shown as “has unsaved changes” and blocked private Publish. This is the older source tree, before the current presence fix. The remaining workflow gates were skipped after this failure.
 
@@ -12,7 +12,9 @@ The current-source two-session collaboration/retry/revoke E2E also passed **2/2*
 
 For `OS-WPBWQF`, current local synthetic PostgreSQL coverage passed `test_m01_photobook_image_pattern_backgrounds_and_sticker_replacement_are_authorized` **1/1**; the authenticated desktop/mobile private-Book flow covering sticker replacement and editor/PDF background rendering passed **4/4**. Knowns AC1–3 are now locally checked; exact-source CI #713 and current-scope review are still required for AC4/task closure.
 
-Known search for `Stage05` currently returns 116 tasks with 22 open: 13 in progress, 4 todo and 5 in review. This replaces the older 119-task combined inventory below. Stage 06/M05 is a separate workstream and its activity does not close Stage 05/M01.
+The current Known inventory is 114 tasks tagged `stage05` (97 done, 13 in progress, 4 todo) plus 5 untagged Stage05 tasks in review: 119 combined, with 22 open. Stage 06/M05 is a separate workstream and its activity does not close Stage 05/M01.
+
+Current local progress on `OS-5W9T7Y`: a Book theme selection (`classic` default, `warm`, `minimal`) now persists atomically with private Book/opening-Page creation. Unit 54/54, synthetic PostgreSQL 1/1, lint, typecheck, build (111 routes), and authenticated create E2E desktop/mobile 2/2 pass on the local worktree. This covers only theme persistence; cover selection, initial template, explicit sharing, and full Overview metadata/activity remain missing. No AC is checked; independent review and exact-source CI for this later source are pending.
 
 ### Earlier 2026-12-18 checkpoint
 

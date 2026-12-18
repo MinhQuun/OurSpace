@@ -1590,6 +1590,7 @@ test("photobook library creates a private book and hides it from another account
     await expect(page.getByRole("alert").getByText("Tên photobook không thể chỉ gồm khoảng trắng.")).toHaveCount(0);
     await page.getByLabel("Lời giới thiệu (không bắt buộc)").fill(description);
     await page.getByLabel("Ngang", { exact: true }).check();
+    await page.getByLabel("Chủ đề photobook").selectOption("warm");
     const createResponse = page.waitForResponse((response) => response.url().endsWith("/api/photobooks") && response.request().method() === "POST");
     await page.getByRole("button", { name: "Tạo photobook", exact: true }).click();
     const created = await createResponse;
@@ -1601,8 +1602,8 @@ test("photobook library creates a private book and hides it from another account
     const resource = await db.query("SELECT owner_id,access_mode FROM account_platform.resources WHERE id=$1", [bookId]);
     expect(resource.rows[0]).toEqual({ owner_id: owner, access_mode: "standard" });
     console.info("[photobook-e2e] checkpoint: private book created");
-    const savedBook = await db.query("SELECT title,description FROM photobooks.photobooks WHERE id=$1", [bookId]);
-    expect(savedBook.rows[0]).toEqual({ title, description: description.trim() });
+    const savedBook = await db.query("SELECT title,description,theme FROM photobooks.photobooks WHERE id=$1", [bookId]);
+    expect(savedBook.rows[0]).toEqual({ title, description: description.trim(), theme: "warm" });
     const grants = await db.query("SELECT 1 FROM account_platform.resource_grants WHERE resource_id=$1 AND revoked_at IS NULL", [bookId]);
     expect(grants.rowCount).toBe(0);
     await expect(page.locator("html")).toHaveJSProperty("scrollWidth", await page.locator("html").evaluate((node) => node.clientWidth));

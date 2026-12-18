@@ -47,6 +47,7 @@ export default function PhotobookLibrary() {
   const [titleError, setTitleError] = useState("");
   const [orientation, setOrientation] =
     useState<Book["orientation"]>("portrait");
+  const [theme, setTheme] = useState<"classic" | "warm" | "minimal">("classic");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -110,6 +111,7 @@ export default function PhotobookLibrary() {
       title: cleanTitle,
       description: description.trim() || null,
       orientation,
+      theme,
     });
     if (retry.current.payload !== payload)
       retry.current = { payload, commandId: crypto.randomUUID() };
@@ -135,6 +137,7 @@ export default function PhotobookLibrary() {
       setTitle("");
       setDescription("");
       setOrientation("portrait");
+      setTheme("classic");
       setMessage("Photobook riêng tư đã được tạo.");
       await refresh();
       router.push(`/photobooks/${encodeURIComponent(created.id)}`);
@@ -359,6 +362,19 @@ export default function PhotobookLibrary() {
               Ngang
             </label>
           </fieldset>
+          <label className={styles.librarySort}>
+            Chủ đề photobook
+            <select
+              value={theme}
+              onChange={(event) =>
+                setTheme(event.target.value as typeof theme)
+              }
+            >
+              <option value="classic">Cổ điển</option>
+              <option value="warm">Ấm áp</option>
+              <option value="minimal">Tối giản</option>
+            </select>
+          </label>
           <div className={styles.formFooter}>
             <span className={styles.privacyNote}>
               Mặc định riêng tư · Bạn là người sở hữu
