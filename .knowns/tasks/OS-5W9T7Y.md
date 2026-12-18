@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:00.088Z'
-updatedAt: '2026-12-18T07:28:46.071Z'
+updatedAt: '2026-12-18T07:44:37.190Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -86,5 +86,7 @@ Source/test checkpoint: the verified theme slice and the first matching Docs/Kno
 
 
 2026-12-18 initial-template slice (local synthetic evidence): Added orientation-compatible selection from the canonical M01 template catalog to Photobook creation. The service resolves template IDs server-side and passes only catalog elements; migration 0276 seeds stable, freshly identified opening-page elements atomically with Book/Page creation, theme and idempotency receipt. Unit service tests passed 54/54; lint and typecheck passed; focused synthetic PostgreSQL test `test_m01_photobook_create_persists_supported_theme_idempotently` passed 1/1, covering selected `minimal-magazine`, persisted IDs, same-command replay, conflicting retry, and invalid fields/template. Authenticated create + private visibility + Reader/PDF E2E passed desktop/mobile 2/2 on synthetic database `ourspace_stage05_library6`; it verified the saved template ID and 3 unique canonical elements before exercising the existing flow. Build passed with 111 routes. AC2 is now locally checked. Cover selection, explicit creation-time sharing, full Overview metadata/activity, independent review, and exact-source CI for this slice remain open; no task closure.
+
+2026-12-18: PB-02 initial-template slice committed as bf803459be9fb4abc8debcd548f0674a02cedbc8 and fast-forward pushed; verified origin/master matches. Quality #714 succeeded on predecessor fb72b6c and does not cover this change. Quality #715 (run 50250566569, workflow_dispatch) is running on exact SHA bf803459be9fb4abc8debcd548f0674a02cedbc8. AC2 remains checked from local service, synthetic PostgreSQL, and fresh-DB authenticated create/Reader/PDF evidence; cover, sharing, Overview and review remain open.
 <!-- SECTION:NOTES:END -->
 
