@@ -277,3 +277,239 @@ test("image appearance preserves drafts, peer geometry, and exact history retrie
     await db.end();
   }
 });
+
+test("personal Canvas Undo preserves peer edits, retries exact commands and respects revocation", async ({ page, context, browser }) => {
+  test.setTimeout(120_000);
+  const db = new Pool({ host: "127.0.0.1", port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace", user: "ourspace_owner",
+    password: readFileSync(".local/db-password", "utf8").trim(), max: 1 });
+  const [owner, editor, grant] = [randomUUID(), randomUUID(), randomUUID()];
+  const session = randomUUID();
+  const token = randomBytes(32).toString("base64url");
+  const hash = createHash("sha256").update(token).digest("hex");
+  const peerSession = randomUUID();
+  const peerToken = randomBytes(32).toString("base64url");
+  const peerHash = createHash("sha256").update(peerToken).digest("hex");
+  const [shape, sticker, text] = [randomUUID(), randomUUID(), randomUUID()];
+  let bookId = "";
+  const peerContext = await browser.newContext({ viewport: page.viewportSize() });
+  try {
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')", [owner, editor]);
+    await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [session, owner, hash]);
+    await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [peerSession, editor, peerHash]);
+    const invitation = randomUUID();
+    const space = randomUUID();
+    const pairing = await db.connect();
+    try {
+      await pairing.query("BEGIN");
+      await pairing.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, owner, createHash("sha256").update(randomBytes(32)).digest("hex")]);
+      await pairing.query("UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, editor]);
+      await pairing.query("UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+      await pairing.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
+      await pairing.query("INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, owner, editor]);
+      await pairing.query("COMMIT");
+    } catch (error) {
+      await pairing.query("ROLLBACK");
+      throw error;
+    } finally {
+      pairing.release();
+    }
+    bookId = (await db.query("SELECT app_internal.register_photobook($1,$2,'Appearance Undo',NULL,'portrait') AS id", [hash, randomUUID()])).rows[0].id;
+    const pageId = (await db.query("SELECT id FROM photobooks.pages WHERE book_id=$1", [bookId])).rows[0].id;
+    await db.query(
+      "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",
+      [grant, bookId, owner, editor, space],
+    );
+    const initial = [
+      { id: shape, type: "shape", role: "canvas", shape: "rectangle", fillColor: "#112233", borderColor: "#334455", borderWidth: 2, opacity: 1 },
+      { id: sticker, type: "sticker", role: "canvas", emoji: "❤️" },
+      { id: text, type: "text", role: "canvas", text: "My text" },
+    ];
+    await db.query("UPDATE photobooks.pages SET content=$1::jsonb WHERE id=$2", [JSON.stringify({ elements: initial }), pageId]);
+    const origin = new URL(test.info().project.use.baseURL as string).origin;
+    for (const [ctx, value] of [[context, session + ":" + token], [peerContext, peerSession + ":" + peerToken]] as const) {
+      await ctx.addCookies([{ name: "ourspace_session", value, url: origin, httpOnly: true, sameSite: "Lax" }]);
+    }
+    const peer = await peerContext.newPage();
+    const url = origin + "/photobooks/" + bookId;
+    const undo = "Hoàn tác Canvas";
+    const redo = "Làm lại Canvas";
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const tools = page.getByRole("button", { name: /Công cụ chỉnh sửa|Đóng công cụ/ });
+    const toggle = async () => { if (await tools.isVisible()) await tools.click(); };
+    const row = (id: string) => page.getByLabel("Các lớp trên trang").locator(`[data-element-id="${id}"]`);
+    const select = async (id: string) => row(id).locator("button[aria-pressed]").click();
+    const read = async () => (await db.query("SELECT version::int,content FROM photobooks.pages WHERE id=$1", [pageId])).rows[0];
+    const submit = async (name: string, suffix: string) => {
+      const [result] = await Promise.all([
+        page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith("/" + suffix), { timeout: 15_000 }),
+        button(name).click(),
+      ]);
+      expect(result.status(), name + " / " + suffix).toBe(200);
+      await expect(page.getByRole("button", { name: "Xuất bản", exact: true })).toBeEnabled();
+    };
+    await Promise.all([page.goto(url), peer.goto(url)]);
+    for (const tab of [page, peer]) await expect(tab.locator('[data-collaboration-status="saved"]')).toBeVisible();
+    await select(shape);
+    const fill = page.getByLabel("Màu nền hình đã chọn");
+    await fill.fill("#cc3344");
+    await submit("Lưu kiểu hình", "style");
+    const peerRow = peer.getByLabel("Các lớp trên trang").locator(`[data-element-id="${shape}"]`);
+    await peerRow.locator("button[aria-pressed]").click();
+    const peerFill = peer.getByLabel("Màu nền hình đã chọn");
+    await expect(peerFill).toHaveValue("#cc3344");
+    await expect(peer.getByRole("button", { name: undo })).toBeDisabled();
+
+    // A committed Undo with a lost response must not execute a second mutation.
+    const beforeUndo = await read();
+    let commandId = "";
+    await page.route("**/elements/" + shape + "/style", async (route) => {
+      commandId = route.request().postDataJSON().commandId;
+      const result = await route.fetch();
+      expect(result.status()).toBe(200);
+      await route.abort("failed");
+    }, { times: 1 });
+    await button(undo).click();
+    const retryLabel = "Thử lại đúng lệnh lịch sử kiểu và nền";
+    await expect(button(retryLabel)).toBeVisible();
+    await expect(peerFill).toHaveValue("#112233");
+    const retry = page.waitForRequest((r) => r.url().endsWith("/style") && r.method() === "PATCH");
+    await submit(retryLabel, "style");
+    expect((await retry).postDataJSON().commandId).toBe(commandId);
+    expect((await read()).version).toBe(beforeUndo.version + 1);
+    await expect(fill).toHaveValue("#112233");
+    await submit(redo, "style");
+    await expect(peerFill).toHaveValue("#cc3344");
+    await peerFill.fill("#123456");
+    await peer.getByRole("button", { name: "Lưu kiểu hình" }).click();
+    await expect(fill).toHaveValue("#123456");
+    await button(undo).click();
+    await expect(page.getByText(/Đã bỏ thao tác không còn an toàn/)).toBeVisible();
+    expect((await read()).content.elements[0].fillColor).toBe("#123456");
+
+    await select(text);
+    const size = page.getByLabel("Cỡ chữ (px)");
+    const oldSize = await size.inputValue();
+    await size.fill("32");
+    await submit("Lưu kiểu chữ", "typography");
+    await submit(undo, "typography");
+    await expect(size).toHaveValue(oldSize);
+    await submit(redo, "typography");
+    await expect(size).toHaveValue("32");
+
+    await select(sticker);
+    await toggle();
+    await submit("Thay sticker đang chọn bằng Lấp lánh", "stickers");
+    await toggle();
+    await submit(undo, "stickers");
+    await expect(row(sticker)).toContainText("Trái tim");
+    await submit(redo, "stickers");
+    await expect(row(sticker)).toContainText("Lấp lánh");
+
+    await toggle();
+    await button("Nền chấm").click();
+    await submit("Lưu nền trang", "background");
+    await toggle();
+    await submit(undo, "background");
+    expect((await read()).content).not.toHaveProperty("background");
+    await submit(redo, "background");
+    expect((await read()).content.background).toMatchObject({ type: "pattern", pattern: "dots" });
+    // Confirm that Undo removes only our addition and Redo restores the
+    // canonical server payload in its original position.
+    const changeLayer = async (name: string, method: "DELETE" | "POST", suffix: string) => {
+      const [result] = await Promise.all([
+        page.waitForResponse((r) => r.request().method() === method && r.url().endsWith("/" + suffix), { timeout: 15_000 }),
+        button(name).click(),
+      ]);
+      expect(result.status(), name + " / " + suffix).toBe(method === "POST" && suffix !== "restore" ? 201 : 200);
+      await expect(button("Xuất bản")).toBeEnabled();
+      return result.request().postDataJSON();
+    };
+    await select(shape);
+    for (const [name, endpoint] of [
+      ["Thêm sticker Trái tim", "stickers"],
+      ["Thêm hình chữ nhật", "shapes"],
+      ["Thêm văn bản", "text-elements"],
+    ]) {
+      const previous = await read();
+      await toggle();
+      if (endpoint === "text-elements") await page.getByLabel("Nội dung văn bản mới").fill("New layer");
+      const { elementId } = await changeLayer(name, "POST", endpoint);
+      await toggle();
+      await expect(row(elementId)).toBeVisible();
+      const created = await read();
+      expect(created.content.elements).toHaveLength(previous.content.elements.length + 1);
+      const deletion = await changeLayer(undo, "DELETE", elementId);
+      await expect(row(elementId)).toHaveCount(0);
+      expect((await read()).content).toEqual(previous.content);
+      const restore = await changeLayer(redo, "POST", "restore");
+      expect(restore.deleteCommandId).toBe(deletion.commandId);
+      await expect(row(elementId)).toBeVisible();
+      expect((await read()).content).toEqual(created.content);
+    }
+
+    const beforeDelete = await read();
+    let deletedId = "";
+    await page.route("**/elements/" + shape, async (route) => {
+      expect(route.request().method()).toBe("DELETE");
+      deletedId = route.request().postDataJSON().commandId;
+      expect((await route.fetch()).status()).toBe(200);
+      await route.abort("failed");
+    }, { times: 1 });
+    await row(shape).getByRole("button", { name: "Xóa lớp Canvas" }).click();
+    const retryDelete = "Thử lại đúng lệnh thay đổi lớp";
+    await expect(button(retryDelete)).toBeVisible();
+    await expect(peerRow).toHaveCount(0);
+    const replay = await changeLayer(retryDelete, "DELETE", shape);
+    expect(replay.commandId).toBe(deletedId);
+    expect((await read()).version).toBe(beforeDelete.version + 1);
+    await changeLayer(undo, "POST", "restore");
+    await expect(peerRow).toBeVisible();
+    expect((await read()).content).toEqual(beforeDelete.content);
+
+
+    // A peer has changed our new layer. Undo must not delete their edit.
+    await toggle();
+    const added = await changeLayer("Thêm hình elip", "POST", "shapes");
+    await toggle();
+    const peerAdded = peer.getByLabel("Các lớp trên trang").locator(`[data-element-id="${added.elementId}"]`);
+    await peerAdded.locator("button[aria-pressed]").click();
+    await peerFill.fill("#4a5566");
+    const styleUrl = "/elements/" + added.elementId + "/style";
+    const [edited] = await Promise.all([
+      peer.waitForResponse((r) => r.url().endsWith(styleUrl) && r.request().method() === "PATCH", { timeout: 15_000 }),
+      peer.getByRole("button", { name: "Lưu kiểu hình" }).click(),
+    ]);
+    expect(edited.status()).toBe(200);
+    await expect(fill).toHaveValue("#4a5566");
+    const afterEdit = await read();
+    await button(undo).click();
+    await expect(page.getByText(/Không thể áp dụng lịch sử cũ một cách an toàn/)).toBeVisible();
+    expect(await read()).toEqual(afterEdit);
+
+    // Revoke Editor after the lease was obtained but before Undo reaches the server.
+    await peer.route("**" + styleUrl, async (route) => {
+      const revoked = await db.query(
+        "UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1 AND revoked_at IS NULL",
+        [grant],
+      );
+      expect(revoked.rowCount).toBe(1);
+      await route.continue();
+    }, { times: 1 });
+    const [denied] = await Promise.all([
+      peer.waitForResponse((r) => r.url().endsWith(styleUrl) && r.request().method() === "PATCH", { timeout: 15_000 }),
+      peer.getByRole("button", { name: undo, exact: true }).click(),
+    ]);
+    expect([403, 404]).toContain(denied.status());
+    expect(await read()).toEqual(afterEdit);
+
+    await page.reload();
+    await expect(button(undo)).toBeDisabled();
+    await expect(button(redo)).toBeDisabled();
+  } finally {
+    await peerContext.close();
+    await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [[session, peerSession]]);
+    if (bookId) await db.query("UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=$1", [bookId]);
+    await db.end();
+  }
+});
