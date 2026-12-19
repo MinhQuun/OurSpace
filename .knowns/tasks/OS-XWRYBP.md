@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:28.239Z'
-updatedAt: '2026-12-19T19:55:24.708Z'
+updatedAt: '2026-12-19T20:23:14.787Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -64,5 +64,11 @@ A clean synthetic 0286 database passed all 44 authenticated M01 cases with zero 
 Local 0286 evidence for AC1–4: the 42 M01 PostgreSQL cases all completed successfully, including test_m01_diary_timeline_sharing_history_and_lifecycle with the expiry assertion, the cursor and conflict checks and the snapshot regressions. The earlier full run started through 0285 passed 118/118 but predates the extended expiry assertion. On 0286, 16 service and HTTP cases and 44 browser cases passed, including authenticated owner and partner Diary scenarios on desktop/mobile. Place is a label only and history begins when 0285 is installed. AC5 remains open for final CI and independent review. The remainder of the 0286 integration run is pending.
 
 The full synthetic PostgreSQL suite through 0286 passed 118/118 in 1364.904 s including the 42 M01 cases. Both WebSocket probes passed. Presence clears selection after disconnect or revoke, reconciles reconnects and keeps private Pages hidden. Collaboration persisted both updates, restored the connection and rejected revoked, stale, locked, deleted and oversized writes. Local lint, typecheck, build, unit (295), requirements (18), artifact (4), authenticated E2E (44, 2 CI probes skipped) and isolated recovery (2) passed. The previous verified GitHub master is `1b8f37b7da557b2c4feb42b5f4a75439bb397eea` with 38 successful Quality #727 steps. The Diary milestone includes OS-XWRYBP and the OS-DP97R3 snapshot regression. Knowns still lists 13 open tasks. No new independent approval or finding change.
+
+Verified local HEAD, origin/master and GitHub master at `7234373a227655bb63e678c741c4f323352237fa`. Read back `feat(m01): read, share and restore Diary entries`, `Stage: 05.101` and `Related: M01 DI-01/03 / P0-M01-07 / AC-51/53/55/56/71 / OS-XWRYBP` against Docs/00 §D.1.2 and the recent log. All 27 paths matched the reviewed list, including five reports. The staged scan had no findings. Hashes of the eight unrelated files matched before and after push. The 118 database cases, 44 browser cases and two isolated restore cases are local evidence. Quality on this source and independent review remain pending.
+
+Used ego-browser to dispatch [Quality #728](https://github.com/MinhQuun/OurSpace/actions/runs/50532713304) on master. The GitHub Actions API confirmed workflow_dispatch at `7234373a227655bb63e678c741c4f323352237fa`. The run was queued at first observation. It covers Diary through 0286, the extended snapshot test and the integrated Photobook source. No new review sign-off or task closure.
+
+GitHub Actions [Quality #728](https://github.com/MinhQuun/OurSpace/actions/runs/50532713304) passed all 38 steps on the exact source `7234373a227655bb63e678c741c4f323352237fa` (workflow_dispatch on master). This includes PostgreSQL, the deliberate failure probe, Photobook, Diary, isolated restore, sharing and authentication. On this source `test_m01_element_lease_rechecks_session_expiry_after_lock_wait` and the two-session layout and transform retries passed. The index and dossier agree on 17 existing VERIFIED_FIXED findings. No status was changed. Current independent confirmation of REV-0034/0035/0036 is outstanding. No task was closed based solely on CI. Independent review of the integrated changes remains open for the 13 tasks in the checklist.
 <!-- SECTION:NOTES:END -->
 

@@ -2,7 +2,7 @@
 
 ## Current checkpoint — 2026-12-20 — Simple templates and Diary lifecycle
 
-Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (13 in progress, 0 todo). [Quality #727](https://github.com/MinhQuun/OurSpace/actions/runs/50529085558) passed on `1b8f37b7` (PB-06). Diary through 0286 passed local lint, typecheck, build, 295 unit tests, 18 requirements, 4 recovery artifact tests, 118 PostgreSQL integration tests (42 M01) and both WebSocket probes. Authenticated E2E passed 22 desktop and 22 mobile cases with two intentional CI-only skips. Isolated recovery passed both projects. OS-XWRYBP AC1–4 are checked. Diary commit, exact-source CI and independent acceptance remain open.
+Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (13 in progress, 0 todo). [Quality #727](https://github.com/MinhQuun/OurSpace/actions/runs/50529085558) passed on `1b8f37b7` (PB-06). Diary through 0286 passed local lint, typecheck, build, 295 unit tests, 18 requirements, 4 recovery artifact tests, 118 PostgreSQL integration tests (42 M01) and both WebSocket probes. Authenticated E2E passed 22 desktop and 22 mobile cases with two intentional CI-only skips. Isolated recovery passed both projects. OS-ATPTAV AC1–3 and OS-XWRYBP AC1–4 are checked. The verified source and test commit is `7234373a227655bb63e678c741c4f323352237fa`. [Quality #728](https://github.com/MinhQuun/OurSpace/actions/runs/50532713304) passed all 38 steps on this SHA. Independent acceptance of the 13 open tasks and confirmation of REV-0034/0035/0036 remain pending.
 
 [Individual decisions](History/2026-12-19.md#individual-decisions-on-quality-718) now cover Diary authoring, orientation, multi-select picker and canvas copy. The [registration history regression](History/2026-12-19.md#creation-time-permission-history) reproduced on both signatures.
 
@@ -10,25 +10,25 @@ The [implementation checks](History/2026-12-19.md) include actual image delivery
 
 ### Open work by Knowns task
 
-The 114 tagged tasks plus five PB-11 tasks and two additional M01 tasks make 121 unique tasks. The [dated review](History/2026-12-19.md) records the evidence behind each decision. The historical audit below describes earlier gaps and does not define today's open count.
+The 114 tagged tasks plus five PB-11 tasks and two additional M01 tasks make 121 unique tasks. The [prior decisions](History/2026-12-19.md#individual-decisions-on-quality-718) and [current test checklist](History/2026-12-20.md#diary-local-acceptance-evidence-and-review-checklist) distinguish implemented behavior from independent acceptance. The historical audit below records earlier gaps.
 
-| Work | Knowns | Remaining evidence or implementation |
+| Work | Knowns | Scope for independent review on `7234373a` after Quality #728 |
 | --- | --- | --- |
-| Selection presence | OS-02C158 | Final visibility, reconnect and revoke evidence with independent review |
-| Publish readiness | OS-0S5FV9 | Verify saved and disconnected peer states after the Canvas fix |
-| Reader and PDF sources | OS-1KPFX2 | Verify Draft and Published selection and private Page filtering on final code |
-| Cover and Overview | OS-5W9T7Y | AC1–4 and Quality #724 passed. Independent review and final-source confirmation remain open |
-| Draft revisions | OS-AE2ZY7 | Confirm preview, restore and recovery against the current source |
-| Library | OS-C2Y8JS | Independent review and current-source confirmation of search and Duplicate Book |
-| Diary snapshot | OS-DP97R3 | Quality #723 passed on a11ec892. Independent review and final-source confirmation remain open |
-| Canvas text | OS-M35RJ0 | Verify co-editing, reconnect and per-user text history on the current source |
-| Permission history | OS-VJZ305 | Verify creation-time grants, owner-only access, retry and pagination |
-| Backgrounds and stickers | OS-WPBWQF | Review and CI for the integrated implementation including Reader and PDF |
-| Personal Undo | OS-ATPTAV | AC1–2 supported. Quality #725 passed for appearance and layers and #726 passed on image recovery at 37ab01fa. Independent review and final-source checks remain open |
-| Simple templates | OS-GSC7NB | AC1–3 supported locally through 0284 and Quality #727 passed on 1b8f37b7. AC4 still needs independent acceptance and confirmation on the final source |
-| Diary Timeline | OS-XWRYBP | AC1–4 supported by 42 M01 PostgreSQL cases and 44 authenticated browser cases on 0286. AC5 needs independent review and exact-source Quality |
+| Selection presence | OS-02C158 | Check cross-account and same-account visibility, disconnect cleanup and revocation after tab identity changes |
+| Publish readiness | OS-0S5FV9 | Check saved and disconnected peer states after the Canvas fix |
+| Reader and PDF sources | OS-1KPFX2 | Recheck Draft and Published selection, private Page filtering and revoked backgrounds after 0270 and 0283 |
+| Cover and Overview | OS-5W9T7Y | Confirm role-specific projections, cover visibility and presentation defaults |
+| Draft revisions | OS-AE2ZY7 | Check preview and restore with the background changes in 0270 and 0271 |
+| Library | OS-C2Y8JS | Check search, sorting, private duplication and independent copies |
+| Diary snapshot | OS-DP97R3 | Verify destination audience, consent and independence after source edits and trash |
+| Canvas text | OS-M35RJ0 | Check co-editing, reconnect and personal text history |
+| Permission history | OS-VJZ305 | Review migration 0279 for creation-time grants, owner-only access, retry and pagination |
+| Backgrounds and stickers | OS-WPBWQF | Confirm the integrated behavior in the editor, Reader and PDF |
+| Personal Undo | OS-ATPTAV | AC1–3 checked. Review stale targets, pending commands, revocation and draft preservation for AC4 |
+| Simple templates | OS-GSC7NB | AC1–3 checked. Verify slot bindings, substitution and Advanced layer preservation for AC4 |
+| Diary Timeline | OS-XWRYBP | AC1–4 checked. Confirm search privacy, history, sharing and the complete lifecycle through 0286 for AC5 |
 
-All open rows require the applicable final tests and independent review before acceptance.
+Each row needs an individual decision. A change to the reviewed code requires fresh tests for the affected behavior.
 
 ### PB-11 checkpoint — 2026-12-18
 
