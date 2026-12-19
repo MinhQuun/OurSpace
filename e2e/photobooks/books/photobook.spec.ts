@@ -1978,25 +1978,29 @@ test("photobook library creates a private book and hides it from another account
         .getByRole("listitem")
         .allInnerTexts();
       return {
-        participants,
-        hasPendingEditor: participants.some((participant) =>
-          participant.includes("có thay đổi chưa lưu"),
-        ),
+        connected: participants.filter((text) => !text.includes("Mất kết nối")).length,
+        disconnected: participants.filter((text) => text.includes("Mất kết nối")).length,
+        hasPendingEditor: participants.some((text) => /có thay đổi chưa lưu/iu.test(text)),
       };
     };
+    // Persistence alone does not mean the deleting tab has finished refreshing
+    // its Canvas or that the other tab has received the saved presence update.
+    await expect(cropPeer.getByLabel("Các lớp trên trang").locator(`[data-element-id="${peerSticker.id}"]`)).toHaveCount(0);
     await expect(cropPeer.locator('[data-collaboration-status="saved"]')).toBeVisible();
-    await expect
-      .poll(async () => {
-        const state = await getPendingEditorState();
-        return state.participants.length >= 2 && !state.hasPendingEditor;
-      }, { message: "Wait for every editor tab to acknowledge its saved state before closing the peer." })
-      .toBe(true);
+    for (const tab of [page, cropPeer]) {
+      await expect.poll(() => tab.evaluate(() =>
+        window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+      ), { message: "Undo and deletion must leave no local changes awaiting save." }).toBe(true);
+      await expect(tab.getByRole("button", { name: "Xuất bản", exact: true })).toBeEnabled();
+    }
+    await expect.poll(getPendingEditorState, {
+      message: "Both live tabs must have acknowledged the saved state before the peer closes.",
+    }).toMatchObject({ connected: 2, hasPendingEditor: false });
+    const beforeClose = await getPendingEditorState();
     await cropPeer.close();
-    await expect
-      .poll(async () => !(await getPendingEditorState()).hasPendingEditor, {
-        message: "Closing a saved peer tab must not leave a stale pending-save participant.",
-      })
-      .toBe(true);
+    await expect.poll(getPendingEditorState, {
+      message: "Wait for the disconnect broadcast and ensure the saved peer did not become pending.",
+    }).toEqual({ connected: 1, disconnected: beforeClose.disconnected + 1, hasPendingEditor: false });
     await page.reload();
     await page.locator(`[data-element-type="image"][data-element-id="${placedElement!.id}"]`).click();
     let rejectNextCropRefresh = false;
@@ -2192,6 +2196,9 @@ test("photobook library creates a private book and hides it from another account
     const styledElement = (await db.query("SELECT value FROM photobooks.pages, jsonb_array_elements(content->'elements') AS value WHERE photobooks.pages.id=$1 AND value->>'id'=$2", [pageId, textElementId])).rows[0].value;
     expect(styledElement).toMatchObject({ ...editedTextElement, typography: { fontFamily: "Georgia", fontSize: 26, color: "#336699", textAlign: "center" } });
     await mobileToolsToggle.click();
+    // This scenario has already exercised two editors, leases, Undo and retries.
+    // Run the background sequence in its own synthetic request window.
+    await beginFreshPhotobookEditBudgetWindow();
     const backgroundInput = page.getByLabel("Chọn màu nền trang");
     await backgroundInput.fill("#e6f0ff");
     const backgroundResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/background`) && response.request().method() === "PATCH");
@@ -2256,26 +2263,28 @@ test("photobook library creates a private book and hides it from another account
         await row.getByRole("button", { name: "Xóa lớp Canvas" }).click();
         deleteStatus = (await deleteResponse).status();
       }
-      expect(deleteStatus).toBe(200);
+      if (deleteStatus !== 200) {
+        const requested = (await deleteResponse).request().postDataJSON().expectedVersion;
+        const current = (await db.query("SELECT version FROM photobooks.pages WHERE id=$1", [pageId])).rows[0].version;
+        throw new Error(`Canvas delete returned ${deleteStatus}, requested version ${requested}, current version ${current}`);
+      }
       await deleteRefresh;
+      await expect(row).toHaveCount(0);
       expect((await db.query("SELECT count(*)::int AS count FROM photobooks.pages, jsonb_array_elements(content->'elements') AS value WHERE photobooks.pages.id=$1 AND value->>'id'=$2", [pageId, elementId])).rows[0].count).toBe(0);
       const undoResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/restore`) && response.request().method() === "POST");
-      const undoRefresh = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/photobooks/${bookId}` && response.request().method() === "GET");
       await page.getByRole("button", { name: "Hoàn tác Canvas" }).click();
       expect((await undoResponse).status()).toBe(200);
-      await undoRefresh;
+      await expect(row).toBeVisible();
       expect((await db.query("SELECT value FROM photobooks.pages, jsonb_array_elements(content->'elements') AS value WHERE photobooks.pages.id=$1 AND value->>'id'=$2", [pageId, elementId])).rows[0].value).toEqual(before);
       const redoResponse = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/${elementId}`) && response.request().method() === "DELETE");
-      const redoRefresh = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/photobooks/${bookId}` && response.request().method() === "GET");
       await page.getByRole("button", { name: "Làm lại Canvas" }).click();
       expect((await redoResponse).status()).toBe(200);
-      await redoRefresh;
+      await expect(row).toHaveCount(0);
       expect((await db.query("SELECT count(*)::int AS count FROM photobooks.pages, jsonb_array_elements(content->'elements') AS value WHERE photobooks.pages.id=$1 AND value->>'id'=$2", [pageId, elementId])).rows[0].count).toBe(0);
       const finalUndo = page.waitForResponse((response) => response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/elements/restore`) && response.request().method() === "POST");
-      const finalRefresh = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/photobooks/${bookId}` && response.request().method() === "GET");
       await page.getByRole("button", { name: "Hoàn tác Canvas" }).click();
       expect((await finalUndo).status()).toBe(200);
-      await finalRefresh;
+      await expect(row).toBeVisible();
       expect((await db.query("SELECT value FROM photobooks.pages, jsonb_array_elements(content->'elements') AS value WHERE photobooks.pages.id=$1 AND value->>'id'=$2", [pageId, elementId])).rows[0].value).toEqual(before);
     }
     await page.setViewportSize({ width: 1280, height: 900 });

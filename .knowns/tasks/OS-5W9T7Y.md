@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:00.088Z'
-updatedAt: '2026-12-19T06:24:00.991Z'
+updatedAt: '2026-12-19T06:33:11.988Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -140,5 +140,7 @@ Verified local `master` and GitHub `origin/master` at `75ffddc2f27bab5c3e1a6714e
 2026-12-19 — AC1 and AC3 verified on 75ffddc2. The authenticated creation test passed on both browsers. Default Private creates zero grants and the partner sees no Book. Selecting a real PNG without shared access returned 403 and preserved input. With image access, the active partner alone received the requested editor grant and the PNG loaded. After revoking image access both library and detail omitted its ID and the cover fell back to the default. Synthetic PostgreSQL also checks an unpaired account, viewer, rollback, deleted image and conflicting/exact retries. AC4 and AC5 remain open pending the full presentation matrix, independent review and exact Quality result.
 
 2026-12-19 — Full local PostgreSQL `npm run test:db` on the cover worktree through 0278 passed 116/116 in 1219.778 s, including both WebSocket probes. Quality #719 on 75ffddc2 remains in progress. No change to the independent review status.
+
+Quality [#719](https://github.com/MinhQuun/OurSpace/actions/runs/50452757776) failed on `75ffddc2` after PostgreSQL 116/116 and the expected failure-propagation probe. Photobook desktop Publish remained blocked after 15 s. The active session was saved but disconnected session 2 on Page 1 still reported pending changes. Photobook totals 27 passed, 1 failed, 2 probe skips. The crop-peer E2E checks only lowercase pending text while the connected state uses uppercase. The check after closing can also observe the previous live roster. Keep Publish fail-closed. [Quality #720](https://github.com/MinhQuun/OurSpace/actions/runs/50454162242) is running on `683c6dbc`.
 <!-- SECTION:NOTES:END -->
 

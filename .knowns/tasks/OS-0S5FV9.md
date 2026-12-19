@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:14.737Z'
-updatedAt: '2026-12-17T09:55:09.798Z'
+updatedAt: '2026-12-19T06:49:41.416Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -84,5 +84,11 @@ Quality #710 progress update: exact source `8d6bb3984927303d20e8f9c5aff238dc7f92
 
 
 2026-12-17 final CI checkpoint: Quality workflow #710 completed SUCCESS on exact source/test SHA 8d6bb3984927303d20e8f9c5aff238dc7f92c23b (workflow_dispatch, run 50020422345). All setup, lint/typecheck/unit/requirements/audits/build, general E2E, full PostgreSQL, Photobook and Diary privacy/responsive E2E, isolated M01 recovery, sharing, database/auth tests, and cleanup steps passed. No task AC or task status changed; broader Stage 05 P0 remains open.
+
+Quality [#719](https://github.com/MinhQuun/OurSpace/actions/runs/50452757776) failed on `75ffddc2` after PostgreSQL 116/116 and the expected failure-propagation probe. Photobook desktop Publish remained blocked after 15 s. The active session was saved but disconnected session 2 on Page 1 still reported pending changes. Photobook totals 27 passed, 1 failed, 2 probe skips. The crop-peer E2E checks only lowercase pending text while the connected state uses uppercase. The check after closing can also observe the previous live roster. Keep Publish fail-closed. [Quality #720](https://github.com/MinhQuun/OurSpace/actions/runs/50454162242) is running on `683c6dbc`.
+
+Local correction over `683c6dbc` for #719. A successful crop Undo wrote a new client draft against stale props while the parent deferred refresh during saving. In two tabs this left the owner's editor dirty and blocked Publish. History now waits for canonical data without recreating layout, rotation or crop drafts. Successful layout saves also clear the pointer draft. The regression checks both tabs for unsaved edits and enabled Publish, both live sessions and the subsequent saved disconnect. No relaxation of server or presence checks. An intermediate run returned 409 on deletion and another returned 503 on the final background save. The test now observes rendered layer removal and restoration rather than mistaking history preflight reads for completed refreshes. It uses a separate synthetic request window for backgrounds. The cause of the isolated 503 is unconfirmed. Repeated authenticated flow passed 4/4 (2 desktop, 2 mobile), typecheck, unit 280/280 and requirements 18/18 passed in the worktree including DI-04. Independent review and corrected-source CI pending.
+
+On a fresh synthetic PostgreSQL database through migration 0280, the full authenticated M01 suite passed 38 tests (19 desktop, 19 mobile). Two opt-in CI failure probes were skipped locally. AC-40 measured 40/40 responses within two seconds on each viewport, p95 114.28 ms desktop and 111.14 ms mobile. This includes the two-session retry and revoke scenario. Lint and production build also passed. These local results include DI-04. The corrective commit contains Canvas code, its E2E and reporting, with DI-04 implementation reserved for its own milestone. #720 covers the preceding source. No new review or finding closure.
 <!-- SECTION:NOTES:END -->
 

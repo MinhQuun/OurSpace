@@ -868,6 +868,9 @@ export default function PhotobookAdvancedLayoutEditor({
       if (trackHistory && pendingLayoutHistory.current)
         recordHistory(pendingLayoutHistory.current);
       pendingLayoutHistory.current = null;
+      const remainingLayouts = { ...latestLayouts.current };
+      delete remainingLayouts[command.elementId];
+      latestLayouts.current = remainingLayouts;
       setLayouts((current) => {
         const next = { ...current };
         delete next[command.elementId];
@@ -1643,18 +1646,13 @@ export default function PhotobookAdvancedLayoutEditor({
         return;
       }
       await onSaved();
-      setLayouts((current) => ({
-        ...current,
-        [entry.elementId]: target.layout,
-      }));
-      setRotations((current) => ({
-        ...current,
-        [entry.elementId]: target.rotation,
-      }));
-      if (entry.kind === "crop")
-        setImageCropDrafts((current) => ({
+      // A successful history command is already durable. The parent defers
+      // its refresh until saving ends. Recreating drafts here would leave the
+      // editor dirty against the old props and prevent that refresh forever.
+      if (entry.kind === "layout")
+        setSavedLayouts((current) => ({
           ...current,
-          [entry.elementId]: target.crop ?? { zoom: 1, x: 0, y: 0 },
+          [entry.elementId]: target.layout,
         }));
       source.pop();
       if (direction === "undo")

@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:33.189Z'
-updatedAt: '2026-12-19T06:23:57.570Z'
+updatedAt: '2026-12-19T06:25:15.026Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -82,5 +82,7 @@ PB-12 on `75ffddc2` — applied the candidate 0279 twice with the migration runn
 PB-12 on base `75ffddc2` with candidate 0279 and the new history retry button. Fresh install and repeat of 280 SQL migrations via an isolated copy passed both test_m01_photobook_create_persists_supported_theme_idempotently and test_m01_photobook_private_create_list_and_opening_page (2/2). Revoke and regrant yield three unique ordered entries, with the original timestamp preserved across pagination and exact retry. Editor requests fail with 403. Build (111 routes), lint, typecheck, unit 278/278 and requirements 18/18 passed. Four focused desktop/mobile cases passed after adding a delayed 503 and successful in-place retry. The complete authenticated M01 Playwright suite on fresh `ourspace_stage05_pb12_20261219_full01` passed 38 (19 per project), zero failed, two opt-in failure probes skipped. AC40 40/40 under two seconds per project, p95 214.66 ms desktop and 215.28 ms mobile. Review and CI for PB-12 are pending. Quality #719 is for the preceding cover milestone only.
 
 PB-12 implementation on base `75ffddc2`. Migration 0279 in `db/migrations` is byte-identical to the isolated installation (SHA-256 `b1bf4206c6ab9400e37f0e442d4bc2d732089f16a58999344d49afe781cbd1e5`). Direct tests of Book creation/history and concurrent repeatable migration passed 2/2. `npm run test:m01:recovery` passed 2/2 with 74 tables, 8 assets and 280 migrations. AC1 rechecked after verifying owner-only grant history through revoke and regrant. AC4 remains pending independent review and exact-source CI. No change to REV-0034/0035/0036.
+
+PB-12 commit `683c6dbcaee4cf9a49e20dbf8523a361860316b5` pushed fast-forward and verified against GitHub `master`. All 17 staged files passed whitespace and credential-pattern checks. The commit includes the five Stage 05 reports. Dispatched [Quality #720](https://github.com/MinhQuun/OurSpace/actions/runs/50454162242) via ego-browser on that exact SHA. It is queued behind [#719](https://github.com/MinhQuun/OurSpace/actions/runs/50452757776) on `75ffddc2`, which is running the PostgreSQL suite. The workflow keeps the active run. No CI success or independent acceptance claimed.
 <!-- SECTION:NOTES:END -->
 
