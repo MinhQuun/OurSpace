@@ -3077,7 +3077,26 @@ test("Photobook creation defaults private and grants only the selected active pa
     const sharedBook = page.url().split("/").at(-1)!;
     books.push(sharedBook);
     expect((await db.query("SELECT role,grantee_id FROM account_platform.resource_grants WHERE resource_id=$1 AND granted_by=$2 AND revoked_at IS NULL", [sharedBook, owner])).rows[0]).toEqual({ role: "editor", grantee_id: partner });
+    const history = page.getByRole("region", { name: "Lịch sử quyền truy cập" });
+    await expect(history.getByRole("listitem")).toHaveCount(1);
+    await expect(history).toContainText("Đã cấp editor cho");
+    const historyPath = `/api/photobooks/${encodeURIComponent(sharedBook)}/permission-history`;
+    const ownerHistory = await page.request.get(historyPath);
+    expect(ownerHistory.status()).toBe(200);
+    expect(await ownerHistory.json()).toMatchObject({
+      totalCount: 1,
+      entries: [{
+        action: "permission.grant",
+        actorId: owner,
+        bookId: sharedBook,
+        granteeId: partner,
+        granteeRole: "editor",
+        pageId: null,
+      }],
+    });
     await partnerPage.goto(`/photobooks/${encodeURIComponent(sharedBook)}`);
+    await expect(partnerPage.getByRole("region", { name: "Lịch sử quyền truy cập" })).toHaveCount(0);
+    expect((await partnerPage.request.get(historyPath)).status()).toBe(403);
     await expect(partnerPage.getByRole("heading", { name: "Chia sẻ với partner đang hoạt động", exact: true })).toBeVisible();
     const overview = partnerPage.getByRole("region", { name: "Tổng quan photobook" });
     await expect(overview).toContainText("Ấm áp");

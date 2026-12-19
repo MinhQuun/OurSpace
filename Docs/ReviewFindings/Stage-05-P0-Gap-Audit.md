@@ -2,7 +2,7 @@
 
 ## Current checkpoint — 2026-12-19 — PB-02/03
 
-Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (9 in progress, 4 todo). `OS-5W9T7Y` adds M02 cover selection and authorized presentation metadata over `1d116c0b`. Focused desktop/mobile E2E passed 4/4. Local M01 E2E passed 38 with two opt-in probes skipped. Desktop and mobile recovery passed. Full PostgreSQL regression is running. Independent review and new Quality results are pending. `OS-VJZ305` AC1 reopened for missing initial grants. #718 covers `49c74e89` only.
+Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (9 in progress, 4 todo). Verified `master` at `75ffddc2` for PB-02/03. PostgreSQL 116/116 passed locally through 0278. [Quality #719](https://github.com/MinhQuun/OurSpace/actions/runs/50452757776) is in progress. The PB-12 worktree adds 0279 and history retry. Focused database checks, 38 M01 E2E (two probes skipped) and 2 recovery cases passed locally. Independent review and new exact-source CI remain pending.
 
 [Individual decisions](History/2026-12-19.md#individual-decisions-on-quality-718) now cover Diary authoring, orientation, multi-select picker and canvas copy. The [registration history regression](History/2026-12-19.md#creation-time-permission-history) reproduced on both signatures.
 

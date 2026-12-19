@@ -30,12 +30,13 @@ export default function PhotobookPermissionHistory({
   bookId: string;
 }) {
   const [offset, setOffset] = useState(0);
+  const [attempt, setAttempt] = useState(0);
   const [requestState, setRequestState] = useState<{
     key: string;
     data?: PhotobookPermissionHistory;
     error?: boolean;
   }>({ key: "" });
-  const requestKey = `${bookId}:${offset}`;
+  const requestKey = `${bookId}:${offset}:${attempt}`;
   const loading = requestState.key !== requestKey;
   const state = requestState.key === requestKey ? requestState.data : null;
   const error = requestState.key === requestKey && requestState.error === true;
@@ -66,7 +67,12 @@ export default function PhotobookPermissionHistory({
       <h2 id="photobook-permission-history-title">Lịch sử quyền truy cập</h2>
       {loading && <p role="status">Đang tải lịch sử quyền…</p>}
       {error && (
-        <p role="alert">Không thể tải lịch sử quyền. Vui lòng thử lại.</p>
+        <div>
+          <p role="alert">Không thể tải lịch sử quyền.</p>
+          <button type="button" onClick={() => setAttempt((value) => value + 1)}>
+            Tải lại lịch sử quyền
+          </button>
+        </div>
       )}
       {!loading && !error && state?.entries.length === 0 && (
         <p>Book chưa có thay đổi quyền nào.</p>

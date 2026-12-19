@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:33.189Z'
-updatedAt: '2026-12-19T06:08:25.590Z'
+updatedAt: '2026-12-19T06:23:57.570Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -25,7 +25,7 @@ PB12 §5.14 requires permission-change history. Current shared PermissionPanel/S
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The Book owner can read a chronological history of Book grant/revoke, publish-permission and Page access-mode changes for that Book; non-owners and other modules cannot read it.
+- [x] #1 The Book owner can read a chronological history of Book grant/revoke, publish-permission and Page access-mode changes for that Book; non-owners and other modules cannot read it.
 - [x] #2 History entries identify the changed permission type, affected Book/Page or grantee, and timestamp using current supported data, without exposing private Page content or unrelated audit events.
 - [x] #3 Synthetic PostgreSQL/API tests cover Book owner allow, non-owner deny, supported permission event types, pagination/empty state, and isolation from unrelated resource/module events.
 - [ ] #4 Authenticated desktop/mobile UI presents the owner history and its empty/loading/error states; targeted lint/typecheck/build and independent final-source review/CI pass.
@@ -76,5 +76,11 @@ Quality #710 progress update: exact source `8d6bb3984927303d20e8f9c5aff238dc7f92
 2026-12-17 final CI checkpoint: Quality workflow #710 completed SUCCESS on exact source/test SHA 8d6bb3984927303d20e8f9c5aff238dc7f92c23b (workflow_dispatch, run 50020422345). All setup, lint/typecheck/unit/requirements/audits/build, general E2E, full PostgreSQL, Photobook and Diary privacy/responsive E2E, isolated M01 recovery, sharing, database/auth tests, and cleanup steps passed. No task AC or task status changed; broader Stage 05 P0 remains open.
 
 2026-12-19 — PB-12 regression after 0277. A fresh synthetic editor Book (legacy signature) and viewer Book (0278 cover signature) each had one active grant and zero owner history entries. The 0264 read requires an M10 permission event. Registration instead stores the Book ID in a photobook.register.presentation receipt. A disposable database trial joined the actual registration audit to the original grant, restricted to the owner and Book creation window. Each history then returned one entry. Partner denial, revoke, exact creation retry without resurrecting access, regrant as viewer, distinct event IDs and offset pagination passed. This experiment is outside the current source. AC1 reopened pending a tracked migration and regression coverage. AC4 and independent review remain pending.
+
+PB-12 on `75ffddc2` — applied the candidate 0279 twice with the migration runner in isolated `ourspace_stage05_initialhistory_20261219_01`. It projects the registration event with the original grant timestamp and excludes separately audited grants. The Playwright creation and standard sharing cases passed 4/4 on desktop/mobile. The Book owner sees one editor grant in UI and API. The editor has no history panel and receives HTTP 403. Lint, typecheck, unit 278/278 and requirements 18/18 passed. The candidate remains outside the main migration directory until the earlier 0278 suite finishes. Fresh installation, updated PostgreSQL regression, independent review and new Quality are pending. #719 covers only `75ffddc2`.
+
+PB-12 on base `75ffddc2` with candidate 0279 and the new history retry button. Fresh install and repeat of 280 SQL migrations via an isolated copy passed both test_m01_photobook_create_persists_supported_theme_idempotently and test_m01_photobook_private_create_list_and_opening_page (2/2). Revoke and regrant yield three unique ordered entries, with the original timestamp preserved across pagination and exact retry. Editor requests fail with 403. Build (111 routes), lint, typecheck, unit 278/278 and requirements 18/18 passed. Four focused desktop/mobile cases passed after adding a delayed 503 and successful in-place retry. The complete authenticated M01 Playwright suite on fresh `ourspace_stage05_pb12_20261219_full01` passed 38 (19 per project), zero failed, two opt-in failure probes skipped. AC40 40/40 under two seconds per project, p95 214.66 ms desktop and 215.28 ms mobile. Review and CI for PB-12 are pending. Quality #719 is for the preceding cover milestone only.
+
+PB-12 implementation on base `75ffddc2`. Migration 0279 in `db/migrations` is byte-identical to the isolated installation (SHA-256 `b1bf4206c6ab9400e37f0e442d4bc2d732089f16a58999344d49afe781cbd1e5`). Direct tests of Book creation/history and concurrent repeatable migration passed 2/2. `npm run test:m01:recovery` passed 2/2 with 74 tables, 8 assets and 280 migrations. AC1 rechecked after verifying owner-only grant history through revoke and regrant. AC4 remains pending independent review and exact-source CI. No change to REV-0034/0035/0036.
 <!-- SECTION:NOTES:END -->
 

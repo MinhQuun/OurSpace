@@ -4155,6 +4155,50 @@ COMMIT;""",self.database)
             create(cover, 'private', 'a', uuid.uuid4())
         self.assertEqual(create(cover), book)
 
+    def check_creation_permission_history(self, owner, partner, space, book, retry):
+        def query(statement):
+            return sql('SET ROLE ourspace_runtime; ' + statement, self.database)
+
+        def history(token='a', limit=10, offset=0):
+            return json.loads(query(f"""SELECT row_to_json(h)
+                FROM app_internal.read_photobook_permission_history(
+                    repeat('{token}',64),'{book}',{limit},{offset}) h"""))
+
+        # Mirror the two M10 permissions granted by provision_runtime in this isolated database.
+        sql("""GRANT EXECUTE ON FUNCTION
+            app_internal.revoke_resource_grant(text,uuid,uuid,uuid,bigint,boolean),
+            app_internal.issue_resource_grant(text,uuid,uuid,uuid,uuid,text,bigint,boolean)
+            TO ourspace_runtime""", self.database)
+        initial = history()
+        self.assertEqual(initial['total_count'], 1)
+        event, = initial['entries']
+        self.assertEqual(event['action'], 'permission.grant')
+        self.assertEqual(event['actorId'], owner)
+        self.assertEqual(event['bookId'], book)
+        self.assertEqual(event['granteeId'], partner)
+        self.assertEqual(event['granteeRole'], 'editor')
+        self.assertIsNone(event['pageId'])
+        with self.assertRaises(subprocess.CalledProcessError):
+            history('c')
+
+        grant = sql(f"""SELECT id FROM account_platform.resource_grants
+            WHERE resource_id='{book}' AND granted_at='{event['recordedAt']}'""", self.database)
+        self.assertTrue(grant)
+        query(f"""SELECT app_internal.revoke_resource_grant(
+            repeat('a',64),'{uuid.uuid4()}','{book}','{grant}',1,true)""")
+        self.assertEqual(sql(retry, self.database), book)
+        self.assertEqual(sql(f"""SELECT count(*) FROM account_platform.resource_grants
+            WHERE resource_id='{book}' AND revoked_at IS NULL""", self.database), '0')
+        query(f"""SELECT app_internal.issue_resource_grant(
+            repeat('a',64),'{uuid.uuid4()}','{book}','{space}','{partner}','viewer',2,true)""")
+        changes = history()
+        self.assertEqual(changes['total_count'], 3)
+        self.assertEqual([(item['action'], item['granteeRole']) for item in changes['entries']], [
+            ('permission.grant', 'viewer'), ('permission.revoke', 'editor'), ('permission.grant', 'editor'),
+        ])
+        self.assertEqual(history(limit=1, offset=2)['entries'], [event])
+        self.assertEqual(len({item['eventId'] for item in changes['entries']}), 3)
+
     def test_m01_photobook_create_persists_supported_theme_idempotently(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
@@ -4190,6 +4234,7 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT g.role||':'||g.grantee_id::text FROM account_platform.resource_grants g WHERE g.resource_id='{shared_book}' AND g.revoked_at IS NULL;",self.database),f'editor:{partner}')
         self.assertEqual(sql(shared,self.database),shared_book)
         self.check_photobook_cover_and_overview(owner, partner, space)
+        self.check_creation_permission_history(owner, partner, space, shared_book, shared)
         outsider='10000000-0000-4000-8000-000000000003'
         sql(f"INSERT INTO account_platform.accounts(id,state) VALUES ('{outsider}','active');",self.database)
         sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{outsider}',repeat('b',64),now()+interval '1 hour');",self.database)

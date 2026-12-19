@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:00.088Z'
-updatedAt: '2026-12-19T06:02:10.311Z'
+updatedAt: '2026-12-19T06:24:00.991Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -26,9 +26,9 @@ PB-02/03 §§4.2,5.4–5.5 require cover/theme/initial-template choices, explici
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Create flow offers a default cover or an explicitly selected, currently authorized M02 image; a private/revoked/deleted image is denied and never leaks in library or Overview.
+- [x] #1 Create flow offers a default cover or an explicitly selected, currently authorized M02 image; a private/revoked/deleted image is denied and never leaks in library or Overview.
 - [x] #2 Create flow offers Portrait/Landscape, a supported M01 theme, and a canonical initial template or blank Page; the created Book and opening Page reflect those choices atomically and retries do not duplicate either.
-- [ ] #3 Create flow remains Private by default; when the owner explicitly shares, it grants only the active partner and selected supported role after server-side space/account authorization.
+- [x] #3 Create flow remains Private by default; when the owner explicitly shares, it grants only the active partner and selected supported role after server-side space/account authorization.
 - [ ] #4 Authorized Book Overview and library cards show current cover/theme, owner/collaborators, Draft/Published state, dates, authorized Page count, publication version, and recent activity without exposing Draft/private Page data to viewers.
 - [ ] #5 Synthetic PostgreSQL/API allow-deny/idempotency tests and authenticated desktop/mobile create/Overview E2E pass for defaults, selected cover, theme/template, explicit sharing, revoked media, and role/privacy projections; independent review and final-source CI pass.
 <!-- AC:END -->
@@ -134,5 +134,11 @@ Quality #718 final result (run `50267199371`): GitHub confirms workflow_dispatch
 PB-02/03 on base 1d116c0b. Migration 0278 and the create form support an optional M02 image. The transaction checks the current audience, rejects a changed cover on replay and never grants media access. Library and Overview recheck image authorization, show theme, participants, dates, page count and publication version, and limit reader activity to publication. Local migration and focused PostgreSQL test passed 1/1 (denial, rollback, replay, viewer isolation, revocation and deletion). Authenticated Playwright against ourspace_stage05_cover_20261218_01 passed 4/4 across desktop and mobile including actual PNG delivery and post-revocation API checks. Unit 278/278, requirements 18/18, lint, typecheck and build (111 pages) passed. Full M01, independent review and exact-source Quality are pending. AC2 remains checked and task remains in progress.
 
 2026-12-19 — On the uncommitted worktree based on `1d116c0b`, `npx playwright test --config playwright.media.config.ts e2e/photobooks --reporter=list` against fresh synthetic `ourspace_stage05_cover_20261219_final01` passed 38 tests (19 desktop and 19 mobile) in 4.7 minutes with zero failures. The two opt-in CI failure propagation probes were skipped. AC40 peer updates arrived within two seconds in 40/40 samples per project (local p95 218.06 ms desktop and 109.97 ms mobile). `npm run test:m01:recovery` recorded successful desktop and mobile reads after restore, 74 tables, 8 assets, 279 migrations and rejection of corrupted and replayed artifacts. Artifact SHA-256 `4714d30fcb098145c9a3d88b7e665a975431ec1b5e5503f802598f115d46ee70`. Full PostgreSQL regression, independent review and Quality on the new commit remain pending.
+
+Verified local `master` and GitHub `origin/master` at `75ffddc2f27bab5c3e1a6714edbf0a437f537fe4` after a fast-forward push. The commit includes migration 0278, tests, all five milestone reports and the Knowns records. The 28 staged files passed whitespace and credential-pattern checks. [Quality #719](https://github.com/MinhQuun/OurSpace/actions/runs/50452757776) was dispatched manually via ego-browser on that exact SHA and is in progress. Full local PostgreSQL integration is still running. The independent review of this change remains pending. The PB-12 trial was confined to an isolated test database.
+
+2026-12-19 — AC1 and AC3 verified on 75ffddc2. The authenticated creation test passed on both browsers. Default Private creates zero grants and the partner sees no Book. Selecting a real PNG without shared access returned 403 and preserved input. With image access, the active partner alone received the requested editor grant and the PNG loaded. After revoking image access both library and detail omitted its ID and the cover fell back to the default. Synthetic PostgreSQL also checks an unpaired account, viewer, rollback, deleted image and conflicting/exact retries. AC4 and AC5 remain open pending the full presentation matrix, independent review and exact Quality result.
+
+2026-12-19 — Full local PostgreSQL `npm run test:db` on the cover worktree through 0278 passed 116/116 in 1219.778 s, including both WebSocket probes. Quality #719 on 75ffddc2 remains in progress. No change to the independent review status.
 <!-- SECTION:NOTES:END -->
 

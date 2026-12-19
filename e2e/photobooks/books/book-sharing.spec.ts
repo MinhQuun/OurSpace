@@ -82,8 +82,23 @@ test("PB-12 Book owner grants and revokes sharing from the Photobook editor", as
       },
     ]);
 
-    await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
     const permissionHistory = page.getByRole("region", { name: "Lịch sử quyền truy cập" });
+    let releaseHistory!: () => void;
+    const held = new Promise<void>((resolve) => { releaseHistory = resolve; });
+    await page.route(`**/api/photobooks/${bookId}/permission-history?*`, async (route) => {
+      await held;
+      await route.fulfill({ status: 503 });
+    }, { times: 1 });
+    try {
+      await page.goto(`/photobooks/${encodeURIComponent(bookId)}`);
+      await expect(permissionHistory.getByRole("status")).toContainText("Đang tải lịch sử quyền");
+      await expect(permissionHistory.getByRole("listitem")).toHaveCount(0);
+    } finally {
+      releaseHistory();
+    }
+    await expect(permissionHistory.getByRole("alert")).toContainText("Không thể tải lịch sử quyền");
+    await permissionHistory.getByRole("button", { name: "Tải lại lịch sử quyền" }).click();
+    await expect(permissionHistory.getByRole("alert")).toHaveCount(0);
     await expect(permissionHistory).toContainText("Book chưa có thay đổi quyền nào.");
     const sharingLink = page.getByRole("link", { name: "Quản lý chia sẻ photobook" });
     await expect(sharingLink).toBeVisible();

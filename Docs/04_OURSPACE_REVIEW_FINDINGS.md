@@ -2,7 +2,7 @@
 
 ## Review Overview
 
-Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (9 in progress, 4 todo). `OS-5W9T7Y` adds M02 cover selection and authorized presentation metadata over `1d116c0b`. Focused desktop/mobile E2E passed 4/4. Local M01 E2E passed 38 with two opt-in probes skipped. Desktop and mobile recovery passed. Full PostgreSQL regression is running. Independent review and new Quality results are pending. `OS-VJZ305` AC1 reopened for missing initial grants. #718 covers `49c74e89` only. See [implementation checks](ReviewFindings/History/2026-12-19.md).
+Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (9 in progress, 4 todo). Verified `master` at `75ffddc2` for PB-02/03. PostgreSQL 116/116 passed locally through 0278. [Quality #719](https://github.com/MinhQuun/OurSpace/actions/runs/50452757776) is in progress. The PB-12 worktree adds 0279 and history retry. Focused database checks, 38 M01 E2E (two probes skipped) and 2 recovery cases passed locally. Independent review and new exact-source CI remain pending. See [implementation checks](ReviewFindings/History/2026-12-19.md).
 
 ### PB-11 checkpoint — 2026-12-18
 
