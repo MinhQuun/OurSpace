@@ -869,9 +869,9 @@
       "entityType": "task",
       "entityId": "OS-ATPTAV",
       "path": "tasks/OS-ATPTAV.md",
-      "hash": "9db2b352f8d6515905196a6be92193adbf54890c1707aa3be6d0ef0c2df5b4f4",
-      "revision": 18,
-      "headHash": "9db2b352f8d6515905196a6be92193adbf54890c1707aa3be6d0ef0c2df5b4f4"
+      "hash": "59e9b52c13684271f720c4a04242759d598cae83af384f43d656d672c1b04b47",
+      "revision": 20,
+      "headHash": "59e9b52c13684271f720c4a04242759d598cae83af384f43d656d672c1b04b47"
     },
     "task:OS-AY5W46": {
       "entityType": "task",
@@ -1261,9 +1261,9 @@
       "entityType": "task",
       "entityId": "OS-GSC7NB",
       "path": "tasks/OS-GSC7NB.md",
-      "hash": "d2a448c0f2901495068246ae8bd681e0af5dba44be4a7551109095d2c1ab03b3",
-      "revision": 5,
-      "headHash": "d2a448c0f2901495068246ae8bd681e0af5dba44be4a7551109095d2c1ab03b3"
+      "hash": "b25545b4399fc91ee85da59ee4c28275e549388796199fe72ba7f5cd817e0caa",
+      "revision": 14,
+      "headHash": "b25545b4399fc91ee85da59ee4c28275e549388796199fe72ba7f5cd817e0caa"
     },
     "task:OS-GW3T44": {
       "entityType": "task",

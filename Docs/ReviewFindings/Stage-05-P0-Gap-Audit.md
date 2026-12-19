@@ -2,7 +2,7 @@
 
 ## Current checkpoint — 2026-12-20 — Image recovery and Simple templates
 
-Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (12 in progress, 1 todo). [Quality #724](https://github.com/MinhQuun/OurSpace/actions/runs/50497342959) passed on `a66f6cc7` (Overview) and [Quality #725](https://github.com/MinhQuun/OurSpace/actions/runs/50499483946) passed on verified `ab48b051` (Canvas history). Local image recovery through 0281 passed 116 PostgreSQL tests, 288 unit tests, 18 requirements and 40 authenticated M01 cases with two CI-only skips. Separate Simple template API and helper checks passed 59 tests. UI integration and independent review remain open.
+Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (12 in progress, 1 todo). [Quality #726](https://github.com/MinhQuun/OurSpace/actions/runs/50525849793) passed on verified `37ab01fa` (image recovery). Local PB-06 through 0284 passed lint, typecheck, build, 292 unit tests, 18 requirements, 41 M01 database tests and 42 authenticated desktop/mobile cases with two CI-only skips. The full PostgreSQL run started at 0282 and passed 117 tests plus WebSocket checks. OS-GSC7NB AC1–3 have local evidence. Independent review and a separate Quality run are pending.
 
 [Individual decisions](History/2026-12-19.md#individual-decisions-on-quality-718) now cover Diary authoring, orientation, multi-select picker and canvas copy. The [registration history regression](History/2026-12-19.md#creation-time-permission-history) reproduced on both signatures.
 
@@ -24,8 +24,8 @@ The 114 tagged tasks plus five PB-11 tasks and two additional M01 tasks make 121
 | Canvas text | OS-M35RJ0 | Verify co-editing, reconnect and per-user text history on the current source |
 | Permission history | OS-VJZ305 | Verify creation-time grants, owner-only access, retry and pagination |
 | Backgrounds and stickers | OS-WPBWQF | Review and CI for the integrated implementation including Reader and PDF |
-| Personal Undo | OS-ATPTAV | Quality #725 passed on appearance and layer history. Image recovery passed PostgreSQL and full M01 locally. Independent review and exact-source CI for 0281 remain open |
-| Simple templates | OS-GSC7NB | In progress. Identify individual slots and preserve Advanced layers through Simple photo and text editing |
+| Personal Undo | OS-ATPTAV | AC1–2 supported. Quality #725 passed for appearance and layers and #726 passed on image recovery at 37ab01fa. Independent review and final-source checks remain open |
+| Simple templates | OS-GSC7NB | AC1–3 supported locally by 41 M01 database cases and 42 browser cases through 0284. Independent acceptance and Quality remain open for AC4 |
 | Diary Timeline | OS-XWRYBP | Todo. Search, detail, sharing, lifecycle and retained edit history |
 
 All open rows require the applicable final tests and independent review before acceptance.

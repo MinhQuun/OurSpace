@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:11.537Z'
-updatedAt: '2026-12-19T18:48:07.189Z'
+updatedAt: '2026-12-19T19:15:43.425Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -78,5 +78,9 @@ Local 0281 passed lint, typecheck, build, 288 unit tests, 18 requirements, 116 P
 
 Migration 0282, Simple UI, route, service and their tests are separate work and excluded from the 0281 milestone. Independent review and exact-source CI for 0281 remain pending. No task closed or finding changed.
 AC2 demonstrated locally for sticker, shape, text and image layers. AC3 and AC4 remain open for full coverage and independent acceptance.
+
+Verified HEAD, origin/master and GitHub master at 37ab01fa52c877289d3185cc138cf9ff63ba3a19. Read back feat(m01), Stage 05.95, the Related mapping and all 22 paths, including both dated review logs. Quality #726 dispatched manually via ego-browser on this exact SHA and is running. The local image build passed 116 PostgreSQL tests, WebSocket checks, 288 unit tests, 18 requirements and 40 M01 cases. Two CI probes were skipped locally. Independent acceptance and final-source verification remain pending. The uncommitted Simple template work is outside this commit.
+
+OS-ATPTAV. GitHub Actions [Quality #726](https://github.com/MinhQuun/OurSpace/actions/runs/50525849793) completed successfully on master at 37ab01fa52c877289d3185cc138cf9ff63ba3a19 via workflow_dispatch. The job passed PostgreSQL, Photobook privacy and responsive tests, Diary, Book sharing, authentication and cleanup. This covers image recovery through 0281. Local Simple template changes through 0284 will require their own run. No new independent approval. AC3–4 and all existing finding dispositions are unchanged.
 <!-- SECTION:NOTES:END -->
 

@@ -4,7 +4,7 @@
 
 The [open task table](../ReviewFindings/Stage-05-P0-Gap-Audit.md#open-work-by-knowns-task) separates unfinished functionality from verification work.
 
-Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (12 in progress, 1 todo). [Quality #724](https://github.com/MinhQuun/OurSpace/actions/runs/50497342959) passed on `a66f6cc7` (Overview) and [Quality #725](https://github.com/MinhQuun/OurSpace/actions/runs/50499483946) passed on verified `ab48b051` (Canvas history). Local image recovery through 0281 passed 116 PostgreSQL tests, 288 unit tests, 18 requirements and 40 authenticated M01 cases with two CI-only skips. Separate Simple template API and helper checks passed 59 tests. UI integration and independent review remain open.
+Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (12 in progress, 1 todo). [Quality #726](https://github.com/MinhQuun/OurSpace/actions/runs/50525849793) passed on verified `37ab01fa` (image recovery). Local PB-06 through 0284 passed lint, typecheck, build, 292 unit tests, 18 requirements, 41 M01 database tests and 42 authenticated desktop/mobile cases with two CI-only skips. The full PostgreSQL run started at 0282 and passed 117 tests plus WebSocket checks. OS-GSC7NB AC1–3 have local evidence. Independent review and a separate Quality run are pending.
 
 ### PB-11 checkpoint — 2026-12-18
 
@@ -866,3 +866,51 @@ Verified Quality #724 on a66f6cc7fb7cab9bb213ccedecefa6e2804940c6 and Quality #7
 Local 0281 passed lint, typecheck, build, 288 unit tests, 18 requirements, 116 PostgreSQL integration tests and WebSocket checks. Fresh authenticated M01 ran in 5.3 minutes with 20 desktop and 20 mobile passes and two CI-only probes skipped. Both browsers delivered 40/40 within two seconds (p95 226.22 and 223.73 ms). Both removal-style regressions and the post-PDF unlink passed. Neither device observed an active lease before unlink in this run. The initial desktop contention did not recur.
 
 Migration 0282, Simple UI, route, service and their tests are separate work and excluded from the 0281 milestone. Independent review and exact-source CI for 0281 remain pending. No task closed or finding changed.
+
+## 2026-12-20 — Image recovery push verified
+
+Verified HEAD, origin/master and GitHub master at 37ab01fa52c877289d3185cc138cf9ff63ba3a19. Read back feat(m01), Stage 05.95, the Related mapping and all 22 paths, including both dated review logs. Quality #726 dispatched manually via ego-browser on this exact SHA and is running. The local image build passed 116 PostgreSQL tests, WebSocket checks, 288 unit tests, 18 requirements and 40 M01 cases. Two CI probes were skipped locally. Independent acceptance and final-source verification remain pending. The uncommitted Simple template work is outside this commit.
+
+## 2026-12-20 — PB-06 — transaction and access checks
+
+OS-GSC7NB local checkpoint. The integrated Simple editor passed npm run typecheck. MigrationIntegrationTests.test_m01_template_slot_changes_are_atomic_and_recheck_access passed on an isolated database. It checks replay, Undo, Redo, preservation of neighboring text, one active placement and rejection of missing leases, unconfirmed input, invalid variants, locked or unmarked layers, stale revisions, changed replay payloads and Redo after a new reader lacks image access. The denied Redo left the placeholder, grants and usage unchanged. Granting access allowed the same reversal. Full PostgreSQL and browser checks remain pending. No AC closed.
+
+## 2026-12-20 — PB-06 — Draft projection and in-place edits
+
+OS-GSC7NB. First desktop run showed zero of three slots because read_photobook_source omitted the marker. Migration 0283 projects the marker only to Draft editors. A targeted PostgreSQL rerun confirmed that an unreadable image leaves a null slot and preserves adjacent numbering. After 0283 the authenticated desktop and mobile test passed 2/2 on the first editor build. The test checks three slots, an extra Advanced layer, a mode round trip, text save, personal Undo and Redo, font size, cancellation, replay after an intentionally dropped acknowledgement, a second photo, Undo and Redo, reload, Reader rendering and PDF markup. The image bytes are synthetic. The database showed one active usage and one version increment per change. Local follow-up allows multiple null slots. Full regression after that follow-up and concurrent editing remain pending.
+
+## 2026-12-20 — PB-06 — two-account collaboration and privacy
+
+OS-GSC7NB. Updated the editor to retain the typography baseline captured at first edit and offer an explicit discard and reload action. Typecheck and build passed. The expanded authenticated scenario passed on desktop and mobile (2/2). A second editor observed text edits and personal Undo and Redo in the selected slot. A stale size of 27 could not overwrite the peer’s saved size of 29. Discard refreshed the baseline and an explicit new edit succeeded. Selecting an image the other editor could not read returned 403 and left Page content and version intact. After explicit test grants, confirmed substitution, lost-response replay, Undo, Redo, reload, Reader and PDF checks passed. Full regression and independent acceptance remain open.
+
+## 2026-12-20 — PB-06 — local checks before full regression
+
+OS-GSC7NB over 37ab01fa. Simple mode now restricts Canvas history to photo and typography changes on accessible slots. npm run typecheck, npm test (292 tests across 52 files), npm run test:requirements (18), repository history scan and npm run build passed. npm run lint found one unused fixture variable in PB-08. Removed that binding and reran lint successfully. Full authenticated M01 started on a fresh database migrated through 0283. The full PostgreSQL run began on 0282 and the additional Draft projection on 0283 passed its separate targeted integration test. No CI result or independent approval claimed for this work.
+
+## 2026-12-20 — PB-06 — independent slot bindings on copies
+
+OS-GSC7NB. Review of both duplication functions showed they assigned fresh element IDs while retaining the old slot array. The Page copy also lacked its own slot usage. Migration 0284 remaps recorded slots to copied IDs in the original template order and registers a separate, permission-checked usage for each filled Page slot. The extended integration test passed on an isolated database after reordering the source layers, duplicating the Book and the Page, and replacing the copied image variant. The original variant and live usage were unchanged. This brings the explicit milestone path list to 27. Full regression on the new migration remains pending.
+
+## 2026-12-20 — PB-06 — local AC1–3 and M01 through 0283
+
+OS-GSC7NB. Local AC1–3 supported by ten catalog layouts, explicit per-slot markers, read-only Advanced layers, desktop and mobile two-editor text, stale typography refusal, private media 403, confirmed replacement, replay, version checks, locked-layer denial and reversible usage links. On a fresh database through 0283, all 42 ordinary M01 cases passed (21 desktop and 21 mobile, two intentional CI-only probes skipped, 5.3 minutes). Both AC-40 samples delivered 40/40 updates within two seconds with desktop p95 212.43 ms and mobile p95 214.68 ms. The additional 0284 copy tests passed separately. AC4, independent review, 0284 full regression and exact-source Quality remain open.
+
+## 2026-12-20 — PB-06 — full browser regression through 0284
+
+OS-GSC7NB. Fresh synthetic Database through 0284, 21 desktop and 21 mobile M01 cases passed with only the two CI failure-propagation probes skipped (5.5 minutes). Both AC-40 samples delivered 40/40 changes within two seconds with desktop p95 215.74 ms and mobile p95 222.32 ms. Authenticated two-session coverage includes retrying a layout after changing selection and replaying a transform with a fresh lease, preserving the other layer for REV-0034 and REV-0036. The database regression for REV-0035 is in the M01 rerun. Existing finding statuses are unchanged. Quality #726 on 37ab01fa has passed Photobook and Diary browser checks and is running auth HTTP checks. PB-06 is local and still needs review and its own Quality run.
+
+## 2026-12-20 — Diary feasibility check outside PB-06
+
+Separate DI-01/03 feasibility check for OS-XWRYBP, outside the Simple editor file list. A transaction on the disposable local browser database rolled back after testing two synthetic accounts. The first attempt caught an outbox foreign key error. After placing the command receipt first, assertions passed for private search denial, active partner sharing, replay, date, mood, place and tag filters, owner history, stale writes, revocation, archive, Trash Center visibility and private restore. No schema or application change from this experiment persists. The task is still todo pending its own implementation and tests.
+
+## 2026-12-20 — Quality #726 — verified success
+
+OS-ATPTAV. GitHub Actions [Quality #726](https://github.com/MinhQuun/OurSpace/actions/runs/50525849793) completed successfully on master at 37ab01fa52c877289d3185cc138cf9ff63ba3a19 via workflow_dispatch. The job passed PostgreSQL, Photobook privacy and responsive tests, Diary, Book sharing, authentication and cleanup. This covers image recovery through 0281. Local Simple template changes through 0284 will require their own run. No new independent approval. AC3–4 and all existing finding dispositions are unchanged.
+
+## 2026-12-20 — PB-06 — PostgreSQL suite and WebSocket evidence
+
+OS-GSC7NB. npm run test:db exited 0, 117 PostgreSQL tests passed in 1354.811 seconds. The two-client M01 WebSocket probe persisted two updates, reconnected successfully, blocked stale and revoked writes, and denied locked, deleted or oversized text and unauthorized roles. This run started with 0282 before the Draft and duplication migrations were added. It is recorded separately from the rerun of all M01 database cases started on 0284. Independent review and Quality for the template milestone remain pending.
+
+## 2026-12-20 — PB-06 — clean M01 database rerun and commit checkpoint
+
+OS-GSC7NB over verified 37ab01fa52c877289d3185cc138cf9ff63ba3a19. python scripts/integration_db.py -k test_m01_ passed 41/41 through 0284, including both duplicate commands, the live media checks, session expiry after lock wait (REV-0035) and both WebSocket probes. Full M01 on fresh 0284 passed 21 desktop and 21 mobile with only the two dedicated CI probes skipped. Layout and transform retry regressions passed on both projects. For safety, existing Pages without server-recorded template IDs keep their Advanced controls and show no inferred editable slots. No existing finding disposition changed. Only 27 explicit milestone paths are intended, including the five reports and Knowns history. The user’s calendar, runtime, CSS and memory changes remain outside this checkpoint. The staged message uses Stage 05.92, M01 PB-06, P0-M01-03, AC-10/20 and OS-GSC7NB. AC4 requires independent review and a run on the resulting SHA.

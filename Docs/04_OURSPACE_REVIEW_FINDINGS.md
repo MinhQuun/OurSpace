@@ -2,7 +2,7 @@
 
 ## Review Overview
 
-Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (12 in progress, 1 todo). [Quality #724](https://github.com/MinhQuun/OurSpace/actions/runs/50497342959) passed on `a66f6cc7` (Overview) and [Quality #725](https://github.com/MinhQuun/OurSpace/actions/runs/50499483946) passed on verified `ab48b051` (Canvas history). Local image recovery through 0281 passed 116 PostgreSQL tests, 288 unit tests, 18 requirements and 40 authenticated M01 cases with two CI-only skips. Separate Simple template API and helper checks passed 59 tests. UI integration and independent review remain open. See [implementation checks](ReviewFindings/History/2026-12-20.md).
+Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (12 in progress, 1 todo). [Quality #726](https://github.com/MinhQuun/OurSpace/actions/runs/50525849793) passed on verified `37ab01fa` (image recovery). Local PB-06 through 0284 passed lint, typecheck, build, 292 unit tests, 18 requirements, 41 M01 database tests and 42 authenticated desktop/mobile cases with two CI-only skips. The full PostgreSQL run started at 0282 and passed 117 tests plus WebSocket checks. OS-GSC7NB AC1–3 have local evidence. Independent review and a separate Quality run are pending. See [implementation checks](ReviewFindings/History/2026-12-20.md).
 
 ### PB-11 checkpoint — 2026-12-18
 

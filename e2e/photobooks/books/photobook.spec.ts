@@ -3,6 +3,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
 import { Pool } from "pg";
+import { getPhotobookTemplate } from "../../../src/modules/photobooks/features/books/templates/catalog";
 
 test("PB-11 publication history reads only the owner's milestones", async ({ request, page, context }) => {
   const db = new Pool({
@@ -3171,6 +3172,242 @@ test("Photobook creation defaults private and grants only the selected active pa
   }
 });
 
+async function fixturePair(db: Pool, owner: string, partner: string) {
+  const invitation = randomUUID();
+  const spaceId = randomUUID();
+  await db.query("BEGIN");
+  try {
+    await db.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [
+      invitation,
+      owner,
+      createHash("sha256").update(randomBytes(32)).digest("hex"),
+    ]);
+    await db.query(
+      "UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+      [invitation, partner],
+    );
+    await db.query(
+      "UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+      [invitation],
+    );
+    await db.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [spaceId, invitation]);
+    await db.query("INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [
+      spaceId,
+      owner,
+      partner,
+    ]);
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK");
+    throw error;
+  }
+  return spaceId;
+}
+
+function fixturePhotos(db: Pool, owner: string, sessionHash: string, mediaIds: string[]) {
+  return async (title: string, digest: string) => {
+    const mediaId = (
+      await db.query(
+        "SELECT app_internal.register_media($1,$2,$3,'image/png','media',$4,3,$5) AS id",
+        [sessionHash, randomUUID(), title, randomUUID(), digest.repeat(64)],
+      )
+    ).rows[0].id as string;
+    mediaIds.push(mediaId);
+    const sourceBinary = (
+      await db.query(
+        "SELECT id FROM app_internal.binary_objects WHERE resource_id=$1 AND purpose='original'",
+        [mediaId],
+      )
+    ).rows[0].id as string;
+    const variantId = randomUUID();
+    await db.query(
+      `INSERT INTO media_library.media_variants(id,media_id,source_binary_id,created_by,begin_command_id,expected_media_version,recipe,mime_type,state,byte_size,sha256,ready_at)
+       VALUES ($1,$2,$3,$4,$5,1,'{}','image/png','ready',68,$6,clock_timestamp())`,
+      [variantId, mediaId, sourceBinary, owner, randomUUID(), digest.repeat(64)],
+    );
+    await db.query(
+      `INSERT INTO app_internal.binary_objects(id,resource_id,purpose,bucket,object_key,byte_size,sha256)
+       VALUES ($1,$2,'variant','media',$3,68,$4)`,
+      [variantId, mediaId, randomUUID(), digest.repeat(64)],
+    );
+    return { id: mediaId, variantId, title };
+  };
+}
+
+test("PB-06 Simple template preserves Advanced layers, shared text and photo history", async ({ page, context, browser }) => {
+  const db = new Pool({
+    host: "127.0.0.1", port: 55432, database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1,
+  });
+  const owner = randomUUID();
+  const session = randomUUID();
+  const token = randomBytes(32).toString("base64url");
+  const hash = createHash("sha256").update(token).digest("hex");
+  const mediaIds: string[] = [];
+  const partner = randomUUID();
+  const peerSession = randomUUID();
+  const peerToken = randomBytes(32).toString("base64url");
+  const peerContext = await browser.newContext();
+  const peer = await peerContext.newPage();
+  let bookId = "";
+  try {
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [owner]);
+    await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+      [session, owner, hash]);
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')", [partner]);
+    await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+      [peerSession, partner, createHash("sha256").update(peerToken).digest("hex")]);
+    const space = await fixturePair(db, owner, partner);
+    const template = getPhotobookTemplate("one-hero-photo")!;
+    bookId = (await db.query(
+      "SELECT app_internal.register_photobook_with_presentation($1,$2,'Simple',NULL,'portrait','classic',$3,'private',$4::jsonb,NULL::uuid) AS id",
+      [hash, randomUUID(), template.id, JSON.stringify(template.elements)],
+    )).rows[0].id;
+    const grant = async (resource: string, role: "editor" | "viewer") => db.query(
+      "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,$6)",
+      [randomUUID(), resource, owner, partner, space, role],
+    );
+    await grant(bookId, "editor");
+    const extra = { ...template.elements[0], id: randomUUID(), layout: { x: 0.2, y: 0.1, width: 0.25, height: 0.2 } };
+    const pageId = (await db.query(
+      "UPDATE photobooks.pages SET content=jsonb_set(content,'{elements}',(content->'elements')||$2::jsonb) WHERE book_id=$1 RETURNING id",
+      [bookId, JSON.stringify([extra])],
+    )).rows[0].id;
+    const readPage = async () => (await db.query("SELECT content,version FROM photobooks.pages WHERE id=$1", [pageId])).rows[0];
+    const before = await readPage();
+    const [photo, title, caption] = before.content.elements;
+    expect(before.content.templateSlotIds).toEqual([photo.id, title.id, caption.id]);
+    const makeMedia = fixturePhotos(db, owner, hash, mediaIds);
+    const first = await makeMedia("Bờ biển", "b");
+    const second = await makeMedia("Hoàng hôn", "d");
+    await context.addCookies([
+      { name: "ourspace_session", value: `${session}:${token}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" },
+    ]);
+    await page.route("**/api/media/variants/*", (route) =>
+      route.fulfill({ status: 200, contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Wl8AAAAASUVORK5CYII=", "base64") }),
+    );
+    await page.goto(`/photobooks/${bookId}`);
+    const enter = page.getByRole("button", { name: "Chỉnh sửa theo mẫu" });
+    await enter.click();
+    const simple = page.getByRole("region", { name: "Chỉnh sửa theo mẫu" });
+    const slots = simple.getByRole("group", { name: "Các ô trong mẫu" });
+    const advanced = simple.getByRole("button", { name: "Mở bố cục nâng cao" });
+    await expect(slots.getByRole("button")).toHaveCount(3);
+    await expect(simple.locator(`[data-reader-canvas] [data-element-id="${extra.id}"]`)).toBeVisible();
+    await advanced.click();
+    await enter.click();
+    expect(await readPage()).toEqual(before);
+    await slots.getByRole("button", { name: /Chữ 1/ }).click();
+    const box = simple.getByLabel("Nội dung lớp văn bản");
+    await expect(box).toBeEditable();
+    await peerContext.addCookies([
+      { name: "ourspace_session", value: `${peerSession}:${peerToken}`, url: "http://127.0.0.1:3103", httpOnly: true, sameSite: "Lax" },
+    ]);
+    await peer.goto(`/photobooks/${bookId}`);
+    await peer.getByRole("button", { name: "Chỉnh sửa theo mẫu" }).click();
+    await peer.getByRole("button", { name: /Chữ 1 Sửa chữ/ }).click();
+    const peerBox = peer.getByLabel("Nội dung lớp văn bản");
+    await expect(peerBox).toBeEditable();
+    const editedTitle = "Mùa hè bên biển";
+    const savedText = async (value: string) => {
+      await expect(peerBox).toHaveValue(value);
+      await expect.poll(async () => (await readPage()).content.elements[1].text).toBe(value);
+      await expect(simple.locator('[data-canvas-text-status="saved"]')).toBeVisible();
+    };
+    await box.fill(editedTitle);
+    await savedText(editedTitle);
+    await simple.getByRole("button", { name: "Hoàn tác chữ của tôi" }).click();
+    await savedText(title.text);
+    await simple.getByRole("button", { name: "Làm lại chữ của tôi" }).click();
+    await savedText(editedTitle);
+    await simple.getByLabel("Cỡ chữ (px)").fill("27");
+    await expect(advanced).toBeDisabled();
+    const fontSize = async () => (await readPage()).content.elements[1].typography.fontSize;
+    await peer.getByLabel("Cỡ chữ (px)").fill("29");
+    await peer.getByRole("button", { name: "Lưu kiểu chữ" }).click();
+    await expect.poll(fontSize).toBe(29);
+    await expect(peer.getByLabel("Cỡ chữ (px)")).toBeEnabled();
+    await simple.getByRole("button", { name: "Lưu kiểu chữ" }).click();
+    await expect(simple.getByText(/Kiểu chữ đã thay đổi ở nơi khác/)).toBeVisible();
+    expect(await fontSize()).toBe(29);
+    await expect(simple.getByLabel("Cỡ chữ (px)")).toHaveValue("27");
+    page.once("dialog", (dialog) => dialog.accept());
+    await simple.getByRole("button", { name: "Bỏ thay đổi kiểu chữ" }).click();
+    await expect(simple.getByLabel("Cỡ chữ (px)")).toHaveValue("29");
+    await simple.getByLabel("Cỡ chữ (px)").fill("27");
+    await simple.getByRole("button", { name: "Lưu kiểu chữ" }).click();
+    await expect.poll(async () => (await readPage()).content.elements[1].typography.fontSize).toBe(27);
+    await expect(advanced).toBeEnabled();
+    const styled = await readPage();
+    expect(styled.content.elements).toEqual([
+      photo, { ...title, text: editedTitle, typography: { ...title.typography, fontSize: 27 } }, caption, extra,
+    ]);
+    await slots.getByRole("button", { name: /Ảnh 1/ }).click();
+    const picker = simple.getByText("Chọn ảnh thư viện cho ô Ảnh 1", { exact: true });
+    const choosePhoto = async (name: string, confirm: boolean) => {
+      const button = simple.getByRole("listitem").filter({ hasText: name }).getByRole("button", { name: "Dùng ảnh cho ô này" });
+      if (!(await picker.locator("..").evaluate((node) => node.hasAttribute("open")))) await picker.click();
+      page.once("dialog", (dialog) => confirm ? dialog.accept() : dialog.dismiss());
+      await button.click();
+    };
+    await choosePhoto(first.title, false);
+    expect(await readPage()).toEqual(styled);
+    const endpoint = `**/api/photobooks/${bookId}/pages/${pageId}/template/photo`;
+    const denied = page.waitForResponse(endpoint);
+    await choosePhoto(first.title, true);
+    expect((await denied).status()).toBe(403);
+    await expect(simple.getByText(/Không thể dùng ảnh này/)).toBeVisible();
+    expect(await readPage()).toEqual(styled);
+    await grant(first.id, "viewer");
+    await grant(second.id, "viewer");
+    const commands: string[] = [];
+    await page.route(endpoint, async (route) => {
+      commands.push(route.request().postDataJSON().commandId);
+      if (commands.length !== 1) return route.continue();
+      const saved = await route.fetch();
+      expect(saved.status()).toBe(200);
+      await route.abort("failed");
+    });
+    await choosePhoto(first.title, true);
+    await simple.getByRole("button", { name: "Thử lại đúng lệnh đổi ảnh" }).click();
+    const assertImage = async (media: typeof first, delta: number) => {
+      await expect(advanced).toBeEnabled();
+      await expect(simple.locator(`[data-reader-canvas] [data-element-id="${photo.id}"] img`)).toHaveAttribute("src", new RegExp(media.variantId));
+      const current = await readPage();
+      expect(Number(current.version)).toBe(Number(styled.version) + delta);
+      const expected = { ...photo, type: "image", mediaId: media.id, variantId: media.variantId };
+      delete expected.shape;
+      delete expected.fillColor;
+      expect(current.content).toEqual({ ...styled.content, elements: [expected, ...styled.content.elements.slice(1)] });
+      expect((await db.query(
+        "SELECT media_id,variant_id FROM media_library.media_usage_links WHERE consumer_resource_id=$1 AND placement_id=$2 AND revoked_at IS NULL",
+        [pageId, photo.id],
+      )).rows).toEqual([{ media_id: media.id, variant_id: media.variantId }]);
+    };
+    await assertImage(first, 1);
+    expect(commands).toEqual([expect.any(String), commands[0]]);
+    await choosePhoto(second.title, true);
+    await assertImage(second, 2);
+    await simple.getByRole("button", { name: "Hoàn tác Canvas" }).click();
+    await assertImage(first, 3);
+    await simple.getByRole("button", { name: "Làm lại Canvas" }).click();
+    await assertImage(second, 4);
+    await advanced.click();
+    await expect(enter).toBeVisible();
+    await page.reload();
+    await enter.click();
+    await assertImage(second, 4);
+    await expect(page.locator(`[data-pdf-image="${pageId}:${photo.id}"]`)).toHaveAttribute("src", new RegExp(second.variantId));
+    await expect(page.locator(`[data-pdf-element="${title.id}"]`)).toHaveText(editedTitle);
+  } finally {
+    await peerContext.close();
+    await page.goto("about:blank");
+    if (bookId) await db.query("UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [[bookId, ...mediaIds]]);
+    await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id IN ($1,$2)", [session, peerSession]);
+    await db.end();
+  }
+});
+
 test("Photobook PB-08 template library previews and creates a persisted Page", async ({ page, context }) => {
   const db = new Pool({
     host: "127.0.0.1",
@@ -3192,34 +3429,7 @@ test("Photobook PB-08 template library previews and creates a persisted Page", a
       "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
       [session, owner, sessionHash],
     );
-    const invitation = randomUUID();
-    const spaceId = randomUUID();
-    await db.query("BEGIN");
-    try {
-      await db.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [
-        invitation,
-        owner,
-        createHash("sha256").update(randomBytes(32)).digest("hex"),
-      ]);
-      await db.query(
-        "UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
-        [invitation, partner],
-      );
-      await db.query(
-        "UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
-        [invitation],
-      );
-      await db.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [spaceId, invitation]);
-      await db.query("INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [
-        spaceId,
-        owner,
-        partner,
-      ]);
-      await db.query("COMMIT");
-    } catch (error) {
-      await db.query("ROLLBACK");
-      throw error;
-    }
+    await fixturePair(db, owner, partner);
     await context.addCookies([
       {
         name: "ourspace_session",
@@ -3402,33 +3612,7 @@ test("Photobook media picker requires explicit privacy choices and honors revoca
       [randomUUID(), bookId, owner, partner, spaceId],
     );
 
-    const makeMedia = async (title: string, digest: string) => {
-      const mediaId = (
-        await db.query(
-          "SELECT app_internal.register_media($1,$2,$3,'image/png','media',$4,3,$5) AS id",
-          [hashes[0], randomUUID(), title, randomUUID(), digest.repeat(64)],
-        )
-      ).rows[0].id as string;
-      mediaIds.push(mediaId);
-      const sourceBinary = (
-        await db.query(
-          "SELECT id FROM app_internal.binary_objects WHERE resource_id=$1 AND purpose='original'",
-          [mediaId],
-        )
-      ).rows[0].id as string;
-      const variantId = randomUUID();
-      await db.query(
-        `INSERT INTO media_library.media_variants(id,media_id,source_binary_id,created_by,begin_command_id,expected_media_version,recipe,mime_type,state,byte_size,sha256,ready_at)
-         VALUES ($1,$2,$3,$4,$5,1,'{}','image/png','ready',68,$6,clock_timestamp())`,
-        [variantId, mediaId, sourceBinary, owner, randomUUID(), digest.repeat(64)],
-      );
-      await db.query(
-        `INSERT INTO app_internal.binary_objects(id,resource_id,purpose,bucket,object_key,byte_size,sha256)
-         VALUES ($1,$2,'variant','media',$3,68,$4)`,
-        [variantId, mediaId, randomUUID(), digest.repeat(64)],
-      );
-      return { id: mediaId, variantId, title };
-    };
+    const makeMedia = fixturePhotos(db, owner, hashes[0], mediaIds);
     const existing = await makeMedia("Explicit share existing", "a");
     const copySource = await makeMedia("Explicit shared copy", "c");
     await context.addCookies([

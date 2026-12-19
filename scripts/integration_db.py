@@ -4446,6 +4446,156 @@ COMMIT;""",self.database)
             sql(f"SET ROLE {role}; SELECT app_internal.restore_photobook_canvas_element(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',3,'{command}',true);",self.database)
         self.assertEqual(sql(f"SELECT has_table_privilege('{role}','app_internal.photobook_canvas_element_recovery','SELECT');",self.database),'f')
 
+    def test_m01_template_slot_changes_are_atomic_and_recheck_access(self):
+        migrate(database=self.database)
+        sql(r"""
+DO $test$
+DECLARE
+  partner uuid:=gen_random_uuid();
+  invitation uuid:=gen_random_uuid();
+  space_id_value uuid:=gen_random_uuid();
+  copy_book uuid;
+  copy_page uuid;
+  copied_slot uuid;
+  variant_two uuid:=gen_random_uuid();
+  copied photobooks.pages%ROWTYPE;
+  copies integer:=0;
+  uid uuid := gen_random_uuid();
+  session_hash text:=md5(uid::text)||md5(uid::text);
+  book uuid;
+  page uuid;
+  slot uuid;
+  photo uuid;
+  variant uuid:=gen_random_uuid();
+  v_binary uuid;
+  version_no bigint;
+  original jsonb;
+  first_cmd uuid:=gen_random_uuid();
+  second_cmd uuid:=gen_random_uuid();
+  first_result jsonb;
+  lease text:=repeat('f',64);
+BEGIN
+  INSERT INTO account_platform.accounts(id,state) VALUES(uid,'active');
+  INSERT INTO account_platform.sessions(id,account_id,token_hash,created_at,expires_at) VALUES(gen_random_uuid(),uid,session_hash,statement_timestamp(),clock_timestamp()+interval '1 hour');
+  book:=app_internal.register_photobook_with_presentation(session_hash,gen_random_uuid(),'Slots',NULL,'portrait','classic','one-hero-photo','private',
+    '[{"type":"shape","role":"canvas","shape":"rectangle","fillColor":"#E9E3D9","borderColor":"#C8BFB2","borderWidth":1,"opacity":1,"layout":{"x":0.08,"y":0.08,"width":0.84,"height":0.66}},{"type":"text","role":"canvas","text":"Caption","layout":{"x":0.1,"y":0.79,"width":0.8,"height":0.08}}]'::jsonb,NULL::uuid);
+  SELECT id,content,version INTO page,original,version_no FROM photobooks.pages WHERE book_id=book;
+  slot:=(original->'templateSlotIds'->>0)::uuid;
+  IF slot IS NULL THEN RAISE EXCEPTION 'No slot'; END IF;
+  IF (SELECT pages#>'{0,content,templateSlotIds}' FROM app_internal.read_photobook_source(session_hash,book,'draft'))
+    IS DISTINCT FROM original->'templateSlotIds' THEN RAISE EXCEPTION 'Missing Draft slots'; END IF;
+  photo:=app_internal.register_media(session_hash,gen_random_uuid(),'Photo','image/png','media',gen_random_uuid(),3,repeat('a',64));
+  SELECT id INTO v_binary FROM app_internal.binary_objects WHERE resource_id=photo AND purpose='original';
+  INSERT INTO media_library.media_variants(id,media_id,source_binary_id,created_by,begin_command_id,expected_media_version,recipe,mime_type,state,byte_size,sha256,ready_at)
+    VALUES(variant,photo,v_binary,uid,gen_random_uuid(),1,'{}','image/png','ready',68,repeat('a',64),clock_timestamp());
+  BEGIN
+    PERFORM app_internal.replace_photobook_slot_photo(session_hash,gen_random_uuid(),book,page,version_no,slot,photo,variant,NULL,true,lease);
+    RAISE EXCEPTION 'Unexpected success: missing lease';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  PERFORM app_internal.acquire_photobook_element_edit_lease(session_hash,book,page,slot,lease);
+  BEGIN
+    PERFORM app_internal.replace_photobook_slot_photo(session_hash,gen_random_uuid(),book,page,version_no,slot,photo,gen_random_uuid(),NULL,true,lease);
+    RAISE EXCEPTION 'Unexpected success: unrelated variant';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM app_internal.replace_photobook_slot_photo(session_hash,gen_random_uuid(),book,page,version_no,slot,photo,variant,NULL,false,lease);
+    RAISE EXCEPTION 'Unexpected success: missing confirmation';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  UPDATE photobooks.pages SET content=jsonb_set(content,'{elements,0,locked}','true') WHERE id=page;
+  BEGIN
+    PERFORM app_internal.replace_photobook_slot_photo(session_hash,gen_random_uuid(),book,page,version_no,slot,photo,variant,NULL,true,lease);
+    RAISE EXCEPTION 'Unexpected success: locked layer';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  UPDATE photobooks.pages SET content=original-'templateSlotIds' WHERE id=page;
+  BEGIN
+    PERFORM app_internal.replace_photobook_slot_photo(session_hash,gen_random_uuid(),book,page,version_no,slot,photo,variant,NULL,true,lease);
+    RAISE EXCEPTION 'Unexpected success: unmarked layer';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  UPDATE photobooks.pages SET content=original WHERE id=page;
+  PERFORM app_internal.replace_photobook_slot_photo(session_hash,first_cmd,book,page,version_no,slot,photo,variant,NULL,true,lease);
+  PERFORM app_internal.replace_photobook_slot_photo(session_hash,first_cmd,book,page,version_no,slot,photo,variant,NULL,true,lease);
+  BEGIN
+    PERFORM app_internal.replace_photobook_slot_photo(session_hash,gen_random_uuid(),book,page,version_no,slot,photo,variant,NULL,true,lease);
+    RAISE EXCEPTION 'Unexpected success: stale Page';
+  EXCEPTION WHEN serialization_failure THEN NULL;
+  END;
+  BEGIN
+    PERFORM app_internal.replace_photobook_slot_photo(session_hash,first_cmd,book,page,version_no,slot,photo,gen_random_uuid(),NULL,true,lease);
+    RAISE EXCEPTION 'Unexpected success: retargeted command';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  SELECT content INTO first_result FROM photobooks.pages WHERE id=page AND version=version_no+1;
+  IF first_result->'elements'->0->>'mediaId' IS DISTINCT FROM photo::text OR first_result->'elements'->1 IS DISTINCT FROM original->'elements'->1 THEN
+    RAISE EXCEPTION 'Photo assignment mismatch';
+  END IF;
+  PERFORM app_internal.replace_photobook_slot_photo(session_hash,second_cmd,book,page,version_no+1,slot,NULL,NULL,first_cmd,true,lease);
+  IF (SELECT content FROM photobooks.pages WHERE id=page) IS DISTINCT FROM original THEN RAISE EXCEPTION 'Undo mismatch'; END IF;
+  INSERT INTO account_platform.accounts(id,state) VALUES(partner,'active');
+  INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash)
+    VALUES(invitation,uid,md5(partner::text)||md5(partner::text));
+  UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=partner,accepted_at=clock_timestamp() WHERE id=invitation;
+  UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=invitation;
+  INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES(space_id_value,invitation);
+  INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES(space_id_value,uid,1),(space_id_value,partner,2);
+  INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+    VALUES(gen_random_uuid(),book,uid,partner,space_id_value,'viewer');
+  BEGIN
+    PERFORM app_internal.replace_photobook_slot_photo(session_hash,gen_random_uuid(),book,page,version_no+2,slot,NULL,NULL,second_cmd,true,lease);
+    RAISE EXCEPTION 'Unexpected success: unshared media on redo';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  IF (SELECT content FROM photobooks.pages WHERE id=page) IS DISTINCT FROM original
+    OR EXISTS(SELECT 1 FROM media_library.media_usage_links WHERE placement_id=slot AND revoked_at IS NULL)
+    OR EXISTS(SELECT 1 FROM account_platform.resource_grants WHERE resource_id=photo)
+    THEN RAISE EXCEPTION 'Denied command changed state'; END IF;
+  INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+    VALUES(gen_random_uuid(),photo,uid,partner,space_id_value,'viewer');
+  PERFORM app_internal.replace_photobook_slot_photo(session_hash,gen_random_uuid(),book,page,version_no+2,slot,NULL,NULL,second_cmd,true,lease);
+  IF (SELECT content FROM photobooks.pages WHERE id=page) IS DISTINCT FROM first_result THEN RAISE EXCEPTION 'Redo mismatch'; END IF;
+  IF (SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id=page AND placement_id=slot AND revoked_at IS NULL)<>1 THEN RAISE EXCEPTION 'Usage mismatch'; END IF;
+  -- Advanced reordering must not promote the first element to a photo slot.
+  UPDATE photobooks.pages SET content=jsonb_set(content,'{elements}',
+    jsonb_build_array(content#>'{elements,1}',content#>'{elements,0}')) WHERE id=page;
+  copy_book:=app_internal.duplicate_photobook(session_hash,gen_random_uuid(),book,
+    (SELECT version FROM photobooks.photobooks WHERE id=book));
+  copy_page:=app_internal.create_photobook_page(session_hash,gen_random_uuid(),book,
+    (SELECT version FROM photobooks.photobooks WHERE id=book),page,version_no+3);
+  FOR copied IN SELECT * FROM photobooks.pages WHERE id=copy_page OR book_id=copy_book
+  LOOP
+    copied_slot:=(copied.content#>>'{templateSlotIds,0}')::uuid;
+    IF copied_slot IS NULL OR copied_slot=slot
+      OR copied.content#>'{templateSlotIds,0}' IS DISTINCT FROM copied.content#>'{elements,1,id}'
+      OR copied.content#>'{templateSlotIds,1}' IS DISTINCT FROM copied.content#>'{elements,0,id}'
+      OR (SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id=copied.id
+          AND placement_id=copied_slot AND media_id=photo AND variant_id=variant AND revoked_at IS NULL)<>1
+      THEN RAISE EXCEPTION 'Wrong duplicate slot binding'; END IF;
+    copies:=copies+1;
+  END LOOP;
+  IF copies<>2 THEN RAISE EXCEPTION 'Incomplete copies'; END IF;
+  SELECT (content#>>'{templateSlotIds,0}')::uuid INTO copied_slot FROM photobooks.pages WHERE id=copy_page;
+  INSERT INTO media_library.media_variants(id,media_id,source_binary_id,created_by,begin_command_id,expected_media_version,recipe,mime_type,state,byte_size,sha256,ready_at)
+    VALUES(variant_two,photo,v_binary,uid,gen_random_uuid(),1,'{}','image/png','ready',68,repeat('b',64),clock_timestamp());
+  PERFORM app_internal.acquire_photobook_element_edit_lease(session_hash,book,copy_page,copied_slot,lease);
+  PERFORM app_internal.replace_photobook_slot_photo(session_hash,gen_random_uuid(),book,copy_page,
+    (SELECT version FROM photobooks.pages WHERE id=copy_page),copied_slot,photo,variant_two,NULL,true,lease);
+  IF (SELECT content#>>'{elements,1,variantId}' FROM photobooks.pages WHERE id=page) IS DISTINCT FROM variant::text
+    OR (SELECT content#>>'{elements,1,variantId}' FROM photobooks.pages WHERE id=copy_page) IS DISTINCT FROM variant_two::text
+    OR (SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id=page AND placement_id=slot AND revoked_at IS NULL)<>1
+    THEN RAISE EXCEPTION 'Copy replacement affected original'; END IF;
+  UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=photo;
+  IF (SELECT pages#>'{0,content,templateSlotIds}' FROM app_internal.read_photobook_source(session_hash,book,'draft'))
+    IS DISTINCT FROM jsonb_build_array(NULL,original#>'{templateSlotIds,1}') THEN
+    RAISE EXCEPTION 'Unreadable photo slot leaked or changed adjacent slot numbering';
+  END IF;
+END;
+$test$;
+""", self.database)
+
     def test_m01_photobook_templates_create_real_pages_atomically(self):
         migrate(database=self.database)
         seed(self.database)

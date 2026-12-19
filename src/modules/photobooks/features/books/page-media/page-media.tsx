@@ -63,6 +63,7 @@ export default function PhotobookPageMedia({
   pageVersion,
   elements,
   canEdit,
+  slot,
   onAdded,
   onRemove,
   onPlaced,
@@ -72,8 +73,12 @@ export default function PhotobookPageMedia({
   pageVersion: number;
   elements: unknown[];
   canEdit: boolean;
-  onAdded: (elementId: string, createdVersion: number) => void;
-  onRemove: (elementId: string) => Promise<void>;
+  slot?: {
+    label: string;
+    onChoose: (mediaId: string, variantId: string) => Promise<void>;
+  };
+  onAdded?: (elementId: string, createdVersion: number) => void;
+  onRemove?: (elementId: string) => Promise<void>;
   onPlaced: () => Promise<void>;
 }) {
   const [media, setMedia] = useState<Media[]>([]);
@@ -302,7 +307,7 @@ export default function PhotobookPageMedia({
       setSelectedIds((current) => current.filter((id) => id !== item.id));
       setPendingShare(null);
       setFeedback("Đã thêm ảnh vào trang photobook.");
-      onAdded(command.elementId, command.expectedVersion + 1);
+      onAdded?.(command.elementId, command.expectedVersion + 1);
       await onPlaced().catch(() => undefined);
       return "placed";
     } catch {
@@ -439,7 +444,7 @@ export default function PhotobookPageMedia({
           ? "Đã tạo bản sao chia sẻ và thêm vào trang; ảnh gốc vẫn riêng tư."
           : "Đã chia sẻ ảnh gốc với người đọc trang và thêm vào trang.",
       );
-      onAdded(attempt.body.elementId, attempt.body.expectedVersion + 1);
+      onAdded?.(attempt.body.elementId, attempt.body.expectedVersion + 1);
       await onPlaced().catch(() => undefined);
     } catch {
       setPendingShare(attempt);
@@ -462,7 +467,7 @@ export default function PhotobookPageMedia({
     setRemoving(image.id);
     setFeedback("");
     try {
-      await onRemove(image.id);
+      await onRemove?.(image.id);
     } finally {
       setRemoving(null);
     }
@@ -471,7 +476,7 @@ export default function PhotobookPageMedia({
   const images = pageImageElements(elements);
   return (
     <section className={styles.section} aria-label="Ảnh trên trang">
-      {images.length > 0 && (
+      {!slot && images.length > 0 && (
         <ul className={styles.pageGrid}>
           {images.map((image, index) => (
             <li key={image.id}>
@@ -527,7 +532,9 @@ export default function PhotobookPageMedia({
             }
           }}
         >
-          <summary>Thêm ảnh từ thư viện</summary>
+          <summary>
+            {slot ? `Chọn ảnh thư viện cho ô ${slot.label}` : "Thêm ảnh từ thư viện"}
+          </summary>
           <p className={styles.help}>
             Chọn ảnh đã có quyền đọc. Việc thêm chỉ lưu ID ảnh và phiên bản;
             không tạo bản sao. Ảnh trên trang kế thừa chỉ dùng được khi mọi
@@ -710,7 +717,7 @@ export default function PhotobookPageMedia({
                   <div className={styles.mediaInfo}>
                     <strong>{item.title || "Ảnh chưa đặt tên"}</strong>
                     <span>{item.mime_type}</span>
-                    {variant && (
+                    {variant && !slot && (
                       <label className={styles.selectMedia}>
                         <input
                           type="checkbox"
@@ -730,7 +737,25 @@ export default function PhotobookPageMedia({
                         Chọn ảnh
                       </label>
                     )}
-                    {variant ? (
+                    {variant && slot ? (
+                      <button
+                        type="button"
+                        disabled={pickerControlsLocked}
+                        onClick={async () => {
+                          if (!window.confirm(
+                            `Dùng “${item.title || "Ảnh chưa đặt tên"}” cho ô ${slot.label}? Bố cục và quyền riêng tư của ảnh sẽ được giữ nguyên.`,
+                          )) return;
+                          setPlacing(item.id);
+                          try {
+                            await slot.onChoose(item.id, variant.id);
+                          } finally {
+                            setPlacing(null);
+                          }
+                        }}
+                      >
+                        Dùng ảnh cho ô này
+                      </button>
+                    ) : variant ? (
                       <button
                         type="button"
                         onClick={() =>

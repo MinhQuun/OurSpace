@@ -51,6 +51,8 @@ type BookDetail = {
     accessMode?: "inherited" | "private";
     canManage?: boolean;
     content: {
+      templateId?: string;
+      templateSlotIds?: (string | null)[];
       elements: unknown[];
       background?: unknown;
     };
@@ -727,6 +729,7 @@ function PageStructureManager({
 export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const [book, setBook] = useState<BookDetail | null>(null);
   const mediaHistory = useRef<CanvasMediaHistory>(null);
+  const [simplePageId, setSimplePageId] = useState<string | null>(null);
   const [canvasClipboard, setCanvasClipboard] =
     useState<CanvasClipboard | null>(null);
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
@@ -1504,6 +1507,10 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                   key={`${displayPage.id}:layout`}
                   provider={pageProvider}
                   mediaHistory={mediaHistory}
+                  templateId={displayPage.content.templateId}
+                  templateSlotIds={displayPage.content.templateSlotIds}
+                  simple={simplePageId === displayPage.id}
+                  onModeChange={(simple) => setSimplePageId(simple ? displayPage.id : null)}
                   clipboard={canvasClipboard}
                   onClipboardChange={setCanvasClipboard}
                   bookId={bookId}
@@ -1554,7 +1561,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
               )}
             </>
           )}
-          {!isReader && displayPage && (
+          {!isReader && displayPage && (simplePageId !== displayPage.id || book.status !== "draft") && (
             <PhotobookPageMedia
               key={displayPage.id}
               onAdded={(elementId, version) => {

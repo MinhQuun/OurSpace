@@ -20,6 +20,58 @@ describe("PhotobookService", () => {
     query.mockReset();
   });
 
+  it("only accepts a confirmed photo selection or a reversal receipt for a slot", async () => {
+    const pageId = "30000000-0000-4000-8000-000000000001";
+    const elementId = "40000000-0000-4000-8000-000000000001";
+    const mediaId = "50000000-0000-4000-8000-000000000001";
+    const variantId = "60000000-0000-4000-8000-000000000001";
+    const command = {
+      commandId,
+      elementId,
+      expectedVersion: 7,
+      confirmed: true,
+      leaseToken: "A".repeat(43),
+    };
+    const photo = { ...command, mediaId, variantId };
+    const submit = (value: unknown) =>
+      service.replaceSlotPhoto(token, bookId, pageId, value);
+    query.mockResolvedValue({ rows: [{ replace_photobook_slot_photo: pageId }] });
+    await expect(submit(photo)).resolves.toEqual({ pageId, commandId });
+    const signature =
+      "SELECT app_internal.replace_photobook_slot_photo($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)";
+    const prefix = [
+      createHash("sha256").update(token).digest("hex"),
+      commandId, bookId, pageId, 7, elementId,
+    ];
+    const digest = createHash("sha256").update(command.leaseToken).digest("hex");
+    expect(query).toHaveBeenCalledWith(signature, [
+      ...prefix, mediaId, variantId, null, true, digest,
+    ]);
+    await submit({ ...command, reverseCommandId: variantId });
+    expect(query).toHaveBeenLastCalledWith(signature, [
+      ...prefix, null, null, variantId, true, digest,
+    ]);
+    query.mockClear();
+    for (const input of [
+      command,
+      { ...command, mediaId },
+      { ...photo, reverseCommandId: bookId },
+      { ...photo, expectedVersion: 0 },
+      { ...photo, confirmed: false },
+      { ...photo, elementId: "bad" },
+      { ...photo, leaseToken: "" },
+      { ...photo, layout: {} },
+      { ...photo, actorId: bookId },
+    ]) {
+      await expect(submit(input)).rejects.toMatchObject({ kind: "invalid_input" });
+    }
+    expect(query).not.toHaveBeenCalled();
+    for (const reason of ["denied", "conflict", "invalid_input"] as const) {
+      query.mockRejectedValueOnce(new DatabaseUnavailableError(reason));
+      await expect(submit(photo)).rejects.toMatchObject({ kind: reason });
+    }
+  });
+
   it("scopes copy history to frozen server records and hashes its live lease", async () => {
     const pageId = "30000000-0000-4000-8000-000000000001";
     const input = {
