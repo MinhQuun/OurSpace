@@ -48,9 +48,12 @@ export function BookPresentation({ data, created, updated, count }: {
 }) {
   const date = (value: string) => new Date(value).toLocaleDateString("vi-VN");
   return <div className={styles.metadata}>
-    <p>{themes[data.theme]} · {data.owner} · {count} trang có thể xem</p>
+    <p>{themes[data.theme]} · Chủ sách {data.owner} · {count} trang có thể xem</p>
     {data.collaborator && <p>{data.collaborator.name} · {roles[data.collaborator.role]}</p>}
-    <p>Tạo {date(created)} · Cập nhật {date(updated)}</p>
+    <p>
+      Tạo <time dateTime={created}>{date(created)}</time> · Cập nhật{" "}
+      <time dateTime={updated}>{date(updated)}</time>
+    </p>
     {data.publicationVersion && <p>Phiên bản xuất bản {data.publicationVersion}</p>}
     {data.activity.length > 0 && <details>
       <summary>Hoạt động gần đây</summary>

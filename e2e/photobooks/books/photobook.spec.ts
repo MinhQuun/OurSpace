@@ -3115,12 +3115,23 @@ test("Photobook creation defaults private and grants only the selected active pa
     await expect(partnerPage.getByRole("heading", { name: "Chia sẻ với partner đang hoạt động", exact: true })).toBeVisible();
     const overview = partnerPage.getByRole("region", { name: "Tổng quan photobook" });
     await expect(overview).toContainText("Ấm áp");
+    await expect(overview).toContainText("Chủ sách");
     await expect(overview).toContainText("1 trang có thể xem");
+    await expect(overview).toContainText("· Chỉnh sửa");
+    await expect(overview.locator("p time")).toHaveCount(2);
+    await expect(overview).not.toContainText("Phiên bản xuất bản");
     await overview.getByText("Hoạt động gần đây").click();
     await expect(overview.getByText(/Tạo sách ·/)).toBeVisible();
     const coverImage = partnerPage.getByRole("img", { name: "Bìa sách Chia sẻ với partner đang hoạt động" });
     await expect.poll(() => coverImage.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
     await partnerPage.goto("/photobooks");
+    const editorCard = partnerPage.getByRole("listitem").filter({
+      has: partnerPage.getByRole("heading", { name: "Chia sẻ với partner đang hoạt động", exact: true }),
+    });
+    await expect(editorCard).toContainText("Bản nháp");
+    await expect(editorCard).toContainText("· Chỉnh sửa");
+    await expect(editorCard).toContainText("1 trang có thể xem");
+    await expect(editorCard.locator("p time")).toHaveCount(2);
     await expect(coverImage).toHaveJSProperty("src", new URL(`/api/media/preview/${cover}`, partnerPage.url()).href);
     await db.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1", [cover]);
     await partnerPage.reload();

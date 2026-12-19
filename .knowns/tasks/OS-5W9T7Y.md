@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:00.088Z'
-updatedAt: '2026-12-19T06:33:11.988Z'
+updatedAt: '2026-12-19T14:00:04.666Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -29,7 +29,7 @@ PB-02/03 §§4.2,5.4–5.5 require cover/theme/initial-template choices, explici
 - [x] #1 Create flow offers a default cover or an explicitly selected, currently authorized M02 image; a private/revoked/deleted image is denied and never leaks in library or Overview.
 - [x] #2 Create flow offers Portrait/Landscape, a supported M01 theme, and a canonical initial template or blank Page; the created Book and opening Page reflect those choices atomically and retries do not duplicate either.
 - [x] #3 Create flow remains Private by default; when the owner explicitly shares, it grants only the active partner and selected supported role after server-side space/account authorization.
-- [ ] #4 Authorized Book Overview and library cards show current cover/theme, owner/collaborators, Draft/Published state, dates, authorized Page count, publication version, and recent activity without exposing Draft/private Page data to viewers.
+- [x] #4 Authorized Book Overview and library cards show current cover/theme, owner/collaborators, Draft/Published state, dates, authorized Page count, publication version, and recent activity without exposing Draft/private Page data to viewers.
 - [ ] #5 Synthetic PostgreSQL/API allow-deny/idempotency tests and authenticated desktop/mobile create/Overview E2E pass for defaults, selected cover, theme/template, explicit sharing, revoked media, and role/privacy projections; independent review and final-source CI pass.
 <!-- AC:END -->
 
@@ -142,5 +142,9 @@ Verified local `master` and GitHub `origin/master` at `75ffddc2f27bab5c3e1a6714e
 2026-12-19 — Full local PostgreSQL `npm run test:db` on the cover worktree through 0278 passed 116/116 in 1219.778 s, including both WebSocket probes. Quality #719 on 75ffddc2 remains in progress. No change to the independent review status.
 
 Quality [#719](https://github.com/MinhQuun/OurSpace/actions/runs/50452757776) failed on `75ffddc2` after PostgreSQL 116/116 and the expected failure-propagation probe. Photobook desktop Publish remained blocked after 15 s. The active session was saved but disconnected session 2 on Page 1 still reported pending changes. Photobook totals 27 passed, 1 failed, 2 probe skips. The crop-peer E2E checks only lowercase pending text while the connected state uses uppercase. The check after closing can also observe the previous live roster. Keep Publish fail-closed. [Quality #720](https://github.com/MinhQuun/OurSpace/actions/runs/50454162242) is running on `683c6dbc`.
+
+OS-5W9T7Y AC4 local evidence over `a11ec892`. PB-01/03 now label the owner and expose creation and update dates as time elements. Authenticated role tests passed 6/6 (three desktop, three mobile). Different titles distinguish Draft from Published. Owner cards and Overview show all three authorized Draft pages, the collaborator, dates and current publication version. The editor sees the shared Draft, real cover and role. Viewer and commenter cards and Overview show only the published title, one authorized Page, publication dates and one publish event. Direct private Page links cannot select a hidden Draft Page. Draft requests return 404. A fixture initially tried to edit an immutable grant in place and was corrected to revoke and regrant. AC5 remains open for independent review and exact-source Quality.
+
+Local PB-01/03 source and role tests over `a11ec892` passed the full M01 suite (19 desktop, 19 mobile, two dedicated CI probes skipped). AC-40 40/40 within two seconds each, p95 216.40 ms desktop and 221.96 ms mobile. The built Reader and presentation bundle predates the new appearance history work. Lint, typecheck, 280 unit tests, requirements 18/18 and build passed. The separate OS-ATPTAV appearance work subsequently passed four focused unit tests and a build. Its browser evidence is still pending.
 <!-- SECTION:NOTES:END -->
 

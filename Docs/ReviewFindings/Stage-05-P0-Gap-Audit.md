@@ -2,7 +2,7 @@
 
 ## Current checkpoint — 2026-12-19 — Canvas, permissions and Diary
 
-Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (10 in progress, 3 todo). [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) passed on verified `7ebc8853` after the #719 and #720 Publish failures. DI-04 AC1–3 passed locally with full M01 38 passed and two CI-only skips. [Quality #722](https://github.com/MinhQuun/OurSpace/actions/runs/50494964038) is running on verified `2dc55afa` (Reader 4/4 locally). Independent review pending.
+Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (11 in progress, 2 todo). [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) passed on verified `7ebc8853` after the #719 and #720 Publish failures. DI-04 AC1–3 passed locally with full M01 38 passed and two CI-only skips. [Quality #722](https://github.com/MinhQuun/OurSpace/actions/runs/50494964038) passed on verified `2dc55afa` (Reader 4/4 locally). [Quality #723](https://github.com/MinhQuun/OurSpace/actions/runs/50495255882) is running on verified `a11ec892` (Diary). PB-03 role checks 6/6 and M01 38 passed locally, two CI-only probes skipped. Appearance Undo passed 2/2 locally. Independent review pending.
 
 [Individual decisions](History/2026-12-19.md#individual-decisions-on-quality-718) now cover Diary authoring, orientation, multi-select picker and canvas copy. The [registration history regression](History/2026-12-19.md#creation-time-permission-history) reproduced on both signatures.
 
@@ -17,14 +17,14 @@ The 114 tagged tasks plus five PB-11 tasks and two additional M01 tasks make 121
 | Selection presence | OS-02C158 | Final visibility, reconnect and revoke evidence with independent review |
 | Publish readiness | OS-0S5FV9 | Verify saved and disconnected peer states after the Canvas fix |
 | Reader and PDF sources | OS-1KPFX2 | Verify Draft and Published selection and private Page filtering on final code |
-| Cover and Overview | OS-5W9T7Y | Complete the owner, collaborator and viewer presentation matrix |
+| Cover and Overview | OS-5W9T7Y | AC1–4 locally verified. Independent review and current-source Quality for the four roles remain open |
 | Draft revisions | OS-AE2ZY7 | Confirm preview, restore and recovery against the current source |
 | Library | OS-C2Y8JS | Independent review and current-source confirmation of search and Duplicate Book |
 | Diary snapshot | OS-DP97R3 | Independent review and Quality on the confirmed destination workflow |
 | Canvas text | OS-M35RJ0 | Verify co-editing, reconnect and per-user text history on the current source |
 | Permission history | OS-VJZ305 | Verify creation-time grants, owner-only access, retry and pagination |
 | Backgrounds and stickers | OS-WPBWQF | Review and CI for the integrated implementation including Reader and PDF |
-| Personal Undo | OS-ATPTAV | Todo. Cover core actions beyond the implemented history types |
+| Personal Undo | OS-ATPTAV | In progress. Cover appearance, background and creation with session-specific conflict and replay checks |
 | Simple templates | OS-GSC7NB | Todo. Edit individual slots and replace a photo without losing layer identity |
 | Diary Timeline | OS-XWRYBP | Todo. Search, detail, sharing, lifecycle and retained edit history |
 

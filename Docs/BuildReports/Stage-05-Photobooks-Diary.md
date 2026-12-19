@@ -4,7 +4,7 @@
 
 The [open task table](../ReviewFindings/Stage-05-P0-Gap-Audit.md#open-work-by-knowns-task) separates unfinished functionality from verification work.
 
-Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (10 in progress, 3 todo). [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) passed on verified `7ebc8853` after the #719 and #720 Publish failures. DI-04 AC1–3 passed locally with full M01 38 passed and two CI-only skips. [Quality #722](https://github.com/MinhQuun/OurSpace/actions/runs/50494964038) is running on verified `2dc55afa` (Reader 4/4 locally). Independent review pending.
+Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (11 in progress, 2 todo). [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) passed on verified `7ebc8853` after the #719 and #720 Publish failures. DI-04 AC1–3 passed locally with full M01 38 passed and two CI-only skips. [Quality #722](https://github.com/MinhQuun/OurSpace/actions/runs/50494964038) passed on verified `2dc55afa` (Reader 4/4 locally). [Quality #723](https://github.com/MinhQuun/OurSpace/actions/runs/50495255882) is running on verified `a11ec892` (Diary). PB-03 role checks 6/6 and M01 38 passed locally, two CI-only probes skipped. Appearance Undo passed 2/2 locally. Independent review pending.
 
 ### PB-11 checkpoint — 2026-12-18
 
@@ -770,3 +770,27 @@ Reader fix `2dc55afa28527d724a167272a4053923b90920a8` was pushed to public `orig
 ## 2026-12-19 — DI-04 full M01 regression before push
 
 Local DI-04 worktree over `2dc55afa`, fresh synthetic database through 0280. Full authenticated M01 E2E passed 38 (19 desktop, 19 mobile) with two opt-in failure probes skipped. AC-40 p95 110.90 ms desktop and 214.76 ms mobile, 40/40 under two seconds each. The Reader mobile zoom regression, collaboration and layout retry, Draft and Published access, PDF, Diary consent, independent editing, revoked access and exact replay scenarios passed. Lint, typecheck, build, 280 unit tests, 18 requirements, two focused PostgreSQL tests and seeded upgrade plus repeat passed locally. Quality #722 is on the preceding Reader commit. DI-04 AC4 still needs independent review and its own CI.
+
+## 2026-12-19 — DI-04 push and Quality #723
+
+Verified `a11ec89271714f9fd5a7467a9e407e412d2dc881` on both local master and GitHub after a fast-forward push. The stored subject `feat(m01): confirm Diary snapshots and open the destination Page`, `Stage: 05.102`, `Related: M01 DI-04 / P0-M01-07 / AC-48/54/55/57 / OS-DP97R3` and 22 paths including the five reports were verified before push. [Quality #723](https://github.com/MinhQuun/OurSpace/actions/runs/50495255882) was dispatched on that SHA and is pending behind the Reader run #722. No independent review or task closure yet.
+
+## 2026-12-19 — PB-01/03 role and metadata checks
+
+OS-5W9T7Y AC4 local evidence over `a11ec892`. PB-01/03 now label the owner and expose creation and update dates as time elements. Authenticated role tests passed 6/6 (three desktop, three mobile). Different titles distinguish Draft from Published. Owner cards and Overview show all three authorized Draft pages, the collaborator, dates and current publication version. The editor sees the shared Draft, real cover and role. Viewer and commenter cards and Overview show only the published title, one authorized Page, publication dates and one publish event. Direct private Page links cannot select a hidden Draft Page. Draft requests return 404. A fixture initially tried to edit an immutable grant in place and was corrected to revoke and regrant. AC5 remains open for independent review and exact-source Quality.
+
+## 2026-12-19 — Scope of personal Undo
+
+OS-ATPTAV moved to in progress after checking AC-21 against the supported Canvas history kinds. Appearance, background and creation history are still missing. Four criteria record the necessary conflict, replay and independent verification evidence. No new completion claimed.
+
+## 2026-12-19 — PB-01/03 full regression
+
+Local PB-01/03 source and role tests over `a11ec892` passed the full M01 suite (19 desktop, 19 mobile, two dedicated CI probes skipped). AC-40 40/40 within two seconds each, p95 216.40 ms desktop and 221.96 ms mobile. The built Reader and presentation bundle predates the new appearance history work. Lint, typecheck, 280 unit tests, requirements 18/18 and build passed. The separate OS-ATPTAV appearance work subsequently passed four focused unit tests and a build. Its browser evidence is still pending.
+
+## 2026-12-19 — Session history for styles and backgrounds
+
+OS-ATPTAV local only over `a11ec892`. Added personal history for typography, shape style, sticker replacement and backgrounds using the existing versioned endpoints and field-specific comparisons. Intermediate browser checks caught case differences between HTML hex colors and stored uppercase values for shape fill and pattern backgrounds. Corrected both comparisons. Four focused unit tests and the authenticated two-session scenario passed on desktop and mobile (2/2). During forced response loss the same command ID replayed with only one version increment, a peer edit blocked stale reversal and reload cleared local history. Two sessions of one account were used. Creation/deletion, additional ACL cases, broader regressions, independent review and exact-source CI remain open. This work is excluded from the PB-01/03 presentation milestone.
+
+## 2026-12-19 — Quality #722 and #723
+
+Quality #722 passed on Reader 2dc55afa28527d724a167272a4053923b90920a8 (run 50494964038, job 155805616926). Quality #723 is running on Diary a11ec89271714f9fd5a7467a9e407e412d2dc881 (run 50495255882). Independent acceptance is pending. No finding or task closed.

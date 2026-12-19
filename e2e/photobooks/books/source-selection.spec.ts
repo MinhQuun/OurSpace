@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Pool } from "pg";
@@ -29,6 +29,7 @@ test("M01 selects authorized Draft and Published sources without leaking private
       await setup.query("BEGIN");
       await setup.query("UPDATE account_platform.accounts SET state='active'");
       await setup.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')", [owner, reader]);
+      await setup.query("INSERT INTO account_platform.profiles(user_id,display_name) VALUES ($1,'Linh'),($2,'An')", [owner, reader]);
       await setup.query(
         `INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash)
          VALUES ($1,$2,$3)`,
@@ -65,7 +66,7 @@ test("M01 selects authorized Draft and Published sources without leaking private
       );
     }
     bookId = (await db.query(
-      "SELECT app_internal.register_photobook($1,$2,'Current draft title',NULL,'portrait') AS id",
+      "SELECT app_internal.register_photobook($1,$2,'Published book title',NULL,'portrait') AS id",
       [hashes[0], randomUUID()],
     )).rows[0].id as string;
     const pages = (await db.query("SELECT id FROM photobooks.pages WHERE book_id=$1 ORDER BY page_order", [bookId])).rows;
@@ -164,6 +165,42 @@ test("M01 selects authorized Draft and Published sources without leaking private
       httpOnly: true,
       sameSite: "Lax",
     }]);
+    const publication = (await db.query(
+      "SELECT publication_version::text AS version,published_at FROM photobooks.photobook_publications WHERE id=$1",
+      [publicationId],
+    )).rows[0];
+    const assertMetadata = async (region: Locator, count: number, role: string) => {
+      await expect(region).toContainText(`Chủ sách Linh · ${count} trang có thể xem`);
+      await expect(region).toContainText(`An · ${role}`);
+      await expect(region).toContainText(`Phiên bản xuất bản ${publication.version}`);
+      await expect(region.getByRole("img", { name: "Bìa mặc định" })).toBeVisible();
+      await expect(region.locator("p time")).toHaveCount(2);
+      await expect(region).not.toContainText("Invalid Date");
+    };
+    const checkLibrary = async (isOwner: boolean, role: string) => {
+      const libraryResponse = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/photobooks" && r.request().method() === "GET");
+      await page.goto("/photobooks");
+      const listing = await libraryResponse;
+      expect(listing.status()).toBe(200);
+      const title = isOwner ? "Current draft title" : "Published book title";
+      const card = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+      await assertMetadata(card, isOwner ? 3 : 1, role);
+      await expect(card.getByText(isOwner ? "Bản nháp" : "Đã xuất bản", { exact: true })).toBeVisible();
+      if (!isOwner) {
+        expect(await listing.text()).not.toMatch(/Current draft title|Private page|Unpublished private|Draft source marker/);
+        await checkPublicationActivity(card);
+      }
+    };
+    const checkPublicationActivity = async (region: Locator) => {
+      for (const time of await region.locator("p time").all()) {
+        expect(Date.parse((await time.getAttribute("datetime"))!)).toBe(publication.published_at.getTime());
+      }
+      await region.getByText("Hoạt động gần đây").click();
+      await expect(region.locator("details li")).toHaveCount(1);
+      await expect(region.locator("details li")).toContainText("Xuất bản");
+      expect(Date.parse((await region.locator("details time").getAttribute("datetime"))!)).toBe(publication.published_at.getTime());
+    };
+    await checkLibrary(true, "Xem");
     const initialBookResponse = page.waitForResponse((response) =>
       response.url().includes(`/api/photobooks/${bookId}`) && response.request().method() === "GET",
     );
@@ -172,6 +209,7 @@ test("M01 selects authorized Draft and Published sources without leaking private
     expect(initialBookResult.status(), initialBookResult.url()).toBe(200);
     const readerChoice = page.getByLabel("Chọn ấn bản để đọc");
     await expect(readerChoice).toHaveValue("draft");
+    await assertMetadata(page.getByRole("region", { name: "Tổng quan photobook" }), 3, "Xem");
     await expect(page.getByRole("heading", { name: "Current draft title", exact: true })).toBeVisible();
     await readerChoice.selectOption("published");
     const readerPage = page.getByRole("region", { name: "Page 1", exact: true });
@@ -391,6 +429,29 @@ test("M01 selects authorized Draft and Published sources without leaking private
     expect(publishedProjection.pages).toHaveLength(1);
     expect(JSON.stringify(publishedProjection)).toContain(imageElementId);
     expect(JSON.stringify(publishedProjection)).not.toContain("Private page marker");
+    const overview = page.getByRole("region", { name: "Tổng quan photobook" });
+    await expect(page.getByRole("heading", { name: "Published book title", exact: true })).toBeVisible();
+    await assertMetadata(overview, 1, "Xem");
+    await checkPublicationActivity(overview);
+    await checkLibrary(false, "Xem");
+    await db.query(
+      `WITH retired AS (
+         UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp()
+         WHERE resource_id=$1 AND grantee_id=$2 AND revoked_at IS NULL
+         RETURNING resource_id,granted_by,grantee_id,space_id
+       )
+       INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+       SELECT $3,resource_id,granted_by,grantee_id,space_id,'commenter' FROM retired`,
+      [bookId, reader, randomUUID()],
+    );
+    await checkLibrary(false, "Bình luận");
+    await page.goto(`/photobooks/${bookId}#page=${draftOnlyPrivatePage}`);
+    await expect(page.getByRole("heading", { name: "Published book title", exact: true })).toBeVisible();
+    await assertMetadata(overview, 1, "Bình luận");
+    await checkPublicationActivity(overview);
+    await expect(page.getByRole("main")).not.toContainText(/Current draft title|Private page marker|Unpublished private/);
+    await expect(page.getByLabel("Chọn ấn bản để đọc")).toHaveCount(0);
+    expect((await page.request.get(`/api/photobooks/${bookId}?source=draft`, { headers })).status()).toBe(404);
 
     await db.query(
       "UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=$2 AND revoked_at IS NULL",
