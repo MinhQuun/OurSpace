@@ -20,6 +20,9 @@ function makeHandler(options?: { authenticated?: boolean; allowed?: boolean }) {
     })),
   };
   const diary = {
+    browse: vi.fn(async () => ({ entries: [] })),
+    history: vi.fn(async () => ({ entries: [] })),
+    changeAccess: vi.fn(async () => ({ id: entryId, commandId })),
     previewPhotobookSnapshot: vi.fn(async () => ({ text: "private preview" })),
     createPhotobookSnapshot: vi.fn(async () => ({ pageId: entryId })),
     create: vi.fn(async () => ({ id: entryId })),
@@ -73,15 +76,72 @@ function request(
 }
 
 describe("Diary HTTP boundary", () => {
+  it("authenticates and budgets discovery and lifecycle before returning no-store responses", async () => {
+    const path = "/api/diary/explore";
+    const post = (body: unknown = {}, headers?: HeadersInit) =>
+      request(path, { method: "POST", body, headers });
+    const patch = (headers?: HeadersInit) =>
+      request(path, { method: "PATCH", body: { entryId, commandId }, headers });
+    const { handler, diary } = makeHandler();
+    expect(
+      (await makeHandler({ authenticated: false }).handler.browsePOST(post()))
+        .status,
+    ).toBe(401);
+    expect(
+      (await makeHandler({ allowed: false }).handler.accessPATCH(patch()))
+        .status,
+    ).toBe(429);
+    expect(
+      (await handler.accessPATCH(patch({ origin: "https://other.invalid" })))
+        .status,
+    ).toBe(403);
+    expect(diary.changeAccess).not.toHaveBeenCalled();
+    expect((await handler.browsePOST(post({ entryId }))).status).toBe(404);
+    const response = await handler.browsePOST(post({ history: true, entryId }));
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(diary.history).toHaveBeenCalledOnce();
+    expect((await handler.accessPATCH(patch())).status).toBe(200);
+    expect(diary.changeAccess).toHaveBeenCalledOnce();
+  });
+
   it("protects preview content and rejects unauthorized snapshot writes", async () => {
     const path = `/api/diary/${entryId}/snapshot`;
     const payload = { bookId: entryId, pageId: null, mediaUsageIds: [] };
-    const post = (headers?: HeadersInit) => request(path, { method: "POST", body: payload, headers });
+    const post = (headers?: HeadersInit) =>
+      request(path, { method: "POST", body: payload, headers });
     const { handler, diary } = makeHandler();
-    expect((await handler.snapshotPreviewPOST(post({ origin: "https://other.invalid" }), entryId)).status).toBe(403);
-    expect((await handler.snapshotPOST(post({ "sec-fetch-site": "cross-site" }), entryId)).status).toBe(403);
-    expect((await makeHandler({ authenticated: false }).handler.snapshotPreviewPOST(post(), entryId)).status).toBe(401);
-    expect((await makeHandler({ allowed: false }).handler.snapshotPreviewPOST(post(), entryId)).status).toBe(429);
+    expect(
+      (
+        await handler.snapshotPreviewPOST(
+          post({ origin: "https://other.invalid" }),
+          entryId,
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await handler.snapshotPOST(
+          post({ "sec-fetch-site": "cross-site" }),
+          entryId,
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await makeHandler({ authenticated: false }).handler.snapshotPreviewPOST(
+          post(),
+          entryId,
+        )
+      ).status,
+    ).toBe(401);
+    expect(
+      (
+        await makeHandler({ allowed: false }).handler.snapshotPreviewPOST(
+          post(),
+          entryId,
+        )
+      ).status,
+    ).toBe(429);
     expect(diary.previewPhotobookSnapshot).not.toHaveBeenCalled();
     const response = await handler.snapshotPreviewPOST(post(), entryId);
     expect(response.headers.get("cache-control")).toBe("no-store");

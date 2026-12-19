@@ -1,0 +1,178 @@
+.reader {
+  width: min(100%, 72rem);
+  margin: 0 auto;
+  padding: 1.5rem clamp(1rem, 4vw, 3rem) 5rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.reader header {
+  margin: 2rem 0 1.5rem;
+}
+.reader h1,
+.reader h2 {
+  font:
+    400 clamp(2rem, 5vw, 3.8rem)/1.14 Georgia,
+    serif;
+  margin: 0.5rem 0;
+}
+.reader h2 {
+  font-size: 1.5rem;
+}
+.reader button,
+.row a,
+.reader summary {
+  font: inherit;
+  font-weight: 650;
+  color: var(--accent);
+  background: transparent;
+  min-height: 44px;
+  padding: 0.65rem 0.85rem;
+  cursor: pointer;
+  border-radius: 0.7rem;
+  border: 1px solid #dacac7;
+  text-decoration: none;
+}
+.reader summary {
+  border: 0;
+  padding-inline: 0;
+}
+.reader button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.reader button:hover:not(:disabled),
+.row a:hover,
+.card:hover {
+  border-color: var(--accent);
+}
+.reader time,
+.reader small,
+.meta {
+  color: var(--muted);
+}
+.eyebrow {
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+}
+.row,
+.search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.65rem;
+  margin-block: 1rem;
+}
+.search label {
+  flex: 1 1 12rem;
+}
+.reader label {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  font-weight: 600;
+}
+.reader input,
+.reader select {
+  font: inherit;
+  font-weight: 400;
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #dacac7;
+  background: #fff;
+  color: #352b29;
+  border-radius: 0.7rem;
+}
+.filters,
+.paper,
+.card {
+  background: #fffdf9;
+  color: #392e2c;
+  border: 1px solid #eaded6;
+  border-radius: 1.2rem;
+  padding: clamp(1rem, 3vw, 2rem);
+  min-width: 0;
+}
+.filters {
+  padding-block: 0.35rem;
+}
+.search button,
+.filters button[type="submit"] {
+  color: white;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.grid,
+.fields,
+.gallery {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+.grid {
+  margin: 1.5rem 0;
+}
+.fields {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.card {
+  display: flex;
+  flex-direction: column;
+  text-decoration: none;
+}
+.card small {
+  margin-top: auto;
+}
+.card p {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.card img,
+.gallery img,
+.gallery video {
+  width: 100%;
+  height: auto;
+  border-radius: 0.75rem;
+}
+.card img {
+  aspect-ratio: 1.9;
+  object-fit: cover;
+  margin-bottom: 1rem;
+}
+.paper {
+  max-width: 48rem;
+  margin: 2rem auto;
+  padding: clamp(1rem, 5vw, 3.5rem);
+}
+.prose {
+  font:
+    1.14rem/1.85 Georgia,
+    serif;
+  white-space: pre-wrap;
+  margin: 1.5rem 0;
+}
+.prose p {
+  margin: 0;
+}
+.history {
+  margin-top: 1.5rem;
+  border-top: 1px solid #eaded6;
+  padding-top: 1rem;
+}
+@media (max-width: 640px) {
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .search label {
+    flex-basis: 100%;
+  }
+  .reader input,
+  .reader select {
+    font-size: 16px;
+  }
+}

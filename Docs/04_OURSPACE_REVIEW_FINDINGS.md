@@ -2,7 +2,7 @@
 
 ## Review Overview
 
-Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (12 in progress, 1 todo). [Quality #726](https://github.com/MinhQuun/OurSpace/actions/runs/50525849793) passed on verified `37ab01fa` (image recovery). Local PB-06 through 0284 passed lint, typecheck, build, 292 unit tests, 18 requirements, 41 M01 database tests and 42 authenticated desktop/mobile cases with two CI-only skips. The full PostgreSQL run started at 0282 and passed 117 tests plus WebSocket checks. OS-GSC7NB AC1–3 have local evidence. Independent review and a separate Quality run are pending. See [implementation checks](ReviewFindings/History/2026-12-20.md).
+Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (13 in progress, 0 todo). [Quality #727](https://github.com/MinhQuun/OurSpace/actions/runs/50529085558) passed on `1b8f37b7` (PB-06). Diary through 0286 passed local lint, typecheck, build, 295 unit tests, 18 requirements, 4 recovery artifact tests, 118 PostgreSQL integration tests (42 M01) and both WebSocket probes. Authenticated E2E passed 22 desktop and 22 mobile cases with two intentional CI-only skips. Isolated recovery passed both projects. OS-XWRYBP AC1–4 are checked. Diary commit, exact-source CI and independent acceptance remain open. See [implementation checks](ReviewFindings/History/2026-12-20.md).
 
 ### PB-11 checkpoint — 2026-12-18
 

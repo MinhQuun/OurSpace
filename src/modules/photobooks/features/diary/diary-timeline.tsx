@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { Fragment, useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { renderDiaryInlinePreview } from "./diary-inline-preview";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import SnapshotConfirmation from "./snapshot-confirmation";
 import styles from "./diary-timeline.module.css";
 
@@ -124,18 +125,6 @@ function parseDiaryTags(value: string): string[] {
   return [...unique.values()];
 }
 
-function renderDiaryInlinePreview(value: string) {
-  return value.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g).map((part, index) => {
-    if (part.startsWith("**") && part.endsWith("**")) {
-      return <strong key={index}>{part.slice(2, -2)}</strong>;
-    }
-    if (part.startsWith("*") && part.endsWith("*")) {
-      return <em key={index}>{part.slice(1, -1)}</em>;
-    }
-    return <Fragment key={index}>{part}</Fragment>;
-  });
-}
-
 function sameDiaryDraft(left: Draft, right: Draft) {
   return (
     left.eventDate === right.eventDate &&
@@ -164,7 +153,13 @@ function requestError(status: number) {
   return "Không thể hoàn tất yêu cầu. Dữ liệu đang nhập vẫn được giữ lại.";
 }
 
-export default function DiaryTimeline() {
+export default function DiaryTimeline({
+  initialEntryId,
+  openSnapshot = false,
+}: {
+  initialEntryId?: string;
+  openSnapshot?: boolean;
+} = {}) {
   const [entries, setEntries] = useState<DiaryEntry[]>([]);
   const [nextCursor, setNextCursor] = useState<DiaryCursor | null>(null);
   const [loadingMoreEntries, setLoadingMoreEntries] = useState(false);
@@ -379,7 +374,21 @@ export default function DiaryTimeline() {
         const rows = Array.isArray(data.entries) ? data.entries : [];
         setEntries(rows);
         setNextCursor(data.nextCursor ?? null);
-        const first = rows[0];
+        let first = rows[0];
+        if (initialEntryId) {
+          const detail = await fetch(`/api/diary/${encodeURIComponent(initialEntryId)}`, {
+            cache: "no-store", credentials: "same-origin",
+          });
+          const result = detail.ok ? await detail.json() as {entry?: DiaryEntry} : null;
+          if (!active) return;
+          if (!result?.entry || !["draft","published"].includes(result.entry.status)) {
+            setError("Không thể mở bài nhật ký này để sửa.");
+            return;
+          }
+          first = result.entry;
+          if (!rows.some((row) => row.id === first.id)) setEntries([first, ...rows]);
+          if (openSnapshot) void loadSnapshotBooks();
+        }
         if (first) {
           setSelectedId(first.id);
           void loadDiaryMedia(first.id);
@@ -407,7 +416,7 @@ export default function DiaryTimeline() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [initialEntryId, openSnapshot]);
 
   function confirmDiaryNavigation(event: MouseEvent<HTMLAnchorElement>) {
     if (!dirty && !saving && !createRetry.current) return;
@@ -1071,10 +1080,16 @@ async function persistDraft(showMessage = true): Promise<{ id: string; version: 
             </p>
           </div>
           <span className={styles.privacy}>
-            <span aria-hidden="true">🔒</span> Riêng tư
+            <span aria-hidden="true">🔒</span> Mặc định riêng tư
           </span>
         </div>
         <nav className={styles.navLinks} aria-label="Điều hướng M01">
+          <Link href="/diary/read" onClick={confirmDiaryNavigation}>Đọc và tìm nhật ký</Link>
+          {selectedId && (
+            <Link href={`/diary/read?entry=${encodeURIComponent(selectedId)}`} onClick={confirmDiaryNavigation}>
+              Xem chi tiết và chia sẻ
+            </Link>
+          )}
           <Link href="/photobooks" onClick={confirmDiaryNavigation}>Photobook</Link>
           <Link href="/" onClick={confirmDiaryNavigation}>Trang chủ</Link>
         </nav>
@@ -1100,6 +1115,9 @@ async function persistDraft(showMessage = true): Promise<{ id: string; version: 
               <span aria-hidden="true">＋</span> Viết bài mới
             </button>
           </div>
+          {draft.status === "published" && (
+            <p className={styles.lede}>Nếu bài này đang được chia sẻ, người đọc sẽ thấy các thay đổi đã lưu.</p>
+          )}
           {loading && entries.length === 0 ? (
             <p className={styles.empty} role="status">
               Đang tải nhật ký…

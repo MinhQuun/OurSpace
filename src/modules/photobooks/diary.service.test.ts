@@ -16,33 +16,155 @@ describe("DiaryService", () => {
 
   beforeEach(() => query.mockReset());
 
-  it("requires a bound preview and explicit consent for existing and new Pages", async () => {
-    const target = { bookId: entryId, pageId: null, mediaUsageIds: [commandId] };
-    const confirmation = "d".repeat(64);
-    const insert = { ...target, commandId, confirmation, confirmedSharedSnapshot: true };
-    for (const change of [
-      { confirmedSharedSnapshot: false }, { confirmation: "" }, { pageId: "forged" },
-      { pageId: undefined }, { readers: [] }, { mediaUsageIds: [commandId, commandId] },
+  it("uses a precise server cursor and never accepts owner or partner identifiers", async () => {
+    const rows = Array.from({ length: 26 }, (_, i) => ({
+      entry: {
+        id: entryId,
+        sortKey: `2023-03-08T08:00:00.0000${String(i).padStart(2, "0")}+00:00`,
+      },
+    }));
+    query.mockResolvedValueOnce({ rows });
+    const page = await service.browse(token, {
+      query: "summer",
+      sort: "created",
+      author: "partner",
+    });
+    expect(page.entries).toHaveLength(25);
+    expect(page.nextCursor).toEqual({
+      before: rows[24].entry.sortKey,
+      beforeId: entryId,
+    });
+    query.mockResolvedValueOnce({ rows: [] });
+    await service.browse(token, { ...page.nextCursor, sort: "created" });
+    expect(query.mock.calls[1][1][0]).toBe(
+      createHash("sha256").update(token).digest("hex"),
+    );
+    for (const input of [
+      { ownerId: entryId },
+      { beforeId: entryId },
+      { sort: "random" },
+      { from: "2023-02-29" },
+      { from: "2024-01-01", to: "2022-01-01" },
+      { entryId, query: "x" },
+      { entryId, history: true },
     ]) {
-      await expect(service.createPhotobookSnapshot(token, entryId, { ...insert, ...change }))
-        .rejects.toMatchObject({ kind: "invalid_input" });
+      await expect(service.browse(token, input)).rejects.toMatchObject({
+        kind: "invalid_input",
+      });
     }
-    await expect(service.previewPhotobookSnapshot(token, entryId, insert))
-      .rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).toHaveBeenCalledTimes(2);
+  });
+
+  it("binds sharing to an explicit space, confirmation and version and rejects overposting", async () => {
+    const action = {
+      entryId,
+      commandId,
+      action: "share",
+      expectedVersion: 3,
+      spaceId: commandId,
+      confirmed: true,
+    };
+    for (const candidate of [
+      { ...action, confirmed: false },
+      { ...action, spaceId: undefined },
+      { ...action, role: "editor" },
+      { ...action, action: "archive" },
+      { ...action, expectedVersion: 0 },
+      { ...action, recipientId: entryId },
+    ]) {
+      await expect(
+        service.changeAccess(token, candidate),
+      ).rejects.toMatchObject({ kind: "invalid_input" });
+    }
+    expect(query).not.toHaveBeenCalled();
+    query.mockResolvedValueOnce({ rows: [{ id: entryId }] });
+    await expect(service.changeAccess(token, action)).resolves.toEqual({
+      id: entryId,
+      commandId,
+    });
+    expect(query.mock.calls[0][1].slice(1)).toEqual([
+      commandId,
+      entryId,
+      3,
+      "share",
+      commandId,
+      null,
+      true,
+    ]);
+    query.mockRejectedValueOnce({ code: "40001" });
+    await expect(service.changeAccess(token, action)).rejects.toMatchObject({
+      kind: "conflict",
+    });
+    await expect(service.history(token, entryId, -1)).rejects.toMatchObject({
+      kind: "invalid_input",
+    });
+  });
+
+  it("requires a bound preview and explicit consent for existing and new Pages", async () => {
+    const target = {
+      bookId: entryId,
+      pageId: null,
+      mediaUsageIds: [commandId],
+    };
+    const confirmation = "d".repeat(64);
+    const insert = {
+      ...target,
+      commandId,
+      confirmation,
+      confirmedSharedSnapshot: true,
+    };
+    for (const change of [
+      { confirmedSharedSnapshot: false },
+      { confirmation: "" },
+      { pageId: "forged" },
+      { pageId: undefined },
+      { readers: [] },
+      { mediaUsageIds: [commandId, commandId] },
+    ]) {
+      await expect(
+        service.createPhotobookSnapshot(token, entryId, {
+          ...insert,
+          ...change,
+        }),
+      ).rejects.toMatchObject({ kind: "invalid_input" });
+    }
+    await expect(
+      service.previewPhotobookSnapshot(token, entryId, insert),
+    ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
     query.mockResolvedValueOnce({ rows: [{ preview: { confirmation } }] });
-    await expect(service.previewPhotobookSnapshot(token, entryId, target)).resolves.toEqual({ confirmation });
-    query.mockResolvedValueOnce({ rows: [{ snapshot_id: commandId, page_id: entryId, page_version: "2" }] });
-    await expect(service.createPhotobookSnapshot(token, entryId, insert)).resolves.toEqual({
-      snapshotId: commandId, pageId: entryId, pageVersion: 2,
+    await expect(
+      service.previewPhotobookSnapshot(token, entryId, target),
+    ).resolves.toEqual({ confirmation });
+    query.mockResolvedValueOnce({
+      rows: [{ snapshot_id: commandId, page_id: entryId, page_version: "2" }],
+    });
+    await expect(
+      service.createPhotobookSnapshot(token, entryId, insert),
+    ).resolves.toEqual({
+      snapshotId: commandId,
+      pageId: entryId,
+      pageVersion: 2,
     });
     expect(query).toHaveBeenLastCalledWith(
       "SELECT * FROM app_internal.insert_confirmed_diary_snapshot($1,$2,$3,$4,$5,$6::uuid[],$7)",
-      [createHash("sha256").update(token).digest("hex"), commandId, entryId, entryId, null, [commandId], confirmation],
+      [
+        createHash("sha256").update(token).digest("hex"),
+        commandId,
+        entryId,
+        entryId,
+        null,
+        [commandId],
+        confirmation,
+      ],
     );
     query.mockRejectedValueOnce({ code: "40001" });
-    await expect(service.createPhotobookSnapshot(token, entryId, { ...insert, pageId: entryId }))
-      .rejects.toMatchObject({ kind: "conflict" });
+    await expect(
+      service.createPhotobookSnapshot(token, entryId, {
+        ...insert,
+        pageId: entryId,
+      }),
+    ).rejects.toMatchObject({ kind: "conflict" });
   });
 
   it("creates a private diary entry using an active-session digest and Event Date", async () => {

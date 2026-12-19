@@ -3752,6 +3752,127 @@ COMMIT;""",self.database)
             with self.assertRaises(subprocess.CalledProcessError):
                 sql(f"SET ROLE {role}; SELECT app_internal.set_calendar_event_attendance(repeat('{token}',64),'{event}','going');",self.database)
 
+    def test_m01_diary_timeline_sharing_history_and_lifecycle(self):
+        migrate(database=self.database)
+        sql(r"""
+DO $test$
+DECLARE
+  uid uuid:=gen_random_uuid();
+  partner uuid:=gen_random_uuid();
+  invitation uuid:=gen_random_uuid();
+  space_id_value uuid:=gen_random_uuid();
+  a text:=md5(uid::text)||md5(uid::text);
+  b text:=md5(partner::text)||md5(uid::text);
+  entry uuid;
+  cmd uuid:=gen_random_uuid();
+  target jsonb;
+  item uuid;
+  media_id_value uuid;
+  page_one jsonb;
+  page_two jsonb;
+BEGIN
+  INSERT INTO account_platform.accounts(id,state) VALUES(uid,'active');
+  INSERT INTO account_platform.accounts(id,state) VALUES(partner,'active');
+  INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash)
+    VALUES(invitation,uid,md5(partner::text)||md5(partner::text));
+  UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=partner,accepted_at=clock_timestamp() WHERE id=invitation;
+  UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=invitation;
+  INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES(space_id_value,invitation);
+  INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES(space_id_value,uid,1),(space_id_value,partner,2);
+  INSERT INTO account_platform.sessions(id,account_id,token_hash,created_at,expires_at)
+    VALUES(gen_random_uuid(),uid,a,statement_timestamp(),clock_timestamp()+interval '1 hour'),
+      (gen_random_uuid(),partner,b,statement_timestamp(),clock_timestamp()+interval '1 hour');
+  entry:=app_internal.create_diary_entry_with_metadata(a,gen_random_uuid(),'2021-01-12','Private text','First version','Happy',ARRAY['trip']);
+  target:=jsonb_build_object('entryId',entry);
+  IF EXISTS(SELECT FROM app_internal.browse_diary(b,target)) THEN RAISE EXCEPTION 'Draft leaked'; END IF;
+  BEGIN
+    PERFORM app_internal.change_diary_access(a,cmd,entry,1,'share',space_id_value,NULL,true);
+    RAISE EXCEPTION 'Shared an unpublished draft';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+  PERFORM app_internal.publish_diary_entry(a,gen_random_uuid(),entry,1);
+  IF EXISTS(SELECT FROM app_internal.browse_diary(b,'{"query":"Private text"}')) THEN RAISE EXCEPTION 'Private result leaked'; END IF;
+  PERFORM app_internal.change_diary_access(a,gen_random_uuid(),entry,2,'place',NULL,'Da Lat',true);
+  PERFORM app_internal.change_diary_access(a,cmd,entry,3,'share',space_id_value,NULL,true);
+  PERFORM app_internal.change_diary_access(a,cmd,entry,3,'share',space_id_value,NULL,true);
+  IF (SELECT count(*) FROM app_internal.browse_diary(b,
+    '{"from":"2021-01-01","to":"2021-01-31","tag":"TRIP","mood":"happy","place":"lat","author":"partner","query":"first","access":"shared"}'))<>1
+    OR (SELECT result->>'version' FROM app_internal.browse_diary(b,target) result) IS DISTINCT FROM '4'
+    OR EXISTS(SELECT FROM app_internal.browse_diary(b,'{"from":"2022-01-01"}')) THEN RAISE EXCEPTION 'Diary filters failed'; END IF;
+  BEGIN
+    PERFORM app_internal.change_diary_access(b,gen_random_uuid(),entry,4,'archive',NULL,NULL,true);
+    RAISE EXCEPTION 'Viewer archived entry';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  PERFORM app_internal.update_diary_entry_with_metadata(a,gen_random_uuid(),entry,4,'2021-01-12','Updated','New text','Happy',ARRAY['trip']);
+  IF EXISTS(SELECT FROM app_internal.read_diary_history(b,entry,NULL))
+    OR NOT EXISTS(SELECT FROM app_internal.read_diary_history(a,entry,NULL) h WHERE h->>'body'='First version')
+    THEN RAISE EXCEPTION 'History boundary failed'; END IF;
+  BEGIN
+    PERFORM app_internal.change_diary_access(a,gen_random_uuid(),entry,4,'revoke',NULL,NULL,true);
+    RAISE EXCEPTION 'Stale write accepted';
+  EXCEPTION WHEN serialization_failure THEN NULL; END;
+  PERFORM app_internal.change_diary_access(a,gen_random_uuid(),entry,5,'revoke',NULL,NULL,true);
+  IF EXISTS(SELECT FROM app_internal.browse_diary(b,target)) THEN RAISE EXCEPTION 'Revoked entry leaked'; END IF;
+  PERFORM app_internal.change_diary_access(a,gen_random_uuid(),entry,6,'share',space_id_value,NULL,true);
+  PERFORM app_internal.change_diary_access(a,gen_random_uuid(),entry,7,'archive',NULL,NULL,true);
+  IF EXISTS(SELECT FROM app_internal.list_diary_entries_editor_page(a,NULL,NULL,100))
+    OR EXISTS(SELECT FROM app_internal.browse_diary(b,target)) OR EXISTS(SELECT FROM app_internal.browse_diary(a,'{}'))
+    THEN RAISE EXCEPTION 'Archive visible on active Timeline'; END IF;
+  PERFORM app_internal.change_diary_access(a,gen_random_uuid(),entry,8,'unarchive',NULL,NULL,true);
+  PERFORM app_internal.change_diary_access(a,gen_random_uuid(),entry,9,'trash',NULL,NULL,true);
+  SELECT id INTO item FROM app_internal.list_trashed_items(a) WHERE source_id=entry;
+  IF item IS NULL OR EXISTS(SELECT FROM app_internal.browse_diary(a,target))
+    OR EXISTS(SELECT FROM app_internal.browse_diary(b,'{"status":"trashed"}'))
+    THEN RAISE EXCEPTION 'Trash visibility error'; END IF;
+  PERFORM app_internal.change_diary_access(a,gen_random_uuid(),entry,10,'restore',NULL,NULL,true);
+  IF EXISTS(SELECT FROM app_internal.browse_diary(b,target)) OR EXISTS(SELECT FROM app_internal.list_trashed_items(a) WHERE source_id=entry)
+    OR (SELECT e.status FROM photobooks.diary_entries e WHERE e.id=entry AND e.version=11) IS DISTINCT FROM 'published'
+    THEN RAISE EXCEPTION 'Restore state error'; END IF;
+  media_id_value:=app_internal.register_media(a,gen_random_uuid(),'Hidden photo','image/png','media',gen_random_uuid(),3,repeat('a',64));
+  PERFORM app_internal.attach_diary_media(a,gen_random_uuid(),entry,11,media_id_value,NULL);
+  PERFORM app_internal.change_diary_access(a,gen_random_uuid(),entry,12,'share',space_id_value,NULL,true);
+  IF (SELECT jsonb_array_length(data->'media') FROM app_internal.browse_diary(b,target) data) IS DISTINCT FROM 0
+    OR (SELECT jsonb_array_length(data->'media') FROM app_internal.browse_diary(a,target) data) IS DISTINCT FROM 1
+    THEN RAISE EXCEPTION 'Private attachment leaked or missing for owner'; END IF;
+  INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+    VALUES(gen_random_uuid(),media_id_value,uid,partner,space_id_value,'viewer');
+  IF (SELECT jsonb_array_length(data->'media') FROM app_internal.browse_diary(b,target) data) IS DISTINCT FROM 1
+    THEN RAISE EXCEPTION 'Authorized attachment missing'; END IF;
+  UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=media_id_value;
+  IF (SELECT jsonb_array_length(data->'media') FROM app_internal.browse_diary(b,target) data) IS DISTINCT FROM 0
+    THEN RAISE EXCEPTION 'Revoked attachment leaked'; END IF;
+  FOR n IN 1..28 LOOP
+    PERFORM app_internal.create_diary_entry_with_metadata(a,gen_random_uuid(),'2020-04-02','Batch '||n,'body',NULL,'{}');
+  END LOOP;
+  SELECT jsonb_agg(data) INTO page_one FROM app_internal.browse_diary(a,'{"query":"batch","sort":"created"}') data;
+  SELECT jsonb_agg(data) INTO page_two FROM app_internal.browse_diary(a,jsonb_build_object(
+    'query','batch','sort','created','before',page_one#>>'{24,sortKey}','beforeId',page_one#>>'{24,id}')) data;
+  IF jsonb_array_length(page_one) IS DISTINCT FROM 26 OR jsonb_array_length(page_two) IS DISTINCT FROM 3
+    OR page_one#>>'{25,id}' IS DISTINCT FROM page_two#>>'{0,id}'
+    OR EXISTS(SELECT FROM app_internal.browse_diary(b,'{"query":"batch"}'))
+    THEN RAISE EXCEPTION 'Cursor continuity or private search failed'; END IF;
+  IF has_table_privilege('ourspace_runtime','photobooks.diary_entry_history','SELECT') THEN
+    RAISE EXCEPTION 'Runtime history table access'; END IF;
+  -- Exercise the existing platform retention boundary using fixture timestamps.
+  PERFORM app_internal.change_diary_access(a,gen_random_uuid(),entry,13,'trash',NULL,NULL,true);
+  SELECT id INTO item FROM app_internal.list_trashed_items(a) WHERE source_id=entry;
+  BEGIN
+    PERFORM app_internal.purge_trashed_item(a,gen_random_uuid(),item);
+    RAISE EXCEPTION 'Early removal should not succeed';
+  EXCEPTION WHEN unique_violation THEN NULL; END;
+  UPDATE account_platform.trashed_items SET trashed_at=clock_timestamp()-interval '32 days',
+    expires_at=clock_timestamp()-interval '1 hour' WHERE id=item;
+  PERFORM app_internal.purge_expired_trashed_items(a);
+  IF EXISTS(SELECT FROM photobooks.diary_entries WHERE id=entry)
+    OR EXISTS(SELECT FROM photobooks.diary_entry_history WHERE entry_id=entry)
+    OR NOT EXISTS(SELECT FROM media_library.media_usage_links WHERE consumer_resource_id=entry
+      AND media_id=media_id_value AND revoked_at IS NOT NULL AND revoked_by=uid)
+    OR NOT EXISTS(SELECT FROM media_library.media WHERE id=media_id_value)
+    OR NOT EXISTS(SELECT FROM app_internal.binary_objects WHERE resource_id=media_id_value AND purpose='original')
+    THEN RAISE EXCEPTION 'Expired Diary release affected source media or kept old history'; END IF;
+END;
+$test$;
+""", self.database)
+
     def test_m01_diary_private_owner_event_date_and_version_conflicts(self):
         migrate(database=self.database)
         seed(self.database)

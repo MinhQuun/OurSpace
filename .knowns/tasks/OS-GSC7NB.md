@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:04.398Z'
-updatedAt: '2026-12-19T19:18:59.834Z'
+updatedAt: '2026-12-19T19:50:22.115Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -66,5 +66,11 @@ OS-GSC7NB. Fresh synthetic Database through 0284, 21 desktop and 21 mobile M01 c
 OS-GSC7NB. npm run test:db exited 0, 117 PostgreSQL tests passed in 1354.811 seconds. The two-client M01 WebSocket probe persisted two updates, reconnected successfully, blocked stale and revoked writes, and denied locked, deleted or oversized text and unauthorized roles. This run started with 0282 before the Draft and duplication migrations were added. It is recorded separately from the rerun of all M01 database cases started on 0284. Independent review and Quality for the template milestone remain pending.
 
 OS-GSC7NB over verified 37ab01fa52c877289d3185cc138cf9ff63ba3a19. python scripts/integration_db.py -k test_m01_ passed 41/41 through 0284, including both duplicate commands, the live media checks, session expiry after lock wait (REV-0035) and both WebSocket probes. Full M01 on fresh 0284 passed 21 desktop and 21 mobile with only the two dedicated CI probes skipped. Layout and transform retry regressions passed on both projects. For safety, existing Pages without server-recorded template IDs keep their Advanced controls and show no inferred editable slots. No existing finding disposition changed. Only 27 explicit milestone paths are intended, including the five reports and Knowns history. The user’s calendar, runtime, CSS and memory changes remain outside this checkpoint. The staged message uses Stage 05.92, M01 PB-06, P0-M01-03, AC-10/20 and OS-GSC7NB. AC4 requires independent review and a run on the resulting SHA.
+
+OS-GSC7NB. Pushed 1b8f37b7da557b2c4feb42b5f4a75439bb397eea to origin/master. Local HEAD, remote tracking ref and GitHub master matched. Checked the exact subject `feat(m01): edit template text and replace photos in place`, standalone `Stage: 05.92` and `Related: M01 PB-06 / P0-M01-03 / AC-10/20 / OS-GSC7NB` after commit. Verified all 27 paths, including the five reports. All eight unrelated paths stayed out. The previous ego-browser workspace was no longer available. Quality for this SHA awaits dispatch from a new authorized workspace. No approval or finding changes.
+
+OS-GSC7NB. Used ego-browser to dispatch Quality manually on master. GitHub returned [run #727](https://github.com/MinhQuun/OurSpace/actions/runs/50529085558), workflow_dispatch, queued with head SHA 1b8f37b7da557b2c4feb42b5f4a75439bb397eea. The task remains in progress. No task closure or independent acceptance claimed.
+
+[Quality #727](https://github.com/MinhQuun/OurSpace/actions/runs/50529085558) completed successfully via workflow_dispatch on master at `1b8f37b7da557b2c4feb42b5f4a75439bb397eea`. GitHub reported the verify job succeeded, including the PostgreSQL suite, Photobook and Diary browser tests, isolated recovery, sharing, authentication and cleanup. This verifies PB-06 through 0284. AC4 and task OS-GSC7NB remain open for independent acceptance on the integrated code. The subsequent Diary implementation through 0286 requires its own run.
 <!-- SECTION:NOTES:END -->
 

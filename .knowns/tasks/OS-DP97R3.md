@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:30.806Z'
-updatedAt: '2026-12-19T14:34:43.236Z'
+updatedAt: '2026-12-19T19:30:29.861Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -58,5 +58,7 @@ Quality #722 passed on Reader 2dc55afa28527d724a167272a4053923b90920a8 (run 5049
 Verified HEAD, origin/master and GitHub master at a66f6cc7fb7cab9bb213ccedecefa6e2804940c6. Checked the fix(m01) subject, Stage 05.90, Related mappings and all 17 committed paths including five reports. Role checks 6/6, authenticated M01 38 passed, two CI-only skips. Quality #724 dispatched manually for that SHA and queued. Quality #723 is running on a11ec892. Local npm run test:db completed on the DI-04 schema through 0280 with 116/116 in 1250.351 seconds and successful WebSocket checks. Independent review is pending. No finding or task closed.
 
 Quality #723 passed on a11ec89271714f9fd5a7467a9e407e412d2dc881, including PostgreSQL, M01 authenticated browser checks and recovery. Quality #724 is running on a66f6cc7fb7cab9bb213ccedecefa6e2804940c6. Quality #725 dispatched on master via ego-browser, pending on ab48b051dc30cf5c13cc5853f3a3114689201fe0. Local 0281 is excluded from these runs. No finding or task closed.
+
+OS-XWRYBP and OS-DP97R3. Expanded the authenticated media-only Diary case to open the live gallery, check decoded image pixels and verify a 200 image response. The test now edits the source through the Diary API and uses the real Trash command in place of direct fixture changes. Copied Book text and a separately edited Page survived. The partner could still read the authorized Book snapshot while the source Diary returned 404. Both desktop and mobile passed (2/2, 13.7 seconds) using synthetic image data. No task closed.
 <!-- SECTION:NOTES:END -->
 

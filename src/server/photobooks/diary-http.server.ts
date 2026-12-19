@@ -55,6 +55,9 @@ export function diaryHttpHandler(deps: {
   budgets: Pick<PairingService, "consumeRequest">;
   diary: Pick<
     DiaryService,
+    | "browse"
+    | "changeAccess"
+    | "history"
     | "create"
     | "list"
     | "detail"
@@ -120,6 +123,52 @@ export function diaryHttpHandler(deps: {
   }
 
   return {
+    async browsePOST(request: NextRequest) {
+      try {
+        const access = await authorize(request, "diary_entry_read", true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        const input = (await body(request)) as Record<string, unknown>;
+        if (input.history === true) {
+          if (
+            Object.keys(input).some(
+              (k) => !["history", "entryId", "beforeVersion"].includes(k),
+            ) ||
+            typeof input.entryId !== "string" ||
+            (input.beforeVersion !== undefined &&
+              typeof input.beforeVersion !== "number")
+          )
+            return json({ error: "invalid_input" }, 400);
+          return json(
+            await deps.diary.history(
+              access.session,
+              input.entryId,
+              input.beforeVersion,
+            ),
+          );
+        }
+        const result = await deps.diary.browse(access.session, input);
+        if (input.entryId && !result.entries.length)
+          return json({ error: "not_found" }, 404);
+        return json(result);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async accessPATCH(request: NextRequest) {
+      try {
+        const access = await authorize(request, "diary_entry_edit", true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        return json(
+          await deps.diary.changeAccess(access.session, await body(request)),
+        );
+      } catch (error) {
+        return failure(error);
+      }
+    },
     async GET(request: NextRequest) {
       try {
         const access = await authorize(request, "diary_entry_read", false);
@@ -260,9 +309,13 @@ export function diaryHttpHandler(deps: {
         if (access.kind === "denied") return access.response;
         if (request.nextUrl.search)
           return json({ error: "invalid_input" }, 400);
-        return json(await deps.diary.previewPhotobookSnapshot(
-          access.session, entryId, await body(request),
-        ));
+        return json(
+          await deps.diary.previewPhotobookSnapshot(
+            access.session,
+            entryId,
+            await body(request),
+          ),
+        );
       } catch (error) {
         return failure(error);
       }
