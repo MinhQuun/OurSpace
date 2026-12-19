@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:14.737Z'
-updatedAt: '2026-12-19T06:49:41.416Z'
+updatedAt: '2026-12-19T13:44:40.582Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -90,5 +90,11 @@ Quality [#719](https://github.com/MinhQuun/OurSpace/actions/runs/50452757776) fa
 Local correction over `683c6dbc` for #719. A successful crop Undo wrote a new client draft against stale props while the parent deferred refresh during saving. In two tabs this left the owner's editor dirty and blocked Publish. History now waits for canonical data without recreating layout, rotation or crop drafts. Successful layout saves also clear the pointer draft. The regression checks both tabs for unsaved edits and enabled Publish, both live sessions and the subsequent saved disconnect. No relaxation of server or presence checks. An intermediate run returned 409 on deletion and another returned 503 on the final background save. The test now observes rendered layer removal and restoration rather than mistaking history preflight reads for completed refreshes. It uses a separate synthetic request window for backgrounds. The cause of the isolated 503 is unconfirmed. Repeated authenticated flow passed 4/4 (2 desktop, 2 mobile), typecheck, unit 280/280 and requirements 18/18 passed in the worktree including DI-04. Independent review and corrected-source CI pending.
 
 On a fresh synthetic PostgreSQL database through migration 0280, the full authenticated M01 suite passed 38 tests (19 desktop, 19 mobile). Two opt-in CI failure probes were skipped locally. AC-40 measured 40/40 responses within two seconds on each viewport, p95 114.28 ms desktop and 111.14 ms mobile. This includes the two-session retry and revoke scenario. Lint and production build also passed. These local results include DI-04. The corrective commit contains Canvas code, its E2E and reporting, with DI-04 implementation reserved for its own milestone. #720 covers the preceding source. No new review or finding closure.
+
+Fast-forward pushed `7ebc8853536835397fa8f74e16fbb59f401f5a5e` to public `origin/master` and verified the identical remote commit. The commit contains the two-tab regression and Undo correction, five reports and Knowns checkpoints. [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) was dispatched manually on master and is pending behind #720. Both the corrected-source result and independent review are outstanding. No change to REV-0034/0035/0036 or task closure.
+
+On verified `683c6dbc`, [Quality #720](https://github.com/MinhQuun/OurSpace/actions/runs/50454162242) failed the mobile Photobook Publish gate. PostgreSQL 116/116 and the intentional CI failure probe succeeded. The main Photobook run reported 27 passed, one mobile failure and two opt-in probe skips. The owner was saved, but disconnected Page 1 session 2 was still pending after 15 s, as on desktop in #719. The Diary and later gates were skipped. [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) is now running on `7ebc8853` with the Undo and presence regression changes. Neither workflow contains DI-04.
+
+Verified [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) SUCCESS on exact `7ebc8853536835397fa8f74e16fbb59f401f5a5e`. All workflow steps succeeded. Unit 278/278, requirements 18/18, PostgreSQL 116/116, Photobook 28 passed with two opt-in skips, Diary 8/8, M01 recovery 2/2 and sharing 2/2. The dedicated intentional failure probe propagated as expected. This verifies the Canvas fix after desktop #719 and mobile #720 failed. The subsequent local DI-04 run on the seeded upgrade database had 37 passed, one mobile failure and two opt-in skips. The Reader measured the initial 800 px canvas before fitting to 318 px. The actual 200% width was 636 px. DI-04 and the Reader sizing correction are outside #721. No new independent acceptance.
 <!-- SECTION:NOTES:END -->
 

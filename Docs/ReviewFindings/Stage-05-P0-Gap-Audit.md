@@ -1,12 +1,34 @@
 # Stage 05 — remaining approved P0 scope audit
 
-## Current checkpoint — 2026-12-19 — PB-02/03
+## Current checkpoint — 2026-12-19 — Canvas, permissions and Diary
 
-Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (10 in progress, 3 todo). [Quality #719](https://github.com/MinhQuun/OurSpace/actions/runs/50452757776) failed on desktop Publish for `75ffddc2`. [Quality #720](https://github.com/MinhQuun/OurSpace/actions/runs/50454162242) is running on verified `683c6dbc`. Canvas Undo and DI-04 are local only. Local two-tab regression 4/4 and full M01 38 passed, 2 CI-only probes skipped. Independent review pending.
+Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (10 in progress, 3 todo). [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) passed on verified `7ebc8853` after the #719 and #720 Publish failures. DI-04 AC1–3 passed locally. After one mobile zoom failure, the local Reader correction passed 4/4 focused runs. Independent review pending.
 
 [Individual decisions](History/2026-12-19.md#individual-decisions-on-quality-718) now cover Diary authoring, orientation, multi-select picker and canvas copy. The [registration history regression](History/2026-12-19.md#creation-time-permission-history) reproduced on both signatures.
 
 The [implementation checks](History/2026-12-19.md) include actual image delivery and denial after revocation. Viewer activity was checked in PostgreSQL. Independent acceptance of the full role matrix remains open.
+
+### Open work by Knowns task
+
+The 114 tagged tasks plus five PB-11 tasks and two additional M01 tasks make 121 unique tasks. The [dated review](History/2026-12-19.md) records the evidence behind each decision. The historical audit below describes earlier gaps and does not define today's open count.
+
+| Work | Knowns | Remaining evidence or implementation |
+| --- | --- | --- |
+| Selection presence | OS-02C158 | Final visibility, reconnect and revoke evidence with independent review |
+| Publish readiness | OS-0S5FV9 | Verify saved and disconnected peer states after the Canvas fix |
+| Reader and PDF sources | OS-1KPFX2 | Verify Draft and Published selection and private Page filtering on final code |
+| Cover and Overview | OS-5W9T7Y | Complete the owner, collaborator and viewer presentation matrix |
+| Draft revisions | OS-AE2ZY7 | Confirm preview, restore and recovery against the current source |
+| Library | OS-C2Y8JS | Independent review and current-source confirmation of search and Duplicate Book |
+| Diary snapshot | OS-DP97R3 | Independent review and Quality on the confirmed destination workflow |
+| Canvas text | OS-M35RJ0 | Verify co-editing, reconnect and per-user text history on the current source |
+| Permission history | OS-VJZ305 | Verify creation-time grants, owner-only access, retry and pagination |
+| Backgrounds and stickers | OS-WPBWQF | Review and CI for the integrated implementation including Reader and PDF |
+| Personal Undo | OS-ATPTAV | Todo. Cover core actions beyond the implemented history types |
+| Simple templates | OS-GSC7NB | Todo. Edit individual slots and replace a photo without losing layer identity |
+| Diary Timeline | OS-XWRYBP | Todo. Search, detail, sharing, lifecycle and retained edit history |
+
+All open rows require the applicable final tests and independent review before acceptance.
 
 ### PB-11 checkpoint — 2026-12-18
 

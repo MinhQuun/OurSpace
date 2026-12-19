@@ -2,7 +2,7 @@
 
 ## Review Overview
 
-Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (10 in progress, 3 todo). [Quality #719](https://github.com/MinhQuun/OurSpace/actions/runs/50452757776) failed on desktop Publish for `75ffddc2`. [Quality #720](https://github.com/MinhQuun/OurSpace/actions/runs/50454162242) is running on verified `683c6dbc`. Canvas Undo and DI-04 are local only. Local two-tab regression 4/4 and full M01 38 passed, 2 CI-only probes skipped. Independent review pending. See [implementation checks](ReviewFindings/History/2026-12-19.md).
+Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (10 in progress, 3 todo). [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) passed on verified `7ebc8853` after the #719 and #720 Publish failures. DI-04 AC1–3 passed locally. After one mobile zoom failure, the local Reader correction passed 4/4 focused runs. Independent review pending. See [implementation checks](ReviewFindings/History/2026-12-19.md).
 
 ### PB-11 checkpoint — 2026-12-18
 

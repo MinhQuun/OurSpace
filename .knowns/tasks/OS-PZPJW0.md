@@ -9,7 +9,7 @@ labels:
   - p0
   - reader
 createdAt: '2026-12-08T12:12:27.643Z'
-updatedAt: '2026-12-08T12:16:20.417Z'
+updatedAt: '2026-12-19T13:46:04.604Z'
 completedAt: '2026-12-08T12:16:20.417Z'
 timeSpent: 0
 ---
@@ -39,5 +39,7 @@ Extend Published Reader canvas controls with viewport fit scale, bounded zoom an
 
 <!-- SECTION:NOTES:BEGIN -->
 Implemented bounded 100–250% Reader zoom, fit reset, horizontal pan on mobile, accessible fullscreen enter/exit with explicit browser rejection feedback. Verified npm run lint, npm run typecheck, npm run build, and authenticated Playwright desktop/mobile photobook regression (2/2 passed). Diff/secret audit before commit.
+
+OS-PZPJW0 / AC-59. After the initial 37/1/2 run on the local DI-04 worktree, the Reader measures its viewport in a layout effect before painting and keeps ResizeObserver for later resizes. The regression asserts that mobile 100% width equals the available viewport, then verifies 200% width, geometry and horizontal pan. Repeated authenticated scenario passed 4/4 (two desktop, two mobile). Lint, typecheck, production build, unit 280/280 and requirements 18/18 passed locally. The Reader correction and Diary implementation are separate milestones. Independent review and CI for the correction are outstanding.
 <!-- SECTION:NOTES:END -->
 

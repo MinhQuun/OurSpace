@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:33.189Z'
-updatedAt: '2026-12-19T06:25:15.026Z'
+updatedAt: '2026-12-19T13:46:09.905Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -84,5 +84,9 @@ PB-12 on base `75ffddc2` with candidate 0279 and the new history retry button. F
 PB-12 implementation on base `75ffddc2`. Migration 0279 in `db/migrations` is byte-identical to the isolated installation (SHA-256 `b1bf4206c6ab9400e37f0e442d4bc2d732089f16a58999344d49afe781cbd1e5`). Direct tests of Book creation/history and concurrent repeatable migration passed 2/2. `npm run test:m01:recovery` passed 2/2 with 74 tables, 8 assets and 280 migrations. AC1 rechecked after verifying owner-only grant history through revoke and regrant. AC4 remains pending independent review and exact-source CI. No change to REV-0034/0035/0036.
 
 PB-12 commit `683c6dbcaee4cf9a49e20dbf8523a361860316b5` pushed fast-forward and verified against GitHub `master`. All 17 staged files passed whitespace and credential-pattern checks. The commit includes the five Stage 05 reports. Dispatched [Quality #720](https://github.com/MinhQuun/OurSpace/actions/runs/50454162242) via ego-browser on that exact SHA. It is queued behind [#719](https://github.com/MinhQuun/OurSpace/actions/runs/50452757776) on `75ffddc2`, which is running the PostgreSQL suite. The workflow keeps the active run. No CI success or independent acceptance claimed.
+
+On verified `683c6dbc`, [Quality #720](https://github.com/MinhQuun/OurSpace/actions/runs/50454162242) failed the mobile Photobook Publish gate. PostgreSQL 116/116 and the intentional CI failure probe succeeded. The main Photobook run reported 27 passed, one mobile failure and two opt-in probe skips. The owner was saved, but disconnected Page 1 session 2 was still pending after 15 s, as on desktop in #719. The Diary and later gates were skipped. [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) is now running on `7ebc8853` with the Undo and presence regression changes. Neither workflow contains DI-04.
+
+Integrated Quality #721 on 7ebc8853 succeeded and includes PB-12 history from 683c6dbc. The failure of #720 was in mobile Publish. No independent sign-off for the creation-time grant fix yet.
 <!-- SECTION:NOTES:END -->
 

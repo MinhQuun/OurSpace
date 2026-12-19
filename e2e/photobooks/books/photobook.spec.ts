@@ -2897,13 +2897,19 @@ test("photobook library creates a private book and hides it from another account
     const mobileReader = page.getByRole("region", { name: "Page mới" });
     const mobileControls = mobileReader.getByRole("group", { name: "Thu phóng và toàn màn hình Reader" });
     const mobileCanvas = mobileReader.locator("[data-reader-canvas]");
-    const mobileBox = await mobileCanvas.boundingBox();
+    const mobileBox = await mobileCanvas.evaluate((node) => ({
+      width: node.getBoundingClientRect().width,
+      viewport: node.parentElement!.parentElement!.clientWidth,
+    }));
+    expect(mobileBox.viewport).toBeGreaterThan(0);
+    expect(mobileBox.viewport).toBeLessThanOrEqual(page.viewportSize()!.width);
+    expect(mobileBox.width).toBeCloseTo(mobileBox.viewport, 0);
     for (let step = 0; step < 4; step++) {
       await mobileControls.getByRole("button", { name: "Phóng to trang" }).click();
     }
     await expect(mobileControls.locator('output[aria-label="Mức phóng Reader"]')).toHaveText("200%");
     const mobileZoomedBox = await mobileCanvas.boundingBox();
-    expect(mobileZoomedBox!.width).toBeCloseTo(mobileBox!.width * 2, 0);
+    expect(mobileZoomedBox!.width).toBeCloseTo(mobileBox.width * 2, 0);
     expect(mobileZoomedBox!.width / mobileZoomedBox!.height).toBeCloseTo(1 / 0.707, 2);
     const mobilePan = await mobileCanvas.evaluate((node) => {
       const viewport = node.parentElement?.parentElement;

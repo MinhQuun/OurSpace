@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:30.806Z'
-updatedAt: '2026-12-19T06:33:19.625Z'
+updatedAt: '2026-12-19T06:54:25.531Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -28,9 +28,9 @@ DI04 §5.19 §§7.4–7.5 requires insertion preview, actual destination audienc
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Before confirmation, show the exact saved Diary content and chosen media plus every current reader of the chosen destination, including private Page overrides. Clear consent if the selection or audience changes.
-- [ ] #2 Insert into an editable existing Page or atomically create a new inherited Page. Recheck source, effective edit rights, audience, versions and M02 access. Reject changed authorization without an orphan Page or new grants.
-- [ ] #3 Protect source independence and provenance, return the destination, and ensure an exact retry after response loss creates no second Page, snapshot, element or media usage.
+- [x] #1 Before confirmation, show the exact saved Diary content and chosen media plus every current reader of the chosen destination, including private Page overrides. Clear consent if the selection or audience changes.
+- [x] #2 Insert into an editable existing Page or atomically create a new inherited Page. Recheck source, effective edit rights, audience, versions and M02 access. Reject changed authorization without an orphan Page or new grants.
+- [x] #3 Protect source independence and provenance, return the destination, and ensure an exact retry after response loss creates no second Page, snapshot, element or media usage.
 - [ ] #4 Synthetic PostgreSQL, API and authenticated desktop/mobile tests cover owner and editor success, viewer and changed-audience denial, media consent, replay and independent edits/deletion. Independent review and exact-source Quality pass.
 <!-- AC:END -->
 
@@ -46,5 +46,7 @@ DI-04, AC-48/54/55/57. Use a session-authorized snapshot preview read to project
 2026-12-19 — DI-04 begins on 683c6dbc after the PB-12 checkpoint. Isolated SQL experiment validated insertion into an existing Page and a new inherited Page, exact command replay and rejection of stale audience consent without creating an orphan. Full runtime, UI and media checks remain open.
 
 DI-04 local worktree over `683c6dbc` (not included in #720). Added an authenticated no-store preview, actual Page audience, confirmation tied to saved content and media, and transactional existing/new Page insertion. A delayed response test discards a committed insertion response, then verifies one new Page and one provenance record after retry. The owner sees the changed reader count and has to reconfirm after a stale 409. Focused authenticated E2E passed 2/2, PostgreSQL 2/2, unit 280/280, requirements 18/18, lint, typecheck and production build passed. Corrected a fixture that tried to revoke an already revoked grant. Independent review and exact-source CI pending.
+
+DI-04 on the local worktree over `7ebc8853`. The destination link now selects the returned Page from the authorized Book response. The Diary form and entry navigation cannot replace the active source while insertion is in flight. A browser edit through the destination Simple Editor persisted independently of the source. Changing and deleting the Diary left the edited copy intact. Retrying the lost response with an image produced exactly one new Page, one provenance record, one text element, one image and one active media usage. Authenticated desktop/mobile 2/2. SQL regression now also rejects stale Diary, Page and Book versions without a receipt or extra Page. Focused PostgreSQL 2/2 including owner, editor, viewer denial, media revocation, private Page and replay. Seeded 0279 to 0280 upgrade plus repeat succeeded (280 to 281 migration records). Lint, typecheck, unit 280/280, requirements 18/18 and build 111 pages passed. AC1–3 have local evidence. AC4 remains open for independent review and exact-source Quality.
 <!-- SECTION:NOTES:END -->
 
