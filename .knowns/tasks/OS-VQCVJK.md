@@ -1,7 +1,7 @@
 ---
 id: OS-VQCVJK
 title: Stage05.100 — complete Diary authoring metadata and versioned autosave
-status: in-progress
+status: done
 priority: high
 labels:
   - stage05
@@ -9,7 +9,8 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:25.659Z'
-updatedAt: '2026-12-17T09:55:30.245Z'
+updatedAt: '2026-12-19T05:55:37.031Z'
+completedAt: '2026-12-19T05:55:37.031Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -31,7 +32,7 @@ DI02 §§4.3/7.1/7.3 requires basic rich text, optional mood/tags capability, ve
 - [x] #2 Edits autosave through versioned commands; stale versions preserve local edits and show a recoverable conflict instead of overwriting newer content.
 - [x] #3 Navigation/browser exit warns only while meaningful Diary changes are unsaved, and stops warning after autosave succeeds.
 - [x] #4 Authenticated desktop/mobile tests and PostgreSQL/API tests cover formatting/metadata persistence, autosave, conflicts, safe navigation, and denied access.
-- [ ] #5 Independent review and final-source gates/CI pass; record their exact commit and evidence before closure.
+- [x] #5 Independent review and final-source gates/CI pass; record their exact commit and evidence before closure.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -91,5 +92,7 @@ Quality #710 progress update: exact source `8d6bb3984927303d20e8f9c5aff238dc7f92
 
 
 2026-12-17 final CI checkpoint: Quality workflow #710 completed SUCCESS on exact source/test SHA 8d6bb3984927303d20e8f9c5aff238dc7f92c23b (workflow_dispatch, run 50020422345). All setup, lint/typecheck/unit/requirements/audits/build, general E2E, full PostgreSQL, Photobook and Diary privacy/responsive E2E, isolated M01 recovery, sharing, database/auth tests, and cleanup steps passed. No task AC or task status changed; broader Stage 05 P0 remains open.
+
+AC5 accepted for Diary authoring. Implementation 8c9b7fc1 received AC1–4 approval and independent follow-up through 074bce0b. The Diary files, migration 0263 and Diary E2E are unchanged through 49c74e89. Rechecked the version guard, owner-only metadata, exact retry of unsent confirmations, dirty navigation and the 800ms autosave path. The metadata PostgreSQL regression in 116/116 includes NULL/stale rejection, denial, duplicate tags, oversized mood and single receipt/audit/outbox on retry. All eight desktop/mobile Diary cases passed, including continued typing after a committed POST lost its response and recovery from a 409. Quality #718 (run 50267199371) passed on exact source/test 49c74e89f82b09fe57e6247ea1ed3036cf873e03. Acceptance covers this task only, with independent review scope as recorded above.
 <!-- SECTION:NOTES:END -->
 

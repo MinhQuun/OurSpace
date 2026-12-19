@@ -248,7 +248,7 @@ describe("PhotobookService", () => {
     ).resolves.toEqual({ id: bookId });
 
     expect(query).toHaveBeenCalledWith(
-      "SELECT app_internal.register_photobook_with_presentation($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) AS id",
+      "SELECT app_internal.register_photobook_with_presentation($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::uuid) AS id",
       [
         createHash("sha256").update(token).digest("hex"),
         commandId,
@@ -259,6 +259,7 @@ describe("PhotobookService", () => {
         "minimal-magazine",
         "private",
         JSON.stringify(getPhotobookTemplate("minimal-magazine")?.elements),
+        null,
       ],
     );
 
@@ -272,6 +273,20 @@ describe("PhotobookService", () => {
       }),
     ).rejects.toMatchObject({ kind: "invalid_input" });
     expect(query).not.toHaveBeenCalled();
+  });
+
+  it("checks cover identity and preserves sanitized authorization errors", async () => {
+    const pageId = "30000000-0000-4000-8000-000000000001";
+    const input = { commandId, title: "Book", orientation: "portrait" };
+    for (const extra of [{ coverMediaId: "x" }, { coverMediaId: 0 }, { partnerId: bookId }]) {
+      await expect(service.create(token, { ...input, ...extra })).rejects.toMatchObject({ kind: "invalid_input" });
+    }
+    expect(query).not.toHaveBeenCalled();
+    for (const reason of ["denied", "invalid_input"]) {
+      query.mockRejectedValueOnce({ reason });
+      await expect(service.create(token, { ...input, coverMediaId: pageId })).rejects.toMatchObject({ kind: reason });
+      expect(query.mock.calls.at(-1)?.[1]?.at(-1)).toBe(pageId);
+    }
   });
 
   it("duplicates only a versioned source reference with an idempotent command ID", async () => {
@@ -2082,7 +2097,7 @@ describe("PhotobookService", () => {
     });
     expect(query).toHaveBeenNthCalledWith(
       1,
-      "SELECT * FROM app_internal.read_photobook_source($1,$2,$3)",
+      "SELECT b.*, app_internal.photobook_presentation($1,b.id,b.source) AS presentation FROM app_internal.read_photobook_source($1,$2,$3) b",
       [createHash("sha256").update(token).digest("hex"), bookId, "current"],
     );
     expect(query).toHaveBeenNthCalledWith(

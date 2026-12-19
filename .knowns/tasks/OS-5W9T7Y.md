@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:00.088Z'
-updatedAt: '2026-12-18T09:59:52.337Z'
+updatedAt: '2026-12-19T06:02:10.311Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -130,5 +130,9 @@ Exact-source Quality retry: after pushing test commit `49c74e89f82b09fe57e6247ea
 
 
 Quality #718 final result (run `50267199371`): GitHub confirms workflow_dispatch on exact source/test SHA `49c74e89f82b09fe57e6247ea1ed3036cf873e03`; run and verify job completed SUCCESS. All gates and cleanup passed: lint, typecheck, unit, requirements, recovery artifact, repository/dependency audits, npm audit, build, general E2E, DB start/migrate/seed, PostgreSQL integration, db:runtime, Storage startup, failure propagation, Photobook privacy/responsive E2E, Diary privacy/conflict-safe E2E, isolated M01 recovery, Photobook sharing, test:database, Auth startup/environment/unit/HTTP. No AC or review finding status changed; cover media, full Overview, independent review and other Stage05 P0 gaps remain open. Markdown index, Stage05 build report, review index/audit and dated history updated before docs checkpoint.
+
+PB-02/03 on base 1d116c0b. Migration 0278 and the create form support an optional M02 image. The transaction checks the current audience, rejects a changed cover on replay and never grants media access. Library and Overview recheck image authorization, show theme, participants, dates, page count and publication version, and limit reader activity to publication. Local migration and focused PostgreSQL test passed 1/1 (denial, rollback, replay, viewer isolation, revocation and deletion). Authenticated Playwright against ourspace_stage05_cover_20261218_01 passed 4/4 across desktop and mobile including actual PNG delivery and post-revocation API checks. Unit 278/278, requirements 18/18, lint, typecheck and build (111 pages) passed. Full M01, independent review and exact-source Quality are pending. AC2 remains checked and task remains in progress.
+
+2026-12-19 — On the uncommitted worktree based on `1d116c0b`, `npx playwright test --config playwright.media.config.ts e2e/photobooks --reporter=list` against fresh synthetic `ourspace_stage05_cover_20261219_final01` passed 38 tests (19 desktop and 19 mobile) in 4.7 minutes with zero failures. The two opt-in CI failure propagation probes were skipped. AC40 peer updates arrived within two seconds in 40/40 samples per project (local p95 218.06 ms desktop and 109.97 ms mobile). `npm run test:m01:recovery` recorded successful desktop and mobile reads after restore, 74 tables, 8 assets, 279 migrations and rejection of corrupted and replayed artifacts. Artifact SHA-256 `4714d30fcb098145c9a3d88b7e665a975431ec1b5e5503f802598f115d46ee70`. Full PostgreSQL regression, independent review and Quality on the new commit remain pending.
 <!-- SECTION:NOTES:END -->
 

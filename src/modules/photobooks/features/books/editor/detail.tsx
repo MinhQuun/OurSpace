@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { BookCover, BookPresentation, type Presentation } from "../presentation/book-presentation";
+import presentationStyles from "../presentation/presentation.module.css";
 import styles from "../photobook-shared.module.css";
 import PhotobookCollaborationEditor from "./collaboration-editor";
 import PhotobookPublishedDraftEditor from "./published-draft-editor";
@@ -25,6 +27,9 @@ type TextElement = {
   typography?: unknown;
 };
 type BookDetail = {
+  presentation: Presentation | null;
+  created_at: string;
+  updated_at: string;
   id: string;
   title: string;
   description: string | null;
@@ -1198,6 +1203,13 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
         </p>
         <h1>{book.title}</h1>
         {book.description && <p className={styles.lede}>{book.description}</p>}
+        {book.presentation && (
+          <section aria-label="Tổng quan photobook" className={presentationStyles.overview}>
+            <BookCover mediaId={book.presentation.coverMediaId} title={book.title} />
+            <BookPresentation data={book.presentation} created={book.created_at}
+              updated={book.updated_at} count={book.pages.length} />
+          </section>
+        )}
         <p className={styles.privacy}>
           🔒{" "}
           {book.source === "published"

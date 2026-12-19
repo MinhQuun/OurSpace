@@ -2985,7 +2985,12 @@ test("photobook library creates a private book and hides it from another account
   }
 });
 
-test("Photobook creation defaults private and grants only the selected active partner", async ({ page, context }) => {
+test("Photobook creation defaults private and grants only the selected active partner", async ({ page, context, request }) => {
+  const { default: sharp } = await import("sharp");
+  const { localStorageToken } = await import("../../support/local-storage");
+  const coverKey = randomUUID();
+  const storage = `http://127.0.0.1:55435/object/media/${coverKey}`;
+  const storageHeaders = { Authorization: `Bearer ${localStorageToken()}`, "Content-Type": "application/octet-stream" };
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,
@@ -3041,9 +3046,31 @@ test("Photobook creation defaults private and grants only the selected active pa
     await expect(partnerPage.getByRole("heading", { name: "Không tìm thấy photobook", exact: true })).toBeVisible();
 
     await page.goto("/photobooks");
+    const image = await sharp({ create: { width: 30, height: 40, channels: 3, background: "#234567" } }).png().toBuffer();
+    const cover = (await db.query(
+      "SELECT app_internal.register_media($1,$2,'Bìa kỷ niệm','image/png','media',$3,$4,$5) AS id",
+      [createHash("sha256").update(ownerToken).digest("hex"), randomUUID(), coverKey, image.length, createHash("sha256").update(image).digest("hex")],
+    )).rows[0].id;
+    expect((await request.post(storage, { headers: storageHeaders, data: image })).ok()).toBe(true);
     await page.getByLabel("Tên photobook").fill("Chia sẻ với partner đang hoạt động");
+    await page.getByLabel("Chủ đề photobook").selectOption("warm");
+    await page.getByRole("button", { name: "Chọn ảnh bìa" }).click();
+    const choice = page.getByRole("button", { name: "Chọn làm bìa: Bìa kỷ niệm" });
+    await expect(choice).toBeVisible();
+    await choice.click();
     await page.getByRole("radio", { name: "Chia sẻ quyền chỉnh sửa" }).check();
-    const sharedResponse = page.waitForResponse((response) => response.url().endsWith("/api/photobooks") && response.request().method() === "POST");
+    const waitForCreation = () => page.waitForResponse((response) =>
+      response.url().endsWith("/api/photobooks") && response.request().method() === "POST");
+    const denied = waitForCreation();
+    await page.getByRole("button", { name: "Tạo photobook", exact: true }).click();
+    expect((await denied).status()).toBe(403);
+    await expect(page.getByText(/Không thể dùng ảnh bìa này/)).toBeVisible();
+    await expect(page.getByLabel("Tên photobook")).toHaveValue("Chia sẻ với partner đang hoạt động");
+    await db.query(
+      "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
+      [randomUUID(), cover, owner, partner, space],
+    );
+    const sharedResponse = waitForCreation();
     await page.getByRole("button", { name: "Tạo photobook", exact: true }).click();
     expect((await sharedResponse).status()).toBe(201);
     await expect(page).toHaveURL(/\/photobooks\/[0-9a-f-]+$/);
@@ -3052,7 +3079,28 @@ test("Photobook creation defaults private and grants only the selected active pa
     expect((await db.query("SELECT role,grantee_id FROM account_platform.resource_grants WHERE resource_id=$1 AND granted_by=$2 AND revoked_at IS NULL", [sharedBook, owner])).rows[0]).toEqual({ role: "editor", grantee_id: partner });
     await partnerPage.goto(`/photobooks/${encodeURIComponent(sharedBook)}`);
     await expect(partnerPage.getByRole("heading", { name: "Chia sẻ với partner đang hoạt động", exact: true })).toBeVisible();
+    const overview = partnerPage.getByRole("region", { name: "Tổng quan photobook" });
+    await expect(overview).toContainText("Ấm áp");
+    await expect(overview).toContainText("1 trang có thể xem");
+    await overview.getByText("Hoạt động gần đây").click();
+    await expect(overview.getByText(/Tạo sách ·/)).toBeVisible();
+    const coverImage = partnerPage.getByRole("img", { name: "Bìa sách Chia sẻ với partner đang hoạt động" });
+    await expect.poll(() => coverImage.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    await partnerPage.goto("/photobooks");
+    await expect(coverImage).toHaveJSProperty("src", new URL(`/api/media/preview/${cover}`, partnerPage.url()).href);
+    await db.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1", [cover]);
+    await partnerPage.reload();
+    await expect(partnerPage.getByRole("heading", { name: "Chia sẻ với partner đang hoạt động", exact: true })).toBeVisible();
+    await expect(coverImage).toHaveCount(0);
+    await partnerPage.goto(`/photobooks/${sharedBook}`);
+    await expect(overview.getByRole("img", { name: "Bìa mặc định" })).toBeVisible();
+    for (const path of ["/api/photobooks", `/api/photobooks/${sharedBook}`]) {
+      const response = await partnerPage.request.get(path);
+      expect(response.status()).toBe(200);
+      expect(await response.text()).not.toContain(cover);
+    }
   } finally {
+    await fetch(storage, { method: "DELETE", headers: storageHeaders });
     if (books.length) await db.query("UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [books]);
     await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [[ownerSession, partnerSession]]);
     await partnerContext?.close();

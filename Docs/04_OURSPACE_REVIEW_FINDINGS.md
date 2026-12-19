@@ -2,6 +2,10 @@
 
 ## Review Overview
 
+Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (9 in progress, 4 todo). `OS-5W9T7Y` adds M02 cover selection and authorized presentation metadata over `1d116c0b`. Focused desktop/mobile E2E passed 4/4. Local M01 E2E passed 38 with two opt-in probes skipped. Desktop and mobile recovery passed. Full PostgreSQL regression is running. Independent review and new Quality results are pending. `OS-VJZ305` AC1 reopened for missing initial grants. #718 covers `49c74e89` only. See [implementation checks](ReviewFindings/History/2026-12-19.md).
+
+### PB-11 checkpoint — 2026-12-18
+
 Quality [#718](https://github.com/MinhQuun/OurSpace/actions/runs/50267199371) passed on `49c74e89f82b09fe57e6247ea1ed3036cf873e03`. Five PB-11 task decisions are recorded in the [dated review](ReviewFindings/History/2026-12-18.md#pb-11-acceptance-by-criterion). **17 open** (13 in progress, 4 todo, 0 in review). The 114 tagged tasks plus five PB-11 tasks and two completed M01 tasks (`OS-RZCM4P`, `OS-PSYPXN`) give 121 total, 104 done. The earlier count of 119 omitted the last two. M02 integration tasks owned by Stage 04 are excluded. REV-0034/0035/0036 retain their recorded status. Stage 05 remains **IN_PROGRESS**.
 
 ### Earlier checkpoints
@@ -113,6 +117,7 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 - [Stage 05 review 2026-12-12](ReviewFindings/History/2026-12-12.md)
 - [Stage 05 review 2026-12-17](ReviewFindings/History/2026-12-17.md)
 - [Stage 05 review 2026-12-18](ReviewFindings/History/2026-12-18.md)
+- [Stage 05 review 2026-12-19](ReviewFindings/History/2026-12-19.md)
 
 ## Cách sử dụng
 

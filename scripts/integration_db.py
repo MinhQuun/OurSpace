@@ -4097,6 +4097,64 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background_choice(repeat('a',64),'{reset}','{book}','{page}',2,NULL,true);",self.database),page)
         self.assertEqual(sql(f"SELECT version::text||':'||(content ? 'background')||':'||(content->'elements'->0->>'emoji') FROM photobooks.pages WHERE id='{page}';",self.database),'3:false:❤️')
 
+    def check_photobook_cover_and_overview(self, owner, partner, space):
+        def query(statement):
+            return sql(statement, self.database)
+
+        query(f"""GRANT USAGE ON SCHEMA app_internal TO ourspace_runtime;
+            INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at)
+            VALUES ('{uuid.uuid4()}','{partner}',repeat('c',64),now()+interval '1 hour')""")
+        cover = query(f"""SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}',
+            'Cover','image/png','media','{uuid.uuid4()}',68,repeat('e',64))""")
+        command = uuid.uuid4()
+
+        def create(media, role='viewer', token='a', key=command):
+            return query(f"""SET ROLE ourspace_runtime;
+                SELECT app_internal.register_photobook_with_presentation(repeat('{token}',64),
+                '{key}','Cover test',NULL,'portrait','warm','blank-canvas','{role}','[]'::jsonb,'{media}')""")
+
+        # Neither a recipient nor the other account implicitly gains image access.
+        with self.assertRaises(subprocess.CalledProcessError):
+            create(cover)
+        with self.assertRaises(subprocess.CalledProcessError):
+            create(cover, 'private', 'c', uuid.uuid4())
+        self.assertEqual(query("SELECT count(*) FROM photobooks.photobooks WHERE title='Cover test'"), '0')
+        query(f"""INSERT INTO account_platform.resource_grants
+            (id,resource_id,granted_by,grantee_id,space_id,role)
+            VALUES ('{uuid.uuid4()}','{cover}','{owner}','{partner}','{space}','viewer')""")
+        book = create(cover)
+        self.assertEqual(create(cover), book)
+        with self.assertRaises(subprocess.CalledProcessError):
+            create(uuid.uuid4())
+        self.assertEqual(query(f"""SELECT count(*) FROM media_library.media_usage_links
+            WHERE consumer_resource_id='{book}' AND media_id='{cover}' AND usage_type='cover'"""), '1')
+
+        def presentation(token, source='current'):
+            result = query(f"""SET ROLE ourspace_runtime;
+                SELECT app_internal.photobook_presentation(repeat('{token}',64),'{book}','{source}')""")
+            return json.loads(result) if result else None
+
+        self.assertIsNone(presentation('c'))
+        self.assertEqual(presentation('a')['coverMediaId'], cover)
+        self.assertEqual(presentation('a')['collaborator']['role'], 'viewer')
+        query(f"SELECT app_internal.publish_photobook(repeat('a',64),'{uuid.uuid4()}','{book}',1,true)")
+        self.assertIsNone(presentation('c', 'draft'))
+        visible = presentation('c')
+        self.assertEqual(visible['theme'], 'warm')
+        self.assertEqual(visible['publicationVersion'], '1')
+        self.assertEqual(visible['coverMediaId'], cover)
+        self.assertEqual([item['action'] for item in visible['activity']], ['photobook.publish'])
+        query(f"UPDATE account_platform.resource_grants SET revoked_at=now() WHERE resource_id='{cover}'")
+        self.assertNotIn(cover, json.dumps(presentation('c')))
+        self.assertEqual(presentation('a')['coverMediaId'], cover)
+        with self.assertRaises(subprocess.CalledProcessError):
+            create(cover, 'private', 'c', uuid.uuid4())
+        query(f"UPDATE account_platform.resources SET deleted_at=now() WHERE id='{cover}'")
+        self.assertIsNone(presentation('a')['coverMediaId'])
+        with self.assertRaises(subprocess.CalledProcessError):
+            create(cover, 'private', 'a', uuid.uuid4())
+        self.assertEqual(create(cover), book)
+
     def test_m01_photobook_create_persists_supported_theme_idempotently(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
@@ -4131,6 +4189,7 @@ COMMIT;""",self.database)
         shared_book=sql(shared,self.database)
         self.assertEqual(sql(f"SELECT g.role||':'||g.grantee_id::text FROM account_platform.resource_grants g WHERE g.resource_id='{shared_book}' AND g.revoked_at IS NULL;",self.database),f'editor:{partner}')
         self.assertEqual(sql(shared,self.database),shared_book)
+        self.check_photobook_cover_and_overview(owner, partner, space)
         outsider='10000000-0000-4000-8000-000000000003'
         sql(f"INSERT INTO account_platform.accounts(id,state) VALUES ('{outsider}','active');",self.database)
         sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{outsider}',repeat('b',64),now()+interval '1 hour');",self.database)

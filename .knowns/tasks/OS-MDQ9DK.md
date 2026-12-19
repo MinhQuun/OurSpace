@@ -1,7 +1,7 @@
 ---
 id: OS-MDQ9DK
 title: Stage05.86 — implement canvas element copy paste and duplicate
-status: in-progress
+status: done
 priority: high
 labels:
   - stage05
@@ -10,7 +10,8 @@ labels:
   - canvas
   - clipboard
 createdAt: '2026-12-12T14:37:13.663Z'
-updatedAt: '2026-12-17T09:55:24.112Z'
+updatedAt: '2026-12-19T05:57:08.326Z'
+completedAt: '2026-12-19T05:57:08.326Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -32,7 +33,7 @@ Final independent audit at99224cd found approved M01 §2.4/PB-05/§6.5 core elem
 - [x] #1 Advanced UI copies, pastes and duplicates supported text/image/sticker/shape elements with new stable IDs and preserved supported content/style/layout on desktop/mobile.
 - [x] #2 Server commands reauthorize source/destination and linked media, prevent unauthorized cross-Page copying and retain exact idempotency under retry/concurrent changes.
 - [x] #3 Personal Undo/Redo reverses only the inserted element without changing source elements or peer changes; published snapshots and original media remain unchanged.
-- [ ] #4 Fresh PostgreSQL allow/deny/idempotency tests, authenticated desktop/mobile browser scenarios, required gates and independent review pass.
+- [x] #4 Fresh PostgreSQL allow/deny/idempotency tests, authenticated desktop/mobile browser scenarios, required gates and independent review pass.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -100,5 +101,7 @@ Quality #710 progress update: exact source `8d6bb3984927303d20e8f9c5aff238dc7f92
 
 
 2026-12-17 final CI checkpoint: Quality workflow #710 completed SUCCESS on exact source/test SHA 8d6bb3984927303d20e8f9c5aff238dc7f92c23b (workflow_dispatch, run 50020422345). All setup, lint/typecheck/unit/requirements/audits/build, general E2E, full PostgreSQL, Photobook and Diary privacy/responsive E2E, isolated M01 recovery, sharing, database/auth tests, and cleanup steps passed. No task AC or task status changed; broader Stage 05 P0 remains open.
+
+AC4 accepted for canvas copy. The December 14 independent AC1–3 approval and review through 074bce0b cover de76fb2a. Inspected the unchanged canvas-copy scenario and subsequent editor diff. Four test_m01_canvas_copy PostgreSQL regressions in #718 cover permission, serialized retries, session expiry, media and peer/publication preservation. Both browser projects exercise four independent IDs, persisted styles, cross-Page paste, exact history retry with one audit entry, Undo/Redo and stale source rejection. Both also passed in the new cover worktree. Other Canvas history operations remain separately tracked. Quality #718 (run 50267199371) passed on exact source/test 49c74e89f82b09fe57e6247ea1ed3036cf873e03. Acceptance covers this task only, with independent review scope as recorded above.
 <!-- SECTION:NOTES:END -->
 

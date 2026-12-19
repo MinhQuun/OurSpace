@@ -1,6 +1,10 @@
 # Stage 05 — M01 Photobook and Diary
 
-## Current checkpoint — 2026-12-18 — PB-11
+## Current checkpoint — 2026-12-19 — PB-02/03
+
+Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (9 in progress, 4 todo). `OS-5W9T7Y` adds M02 cover selection and authorized presentation metadata over `1d116c0b`. Focused desktop/mobile E2E passed 4/4. Local M01 E2E passed 38 with two opt-in probes skipped. Desktop and mobile recovery passed. Full PostgreSQL regression is running. Independent review and new Quality results are pending. `OS-VJZ305` AC1 reopened for missing initial grants. #718 covers `49c74e89` only.
+
+### PB-11 checkpoint — 2026-12-18
 
 Quality [#718](https://github.com/MinhQuun/OurSpace/actions/runs/50267199371) passed on `49c74e89f82b09fe57e6247ea1ed3036cf873e03`. Verified docs base `9013c226` on local and remote `master`. Stage 05 remains **IN_PROGRESS**. **17 open** (13 in progress, 4 todo, 0 in review). The 114 tagged tasks plus five PB-11 tasks and two completed M01 tasks (`OS-RZCM4P`, `OS-PSYPXN`) give 121 total, 104 done. The earlier count of 119 omitted the last two. M02 integration tasks owned by Stage 04 are excluded.
 
@@ -686,3 +690,15 @@ Fresh PostgreSQL tests passed both ordinary authorization/receipt/property prese
 ## PB-11 acceptance — 2026-12-18
 
 Quality [#718](https://github.com/MinhQuun/OurSpace/actions/runs/50267199371) passed on `49c74e89f82b09fe57e6247ea1ed3036cf873e03`. GitHub logs show 277 unit tests, 18 requirements checks and 116 PostgreSQL tests passing. Photobook passed 28 with two intentional probe skips, Diary 8, recovery 2 and sharing 2. The failure probe passed separately. See the [individual criteria and review record](../ReviewFindings/History/2026-12-18.md#pb-11-acceptance-by-criterion) for `OS-SBT0RV`, `OS-CES984`, `OS-HE7ZNY`, `OS-HXBW88` and `OS-8TFAJE`. No new independent review was performed.
+
+## Cover selection and Book presentation — 2026-12-19
+
+PB-02/03 on base 1d116c0b. Migration 0278 and the create form support an optional M02 image. The transaction checks the current audience, rejects a changed cover on replay and never grants media access. Library and Overview recheck image authorization, show theme, participants, dates, page count and publication version, and limit reader activity to publication. Local migration and focused PostgreSQL test passed 1/1 (denial, rollback, replay, viewer isolation, revocation and deletion). Authenticated Playwright against ourspace_stage05_cover_20261218_01 passed 4/4 across desktop and mobile including actual PNG delivery and post-revocation API checks. Unit 278/278, requirements 18/18, lint, typecheck and build (111 pages) passed. AC2 remains checked and task remains in progress.
+
+On the uncommitted worktree based on `1d116c0b`, `npx playwright test --config playwright.media.config.ts e2e/photobooks --reporter=list` against fresh synthetic `ourspace_stage05_cover_20261219_final01` passed 38 tests (19 desktop and 19 mobile) in 4.7 minutes with zero failures. The two opt-in CI failure propagation probes were skipped. AC40 peer updates arrived within two seconds in 40/40 samples per project (local p95 218.06 ms desktop and 109.97 ms mobile). `npm run test:m01:recovery` recorded successful desktop and mobile reads after restore, 74 tables, 8 assets, 279 migrations and rejection of corrupted and replayed artifacts. Artifact SHA-256 `4714d30fcb098145c9a3d88b7e665a975431ec1b5e5503f802598f115d46ee70`. Full PostgreSQL regression, independent review and Quality on the new commit remain pending.
+
+Checks used `npm run lint`, `npm run typecheck`, `npm test`, `npm run test:requirements`, `npm run build`, `python -m unittest discover -s scripts -p integration_db.py -k test_m01_photobook_create_persists_supported_theme_idempotently -v` and Playwright with `playwright.media.config.ts` for library discovery and private/shared creation. The isolated lint rerun passed after a concurrent Playwright cleanup removed `test-results` during one scan. The local worktree includes unrelated edits excluded from the milestone. See [review history](../ReviewFindings/History/2026-12-19.md).
+
+- Accepted `OS-VQCVJK`, `OS-W9V7EB`, `OS-H2WRJX` and `OS-MDQ9DK` individually against previous scoped approvals, the relevant source and [Quality #718](https://github.com/MinhQuun/OurSpace/actions/runs/50267199371) on `49c74e89`. See [per-task evidence](../ReviewFindings/History/2026-12-19.md#individual-decisions-on-quality-718). Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (9 in progress, 4 todo).
+
+- `OS-VJZ305` remains open. Reproduced the missing initial permission entry for both an editor and a viewer. A [database-only trial](../ReviewFindings/History/2026-12-19.md#creation-time-permission-history) passed on synthetic records. The tracked correction and browser checks belong to the following PB-12 milestone. The pre-push history scan inspected 5,734 blobs with zero credential-pattern matches. Manual binary review identified the existing reference video and contact sheet.

@@ -8,9 +8,12 @@ import {
   getPhotobookTemplates,
   templateFitsOrientation,
 } from "@/modules/photobooks/features/books/templates/catalog";
+import { BookCover, BookPresentation, type Presentation } from "../presentation/book-presentation";
+import CoverPicker from "../presentation/cover-picker";
 import styles from "../photobook-shared.module.css";
 
 type Book = {
+  presentation: Presentation | null;
   id: string;
   title: string;
   description: string | null;
@@ -52,6 +55,7 @@ export default function PhotobookLibrary() {
   const [titleError, setTitleError] = useState("");
   const [orientation, setOrientation] =
     useState<Book["orientation"]>("portrait");
+  const [coverMediaId, setCoverMediaId] = useState<string | null>(null);
   const [theme, setTheme] = useState<"classic" | "warm" | "minimal">("classic");
   const [templateId, setTemplateId] = useState("blank-canvas");
   const [shareRole, setShareRole] = useState<"private" | "viewer" | "commenter" | "editor">("private");
@@ -123,6 +127,7 @@ export default function PhotobookLibrary() {
       orientation,
       theme,
       templateId,
+      coverMediaId,
       shareRole,
     });
     if (retry.current.payload !== payload)
@@ -143,7 +148,9 @@ export default function PhotobookLibrary() {
       if (!response.ok) {
         setError(
           response.status === 403
-            ? "Không thể chia sẻ sách. Hãy kiểm tra trạng thái ghép đôi và thử lại."
+            ? coverMediaId
+              ? "Không thể dùng ảnh bìa này. Hãy kiểm tra quyền xem ảnh của người đọc và trạng thái ghép đôi, hoặc chọn bìa mặc định."
+              : "Không thể chia sẻ sách. Hãy kiểm tra trạng thái ghép đôi và thử lại."
             : errorMessage(response.status),
         );
         return;
@@ -154,6 +161,7 @@ export default function PhotobookLibrary() {
       setDescription("");
       setOrientation("portrait");
       setTheme("classic");
+      setCoverMediaId(null);
       setTemplateId("blank-canvas");
       setShareRole("private");
       setMessage(shareRole === "private" ? "Photobook riêng tư đã được tạo." : "Photobook đã được tạo và chia sẻ với người đồng hành.");
@@ -356,6 +364,7 @@ export default function PhotobookLibrary() {
               onChange={(event) => setDescription(event.target.value)}
             />
           </label>
+          <CoverPicker selected={coverMediaId} choose={setCoverMediaId} disabled={saving} />
           <fieldset className={styles.orientation}>
             <legend>Khổ trang</legend>
             <label>
@@ -553,13 +562,7 @@ export default function PhotobookLibrary() {
           <ul className={styles.bookGrid}>
             {visibleBooks.map((book) => (
               <li className={styles.bookCard} key={book.id}>
-                <div
-                  className={`${styles.cover} ${book.orientation === "landscape" ? styles.landscape : ""}`}
-                  aria-hidden="true"
-                >
-                  <span>OUR SPACE</span>
-                  <i>✳</i>
-                </div>
+                <BookCover mediaId={book.presentation?.coverMediaId} title={book.title} />
                 <div className={styles.bookInfo}>
                   <div className={styles.titleRow}>
                     <h3>{book.title}</h3>
@@ -577,10 +580,14 @@ export default function PhotobookLibrary() {
                     <p className={styles.description}>{book.description}</p>
                   )}
                   <p className={styles.meta}>
-                    {book.orientation === "portrait" ? "Khổ dọc" : "Khổ ngang"} · {book.owner_display_name}
-                    {" · "}{book.readable_page_count} trang có thể xem
-                    {" · "}Cập nhật {new Date(book.updated_at).toLocaleDateString("vi-VN")}
+                    {book.orientation === "portrait" ? "Khổ dọc" : "Khổ ngang"}
                   </p>
+                  {book.presentation ? (
+                    <BookPresentation data={book.presentation} created={book.created_at}
+                      updated={book.updated_at} count={book.readable_page_count} />
+                  ) : (
+                    <p>{book.owner_display_name} · {book.readable_page_count} trang có thể xem</p>
+                  )}
                   <Link
                     className={styles.openLink}
                     href={`/photobooks/${encodeURIComponent(book.id)}`}

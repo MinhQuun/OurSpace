@@ -1,7 +1,7 @@
 ---
 id: OS-H2WRJX
 title: Stage05.99 — complete M01 asset picker album and multiple selection workflow
-status: in-progress
+status: done
 priority: high
 labels:
   - stage05
@@ -9,7 +9,8 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:23.312Z'
-updatedAt: '2026-12-17T09:55:16.124Z'
+updatedAt: '2026-12-19T05:56:48.562Z'
+completedAt: '2026-12-19T05:56:48.562Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -28,7 +29,7 @@ PB09 §5.11 requires album browsing/filter and multi-item selection. Current M01
 - [x] #1 Authorized album browsing, search and filters show only media the current account/session may read, including correct empty and unavailable states.
 - [x] #2 Users can preview and select multiple media items and explicitly confirm adding the selected items to the current Page.
 - [x] #3 When a selected private source is placed in a shared book, the existing scope warning and confirmation apply; each placement remains idempotent and a partial failure identifies successful/failed items and supports retry without duplicating successes.
-- [ ] #4 Desktop/mobile E2E and database/API evidence covers authorized albums, denied private media, multi-selection, confirmation, partial failure and retry; independent review and final-source gates pass.
+- [x] #4 Desktop/mobile E2E and database/API evidence covers authorized albums, denied private media, multi-selection, confirmation, partial failure and retry; independent review and final-source gates pass.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -82,5 +83,7 @@ Quality #710 progress update: exact source `8d6bb3984927303d20e8f9c5aff238dc7f92
 
 
 2026-12-17 final CI checkpoint: Quality workflow #710 completed SUCCESS on exact source/test SHA 8d6bb3984927303d20e8f9c5aff238dc7f92c23b (workflow_dispatch, run 50020422345). All setup, lint/typecheck/unit/requirements/audits/build, general E2E, full PostgreSQL, Photobook and Diary privacy/responsive E2E, isolated M01 recovery, sharing, database/auth tests, and cleanup steps passed. No task AC or task status changed; broader Stage 05 P0 remains open.
+
+AC4 accepted for Page media selection. The December 14 AC1–3 approval and follow-up review through 074bce0b cover the picker in 8c9b7fc1. Page media controls are unchanged through 49c74e89. Checked the delayed search interlock, album/tag filtering and desktop/mobile batch case. A lost committed share and partial placement reuse the exact two original commands and yield one shared image, one copy and zero private originals. The peer receives 404 for the original and 200 for the authorized copy. PostgreSQL includes test_m01_private_page_media_requires_explicit_share_or_copy. Quality #718 (run 50267199371) passed on exact source/test 49c74e89f82b09fe57e6247ea1ed3036cf873e03. Acceptance covers this task only, with independent review scope as recorded above.
 <!-- SECTION:NOTES:END -->
 

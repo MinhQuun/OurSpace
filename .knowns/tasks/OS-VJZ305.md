@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:33.189Z'
-updatedAt: '2026-12-17T09:55:18.885Z'
+updatedAt: '2026-12-19T06:08:25.590Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -25,7 +25,7 @@ PB12 §5.14 requires permission-change history. Current shared PermissionPanel/S
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [x] #1 The Book owner can read a chronological history of Book grant/revoke, publish-permission and Page access-mode changes for that Book; non-owners and other modules cannot read it.
+- [ ] #1 The Book owner can read a chronological history of Book grant/revoke, publish-permission and Page access-mode changes for that Book; non-owners and other modules cannot read it.
 - [x] #2 History entries identify the changed permission type, affected Book/Page or grantee, and timestamp using current supported data, without exposing private Page content or unrelated audit events.
 - [x] #3 Synthetic PostgreSQL/API tests cover Book owner allow, non-owner deny, supported permission event types, pagination/empty state, and isolation from unrelated resource/module events.
 - [ ] #4 Authenticated desktop/mobile UI presents the owner history and its empty/loading/error states; targeted lint/typecheck/build and independent final-source review/CI pass.
@@ -74,5 +74,7 @@ Quality #710 progress update: exact source `8d6bb3984927303d20e8f9c5aff238dc7f92
 
 
 2026-12-17 final CI checkpoint: Quality workflow #710 completed SUCCESS on exact source/test SHA 8d6bb3984927303d20e8f9c5aff238dc7f92c23b (workflow_dispatch, run 50020422345). All setup, lint/typecheck/unit/requirements/audits/build, general E2E, full PostgreSQL, Photobook and Diary privacy/responsive E2E, isolated M01 recovery, sharing, database/auth tests, and cleanup steps passed. No task AC or task status changed; broader Stage 05 P0 remains open.
+
+2026-12-19 — PB-12 regression after 0277. A fresh synthetic editor Book (legacy signature) and viewer Book (0278 cover signature) each had one active grant and zero owner history entries. The 0264 read requires an M10 permission event. Registration instead stores the Book ID in a photobook.register.presentation receipt. A disposable database trial joined the actual registration audit to the original grant, restricted to the owner and Book creation window. Each history then returned one entry. Partner denial, revoke, exact creation retry without resurrecting access, regrant as viewer, distinct event IDs and offset pagination passed. This experiment is outside the current source. AC1 reopened pending a tracked migration and regression coverage. AC4 and independent review remain pending.
 <!-- SECTION:NOTES:END -->
 
