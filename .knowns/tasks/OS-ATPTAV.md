@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:11.537Z'
-updatedAt: '2026-12-19T14:26:31.973Z'
+updatedAt: '2026-12-19T18:48:07.189Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -28,7 +28,7 @@ M01 §§6.5/8.8 PB07 AC21 requires safe personal undo. Current CanvasHistoryKind
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Each session can undo and redo typography, shape style, sticker replacement and page backgrounds through authorized versioned commands. Unrelated collaborator fields are preserved.
-- [ ] #2 Undo and redo creation or deletion of supported core elements with correct identity, order, media usage and provenance. Refuse unsafe reversal after another session changes the target.
+- [x] #2 Undo and redo creation or deletion of supported core elements with correct identity, order, media usage and provenance. Refuse unsafe reversal after another session changes the target.
 - [ ] #3 Retain the exact command on ambiguous transport errors. Reject stale, unauthorized or deleted targets with a clear recovery path, protect local drafts and preserve existing layout, transform, state, crop, copy, image style and collaborative text histories.
 - [ ] #4 Authenticated two-session desktop/mobile, API and PostgreSQL evidence proves safe propagation, conflicts, replay and revocation on final source. Independent review and Quality pass.
 <!-- AC:END -->
@@ -55,5 +55,28 @@ OS-ATPTAV AC2–3, PB-07 §§6.5/8.8, AC-21/32. Keep image removal on the M02 un
 OS-ATPTAV over a66f6cc7 through migration 0280. Formatting of six source files, lint, typecheck, 288/288 unit, 18/18 requirements, history scan and production build passed. Fresh M01 finished in 4.7 minutes with 20 desktop and 20 mobile passes including Owner/Editor Undo, revocation after lease acquisition, lost response replay and stale creation refusal. The two CI failure propagation probes were skipped locally. AC-40 delivered 40/40 within two seconds for each browser (p95 107.02 ms desktop, 211.21 ms mobile). Independent review and exact-source Quality remain pending. Separate local media recovery work on migration 0281 is excluded. Its first integration run denied the revoked audience but the historical count assertion failed after a second unlink of the same image. Rechecking by placement.
 
 Separate uncommitted migration 0281 and test. PostgreSQL passed the page-media lifecycle integration on a fresh database in 17.474 seconds. The first image has two revoked links because it was restored once then removed again. The second has one. No active usage remains. The test checks both counts by placement, exact payload and order, unchanged source, single active usage after replay, rejection of another actor and revocation of reader access. Picker integration, the full database suite, review and exact-source CI remain pending. The PB-07 appearance and layer commit excludes the SQL and database test.
+
+Verified ab48b051dc30cf5c13cc5853f3a3114689201fe0 on HEAD, origin/master and GitHub master. Read back the feat(m01) subject, Stage 05.95 and Related mapping against history and verified all 19 committed paths including the five reports. Local 288 unit, 18 requirements and 40 authenticated M01 cases passed, two CI-only probes skipped. Quality #723 is running and #724 pending in the same concurrency group. Dispatch for ab48b051 waits for #724 to start to preserve its pending run. No task or finding closed. Migration 0281 remains local.
+
+OS-ATPTAV working tree over ab48b051. Connected image placement and removal to per-Page Canvas history. The authenticated shared-copy and original-image picker scenarios passed 2/2 on desktop/mobile after a production build. A dropped unlink response replayed the same command. Restoration preserved original order, variant, copy provenance, privacy of the source and one active usage per placement. Migration 0281 remains local. Full PostgreSQL, M01, independent review and exact-source CI still pending.
+
+Quality #723 passed on a11ec89271714f9fd5a7467a9e407e412d2dc881, including PostgreSQL, M01 authenticated browser checks and recovery. Quality #724 is running on a66f6cc7fb7cab9bb213ccedecefa6e2804940c6. Quality #725 dispatched on master via ego-browser, pending on ab48b051dc30cf5c13cc5853f3a3114689201fe0. Local 0281 is excluded from these runs. No finding or task closed.
+
+On local 0281 the first fresh M01 suite passed 38, failed 2 and skipped the two CI-only probes. Desktop and mobile failed the same image-style recovery assertion. An actor can now obtain a recovery lease for a removed image. The pending style command incorrectly treated this lease as proof that the image was still present. Recheck the live Page before resending, retain the original command and unrelated drafts, and explicitly verify the removed target receives no second style write. No changes to acceptance or finding status.
+
+OS-ATPTAV local source over ab48b051 with migration 0281. After a fresh build both image-style regression cases and both image picker cases passed (4/4, 35.7 seconds). Before retrying a sent style change, the editor verifies that the image still exists in the live Page. It preserves the original command and unrelated draft. The strengthened test counts requests and confirms no second style write after removal. Full rerun and independent acceptance remain open.
+
+Local migration 0281 rerun. The long desktop Book scenario timed out at image removal after PDF. The rendered editor reported that another session was editing the layer. Added explicit checks for an active database lease and the acquire response before waiting for the unlink. Separately, PB-06 SQL in a rollback-only experiment mapped four template constructors, preserved neighboring text, handled duplicate placement, Undo and Redo, and retained exactly one active usage. No template migration deployed or acceptance claimed.
+
+Both previously failing style retry cases passed in the full rerun. That run ended with 39 passes, one desktop timeout after PDF and two skipped CI probes. The focused Book scenario now checks lease availability, acquisition and the actual DELETE response with independent time limits. It passed on desktop and mobile in 1.1 minutes and observed zero active leases before removal on both. Original contention was not reproduced. The new full M01 run and full database suite are pending.
+
+Local npm run test:db completed successfully with 116/116 in 1451.406 seconds plus WebSocket checks on the image recovery schema over ab48b051. The image lifecycle case confirms exact payload, ordinal, original asset retention and usage accounting across removal, restore, replay and revoked readership. The additional template experiment used a different database and was rolled back. Typecheck and targeted lint passed with the lease checks. Full M01 rerun, independent review and exact-source Quality remain pending.
+
+Verified Quality #724 on a66f6cc7fb7cab9bb213ccedecefa6e2804940c6 and Quality #725 on ab48b051dc30cf5c13cc5853f3a3114689201fe0. The latter matches HEAD, origin/master and GitHub master before the 0281 commit. Recounted Knowns and checked 13 open M01 tasks.
+
+Local 0281 passed lint, typecheck, build, 288 unit tests, 18 requirements, 116 PostgreSQL integration tests and WebSocket checks. Fresh authenticated M01 ran in 5.3 minutes with 20 desktop and 20 mobile passes and two CI-only probes skipped. Both browsers delivered 40/40 within two seconds (p95 226.22 and 223.73 ms). Both removal-style regressions and the post-PDF unlink passed. Neither device observed an active lease before unlink in this run. The initial desktop contention did not recur.
+
+Migration 0282, Simple UI, route, service and their tests are separate work and excluded from the 0281 milestone. Independent review and exact-source CI for 0281 remain pending. No task closed or finding changed.
+AC2 demonstrated locally for sticker, shape, text and image layers. AC3 and AC4 remain open for full coverage and independent acceptance.
 <!-- SECTION:NOTES:END -->
 

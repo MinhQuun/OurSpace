@@ -2,7 +2,7 @@
 
 ## Review Overview
 
-Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (11 in progress, 2 todo). [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) passed on verified `7ebc8853` after the #719 and #720 Publish failures. DI-04 AC1–3 passed locally with full M01 38 passed and two CI-only skips. [Quality #722](https://github.com/MinhQuun/OurSpace/actions/runs/50494964038) passed on verified `2dc55afa` (Reader 4/4 locally). [Quality #723](https://github.com/MinhQuun/OurSpace/actions/runs/50495255882) is running on verified `a11ec892` (Diary, local PostgreSQL 116/116 through migration 0280). [Quality #724](https://github.com/MinhQuun/OurSpace/actions/runs/50497342959) pending on verified `a66f6cc7`. PB-03 role checks 6/6 and M01 38 passed locally, two CI-only probes skipped. Canvas history AC1 passed on the rebuilt source (288 unit, 18 requirements and fresh M01 40 passed with two CI-only skips, including two-account revocation). Separate 0281 image recovery integration 1/1 locally. Independent review pending. See [implementation checks](ReviewFindings/History/2026-12-19.md).
+Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (12 in progress, 1 todo). [Quality #724](https://github.com/MinhQuun/OurSpace/actions/runs/50497342959) passed on `a66f6cc7` (Overview) and [Quality #725](https://github.com/MinhQuun/OurSpace/actions/runs/50499483946) passed on verified `ab48b051` (Canvas history). Local image recovery through 0281 passed 116 PostgreSQL tests, 288 unit tests, 18 requirements and 40 authenticated M01 cases with two CI-only skips. Separate Simple template API and helper checks passed 59 tests. UI integration and independent review remain open. See [implementation checks](ReviewFindings/History/2026-12-20.md).
 
 ### PB-11 checkpoint — 2026-12-18
 
@@ -117,6 +117,7 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 - [Stage 05 review 2026-12-12](ReviewFindings/History/2026-12-12.md)
 - [Stage 05 review 2026-12-17](ReviewFindings/History/2026-12-17.md)
 - [Stage 05 review 2026-12-18](ReviewFindings/History/2026-12-18.md)
+- [Stage 05 review 2026-12-20](ReviewFindings/History/2026-12-20.md)
 - [Stage 05 review 2026-12-19](ReviewFindings/History/2026-12-19.md)
 
 ## Cách sử dụng

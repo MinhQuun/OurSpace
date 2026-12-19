@@ -245,7 +245,9 @@ test("image appearance preserves drafts, peer geometry, and exact history retrie
     if (await editor.getByRole("button", { name: "Đóng", exact: true }).isVisible())
       await editor.getByRole("button", { name: "Đóng", exact: true }).click();
     await setOpacity(80);
+    let unresolvedWrites = 0;
     await page.route(`**${path}`, async (route) => {
+      unresolvedWrites++;
       const response = await route.fetch();
       expect(response.status()).toBe(200);
       await route.fulfill({ status: 503, json: { error: "synthetic response loss" } });
@@ -261,6 +263,7 @@ test("image appearance preserves drafts, peer geometry, and exact history retrie
     expect(removed.status()).toBe(200);
     await editor.getByRole("button", { name: "Thử lại lần lưu kiểu ảnh" }).click();
     await expect(editor.getByRole("status").filter({ hasText: "Không thể xác nhận quyền sửa ảnh" })).toBeVisible();
+    expect(unresolvedWrites).toBe(1);
     page.once("dialog", (dialog) => dialog.accept());
     await editor.getByRole("button", { name: "Bỏ yêu cầu kiểu ảnh đang chờ và đồng bộ" }).click();
     await expect(editor.getByRole("button", { name: "Thử lại lần lưu kiểu ảnh" })).toHaveCount(0);

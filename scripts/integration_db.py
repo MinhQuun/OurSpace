@@ -6089,6 +6089,7 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{page}' AND revoked_at IS NULL;",self.database),'2')
         remove_command=str(uuid.uuid4())
         remove_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database))
+        before_remove=json.loads(sql(f"SELECT content->'elements' FROM photobooks.pages WHERE id='{page}';",self.database))
         remove_sql=f"SET ROLE {role}; SELECT app_internal.unlink_photobook_page_media(repeat('a',64),'{remove_command}','{book}','{page}',{remove_version},'{element}',true);"
         self.assertEqual(sql(remove_sql,self.database),page)
         self.assertEqual(sql(remove_sql,self.database),page)
@@ -6102,6 +6103,34 @@ COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.unlink_photobook_page_media(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{remove_version},'{second_element}',true);",self.database)
 
+        # Undo must restore the exact image at its old ordinal, with one new
+        # usage. A revoked reader grant must block recovery, even for Owner.
+        sql(f"GRANT EXECUTE ON FUNCTION app_internal.acquire_photobook_element_edit_lease(text,uuid,uuid,uuid,text), app_internal.restore_photobook_canvas_element(text,uuid,uuid,uuid,bigint,uuid,boolean,uuid,text) TO {role};",self.database)
+        recovery_version=remove_version+1
+        lease_hash=hashlib.sha256(secrets.token_bytes(32)).hexdigest()
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT acquired::text FROM app_internal.acquire_photobook_element_edit_lease(repeat('a',64),'{book}','{page}','{element}','{lease_hash}');",self.database),'true')
+        undo_command=str(uuid.uuid4())
+        undo_sql=f"SET ROLE {role}; SELECT app_internal.restore_photobook_canvas_element(repeat('a',64),'{undo_command}','{book}','{page}',{recovery_version},'{remove_command}',true,'{element}','{lease_hash}');"
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(undo_sql.replace("repeat('a',64)", "repeat('b',64)"),self.database)
+        revoked=sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND grantee_id='{partner}' AND revoked_at IS NULL RETURNING id;",self.database)
+        self.assertTrue(revoked)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(undo_sql,self.database)
+        self.assertEqual(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database),str(recovery_version))
+        usage_count=f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{page}' AND placement_id='{element}' AND media_id='{media}' AND revoked_at IS NULL;"
+        self.assertEqual(sql(usage_count,self.database),'0')
+        self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{media}');",self.database),'f')
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{media}','{owner}','{partner}','{space}','viewer');",self.database)
+        self.assertEqual(sql(undo_sql,self.database),page)
+        self.assertEqual(sql(undo_sql,self.database),page)
+        self.assertEqual(sql(usage_count,self.database),'1')
+        self.assertEqual(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database),str(recovery_version+1))
+        self.assertEqual(json.loads(sql(f"SELECT content->'elements' FROM photobooks.pages WHERE id='{page}';",self.database)),before_remove)
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.photobook_canvas_element_recovery WHERE delete_command_id='{remove_command}';",self.database),'0')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.unlink_photobook_page_media(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{recovery_version+1},'{element}',true);",self.database),page)
+        self.assertEqual(sql(usage_count,self.database),'0')
+
         # Book Editors cannot write a private Page until the Page Editor grant is current.
         sql(f"UPDATE photobooks.pages SET access_mode='private' WHERE id='{page}';",self.database)
         private_page_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database))
@@ -6113,7 +6142,17 @@ COMMIT;""",self.database)
         trashed_remove_command=str(uuid.uuid4())
         trashed_remove_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database))
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.unlink_photobook_page_media(repeat('b',64),'{trashed_remove_command}','{book}','{page}',{trashed_remove_version},'{second_element}',true);",self.database),page)
-        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{page}' AND placement_id IN ('{element}','{second_element}') AND revoked_at IS NOT NULL;",self.database),'2')
+        # The first placement was unlinked, restored once and unlinked again.
+        # The other was removed once after the source was trashed.
+        revoked_counts=json.loads(sql(f"""
+          SELECT jsonb_object_agg(placement_id, removed) FROM (
+            SELECT placement_id, count(*) AS removed FROM media_library.media_usage_links
+            WHERE consumer_resource_id='{page}' AND revoked_at IS NOT NULL
+            GROUP BY placement_id
+          ) history;
+        """,self.database))
+        self.assertEqual(revoked_counts,{element:2,second_element:1})
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{page}' AND revoked_at IS NULL;",self.database),'0')
         self.assertEqual(json.loads(sql(f"SELECT content->'elements' FROM photobooks.pages WHERE id='{page}';",self.database)),[])
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.binary_objects WHERE resource_id='{media}' AND purpose='original';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id IN ('{remove_command}','{trashed_remove_command}');",self.database),'2')

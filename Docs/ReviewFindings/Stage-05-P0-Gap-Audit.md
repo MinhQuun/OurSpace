@@ -1,8 +1,8 @@
 # Stage 05 — remaining approved P0 scope audit
 
-## Current checkpoint — 2026-12-19 — Canvas, permissions and Diary
+## Current checkpoint — 2026-12-20 — Image recovery and Simple templates
 
-Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (11 in progress, 2 todo). [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) passed on verified `7ebc8853` after the #719 and #720 Publish failures. DI-04 AC1–3 passed locally with full M01 38 passed and two CI-only skips. [Quality #722](https://github.com/MinhQuun/OurSpace/actions/runs/50494964038) passed on verified `2dc55afa` (Reader 4/4 locally). [Quality #723](https://github.com/MinhQuun/OurSpace/actions/runs/50495255882) is running on verified `a11ec892` (Diary, local PostgreSQL 116/116 through migration 0280). [Quality #724](https://github.com/MinhQuun/OurSpace/actions/runs/50497342959) pending on verified `a66f6cc7`. PB-03 role checks 6/6 and M01 38 passed locally, two CI-only probes skipped. Canvas history AC1 passed on the rebuilt source (288 unit, 18 requirements and fresh M01 40 passed with two CI-only skips, including two-account revocation). Separate 0281 image recovery integration 1/1 locally. Independent review pending.
+Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (12 in progress, 1 todo). [Quality #724](https://github.com/MinhQuun/OurSpace/actions/runs/50497342959) passed on `a66f6cc7` (Overview) and [Quality #725](https://github.com/MinhQuun/OurSpace/actions/runs/50499483946) passed on verified `ab48b051` (Canvas history). Local image recovery through 0281 passed 116 PostgreSQL tests, 288 unit tests, 18 requirements and 40 authenticated M01 cases with two CI-only skips. Separate Simple template API and helper checks passed 59 tests. UI integration and independent review remain open.
 
 [Individual decisions](History/2026-12-19.md#individual-decisions-on-quality-718) now cover Diary authoring, orientation, multi-select picker and canvas copy. The [registration history regression](History/2026-12-19.md#creation-time-permission-history) reproduced on both signatures.
 
@@ -17,15 +17,15 @@ The 114 tagged tasks plus five PB-11 tasks and two additional M01 tasks make 121
 | Selection presence | OS-02C158 | Final visibility, reconnect and revoke evidence with independent review |
 | Publish readiness | OS-0S5FV9 | Verify saved and disconnected peer states after the Canvas fix |
 | Reader and PDF sources | OS-1KPFX2 | Verify Draft and Published selection and private Page filtering on final code |
-| Cover and Overview | OS-5W9T7Y | AC1–4 locally verified. Independent review and current-source Quality for the four roles remain open |
+| Cover and Overview | OS-5W9T7Y | AC1–4 and Quality #724 passed. Independent review and final-source confirmation remain open |
 | Draft revisions | OS-AE2ZY7 | Confirm preview, restore and recovery against the current source |
 | Library | OS-C2Y8JS | Independent review and current-source confirmation of search and Duplicate Book |
-| Diary snapshot | OS-DP97R3 | Independent review and Quality on the confirmed destination workflow |
+| Diary snapshot | OS-DP97R3 | Quality #723 passed on a11ec892. Independent review and final-source confirmation remain open |
 | Canvas text | OS-M35RJ0 | Verify co-editing, reconnect and per-user text history on the current source |
 | Permission history | OS-VJZ305 | Verify creation-time grants, owner-only access, retry and pagination |
 | Backgrounds and stickers | OS-WPBWQF | Review and CI for the integrated implementation including Reader and PDF |
-| Personal Undo | OS-ATPTAV | AC1 passed locally. Two-account stale creation and revoked Undo passed on desktop and mobile. Image placement, remaining conflict evidence, review and exact-source CI remain open. |
-| Simple templates | OS-GSC7NB | Todo. Edit individual slots and replace a photo without losing layer identity |
+| Personal Undo | OS-ATPTAV | Quality #725 passed on appearance and layer history. Image recovery passed PostgreSQL and full M01 locally. Independent review and exact-source CI for 0281 remain open |
+| Simple templates | OS-GSC7NB | In progress. Identify individual slots and preserve Advanced layers through Simple photo and text editing |
 | Diary Timeline | OS-XWRYBP | Todo. Search, detail, sharing, lifecycle and retained edit history |
 
 All open rows require the applicable final tests and independent review before acceptance.

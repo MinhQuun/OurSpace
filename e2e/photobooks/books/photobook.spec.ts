@@ -2628,11 +2628,29 @@ test("photobook library creates a private book and hides it from another account
       "UPDATE app_internal.pairing_request_budgets SET window_started_at=clock_timestamp()-interval '61 seconds' WHERE account_id=$1 AND action='photobook_read'",
       [owner],
     );
-    const unlinkResponse = page.waitForResponse((response) =>
-      response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/media/${placedElement!.id}`) && response.request().method() === "DELETE",
-    );
-    await page.getByRole("button", { name: "Gỡ ảnh khỏi trang 1" }).click();
-    expect((await unlinkResponse).status()).toBe(200);
+    const activeImageLeases = async () => Number((await db.query(
+      "SELECT count(*) FROM photobooks.photobook_element_edit_leases WHERE page_id=$1 AND element_id=$2 AND expires_at>clock_timestamp()",
+      [pageId, placedElement!.id],
+    )).rows[0].count);
+    const remaining = await activeImageLeases();
+    console.info("[photobook-e2e] live image leases before unlink", remaining);
+    await expect.poll(activeImageLeases, { timeout: 25_000 }).toBe(0);
+    const [leaseForRemoval, unlinkResponse] = await Promise.all([
+      page.waitForResponse((response) =>
+        response.url().endsWith(`/elements/${placedElement!.id}/lease`) && response.request().method() === "POST",
+        { timeout: 15_000 },
+      ).then((response) => {
+        expect(response.status(), "image unlink lease").toBe(200);
+        return response;
+      }),
+      page.waitForResponse((response) =>
+        response.url().endsWith(`/api/photobooks/${bookId}/pages/${pageId}/media/${placedElement!.id}`) && response.request().method() === "DELETE",
+        { timeout: 15_000 },
+      ),
+      page.getByRole("button", { name: "Gỡ ảnh khỏi trang 1" }).click(),
+    ]);
+    expect(leaseForRemoval.ok()).toBe(true);
+    expect(unlinkResponse.status()).toBe(200);
     await expect(page.getByRole("img", { name: "Ảnh trong photobook" })).toHaveCount(0);
     expect((await db.query("SELECT count(*)::int AS count FROM media_library.media_usage_links WHERE id IN (SELECT id FROM media_library.media_usage_links WHERE consumer_resource_id=$1 AND placement_id=$2) AND revoked_at IS NOT NULL", [pageId, placedElement!.id])).rows[0].count).toBe(1);
     expect((await db.query("SELECT count(*)::int AS count FROM app_internal.binary_objects WHERE resource_id=$1 AND purpose='original'", [mediaId])).rows[0].count).toBe(1);
@@ -3480,6 +3498,49 @@ test("Photobook media picker requires explicit privacy choices and honors revoca
     expect((await db.query("SELECT source_media_id FROM media_library.media_copy_sources WHERE copy_id=$1", [copyId])).rows[0].source_media_id).toBe(copySource.id);
     expect((await db.query("SELECT app_internal.can_read_resource($1,$2) AS can_read", [hashes[1], copySource.id])).rows[0].can_read).toBe(false);
     expect((await db.query("SELECT app_internal.can_read_resource($1,$2) AS can_read", [hashes[1], copyId])).rows[0].can_read).toBe(true);
+
+    const imageHistory = async (name: string, method: "DELETE" | "POST", path: string) => {
+      const [result] = await Promise.all([
+        page.waitForResponse((r) => r.url().endsWith(path) && r.request().method() === method, { timeout: 15_000 }),
+        page.getByRole("button", { name, exact: true }).click(),
+      ]);
+      expect(result.status(), name).toBe(200);
+      await expect(page.getByRole("button", { name: "Xuất bản", exact: true })).toBeEnabled();
+      return result.request().postDataJSON();
+    };
+    const readImages = async () => (await db.query("SELECT content->'elements' AS elements FROM photobooks.pages WHERE id=$1", [pageId])).rows[0].elements;
+    const activeImages = async (id: string) => (await db.query(
+      "SELECT count(*)::int AS count FROM media_library.media_usage_links WHERE consumer_resource_id=$1 AND placement_id=$2 AND revoked_at IS NULL",
+      [pageId, id],
+    )).rows[0].count;
+    const removedCopy = await imageHistory("Hoàn tác Canvas", "DELETE", "/media/" + copyElement!.id);
+    expect(await activeImages(copyElement!.id)).toBe(0);
+    expect(await readImages()).toEqual([existingElement]);
+    const restoredCopy = await imageHistory("Làm lại Canvas", "POST", "/elements/restore");
+    expect(restoredCopy.deleteCommandId).toBe(removedCopy.commandId);
+    expect(await activeImages(copyElement!.id)).toBe(1);
+    expect(await readImages()).toEqual(elements);
+    expect((await db.query("SELECT source_media_id FROM media_library.media_copy_sources WHERE copy_id=$1", [copyId])).rows[0].source_media_id).toBe(copySource.id);
+    expect((await db.query("SELECT app_internal.can_read_resource($1,$2) AS can_read", [hashes[1], copySource.id])).rows[0].can_read).toBe(false);
+
+    // Lose the successful response while removing the first of two images.
+    let lostUnlink = "";
+    await page.route("**/media/" + existingElementId, async (route) => {
+      lostUnlink = route.request().postDataJSON().commandId;
+      expect((await route.fetch()).status()).toBe(200);
+      await route.abort("failed");
+    }, { times: 1 });
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "Gỡ ảnh khỏi trang 1" }).click();
+    const replayUnlink = await imageHistory("Thử lại đúng lệnh thay đổi lớp", "DELETE", "/media/" + existingElementId);
+    expect(replayUnlink.commandId).toBe(lostUnlink);
+    expect(await activeImages(existingElementId)).toBe(0);
+    expect(await readImages()).toEqual([copyElement]);
+    await imageHistory("Hoàn tác Canvas", "POST", "/elements/restore");
+    expect(await readImages()).toEqual(elements);
+    expect(await activeImages(existingElementId)).toBe(1);
+    expect(await activeImages(copyElement!.id)).toBe(1);
+
 
     page.once("dialog", (dialog) => dialog.accept());
     const publishResponse = page.waitForResponse((response) =>

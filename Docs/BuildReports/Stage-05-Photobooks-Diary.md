@@ -1,10 +1,10 @@
 # Stage 05 — M01 Photobook and Diary
 
-## Current checkpoint — 2026-12-19 — Canvas, permissions and Diary
+## Current checkpoint — 2026-12-20 — Image recovery and Simple templates
 
 The [open task table](../ReviewFindings/Stage-05-P0-Gap-Audit.md#open-work-by-knowns-task) separates unfinished functionality from verification work.
 
-Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (11 in progress, 2 todo). [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) passed on verified `7ebc8853` after the #719 and #720 Publish failures. DI-04 AC1–3 passed locally with full M01 38 passed and two CI-only skips. [Quality #722](https://github.com/MinhQuun/OurSpace/actions/runs/50494964038) passed on verified `2dc55afa` (Reader 4/4 locally). [Quality #723](https://github.com/MinhQuun/OurSpace/actions/runs/50495255882) is running on verified `a11ec892` (Diary, local PostgreSQL 116/116 through migration 0280). [Quality #724](https://github.com/MinhQuun/OurSpace/actions/runs/50497342959) pending on verified `a66f6cc7`. PB-03 role checks 6/6 and M01 38 passed locally, two CI-only probes skipped. Canvas history AC1 passed on the rebuilt source (288 unit, 18 requirements and fresh M01 40 passed with two CI-only skips, including two-account revocation). Separate 0281 image recovery integration 1/1 locally. Independent review pending.
+Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (12 in progress, 1 todo). [Quality #724](https://github.com/MinhQuun/OurSpace/actions/runs/50497342959) passed on `a66f6cc7` (Overview) and [Quality #725](https://github.com/MinhQuun/OurSpace/actions/runs/50499483946) passed on verified `ab48b051` (Canvas history). Local image recovery through 0281 passed 116 PostgreSQL tests, 288 unit tests, 18 requirements and 40 authenticated M01 cases with two CI-only skips. Separate Simple template API and helper checks passed 59 tests. UI integration and independent review remain open.
 
 ### PB-11 checkpoint — 2026-12-18
 
@@ -818,3 +818,51 @@ OS-ATPTAV over a66f6cc7 through migration 0280. Formatting of six source files, 
 ## 2026-12-19 — Image recovery database checks
 
 Separate uncommitted migration 0281 and test. PostgreSQL passed the page-media lifecycle integration on a fresh database in 17.474 seconds. The first image has two revoked links because it was restored once then removed again. The second has one. No active usage remains. The test checks both counts by placement, exact payload and order, unchanged source, single active usage after replay, rejection of another actor and revocation of reader access. Picker integration, the full database suite, review and exact-source CI remain pending. The PB-07 appearance and layer commit excludes the SQL and database test.
+
+## 2026-12-19 — PB-07 push verified
+
+Verified ab48b051dc30cf5c13cc5853f3a3114689201fe0 on HEAD, origin/master and GitHub master. Read back the feat(m01) subject, Stage 05.95 and Related mapping against history and verified all 19 committed paths including the five reports. Local 288 unit, 18 requirements and 40 authenticated M01 cases passed, two CI-only probes skipped. Quality #723 is running and #724 pending in the same concurrency group. Dispatch for ab48b051 waits for #724 to start to preserve its pending run. No task or finding closed. Migration 0281 remains local.
+
+## 2026-12-19 — Image history in the picker
+
+OS-ATPTAV working tree over ab48b051. Connected image placement and removal to per-Page Canvas history. The authenticated shared-copy and original-image picker scenarios passed 2/2 on desktop/mobile after a production build. A dropped unlink response replayed the same command. Restoration preserved original order, variant, copy provenance, privacy of the source and one active usage per placement. Migration 0281 remains local. Full PostgreSQL, M01, independent review and exact-source CI still pending.
+
+## 2026-12-19 — Quality #723, #724, #725 and PB-06 scope
+
+Quality #723 passed on a11ec89271714f9fd5a7467a9e407e412d2dc881, including PostgreSQL, M01 authenticated browser checks and recovery. Quality #724 is running on a66f6cc7fb7cab9bb213ccedecefa6e2804940c6. Quality #725 dispatched on master via ego-browser, pending on ab48b051dc30cf5c13cc5853f3a3114689201fe0. Local 0281 is excluded from these runs. No finding or task closed. OS-GSC7NB started. Catalog photo placeholders are rectangles. Simple needs stable slot identity and preserved Advanced-only layers. All four criteria remain open.
+
+## 2026-12-19 — Image removal regression identified
+
+On local 0281 the first fresh M01 suite passed 38, failed 2 and skipped the two CI-only probes. Desktop and mobile failed the same image-style recovery assertion. An actor can now obtain a recovery lease for a removed image. The pending style command incorrectly treated this lease as proof that the image was still present. Recheck the live Page before resending, retain the original command and unrelated drafts, and explicitly verify the removed target receives no second style write. No changes to acceptance or finding status.
+
+## 2026-12-19 — Image style retry after removal
+
+OS-ATPTAV local source over ab48b051 with migration 0281. After a fresh build both image-style regression cases and both image picker cases passed (4/4, 35.7 seconds). Before retrying a sent style change, the editor verifies that the image still exists in the live Page. It preserves the original command and unrelated draft. The strengthened test counts requests and confirms no second style write after removal. Full rerun and independent acceptance remain open.
+
+## 2026-12-19 — PB-06 template slot identification
+
+OS-GSC7NB preliminary local work outside the image-history milestone. Three Vitest cases passed for stable slot identity after reordering across all ten templates, preserved numbering after replacement or deletion, and refusal of unmarked, duplicate or mismatched IDs. The new helper has no UI effect until server metadata and the editor are integrated. No acceptance criterion closed.
+
+## 2026-12-19 — Desktop unlink diagnostics and Simple slot experiment
+
+Local migration 0281 rerun. The long desktop Book scenario timed out at image removal after PDF. The rendered editor reported that another session was editing the layer. Added explicit checks for an active database lease and the acquire response before waiting for the unlink. Separately, PB-06 SQL in a rollback-only experiment mapped four template constructors, preserved neighboring text, handled duplicate placement, Undo and Redo, and retained exactly one active usage. No template migration deployed or acceptance claimed.
+
+## 2026-12-19 — Unlink lease and PDF retest
+
+Both previously failing style retry cases passed in the full rerun. That run ended with 39 passes, one desktop timeout after PDF and two skipped CI probes. The focused Book scenario now checks lease availability, acquisition and the actual DELETE response with independent time limits. It passed on desktop and mobile in 1.1 minutes and observed zero active leases before removal on both. Original contention was not reproduced. The new full M01 run and full database suite are pending.
+
+## 2026-12-19 — PostgreSQL through 0281
+
+Local npm run test:db completed successfully with 116/116 in 1451.406 seconds plus WebSocket checks on the image recovery schema over ab48b051. The image lifecycle case confirms exact payload, ordinal, original asset retention and usage accounting across removal, restore, replay and revoked readership. The additional template experiment used a different database and was rolled back. Typecheck and targeted lint passed with the lease checks. Full M01 rerun, independent review and exact-source Quality remain pending.
+
+## 2026-12-19 — Simple template photo command and route
+
+OS-GSC7NB local work outside 0281. A separate database migrated through 0282. The service, API route and slot helper passed typecheck, with 59 tests passing across the service and slot suites. Confirmed replacement and reversal accept a version and a lease. The service rejects unconfirmed or mixed inputs and arbitrary layout fields. A rolled-back smoke test confirmed duplicate request handling, Undo, Redo and one active media usage. User interaction and expanded access-denial cases remain pending. No AC closed.
+
+## 2026-12-20 — Image regression and CI reconciliation
+
+Verified Quality #724 on a66f6cc7fb7cab9bb213ccedecefa6e2804940c6 and Quality #725 on ab48b051dc30cf5c13cc5853f3a3114689201fe0. The latter matches HEAD, origin/master and GitHub master before the 0281 commit. Recounted Knowns and checked 13 open M01 tasks.
+
+Local 0281 passed lint, typecheck, build, 288 unit tests, 18 requirements, 116 PostgreSQL integration tests and WebSocket checks. Fresh authenticated M01 ran in 5.3 minutes with 20 desktop and 20 mobile passes and two CI-only probes skipped. Both browsers delivered 40/40 within two seconds (p95 226.22 and 223.73 ms). Both removal-style regressions and the post-PDF unlink passed. Neither device observed an active lease before unlink in this run. The initial desktop contention did not recur.
+
+Migration 0282, Simple UI, route, service and their tests are separate work and excluded from the 0281 milestone. Independent review and exact-source CI for 0281 remain pending. No task closed or finding changed.

@@ -23,7 +23,7 @@ import {
   parsePhotobookImageStyle,
   type PhotobookImageStyle,
 } from "../image-style/image-style";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import { ElementEditLeaseClient } from "./element-edit-lease";
 import styles from "./advanced-layout-editor.module.css";
 import {
@@ -286,7 +286,14 @@ function orderAfterAction(
   return oldOrder;
 }
 
+export type CanvasMediaHistory = {
+  pageId: string;
+  added: (elementId: string, createdVersion: number) => void;
+  remove: (elementId: string) => Promise<void>;
+};
+
 export default function PhotobookAdvancedLayoutEditor({
+  mediaHistory,
   provider,
   bodyTextElementId,
   bookId,
@@ -303,6 +310,7 @@ export default function PhotobookAdvancedLayoutEditor({
 }: {
   bookId: string;
   pageId: string;
+  mediaHistory: React.Ref<CanvasMediaHistory>;
   provider: import("@hocuspocus/provider").HocuspocusProvider | null;
   pageVersion: number;
   background: unknown;
@@ -637,6 +645,8 @@ export default function PhotobookAdvancedLayoutEditor({
   const submitLayerRequest = async (request: LayerRequest) => {
     const { entry, direction, commandId, expectedVersion } = request;
     const restore = shouldRestore(entry, direction);
+    const unlink =
+      !restore && isElement(entry.payload) && entry.payload.type === "image";
     const { elementId } = entry;
     setSaving(true);
     setLayerBusy(true);
@@ -659,7 +669,7 @@ export default function PhotobookAdvancedLayoutEditor({
       );
       pendingLayer.current = request;
       const response = await fetch(
-        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${restore ? "restore" : encodeURIComponent(elementId)}`,
+        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/${unlink ? "media" : "elements"}/${restore ? "restore" : encodeURIComponent(elementId)}`,
         {
           method: restore ? "POST" : "DELETE",
           credentials: "same-origin",
@@ -668,7 +678,7 @@ export default function PhotobookAdvancedLayoutEditor({
             commandId,
             expectedVersion,
             confirmed: true,
-            leaseToken: lease.heldToken,
+            ...(unlink ? {} : { leaseToken: lease.heldToken }),
             ...(restore
               ? { deleteCommandId: entry.deleteCommandId, elementId }
               : {}),
@@ -690,7 +700,9 @@ export default function PhotobookAdvancedLayoutEditor({
       }
       if (!restore) {
         const receipt = await response.json();
-        if (receipt.commandId !== commandId)
+        if (
+          unlink ? receipt.pageId !== pageId : receipt.commandId !== commandId
+        )
           throw new Error("Invalid deletion receipt");
         entry.deleteCommandId = commandId;
         setSelectedId((current) => (current === elementId ? null : current));
@@ -710,7 +722,9 @@ export default function PhotobookAdvancedLayoutEditor({
         restore
           ? "Đã khôi phục lớp Canvas."
           : direction === "delete"
-            ? "Đã xóa lớp Canvas. Có thể hoàn tác trong phiên này."
+            ? unlink
+              ? "Đã gỡ ảnh. Ảnh gốc vẫn được giữ trong thư viện."
+              : "Đã xóa lớp Canvas. Có thể hoàn tác trong phiên này."
             : direction === "undo"
               ? "Đã hoàn tác thêm lớp Canvas."
               : "Đã làm lại thao tác xóa.",
@@ -730,6 +744,39 @@ export default function PhotobookAdvancedLayoutEditor({
       setSaving(false);
     }
   };
+
+  useImperativeHandle(mediaHistory, () => ({
+    pageId,
+    added(elementId: string, createdVersion: number) {
+      const entry: LayerEntry = { kind: "create", elementId, createdVersion };
+      captureCreatedLayer(entry, elements, pageVersion);
+      recordHistory(entry);
+    },
+    async remove(elementId: string) {
+      const index = elements.findIndex(
+        (item) => isElement(item) && item.id === elementId,
+      );
+      const payload = elements[index];
+      if (
+        editorDirty ||
+        pointerDrag.current ||
+        !isElement(payload) ||
+        payload.type !== "image" ||
+        payload.locked === true
+      ) {
+        setFeedback(
+          "Hãy mở khóa ảnh và lưu hoặc bỏ bản nháp trước khi gỡ ảnh.",
+        );
+        return;
+      }
+      await submitLayerRequest({
+        entry: { kind: "delete", elementId, index, payload },
+        direction: "delete",
+        expectedVersion: pageVersion,
+        commandId: crypto.randomUUID(),
+      });
+    },
+  }));
 
   const deleteCanvasElement = async (element: LayoutElement) => {
     if (imageStyleSaving || imageStylePending) return;
@@ -2148,19 +2195,23 @@ export default function PhotobookAdvancedLayoutEditor({
       renewalTimer = window.setInterval(() => {
         void lease.renew().catch(() => false);
       }, 5_000);
-      if (!request.sent) {
-        const current = await readCurrentLayoutTarget(
-          bookId,
-          pageId,
-          request.elementId,
+      // A deleted image can still be leased for recovery. Confirm the image
+      // is live before retrying a style command, without rebasing a sent request.
+      const current = await readCurrentLayoutTarget(
+        bookId,
+        pageId,
+        request.elementId,
+      );
+      if (!current || (request.sent && current.element?.type !== "image")) {
+        setImageStylePending(true);
+        setFeedback(
+          current
+            ? "Không thể xác nhận quyền sửa ảnh. Ảnh đã bị gỡ. Bản chỉnh sửa vẫn được giữ."
+            : "Không thể kiểm tra kiểu ảnh mới nhất. Bản chỉnh sửa vẫn được giữ.",
         );
-        if (!current) {
-          setImageStylePending(true);
-          setFeedback(
-            "Không thể kiểm tra kiểu ảnh mới nhất. Bản chỉnh sửa vẫn được giữ.",
-          );
-          return;
-        }
+        return;
+      }
+      if (!request.sent) {
         const latest = current.element;
         if (
           !latest ||

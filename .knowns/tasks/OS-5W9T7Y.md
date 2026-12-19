@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:00.088Z'
-updatedAt: '2026-12-19T14:12:29.750Z'
+updatedAt: '2026-12-19T18:48:10.608Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -148,5 +148,9 @@ OS-5W9T7Y AC4 local evidence over `a11ec892`. PB-01/03 now label the owner and e
 Local PB-01/03 source and role tests over `a11ec892` passed the full M01 suite (19 desktop, 19 mobile, two dedicated CI probes skipped). AC-40 40/40 within two seconds each, p95 216.40 ms desktop and 221.96 ms mobile. The built Reader and presentation bundle predates the new appearance history work. Lint, typecheck, 280 unit tests, requirements 18/18 and build passed. The separate OS-ATPTAV appearance work subsequently passed four focused unit tests and a build. Its browser evidence is still pending.
 
 Verified HEAD, origin/master and GitHub master at a66f6cc7fb7cab9bb213ccedecefa6e2804940c6. Checked the fix(m01) subject, Stage 05.90, Related mappings and all 17 committed paths including five reports. Role checks 6/6, authenticated M01 38 passed, two CI-only skips. Quality #724 dispatched manually for that SHA and queued. Quality #723 is running on a11ec892. Local npm run test:db completed on the DI-04 schema through 0280 with 116/116 in 1250.351 seconds and successful WebSocket checks. Independent review is pending. No finding or task closed.
+
+Quality #723 passed on a11ec89271714f9fd5a7467a9e407e412d2dc881, including PostgreSQL, M01 authenticated browser checks and recovery. Quality #724 is running on a66f6cc7fb7cab9bb213ccedecefa6e2804940c6. Quality #725 dispatched on master via ego-browser, pending on ab48b051dc30cf5c13cc5853f3a3114689201fe0. Local 0281 is excluded from these runs. No finding or task closed.
+
+Quality #724 passed on a66f6cc7fb7cab9bb213ccedecefa6e2804940c6 (run 50497342959), including the role regression. Independent review and final-source confirmation remain pending.
 <!-- SECTION:NOTES:END -->
 

@@ -9,7 +9,7 @@ import PhotobookCollaborationEditor from "./collaboration-editor";
 import PhotobookPublishedDraftEditor from "./published-draft-editor";
 import PhotobookPageMedia from "../page-media/page-media";
 import PhotobookPdfExport from "../pdf-export/pdf-export";
-import PhotobookAdvancedLayoutEditor from "./advanced-layout-editor";
+import PhotobookAdvancedLayoutEditor, { type CanvasMediaHistory } from "./advanced-layout-editor";
 import type { CanvasClipboard } from "./canvas-copy-controls";
 import PhotobookTemplateLibrary from "../templates/template-library";
 import PublicationHistory from "../history/publication-history";
@@ -726,6 +726,7 @@ function PageStructureManager({
 
 export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const [book, setBook] = useState<BookDetail | null>(null);
+  const mediaHistory = useRef<CanvasMediaHistory>(null);
   const [canvasClipboard, setCanvasClipboard] =
     useState<CanvasClipboard | null>(null);
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
@@ -1502,6 +1503,7 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                 <PhotobookAdvancedLayoutEditor
                   key={`${displayPage.id}:layout`}
                   provider={pageProvider}
+                  mediaHistory={mediaHistory}
                   clipboard={canvasClipboard}
                   onClipboardChange={setCanvasClipboard}
                   bookId={bookId}
@@ -1554,6 +1556,15 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           )}
           {!isReader && displayPage && (
             <PhotobookPageMedia
+              key={displayPage.id}
+              onAdded={(elementId, version) => {
+                if (mediaHistory.current?.pageId === displayPage.id)
+                  mediaHistory.current.added(elementId, version);
+              }}
+              onRemove={async (elementId) => {
+                if (mediaHistory.current?.pageId === displayPage.id)
+                  await mediaHistory.current.remove(elementId);
+              }}
               bookId={bookId}
               pageId={displayPage.id}
               pageVersion={displayPage.version}

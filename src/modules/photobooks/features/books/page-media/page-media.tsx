@@ -63,6 +63,8 @@ export default function PhotobookPageMedia({
   pageVersion,
   elements,
   canEdit,
+  onAdded,
+  onRemove,
   onPlaced,
 }: {
   bookId: string;
@@ -70,6 +72,8 @@ export default function PhotobookPageMedia({
   pageVersion: number;
   elements: unknown[];
   canEdit: boolean;
+  onAdded: (elementId: string, createdVersion: number) => void;
+  onRemove: (elementId: string) => Promise<void>;
   onPlaced: () => Promise<void>;
 }) {
   const [media, setMedia] = useState<Media[]>([]);
@@ -298,7 +302,8 @@ export default function PhotobookPageMedia({
       setSelectedIds((current) => current.filter((id) => id !== item.id));
       setPendingShare(null);
       setFeedback("Đã thêm ảnh vào trang photobook.");
-      await onPlaced();
+      onAdded(command.elementId, command.expectedVersion + 1);
+      await onPlaced().catch(() => undefined);
       return "placed";
     } catch {
       setPendingPlacement((current) => ({ ...current, [item.id]: command }));
@@ -434,7 +439,8 @@ export default function PhotobookPageMedia({
           ? "Đã tạo bản sao chia sẻ và thêm vào trang; ảnh gốc vẫn riêng tư."
           : "Đã chia sẻ ảnh gốc với người đọc trang và thêm vào trang.",
       );
-      await onPlaced();
+      onAdded(attempt.body.elementId, attempt.body.expectedVersion + 1);
+      await onPlaced().catch(() => undefined);
     } catch {
       setPendingShare(attempt);
       setFeedback(
@@ -456,35 +462,7 @@ export default function PhotobookPageMedia({
     setRemoving(image.id);
     setFeedback("");
     try {
-      const response = await fetch(
-        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/media/${encodeURIComponent(image.id)}`,
-        {
-          method: "DELETE",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            commandId: crypto.randomUUID(),
-            expectedVersion: pageVersion,
-            confirmed: true,
-          }),
-        },
-      );
-      if (!response.ok) {
-        setFeedback(
-          response.status === 409
-            ? "Trang vừa thay đổi ở nơi khác. Tải lại trang trước khi thử lại."
-            : response.status === 403
-              ? "Tài khoản này không còn quyền gỡ ảnh khỏi trang."
-              : "Chưa thể gỡ ảnh. Hãy tải lại trạng thái rồi thử lại.",
-        );
-        return;
-      }
-      setFeedback("Đã gỡ ảnh khỏi trang. Ảnh gốc trong thư viện vẫn được giữ.");
-      await onPlaced();
-    } catch {
-      setFeedback(
-        "Kết nối bị gián đoạn. Tải lại trạng thái trang trước khi thử lại.",
-      );
+      await onRemove(image.id);
     } finally {
       setRemoving(null);
     }
