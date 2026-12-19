@@ -16,6 +16,35 @@ describe("DiaryService", () => {
 
   beforeEach(() => query.mockReset());
 
+  it("requires a bound preview and explicit consent for existing and new Pages", async () => {
+    const target = { bookId: entryId, pageId: null, mediaUsageIds: [commandId] };
+    const confirmation = "d".repeat(64);
+    const insert = { ...target, commandId, confirmation, confirmedSharedSnapshot: true };
+    for (const change of [
+      { confirmedSharedSnapshot: false }, { confirmation: "" }, { pageId: "forged" },
+      { pageId: undefined }, { readers: [] }, { mediaUsageIds: [commandId, commandId] },
+    ]) {
+      await expect(service.createPhotobookSnapshot(token, entryId, { ...insert, ...change }))
+        .rejects.toMatchObject({ kind: "invalid_input" });
+    }
+    await expect(service.previewPhotobookSnapshot(token, entryId, insert))
+      .rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+    query.mockResolvedValueOnce({ rows: [{ preview: { confirmation } }] });
+    await expect(service.previewPhotobookSnapshot(token, entryId, target)).resolves.toEqual({ confirmation });
+    query.mockResolvedValueOnce({ rows: [{ snapshot_id: commandId, page_id: entryId, page_version: "2" }] });
+    await expect(service.createPhotobookSnapshot(token, entryId, insert)).resolves.toEqual({
+      snapshotId: commandId, pageId: entryId, pageVersion: 2,
+    });
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT * FROM app_internal.insert_confirmed_diary_snapshot($1,$2,$3,$4,$5,$6::uuid[],$7)",
+      [createHash("sha256").update(token).digest("hex"), commandId, entryId, entryId, null, [commandId], confirmation],
+    );
+    query.mockRejectedValueOnce({ code: "40001" });
+    await expect(service.createPhotobookSnapshot(token, entryId, { ...insert, pageId: entryId }))
+      .rejects.toMatchObject({ kind: "conflict" });
+  });
+
   it("creates a private diary entry using an active-session digest and Event Date", async () => {
     query.mockResolvedValue({ rows: [{ id: entryId }] });
     await expect(

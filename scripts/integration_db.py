@@ -5893,6 +5893,97 @@ COMMIT;""",self.database)
         self.assertTrue(accepted)
         self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{page}' AND revoked_at IS NULL;",self.database),'1')
         self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{media}');",self.database),'t')
+        self.check_confirmed_diary_snapshot(entry, book, page, media, usage, owner, partner, space)
+
+    def check_confirmed_diary_snapshot(self, entry, book, page, media, usage, owner, partner, space):
+        def query(statement):
+            return sql(statement, self.database)
+
+        query("GRANT USAGE ON SCHEMA app_internal TO ourspace_runtime")
+        self.assertEqual(query("""SELECT has_function_privilege('ourspace_runtime',
+            'app_internal.create_diary_photobook_snapshot(text,uuid,uuid,bigint,uuid,uuid,bigint,uuid[],boolean)',
+            'EXECUTE')"""), 'f')
+        partner_entry = query("""SELECT app_internal.create_diary_entry(
+            repeat('b',64),gen_random_uuid(),'2026-06-19','Private partner title','Partner story')""")
+
+        def preview(source=entry, token='a', target='NULL', ids='ARRAY[]'):
+            return json.loads(query(f"""SET ROLE ourspace_runtime;
+                SELECT app_internal.preview_diary_snapshot(
+                    repeat('{token}',64),'{source}','{book}',{target},{ids}::uuid[])"""))
+
+        def insert(key, confirmation, source=entry, token='a', target='NULL', ids='ARRAY[]'):
+            return query(f"""SET ROLE ourspace_runtime;
+                SELECT * FROM app_internal.insert_confirmed_diary_snapshot(
+                    repeat('{token}',64),'{key}','{source}','{book}',{target},{ids}::uuid[],'{confirmation}')""")
+
+        def page_count():
+            return query(f"SELECT count(*) FROM photobooks.pages WHERE book_id='{book}'")
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            preview(partner_entry, 'b')  # Viewer cannot insert their own Diary.
+        with self.assertRaises(subprocess.CalledProcessError):
+            preview(entry, 'b')  # Another account's source stays private.
+
+        # Changing the source, target Page, or Book invalidates the old consent
+        # even when the visible audience has not changed.
+        for table, resource, target in (
+            ('diary_entries', entry, 'NULL'),
+            ('pages', page, f"'{page}'"),
+            ('photobooks', book, 'NULL'),
+        ):
+            previous = preview(target=target)
+            query(f"UPDATE photobooks.{table} SET version=version+1 WHERE id='{resource}'")
+            stale_key = uuid.uuid4()
+            with self.assertRaises(subprocess.CalledProcessError):
+                insert(stale_key, previous['confirmation'], target=target)
+            self.assertEqual(query(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{stale_key}'"), '0')
+            self.assertEqual(page_count(), '1')
+        self.assertEqual(query(f"SELECT count(*) FROM photobooks.diary_snapshot_provenance WHERE page_id='{page}'"), '1')
+
+        selected = f"ARRAY['{usage}']"
+        shared = preview(ids=selected)
+        self.assertEqual(len(shared['readers']), 2)
+        self.assertEqual(shared['media'][0]['id'], usage)
+        query(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}'")
+        with self.assertRaises(subprocess.CalledProcessError):
+            insert(uuid.uuid4(), shared['confirmation'], ids=selected)
+        with self.assertRaises(subprocess.CalledProcessError):
+            preview(ids=selected)
+        self.assertEqual(page_count(), '1')
+
+        query(f"UPDATE photobooks.pages SET access_mode='private' WHERE id='{page}'")
+        private = preview(target=f"'{page}'", ids=selected)
+        self.assertEqual([reader['self'] for reader in private['readers']], [True])
+        self.assertEqual(private['accessMode'], 'private')
+        self.assertIn('Private memory', private['text'])
+        self.assertEqual(len(preview()['readers']), 2)
+        with self.assertRaises(subprocess.CalledProcessError):
+            insert(uuid.uuid4(), private['confirmation'])
+        self.assertEqual(page_count(), '1')
+
+        query(f"""UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{book}';
+            INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+            VALUES(gen_random_uuid(),'{book}','{owner}','{partner}','{space}','editor')""")
+        with self.assertRaises(subprocess.CalledProcessError):
+            preview(partner_entry, 'b', f"'{page}'")
+        with self.assertRaises(subprocess.CalledProcessError):
+            preview(entry, 'b')
+        draft = preview(partner_entry, 'b')
+        key = uuid.uuid4()
+        inserted = insert(key, draft['confirmation'], partner_entry, 'b')
+        self.assertEqual(insert(key, draft['confirmation'], partner_entry, 'b'), inserted)
+        self.assertEqual(page_count(), '2')
+        snapshot_id, target_id, _ = inserted.split('|')
+        self.assertNotEqual(target_id, page)
+        self.assertEqual(query(f"""SELECT count(*) FROM photobooks.diary_snapshot_provenance
+            WHERE id='{snapshot_id}' AND page_id='{target_id}' AND source_entry_id='{partner_entry}'"""), '1')
+        self.assertIn('Partner story', query(f"SELECT content FROM photobooks.pages WHERE id='{target_id}'"))
+        with self.assertRaises(subprocess.CalledProcessError):
+            insert(key, draft['confirmation'], partner_entry, 'b', f"'{target_id}'")
+        query(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{book}' AND revoked_at IS NULL")
+        with self.assertRaises(subprocess.CalledProcessError):
+            insert(key, draft['confirmation'], partner_entry, 'b')
+        self.assertEqual(page_count(), '2')
 
     def test_m01_editor_cannot_publish_after_disconnect(self):
         migrate(database=self.database); seed(self.database)

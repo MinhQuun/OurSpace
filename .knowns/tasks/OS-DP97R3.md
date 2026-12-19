@@ -9,7 +9,7 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:30.806Z'
-updatedAt: '2026-12-19T06:54:25.531Z'
+updatedAt: '2026-12-19T13:50:03.011Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -48,5 +48,7 @@ DI-04, AC-48/54/55/57. Use a session-authorized snapshot preview read to project
 DI-04 local worktree over `683c6dbc` (not included in #720). Added an authenticated no-store preview, actual Page audience, confirmation tied to saved content and media, and transactional existing/new Page insertion. A delayed response test discards a committed insertion response, then verifies one new Page and one provenance record after retry. The owner sees the changed reader count and has to reconfirm after a stale 409. Focused authenticated E2E passed 2/2, PostgreSQL 2/2, unit 280/280, requirements 18/18, lint, typecheck and production build passed. Corrected a fixture that tried to revoke an already revoked grant. Independent review and exact-source CI pending.
 
 DI-04 on the local worktree over `7ebc8853`. The destination link now selects the returned Page from the authorized Book response. The Diary form and entry navigation cannot replace the active source while insertion is in flight. A browser edit through the destination Simple Editor persisted independently of the source. Changing and deleting the Diary left the edited copy intact. Retrying the lost response with an image produced exactly one new Page, one provenance record, one text element, one image and one active media usage. Authenticated desktop/mobile 2/2. SQL regression now also rejects stale Diary, Page and Book versions without a receipt or extra Page. Focused PostgreSQL 2/2 including owner, editor, viewer denial, media revocation, private Page and replay. Seeded 0279 to 0280 upgrade plus repeat succeeded (280 to 281 migration records). Lint, typecheck, unit 280/280, requirements 18/18 and build 111 pages passed. AC1–3 have local evidence. AC4 remains open for independent review and exact-source Quality.
+
+Local DI-04 worktree over `2dc55afa`, fresh synthetic database through 0280. Full authenticated M01 E2E passed 38 (19 desktop, 19 mobile) with two opt-in failure probes skipped. AC-40 p95 110.90 ms desktop and 214.76 ms mobile, 40/40 under two seconds each. The Reader mobile zoom regression, collaboration and layout retry, Draft and Published access, PDF, Diary consent, independent editing, revoked access and exact replay scenarios passed. Lint, typecheck, build, 280 unit tests, 18 requirements, two focused PostgreSQL tests and seeded upgrade plus repeat passed locally. Quality #722 is on the preceding Reader commit. DI-04 AC4 still needs independent review and its own CI.
 <!-- SECTION:NOTES:END -->
 

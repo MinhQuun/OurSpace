@@ -2,7 +2,7 @@
 
 ## Current checkpoint — 2026-12-19 — Canvas, permissions and Diary
 
-Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (10 in progress, 3 todo). [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) passed on verified `7ebc8853` after the #719 and #720 Publish failures. DI-04 AC1–3 passed locally. After one mobile zoom failure, the local Reader correction passed 4/4 focused runs. Independent review pending.
+Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (10 in progress, 3 todo). [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) passed on verified `7ebc8853` after the #719 and #720 Publish failures. DI-04 AC1–3 passed locally with full M01 38 passed and two CI-only skips. [Quality #722](https://github.com/MinhQuun/OurSpace/actions/runs/50494964038) is running on verified `2dc55afa` (Reader 4/4 locally). Independent review pending.
 
 [Individual decisions](History/2026-12-19.md#individual-decisions-on-quality-718) now cover Diary authoring, orientation, multi-select picker and canvas copy. The [registration history regression](History/2026-12-19.md#creation-time-permission-history) reproduced on both signatures.
 

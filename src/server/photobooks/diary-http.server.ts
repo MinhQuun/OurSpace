@@ -63,6 +63,7 @@ export function diaryHttpHandler(deps: {
     | "mediaLinks"
     | "attachMedia"
     | "unlinkMedia"
+    | "previewPhotobookSnapshot"
     | "createPhotobookSnapshot"
   >;
 }) {
@@ -248,6 +249,20 @@ export function diaryHttpHandler(deps: {
             await body(request),
           ),
         );
+      } catch (error) {
+        return failure(error);
+      }
+    },
+
+    async snapshotPreviewPOST(request: NextRequest, entryId: string) {
+      try {
+        const access = await authorize(request, "diary_entry_read", true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        return json(await deps.diary.previewPhotobookSnapshot(
+          access.session, entryId, await body(request),
+        ));
       } catch (error) {
         return failure(error);
       }

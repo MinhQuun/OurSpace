@@ -20,6 +20,8 @@ function makeHandler(options?: { authenticated?: boolean; allowed?: boolean }) {
     })),
   };
   const diary = {
+    previewPhotobookSnapshot: vi.fn(async () => ({ text: "private preview" })),
+    createPhotobookSnapshot: vi.fn(async () => ({ pageId: entryId })),
     create: vi.fn(async () => ({ id: entryId })),
     list: vi.fn(async () => [
       {
@@ -71,6 +73,22 @@ function request(
 }
 
 describe("Diary HTTP boundary", () => {
+  it("protects preview content and rejects unauthorized snapshot writes", async () => {
+    const path = `/api/diary/${entryId}/snapshot`;
+    const payload = { bookId: entryId, pageId: null, mediaUsageIds: [] };
+    const post = (headers?: HeadersInit) => request(path, { method: "POST", body: payload, headers });
+    const { handler, diary } = makeHandler();
+    expect((await handler.snapshotPreviewPOST(post({ origin: "https://other.invalid" }), entryId)).status).toBe(403);
+    expect((await handler.snapshotPOST(post({ "sec-fetch-site": "cross-site" }), entryId)).status).toBe(403);
+    expect((await makeHandler({ authenticated: false }).handler.snapshotPreviewPOST(post(), entryId)).status).toBe(401);
+    expect((await makeHandler({ allowed: false }).handler.snapshotPreviewPOST(post(), entryId)).status).toBe(429);
+    expect(diary.previewPhotobookSnapshot).not.toHaveBeenCalled();
+    const response = await handler.snapshotPreviewPOST(post(), entryId);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ text: "private preview" });
+    expect(diary.createPhotobookSnapshot).not.toHaveBeenCalled();
+  });
+
   it("authenticates before reading a private timeline and applies request budgets", async () => {
     const unauthenticated = makeHandler({ authenticated: false });
     expect(

@@ -9,7 +9,7 @@ labels:
   - p0
   - reader
 createdAt: '2026-12-08T12:12:27.643Z'
-updatedAt: '2026-12-19T13:46:04.604Z'
+updatedAt: '2026-12-19T13:48:06.042Z'
 completedAt: '2026-12-08T12:16:20.417Z'
 timeSpent: 0
 ---
@@ -41,5 +41,7 @@ Extend Published Reader canvas controls with viewport fit scale, bounded zoom an
 Implemented bounded 100–250% Reader zoom, fit reset, horizontal pan on mobile, accessible fullscreen enter/exit with explicit browser rejection feedback. Verified npm run lint, npm run typecheck, npm run build, and authenticated Playwright desktop/mobile photobook regression (2/2 passed). Diff/secret audit before commit.
 
 OS-PZPJW0 / AC-59. After the initial 37/1/2 run on the local DI-04 worktree, the Reader measures its viewport in a layout effect before painting and keeps ResizeObserver for later resizes. The regression asserts that mobile 100% width equals the available viewport, then verifies 200% width, geometry and horizontal pan. Repeated authenticated scenario passed 4/4 (two desktop, two mobile). Lint, typecheck, production build, unit 280/280 and requirements 18/18 passed locally. The Reader correction and Diary implementation are separate milestones. Independent review and CI for the correction are outstanding.
+
+Reader fix `2dc55afa28527d724a167272a4053923b90920a8` was pushed to public `origin/master` and the matching GitHub SHA verified. Git history and the 17 committed paths were checked before push, including the five reports. The subject is `fix(m01): fit Reader pages before first paint` with `Stage: 05.45` and `Related: M01 PB-04 / P0-M01-01 / AC-59 / OS-PZPJW0`. [Quality #722](https://github.com/MinhQuun/OurSpace/actions/runs/50494964038) dispatched on this exact SHA. DI-04 implementation remains local and excluded from this run. No new acceptance decision.
 <!-- SECTION:NOTES:END -->
 

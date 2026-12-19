@@ -1004,7 +1004,11 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           return;
         }
         const data: { book?: BookDetail } = await response.json();
+        if (!active) return;
         if (data.book) {
+          const target = new URLSearchParams(window.location.hash.slice(1)).get("page");
+          const authorized = data.book.pages.find((page) => page.id === target);
+          setSelectedPageId(authorized?.id ?? null);
           setBook(data.book);
           setState("ready");
           setMessage((current) =>

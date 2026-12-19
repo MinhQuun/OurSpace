@@ -419,71 +419,65 @@ async update(
     }
   }
 
-  async createPhotobookSnapshot(
-    session: string,
-    entryId: string,
-    input: unknown,
-  ): Promise<{ snapshotId: string; pageVersion: number }> {
-    const tokenHash = sessionDigest(session);
-    if (
-      !uuid(entryId) ||
-      !input ||
-      typeof input !== "object" ||
-      Array.isArray(input)
-    ) {
+  private snapshotInput(entryId: string, input: unknown, insert: boolean) {
+    if (!uuid(entryId) || !input || typeof input !== "object" || Array.isArray(input))
       throw new AuthProviderError("invalid_input");
-    }
     const value = input as Record<string, unknown>;
-    const allowed = [
-      "commandId",
-      "expectedEntryVersion",
-      "bookId",
-      "pageId",
-      "expectedPageVersion",
-      "mediaUsageIds",
-      "confirmedSharedSnapshot",
-    ];
+    const keys = ["bookId", "pageId", "mediaUsageIds"];
+    if (insert) keys.push("commandId", "confirmation", "confirmedSharedSnapshot");
     if (
-      Object.keys(value).some((key) => !allowed.includes(key)) ||
-      !uuid(value.commandId) ||
-      !Number.isSafeInteger(value.expectedEntryVersion) ||
-      Number(value.expectedEntryVersion) < 1 ||
+      Object.keys(value).some((key) => !keys.includes(key)) ||
       !uuid(value.bookId) ||
-      !uuid(value.pageId) ||
-      !Number.isSafeInteger(value.expectedPageVersion) ||
-      Number(value.expectedPageVersion) < 1 ||
+      (value.pageId !== null && !uuid(value.pageId)) ||
       !Array.isArray(value.mediaUsageIds) ||
       value.mediaUsageIds.length > 30 ||
       !value.mediaUsageIds.every(uuid) ||
-      new Set(value.mediaUsageIds).size !== value.mediaUsageIds.length ||
-      value.confirmedSharedSnapshot !== true
-    ) {
-      throw new AuthProviderError("invalid_input");
+      new Set(value.mediaUsageIds).size !== value.mediaUsageIds.length
+    ) throw new AuthProviderError("invalid_input");
+    return value;
+  }
+
+  async previewPhotobookSnapshot(session: string, entryId: string, input: unknown) {
+    const value = this.snapshotInput(entryId, input, false);
+    try {
+      const result = await this.db.query<{ preview: unknown }>(
+        "SELECT app_internal.preview_diary_snapshot($1,$2,$3,$4,$5::uuid[]) AS preview",
+        [sessionDigest(session), entryId, value.bookId, value.pageId, value.mediaUsageIds],
+      );
+      const preview = result.rows[0]?.preview;
+      if (!preview) throw new AuthProviderError("denied");
+      return preview;
+    } catch (error) {
+      return fail(error);
     }
+  }
+
+  async createPhotobookSnapshot(session: string, entryId: string, input: unknown) {
+    const value = this.snapshotInput(entryId, input, true);
+    if (
+      !uuid(value.commandId) ||
+      value.confirmedSharedSnapshot !== true ||
+      typeof value.confirmation !== "string" ||
+      !/^[a-f0-9]{64}$/.test(value.confirmation)
+    ) throw new AuthProviderError("invalid_input");
     try {
       const result = await this.db.query<{
         snapshot_id: string;
+        page_id: string;
         page_version: string | number;
       }>(
-        "SELECT snapshot_id,page_version FROM app_internal.create_diary_photobook_snapshot($1,$2,$3,$4,$5,$6,$7,$8::uuid[],$9)",
+        "SELECT * FROM app_internal.insert_confirmed_diary_snapshot($1,$2,$3,$4,$5,$6::uuid[],$7)",
         [
-          tokenHash,
-          value.commandId,
-          entryId,
-          value.expectedEntryVersion,
-          value.bookId,
-          value.pageId,
-          value.expectedPageVersion,
-          value.mediaUsageIds,
-          value.confirmedSharedSnapshot,
+          sessionDigest(session), value.commandId, entryId, value.bookId,
+          value.pageId, value.mediaUsageIds, value.confirmation,
         ],
       );
       const row = result.rows[0];
-      if (!row?.snapshot_id || row.page_version === undefined) {
+      if (!row?.snapshot_id || !row.page_id || row.page_version === undefined)
         throw new AuthProviderError("denied");
-      }
       return {
         snapshotId: row.snapshot_id,
+        pageId: row.page_id,
         pageVersion: Number(row.page_version),
       };
     } catch (error) {
