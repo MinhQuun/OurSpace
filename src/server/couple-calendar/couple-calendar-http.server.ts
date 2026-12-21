@@ -59,7 +59,13 @@ export function coupleCalendarHttpHandler(deps: {
   budgets: Pick<PairingService, "consumeRequest">;
   calendar: Pick<
     CoupleCalendarService,
-    "create" | "list" | "detail" | "respond" | "invite"
+    | "create"
+    | "list"
+    | "detail"
+    | "respond"
+    | "invite"
+    | "anniversaries"
+    | "createAnniversary"
   >;
 }) {
   async function authorize(
@@ -111,6 +117,31 @@ export function coupleCalendarHttpHandler(deps: {
   }
 
   return {
+    async GET_ANNIVERSARIES(request: NextRequest): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "read");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        return json({ anniversaries: await deps.calendar.anniversaries(access.session) });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async POST_ANNIVERSARY(request: NextRequest): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "create");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        return json(
+          { anniversary: await deps.calendar.createAnniversary(access.session, await body(request)) },
+          201,
+        );
+      } catch (error) {
+        return failure(error);
+      }
+    },
     async GET(request: NextRequest): Promise<NextResponse> {
       try {
         const access = await authorize(request, "read");

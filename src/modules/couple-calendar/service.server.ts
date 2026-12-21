@@ -43,6 +43,22 @@ export type CalendarEventDetail = CalendarEvent & {
   invitation_options: Array<{ participant_id: string; is_self: boolean }>;
 };
 
+export type Anniversary = {
+  id: string;
+  name: string;
+  anniversary_type: string;
+  original_date: string;
+  reference_timezone: string;
+  yearly: boolean;
+  feb_29_policy: "feb_28" | "mar_1";
+  counter_mode: "elapsed" | "ordinal";
+  local_today: string;
+  days_elapsed: number;
+  created_at: Date;
+  updated_at: Date;
+  version: string;
+};
+
 const uuid = (value: unknown): value is string =>
   typeof value === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -87,6 +103,70 @@ function mapCalendarError(error: unknown): never {
 
 export class CoupleCalendarService {
   constructor(private readonly db: ReturnType<typeof createDatabase>) {}
+
+  async anniversaries(session: string): Promise<Anniversary[]> {
+    const result = await this.db.query<Anniversary>(
+      `SELECT id,name,anniversary_type,original_date::text,reference_timezone,yearly,
+        feb_29_policy,counter_mode,local_today::text,days_elapsed,created_at,updated_at,version
+        FROM app_internal.list_anniversaries($1)`,
+      [sessionDigest(session)],
+    );
+    return result.rows;
+  }
+
+  async createAnniversary(session: string, input: unknown): Promise<{ id: string }> {
+    const tokenHash = sessionDigest(session);
+    if (
+      !object(input) ||
+      !onlyKeys(input, [
+        "commandId",
+        "name",
+        "type",
+        "originalDate",
+        "referenceTimezone",
+        "yearly",
+        "feb29Policy",
+        "counterMode",
+      ]) ||
+      !uuid(input.commandId) ||
+      typeof input.name !== "string" ||
+      !input.name.trim() ||
+      Array.from(input.name.trim()).length > 120 ||
+      typeof input.type !== "string" ||
+      !input.type.trim() ||
+      Array.from(input.type.trim()).length > 60 ||
+      !validDate(input.originalDate) ||
+      typeof input.referenceTimezone !== "string" ||
+      typeof input.yearly !== "boolean" ||
+      !["feb_28", "mar_1"].includes(input.feb29Policy as string) ||
+      !["elapsed", "ordinal"].includes(input.counterMode as string)
+    )
+      throw new AuthProviderError("invalid_input");
+
+    try {
+      new Intl.DateTimeFormat("en", { timeZone: input.referenceTimezone });
+      const result = await this.db.query<{ id: string }>(
+        `SELECT app_internal.register_anniversary(
+          $1,$2,$3,$4,$5::date,$6,$7,$8,$9
+        ) AS id`,
+        [
+          tokenHash,
+          input.commandId,
+          input.name.trim(),
+          input.type.trim(),
+          input.originalDate,
+          input.referenceTimezone,
+          input.yearly,
+          input.feb29Policy,
+          input.counterMode,
+        ],
+      );
+      if (!result.rows[0]?.id) throw new AuthProviderError("unavailable");
+      return result.rows[0];
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
 
   async create(session: string, input: unknown): Promise<{ id: string }> {
     const tokenHash = sessionDigest(session);

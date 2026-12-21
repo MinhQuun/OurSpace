@@ -1,6 +1,6 @@
 # Our Space — Build Report Index
 
-Updated 2026-12-20 (Asia/Saigon). Product acceptance is tracked separately from implementation evidence.
+Updated 2026-12-21 (Asia/Saigon). Product acceptance is tracked separately from implementation evidence.
 
 > Đây là chỉ mục tiến độ chung. Mở báo cáo stage trong bảng để xem lịch sử triển khai và bằng chứng chi tiết.
 
@@ -22,7 +22,7 @@ Updated 2026-12-20 (Asia/Saigon). Product acceptance is tracked separately from 
 | 03 | DONE | Shared-platform/M10 journeys complete: own profile, field sharing, Couple Profile, preferences, notification center/preferences/Quiet Hours, personalized home, Privacy Inspector, Trash Center, export section artifacts, backup/restore center schemas, notification source ACL. Remaining: domain integration in Stage 13; full export/backup/restore artifact workflows depend on domain modules  | [Stage 03](BuildReports/Stage-03-Shared-Platform.md) |
 | 04 | IN_PROGRESS | M02 implementation is recorded complete; formal sign-off remains open for REV-0004/0007/0008 production evidence and reviewer-owned REV-0015 recurring-schedule/monitor/retry evidence. No production schedule/service was configured  | [Stage 04](BuildReports/Stage-04-Media-Library.md) |
 | 05 | DONE | Stage 05 completed all 121 Stage 05 and related M01 tasks. Three independent read-only reviewers accepted the 13 previously open task scopes on source `7234373a227655bb63e678c741c4f323352237fa`. All 17 findings are VERIFIED_FIXED, including REV-0034/0035/0036. Local gates passed lint, typecheck, build, 295 unit tests, 18 requirements, 118 PostgreSQL tests (42 M01), both WebSocket probes, 44 authenticated M01 E2E cases (22 desktop and 22 mobile, with two CI-only probes skipped), and 2/2 isolated recovery checks. Quality #728 passed 38/38 on source `7234373a`. CI-tested source checkpoint `5174a37d9b28b15edc6d68a84380199e0a0cedb1` was verified on local and remote master. Quality #732 passed all 39 steps on that exact SHA, including the new Calendar attendance E2E. See [P0 audit](ReviewFindings/Stage-05-P0-Gap-Audit.md). | [Stage 05](BuildReports/Stage-05-Photobooks-Diary.md) |
-| 06 | IN_PROGRESS | M05 Month/Week/Day/Agenda views and canonical private Event creation slices pushed; Event Detail, explicit invitations and individual RSVP pushed and locally tested. Recurrence, reminders, conflicts and other M05 P0 remain open  | [Stage 06](BuildReports/Stage-06-Couple-Calendar.md) |
+| 06 | IN_PROGRESS | Existing Month/Week/Day/Agenda and Event creation/detail/RSVP slices remain open for final acceptance. Stage06.8.1 Anniversary persistence is implemented and locally verified (migration 0287, 119 PostgreSQL tests, 298 unit tests, requirements 18/18, lint/typecheck/build). M05 P0 audit found uncovered Anniversary UI/occurrences, recurrence, reminders, conflicts, lifecycle/unlink, authorized search/export and M03/M04 contracts; these are tracked as OS-JZDZSY, OS-C009W7, OS-4GVD4C, OS-YGK8X2, OS-W9FQ84, OS-MJG8JT. Four earlier view/RSVP tasks remain in review; Stage 06 is not DONE. No exact-source Quality CI or authenticated final-source desktop/mobile gate has run for this checkpoint. See [Stage 06 P0 audit](ReviewFindings/Stage-06-P0-Gap-Audit.md). | [Stage 06](BuildReports/Stage-06-Couple-Calendar.md) |
 | 07 | NOT_STARTED | M03  | Tạo file khi bắt đầu |
 | 08 | NOT_STARTED | M04  | Tạo file khi bắt đầu |
 | 09 | NOT_STARTED | M06  | Tạo file khi bắt đầu |
@@ -35,10 +35,10 @@ Updated 2026-12-20 (Asia/Saigon). Product acceptance is tracked separately from 
 
 ## Trạng thái hiện hành
 
-- Môi trường gần nhất được ghi nhận: Windows PowerShell, Node 20.20.2, Python 3.11.1; Docker daemon đã được xác nhận truy cập trong Stage 01. Kiểm tra lại môi trường trước thao tác phụ thuộc runtime.
+- Môi trường gần nhất được ghi nhận: Windows PowerShell, Node 20.20.2, Python 3.11.1; Docker local access was granted for the synthetic Stage06.8.1 PostgreSQL run and the disposable DB suite completed successfully.
 - Stage 04 còn chờ bằng chứng sign-off được nêu trong bảng; Stage 05/M01 đang hoàn thiện các nhóm P0 còn thiếu trong gap audit và kiểm tra từng mốc trên source cuối; Stage 06/M05 remains in progress. OP-01–OP-07 vẫn là đề xuất chưa duyệt.
 - Checkpoint đổi tên SQL theo nghiệp vụ và kết quả kiểm kê/nâng cấp cục bộ nằm trong [báo cáo Stage 01](BuildReports/Stage-01-Platform-CI.md); xem [quy tắc SQL](06_OURSPACE_SQL_RULES.md) khi viết migration hoặc truy vấn mới.
-- Git branch, local/remote SHA và lát cắt chưa push phải được xác minh trực tiếp mỗi lần tiếp tục. Bước kế tiếp: mở báo cáo của stage đang làm hoặc gần nhất chưa đạt, đọc Review Findings, rồi tiếp tục task chưa hoàn thành theo Goal.
+- Git branch is `master`; base SHA `5938a8b1d9de3469830846608a1842a0669cf6e6` matched `origin/master` before Stage06.8.1. The Stage06.8.1 source/report and Knowns changes are local and unpushed; record their resulting SHA and Quality dispatch only after the checkpoint is committed/pushed. Continue Stage 06/M05 tasks only.
 
 ## Quy tắc sử dụng chỉ mục và báo cáo stage
 

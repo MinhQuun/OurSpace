@@ -181,4 +181,65 @@ describe("M05 canonical Event service", () => {
     ).rejects.toBeInstanceOf(AuthProviderError);
     expect(query).toHaveBeenCalledOnce();
   });
+
+  it("stores an Anniversary source date and its date-only rules without changing its year", async () => {
+    const result = await service.createAnniversary("A".repeat(43), {
+      commandId,
+      name: "Together",
+      type: "relationship",
+      originalDate: "2024-02-29",
+      referenceTimezone: "Asia/Ho_Chi_Minh",
+      yearly: true,
+      feb29Policy: "mar_1",
+      counterMode: "ordinal",
+    });
+    expect(result).toEqual({ id: eventId });
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining("app_internal.register_anniversary"),
+      [
+        expect.stringMatching(/^[0-9a-f]{64}$/),
+        commandId,
+        "Together",
+        "relationship",
+        "2024-02-29",
+        "Asia/Ho_Chi_Minh",
+        true,
+        "mar_1",
+        "ordinal",
+      ],
+    );
+  });
+
+  it("lists authorized Anniversary date counters and rejects invalid source dates before querying", async () => {
+    query.mockResolvedValueOnce({
+      rows: [
+        {
+          id: eventId,
+          original_date: "2024-02-29",
+          local_today: "2026-02-28",
+          days_elapsed: 730,
+        },
+      ],
+    });
+    await expect(service.anniversaries("A".repeat(43))).resolves.toMatchObject([
+      { original_date: "2024-02-29", local_today: "2026-02-28", days_elapsed: 730 },
+    ]);
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining("app_internal.list_anniversaries"),
+      [expect.stringMatching(/^[0-9a-f]{64}$/)],
+    );
+    await expect(
+      service.createAnniversary("A".repeat(43), {
+        commandId,
+        name: "Invalid",
+        type: "relationship",
+        originalDate: "2025-02-29",
+        referenceTimezone: "UTC",
+        yearly: true,
+        feb29Policy: "feb_28",
+        counterMode: "elapsed",
+      }),
+    ).rejects.toBeInstanceOf(AuthProviderError);
+    expect(query).toHaveBeenCalledOnce();
+  });
 });

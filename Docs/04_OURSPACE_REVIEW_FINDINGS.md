@@ -133,6 +133,7 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 - [Stage 05 review 2026-12-18](ReviewFindings/History/2026-12-18.md)
 - [Stage 05 review 2026-12-20](ReviewFindings/History/2026-12-20.md)
 - [Stage 05 review 2026-12-19](ReviewFindings/History/2026-12-19.md)
+- [Stage 06 M05 P0 coverage audit 2026-12-21](ReviewFindings/Stage-06-P0-Gap-Audit.md) — task/coverage inventory only; independent review remains pending.
 
 ## Cách sử dụng
 
