@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 
 test("M05 Month View shows only authorized Events on desktop and mobile", async ({ browser, page, context }) => {
-  test.setTimeout(45_000);
+  test.setTimeout(90_000);
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,
@@ -287,7 +287,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await expect(page.getByRole("heading", { name: retryTitle })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Occurrence của chuỗi lặp" })).toBeVisible();
     await page.getByLabel("Hủy recurrence").check();
-    await expect(page.getByLabel("Phạm vi hủy")).toHaveValue("this_occurrence");
+    await expect(page.getByLabel("Phạm vi thay đổi")).toHaveValue("this_occurrence");
     const cancelOccurrenceResponsePromise = page.waitForResponse((response) =>
       response.url().endsWith(`/api/calendar/events/${retryResult.event.id}/occurrences`) &&
       response.request().method() === "POST" && response.status() === 200,
@@ -301,7 +301,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await page.goto(`/calendar/events/${retryResult.event.id}?occurrence=2028-03-14`);
     await expect(page.getByRole("heading", { name: "Occurrence của chuỗi lặp" })).toBeVisible();
     await page.getByLabel("Hủy recurrence").check();
-    await page.getByLabel("Phạm vi hủy").selectOption("this_and_following");
+    await page.getByLabel("Phạm vi thay đổi").selectOption("this_and_following");
     const cancelFollowingResponsePromise = page.waitForResponse((response) =>
       response.url().endsWith(`/api/calendar/events/${retryResult.event.id}/occurrences`) &&
       response.request().method() === "POST" && response.status() === 200,
@@ -318,6 +318,62 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
       "SELECT 1 FROM couple_calendar.event_occurrence_exceptions WHERE series_event_id=$1 AND original_date='2028-03-07' AND is_cancelled",
       [retryResult.event.id],
     )).rowCount).toBe(1);
+    const editableSeries = await db.query<{ id: string }>(
+      "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'Scoped edit series','personal',NULL,'confirmed',true,'2028-04-03'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{\"frequency\":\"weekly\",\"interval\":1,\"weekdays\":[1],\"count\":4}'::jsonb) AS id",
+      [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(editableSeries.rows[0].id);
+    await page.goto(`/calendar/events/${editableSeries.rows[0].id}?occurrence=2028-04-10`);
+    await expect(page.getByRole("heading", { name: "Occurrence của chuỗi lặp" })).toBeVisible();
+    await page.getByLabel("Chỉnh sửa tiêu đề và mô tả").check();
+    await page.getByLabel("Tiêu đề", { exact: true }).fill("Edited occurrence");
+    await page.getByLabel("Mô tả", { exact: true }).fill("One date only");
+    const editOneResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/calendar/events/${editableSeries.rows[0].id}/occurrences`) &&
+      response.request().method() === "POST" && response.status() === 200,
+    );
+    await page.getByRole("button", { name: "Lưu thay đổi occurrence" }).click();
+    expect((await editOneResponsePromise).status()).toBe(200);
+    const editOneList = await context.request.get(
+      "http://127.0.0.1:3103/api/calendar/events?from=2028-04-03&through=2028-04-24",
+    );
+    const editOneEvents = (await editOneList.json() as { events?: Array<{ id: string; title: string }> }).events
+      ?.filter((event) => event.id === editableSeries.rows[0].id) ?? [];
+    expect(editOneEvents.map((event) => event.title)).toEqual([
+      "Scoped edit series", "Edited occurrence", "Scoped edit series", "Scoped edit series",
+    ]);
+    const editScopePath = `http://127.0.0.1:3103/api/calendar/events/${editableSeries.rows[0].id}/occurrences`;
+    const editFollowing = await context.request.post(editScopePath, {
+      headers: { origin: "http://127.0.0.1:3103" },
+      data: { commandId: randomUUID(), scope: "this_and_following", originalDate: "2028-04-17", changes: { title: "Rest of series" } },
+    });
+    expect(editFollowing.status()).toBe(200);
+    const editFollowingList = await context.request.get(
+      "http://127.0.0.1:3103/api/calendar/events?from=2028-04-03&through=2028-04-24",
+    );
+    const editFollowingEvents = (await editFollowingList.json() as { events?: Array<{ id: string; title: string }> }).events
+      ?.filter((event) => event.id === editableSeries.rows[0].id) ?? [];
+    expect(editFollowingEvents.map((event) => event.title)).toEqual([
+      "Scoped edit series", "Edited occurrence", "Rest of series", "Rest of series",
+    ]);
+    const editEntire = await context.request.post(editScopePath, {
+      headers: { origin: "http://127.0.0.1:3103" },
+      data: { commandId: randomUUID(), scope: "entire_series", originalDate: "2028-04-24", changes: { title: "Entire series changed" } },
+    });
+    expect(editEntire.status()).toBe(200);
+    const editEntireList = await context.request.get(
+      "http://127.0.0.1:3103/api/calendar/events?from=2028-04-03&through=2028-04-24",
+    );
+    const editEntireEvents = (await editEntireList.json() as { events?: Array<{ id: string; title: string }> }).events
+      ?.filter((event) => event.id === editableSeries.rows[0].id) ?? [];
+    expect(editEntireEvents.map((event) => event.title)).toEqual([
+      "Entire series changed", "Entire series changed", "Entire series changed", "Entire series changed",
+    ]);
+    expect((await db.query(
+      "SELECT 1 FROM couple_calendar.event_occurrence_edits WHERE series_event_id=$1 HAVING count(*)=3",
+      [editableSeries.rows[0].id],
+    )).rowCount).toBe(1);
+
     const wholeSeries = await db.query<{ id: string }>(
       "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'Whole series cancellation','personal',NULL,'confirmed',true,'2028-02-29'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{\"frequency\":\"weekly\",\"interval\":1,\"weekdays\":[4],\"count\":3}'::jsonb) AS id",
       [hashes[0], randomUUID()],
@@ -326,7 +382,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await page.goto(`/calendar/events/${wholeSeries.rows[0].id}?occurrence=2028-03-02`);
     await expect(page.getByRole("heading", { name: "Whole series cancellation" })).toBeVisible();
     await page.getByLabel("Hủy recurrence").check();
-    await page.getByLabel("Phạm vi hủy").selectOption("entire_series");
+    await page.getByLabel("Phạm vi thay đổi").selectOption("entire_series");
     const cancelEntireResponsePromise = page.waitForResponse((response) =>
       response.url().endsWith(`/api/calendar/events/${wholeSeries.rows[0].id}/occurrences`) &&
       response.request().method() === "POST" && response.status() === 200,
@@ -337,6 +393,33 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
       "SELECT 1 FROM couple_calendar.events WHERE id=$1 AND status='cancelled'",
       [wholeSeries.rows[0].id],
     )).rowCount).toBe(1);
+
+    const protectedSeries = await db.query<{ id: string }>(
+      "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'Revoked recurrence','personal',NULL,'confirmed',true,'2028-02-29'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{\"frequency\":\"weekly\",\"interval\":1,\"weekdays\":[4],\"count\":3}'::jsonb) AS id",
+      [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(protectedSeries.rows[0].id);
+    const recurrenceGrantId = randomUUID();
+    await db.query(
+      "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",
+      [recurrenceGrantId, protectedSeries.rows[0].id, owners[0], owners[1], coupleSpaceId],
+    );
+    const recurrenceScopePath = `http://127.0.0.1:3103/api/calendar/events/${protectedSeries.rows[0].id}/occurrences`;
+    const partnerOccurrenceEdit = await secondContext.request.post(recurrenceScopePath, {
+      headers: { origin: "http://127.0.0.1:3103" },
+      data: { commandId: randomUUID(), scope: "this_occurrence", originalDate: "2028-03-02", cancelled: true },
+    });
+    expect(partnerOccurrenceEdit.status()).toBe(200);
+    await db.query(
+      "SELECT app_internal.revoke_resource_grant($1,$2,$3,$4,1,true)",
+      [hashes[0], randomUUID(), protectedSeries.rows[0].id, recurrenceGrantId],
+    );
+    const revokedOccurrenceEdit = await secondContext.request.post(recurrenceScopePath, {
+      headers: { origin: "http://127.0.0.1:3103" },
+      data: { commandId: randomUUID(), scope: "this_occurrence", originalDate: "2028-03-09", cancelled: true },
+    });
+    expect(revokedOccurrenceEdit.status()).toBe(403);
+
     await page.goto("/calendar");
     await page.getByLabel("Đến ngày").fill("2028-02-29");
     await expect(page.getByRole("heading", { name: "tháng 2 năm 2028" })).toBeVisible();

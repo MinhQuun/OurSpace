@@ -453,6 +453,20 @@ export class CoupleCalendarService {
         "SELECT event_id,id,title,category,description,status,is_all_day,start_date::text AS start_date,end_date::text AS end_date,time_zone,start_local::text AS start_local,start_at,start_offset_minutes,end_local::text AS end_local,end_at,end_offset_minutes,created_at,updated_at,version,recurrence_rule,exceptions FROM app_internal.list_calendar_event_recurrence($1,$2::date,$3::date)",
         [tokenHash, from, through],
       );
+      const editsResult = await this.db.query<{
+        event_id: string;
+        scope: "this_occurrence" | "this_and_following" | "entire_series";
+        original_date: string;
+        changes: Partial<Pick<CalendarEvent, "title" | "category" | "description" | "status">>;
+        created_at: Date;
+      }>(
+        `SELECT series.event_id,edit.scope,edit.original_date::text AS original_date,edit.changes,edit.created_at
+          FROM unnest($2::uuid[]) AS series(event_id)
+          CROSS JOIN LATERAL app_internal.list_calendar_event_occurrence_edits($1,series.event_id,$3::date,$4::date) edit`,
+        [tokenHash, recurrence.rows.map((row) => row.event_id), from, through],
+      );
+      const edits = new Map<string, typeof editsResult.rows>();
+      for (const edit of editsResult.rows) edits.set(edit.event_id, [...(edits.get(edit.event_id) ?? []), edit]);
       const rules = new Map(recurrence.rows.map((row) => [row.event_id, row]));
       const events = new Map(result.rows.map((event) => [event.id, event]));
       for (const source of recurrence.rows) {
@@ -474,8 +488,19 @@ export class CoupleCalendarService {
           const endDate = event.end_date
             ? new Date(Date.parse(`${event.end_date}T00:00:00Z`) + dayOffset * 86_400_000).toISOString().slice(0, 10)
             : null;
+          const applicableEdits = (edits.get(event.id) ?? [])
+            .filter((edit) =>
+              edit.scope === "entire_series" ||
+              (edit.scope === "this_and_following" && edit.original_date <= occurrence.originalDate) ||
+              (edit.scope === "this_occurrence" && edit.original_date === occurrence.originalDate),
+            )
+            .sort((left, right) => left.created_at.getTime() - right.created_at.getTime());
+          const projectedEvent = applicableEdits.reduce(
+            (current, edit) => ({ ...current, ...edit.changes }),
+            event,
+          );
           if (event.is_all_day)
-            return [{ ...event, start_date: occurrence.startDate, end_date: endDate, occurrence_id: occurrence.identity, original_start_date: occurrence.originalDate, series_id: event.id }];
+            return [{ ...projectedEvent, start_date: occurrence.startDate, end_date: endDate, occurrence_id: occurrence.identity, original_start_date: occurrence.originalDate, series_id: event.id }];
           if (!event.start_local || !event.time_zone) return [];
           const localStart = `${occurrence.startDate}T${event.start_local.slice(11, 16)}`;
           const start = recurrenceLocalTime(localStart, event.time_zone, series.recurrence_rule);
@@ -486,7 +511,7 @@ export class CoupleCalendarService {
           const end = localEnd ? recurrenceLocalTime(localEnd, event.time_zone, series.recurrence_rule) : null;
           if (localEnd && (!end || Date.parse(end.instant) <= Date.parse(start.instant))) return [];
           return [{
-            ...event,
+            ...projectedEvent,
             start_date: occurrence.startDate,
             start_local: start.local,
             start_at: new Date(start.instant),
@@ -507,6 +532,43 @@ export class CoupleCalendarService {
 
   async setOccurrenceException(session: string, eventId: string, input: unknown) {
     const tokenHash = sessionDigest(session);
+    if (object(input) && object(input.changes)) {
+      if (
+        !uuid(eventId) ||
+        !onlyKeys(input, ["commandId", "scope", "originalDate", "changes"]) ||
+        !uuid(input.commandId) ||
+        !["this_occurrence", "this_and_following", "entire_series"].includes(String(input.scope)) ||
+        !validDate(input.originalDate) ||
+        !onlyKeys(input.changes, ["title", "category", "description", "status"]) ||
+        !Object.keys(input.changes).length ||
+        (input.changes.title !== undefined && (typeof input.changes.title !== "string" || input.changes.title.trim().length < 1 || input.changes.title.length > 160)) ||
+        (input.changes.category !== undefined && !["couple_date", "anniversary", "birthday", "trip", "personal", "appointment", "custom"].includes(String(input.changes.category))) ||
+        (input.changes.description !== undefined && input.changes.description !== null && (typeof input.changes.description !== "string" || input.changes.description.length > 4000)) ||
+        (input.changes.status !== undefined && !["tentative", "confirmed", "completed", "cancelled"].includes(String(input.changes.status)))
+      ) throw new AuthProviderError("invalid_input");
+      const series = await this.db.query<{ start_date: string; recurrence_rule: RecurrenceRule }>(
+        `SELECT start_date::text AS start_date,recurrence_rule
+          FROM app_internal.list_calendar_event_recurrence($1,$2::date-366,$2::date)
+          WHERE event_id=$3`,
+        [tokenHash, input.originalDate, eventId],
+      );
+      const root = series.rows[0];
+      if (!root) throw new AuthProviderError("denied");
+      const isOccurrence = expandRecurrence({
+        seriesId: eventId,
+        startDate: root.start_date,
+        rule: root.recurrence_rule,
+        from: input.originalDate,
+        through: input.originalDate,
+        limit: 1,
+      }).some((occurrence) => occurrence.originalDate === input.originalDate);
+      if (!isOccurrence) throw new AuthProviderError("invalid_input");
+      await this.db.query(
+        "SELECT app_internal.set_calendar_event_occurrence_edit($1,$2,$3,$4::date,$5,$6::jsonb)",
+        [tokenHash, input.commandId, eventId, input.originalDate, input.scope, JSON.stringify(input.changes)],
+      );
+      return { saved: true };
+    }
     if (
       !uuid(eventId) ||
       !object(input) ||
