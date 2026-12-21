@@ -24,7 +24,7 @@ function EventItem({ event, keyDate }: { event: WeekEvent; keyDate: string }) {
   return (
     <li className={styles.event}>
       <time>{formatDayEventTime(event, keyDate)}</time>
-      <Link className={styles.eventLink} href={`/calendar/events/${event.id}`}>
+      <Link className={styles.eventLink} href={`/calendar/events/${event.id}${event.original_start_date ? `?occurrence=${encodeURIComponent(event.original_start_date)}` : ""}`}>
         <strong>{event.title}</strong>
       </Link>
       <span>{dayEventDescription(event, keyDate)}</span>
@@ -200,7 +200,7 @@ export default function DayView() {
             {allDayEvents.length ? (
               <ul className={styles.eventList}>
                 {allDayEvents.map((event) => (
-                  <EventItem key={event.id} event={event} keyDate={keyDate} />
+                  <EventItem key={event.occurrence_id ?? event.id} event={event} keyDate={keyDate} />
                 ))}
               </ul>
             ) : (
@@ -212,7 +212,7 @@ export default function DayView() {
             {timedEvents.length ? (
               <ul className={styles.eventList}>
                 {timedEvents.map((event) => (
-                  <EventItem key={event.id} event={event} keyDate={keyDate} />
+                  <EventItem key={event.occurrence_id ?? event.id} event={event} keyDate={keyDate} />
                 ))}
               </ul>
             ) : (

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CalendarEventDetail } from "../../service.server";
 import styles from "./event-detail.module.css";
 
@@ -53,13 +53,20 @@ function requestError(status: number) {
   return "Không thể tải sự kiện. Hãy thử lại.";
 }
 
-export default function EventDetail({ eventId }: { eventId: string }) {
+export default function EventDetail({ eventId, occurrenceDate }: { eventId: string; occurrenceDate?: string }) {
   const [event, setEvent] = useState<CalendarEventDetail | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
   const [pending, setPending] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
+  const [occurrenceStartDate, setOccurrenceStartDate] = useState(occurrenceDate ?? "");
+  const [cancelThisOccurrence, setCancelThisOccurrence] = useState(false);
+  const [editOccurrenceDetails, setEditOccurrenceDetails] = useState(false);
+  const [occurrenceTitle, setOccurrenceTitle] = useState("");
+  const [occurrenceDescription, setOccurrenceDescription] = useState("");
+  const [occurrenceScope, setOccurrenceScope] = useState<"this_occurrence" | "this_and_following" | "entire_series">("this_occurrence");
+  const occurrenceCommand = useRef<{ fingerprint: string; commandId: string } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -75,7 +82,7 @@ export default function EventDetail({ eventId }: { eventId: string }) {
         }
         return (await response.json()) as { event?: CalendarEventDetail };
       })
-      .then((data) => {
+      .then(async (data) => {
         if (data === null) return;
         if (!data?.event || !Array.isArray(data.event.attendees)) {
           setEvent(null);
@@ -83,6 +90,24 @@ export default function EventDetail({ eventId }: { eventId: string }) {
           return;
         }
         setEvent(data.event);
+        setOccurrenceTitle(data.event.title);
+        setOccurrenceDescription(data.event.description ?? "");
+        if (occurrenceDate) {
+          const occurrenceResponse = await fetch(
+            `/api/calendar/events?from=${encodeURIComponent(occurrenceDate)}&through=${encodeURIComponent(occurrenceDate)}`,
+            { cache: "no-store", signal: controller.signal },
+          );
+          if (occurrenceResponse.ok) {
+            const occurrenceData = await occurrenceResponse.json() as { events?: Array<CalendarEventDetail & { original_start_date?: string }> };
+            const occurrence = occurrenceData.events?.find(
+              (item) => item.id === eventId && item.original_start_date === occurrenceDate,
+            );
+            if (occurrence) {
+              setOccurrenceTitle(occurrence.title);
+              setOccurrenceDescription(occurrence.description ?? "");
+            }
+          }
+        }
       })
       .catch((cause: unknown) => {
         if (cause instanceof DOMException && cause.name === "AbortError")
@@ -94,7 +119,7 @@ export default function EventDetail({ eventId }: { eventId: string }) {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [eventId, retry]);
+  }, [eventId, occurrenceDate, retry]);
 
   async function refreshDetail() {
     const result = await fetch(
@@ -175,6 +200,58 @@ export default function EventDetail({ eventId }: { eventId: string }) {
     }
   }
 
+  async function saveOccurrence() {
+    if (!event || !occurrenceDate || pending) return;
+    const scope = cancelThisOccurrence || editOccurrenceDetails ? occurrenceScope : "this_occurrence";
+    const fingerprint = `${occurrenceDate}|${occurrenceStartDate}|${cancelThisOccurrence}|${editOccurrenceDetails}|${occurrenceTitle}|${occurrenceDescription}|${scope}`;
+    if (occurrenceCommand.current?.fingerprint !== fingerprint)
+      occurrenceCommand.current = { fingerprint, commandId: window.crypto.randomUUID() };
+    setPending("occurrence");
+    setFeedback("");
+    try {
+      const result = await fetch(`/api/calendar/events/${encodeURIComponent(eventId)}/occurrences`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          commandId: occurrenceCommand.current.commandId,
+          scope,
+          originalDate: occurrenceDate,
+          ...(cancelThisOccurrence
+            ? { cancelled: true }
+            : editOccurrenceDetails
+              ? { changes: { title: occurrenceTitle.trim(), description: occurrenceDescription.trim() || null } }
+              : { cancelled: false, overrideStartDate: occurrenceStartDate }),
+        }),
+      });
+      if (!result.ok) {
+        setFeedback(result.status === 403
+          ? "Quyền sửa occurrence không còn hiệu lực."
+          : result.status === 400
+            ? "Ngày occurrence hoặc phạm vi chưa hợp lệ."
+            : "Chưa lưu được ngoại lệ. Hãy thử lại.");
+        return;
+      }
+      setFeedback(cancelThisOccurrence
+        ? scope === "this_occurrence"
+          ? "Đã hủy occurrence này; các lần khác vẫn giữ nguyên."
+          : scope === "this_and_following"
+            ? "Đã hủy occurrence này và các lần sau; lịch sử trước đó vẫn được giữ."
+            : "Đã hủy cả chuỗi sự kiện."
+        : editOccurrenceDetails
+          ? scope === "this_occurrence"
+            ? "Đã cập nhật occurrence này."
+            : scope === "this_and_following"
+              ? "Đã cập nhật occurrence này và các lần sau."
+              : "Đã cập nhật cả chuỗi sự kiện."
+          : "Đã lưu ngày mới cho occurrence này.");
+      await refreshDetail();
+    } catch {
+      setFeedback("Chưa xác nhận được thay đổi occurrence. Hãy thử lại.");
+    } finally {
+      setPending(null);
+    }
+  }
+
   return (
     <main className={styles.page} aria-busy={loading}>
       <nav className={styles.breadcrumbs} aria-label="Điều hướng sự kiện">
@@ -225,6 +302,51 @@ export default function EventDetail({ eventId }: { eventId: string }) {
               </div>
             )}
           </dl>
+          {occurrenceDate && event.recurrence_rule && (
+            <section className={styles.attendance} aria-labelledby="occurrence-edit-title">
+              <h2 id="occurrence-edit-title">Occurrence của chuỗi lặp</h2>
+              <p>Ngày đang chọn: {occurrenceDate}. Khi đổi ngày, thao tác chỉ áp dụng cho occurrence này.</p>
+              <label className={styles.responseForm}>
+                Ngày mới cho occurrence
+                <input type="date" value={occurrenceStartDate} disabled={cancelThisOccurrence || pending !== null} onChange={(change) => setOccurrenceStartDate(change.target.value)} />
+              </label>
+              <label className={styles.responseForm + " " + styles.occurrenceToggle}>
+                <input type="checkbox" checked={cancelThisOccurrence} disabled={pending !== null} onChange={(change) => setCancelThisOccurrence(change.target.checked)} />
+                Hủy recurrence
+              </label>
+              <label className={styles.responseForm + " " + styles.occurrenceToggle}>
+                <input type="checkbox" checked={editOccurrenceDetails} disabled={pending !== null || cancelThisOccurrence} onChange={(change) => setEditOccurrenceDetails(change.target.checked)} />
+                Chỉnh sửa tiêu đề và mô tả
+              </label>
+              {editOccurrenceDetails && (
+                <>
+                  <label className={styles.responseForm}>
+                    Tiêu đề
+                    <input value={occurrenceTitle} maxLength={160} disabled={pending !== null} onChange={(change) => setOccurrenceTitle(change.target.value)} />
+                  </label>
+                  <label className={styles.responseForm}>
+                    Mô tả
+                    <textarea value={occurrenceDescription} maxLength={4000} disabled={pending !== null} onChange={(change) => setOccurrenceDescription(change.target.value)} />
+                  </label>
+                </>
+              )}
+              <label className={styles.field}>
+                Phạm vi thay đổi
+                <select
+                  value={occurrenceScope}
+                  disabled={(!cancelThisOccurrence && !editOccurrenceDetails) || pending !== null}
+                  onChange={(change) => setOccurrenceScope(change.target.value as typeof occurrenceScope)}
+                >
+                  <option value="this_occurrence">Chỉ occurrence này</option>
+                  <option value="this_and_following">Occurrence này và các lần sau</option>
+                  <option value="entire_series">Cả chuỗi</option>
+                </select>
+              </label>
+              <button type="button" disabled={pending !== null || (!cancelThisOccurrence && !editOccurrenceDetails && !occurrenceStartDate) || (editOccurrenceDetails && !occurrenceTitle.trim())} onClick={() => void saveOccurrence()}>
+                {pending === "occurrence" ? "Đang lưu…" : "Lưu thay đổi occurrence"}
+              </button>
+            </section>
+          )}
           <section
             className={styles.attendance}
             aria-labelledby="attendance-title"

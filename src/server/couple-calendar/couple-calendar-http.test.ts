@@ -27,6 +27,7 @@ function setup(options?: { authenticated?: boolean; allowed?: boolean }) {
     createAnniversary: vi.fn(async () => event),
     anniversaryDetail: vi.fn(async () => event),
     updateAnniversaryOriginalDate: vi.fn(async () => ({ version: 2 })),
+    setOccurrenceException: vi.fn(async () => ({ saved: true })),
   };
   return {
     handler: coupleCalendarHttpHandler({
@@ -194,6 +195,39 @@ describe("M05 calendar HTTP boundary", () => {
       "A".repeat(43),
       "calendar_event_respond",
     );
+  });
+
+  it("writes one explicit occurrence exception through the active session", async () => {
+    const { handler, calendar, budgets } = setup();
+    const payload = {
+      commandId: "30000000-0000-4000-8000-000000000009",
+      scope: "this_occurrence",
+      originalDate: "2026-06-13",
+      overrideStartDate: "2026-06-14",
+      cancelled: false,
+    };
+    const response = await handler.POST_OCCURRENCE_EXCEPTION(
+      request(`/api/calendar/events/${event.id}/occurrences`, "POST", payload),
+      event.id,
+    );
+    expect(response.status).toBe(200);
+    expect(calendar.setOccurrenceException).toHaveBeenCalledWith("A".repeat(43), event.id, payload);
+    expect(budgets.consumeRequest).toHaveBeenLastCalledWith("A".repeat(43), "calendar_event_create");
+    const unsupportedScope = await handler.POST_OCCURRENCE_EXCEPTION(
+      request(`/api/calendar/events/${event.id}/occurrences`, "POST", { ...payload, scope: "entire_series" }),
+      event.id,
+    );
+    expect(unsupportedScope.status).toBe(400);
+    const wholeSeriesCancellation = await handler.POST_OCCURRENCE_EXCEPTION(
+      request(`/api/calendar/events/${event.id}/occurrences`, "POST", {
+        ...payload,
+        scope: "entire_series",
+        cancelled: true,
+        overrideStartDate: undefined,
+      }),
+      event.id,
+    );
+    expect(wholeSeriesCancellation.status).toBe(200);
   });
 
   it("rejects attempts to choose another respondent", async () => {

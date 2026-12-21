@@ -25,6 +25,8 @@ type CalendarEvent = {
   start_local: string | null;
   end_at: string | null;
   end_local: string | null;
+  occurrence_id?: string;
+  original_start_date?: string;
 };
 
 const weekdayLabels = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
@@ -303,7 +305,7 @@ export default function MonthView() {
                   {dayEvents.slice(0, 2).map((event) => (
                     <span
                       className={styles.eventLabel}
-                      key={event.id}
+                      key={event.occurrence_id ?? event.id}
                       title={event.title}
                     >
                       {event.title}
@@ -359,12 +361,12 @@ export default function MonthView() {
           ) : (
             <ul className={styles.eventList}>
               {selectedEvents.map((event) => (
-                <li key={event.id}>
+                <li key={event.occurrence_id ?? event.id}>
                   <time>{eventTime(event)}</time>
                   <div>
                     <Link
                       className={styles.eventLink}
-                      href={`/calendar/events/${event.id}`}
+                      href={`/calendar/events/${event.id}${event.original_start_date ? `?occurrence=${encodeURIComponent(event.original_start_date)}` : ""}`}
                     >
                       <strong>{event.title}</strong>
                     </Link>

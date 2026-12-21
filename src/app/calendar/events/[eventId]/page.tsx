@@ -4,16 +4,18 @@ import EventDetail from "@/modules/couple-calendar/features/event-detail/event-d
 
 export default async function CalendarEventDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ eventId: string }>;
+  searchParams: Promise<{ occurrence?: string }>;
 }) {
-  const { eventId } = await params;
+  const [{ eventId }, query] = await Promise.all([params, searchParams]);
   return (
     <div className={styles.page}>
       <Link className={styles.backLink} href="/">
         ← Trang chủ
       </Link>
-      <EventDetail eventId={eventId} />
+      <EventDetail eventId={eventId} occurrenceDate={query.occurrence} />
     </div>
   );
 }

@@ -51,6 +51,15 @@ export default function EventCreateForm({
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState<Category>("personal");
   const [description, setDescription] = useState("");
+  const [repeatFrequency, setRepeatFrequency] = useState("none");
+  const [repeatInterval, setRepeatInterval] = useState("1");
+  const [repeatCount, setRepeatCount] = useState("");
+  const [repeatEndDate, setRepeatEndDate] = useState("");
+  const [repeatUnit, setRepeatUnit] = useState<"day" | "week" | "month" | "year">("week");
+  const [monthlyMode, setMonthlyMode] = useState<"date" | "weekday">("date");
+  const [monthlyWeekOfMonth, setMonthlyWeekOfMonth] = useState("1");
+  const [dstGapPolicy, setDstGapPolicy] = useState<"skip" | "shift_forward">("skip");
+  const [dstFoldPolicy, setDstFoldPolicy] = useState<"earlier" | "later">("earlier");
   const [kind, setKind] = useState<"all_day" | "timed">("all_day");
   const [startDate, setStartDate] = useState(defaultDate);
   const [endDate, setEndDate] = useState("");
@@ -197,6 +206,28 @@ export default function EventCreateForm({
       category,
       ...(description.trim() ? { description: description.trim() } : {}),
       timing,
+      ...(repeatFrequency !== "none"
+        ? {
+            recurrenceRule: {
+              frequency: repeatFrequency,
+              interval: Number(repeatInterval),
+              ...(repeatFrequency === "custom" ? { unit: repeatUnit } : {}),
+              ...(repeatFrequency === "weekly"
+                ? { weekdays: [new Date(`${kind === "all_day" ? startDate : startLocal.slice(0, 10)}T00:00:00Z`).getUTCDay()] }
+                : {}),
+              ...(repeatFrequency === "monthly"
+                ? monthlyMode === "date"
+                  ? { dayOfMonth: Number((kind === "all_day" ? startDate : startLocal.slice(0, 10)).slice(8)) }
+                  : {
+                      weekOfMonth: monthlyWeekOfMonth === "last" ? -1 : Number(monthlyWeekOfMonth),
+                      weekdays: [new Date(`${kind === "all_day" ? startDate : startLocal.slice(0, 10)}T00:00:00Z`).getUTCDay()],
+                    }
+                : {}),
+              ...(kind === "timed" ? { dstGapPolicy, dstFoldPolicy } : {}),
+              ...(repeatCount ? { count: Number(repeatCount) } : repeatEndDate ? { endDate: repeatEndDate } : {}),
+            },
+          }
+        : {}),
     };
     const fingerprint = JSON.stringify(command);
     if (intent.current?.fingerprint !== fingerprint) {
@@ -497,6 +528,120 @@ export default function EventCreateForm({
             )}
           </>
         )}
+
+        <fieldset className={styles.timingChoices}>
+          <legend>Lặp lại</legend>
+          <label className={styles.field} htmlFor="calendar-event-repeat-frequency">
+            Chu kỳ
+            <select
+              id="calendar-event-repeat-frequency"
+              value={repeatFrequency}
+              onChange={(event) => {
+                setRepeatFrequency(event.target.value);
+                changed();
+              }}
+            >
+              <option value="none">Không lặp</option>
+              <option value="daily">Hằng ngày</option>
+              <option value="weekly">Hằng tuần</option>
+              <option value="monthly">Hằng tháng</option>
+              <option value="yearly">Hằng năm</option>
+              <option value="custom">Khoảng tùy chỉnh</option>
+            </select>
+          </label>
+          {repeatFrequency !== "none" && (
+            <div className={styles.timingGrid}>
+              <label className={styles.field} htmlFor="calendar-event-repeat-interval">
+                Lặp mỗi
+                <input
+                  id="calendar-event-repeat-interval"
+                  type="number"
+                  min={1}
+                  max={52}
+                  value={repeatInterval}
+                  onChange={(event) => {
+                    setRepeatInterval(event.target.value);
+                    changed();
+                  }}
+                />
+              </label>
+              {repeatFrequency === "custom" && (
+                <label className={styles.field} htmlFor="calendar-event-repeat-unit">
+                  Đơn vị
+                  <select id="calendar-event-repeat-unit" value={repeatUnit} onChange={(event) => setRepeatUnit(event.target.value as typeof repeatUnit)}>
+                    <option value="day">Ngày</option>
+                    <option value="week">Tuần</option>
+                    <option value="month">Tháng</option>
+                    <option value="year">Năm</option>
+                  </select>
+                </label>
+              )}
+              {repeatFrequency === "monthly" && (
+                <>
+                  <label className={styles.field} htmlFor="calendar-event-monthly-mode">
+                    Lặp theo
+                    <select id="calendar-event-monthly-mode" value={monthlyMode} onChange={(event) => setMonthlyMode(event.target.value as typeof monthlyMode)}>
+                      <option value="date">Ngày trong tháng</option>
+                      <option value="weekday">Thứ trong tháng</option>
+                    </select>
+                  </label>
+                  {monthlyMode === "weekday" && (
+                    <label className={styles.field} htmlFor="calendar-event-monthly-ordinal">
+                      Vị trí thứ trong tháng
+                      <select id="calendar-event-monthly-ordinal" value={monthlyWeekOfMonth} onChange={(event) => setMonthlyWeekOfMonth(event.target.value)}>
+                        <option value="1">Lần thứ nhất</option>
+                        <option value="2">Lần thứ hai</option>
+                        <option value="3">Lần thứ ba</option>
+                        <option value="4">Lần thứ tư</option>
+                        <option value="5">Lần thứ năm</option>
+                        <option value="last">Lần cuối</option>
+                      </select>
+                    </label>
+                  )}
+                </>
+              )}
+              <label className={styles.field} htmlFor="calendar-event-repeat-count">
+                Số lần <span className={styles.optional}>(để trống nếu dùng ngày kết thúc)</span>
+                <input
+                  id="calendar-event-repeat-count"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  value={repeatCount}
+                  onChange={(event) => {
+                    setRepeatCount(event.target.value);
+                    if (event.target.value) setRepeatEndDate("");
+                    changed();
+                  }}
+                />
+              </label>
+              {!repeatCount && (
+                <label className={styles.field} htmlFor="calendar-event-repeat-end">
+                  Kết thúc vào ngày
+                  <input id="calendar-event-repeat-end" type="date" min={kind === "all_day" ? startDate : startLocal.slice(0, 10)} value={repeatEndDate} onChange={(event) => { setRepeatEndDate(event.target.value); changed(); }} />
+                </label>
+              )}
+              {kind === "timed" && (
+                <>
+                  <label className={styles.field} htmlFor="calendar-event-dst-gap">
+                    Giờ không tồn tại khi đổi DST
+                    <select id="calendar-event-dst-gap" value={dstGapPolicy} onChange={(event) => setDstGapPolicy(event.target.value as typeof dstGapPolicy)}>
+                      <option value="skip">Bỏ qua occurrence đó</option>
+                      <option value="shift_forward">Dịch tới giờ hợp lệ kế tiếp</option>
+                    </select>
+                  </label>
+                  <label className={styles.field} htmlFor="calendar-event-dst-fold">
+                    Giờ bị lặp khi đổi DST
+                    <select id="calendar-event-dst-fold" value={dstFoldPolicy} onChange={(event) => setDstFoldPolicy(event.target.value as typeof dstFoldPolicy)}>
+                      <option value="earlier">Dùng lần đầu</option>
+                      <option value="later">Dùng lần sau</option>
+                    </select>
+                  </label>
+                </>
+              )}
+            </div>
+          )}
+        </fieldset>
 
         {error && (
           <p className={styles.error} role="alert">

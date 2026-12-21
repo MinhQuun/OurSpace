@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
+import type { RecurrenceRule } from "./features/recurrence/recurrence";
 import { CoupleCalendarService } from "./service.server";
 
 const eventId = "20000000-0000-4000-8000-000000000001";
@@ -34,7 +35,7 @@ describe("M05 canonical Event service", () => {
     expect(result).toEqual({ id: eventId });
     expect(query).toHaveBeenCalledOnce();
     const [sql, values] = query.mock.calls[0]!;
-    expect(sql).toContain("app_internal.register_calendar_event");
+    expect(sql).toContain("app_internal.register_calendar_event_with_recurrence");
     expect(values).toEqual([
       expect.stringMatching(/^[0-9a-f]{64}$/),
       commandId,
@@ -44,6 +45,7 @@ describe("M05 canonical Event service", () => {
       "tentative",
       true,
       "2026-02-28",
+      null,
       null,
       null,
       null,
@@ -74,7 +76,7 @@ describe("M05 canonical Event service", () => {
     expect(values[10]).toBe("2025-11-02T01:30:00");
     expect(values[11]).toBe("2025-11-02T06:30:00.000Z");
     expect(values[12]).toBe(-300);
-    expect(values.slice(13)).toEqual([null, null, null]);
+    expect(values.slice(13)).toEqual([null, null, null, null]);
   });
 
   it("rejects DST gaps, invalid timing, and extra fields before database access", async () => {
@@ -132,6 +134,130 @@ describe("M05 canonical Event service", () => {
     ).rejects.toBeInstanceOf(AuthProviderError);
   });
 
+  it("expands authorized recurring sources into bounded stable calendar occurrences", async () => {
+    query.mockResolvedValueOnce({
+      rows: [{
+        id: eventId,
+        title: "Saturday",
+        category: "personal",
+        description: null,
+        status: "confirmed",
+        is_all_day: true,
+        start_date: "2026-06-06",
+        end_date: null,
+        time_zone: null,
+        start_local: null,
+        start_at: null,
+        start_offset_minutes: null,
+        end_local: null,
+        end_at: null,
+        end_offset_minutes: null,
+        created_at: new Date("2026-01-01T00:00:00Z"),
+        updated_at: new Date("2026-01-01T00:00:00Z"),
+        version: "1",
+      }],
+    });
+    query.mockResolvedValueOnce({ rows: [{
+      event_id: eventId,
+      id: eventId,
+      recurrence_rule: { frequency: "weekly", interval: 1, weekdays: [6], count: 4 },
+      exceptions: { "2026-06-13": { startDate: "2026-06-14" } },
+    }] });
+    const result = await service.list("A".repeat(43), "2026-06-01", "2026-06-30");
+    expect(result.map((item) => item.start_date)).toEqual([
+      "2026-06-06", "2026-06-14", "2026-06-20", "2026-06-27",
+    ]);
+    expect(result.map((item) => item.occurrence_id)).toEqual([
+      `${eventId}:2026-06-06`, `${eventId}:2026-06-13`,
+      `${eventId}:2026-06-20`, `${eventId}:2026-06-27`,
+    ]);
+  });
+
+  it("returns future occurrences when their series starts before the requested range", async () => {
+    query.mockResolvedValueOnce({ rows: [] });
+    query.mockResolvedValueOnce({
+      rows: [{
+        event_id: eventId,
+        id: eventId,
+        title: "Month end",
+        category: "personal",
+        description: null,
+        status: "confirmed",
+        is_all_day: true,
+        start_date: "2026-01-31",
+        end_date: null,
+        time_zone: null,
+        start_local: null,
+        start_at: null,
+        start_offset_minutes: null,
+        end_local: null,
+        end_at: null,
+        end_offset_minutes: null,
+        created_at: new Date("2026-01-01T00:00:00Z"),
+        updated_at: new Date("2026-01-01T00:00:00Z"),
+        version: "1",
+        recurrence_rule: { frequency: "monthly", interval: 1, dayOfMonth: 31, count: 5 },
+        exceptions: {},
+      }],
+    });
+
+    const result = await service.list("A".repeat(43), "2026-02-01", "2026-05-31");
+
+    expect(result.map((event) => event.start_date)).toEqual([
+      "2026-02-28", "2026-03-31", "2026-04-30", "2026-05-31",
+    ]);
+  });
+
+  it("keeps timed weekly wall-clock time across a DST boundary", async () => {
+    query.mockResolvedValueOnce({ rows: [{
+      id: eventId, title: "Sunday", category: "personal", description: null,
+      status: "confirmed", is_all_day: false, start_date: "2026-03-01", end_date: null,
+      time_zone: "America/New_York", start_local: "2026-03-01T10:00:00",
+      start_at: new Date("2026-03-01T15:00:00Z"), start_offset_minutes: -300,
+      end_local: null, end_at: null, end_offset_minutes: null,
+      created_at: new Date("2026-01-01T00:00:00Z"), updated_at: new Date("2026-01-01T00:00:00Z"), version: "1",
+    }] });
+    query.mockResolvedValueOnce({ rows: [{
+      event_id: eventId, id: eventId,
+      recurrence_rule: { frequency: "weekly", interval: 1, weekdays: [0], count: 2, dstGapPolicy: "skip", dstFoldPolicy: "earlier" },
+      exceptions: {},
+    }] });
+    const result = await service.list("A".repeat(43), "2026-03-01", "2026-03-08");
+    expect(result.map((item) => item.start_local)).toEqual([
+      "2026-03-01T10:00:00", "2026-03-08T10:00:00",
+    ]);
+    expect(result.map((item) => item.start_at?.toISOString())).toEqual([
+      "2026-03-01T15:00:00.000Z", "2026-03-08T14:00:00.000Z",
+    ]);
+  });
+
+  it("applies explicit gap and fold policies without drifting wall-clock time", async () => {
+    const timedEvent = (startDate: string, startLocal: string, startAt: string, offset: number) => ({
+      id: eventId, title: "DST series", category: "personal", description: null,
+      status: "confirmed", is_all_day: false, start_date: startDate, end_date: null,
+      time_zone: "America/New_York", start_local: startLocal.replace("T", " "),
+      start_at: new Date(startAt), start_offset_minutes: offset,
+      end_local: null, end_at: null, end_offset_minutes: null,
+      created_at: new Date("2026-01-01T00:00:00Z"), updated_at: new Date("2026-01-01T00:00:00Z"), version: "1",
+    });
+    const series = (rule: RecurrenceRule) => ({ event_id: eventId, id: eventId, recurrence_rule: rule, exceptions: {} });
+
+    query.mockResolvedValueOnce({ rows: [timedEvent("2026-03-01", "2026-03-01T02:30:00", "2026-03-01T07:30:00Z", -300)] });
+    query.mockResolvedValueOnce({ rows: [series({ frequency: "weekly", interval: 1, weekdays: [0], count: 2, dstGapPolicy: "skip", dstFoldPolicy: "earlier" })] });
+    const skipped = await service.list("A".repeat(43), "2026-03-01", "2026-03-08");
+    expect(skipped.map((event) => event.start_local)).toEqual(["2026-03-01T02:30:00"]);
+
+    query.mockResolvedValueOnce({ rows: [timedEvent("2026-03-01", "2026-03-01T02:30:00", "2026-03-01T07:30:00Z", -300)] });
+    query.mockResolvedValueOnce({ rows: [series({ frequency: "weekly", interval: 1, weekdays: [0], count: 2, dstGapPolicy: "shift_forward", dstFoldPolicy: "earlier" })] });
+    const shifted = await service.list("A".repeat(43), "2026-03-01", "2026-03-08");
+    expect(shifted.map((event) => event.start_local)).toEqual(["2026-03-01T02:30:00", "2026-03-08T03:30:00"]);
+
+    query.mockResolvedValueOnce({ rows: [timedEvent("2026-10-25", "2026-10-25T01:30:00", "2026-10-25T05:30:00Z", -240)] });
+    query.mockResolvedValueOnce({ rows: [series({ frequency: "weekly", interval: 1, weekdays: [0], count: 2, dstGapPolicy: "skip", dstFoldPolicy: "later" })] });
+    const folded = await service.list("A".repeat(43), "2026-10-25", "2026-11-01");
+    expect(folded.map((event) => event.start_at?.toISOString())).toEqual(["2026-10-25T05:30:00.000Z", "2026-11-01T06:30:00.000Z"]);
+  });
+
   it("reads a permission-filtered Event detail with its participant responses", async () => {
     const attendee = {
       participant_id: "10000000-0000-4000-8000-000000000001",
@@ -180,6 +306,45 @@ describe("M05 canonical Event service", () => {
       service.respond("A".repeat(43), eventId, "owner_is_going"),
     ).rejects.toBeInstanceOf(AuthProviderError);
     expect(query).toHaveBeenCalledOnce();
+  });
+
+  it("supports explicit occurrence scopes and writes a stable scope command", async () => {
+    query.mockResolvedValueOnce({
+      rows: [{
+        start_date: "2026-06-06",
+        recurrence_rule: { frequency: "weekly", interval: 1, weekdays: [6], count: 4 },
+      }],
+    } as never);
+    await expect(service.setOccurrenceException("A".repeat(43), eventId, {
+      commandId,
+      scope: "this_occurrence",
+      originalDate: "2026-06-13",
+      overrideStartDate: "2026-06-14",
+      cancelled: false,
+    })).resolves.toEqual({ saved: true });
+    expect(query.mock.calls[1]?.[0]).toContain(
+      "set_calendar_event_occurrence_scope",
+    );
+    expect(query.mock.calls[1]?.[1]).toEqual(
+      [expect.stringMatching(/^[0-9a-f]{64}$/), commandId, eventId, "2026-06-13", "this_occurrence", "2026-06-14", false],
+    );
+    query.mockResolvedValueOnce({
+      rows: [{
+        start_date: "2026-06-06",
+        recurrence_rule: { frequency: "weekly", interval: 1, weekdays: [6], count: 4 },
+      }],
+    } as never);
+    await expect(service.setOccurrenceException("A".repeat(43), eventId, {
+      commandId,
+      scope: "entire_series",
+      originalDate: "2026-06-13",
+      cancelled: true,
+    })).resolves.toEqual({ saved: true });
+    expect(query.mock.calls[3]?.[0]).toContain("set_calendar_event_occurrence_scope");
+    expect(query.mock.calls[3]?.[1]).toEqual(
+      [expect.stringMatching(/^[0-9a-f]{64}$/), commandId, eventId, "2026-06-13", "entire_series", null, true],
+    );
+    expect(query).toHaveBeenCalledTimes(4);
   });
 
   it("stores an Anniversary source date and its date-only rules without changing its year", async () => {
