@@ -3,7 +3,7 @@
 **Ngày kiểm kê:** 2026-12-21 (Asia/Saigon)
 **Approved source:** `Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md`, M05 D01–D22, CC-01–CC-17, BR-M05, AC-M05-01–75, and Definition of Done.
 **Baseline:** `5938a8b1d9de3469830846608a1842a0669cf6e6` (before Stage06.8.1).
-**Implemented checkpoints:** `600a627c7aefe59870833b8e023c9be12304a656` (Anniversary source/UI; pushed and exact-source Quality #734 passed), pushed recurrence source `f3fc73a08fb252e8dd44d5c2862820265023fcba` (exact-source Quality #735 passed), and the current uncommitted Stage06.9 scoped-edit continuation.
+**Implemented checkpoints:** `600a627c7aefe59870833b8e023c9be12304a656` (Anniversary source/UI; pushed and exact-source Quality #734 passed), pushed recurrence source `f3fc73a08fb252e8dd44d5c2862820265023fcba` (exact-source Quality #735 passed), and scoped edits `8d9fd937beced325777717b22e918704baadb3d4` ([Quality #736](https://github.com/MinhQuun/OurSpace/actions/runs/50767917442) running).
 **Nature of this file:** implementation coverage/task audit, not an independent acceptance review or a formal defect finding.
 
 ## Current coverage
@@ -13,11 +13,13 @@
 | Month, Week, Day and Agenda views; private event create | Implemented in earlier Stage 06 reports. Week/Day/Agenda tasks remain in review; final-source authenticated E2E and independent acceptance still required. | OS-C5ME17 done; OS-PGDY0J, OS-CTFRJY, OS-96YG6Z in review; OS-D7ANC3 done |
 | Event detail, invitations and actor-specific RSVP | Fresh authenticated desktop/mobile E2E proves display-name grant/revoke, per-account RSVP persistence and Event access revocation. Exact-source Quality #735 passed for pushed source `f3fc73a0`. | OS-59N85E done |
 | Canonical Anniversary source persistence, occurrence/counter and responsive CC-09 UI | Migrations 0287–0288; authenticated create/list/detail/edit; owner/editor write ACL and viewer read ACL; date-only source, annual Feb 29 policy, counter/year math, responsive Month View, optimistic edit, audit/outbox. Exact-source Quality #734 passed on pushed source `600a627c`; local focused/full PostgreSQL and authenticated desktop/mobile evidence are recorded in the Stage report. | OS-JCBY15 done; OS-JZDZSY done |
-| Recurring Series and occurrence exceptions | Pushed migration 0289 provides bounded rule persistence, stable occurrence projection, exceptions, explicit cancellation scopes, ACL and replay checks; exact-source Quality #735 passed. Uncommitted migration 0290 adds append-only scoped title/description edit overlays for one occurrence, following occurrences and the whole series. Fresh authenticated desktop/mobile E2E passed 2/2, covering projected scopes and preserved edit records. Broader event edit fields, reminder ACL integration and independent review remain open. | OS-C009W7 in-progress |
-| Per-account in-app reminders and quiet hours | No complete Stage 06 P0 implementation/evidence tracked yet. Needs recipient isolation, dedupe, lifecycle/revoke and private-content redaction. | OS-4GVD4C todo |
+| Recurring Series and occurrence exceptions | Pushed migration 0289 provides bounded rule persistence, stable occurrence projection, exceptions, explicit cancellation scopes, ACL and replay checks; exact-source Quality #735 passed. Pushed migration 0290 adds append-only scoped title/description edit overlays for one occurrence, following occurrences and the whole series. Fresh authenticated desktop/mobile E2E passed 2/2, covering projected scopes and preserved edit records. Broader event edit fields, reminder ACL integration and independent review remain open. | OS-C009W7 in-progress |
+| Per-account in-app reminders and quiet hours | Migration 0291 and the Notification Center passed local PostgreSQL 1/1 and authenticated reminder E2E 2/2. Grant revocation and generic body protection are covered. Linked-source permissions, restore and exact-source Quality remain open. | OS-4GVD4C in-progress |
 | Conflict detection and Busy/Free | No complete Stage 06 P0 implementation/evidence tracked yet. Busy/Free defaults OFF; overlap warnings cannot disclose private metadata. | OS-YGK8X2 todo |
 | Event edit/cancel/restore/history/Trash and unlink semantics | Existing P0 requires versioned edits, explicit lifecycle scope, safe restore and no cascade deletion across linked modules. Comprehensive evidence not recorded. | OS-W9FQ84 todo |
 | Authorized search, structured export, M03 Date Plan and M04 Activity contracts | P0 contracts and privacy-safe export/search are not evidenced as complete. | OS-MJG8JT todo |
+
+Additional exit criteria tracked on 2026-12-21 include isolated recovery (OS-YK2W24), linked-source ACL and scheduled reveal (OS-0PVXTE), and Upcoming plus account timezone and cross-device parity (OS-BZ0BXX).
 
 ## Verification for the new persistence slice
 
@@ -46,4 +48,4 @@
 
 ## Stage 06 exit status
 
-Stage 06 is **IN_PROGRESS**. RSVP is done; three M05 tasks remain in review, recurrence remains in progress, and four tasks are todo. Broader recurrence editing, reminders, conflict/Busy-Free, Event lifecycle/history/unlink, search/export/integration and independent view review remain open. Do not mark Stage 06 DONE until all M05 P0 requirements are mapped to current evidence, every task/finding is resolved, and final-source Quality plus authenticated desktop/mobile E2E pass.
+Stage 06 is **IN_PROGRESS**. RSVP is done; three M05 tasks remain in review, recurrence and reminders are in progress, and six tasks are todo. Broader recurrence editing, reminders, conflict/Busy-Free, Event lifecycle/history/unlink, search/export/integration and independent view review remain open. Do not mark Stage 06 DONE until all M05 P0 requirements are mapped to current evidence, every task/finding is resolved, and final-source Quality plus authenticated desktop/mobile E2E pass.

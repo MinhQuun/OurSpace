@@ -45,6 +45,7 @@ const notificationTypes = [
   { key: "profile", label: "Hồ sơ" },
   { key: "security", label: "Bảo mật" },
   { key: "system", label: "Hệ thống" },
+  { key: "calendar_reminder", label: "Nhắc lịch" },
 ];
 
 export default function NotificationsPanel() {
@@ -129,6 +130,24 @@ export default function NotificationsPanel() {
       active = false;
     };
   }, [loadList, loadCount, loadPrefs]);
+
+  useEffect(() => {
+    if (expired || tab !== "center") return;
+    function refresh() {
+      if (!document.hidden && navigator.onLine) {
+        void loadList();
+        void loadCount();
+      }
+    }
+    const interval = window.setInterval(refresh, 60000);
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [expired, tab, loadList, loadCount]);
 
   async function markRead(id: string) {
     try {
@@ -381,14 +400,14 @@ export default function NotificationsPanel() {
                       >
                         <div>
                           <strong>
-                            {item.title_key || item.notification_type}
+                            {item.notification_type === "calendar_reminder" ? "Nhắc lịch" : item.title_key || item.notification_type}
                           </strong>
                           {item.is_essential && (
                             <span> • Bảo mật thiết yếu</span>
                           )}
                           {!item.read_at && <span> • Chưa đọc</span>}
                           <p style={{ margin: "0.25rem 0 0 0", opacity: 0.8 }}>
-                            {item.body_key || "Không có nội dung xem trước."}
+                            {item.notification_type === "calendar_reminder" ? "Mở lịch để xem sự kiện." : item.body_key || "Không có nội dung xem trước."}
                           </p>
                           <p
                             style={{
@@ -473,6 +492,16 @@ export default function NotificationsPanel() {
                   }}
                 >
                   <legend>Quiet Hours</legend>
+                  <label className="field">
+                    Nhắc lịch trong giờ yên tĩnh (theo múi giờ tài khoản)
+                    <select value={draft.type_preferences.calendar_defer ? "defer" : "skip"}
+                      onChange={(ev) => updatePref({ type_preferences: {
+                        ...draft.type_preferences, calendar_defer: ev.target.value === "defer",
+                      } })}>
+                      <option value="skip">Bỏ qua, không gửi bù</option>
+                      <option value="defer">Hoãn đến hết giờ yên tĩnh nếu còn hữu ích</option>
+                    </select>
+                  </label>
                   <label className="field">
                     Bật Quiet Hours
                     <select

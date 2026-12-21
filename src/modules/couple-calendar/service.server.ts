@@ -82,7 +82,7 @@ function validDate(value: unknown): value is string {
     return false;
   if (Number(value.slice(0, 4)) < 1) return false;
   const date = new Date(`${value}T00:00:00.000Z`);
-  return date.toISOString().slice(0, 10) === value;
+  return Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 10) === value;
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -634,6 +634,42 @@ export class CoupleCalendarService {
       return recurrence.rows[0]
         ? { ...event, recurrence_rule: recurrence.rows[0].recurrence_rule }
         : event;
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
+  async reminders(session: string, eventId: string, date: string, input?: unknown) {
+    const hash = sessionDigest(session);
+    if (!uuid(eventId) || !validDate(date)) throw new AuthProviderError("invalid_input");
+    try {
+      const event = await this.detail(session, eventId);
+      if (input !== undefined) {
+        if (!object(input) || !onlyKeys(input, ["commandId", "offsets", "enabled"]) ||
+          !uuid(input.commandId) || typeof input.enabled !== "boolean" ||
+          !Array.isArray(input.offsets) || input.offsets.length > 8 ||
+          (input.enabled && !input.offsets.length) ||
+          input.offsets.some((n) => !Number.isSafeInteger(n) || n < 0 || n > 525600))
+          throw new AuthProviderError("invalid_input");
+        const target = (await this.db.query<{version: string; day_key: string}>(
+          "SELECT * FROM app_internal.calendar_reminder_target($1,$2,$3)", [hash,eventId,date],
+        )).rows[0];
+        const occurrence = target
+          ? (await this.list(session,target.day_key,target.day_key)).find(
+            (entry) => entry.id === eventId && entry.original_start_date === date,
+          )
+          : event.start_date === date && !event.recurrence_rule ? event : null;
+        if (!occurrence || ["cancelled","completed"].includes(occurrence.status))
+          throw new AuthProviderError("invalid_input");
+        await this.db.query(
+          "SELECT app_internal.configure_calendar_reminders($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+          [hash,input.commandId,eventId,date,event.version,target?.version ?? null,
+            occurrence.start_at,occurrence.end_at,input.offsets,input.enabled],
+        );
+      }
+      return (await this.db.query<{ offset_minutes: number; enabled: boolean; state: string; due_at: Date }>(
+        "SELECT * FROM app_internal.read_calendar_reminders($1,$2,$3)", [hash,eventId,date],
+      )).rows;
     } catch (error) {
       mapCalendarError(error);
     }

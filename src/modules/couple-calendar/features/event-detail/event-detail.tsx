@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { CalendarEventDetail } from "../../service.server";
+import ReminderSettings from "./reminder-settings";
 import styles from "./event-detail.module.css";
 
 const responses = [
@@ -302,6 +303,10 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
               </div>
             )}
           </dl>
+          {event.status !== "cancelled" && event.status !== "completed" && (event.is_all_day || event.end_at) && (
+            <ReminderSettings key={eventId + (occurrenceDate ?? event.start_date)}
+              eventId={eventId} date={occurrenceDate ?? event.start_date} allDay={event.is_all_day} />
+          )}
           {occurrenceDate && event.recurrence_rule && (
             <section className={styles.attendance} aria-labelledby="occurrence-edit-title">
               <h2 id="occurrence-edit-title">Occurrence của chuỗi lặp</h2>

@@ -27,6 +27,10 @@ END $$;""")
     sql('''GRANT USAGE ON SCHEMA app_internal TO ourspace_runtime;
 GRANT EXECUTE ON FUNCTION app_internal.session_actor(text),
     app_internal.register_calendar_event(text,uuid,text,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint),
+    app_internal.read_calendar_reminders(text,uuid,date),
+    app_internal.configure_calendar_reminders(text,uuid,uuid,date,bigint,bigint,timestamptz,timestamptz,integer[],boolean),
+    app_internal.process_due_calendar_reminders(text),
+    app_internal.calendar_reminder_target(text,uuid,date),
     app_internal.list_calendar_events(text,date,date),
     app_internal.read_calendar_event_detail(text,uuid),
     app_internal.invite_calendar_participant(text,uuid,uuid,boolean),

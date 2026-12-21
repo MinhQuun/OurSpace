@@ -3753,6 +3753,52 @@ COMMIT;""",self.database)
             with self.assertRaises(subprocess.CalledProcessError):
                 sql(f"SET ROLE {role}; SELECT app_internal.set_calendar_event_attendance(repeat('{token}',64),'{event}','going');",self.database)
 
+    def test_m05_reminder_due_now_stale_quiet_and_series_fences(self):
+        migrate(database=self.database)
+        seed(self.database)
+        def query(statement):
+            return sql(statement, self.database)
+
+        query("""UPDATE account_platform.accounts SET state='active';
+            INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at)
+            SELECT gen_random_uuid(),id,repeat(CASE WHEN right(id::text,1)='1' THEN 'a' ELSE 'b' END,64),
+              now()+interval '1 hour' FROM account_platform.accounts;
+            INSERT INTO account_platform.personal_preferences(user_id,timezone)
+            SELECT id,'UTC' FROM account_platform.accounts;""")
+        event = query("""SELECT app_internal.register_calendar_event(repeat('a',64),gen_random_uuid(),
+            'Private','personal',NULL,'confirmed',true,(now() AT TIME ZONE 'UTC')::date,
+            NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);""")
+        configure = f"""SELECT app_internal.configure_calendar_reminders(repeat('a',64),gen_random_uuid(),
+            '{event}',(now() AT TIME ZONE 'UTC')::date,1,NULL,NULL,NULL,ARRAY[0,60],true);"""
+        query(configure)
+        with self.assertRaises(subprocess.CalledProcessError):
+            query(configure.replace("repeat('a',64)", "repeat('b',64)"))
+        process = "SELECT app_internal.process_due_calendar_reminders(repeat('a',64));"
+        self.assertEqual(query(process), '1')
+        self.assertEqual(query(process), '0')
+        self.assertEqual(query(f"SELECT string_agg(state,',' ORDER BY offset_minutes) FROM couple_calendar.event_reminder_configs WHERE event_id='{event}';"), 'processed,skipped')
+        self.assertEqual(query("SELECT count(*) FROM app_internal.read_notifications(repeat('b',64));"), '0')
+        query(f"UPDATE couple_calendar.events SET start_date=start_date+1,version=version+1 WHERE id='{event}';")
+        self.assertEqual(query("SELECT count(*) FROM app_internal.read_notifications(repeat('a',64));"), '0')
+        series = query("""SELECT app_internal.register_calendar_event_with_recurrence(repeat('a',64),gen_random_uuid(),
+            'Weekly','personal',NULL,'confirmed',true,current_date+1,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,
+            jsonb_build_object('frequency','weekly','interval',1,'count',5));""")
+        query(f"""INSERT INTO account_platform.notification_preferences(account_id,quiet_hours_enabled,quiet_start_minutes,quiet_end_minutes)
+            SELECT owner_id,true,(floor(extract(epoch FROM (now() AT TIME ZONE 'UTC')::time)/60)::int+1430)%1440,
+              (floor(extract(epoch FROM (now() AT TIME ZONE 'UTC')::time)/60)::int+10)%1440
+            FROM couple_calendar.events WHERE id='{series}';
+            SELECT app_internal.configure_calendar_reminders(repeat('a',64),gen_random_uuid(),'{series}',
+              current_date+d,1,1,NULL,NULL,ARRAY[0,1440],true) FROM unnest(ARRAY[1,8,15]) d;""")
+        self.assertEqual(query(process), '0')
+        self.assertEqual(query(f"SELECT state FROM couple_calendar.event_reminder_configs WHERE event_id='{series}' AND occurrence_date=current_date+1 AND offset_minutes=1440;"), 'skipped')
+        query(f"""SELECT app_internal.set_calendar_event_occurrence_scope(repeat('a',64),gen_random_uuid(),
+            '{series}',current_date+8,'this_occurrence',current_date+9,false);
+            SELECT app_internal.set_calendar_event_occurrence_scope(repeat('a',64),gen_random_uuid(),
+            '{series}',current_date+15,'this_and_following',NULL,true);""")
+        self.assertEqual(query(f"SELECT count(*) FROM couple_calendar.event_reminder_configs WHERE event_id='{series}' AND state='cancelled';"), '4')
+        query(f"UPDATE couple_calendar.events SET status='cancelled' WHERE id='{series}';")
+        self.assertEqual(query(f"SELECT count(*) FROM couple_calendar.event_reminder_configs WHERE event_id='{series}' AND enabled;"), '0')
+
     def test_m05_recurrence_series_exception_acl_and_retry(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
