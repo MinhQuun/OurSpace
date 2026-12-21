@@ -41,11 +41,11 @@ function EventList({ events, day }: { events: WeekEvent[]; day: AgendaDay }) {
   return (
     <ul className={styles.eventList}>
       {events.map((event) => (
-        <li className={styles.event} key={event.id}>
+        <li className={styles.event} key={event.occurrence_id ?? event.id}>
           <time>{formatDayEventTime(event, day.key)}</time>
           <Link
             className={styles.eventLink}
-            href={`/calendar/events/${event.id}`}
+            href={`/calendar/events/${event.id}${event.original_start_date ? `?occurrence=${encodeURIComponent(event.original_start_date)}` : ""}`}
           >
             <strong>{event.title}</strong>
           </Link>

@@ -3753,6 +3753,53 @@ COMMIT;""",self.database)
             with self.assertRaises(subprocess.CalledProcessError):
                 sql(f"SET ROLE {role}; SELECT app_internal.set_calendar_event_attendance(repeat('{token}',64),'{event}','going');",self.database)
 
+    def test_m05_recurrence_series_exception_acl_and_retry(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        partner='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(partner,'b')]:
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        role='calendar_recurrence_probe_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_calendar_event_with_recurrence(text,uuid,text,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint,jsonb),app_internal.list_calendar_event_recurrence(text,date,date),app_internal.set_calendar_event_exception(text,uuid,uuid,date,date,boolean),app_internal.set_calendar_event_occurrence_scope(text,uuid,uuid,date,text,date,boolean) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        command=str(uuid.uuid4())
+        rule="'{\"frequency\":\"weekly\",\"interval\":1,\"weekdays\":[6],\"count\":4,\"dstGapPolicy\":\"skip\",\"dstFoldPolicy\":\"earlier\"}'::jsonb"
+        statement=f"SET ROLE {role}; SELECT app_internal.register_calendar_event_with_recurrence(repeat('a',64),'{command}','Saturday walk','personal',NULL,'tentative',true,'2026-06-06'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,{rule});"
+        event=sql(statement,self.database)
+        self.assertEqual(sql(statement,self.database),event)
+        changed_rule="'{\"frequency\":\"weekly\",\"interval\":2,\"weekdays\":[6],\"count\":4,\"dstGapPolicy\":\"skip\",\"dstFoldPolicy\":\"earlier\"}'::jsonb"
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(statement.replace(rule,changed_rule),self.database)
+        rows=json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(row_to_json(s)),'[]') FROM app_internal.list_calendar_event_recurrence(repeat('a',64),'2026-06-01'::date,'2026-06-30'::date) s;",self.database))
+        self.assertEqual(len(rows),1)
+        self.assertEqual(rows[0]['recurrence_rule']['frequency'],'weekly')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}';",self.database),'1')
+        exception_command=str(uuid.uuid4())
+        exception=f"SET ROLE {role}; SELECT app_internal.set_calendar_event_exception(repeat('a',64),'{exception_command}','{event}','2026-06-13'::date,'2026-06-14'::date,false);"
+        self.assertEqual(sql(exception,self.database),'t')
+        self.assertEqual(sql(exception,self.database),'t')
+        rows=json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(row_to_json(s)),'[]') FROM app_internal.list_calendar_event_recurrence(repeat('a',64),'2026-06-01'::date,'2026-06-30'::date) s;",self.database))
+        self.assertEqual(rows[0]['exceptions']['2026-06-13']['startDate'],'2026-06-14')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{exception_command}';",self.database),'1')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_calendar_event_recurrence(repeat('b',64),'2026-06-01'::date,'2026-06-30'::date);",self.database),'0')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.set_calendar_event_exception(repeat('b',64),gen_random_uuid(),'{event}','2026-06-20'::date,NULL,true);",self.database)
+        following_command=str(uuid.uuid4())
+        following=f"SET ROLE {role}; SELECT app_internal.set_calendar_event_occurrence_scope(repeat('a',64),'{following_command}','{event}','2026-06-20'::date,'this_and_following',NULL,true);"
+        self.assertEqual(sql(following,self.database),'t')
+        self.assertEqual(sql(following,self.database),'t')
+        recurrence=json.loads(sql(f"SELECT recurrence_rule FROM couple_calendar.event_series WHERE event_id='{event}';",self.database))
+        self.assertEqual(recurrence['endDate'],'2026-06-19')
+        self.assertNotIn('count',recurrence)
+        self.assertEqual(sql(f"SELECT count(*) FROM couple_calendar.event_occurrence_exceptions WHERE series_event_id='{event}';",self.database),'1')
+        whole_command=str(uuid.uuid4())
+        whole=f"SET ROLE {role}; SELECT app_internal.set_calendar_event_occurrence_scope(repeat('a',64),'{whole_command}','{event}','2026-06-13'::date,'entire_series',NULL,true);"
+        self.assertEqual(sql(whole,self.database),'t')
+        self.assertEqual(sql(whole,self.database),'t')
+        self.assertEqual(sql(f"SELECT status FROM couple_calendar.events WHERE id='{event}';",self.database),'cancelled')
+
     def test_m01_diary_timeline_sharing_history_and_lifecycle(self):
         migrate(database=self.database)
         sql(r"""

@@ -68,6 +68,7 @@ export function coupleCalendarHttpHandler(deps: {
     | "createAnniversary"
     | "anniversaryDetail"
     | "updateAnniversaryOriginalDate"
+    | "setOccurrenceException"
   >;
 }) {
   async function authorize(
@@ -256,6 +257,32 @@ export function coupleCalendarHttpHandler(deps: {
             access.session,
             eventId,
             await body(request),
+          ),
+        });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async POST_OCCURRENCE_EXCEPTION(
+      request: NextRequest,
+      eventId: string,
+    ): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "create");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        const input = await body(request);
+        if (
+          !["this_occurrence", "this_and_following", "entire_series"].includes(String(input.scope)) ||
+          (input.cancelled === false && input.scope !== "this_occurrence")
+        )
+          return json({ error: "invalid_input" }, 400);
+        return json({
+          exception: await deps.calendar.setOccurrenceException(
+            access.session,
+            eventId,
+            input,
           ),
         });
       } catch (error) {

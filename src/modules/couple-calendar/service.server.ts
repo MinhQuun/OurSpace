@@ -5,7 +5,8 @@ import {
   type createDatabase,
 } from "@/server/shared/database.server";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
-import { InvalidCalendarTimeError, resolveLocalDateTime } from "./time";
+import { InvalidCalendarTimeError, possibleOffsetMinutes, resolveLocalDateTime } from "./time";
+import { expandRecurrence, validateRecurrenceRule, type RecurrenceRule } from "./features/recurrence/recurrence";
 
 export type CalendarEvent = {
   id: string;
@@ -26,6 +27,9 @@ export type CalendarEvent = {
   created_at: Date;
   updated_at: Date;
   version: string;
+  occurrence_id?: string;
+  original_start_date?: string;
+  series_id?: string;
 };
 
 export type CalendarEventAttendee = {
@@ -41,6 +45,7 @@ export type CalendarEventDetail = CalendarEvent & {
   attendees: CalendarEventAttendee[];
   is_owner: boolean;
   invitation_options: Array<{ participant_id: string; is_self: boolean }>;
+  recurrence_rule?: RecurrenceRule;
 };
 
 export type Anniversary = {
@@ -86,6 +91,40 @@ function object(value: unknown): value is Record<string, unknown> {
 
 function onlyKeys(value: Record<string, unknown>, keys: string[]) {
   return Object.keys(value).every((key) => keys.includes(key));
+}
+
+function recurrenceLocalTime(local: string, zone: string, rule: RecurrenceRule) {
+  let candidate = local;
+  let offsets = possibleOffsetMinutes(candidate, zone);
+  if (!offsets.length && rule.dstGapPolicy === "shift_forward") {
+    const [date, time] = local.split("T");
+    const [hour, minute] = time.split(":").map(Number);
+    const base = Date.parse(`${date}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00Z`);
+    let nextValidDelta: number | undefined;
+    let nextOffsets: number[] = [];
+    for (let delta = 1; delta <= 180 && !nextOffsets.length; delta += 1) {
+      const shifted = new Date(base + delta * 60_000).toISOString();
+      const localCandidate = `${shifted.slice(0, 10)}T${shifted.slice(11, 16)}`;
+      nextOffsets = possibleOffsetMinutes(localCandidate, zone);
+      if (nextOffsets.length) nextValidDelta = delta;
+    }
+    let previousOffsets: number[] = [];
+    for (let delta = 1; delta <= 180 && !previousOffsets.length; delta += 1) {
+      const shifted = new Date(base - delta * 60_000).toISOString();
+      previousOffsets = possibleOffsetMinutes(`${shifted.slice(0, 10)}T${shifted.slice(11, 16)}`, zone);
+    }
+    if (nextValidDelta !== undefined && previousOffsets.length && nextOffsets.length) {
+      const gapMinutes = Math.abs(nextOffsets[0]! - previousOffsets[0]!);
+      const shifted = new Date(base + Math.max(nextValidDelta, gapMinutes) * 60_000).toISOString();
+      candidate = `${shifted.slice(0, 10)}T${shifted.slice(11, 16)}`;
+      offsets = possibleOffsetMinutes(candidate, zone);
+    }
+  }
+  if (!offsets.length) return null;
+  const selected = offsets.length === 1
+    ? offsets[0]
+    : rule.dstFoldPolicy === "later" ? offsets[offsets.length - 1] : offsets[0];
+  return resolveLocalDateTime(candidate, zone, selected);
 }
 
 function mapCalendarError(error: unknown): never {
@@ -220,6 +259,7 @@ export class CoupleCalendarService {
         "description",
         "status",
         "timing",
+        "recurrenceRule",
       ]) ||
       !uuid(input.commandId) ||
       typeof input.title !== "string" ||
@@ -240,11 +280,18 @@ export class CoupleCalendarService {
         !["tentative", "confirmed", "completed", "cancelled"].includes(
           input.status as string,
         )) ||
+      (input.recurrenceRule !== undefined &&
+        !validateRecurrenceRule(input.recurrenceRule)) ||
       !object(input.timing)
     )
       throw new AuthProviderError("invalid_input");
 
     const timing = input.timing;
+    if (input.recurrenceRule && timing.kind === "timed") {
+      const rule = input.recurrenceRule as RecurrenceRule;
+      if (!rule.dstGapPolicy || !rule.dstFoldPolicy)
+        throw new AuthProviderError("invalid_input");
+    }
     let parameters: [
       boolean,
       string,
@@ -338,10 +385,10 @@ export class CoupleCalendarService {
 
     try {
       const result = await this.db.query<{ id: string }>(
-        `SELECT app_internal.register_calendar_event(
+        `SELECT app_internal.register_calendar_event_with_recurrence(
           $1,$2,$3,$4,$5,$6,$7,$8::date,$9::date,$10,
           $11::timestamp without time zone,$12::timestamptz,$13::smallint,
-          $14::timestamp without time zone,$15::timestamptz,$16::smallint
+          $14::timestamp without time zone,$15::timestamptz,$16::smallint,$17::jsonb
         ) AS id`,
         [
           tokenHash,
@@ -351,6 +398,7 @@ export class CoupleCalendarService {
           input.description ?? null,
           input.status ?? "tentative",
           ...parameters,
+          input.recurrenceRule ? JSON.stringify(input.recurrenceRule) : null,
         ],
       );
       if (!result.rows[0]?.id) throw new AuthProviderError("denied");
@@ -379,7 +427,125 @@ export class CoupleCalendarService {
           FROM app_internal.list_calendar_events($1,$2::date,$3::date)`,
         [tokenHash, from, through],
       );
-      return result.rows;
+      const recurrence = await this.db.query<{
+        event_id: string;
+        id: string;
+        title: string;
+        category: string;
+        description: string | null;
+        status: string;
+        is_all_day: boolean;
+        start_date: string;
+        end_date: string | null;
+        time_zone: string | null;
+        start_local: string | null;
+        start_at: Date | null;
+        start_offset_minutes: number | null;
+        end_local: string | null;
+        end_at: Date | null;
+        end_offset_minutes: number | null;
+        created_at: Date;
+        updated_at: Date;
+        version: string;
+        recurrence_rule: RecurrenceRule;
+        exceptions: Record<string, { startDate: string; cancelled?: boolean }>;
+      }>(
+        "SELECT event_id,id,title,category,description,status,is_all_day,start_date::text AS start_date,end_date::text AS end_date,time_zone,start_local::text AS start_local,start_at,start_offset_minutes,end_local::text AS end_local,end_at,end_offset_minutes,created_at,updated_at,version,recurrence_rule,exceptions FROM app_internal.list_calendar_event_recurrence($1,$2::date,$3::date)",
+        [tokenHash, from, through],
+      );
+      const rules = new Map(recurrence.rows.map((row) => [row.event_id, row]));
+      const events = new Map(result.rows.map((event) => [event.id, event]));
+      for (const source of recurrence.rows) {
+        if (!events.has(source.event_id)) events.set(source.event_id, source);
+      }
+      return [...events.values()].flatMap((event) => {
+        const series = rules.get(event.id);
+        if (!series) return [event];
+        const occurrences = expandRecurrence({
+          seriesId: event.id,
+          startDate: event.start_date,
+          rule: series.recurrence_rule,
+          from,
+          through,
+          exceptions: series.exceptions,
+        });
+        return occurrences.flatMap((occurrence) => {
+          const dayOffset = Math.round((Date.parse(`${occurrence.startDate}T00:00:00Z`) - Date.parse(`${event.start_date}T00:00:00Z`)) / 86_400_000);
+          const endDate = event.end_date
+            ? new Date(Date.parse(`${event.end_date}T00:00:00Z`) + dayOffset * 86_400_000).toISOString().slice(0, 10)
+            : null;
+          if (event.is_all_day)
+            return [{ ...event, start_date: occurrence.startDate, end_date: endDate, occurrence_id: occurrence.identity, original_start_date: occurrence.originalDate, series_id: event.id }];
+          if (!event.start_local || !event.time_zone) return [];
+          const localStart = `${occurrence.startDate}T${event.start_local.slice(11, 16)}`;
+          const start = recurrenceLocalTime(localStart, event.time_zone, series.recurrence_rule);
+          if (!start) return [];
+          const localEnd = event.end_local
+            ? `${new Date(Date.parse(`${event.end_local.slice(0, 10)}T00:00:00Z`) + dayOffset * 86_400_000).toISOString().slice(0, 10)}T${event.end_local.slice(11, 16)}`
+            : null;
+          const end = localEnd ? recurrenceLocalTime(localEnd, event.time_zone, series.recurrence_rule) : null;
+          if (localEnd && (!end || Date.parse(end.instant) <= Date.parse(start.instant))) return [];
+          return [{
+            ...event,
+            start_date: occurrence.startDate,
+            start_local: start.local,
+            start_at: new Date(start.instant),
+            start_offset_minutes: start.offsetMinutes,
+            end_local: end?.local ?? null,
+            end_at: end ? new Date(end.instant) : null,
+            end_offset_minutes: end?.offsetMinutes ?? null,
+            occurrence_id: occurrence.identity,
+            original_start_date: occurrence.originalDate,
+            series_id: event.id,
+          }];
+        });
+      });
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
+  async setOccurrenceException(session: string, eventId: string, input: unknown) {
+    const tokenHash = sessionDigest(session);
+    if (
+      !uuid(eventId) ||
+      !object(input) ||
+      !onlyKeys(input, ["commandId", "scope", "originalDate", "overrideStartDate", "cancelled"]) ||
+      !uuid(input.commandId) ||
+      !["this_occurrence", "this_and_following", "entire_series"].includes(String(input.scope)) ||
+      !validDate(input.originalDate) ||
+      (input.overrideStartDate !== undefined && !validDate(input.overrideStartDate)) ||
+      typeof input.cancelled !== "boolean" ||
+      (input.cancelled && input.overrideStartDate !== undefined) ||
+      (!input.cancelled && (input.scope !== "this_occurrence" || input.overrideStartDate === undefined))
+    )
+      throw new AuthProviderError("invalid_input");
+    try {
+      const series = await this.db.query<{
+        start_date: string;
+        recurrence_rule: RecurrenceRule;
+      }>(
+        `SELECT start_date::text AS start_date,recurrence_rule
+          FROM app_internal.list_calendar_event_recurrence($1,$2::date-366,$2::date)
+          WHERE event_id=$3`,
+        [tokenHash, input.originalDate, eventId],
+      );
+      const root = series.rows[0];
+      if (!root) throw new AuthProviderError("denied");
+      const isOccurrence = expandRecurrence({
+        seriesId: eventId,
+        startDate: root.start_date,
+        rule: root.recurrence_rule,
+        from: input.originalDate,
+        through: input.originalDate,
+        limit: 1,
+      }).some((occurrence) => occurrence.originalDate === input.originalDate);
+      if (!isOccurrence) throw new AuthProviderError("invalid_input");
+      await this.db.query(
+        "SELECT app_internal.set_calendar_event_occurrence_scope($1,$2,$3,$4::date,$5,$6::date,$7)",
+        [tokenHash, input.commandId, eventId, input.originalDate, input.scope, input.overrideStartDate ?? null, input.cancelled],
+      );
+      return { saved: true };
     } catch (error) {
       mapCalendarError(error);
     }
@@ -399,7 +565,13 @@ export class CoupleCalendarService {
       );
       const event = result.rows[0];
       if (!event) throw new AuthProviderError("denied");
-      return event;
+      const recurrence = await this.db.query<{ recurrence_rule: RecurrenceRule }>(
+        "SELECT recurrence_rule FROM app_internal.list_calendar_event_recurrence($1,$2::date,$2::date) WHERE event_id=$3",
+        [tokenHash, event.start_date, event.id],
+      );
+      return recurrence.rows[0]
+        ? { ...event, recurrence_rule: recurrence.rows[0].recurrence_rule }
+        : event;
     } catch (error) {
       mapCalendarError(error);
     }

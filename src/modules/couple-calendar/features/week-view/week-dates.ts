@@ -15,6 +15,8 @@ export type WeekEvent = CalendarRangeEvent & {
   start_at: string | null;
   end_at: string | null;
   time_zone: string | null;
+  occurrence_id?: string;
+  original_start_date?: string;
 };
 
 export function weekDates(date: Date): Date[] {

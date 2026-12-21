@@ -100,7 +100,7 @@ function DayColumn({
         {allDayEvents.length ? (
           <ul className={styles.eventList}>
             {allDayEvents.map((event) => (
-              <EventCard key={event.id} event={event} date={date} />
+              <EventCard key={event.occurrence_id ?? event.id} event={event} date={date} />
             ))}
           </ul>
         ) : (
@@ -112,7 +112,7 @@ function DayColumn({
         {timedEvents.length ? (
           <ul className={styles.eventList}>
             {timedEvents.map((event) => (
-              <EventCard key={event.id} event={event} date={date} />
+              <EventCard key={event.occurrence_id ?? event.id} event={event} date={date} />
             ))}
           </ul>
         ) : (
@@ -130,7 +130,7 @@ function EventCard({ event, date }: { event: WeekEvent; date: Date }) {
   return (
     <li className={styles.event}>
       <time>{formatEventTime(event, date)}</time>
-      <Link className={styles.eventLink} href={`/calendar/events/${event.id}`}>
+      <Link className={styles.eventLink} href={`/calendar/events/${event.id}${event.original_start_date ? `?occurrence=${encodeURIComponent(event.original_start_date)}` : ""}`}>
         <strong>{event.title}</strong>
       </Link>
       <span>

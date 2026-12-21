@@ -173,6 +173,8 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await expect(page.getByText("Nhập tiêu đề sự kiện.")).toBeVisible();
     const retryTitle = "Private event saved once";
     await page.getByLabel(/Tiêu đề/).fill(retryTitle);
+    await page.getByLabel("Chu kỳ").selectOption("weekly");
+    await page.getByLabel(/Số lần/).fill("4");
 
     let hideFirstAcknowledgement = true;
     let acceptedEventId = "";
@@ -204,6 +206,140 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     const retryResult = await retryResponse.json() as { event: { id: string } };
     expect(retryResult.event.id).toBe(acceptedEventId);
     await expect(page.getByRole("list").getByText(retryTitle, { exact: true })).toBeVisible();
+    const dstSeries = await db.query<{ id: string }>(
+      "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'DST gap series','personal',NULL,'confirmed',false,'2026-03-01'::date,NULL,'America/New_York','2026-03-01T02:30'::timestamp,'2026-03-01T07:30:00Z'::timestamptz,-300::smallint,NULL,NULL,NULL,'{\"frequency\":\"weekly\",\"interval\":1,\"weekdays\":[0],\"count\":2,\"dstGapPolicy\":\"shift_forward\",\"dstFoldPolicy\":\"later\"}'::jsonb) AS id",
+      [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(dstSeries.rows[0].id);
+    const dstResponse = await context.request.get(
+      "http://127.0.0.1:3103/api/calendar/events?from=2026-03-01&through=2026-03-08",
+    );
+    const dstResponseBody = await dstResponse.text();
+    expect(dstResponse.status(), dstResponseBody).toBe(200);
+    const dstBody = JSON.parse(dstResponseBody) as { events?: Array<{ id: string; start_local?: string; start_at?: string; start_offset_minutes?: number }> };
+    const dstOccurrences = dstBody.events?.filter((event) => event.id === dstSeries.rows[0].id) ?? [];
+    expect(dstOccurrences.map((event) => [event.start_local, event.start_at, event.start_offset_minutes])).toEqual([
+      ["2026-03-01T02:30:00", "2026-03-01T07:30:00.000Z", -300],
+      ["2026-03-08T03:30:00", "2026-03-08T07:30:00.000Z", -240],
+    ]);
+    const monthEndSeries = await db.query<{ id: string }>(
+      "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'Month end','personal',NULL,'confirmed',true,'2026-01-31'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{\"frequency\":\"monthly\",\"interval\":1,\"dayOfMonth\":31,\"count\":5}'::jsonb) AS id",
+      [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(monthEndSeries.rows[0].id);
+    const monthEndResponse = await context.request.get(
+      "http://127.0.0.1:3103/api/calendar/events?from=2026-02-01&through=2026-05-31",
+    );
+    const monthEndBody = await monthEndResponse.json() as { events?: Array<{ id: string; start_date: string }> };
+    expect(monthEndBody.events?.filter((event) => event.id === monthEndSeries.rows[0].id).map((event) => event.start_date)).toEqual([
+      "2026-02-28", "2026-03-31", "2026-04-30", "2026-05-31",
+    ]);
+    const leapSeries = await db.query<{ id: string }>(
+      "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'Leap day series','personal',NULL,'confirmed',true,'2028-02-29'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{\"frequency\":\"yearly\",\"interval\":1,\"count\":3}'::jsonb) AS id",
+      [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(leapSeries.rows[0].id);
+    const leapResponse = await context.request.get(
+      "http://127.0.0.1:3103/api/calendar/events?from=2028-02-29&through=2029-02-28",
+    );
+    expect(leapResponse.status()).toBe(200);
+    const leapBody = await leapResponse.json() as { events?: Array<{ id: string; start_date: string }> };
+    expect(leapBody.events?.filter((event) => event.id === leapSeries.rows[0].id).map((event) => event.start_date)).toEqual([
+      "2028-02-29", "2029-02-28",
+    ]);
+    const leapNextResponse = await context.request.get(
+      "http://127.0.0.1:3103/api/calendar/events?from=2030-02-28&through=2030-02-28",
+    );
+    expect(leapNextResponse.status()).toBe(200);
+    const leapNextBody = await leapNextResponse.json() as { events?: Array<{ id: string; start_date: string }> };
+    expect(leapNextBody.events?.filter((event) => event.id === leapSeries.rows[0].id).map((event) => event.start_date)).toEqual([
+      "2030-02-28",
+    ]);
+    const foldSeries = await db.query<{ id: string }>(
+      "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'DST fold series','personal',NULL,'confirmed',false,'2026-10-25'::date,NULL,'America/New_York','2026-10-25T01:30'::timestamp,'2026-10-25T05:30:00Z'::timestamptz,-240::smallint,NULL,NULL,NULL,'{\"frequency\":\"weekly\",\"interval\":1,\"weekdays\":[0],\"count\":2,\"dstGapPolicy\":\"shift_forward\",\"dstFoldPolicy\":\"later\"}'::jsonb) AS id",
+      [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(foldSeries.rows[0].id);
+    const foldResponse = await context.request.get(
+      "http://127.0.0.1:3103/api/calendar/events?from=2026-10-25&through=2026-11-01",
+    );
+    const foldBody = await foldResponse.json() as { events?: Array<{ id: string; start_local?: string; start_at?: string; start_offset_minutes?: number }> };
+    expect(foldBody.events?.filter((event) => event.id === foldSeries.rows[0].id).map((event) => [event.start_local, event.start_at, event.start_offset_minutes])).toEqual([
+      ["2026-10-25T01:30:00", "2026-10-25T05:30:00.000Z", -240],
+      ["2026-11-01T01:30:00", "2026-11-01T06:30:00.000Z", -300],
+    ]);
+    const savedSeries = await db.query<{ frequency: string; count: number }>(
+      "SELECT recurrence_rule->>'frequency' AS frequency,(recurrence_rule->>'count')::int AS count FROM couple_calendar.event_series WHERE event_id=$1",
+      [retryResult.event.id],
+    );
+    expect(savedSeries.rows).toEqual([{ frequency: "weekly", count: 4 }]);
+    const recurrenceRead = await context.request.get(
+      "http://127.0.0.1:3103/api/calendar/events?from=2028-02-29&through=2028-03-28",
+    );
+    expect(recurrenceRead.status()).toBe(200);
+    const recurrenceBody = await recurrenceRead.json() as { events?: Array<{ id: string; title: string; start_date: string; occurrence_id?: string }> };
+    const savedOccurrences = recurrenceBody.events?.filter((event) => event.id === retryResult.event.id) ?? [];
+    expect(savedOccurrences.map((event) => event.start_date)).toEqual([
+      "2028-02-29", "2028-03-07", "2028-03-14", "2028-03-21",
+    ]);
+    expect(new Set(savedOccurrences.map((event) => event.occurrence_id)).size).toBe(4);
+    await page.goto(`/calendar/events/${retryResult.event.id}?occurrence=2028-03-07`);
+    await expect(page.getByRole("heading", { name: retryTitle })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Occurrence của chuỗi lặp" })).toBeVisible();
+    await page.getByLabel("Hủy recurrence").check();
+    await expect(page.getByLabel("Phạm vi hủy")).toHaveValue("this_occurrence");
+    const cancelOccurrenceResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/calendar/events/${retryResult.event.id}/occurrences`) &&
+      response.request().method() === "POST" && response.status() === 200,
+    );
+    await page.getByRole("button", { name: "Lưu thay đổi occurrence" }).click();
+    expect((await cancelOccurrenceResponsePromise).status()).toBe(200);
+    expect((await db.query(
+      "SELECT 1 FROM couple_calendar.event_occurrence_exceptions WHERE series_event_id=$1 AND original_date='2028-03-07' AND is_cancelled",
+      [retryResult.event.id],
+    )).rowCount).toBe(1);
+    await page.goto(`/calendar/events/${retryResult.event.id}?occurrence=2028-03-14`);
+    await expect(page.getByRole("heading", { name: "Occurrence của chuỗi lặp" })).toBeVisible();
+    await page.getByLabel("Hủy recurrence").check();
+    await page.getByLabel("Phạm vi hủy").selectOption("this_and_following");
+    const cancelFollowingResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/calendar/events/${retryResult.event.id}/occurrences`) &&
+      response.request().method() === "POST" && response.status() === 200,
+    );
+    await page.getByRole("button", { name: "Lưu thay đổi occurrence" }).click();
+    expect((await cancelFollowingResponsePromise).status()).toBe(200);
+    const truncatedSeries = await db.query<{ recurrence_rule: { count?: number; endDate?: string } }>(
+      "SELECT recurrence_rule FROM couple_calendar.event_series WHERE event_id=$1",
+      [retryResult.event.id],
+    );
+    expect(truncatedSeries.rows[0].recurrence_rule).toEqual(expect.objectContaining({ endDate: "2028-03-13" }));
+    expect(truncatedSeries.rows[0].recurrence_rule).not.toHaveProperty("count");
+    expect((await db.query(
+      "SELECT 1 FROM couple_calendar.event_occurrence_exceptions WHERE series_event_id=$1 AND original_date='2028-03-07' AND is_cancelled",
+      [retryResult.event.id],
+    )).rowCount).toBe(1);
+    const wholeSeries = await db.query<{ id: string }>(
+      "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'Whole series cancellation','personal',NULL,'confirmed',true,'2028-02-29'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{\"frequency\":\"weekly\",\"interval\":1,\"weekdays\":[4],\"count\":3}'::jsonb) AS id",
+      [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(wholeSeries.rows[0].id);
+    await page.goto(`/calendar/events/${wholeSeries.rows[0].id}?occurrence=2028-03-02`);
+    await expect(page.getByRole("heading", { name: "Whole series cancellation" })).toBeVisible();
+    await page.getByLabel("Hủy recurrence").check();
+    await page.getByLabel("Phạm vi hủy").selectOption("entire_series");
+    const cancelEntireResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/calendar/events/${wholeSeries.rows[0].id}/occurrences`) &&
+      response.request().method() === "POST" && response.status() === 200,
+    );
+    await page.getByRole("button", { name: "Lưu thay đổi occurrence" }).click();
+    expect((await cancelEntireResponsePromise).status()).toBe(200);
+    expect((await db.query(
+      "SELECT 1 FROM couple_calendar.events WHERE id=$1 AND status='cancelled'",
+      [wholeSeries.rows[0].id],
+    )).rowCount).toBe(1);
+    await page.goto("/calendar");
+    await page.getByLabel("Đến ngày").fill("2028-02-29");
+    await expect(page.getByRole("heading", { name: "tháng 2 năm 2028" })).toBeVisible();
     await page.unroute("**/api/calendar/events**");
 
     const partnerRead = await secondContext.request.get(
@@ -217,7 +353,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
       [owners[0], retryTitle],
     );
     expect(duplicateCount.rows[0].count).toBe("1");
-    await expect(page.getByText("5 sự kiện có quyền xem", { exact: true })).toBeVisible();
+    await expect(page.getByText("6 sự kiện có quyền xem", { exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "Tạo sự kiện ngày này" }).click();
     await page.getByRole("radio", { name: "Sự kiện có giờ" }).check();
@@ -244,7 +380,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
       start_offset_minutes: 60,
     });
     expect(timedRecord.rows[0].start_local).toContain("2028-02-29 18:30");
-    await expect(page.getByText("6 sự kiện có quyền xem", { exact: true })).toBeVisible();
+    await expect(page.getByText("7 sự kiện có quyền xem", { exact: true })).toBeVisible();
     await expect(page.getByText("18:30", { exact: true })).toHaveCount(2);
 
     await page.getByLabel("Đến ngày").fill("2028-11-01");
@@ -345,7 +481,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await expect(page.getByRole("heading", { name: /thứ ba, 29 tháng 2, 2028/i })).toBeVisible();
     const dayReadResponse = await dayReadResponsePromise;
     expect(dayReadResponse.status()).toBe(200);
-    await expect(page.getByText("6 sự kiện có quyền xem", { exact: true })).toBeVisible();
+    await expect(page.getByText("7 sự kiện có quyền xem", { exact: true })).toBeVisible();
     await expect(page.getByRole("region", { name: "Sự kiện cả ngày" }).getByText("Our anniversary", { exact: true })).toBeVisible();
     await expect(page.getByRole("region", { name: "Sự kiện theo giờ" }).getByText("Dinner together", { exact: true })).toBeVisible();
     await expect(page.getByText("Overnight return", { exact: true })).toHaveCount(1);

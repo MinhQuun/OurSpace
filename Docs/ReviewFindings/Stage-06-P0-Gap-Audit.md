@@ -3,7 +3,7 @@
 **Ngày kiểm kê:** 2026-12-21 (Asia/Saigon)
 **Approved source:** `Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md`, M05 D01–D22, CC-01–CC-17, BR-M05, AC-M05-01–75, and Definition of Done.
 **Baseline:** `5938a8b1d9de3469830846608a1842a0669cf6e6` (before Stage06.8.1).
-**Implemented checkpoints:** `b582b4d483c310d0a70793c61bd6a4e9931d0046` (Anniversary persistence; pushed) and the current Stage06.8.2 worktree (source commit and exact-source Quality pending).
+**Implemented checkpoints:** `600a627c7aefe59870833b8e023c9be12304a656` (Anniversary source/UI; pushed and exact-source Quality #734 passed) plus the uncommitted Stage06.9 recurrence worktree, with cancellation-scope E2E refreshed on 2026-12-21.
 **Nature of this file:** implementation coverage/task audit, not an independent acceptance review or a formal defect finding.
 
 ## Current coverage
@@ -12,8 +12,8 @@
 |---|---|---|
 | Month, Week, Day and Agenda views; private event create | Implemented in earlier Stage 06 reports. Week/Day/Agenda tasks remain in review; final-source authenticated E2E and independent acceptance still required. | OS-C5ME17 done; OS-PGDY0J, OS-CTFRJY, OS-96YG6Z in review; OS-D7ANC3 done |
 | Event detail, invitations and actor-specific RSVP | Implemented and locally tested in earlier report. `OS-59N85E` AC for permitted participant display names remains open; final desktop/mobile gate is still required. | OS-59N85E in progress |
-| Canonical Anniversary source persistence, occurrence/counter and responsive CC-09 UI | Migrations 0287–0288; authenticated create/list/detail/edit; owner/editor write ACL and viewer read ACL; date-only source, annual Feb 29 policy, counter/year math, responsive Month View, optimistic edit, audit/outbox. Local unit, focused PostgreSQL and authenticated desktop/mobile evidence passed; exact-source CI and full PostgreSQL suite are pending. | OS-JCBY15 done; OS-JZDZSY in progress pending exact-source gate |
-| Recurring Series and occurrence exceptions | No complete Stage 06 P0 implementation/evidence tracked yet. Needs bounded generation, DST, edit/delete scope and protected exceptions. | OS-C009W7 todo |
+| Canonical Anniversary source persistence, occurrence/counter and responsive CC-09 UI | Migrations 0287–0288; authenticated create/list/detail/edit; owner/editor write ACL and viewer read ACL; date-only source, annual Feb 29 policy, counter/year math, responsive Month View, optimistic edit, audit/outbox. Exact-source Quality #734 passed on pushed source `600a627c`; local focused/full PostgreSQL and authenticated desktop/mobile evidence are recorded in the Stage report. | OS-JCBY15 done; OS-JZDZSY done |
+| Recurring Series and occurrence exceptions | Working-tree migration 0289 provides bounded rule persistence, stable occurrence projection, exceptions, explicit cancellation scopes, ACL and replay checks. Focused PostgreSQL scope regression passed 1/1; authenticated E2E passed 2/2 on desktop/mobile including monthly day-31 fallback, leap-year fallback, DST gap/fold and all cancellation scopes. A series whose root is before the visible range is now included via full ACL-filtered canonical Event projection. Edit scopes for this-and-following/entire-series and revoke E2E remain incomplete; full unit/requirements and exact-source Quality need rerun for latest service fix. | OS-C009W7 in-progress |
 | Per-account in-app reminders and quiet hours | No complete Stage 06 P0 implementation/evidence tracked yet. Needs recipient isolation, dedupe, lifecycle/revoke and private-content redaction. | OS-4GVD4C todo |
 | Conflict detection and Busy/Free | No complete Stage 06 P0 implementation/evidence tracked yet. Busy/Free defaults OFF; overlap warnings cannot disclose private metadata. | OS-YGK8X2 todo |
 | Event edit/cancel/restore/history/Trash and unlink semantics | Existing P0 requires versioned edits, explicit lifecycle scope, safe restore and no cascade deletion across linked modules. Comprehensive evidence not recorded. | OS-W9FQ84 todo |
@@ -38,4 +38,12 @@
 
 ## Stage 06 exit status
 
-Stage 06 is **IN_PROGRESS**. At least six follow-on P0 task groups above remain todo; three view tasks remain in review and RSVP has an unchecked profile-name acceptance criterion. Do not mark Stage 06 DONE until all M05 P0 requirements are mapped to current evidence, every task/finding is resolved, and final-source Quality plus authenticated desktop/mobile E2E pass.
+## Stage06.9 recurrence cancellation-scope E2E refresh (2026-12-21)
+
+- The first scope-only run passed on synthetic `ourspace_m05_scope2`, then the expanded matrix reproduced missing future occurrences when a series root predates the visible range. The service query was fixed to load the full ACL-filtered canonical Event projection and a unit regression was added.
+- A fresh migrated/seeded synthetic database `ourspace_m05_scope8` then passed Calendar E2E on desktop Chromium and Pixel 7 mobile (2/2), covering weekly recurrence, monthly day-31 fallback, leap-year fallback, New York DST gap/fold, replay, all cancellation scopes and view counts. The test asserted persisted whole-series cancelled status. The synthetic database was dropped after the run.
+- Latest local checks after the service fix: full Vitest 54 files / 314 tests; requirements 18/18; lint; typecheck; build 114 routes; full PostgreSQL 120/120 and both M01 realtime probes; recurrence-focused Vitest 31/31; authenticated E2E 2/2. This checkpoint does not close recurrence. Edit scopes and revoke E2E remain open; there is no exact-source Quality result for the worktree. No independent acceptance or task closure is claimed.
+
+## Stage 06 exit status
+
+Stage 06 is **IN_PROGRESS**. The current Knowns inventory has 10 M05 tasks not DONE: three in review, RSVP and recurrence in progress, and five todo. Recurrence, reminders, conflict/Busy-Free, Event lifecycle/history/unlink, search/export/integration and RSVP display-name review remain open. Do not mark Stage 06 DONE until all M05 P0 requirements are mapped to current evidence, every task/finding is resolved, and final-source Quality plus authenticated desktop/mobile E2E pass.
