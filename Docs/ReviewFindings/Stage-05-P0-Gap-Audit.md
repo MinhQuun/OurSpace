@@ -2,7 +2,7 @@
 
 ## Current checkpoint — 2026-12-21 — Stage 05 completion
 
-Stage 05 is **DONE**. All 121 Stage 05 and related M01 tasks are done. Three independent read-only reviewers accepted the 13 previously open task scopes on source `7234373a227655bb63e678c741c4f323352237fa`, including element-level Yjs text collaboration. REV-0034/0035/0036 were independently checked against current retry and expiry regressions. All 17 Stage 05 findings are `VERIFIED_FIXED`. Quality #728 passed all 38 steps on the exact source SHA. Quality #729 passed all 38 steps on the docs and Knowns checkpoint `669886ec1405ef0d01dd30390ef68583cd69886e`, verified on local and remote master.
+Stage 05 is **DONE**. All 121 Stage 05 and related M01 tasks are done. Three independent read-only reviewers accepted the 13 previously open task scopes on source `7234373a227655bb63e678c741c4f323352237fa`, including element-level Yjs text collaboration. REV-0034/0035/0036 were independently checked against current retry and expiry regressions. All 17 Stage 05 findings are `VERIFIED_FIXED`. Quality #728 passed all 38 steps on the exact source SHA. Completion checkpoint `bde3aa8e3bd4c02ae46132ecfc8cc694453a1a31` is verified on local and remote master, and Quality #730 passed all 38 steps on that SHA.
 
 [Individual decisions](History/2026-12-19.md#individual-decisions-on-quality-718) now cover Diary authoring, orientation, multi-select picker and canvas copy. The [registration history regression](History/2026-12-19.md#creation-time-permission-history) reproduced on both signatures.
 

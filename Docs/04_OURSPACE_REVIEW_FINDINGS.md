@@ -2,7 +2,20 @@
 
 ## Review Overview
 
-Stage 05 is **DONE**. Knowns confirms all 121 Stage 05 and related M01 tasks complete. Three independent read-only reviews accepted all 13 formerly open task scopes on source `7234373a227655bb63e678c741c4f323352237fa`. All 17 findings, including REV-0034/0035/0036, are VERIFIED_FIXED. Quality #728 passed all 38 steps on the source. Quality #729 passed all 38 steps on the docs/KNOWNs checkpoint `669886ec1405ef0d01dd30390ef68583cd69886e`, verified on local and remote master. Local results include 118/118 PostgreSQL tests, 44 authenticated browser cases and 2/2 recovery checks.
+Stage 05 is **DONE**. Knowns confirms all 121 Stage 05 and related M01 tasks complete. Three independent read-only reviews accepted all 13 formerly open task scopes on source `7234373a227655bb63e678c741c4f323352237fa`. All 17 findings, including REV-0034/0035/0036, are VERIFIED_FIXED. Quality #728 passed all 38 steps on the source. Completion checkpoint `bde3aa8e3bd4c02ae46132ecfc8cc694453a1a31` is verified on local and remote master, and Quality #730 passed all 38 steps on that exact SHA. Local results include 118/118 PostgreSQL tests, 44 authenticated browser cases and 2/2 recovery checks.
+
+## 2026-12-21 — Review of current working changes
+
+- Reviewed the working tree at HEAD `bde3aa8e3bd4c02ae46132ecfc8cc694453a1a31`. The new source changes add ACL-filtered participant display names to Calendar Event Detail, update the corresponding service type and unit fixture, and add E2E cases for private, granted and revoked profile-name visibility. The code calls the existing M10 `read_partner_profile` projection, which returns only currently granted fields in an active or still-authorized disconnecting space. The E2E additions check the name is hidden, shown after a field grant, then hidden after revocation while retaining RSVP.
+- Reviewed the new Photobook shared-library form styles against the current labels and controls. The fields have wrapped flex placement, bounded widths, and visible keyboard focus styling. The other local changes are checkpoint documentation edits. No additional confirmed defect emerged.
+- Ran the non-database Calendar service unit suite, 6/6 passed. The new authenticated E2E scenarios were reviewed statically and not run. Existing local edits were preserved.
+
+## 2026-12-21 — Commit coverage audit from `a35a17a` to `bde3aa8`
+
+- Counted the complete range `a35a17a5f480b4a9535dc10bf8ab9076eaac1dd5..bde3aa8e3bd4c02ae46132ecfc8cc694453a1a31`: 109 commits. The cumulative source and migration state is `7234373a227655bb63e678c741c4f323352237fa` (107 commits after the review base); the two later commits, `669886ec` and `bde3aa8e`, change only Docs and Knowns state.
+- Cross-checked the cumulative source review record at `7234373a`: three independent read-only reviews accepted all 13 formerly open task scopes. The first reviewer rechecked `use-canvas-text.ts` and migrations 0272/0273 after initially missing them; another reviewer explicitly covered the text protocol, migrations and probe. The review record includes the layout retry, transform history and post-lock session-expiry regressions. Quality #728 passed all 38 steps on `7234373a`; Quality #730 passed all 38 steps on the final docs checkpoint `bde3aa8e`.
+- I additionally reviewed the two post-source commits' file lists and their `Docs/04` ledger changes, then spot-checked high-risk cumulative paths for Canvas retry/collaboration, lease expiry, Diary snapshots/timeline and template-slot authorization. I found no additional confirmed defect; all 17 existing findings remain `VERIFIED_FIXED`.
+- Coverage is cumulative at the integrated source SHA, not 109 isolated commit-by-commit verdicts. The review evidence covers the code changes represented by the full range; the two later commits contain no source, migration or test changes.
 
 ### PB-11 checkpoint — 2026-12-18
 
