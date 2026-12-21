@@ -1,7 +1,7 @@
 ---
 id: OS-C2Y8JS
 title: Stage05.89 — complete Photobook library discovery and Book duplication
-status: in-progress
+status: done
 priority: high
 labels:
   - stage05
@@ -9,7 +9,8 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:07:57.494Z'
-updatedAt: '2026-12-18T06:59:28.503Z'
+updatedAt: '2026-12-21T01:24:03.678Z'
+completedAt: '2026-12-21T01:24:03.678Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -29,7 +30,7 @@ PB-01 §5.3 requires search, sorting, Book duplication and authorized card metad
 - [x] #2 Cards expose only authorized PB-01 metadata, including the current user's readable Page count and Book state; unauthorized/private Draft data is not returned to viewers.
 - [x] #3 An authorized Owner or Editor can duplicate a Book into a new Private Draft owned by the actor; the duplicate has independent Book/Page/element identities and preserves readable content, layout, and currently authorized media without copying source grants or immutable publication history.
 - [x] #4 Duplicate is version-fenced and idempotent; current source access and media ACL are checked transactionally, response-loss retry returns the same new Book, and denied/revoked/stale requests create no partial or duplicate Book.
-- [ ] #5 Synthetic PostgreSQL/API allow-deny and retry tests plus authenticated desktop/mobile library E2E pass; independent review and exact-source Quality CI pass before closure.
+- [x] #5 Synthetic PostgreSQL/API allow-deny and retry tests plus authenticated desktop/mobile library E2E pass; independent review and exact-source Quality CI pass before closure.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -49,5 +50,7 @@ PB-01 §5.3 requires search, sorting, Book duplication and authorized card metad
 
 
 2026-12-18 final Quality evidence: GitHub Actions Quality #713 (run 50225250062) completed SUCCESS via workflow_dispatch on exact source/test SHA 36bcf1b4e65fc916534a52997d66f4160ccd8953. The verify job confirms all gates passed, including Photobook privacy/responsive E2E, full PostgreSQL integration, unit, requirements, lint, typecheck and build. This supplies the exact-source CI criterion for the 36bcf1b4 code tree. AC5 and task remain in progress pending independently reviewable approval evidence for this task; later uncommitted theme changes are outside this run.
+
+Independent read-only review on exact source 7234373a accepted library search, sorting and private duplication. The PostgreSQL discovery/duplicate regression, authenticated desktop/mobile library scenario, 92/92 service/HTTP tests and Quality #728 passed. Remaining AC satisfied.
 <!-- SECTION:NOTES:END -->
 

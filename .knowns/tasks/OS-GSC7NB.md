@@ -1,7 +1,7 @@
 ---
 id: OS-GSC7NB
 title: Stage05.92 — implement non-destructive Simple template slot editing
-status: in-progress
+status: done
 priority: high
 labels:
   - stage05
@@ -9,7 +9,8 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:04.398Z'
-updatedAt: '2026-12-19T19:50:22.115Z'
+updatedAt: '2026-12-21T01:24:19.677Z'
+completedAt: '2026-12-21T01:24:19.677Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -29,7 +30,7 @@ PB-06 §§6.3/6.6 UC02/08 AC20 require individually editable template text/photo
 - [x] #1 Simple recognizes the individual photo and text slots of the approved template layouts. Advanced-only layers render read-only at the same position. Switching modes preserves every ID and payload.
 - [x] #2 A selected text slot supports collaborative editing and constrained typography with save, personal history and stale-draft protection. Unselected slots remain unchanged.
 - [x] #3 Replace Photo requires an authorized image and explicit confirmation. The versioned command retains slot identity, order and geometry, changes only its media usage atomically, supports safe replay and reversible history, and refuses stale, locked or unauthorized targets.
-- [ ] #4 Authenticated desktop/mobile and database tests prove allowed and denied operations, Reader and PDF projection, collaboration and safe transitions. Independent review and exact-source Quality pass.
+- [x] #4 Authenticated desktop/mobile and database tests prove allowed and denied operations, Reader and PDF projection, collaboration and safe transitions. Independent review and exact-source Quality pass.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -72,5 +73,7 @@ OS-GSC7NB. Pushed 1b8f37b7da557b2c4feb42b5f4a75439bb397eea to origin/master. Loc
 OS-GSC7NB. Used ego-browser to dispatch Quality manually on master. GitHub returned [run #727](https://github.com/MinhQuun/OurSpace/actions/runs/50529085558), workflow_dispatch, queued with head SHA 1b8f37b7da557b2c4feb42b5f4a75439bb397eea. The task remains in progress. No task closure or independent acceptance claimed.
 
 [Quality #727](https://github.com/MinhQuun/OurSpace/actions/runs/50529085558) completed successfully via workflow_dispatch on master at `1b8f37b7da557b2c4feb42b5f4a75439bb397eea`. GitHub reported the verify job succeeded, including the PostgreSQL suite, Photobook and Diary browser tests, isolated recovery, sharing, authentication and cleanup. This verifies PB-06 through 0284. AC4 and task OS-GSC7NB remain open for independent acceptance on the integrated code. The subsequent Diary implementation through 0286 requires its own run.
+
+Independent read-only review on exact source 7234373a accepted the Simple template implementation. Reviewed stable slot bindings, media/text substitution, current audience/lease/version guards, Advanced-layer preservation and Reader/PDF projection. PostgreSQL, authenticated E2E and Quality #728 passed. Remaining AC satisfied.
 <!-- SECTION:NOTES:END -->
 

@@ -1,7 +1,7 @@
 ---
 id: OS-5W9T7Y
 title: Stage05.90 — support Book cover theme and initial presentation choices
-status: in-progress
+status: done
 priority: high
 labels:
   - stage05
@@ -9,7 +9,8 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:00.088Z'
-updatedAt: '2026-12-19T18:48:10.608Z'
+updatedAt: '2026-12-21T01:23:43.877Z'
+completedAt: '2026-12-21T01:23:43.877Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -30,7 +31,7 @@ PB-02/03 §§4.2,5.4–5.5 require cover/theme/initial-template choices, explici
 - [x] #2 Create flow offers Portrait/Landscape, a supported M01 theme, and a canonical initial template or blank Page; the created Book and opening Page reflect those choices atomically and retries do not duplicate either.
 - [x] #3 Create flow remains Private by default; when the owner explicitly shares, it grants only the active partner and selected supported role after server-side space/account authorization.
 - [x] #4 Authorized Book Overview and library cards show current cover/theme, owner/collaborators, Draft/Published state, dates, authorized Page count, publication version, and recent activity without exposing Draft/private Page data to viewers.
-- [ ] #5 Synthetic PostgreSQL/API allow-deny/idempotency tests and authenticated desktop/mobile create/Overview E2E pass for defaults, selected cover, theme/template, explicit sharing, revoked media, and role/privacy projections; independent review and final-source CI pass.
+- [x] #5 Synthetic PostgreSQL/API allow-deny/idempotency tests and authenticated desktop/mobile create/Overview E2E pass for defaults, selected cover, theme/template, explicit sharing, revoked media, and role/privacy projections; independent review and final-source CI pass.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -152,5 +153,7 @@ Verified HEAD, origin/master and GitHub master at a66f6cc7fb7cab9bb213ccedecefa6
 Quality #723 passed on a11ec89271714f9fd5a7467a9e407e412d2dc881, including PostgreSQL, M01 authenticated browser checks and recovery. Quality #724 is running on a66f6cc7fb7cab9bb213ccedecefa6e2804940c6. Quality #725 dispatched on master via ego-browser, pending on ab48b051dc30cf5c13cc5853f3a3114689201fe0. Local 0281 is excluded from these runs. No finding or task closed.
 
 Quality #724 passed on a66f6cc7fb7cab9bb213ccedecefa6e2804940c6 (run 50497342959), including the role regression. Independent review and final-source confirmation remain pending.
+
+Independent read-only review on exact source 7234373a accepted this task. Reviewed private-by-default creation, selected partner grant, role-specific Overview, cover access and revocation fallback. Integration and authenticated desktop/mobile cases passed and Quality #728 passed on this SHA. Remaining AC satisfied.
 <!-- SECTION:NOTES:END -->
 

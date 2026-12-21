@@ -1,7 +1,7 @@
 ---
 id: OS-ATPTAV
 title: Stage05.95 — complete safe personal Undo for all core canvas changes
-status: in-progress
+status: done
 priority: high
 labels:
   - stage05
@@ -9,7 +9,8 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:11.537Z'
-updatedAt: '2026-12-19T20:23:17.480Z'
+updatedAt: '2026-12-21T01:23:56.900Z'
+completedAt: '2026-12-21T01:23:56.900Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -30,7 +31,7 @@ M01 §§6.5/8.8 PB07 AC21 requires safe personal undo. Current CanvasHistoryKind
 - [x] #1 Each session can undo and redo typography, shape style, sticker replacement and page backgrounds through authorized versioned commands. Unrelated collaborator fields are preserved.
 - [x] #2 Undo and redo creation or deletion of supported core elements with correct identity, order, media usage and provenance. Refuse unsafe reversal after another session changes the target.
 - [x] #3 Retain the exact command on ambiguous transport errors. Reject stale, unauthorized or deleted targets with a clear recovery path, protect local drafts and preserve existing layout, transform, state, crop, copy, image style and collaborative text histories.
-- [ ] #4 Authenticated two-session desktop/mobile, API and PostgreSQL evidence proves safe propagation, conflicts, replay and revocation on final source. Independent review and Quality pass.
+- [x] #4 Authenticated two-session desktop/mobile, API and PostgreSQL evidence proves safe propagation, conflicts, replay and revocation on final source. Independent review and Quality pass.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -86,5 +87,7 @@ OS-ATPTAV. GitHub Actions [Quality #726](https://github.com/MinhQuun/OurSpace/ac
 OS-ATPTAV AC3 — rechecked the assertions against `7234373a227655bb63e678c741c4f323352237fa` and the 44 passing desktop/mobile M01 cases on 0286. `image-style.spec.ts` checks ambiguous appearance, image and deletion commands, stale peer edits, grant revocation between lease and Undo, and explicit recovery after target deletion while unrelated text survives. `canvas-copy.spec.ts` compares retried commands and verifies a single audit event. `photobook.spec.ts` checks layout, transform and state payloads with renewed leases, confirms pending layout discard preserves the other layer’s rotation draft and exercises crop and collaborative text Undo. This supports AC3 locally. AC4 still requires independent review and final Quality. No task or finding closed.
 
 GitHub Actions [Quality #728](https://github.com/MinhQuun/OurSpace/actions/runs/50532713304) passed all 38 steps on the exact source `7234373a227655bb63e678c741c4f323352237fa` (workflow_dispatch on master). This includes PostgreSQL, the deliberate failure probe, Photobook, Diary, isolated restore, sharing and authentication. On this source `test_m01_element_lease_rechecks_session_expiry_after_lock_wait` and the two-session layout and transform retries passed. The index and dossier agree on 17 existing VERIFIED_FIXED findings. No status was changed. Current independent confirmation of REV-0034/0035/0036 is outstanding. No task was closed based solely on CI. Independent review of the integrated changes remains open for the 13 tasks in the checklist.
+
+Independent read-only review on exact source 7234373a accepted the Undo scope. Confirmed AC1–3 plus AC4 across ambiguous retries, peer edits, deleted/stale targets, revocation and text/layout/transform/state/copy/image histories. Local 44-case desktop/mobile M01 suite and Quality #728 passed on the exact SHA. Remaining AC satisfied.
 <!-- SECTION:NOTES:END -->
 

@@ -1,7 +1,7 @@
 ---
 id: OS-0S5FV9
 title: Stage05.96 — coordinate Publish with other editors pending changes
-status: in-progress
+status: done
 priority: high
 labels:
   - stage05
@@ -9,7 +9,8 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:14.737Z'
-updatedAt: '2026-12-19T13:44:40.582Z'
+updatedAt: '2026-12-21T01:23:30.449Z'
+completedAt: '2026-12-21T01:23:30.449Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -30,7 +31,7 @@ M01 §8.10 UC10 EX13 explicitly covers A publishing while B edits. Current publi
 - [x] #1 Presence reports each authorized editor session's pending-save state only for the Page the viewer can read; disconnect and access revocation clear or invalidate that state without exposing private Page metadata.
 - [x] #2 Remote Simple text edits and Advanced Canvas drafts that are not yet acknowledged as saved block Publish with a clear explanation; no remote edits are represented as committed by the publish confirmation.
 - [x] #3 Once all active authorized sessions report saved, Publish becomes available again; an unavailable or reconnecting presence channel fails closed until state can be verified.
-- [ ] #4 WebSocket/database and authenticated desktop/mobile tests prove authorized pending-state visibility, private Page isolation, Publish block and recovery after durable acknowledgement, and disconnect/revoke handling; independent review and final-source CI pass.
+- [x] #4 WebSocket/database and authenticated desktop/mobile tests prove authorized pending-state visibility, private Page isolation, Publish block and recovery after durable acknowledgement, and disconnect/revoke handling; independent review and final-source CI pass.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -96,5 +97,7 @@ Fast-forward pushed `7ebc8853536835397fa8f74e16fbb59f401f5a5e` to public `origin
 On verified `683c6dbc`, [Quality #720](https://github.com/MinhQuun/OurSpace/actions/runs/50454162242) failed the mobile Photobook Publish gate. PostgreSQL 116/116 and the intentional CI failure probe succeeded. The main Photobook run reported 27 passed, one mobile failure and two opt-in probe skips. The owner was saved, but disconnected Page 1 session 2 was still pending after 15 s, as on desktop in #719. The Diary and later gates were skipped. [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) is now running on `7ebc8853` with the Undo and presence regression changes. Neither workflow contains DI-04.
 
 Verified [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) SUCCESS on exact `7ebc8853536835397fa8f74e16fbb59f401f5a5e`. All workflow steps succeeded. Unit 278/278, requirements 18/18, PostgreSQL 116/116, Photobook 28 passed with two opt-in skips, Diary 8/8, M01 recovery 2/2 and sharing 2/2. The dedicated intentional failure probe propagated as expected. This verifies the Canvas fix after desktop #719 and mobile #720 failed. The subsequent local DI-04 run on the seeded upgrade database had 37 passed, one mobile failure and two opt-in skips. The Reader measured the initial 800 px canvas before fitting to 318 px. The actual 200% width was 636 px. DI-04 and the Reader sizing correction are outside #721. No new independent acceptance.
+
+Independent read-only review on exact source 7234373a accepted this task. Reviewed pending state derived from unsaved Yjs acknowledgements and canvas drafts, Publish readiness and authenticated two-session transitions across save, disconnect and revoke. Quality #728 passed on 7234373a. The remaining AC is satisfied.
 <!-- SECTION:NOTES:END -->
 

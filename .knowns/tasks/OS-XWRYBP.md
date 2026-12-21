@@ -1,7 +1,7 @@
 ---
 id: OS-XWRYBP
 title: Stage05.101 — complete Diary discovery reading sharing and lifecycle
-status: in-progress
+status: done
 priority: high
 labels:
   - stage05
@@ -9,7 +9,8 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:28.239Z'
-updatedAt: '2026-12-19T20:23:14.787Z'
+updatedAt: '2026-12-21T01:24:51.572Z'
+completedAt: '2026-12-21T01:24:51.572Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -31,7 +32,7 @@ DI01/03 §§4.6/5.16–5.18/9.2 require Timeline search/filter/sort, reading/det
 - [x] #2 DI-03 supports reading and direct navigation with event and server dates, author, metadata and authorized media. Owner editing and Add to Photobook remain available with existing permissions. Unauthorized or revoked requests disclose no content.
 - [x] #3 Only an owner can explicitly share a Published entry with the active partner, revoke it, archive, trash or restore it. Commands enforce confirmation, version, idempotency and active access. Restoring cannot revive prior grants. Use existing Trash Center lifecycle rules.
 - [x] #4 Owners can inspect prior edit versions. Readers cannot inspect private history. Published edits and lifecycle changes preserve existing Photobook snapshots and stale edits return conflicts.
-- [ ] #5 Integration, service, HTTP and authenticated two-account desktop/mobile evidence validates allow and deny paths. Final Quality and independent review confirm the scope.
+- [x] #5 Integration, service, HTTP and authenticated two-account desktop/mobile evidence validates allow and deny paths. Final Quality and independent review confirm the scope.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -70,5 +71,7 @@ Verified local HEAD, origin/master and GitHub master at `7234373a227655bb63e678c
 Used ego-browser to dispatch [Quality #728](https://github.com/MinhQuun/OurSpace/actions/runs/50532713304) on master. The GitHub Actions API confirmed workflow_dispatch at `7234373a227655bb63e678c741c4f323352237fa`. The run was queued at first observation. It covers Diary through 0286, the extended snapshot test and the integrated Photobook source. No new review sign-off or task closure.
 
 GitHub Actions [Quality #728](https://github.com/MinhQuun/OurSpace/actions/runs/50532713304) passed all 38 steps on the exact source `7234373a227655bb63e678c741c4f323352237fa` (workflow_dispatch on master). This includes PostgreSQL, the deliberate failure probe, Photobook, Diary, isolated restore, sharing and authentication. On this source `test_m01_element_lease_rechecks_session_expiry_after_lock_wait` and the two-session layout and transform retries passed. The index and dossier agree on 17 existing VERIFIED_FIXED findings. No status was changed. Current independent confirmation of REV-0034/0035/0036 is outstanding. No task was closed based solely on CI. Independent review of the integrated changes remains open for the 13 tasks in the checklist.
+
+Independent read-only review on exact source 7234373a accepted Diary Timeline and lifecycle. Reviewed permission-before-filter/detail, current media ACL, partner grant and revoke, private owner history, Trash Center restore without grant resurrection, and 0286 expiry attribution. The 118-case PostgreSQL suite, 16 service/HTTP tests, 44 desktop/mobile E2E and Quality #728 passed. AC1–5 satisfied.
 <!-- SECTION:NOTES:END -->
 

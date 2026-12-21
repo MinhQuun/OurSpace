@@ -1,7 +1,7 @@
 ---
 id: OS-VJZ305
 title: Stage05.103 — show authorized Book permission change history
-status: in-progress
+status: done
 priority: high
 labels:
   - stage05
@@ -9,7 +9,8 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:33.189Z'
-updatedAt: '2026-12-19T13:46:09.905Z'
+updatedAt: '2026-12-21T01:24:36.048Z'
+completedAt: '2026-12-21T01:24:36.048Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -28,7 +29,7 @@ PB12 §5.14 requires permission-change history. Current shared PermissionPanel/S
 - [x] #1 The Book owner can read a chronological history of Book grant/revoke, publish-permission and Page access-mode changes for that Book; non-owners and other modules cannot read it.
 - [x] #2 History entries identify the changed permission type, affected Book/Page or grantee, and timestamp using current supported data, without exposing private Page content or unrelated audit events.
 - [x] #3 Synthetic PostgreSQL/API tests cover Book owner allow, non-owner deny, supported permission event types, pagination/empty state, and isolation from unrelated resource/module events.
-- [ ] #4 Authenticated desktop/mobile UI presents the owner history and its empty/loading/error states; targeted lint/typecheck/build and independent final-source review/CI pass.
+- [x] #4 Authenticated desktop/mobile UI presents the owner history and its empty/loading/error states; targeted lint/typecheck/build and independent final-source review/CI pass.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -88,5 +89,7 @@ PB-12 commit `683c6dbcaee4cf9a49e20dbf8523a361860316b5` pushed fast-forward and 
 On verified `683c6dbc`, [Quality #720](https://github.com/MinhQuun/OurSpace/actions/runs/50454162242) failed the mobile Photobook Publish gate. PostgreSQL 116/116 and the intentional CI failure probe succeeded. The main Photobook run reported 27 passed, one mobile failure and two opt-in probe skips. The owner was saved, but disconnected Page 1 session 2 was still pending after 15 s, as on desktop in #719. The Diary and later gates were skipped. [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) is now running on `7ebc8853` with the Undo and presence regression changes. Neither workflow contains DI-04.
 
 Integrated Quality #721 on 7ebc8853 succeeded and includes PB-12 history from 683c6dbc. The failure of #720 was in mobile Publish. No independent sign-off for the creation-time grant fix yet.
+
+Independent read-only review on exact source 7234373a accepted creation-time grant history. Reviewed migration 0279 owner-scoped history, authenticated create/share/revoke history, denial and pagination tests, and current-source Quality #728. Remaining AC satisfied.
 <!-- SECTION:NOTES:END -->
 

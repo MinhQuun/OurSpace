@@ -1,7 +1,7 @@
 ---
 id: OS-DP97R3
 title: Stage05.102 — preview Diary snapshots and create destination Pages
-status: in-progress
+status: done
 priority: high
 labels:
   - stage05
@@ -9,7 +9,8 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:30.806Z'
-updatedAt: '2026-12-19T19:30:29.861Z'
+updatedAt: '2026-12-21T01:24:12.393Z'
+completedAt: '2026-12-21T01:24:12.393Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -31,7 +32,7 @@ DI04 §5.19 §§7.4–7.5 requires insertion preview, actual destination audienc
 - [x] #1 Before confirmation, show the exact saved Diary content and chosen media plus every current reader of the chosen destination, including private Page overrides. Clear consent if the selection or audience changes.
 - [x] #2 Insert into an editable existing Page or atomically create a new inherited Page. Recheck source, effective edit rights, audience, versions and M02 access. Reject changed authorization without an orphan Page or new grants.
 - [x] #3 Protect source independence and provenance, return the destination, and ensure an exact retry after response loss creates no second Page, snapshot, element or media usage.
-- [ ] #4 Synthetic PostgreSQL, API and authenticated desktop/mobile tests cover owner and editor success, viewer and changed-audience denial, media consent, replay and independent edits/deletion. Independent review and exact-source Quality pass.
+- [x] #4 Synthetic PostgreSQL, API and authenticated desktop/mobile tests cover owner and editor success, viewer and changed-audience denial, media consent, replay and independent edits/deletion. Independent review and exact-source Quality pass.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -60,5 +61,7 @@ Verified HEAD, origin/master and GitHub master at a66f6cc7fb7cab9bb213ccedecefa6
 Quality #723 passed on a11ec89271714f9fd5a7467a9e407e412d2dc881, including PostgreSQL, M01 authenticated browser checks and recovery. Quality #724 is running on a66f6cc7fb7cab9bb213ccedecefa6e2804940c6. Quality #725 dispatched on master via ego-browser, pending on ab48b051dc30cf5c13cc5853f3a3114689201fe0. Local 0281 is excluded from these runs. No finding or task closed.
 
 OS-XWRYBP and OS-DP97R3. Expanded the authenticated media-only Diary case to open the live gallery, check decoded image pixels and verify a 200 image response. The test now edits the source through the Diary API and uses the real Trash command in place of direct fixture changes. Copied Book text and a separately edited Page survived. The partner could still read the authorized Book snapshot while the source Diary returned 404. Both desktop and mobile passed (2/2, 13.7 seconds) using synthetic image data. No task closed.
+
+Independent read-only review on exact source 7234373a accepted Diary snapshot destination and audience scope. Reviewed current audience/media authorization, stable source versions, replay, deletion-independent Page content and authenticated owner/partner cases. PostgreSQL, 44 desktop/mobile E2E and Quality #728 passed. Remaining AC satisfied.
 <!-- SECTION:NOTES:END -->
 

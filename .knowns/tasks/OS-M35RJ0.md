@@ -1,7 +1,7 @@
 ---
 id: OS-M35RJ0
 title: Stage05.94 — co-edit every supported canvas text box without lost characters
-status: in-progress
+status: done
 priority: high
 labels:
   - stage05
@@ -9,7 +9,8 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:09.584Z'
-updatedAt: '2026-12-18T02:05:52.914Z'
+updatedAt: '2026-12-21T01:24:26.475Z'
+completedAt: '2026-12-21T01:24:26.475Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -45,5 +46,7 @@ Quality #711 (run 50202063706) completed SUCCESS on docs-only dd62baeceddbb9269b
 
 
 Exact-source Quality #712 (`50206365414`) was dispatched via the authorized ego-browser taskspace on master at `6a273dcb1388c345446bccb1b3b2fdb4156d2993`. GitHub API confirms exact head and status in_progress; local diff confirms the run head changes only Docs/Knows from source/test `1aed3a14`, so the run includes the negative locked/deleted/oversized-text and restore-epoch probe. Final run result and independent review remain pending; task stays in progress.
+
+Independent read-only review on exact source 7234373a accepted per-element collaborative text. use-canvas-text.ts maintains a Y.Doc/Y.Text and personal UndoManager per stable element ID, exchanges deltas, retries and reconciles revisions; migrations 0272/0273 persist through authorization, generation and lease checks. photobook_canvas_text.mjs and photobook_collaboration_probe.mjs verify concurrent merge, convergence, personal undo, reconnect, restore and revoked-write denial. Authenticated desktop/mobile E2E and Quality #728 passed. Task has no structured AC list; written plan is satisfied.
 <!-- SECTION:NOTES:END -->
 

@@ -1,34 +1,34 @@
 # Stage 05 — remaining approved P0 scope audit
 
-## Current checkpoint — 2026-12-20 — Simple templates and Diary lifecycle
+## Current checkpoint — 2026-12-21 — Stage 05 completion
 
-Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (13 in progress, 0 todo). [Quality #727](https://github.com/MinhQuun/OurSpace/actions/runs/50529085558) passed on `1b8f37b7` (PB-06). Diary through 0286 passed local lint, typecheck, build, 295 unit tests, 18 requirements, 4 recovery artifact tests, 118 PostgreSQL integration tests (42 M01) and both WebSocket probes. Authenticated E2E passed 22 desktop and 22 mobile cases with two intentional CI-only skips. Isolated recovery passed both projects. OS-ATPTAV AC1–3 and OS-XWRYBP AC1–4 are checked. The verified source and test commit is `7234373a227655bb63e678c741c4f323352237fa`. [Quality #728](https://github.com/MinhQuun/OurSpace/actions/runs/50532713304) passed all 38 steps on this SHA. Independent acceptance of the 13 open tasks and confirmation of REV-0034/0035/0036 remain pending.
+Stage 05 is **DONE**. All 121 Stage 05 and related M01 tasks are done. Three independent read-only reviewers accepted the 13 previously open task scopes on source `7234373a227655bb63e678c741c4f323352237fa`, including element-level Yjs text collaboration. REV-0034/0035/0036 were independently checked against current retry and expiry regressions. All 17 Stage 05 findings are `VERIFIED_FIXED`. Quality #728 passed all 38 steps on the exact source SHA. Quality #729 passed all 38 steps on the docs and Knowns checkpoint `669886ec1405ef0d01dd30390ef68583cd69886e`, verified on local and remote master.
 
 [Individual decisions](History/2026-12-19.md#individual-decisions-on-quality-718) now cover Diary authoring, orientation, multi-select picker and canvas copy. The [registration history regression](History/2026-12-19.md#creation-time-permission-history) reproduced on both signatures.
 
-The [implementation checks](History/2026-12-19.md) include actual image delivery and denial after revocation. Viewer activity was checked in PostgreSQL. Independent acceptance of the full role matrix remains open.
+The [implementation checks](History/2026-12-19.md) include actual image delivery and denial after revocation. Viewer activity was checked in PostgreSQL. The independent role-matrix review was completed on 2026-12-21 and is recorded in Knowns.
 
-### Open work by Knowns task
+### Resolved work by Knowns task
 
-The 114 tagged tasks plus five PB-11 tasks and two additional M01 tasks make 121 unique tasks. The [prior decisions](History/2026-12-19.md#individual-decisions-on-quality-718) and [current test checklist](History/2026-12-20.md#diary-local-acceptance-evidence-and-review-checklist) distinguish implemented behavior from independent acceptance. The historical audit below records earlier gaps.
+The 114 tagged tasks plus five PB-11 tasks and two additional M01 tasks make 121 unique tasks. The latest Knowns query confirms every one is done. Three independent reviewers separately inspected all 13 task scopes that were open at the prior checkpoint. Their individual decisions, tied to source and test evidence, are recorded in Knowns.
 
-| Work | Knowns | Scope for independent review on `7234373a` after Quality #728 |
+| Work | Knowns | Final disposition on `7234373a` |
 | --- | --- | --- |
-| Selection presence | OS-02C158 | Check cross-account and same-account visibility, disconnect cleanup and revocation after tab identity changes |
-| Publish readiness | OS-0S5FV9 | Check saved and disconnected peer states after the Canvas fix |
-| Reader and PDF sources | OS-1KPFX2 | Recheck Draft and Published selection, private Page filtering and revoked backgrounds after 0270 and 0283 |
-| Cover and Overview | OS-5W9T7Y | Confirm role-specific projections, cover visibility and presentation defaults |
-| Draft revisions | OS-AE2ZY7 | Check preview and restore with the background changes in 0270 and 0271 |
-| Library | OS-C2Y8JS | Check search, sorting, private duplication and independent copies |
-| Diary snapshot | OS-DP97R3 | Verify destination audience, consent and independence after source edits and trash |
-| Canvas text | OS-M35RJ0 | Check co-editing, reconnect and personal text history |
-| Permission history | OS-VJZ305 | Review migration 0279 for creation-time grants, owner-only access, retry and pagination |
-| Backgrounds and stickers | OS-WPBWQF | Confirm the integrated behavior in the editor, Reader and PDF |
-| Personal Undo | OS-ATPTAV | AC1–3 checked. Review stale targets, pending commands, revocation and draft preservation for AC4 |
-| Simple templates | OS-GSC7NB | AC1–3 checked. Verify slot bindings, substitution and Advanced layer preservation for AC4 |
-| Diary Timeline | OS-XWRYBP | AC1–4 checked. Confirm search privacy, history, sharing and the complete lifecycle through 0286 for AC5 |
+| Selection presence | OS-02C158 | ACCEPT. Per-tab identity, same-Book visibility, disconnect and revoke checked in E2E and presence probe. |
+| Publish readiness | OS-0S5FV9 | ACCEPT. Saved and disconnected peer state, Publish blocking and revoke checked. |
+| Reader and PDF sources | OS-1KPFX2 | ACCEPT. Draft/Published selection, current Page/media ACL, revoked backgrounds and non-mutation checked. |
+| Cover and Overview | OS-5W9T7Y | ACCEPT. Private default, explicit grant, Overview projections, cover delivery and revoke checked. |
+| Draft revisions | OS-AE2ZY7 | ACCEPT. Owner-only preview/restore, revision fence, immutable publication and current media ACL checked. |
+| Library | OS-C2Y8JS | ACCEPT. Search, sort, access denial, replay and private duplication checked. |
+| Diary snapshot | OS-DP97R3 | ACCEPT. Destination audience, media consent, replay and independence after source change/trash checked. |
+| Canvas text | OS-M35RJ0 | ACCEPT. Per-element Y.Text merge, persistence, reconnect, personal Undo/Redo, generation fence and revoke checked. |
+| Permission history | OS-VJZ305 | ACCEPT. Creation-time grant history, owner-only projection, revoke, retry and pagination checked. |
+| Backgrounds and stickers | OS-WPBWQF | ACCEPT. ACL-filtered history and restore links, sticker replacement, editor, Reader and PDF checked. |
+| Personal Undo | OS-ATPTAV | ACCEPT. All four ACs. Retry, stale/deleted targets, revocation and peer draft preservation checked. |
+| Simple templates | OS-GSC7NB | ACCEPT. All four ACs. Stable slot bindings, media/text replacement and Advanced preservation checked. |
+| Diary Timeline | OS-XWRYBP | ACCEPT. All five ACs. Search privacy, media ACL, owner history, sharing and Trash Center lifecycle checked. |
 
-Each row needs an individual decision. A change to the reviewed code requires fresh tests for the affected behavior.
+Each task has a separate review record in Knowns. No Stage 05 task is left for implementation or review.
 
 ### PB-11 checkpoint — 2026-12-18
 

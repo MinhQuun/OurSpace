@@ -1,10 +1,12 @@
 # Stage 05 — M01 Photobook and Diary
 
-## Current checkpoint — 2026-12-20 — Simple templates and Diary lifecycle
+## Current checkpoint — 2026-12-21 — Stage 05 completion review
 
-The [open task table](../ReviewFindings/Stage-05-P0-Gap-Audit.md#open-work-by-knowns-task) separates unfinished functionality from verification work.
+The [resolved task and review ledger](../ReviewFindings/Stage-05-P0-Gap-Audit.md#resolved-work-by-knowns-task) records the final acceptance evidence for each previously open task.
 
-Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (13 in progress, 0 todo). [Quality #727](https://github.com/MinhQuun/OurSpace/actions/runs/50529085558) passed on `1b8f37b7` (PB-06). Diary through 0286 passed local lint, typecheck, build, 295 unit tests, 18 requirements, 4 recovery artifact tests, 118 PostgreSQL integration tests (42 M01) and both WebSocket probes. Authenticated E2E passed 22 desktop and 22 mobile cases with two intentional CI-only skips. Isolated recovery passed both projects. OS-ATPTAV AC1–3 and OS-XWRYBP AC1–4 are checked. The verified source and test commit is `7234373a227655bb63e678c741c4f323352237fa`. [Quality #728](https://github.com/MinhQuun/OurSpace/actions/runs/50532713304) passed all 38 steps on this SHA. Independent acceptance of the 13 open tasks and confirmation of REV-0034/0035/0036 remain pending.
+Stage 05 is **DONE**. Knowns confirms all 121 Stage 05 and related M01 tasks are done, with no task left open. Three independent read-only reviews inspected the integrated source `7234373a227655bb63e678c741c4f323352237fa` and accepted all 13 previously open task scopes. The review specifically rechecked element-level Yjs text collaboration in `use-canvas-text.ts`, migrations 0272–0273 and its merge, reconnect, personal Undo and revocation probes. The reviewers also confirmed REV-0034, REV-0035 and REV-0036 against the layout retry, lease expiry and transform retry regressions. All 17 Stage 05 findings remain `VERIFIED_FIXED`.
+
+Local source gates on 0286 passed lint, typecheck, build, unit (295/295), requirements (18/18), recovery artifact tests (4/4), PostgreSQL integration (118/118, including 42 M01), both WebSocket probes, authenticated E2E (22 desktop and 22 mobile; two intentional CI-only failure probes skipped) and isolated database and asset recovery (2/2). Quality #728 passed all 38 steps on exact source SHA `7234373a227655bb63e678c741c4f323352237fa`. The docs and Knowns checkpoint `669886ec1405ef0d01dd30390ef68583cd69886e` is verified on local and remote master, and Quality #729 passed all 38 steps on that SHA.
 
 ### PB-11 checkpoint — 2026-12-18
 
@@ -1008,3 +1010,15 @@ GitHub Actions [Quality #728](https://github.com/MinhQuun/OurSpace/actions/runs/
 ## 2026-12-20 — Review handoff after integrated CI
 
 Knowns returned 306 tasks, with 114 tagged Stage 05 plus seven related tasks. The audit and the 13 in-progress task IDs agree (108 done, 0 todo). Review through `074bce0b` precedes tab identity changes and the later adjustments to source selection, Draft restoration and permission history. Earlier background approval also predates integration of the current Reader and PDF. No new reviewer decision is attributed to those earlier reviews. The next step is independent review of `7234373a227655bb63e678c741c4f323352237fa` against the checklist, with a separate disposition for each task and the three retry and expiry regressions. The checkpoint includes only reports and Knowns state.
+
+## 2026-12-20 — Checkpoint push verified
+
+Verified local HEAD, origin/master and GitHub master at `669886ec1405ef0d01dd30390ef68583cd69886e`. The ten paths are the five Stage 05 reports and five Knowns state files. The application, tests, workflows and migrations are byte-identical to the source checked by Quality #728. Read back the `docs(m01)` subject and separate Stage and Related fields against Docs/00 §D.1.2. All eight unrelated file hashes remained unchanged. Independent review remains open.
+
+## 2026-12-20 — Quality #729 — checkpoint dispatch
+
+The existing ego-browser session submitted Quality gates for master. GitHub confirmed [Quality #729](https://github.com/MinhQuun/OurSpace/actions/runs/50535601067) on `669886ec1405ef0d01dd30390ef68583cd69886e` via workflow_dispatch. The first status was queued. Quality #728 remains the source run.
+
+## 2026-12-20 — Quality #729 — verified master
+
+[Quality #729](https://github.com/MinhQuun/OurSpace/actions/runs/50535601067) passed all 38 steps on `669886ec1405ef0d01dd30390ef68583cd69886e` via workflow_dispatch. GitHub master still resolves to that SHA. Only five reports and five Knowns files changed after the source run #728. Both checks succeeded. All eight unrelated files retained their original hashes. The remaining gate is independent review of the integrated work for 13 tasks and confirmation of REV-0034/0035/0036. The post-push notes stay in the working tree for the next milestone under Docs/00 §D.1.2.

@@ -1,7 +1,7 @@
 ---
 id: OS-WPBWQF
 title: Stage05.93 — support image pattern backgrounds and sticker replacement
-status: in-progress
+status: done
 priority: high
 labels:
   - stage05
@@ -9,7 +9,8 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:06.668Z'
-updatedAt: '2026-12-18T06:59:32.642Z'
+updatedAt: '2026-12-21T01:24:42.196Z'
+completedAt: '2026-12-21T01:24:42.196Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -29,7 +30,7 @@ M01 §6.4/PB-07 requires color/image/pattern background choices and replacing a 
 - [x] #1 Background choices accept only color, allowlisted image/pattern variants, and reset; sticker replacement updates one selected sticker in place while preserving identity and layout.
 - [x] #2 Background image reads enforce current media ACL in draft, published, PDF, publication history, and draft revision history; publish/restore reject unavailable audience assets and restore rebuilds active media usage links.
 - [x] #3 Database coverage verifies allow/deny, versioning/idempotent retry after source ACL loss, publication, history projection, and restore usage links; authenticated desktop and mobile E2E verifies saved sticker/background behavior and rendered editor/PDF backgrounds.
-- [ ] #4 Task remains open until independent review and exact-source quality CI both approve the final commit.
+- [x] #4 Task remains open until independent review and exact-source quality CI both approve the final commit.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -145,5 +146,7 @@ Quality #710 progress update: exact source `8d6bb3984927303d20e8f9c5aff238dc7f92
 
 
 2026-12-18 final Quality evidence: GitHub Actions Quality #713 (run 50225250062) completed SUCCESS via workflow_dispatch on exact source/test SHA 36bcf1b4e65fc916534a52997d66f4160ccd8953; every verify-job step passed. The run verifies the pushed source tree containing this task, with the targeted synthetic DB case 1/1 and authenticated desktop/mobile background/sticker E2E 4/4 already recorded above. AC4 remains open because the task's current-scope independent review approval is not captured in the review dossier/task history yet. Do not treat the uncommitted later theme slice as part of this CI run.
+
+Independent read-only review on exact source 7234373a accepted backgrounds and sticker replacement. Reviewed migrations 0270/0271 for current ACL-filtered draft, publication and history projections plus restore usage links; DB and authenticated editor/PDF cases pass; Quality #728 passed. Remaining AC satisfied.
 <!-- SECTION:NOTES:END -->
 
