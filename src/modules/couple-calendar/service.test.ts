@@ -135,6 +135,7 @@ describe("M05 canonical Event service", () => {
   it("reads a permission-filtered Event detail with its participant responses", async () => {
     const attendee = {
       participant_id: "10000000-0000-4000-8000-000000000001",
+      display_name: "Synthetic attendee",
       response: "no_response",
       responded_at: null,
       is_self: true,
@@ -161,6 +162,7 @@ describe("M05 canonical Event service", () => {
       expect.stringContaining("app_internal.read_calendar_event_detail"),
       [expect.stringMatching(/^[0-9a-f]{64}$/), eventId],
     );
+    expect(result.attendees[0]?.display_name).toBe("Synthetic attendee");
   });
 
   it("writes only an allowed response for a valid Event reference", async () => {

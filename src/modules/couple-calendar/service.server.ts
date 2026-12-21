@@ -30,6 +30,7 @@ export type CalendarEvent = {
 
 export type CalendarEventAttendee = {
   participant_id: string;
+  display_name: string | null;
   response: "going" | "maybe" | "not_going" | "no_response";
   responded_at: Date | null;
   is_self: boolean;
