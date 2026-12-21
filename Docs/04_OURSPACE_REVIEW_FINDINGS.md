@@ -2,13 +2,14 @@
 
 ## Review Overview
 
-Stage 05 is **DONE**. Knowns confirms all 121 Stage 05 and related M01 tasks complete. Three independent read-only reviews accepted all 13 formerly open task scopes on source `7234373a227655bb63e678c741c4f323352237fa`. All 17 findings, including REV-0034/0035/0036, are VERIFIED_FIXED. Quality #728 passed all 38 steps on the source. Completion checkpoint `bde3aa8e3bd4c02ae46132ecfc8cc694453a1a31` is verified on local and remote master, and Quality #730 passed all 38 steps on that exact SHA. Local results include 118/118 PostgreSQL tests, 44 authenticated browser cases and 2/2 recovery checks.
+Stage 05 is **DONE**. Knowns confirms all 121 Stage 05 and related M01 tasks complete. Three independent read-only reviews accepted all 13 formerly open task scopes on source `7234373a227655bb63e678c741c4f323352237fa`. All 17 findings, including REV-0034/0035/0036, are VERIFIED_FIXED. Quality #728 passed all 38 steps on the source. CI-tested source checkpoint `5174a37d9b28b15edc6d68a84380199e0a0cedb1` was verified on local and remote master; Quality #732 passed all 39 steps on that exact SHA, including the new Calendar attendance E2E. Local results include 295/295 unit tests, 18/18 requirements, 118/118 PostgreSQL tests, 44 authenticated browser cases and 2/2 recovery checks.
 
 ## 2026-12-21 — Review of current working changes
 
 - Reviewed the working tree at HEAD `bde3aa8e3bd4c02ae46132ecfc8cc694453a1a31`. The new source changes add ACL-filtered participant display names to Calendar Event Detail, update the corresponding service type and unit fixture, and add E2E cases for private, granted and revoked profile-name visibility. The code calls the existing M10 `read_partner_profile` projection, which returns only currently granted fields in an active or still-authorized disconnecting space. The E2E additions check the name is hidden, shown after a field grant, then hidden after revocation while retaining RSVP.
 - Reviewed the new Photobook shared-library form styles against the current labels and controls. The fields have wrapped flex placement, bounded widths, and visible keyboard focus styling. The other local changes are checkpoint documentation edits. No additional confirmed defect emerged.
-- Ran the non-database Calendar service unit suite, 6/6 passed. The new authenticated E2E scenarios were reviewed statically and not run. Existing local edits were preserved.
+- Ran the non-database Calendar service unit suite, 6/6 passed. The new authenticated E2E scenarios had not yet run locally at this checkpoint.
+- Pushed the Calendar attendee display and regression coverage (`a4b1752`), shared-library filter styles (`b3c8818`), and review/status checkpoint (`5174a37`). Quality #732 passed all 39 steps on `5174a37`, including the new Calendar attendance E2E. Local Docker permission prevented running that browser test locally; the exact pushed source passed it in CI.
 
 ## 2026-12-21 — Commit coverage audit from `a35a17a` to `bde3aa8`
 
