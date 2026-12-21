@@ -3752,6 +3752,127 @@ COMMIT;""",self.database)
             with self.assertRaises(subprocess.CalledProcessError):
                 sql(f"SET ROLE {role}; SELECT app_internal.set_calendar_event_attendance(repeat('{token}',64),'{event}','going');",self.database)
 
+    def test_m01_diary_timeline_sharing_history_and_lifecycle(self):
+        migrate(database=self.database)
+        sql(r"""
+DO $test$
+DECLARE
+  uid uuid:=gen_random_uuid();
+  partner uuid:=gen_random_uuid();
+  invitation uuid:=gen_random_uuid();
+  space_id_value uuid:=gen_random_uuid();
+  a text:=md5(uid::text)||md5(uid::text);
+  b text:=md5(partner::text)||md5(uid::text);
+  entry uuid;
+  cmd uuid:=gen_random_uuid();
+  target jsonb;
+  item uuid;
+  media_id_value uuid;
+  page_one jsonb;
+  page_two jsonb;
+BEGIN
+  INSERT INTO account_platform.accounts(id,state) VALUES(uid,'active');
+  INSERT INTO account_platform.accounts(id,state) VALUES(partner,'active');
+  INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash)
+    VALUES(invitation,uid,md5(partner::text)||md5(partner::text));
+  UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=partner,accepted_at=clock_timestamp() WHERE id=invitation;
+  UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=invitation;
+  INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES(space_id_value,invitation);
+  INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES(space_id_value,uid,1),(space_id_value,partner,2);
+  INSERT INTO account_platform.sessions(id,account_id,token_hash,created_at,expires_at)
+    VALUES(gen_random_uuid(),uid,a,statement_timestamp(),clock_timestamp()+interval '1 hour'),
+      (gen_random_uuid(),partner,b,statement_timestamp(),clock_timestamp()+interval '1 hour');
+  entry:=app_internal.create_diary_entry_with_metadata(a,gen_random_uuid(),'2021-01-12','Private text','First version','Happy',ARRAY['trip']);
+  target:=jsonb_build_object('entryId',entry);
+  IF EXISTS(SELECT FROM app_internal.browse_diary(b,target)) THEN RAISE EXCEPTION 'Draft leaked'; END IF;
+  BEGIN
+    PERFORM app_internal.change_diary_access(a,cmd,entry,1,'share',space_id_value,NULL,true);
+    RAISE EXCEPTION 'Shared an unpublished draft';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+  PERFORM app_internal.publish_diary_entry(a,gen_random_uuid(),entry,1);
+  IF EXISTS(SELECT FROM app_internal.browse_diary(b,'{"query":"Private text"}')) THEN RAISE EXCEPTION 'Private result leaked'; END IF;
+  PERFORM app_internal.change_diary_access(a,gen_random_uuid(),entry,2,'place',NULL,'Da Lat',true);
+  PERFORM app_internal.change_diary_access(a,cmd,entry,3,'share',space_id_value,NULL,true);
+  PERFORM app_internal.change_diary_access(a,cmd,entry,3,'share',space_id_value,NULL,true);
+  IF (SELECT count(*) FROM app_internal.browse_diary(b,
+    '{"from":"2021-01-01","to":"2021-01-31","tag":"TRIP","mood":"happy","place":"lat","author":"partner","query":"first","access":"shared"}'))<>1
+    OR (SELECT result->>'version' FROM app_internal.browse_diary(b,target) result) IS DISTINCT FROM '4'
+    OR EXISTS(SELECT FROM app_internal.browse_diary(b,'{"from":"2022-01-01"}')) THEN RAISE EXCEPTION 'Diary filters failed'; END IF;
+  BEGIN
+    PERFORM app_internal.change_diary_access(b,gen_random_uuid(),entry,4,'archive',NULL,NULL,true);
+    RAISE EXCEPTION 'Viewer archived entry';
+  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  PERFORM app_internal.update_diary_entry_with_metadata(a,gen_random_uuid(),entry,4,'2021-01-12','Updated','New text','Happy',ARRAY['trip']);
+  IF EXISTS(SELECT FROM app_internal.read_diary_history(b,entry,NULL))
+    OR NOT EXISTS(SELECT FROM app_internal.read_diary_history(a,entry,NULL) h WHERE h->>'body'='First version')
+    THEN RAISE EXCEPTION 'History boundary failed'; END IF;
+  BEGIN
+    PERFORM app_internal.change_diary_access(a,gen_random_uuid(),entry,4,'revoke',NULL,NULL,true);
+    RAISE EXCEPTION 'Stale write accepted';
+  EXCEPTION WHEN serialization_failure THEN NULL; END;
+  PERFORM app_internal.change_diary_access(a,gen_random_uuid(),entry,5,'revoke',NULL,NULL,true);
+  IF EXISTS(SELECT FROM app_internal.browse_diary(b,target)) THEN RAISE EXCEPTION 'Revoked entry leaked'; END IF;
+  PERFORM app_internal.change_diary_access(a,gen_random_uuid(),entry,6,'share',space_id_value,NULL,true);
+  PERFORM app_internal.change_diary_access(a,gen_random_uuid(),entry,7,'archive',NULL,NULL,true);
+  IF EXISTS(SELECT FROM app_internal.list_diary_entries_editor_page(a,NULL,NULL,100))
+    OR EXISTS(SELECT FROM app_internal.browse_diary(b,target)) OR EXISTS(SELECT FROM app_internal.browse_diary(a,'{}'))
+    THEN RAISE EXCEPTION 'Archive visible on active Timeline'; END IF;
+  PERFORM app_internal.change_diary_access(a,gen_random_uuid(),entry,8,'unarchive',NULL,NULL,true);
+  PERFORM app_internal.change_diary_access(a,gen_random_uuid(),entry,9,'trash',NULL,NULL,true);
+  SELECT id INTO item FROM app_internal.list_trashed_items(a) WHERE source_id=entry;
+  IF item IS NULL OR EXISTS(SELECT FROM app_internal.browse_diary(a,target))
+    OR EXISTS(SELECT FROM app_internal.browse_diary(b,'{"status":"trashed"}'))
+    THEN RAISE EXCEPTION 'Trash visibility error'; END IF;
+  PERFORM app_internal.change_diary_access(a,gen_random_uuid(),entry,10,'restore',NULL,NULL,true);
+  IF EXISTS(SELECT FROM app_internal.browse_diary(b,target)) OR EXISTS(SELECT FROM app_internal.list_trashed_items(a) WHERE source_id=entry)
+    OR (SELECT e.status FROM photobooks.diary_entries e WHERE e.id=entry AND e.version=11) IS DISTINCT FROM 'published'
+    THEN RAISE EXCEPTION 'Restore state error'; END IF;
+  media_id_value:=app_internal.register_media(a,gen_random_uuid(),'Hidden photo','image/png','media',gen_random_uuid(),3,repeat('a',64));
+  PERFORM app_internal.attach_diary_media(a,gen_random_uuid(),entry,11,media_id_value,NULL);
+  PERFORM app_internal.change_diary_access(a,gen_random_uuid(),entry,12,'share',space_id_value,NULL,true);
+  IF (SELECT jsonb_array_length(data->'media') FROM app_internal.browse_diary(b,target) data) IS DISTINCT FROM 0
+    OR (SELECT jsonb_array_length(data->'media') FROM app_internal.browse_diary(a,target) data) IS DISTINCT FROM 1
+    THEN RAISE EXCEPTION 'Private attachment leaked or missing for owner'; END IF;
+  INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+    VALUES(gen_random_uuid(),media_id_value,uid,partner,space_id_value,'viewer');
+  IF (SELECT jsonb_array_length(data->'media') FROM app_internal.browse_diary(b,target) data) IS DISTINCT FROM 1
+    THEN RAISE EXCEPTION 'Authorized attachment missing'; END IF;
+  UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=media_id_value;
+  IF (SELECT jsonb_array_length(data->'media') FROM app_internal.browse_diary(b,target) data) IS DISTINCT FROM 0
+    THEN RAISE EXCEPTION 'Revoked attachment leaked'; END IF;
+  FOR n IN 1..28 LOOP
+    PERFORM app_internal.create_diary_entry_with_metadata(a,gen_random_uuid(),'2020-04-02','Batch '||n,'body',NULL,'{}');
+  END LOOP;
+  SELECT jsonb_agg(data) INTO page_one FROM app_internal.browse_diary(a,'{"query":"batch","sort":"created"}') data;
+  SELECT jsonb_agg(data) INTO page_two FROM app_internal.browse_diary(a,jsonb_build_object(
+    'query','batch','sort','created','before',page_one#>>'{24,sortKey}','beforeId',page_one#>>'{24,id}')) data;
+  IF jsonb_array_length(page_one) IS DISTINCT FROM 26 OR jsonb_array_length(page_two) IS DISTINCT FROM 3
+    OR page_one#>>'{25,id}' IS DISTINCT FROM page_two#>>'{0,id}'
+    OR EXISTS(SELECT FROM app_internal.browse_diary(b,'{"query":"batch"}'))
+    THEN RAISE EXCEPTION 'Cursor continuity or private search failed'; END IF;
+  IF has_table_privilege('ourspace_runtime','photobooks.diary_entry_history','SELECT') THEN
+    RAISE EXCEPTION 'Runtime history table access'; END IF;
+  -- Exercise the existing platform retention boundary using fixture timestamps.
+  PERFORM app_internal.change_diary_access(a,gen_random_uuid(),entry,13,'trash',NULL,NULL,true);
+  SELECT id INTO item FROM app_internal.list_trashed_items(a) WHERE source_id=entry;
+  BEGIN
+    PERFORM app_internal.purge_trashed_item(a,gen_random_uuid(),item);
+    RAISE EXCEPTION 'Early removal should not succeed';
+  EXCEPTION WHEN unique_violation THEN NULL; END;
+  UPDATE account_platform.trashed_items SET trashed_at=clock_timestamp()-interval '32 days',
+    expires_at=clock_timestamp()-interval '1 hour' WHERE id=item;
+  PERFORM app_internal.purge_expired_trashed_items(a);
+  IF EXISTS(SELECT FROM photobooks.diary_entries WHERE id=entry)
+    OR EXISTS(SELECT FROM photobooks.diary_entry_history WHERE entry_id=entry)
+    OR NOT EXISTS(SELECT FROM media_library.media_usage_links WHERE consumer_resource_id=entry
+      AND media_id=media_id_value AND revoked_at IS NOT NULL AND revoked_by=uid)
+    OR NOT EXISTS(SELECT FROM media_library.media WHERE id=media_id_value)
+    OR NOT EXISTS(SELECT FROM app_internal.binary_objects WHERE resource_id=media_id_value AND purpose='original')
+    THEN RAISE EXCEPTION 'Expired Diary release affected source media or kept old history'; END IF;
+END;
+$test$;
+""", self.database)
+
     def test_m01_diary_private_owner_event_date_and_version_conflicts(self):
         migrate(database=self.database)
         seed(self.database)
@@ -4097,6 +4218,108 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.set_photobook_page_background_choice(repeat('a',64),'{reset}','{book}','{page}',2,NULL,true);",self.database),page)
         self.assertEqual(sql(f"SELECT version::text||':'||(content ? 'background')||':'||(content->'elements'->0->>'emoji') FROM photobooks.pages WHERE id='{page}';",self.database),'3:false:❤️')
 
+    def check_photobook_cover_and_overview(self, owner, partner, space):
+        def query(statement):
+            return sql(statement, self.database)
+
+        query(f"""GRANT USAGE ON SCHEMA app_internal TO ourspace_runtime;
+            INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at)
+            VALUES ('{uuid.uuid4()}','{partner}',repeat('c',64),now()+interval '1 hour')""")
+        cover = query(f"""SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}',
+            'Cover','image/png','media','{uuid.uuid4()}',68,repeat('e',64))""")
+        command = uuid.uuid4()
+
+        def create(media, role='viewer', token='a', key=command):
+            return query(f"""SET ROLE ourspace_runtime;
+                SELECT app_internal.register_photobook_with_presentation(repeat('{token}',64),
+                '{key}','Cover test',NULL,'portrait','warm','blank-canvas','{role}','[]'::jsonb,'{media}')""")
+
+        # Neither a recipient nor the other account implicitly gains image access.
+        with self.assertRaises(subprocess.CalledProcessError):
+            create(cover)
+        with self.assertRaises(subprocess.CalledProcessError):
+            create(cover, 'private', 'c', uuid.uuid4())
+        self.assertEqual(query("SELECT count(*) FROM photobooks.photobooks WHERE title='Cover test'"), '0')
+        query(f"""INSERT INTO account_platform.resource_grants
+            (id,resource_id,granted_by,grantee_id,space_id,role)
+            VALUES ('{uuid.uuid4()}','{cover}','{owner}','{partner}','{space}','viewer')""")
+        book = create(cover)
+        self.assertEqual(create(cover), book)
+        with self.assertRaises(subprocess.CalledProcessError):
+            create(uuid.uuid4())
+        self.assertEqual(query(f"""SELECT count(*) FROM media_library.media_usage_links
+            WHERE consumer_resource_id='{book}' AND media_id='{cover}' AND usage_type='cover'"""), '1')
+
+        def presentation(token, source='current'):
+            result = query(f"""SET ROLE ourspace_runtime;
+                SELECT app_internal.photobook_presentation(repeat('{token}',64),'{book}','{source}')""")
+            return json.loads(result) if result else None
+
+        self.assertIsNone(presentation('c'))
+        self.assertEqual(presentation('a')['coverMediaId'], cover)
+        self.assertEqual(presentation('a')['collaborator']['role'], 'viewer')
+        query(f"SELECT app_internal.publish_photobook(repeat('a',64),'{uuid.uuid4()}','{book}',1,true)")
+        self.assertIsNone(presentation('c', 'draft'))
+        visible = presentation('c')
+        self.assertEqual(visible['theme'], 'warm')
+        self.assertEqual(visible['publicationVersion'], '1')
+        self.assertEqual(visible['coverMediaId'], cover)
+        self.assertEqual([item['action'] for item in visible['activity']], ['photobook.publish'])
+        query(f"UPDATE account_platform.resource_grants SET revoked_at=now() WHERE resource_id='{cover}'")
+        self.assertNotIn(cover, json.dumps(presentation('c')))
+        self.assertEqual(presentation('a')['coverMediaId'], cover)
+        with self.assertRaises(subprocess.CalledProcessError):
+            create(cover, 'private', 'c', uuid.uuid4())
+        query(f"UPDATE account_platform.resources SET deleted_at=now() WHERE id='{cover}'")
+        self.assertIsNone(presentation('a')['coverMediaId'])
+        with self.assertRaises(subprocess.CalledProcessError):
+            create(cover, 'private', 'a', uuid.uuid4())
+        self.assertEqual(create(cover), book)
+
+    def check_creation_permission_history(self, owner, partner, space, book, retry):
+        def query(statement):
+            return sql('SET ROLE ourspace_runtime; ' + statement, self.database)
+
+        def history(token='a', limit=10, offset=0):
+            return json.loads(query(f"""SELECT row_to_json(h)
+                FROM app_internal.read_photobook_permission_history(
+                    repeat('{token}',64),'{book}',{limit},{offset}) h"""))
+
+        # Mirror the two M10 permissions granted by provision_runtime in this isolated database.
+        sql("""GRANT EXECUTE ON FUNCTION
+            app_internal.revoke_resource_grant(text,uuid,uuid,uuid,bigint,boolean),
+            app_internal.issue_resource_grant(text,uuid,uuid,uuid,uuid,text,bigint,boolean)
+            TO ourspace_runtime""", self.database)
+        initial = history()
+        self.assertEqual(initial['total_count'], 1)
+        event, = initial['entries']
+        self.assertEqual(event['action'], 'permission.grant')
+        self.assertEqual(event['actorId'], owner)
+        self.assertEqual(event['bookId'], book)
+        self.assertEqual(event['granteeId'], partner)
+        self.assertEqual(event['granteeRole'], 'editor')
+        self.assertIsNone(event['pageId'])
+        with self.assertRaises(subprocess.CalledProcessError):
+            history('c')
+
+        grant = sql(f"""SELECT id FROM account_platform.resource_grants
+            WHERE resource_id='{book}' AND granted_at='{event['recordedAt']}'""", self.database)
+        self.assertTrue(grant)
+        query(f"""SELECT app_internal.revoke_resource_grant(
+            repeat('a',64),'{uuid.uuid4()}','{book}','{grant}',1,true)""")
+        self.assertEqual(sql(retry, self.database), book)
+        self.assertEqual(sql(f"""SELECT count(*) FROM account_platform.resource_grants
+            WHERE resource_id='{book}' AND revoked_at IS NULL""", self.database), '0')
+        query(f"""SELECT app_internal.issue_resource_grant(
+            repeat('a',64),'{uuid.uuid4()}','{book}','{space}','{partner}','viewer',2,true)""")
+        changes = history()
+        self.assertEqual(changes['total_count'], 3)
+        self.assertEqual([(item['action'], item['granteeRole']) for item in changes['entries']], [
+            ('permission.grant', 'viewer'), ('permission.revoke', 'editor'), ('permission.grant', 'editor'),
+        ])
+        self.assertEqual(history(limit=1, offset=2)['entries'], [event])
+        self.assertEqual(len({item['eventId'] for item in changes['entries']}), 3)
+
     def test_m01_photobook_create_persists_supported_theme_idempotently(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
@@ -4131,6 +4354,8 @@ COMMIT;""",self.database)
         shared_book=sql(shared,self.database)
         self.assertEqual(sql(f"SELECT g.role||':'||g.grantee_id::text FROM account_platform.resource_grants g WHERE g.resource_id='{shared_book}' AND g.revoked_at IS NULL;",self.database),f'editor:{partner}')
         self.assertEqual(sql(shared,self.database),shared_book)
+        self.check_photobook_cover_and_overview(owner, partner, space)
+        self.check_creation_permission_history(owner, partner, space, shared_book, shared)
         outsider='10000000-0000-4000-8000-000000000003'
         sql(f"INSERT INTO account_platform.accounts(id,state) VALUES ('{outsider}','active');",self.database)
         sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{outsider}',repeat('b',64),now()+interval '1 hour');",self.database)
@@ -4341,6 +4566,156 @@ COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.restore_photobook_canvas_element(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',3,'{command}',true);",self.database)
         self.assertEqual(sql(f"SELECT has_table_privilege('{role}','app_internal.photobook_canvas_element_recovery','SELECT');",self.database),'f')
+
+    def test_m01_template_slot_changes_are_atomic_and_recheck_access(self):
+        migrate(database=self.database)
+        sql(r"""
+DO $test$
+DECLARE
+  partner uuid:=gen_random_uuid();
+  invitation uuid:=gen_random_uuid();
+  space_id_value uuid:=gen_random_uuid();
+  copy_book uuid;
+  copy_page uuid;
+  copied_slot uuid;
+  variant_two uuid:=gen_random_uuid();
+  copied photobooks.pages%ROWTYPE;
+  copies integer:=0;
+  uid uuid := gen_random_uuid();
+  session_hash text:=md5(uid::text)||md5(uid::text);
+  book uuid;
+  page uuid;
+  slot uuid;
+  photo uuid;
+  variant uuid:=gen_random_uuid();
+  v_binary uuid;
+  version_no bigint;
+  original jsonb;
+  first_cmd uuid:=gen_random_uuid();
+  second_cmd uuid:=gen_random_uuid();
+  first_result jsonb;
+  lease text:=repeat('f',64);
+BEGIN
+  INSERT INTO account_platform.accounts(id,state) VALUES(uid,'active');
+  INSERT INTO account_platform.sessions(id,account_id,token_hash,created_at,expires_at) VALUES(gen_random_uuid(),uid,session_hash,statement_timestamp(),clock_timestamp()+interval '1 hour');
+  book:=app_internal.register_photobook_with_presentation(session_hash,gen_random_uuid(),'Slots',NULL,'portrait','classic','one-hero-photo','private',
+    '[{"type":"shape","role":"canvas","shape":"rectangle","fillColor":"#E9E3D9","borderColor":"#C8BFB2","borderWidth":1,"opacity":1,"layout":{"x":0.08,"y":0.08,"width":0.84,"height":0.66}},{"type":"text","role":"canvas","text":"Caption","layout":{"x":0.1,"y":0.79,"width":0.8,"height":0.08}}]'::jsonb,NULL::uuid);
+  SELECT id,content,version INTO page,original,version_no FROM photobooks.pages WHERE book_id=book;
+  slot:=(original->'templateSlotIds'->>0)::uuid;
+  IF slot IS NULL THEN RAISE EXCEPTION 'No slot'; END IF;
+  IF (SELECT pages#>'{0,content,templateSlotIds}' FROM app_internal.read_photobook_source(session_hash,book,'draft'))
+    IS DISTINCT FROM original->'templateSlotIds' THEN RAISE EXCEPTION 'Missing Draft slots'; END IF;
+  photo:=app_internal.register_media(session_hash,gen_random_uuid(),'Photo','image/png','media',gen_random_uuid(),3,repeat('a',64));
+  SELECT id INTO v_binary FROM app_internal.binary_objects WHERE resource_id=photo AND purpose='original';
+  INSERT INTO media_library.media_variants(id,media_id,source_binary_id,created_by,begin_command_id,expected_media_version,recipe,mime_type,state,byte_size,sha256,ready_at)
+    VALUES(variant,photo,v_binary,uid,gen_random_uuid(),1,'{}','image/png','ready',68,repeat('a',64),clock_timestamp());
+  BEGIN
+    PERFORM app_internal.replace_photobook_slot_photo(session_hash,gen_random_uuid(),book,page,version_no,slot,photo,variant,NULL,true,lease);
+    RAISE EXCEPTION 'Unexpected success: missing lease';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  PERFORM app_internal.acquire_photobook_element_edit_lease(session_hash,book,page,slot,lease);
+  BEGIN
+    PERFORM app_internal.replace_photobook_slot_photo(session_hash,gen_random_uuid(),book,page,version_no,slot,photo,gen_random_uuid(),NULL,true,lease);
+    RAISE EXCEPTION 'Unexpected success: unrelated variant';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM app_internal.replace_photobook_slot_photo(session_hash,gen_random_uuid(),book,page,version_no,slot,photo,variant,NULL,false,lease);
+    RAISE EXCEPTION 'Unexpected success: missing confirmation';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  UPDATE photobooks.pages SET content=jsonb_set(content,'{elements,0,locked}','true') WHERE id=page;
+  BEGIN
+    PERFORM app_internal.replace_photobook_slot_photo(session_hash,gen_random_uuid(),book,page,version_no,slot,photo,variant,NULL,true,lease);
+    RAISE EXCEPTION 'Unexpected success: locked layer';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  UPDATE photobooks.pages SET content=original-'templateSlotIds' WHERE id=page;
+  BEGIN
+    PERFORM app_internal.replace_photobook_slot_photo(session_hash,gen_random_uuid(),book,page,version_no,slot,photo,variant,NULL,true,lease);
+    RAISE EXCEPTION 'Unexpected success: unmarked layer';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  UPDATE photobooks.pages SET content=original WHERE id=page;
+  PERFORM app_internal.replace_photobook_slot_photo(session_hash,first_cmd,book,page,version_no,slot,photo,variant,NULL,true,lease);
+  PERFORM app_internal.replace_photobook_slot_photo(session_hash,first_cmd,book,page,version_no,slot,photo,variant,NULL,true,lease);
+  BEGIN
+    PERFORM app_internal.replace_photobook_slot_photo(session_hash,gen_random_uuid(),book,page,version_no,slot,photo,variant,NULL,true,lease);
+    RAISE EXCEPTION 'Unexpected success: stale Page';
+  EXCEPTION WHEN serialization_failure THEN NULL;
+  END;
+  BEGIN
+    PERFORM app_internal.replace_photobook_slot_photo(session_hash,first_cmd,book,page,version_no,slot,photo,gen_random_uuid(),NULL,true,lease);
+    RAISE EXCEPTION 'Unexpected success: retargeted command';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  SELECT content INTO first_result FROM photobooks.pages WHERE id=page AND version=version_no+1;
+  IF first_result->'elements'->0->>'mediaId' IS DISTINCT FROM photo::text OR first_result->'elements'->1 IS DISTINCT FROM original->'elements'->1 THEN
+    RAISE EXCEPTION 'Photo assignment mismatch';
+  END IF;
+  PERFORM app_internal.replace_photobook_slot_photo(session_hash,second_cmd,book,page,version_no+1,slot,NULL,NULL,first_cmd,true,lease);
+  IF (SELECT content FROM photobooks.pages WHERE id=page) IS DISTINCT FROM original THEN RAISE EXCEPTION 'Undo mismatch'; END IF;
+  INSERT INTO account_platform.accounts(id,state) VALUES(partner,'active');
+  INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash)
+    VALUES(invitation,uid,md5(partner::text)||md5(partner::text));
+  UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=partner,accepted_at=clock_timestamp() WHERE id=invitation;
+  UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=invitation;
+  INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES(space_id_value,invitation);
+  INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES(space_id_value,uid,1),(space_id_value,partner,2);
+  INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+    VALUES(gen_random_uuid(),book,uid,partner,space_id_value,'viewer');
+  BEGIN
+    PERFORM app_internal.replace_photobook_slot_photo(session_hash,gen_random_uuid(),book,page,version_no+2,slot,NULL,NULL,second_cmd,true,lease);
+    RAISE EXCEPTION 'Unexpected success: unshared media on redo';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  IF (SELECT content FROM photobooks.pages WHERE id=page) IS DISTINCT FROM original
+    OR EXISTS(SELECT 1 FROM media_library.media_usage_links WHERE placement_id=slot AND revoked_at IS NULL)
+    OR EXISTS(SELECT 1 FROM account_platform.resource_grants WHERE resource_id=photo)
+    THEN RAISE EXCEPTION 'Denied command changed state'; END IF;
+  INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+    VALUES(gen_random_uuid(),photo,uid,partner,space_id_value,'viewer');
+  PERFORM app_internal.replace_photobook_slot_photo(session_hash,gen_random_uuid(),book,page,version_no+2,slot,NULL,NULL,second_cmd,true,lease);
+  IF (SELECT content FROM photobooks.pages WHERE id=page) IS DISTINCT FROM first_result THEN RAISE EXCEPTION 'Redo mismatch'; END IF;
+  IF (SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id=page AND placement_id=slot AND revoked_at IS NULL)<>1 THEN RAISE EXCEPTION 'Usage mismatch'; END IF;
+  -- Advanced reordering must not promote the first element to a photo slot.
+  UPDATE photobooks.pages SET content=jsonb_set(content,'{elements}',
+    jsonb_build_array(content#>'{elements,1}',content#>'{elements,0}')) WHERE id=page;
+  copy_book:=app_internal.duplicate_photobook(session_hash,gen_random_uuid(),book,
+    (SELECT version FROM photobooks.photobooks WHERE id=book));
+  copy_page:=app_internal.create_photobook_page(session_hash,gen_random_uuid(),book,
+    (SELECT version FROM photobooks.photobooks WHERE id=book),page,version_no+3);
+  FOR copied IN SELECT * FROM photobooks.pages WHERE id=copy_page OR book_id=copy_book
+  LOOP
+    copied_slot:=(copied.content#>>'{templateSlotIds,0}')::uuid;
+    IF copied_slot IS NULL OR copied_slot=slot
+      OR copied.content#>'{templateSlotIds,0}' IS DISTINCT FROM copied.content#>'{elements,1,id}'
+      OR copied.content#>'{templateSlotIds,1}' IS DISTINCT FROM copied.content#>'{elements,0,id}'
+      OR (SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id=copied.id
+          AND placement_id=copied_slot AND media_id=photo AND variant_id=variant AND revoked_at IS NULL)<>1
+      THEN RAISE EXCEPTION 'Wrong duplicate slot binding'; END IF;
+    copies:=copies+1;
+  END LOOP;
+  IF copies<>2 THEN RAISE EXCEPTION 'Incomplete copies'; END IF;
+  SELECT (content#>>'{templateSlotIds,0}')::uuid INTO copied_slot FROM photobooks.pages WHERE id=copy_page;
+  INSERT INTO media_library.media_variants(id,media_id,source_binary_id,created_by,begin_command_id,expected_media_version,recipe,mime_type,state,byte_size,sha256,ready_at)
+    VALUES(variant_two,photo,v_binary,uid,gen_random_uuid(),1,'{}','image/png','ready',68,repeat('b',64),clock_timestamp());
+  PERFORM app_internal.acquire_photobook_element_edit_lease(session_hash,book,copy_page,copied_slot,lease);
+  PERFORM app_internal.replace_photobook_slot_photo(session_hash,gen_random_uuid(),book,copy_page,
+    (SELECT version FROM photobooks.pages WHERE id=copy_page),copied_slot,photo,variant_two,NULL,true,lease);
+  IF (SELECT content#>>'{elements,1,variantId}' FROM photobooks.pages WHERE id=page) IS DISTINCT FROM variant::text
+    OR (SELECT content#>>'{elements,1,variantId}' FROM photobooks.pages WHERE id=copy_page) IS DISTINCT FROM variant_two::text
+    OR (SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id=page AND placement_id=slot AND revoked_at IS NULL)<>1
+    THEN RAISE EXCEPTION 'Copy replacement affected original'; END IF;
+  UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=photo;
+  IF (SELECT pages#>'{0,content,templateSlotIds}' FROM app_internal.read_photobook_source(session_hash,book,'draft'))
+    IS DISTINCT FROM jsonb_build_array(NULL,original#>'{templateSlotIds,1}') THEN
+    RAISE EXCEPTION 'Unreadable photo slot leaked or changed adjacent slot numbering';
+  END IF;
+END;
+$test$;
+""", self.database)
 
     def test_m01_photobook_templates_create_real_pages_atomically(self):
         migrate(database=self.database)
@@ -5789,6 +6164,97 @@ COMMIT;""",self.database)
         self.assertTrue(accepted)
         self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{page}' AND revoked_at IS NULL;",self.database),'1')
         self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{media}');",self.database),'t')
+        self.check_confirmed_diary_snapshot(entry, book, page, media, usage, owner, partner, space)
+
+    def check_confirmed_diary_snapshot(self, entry, book, page, media, usage, owner, partner, space):
+        def query(statement):
+            return sql(statement, self.database)
+
+        query("GRANT USAGE ON SCHEMA app_internal TO ourspace_runtime")
+        self.assertEqual(query("""SELECT has_function_privilege('ourspace_runtime',
+            'app_internal.create_diary_photobook_snapshot(text,uuid,uuid,bigint,uuid,uuid,bigint,uuid[],boolean)',
+            'EXECUTE')"""), 'f')
+        partner_entry = query("""SELECT app_internal.create_diary_entry(
+            repeat('b',64),gen_random_uuid(),'2026-06-19','Private partner title','Partner story')""")
+
+        def preview(source=entry, token='a', target='NULL', ids='ARRAY[]'):
+            return json.loads(query(f"""SET ROLE ourspace_runtime;
+                SELECT app_internal.preview_diary_snapshot(
+                    repeat('{token}',64),'{source}','{book}',{target},{ids}::uuid[])"""))
+
+        def insert(key, confirmation, source=entry, token='a', target='NULL', ids='ARRAY[]'):
+            return query(f"""SET ROLE ourspace_runtime;
+                SELECT * FROM app_internal.insert_confirmed_diary_snapshot(
+                    repeat('{token}',64),'{key}','{source}','{book}',{target},{ids}::uuid[],'{confirmation}')""")
+
+        def page_count():
+            return query(f"SELECT count(*) FROM photobooks.pages WHERE book_id='{book}'")
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            preview(partner_entry, 'b')  # Viewer cannot insert their own Diary.
+        with self.assertRaises(subprocess.CalledProcessError):
+            preview(entry, 'b')  # Another account's source stays private.
+
+        # Changing the source, target Page, or Book invalidates the old consent
+        # even when the visible audience has not changed.
+        for table, resource, target in (
+            ('diary_entries', entry, 'NULL'),
+            ('pages', page, f"'{page}'"),
+            ('photobooks', book, 'NULL'),
+        ):
+            previous = preview(target=target)
+            query(f"UPDATE photobooks.{table} SET version=version+1 WHERE id='{resource}'")
+            stale_key = uuid.uuid4()
+            with self.assertRaises(subprocess.CalledProcessError):
+                insert(stale_key, previous['confirmation'], target=target)
+            self.assertEqual(query(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{stale_key}'"), '0')
+            self.assertEqual(page_count(), '1')
+        self.assertEqual(query(f"SELECT count(*) FROM photobooks.diary_snapshot_provenance WHERE page_id='{page}'"), '1')
+
+        selected = f"ARRAY['{usage}']"
+        shared = preview(ids=selected)
+        self.assertEqual(len(shared['readers']), 2)
+        self.assertEqual(shared['media'][0]['id'], usage)
+        query(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}'")
+        with self.assertRaises(subprocess.CalledProcessError):
+            insert(uuid.uuid4(), shared['confirmation'], ids=selected)
+        with self.assertRaises(subprocess.CalledProcessError):
+            preview(ids=selected)
+        self.assertEqual(page_count(), '1')
+
+        query(f"UPDATE photobooks.pages SET access_mode='private' WHERE id='{page}'")
+        private = preview(target=f"'{page}'", ids=selected)
+        self.assertEqual([reader['self'] for reader in private['readers']], [True])
+        self.assertEqual(private['accessMode'], 'private')
+        self.assertIn('Private memory', private['text'])
+        self.assertEqual(len(preview()['readers']), 2)
+        with self.assertRaises(subprocess.CalledProcessError):
+            insert(uuid.uuid4(), private['confirmation'])
+        self.assertEqual(page_count(), '1')
+
+        query(f"""UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{book}';
+            INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+            VALUES(gen_random_uuid(),'{book}','{owner}','{partner}','{space}','editor')""")
+        with self.assertRaises(subprocess.CalledProcessError):
+            preview(partner_entry, 'b', f"'{page}'")
+        with self.assertRaises(subprocess.CalledProcessError):
+            preview(entry, 'b')
+        draft = preview(partner_entry, 'b')
+        key = uuid.uuid4()
+        inserted = insert(key, draft['confirmation'], partner_entry, 'b')
+        self.assertEqual(insert(key, draft['confirmation'], partner_entry, 'b'), inserted)
+        self.assertEqual(page_count(), '2')
+        snapshot_id, target_id, _ = inserted.split('|')
+        self.assertNotEqual(target_id, page)
+        self.assertEqual(query(f"""SELECT count(*) FROM photobooks.diary_snapshot_provenance
+            WHERE id='{snapshot_id}' AND page_id='{target_id}' AND source_entry_id='{partner_entry}'"""), '1')
+        self.assertIn('Partner story', query(f"SELECT content FROM photobooks.pages WHERE id='{target_id}'"))
+        with self.assertRaises(subprocess.CalledProcessError):
+            insert(key, draft['confirmation'], partner_entry, 'b', f"'{target_id}'")
+        query(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{book}' AND revoked_at IS NULL")
+        with self.assertRaises(subprocess.CalledProcessError):
+            insert(key, draft['confirmation'], partner_entry, 'b')
+        self.assertEqual(page_count(), '2')
 
     def test_m01_editor_cannot_publish_after_disconnect(self):
         migrate(database=self.database); seed(self.database)
@@ -5894,6 +6360,7 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{page}' AND revoked_at IS NULL;",self.database),'2')
         remove_command=str(uuid.uuid4())
         remove_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database))
+        before_remove=json.loads(sql(f"SELECT content->'elements' FROM photobooks.pages WHERE id='{page}';",self.database))
         remove_sql=f"SET ROLE {role}; SELECT app_internal.unlink_photobook_page_media(repeat('a',64),'{remove_command}','{book}','{page}',{remove_version},'{element}',true);"
         self.assertEqual(sql(remove_sql,self.database),page)
         self.assertEqual(sql(remove_sql,self.database),page)
@@ -5907,6 +6374,34 @@ COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.unlink_photobook_page_media(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{remove_version},'{second_element}',true);",self.database)
 
+        # Undo must restore the exact image at its old ordinal, with one new
+        # usage. A revoked reader grant must block recovery, even for Owner.
+        sql(f"GRANT EXECUTE ON FUNCTION app_internal.acquire_photobook_element_edit_lease(text,uuid,uuid,uuid,text), app_internal.restore_photobook_canvas_element(text,uuid,uuid,uuid,bigint,uuid,boolean,uuid,text) TO {role};",self.database)
+        recovery_version=remove_version+1
+        lease_hash=hashlib.sha256(secrets.token_bytes(32)).hexdigest()
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT acquired::text FROM app_internal.acquire_photobook_element_edit_lease(repeat('a',64),'{book}','{page}','{element}','{lease_hash}');",self.database),'true')
+        undo_command=str(uuid.uuid4())
+        undo_sql=f"SET ROLE {role}; SELECT app_internal.restore_photobook_canvas_element(repeat('a',64),'{undo_command}','{book}','{page}',{recovery_version},'{remove_command}',true,'{element}','{lease_hash}');"
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(undo_sql.replace("repeat('a',64)", "repeat('b',64)"),self.database)
+        revoked=sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{media}' AND grantee_id='{partner}' AND revoked_at IS NULL RETURNING id;",self.database)
+        self.assertTrue(revoked)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(undo_sql,self.database)
+        self.assertEqual(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database),str(recovery_version))
+        usage_count=f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{page}' AND placement_id='{element}' AND media_id='{media}' AND revoked_at IS NULL;"
+        self.assertEqual(sql(usage_count,self.database),'0')
+        self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{media}');",self.database),'f')
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{uuid.uuid4()}','{media}','{owner}','{partner}','{space}','viewer');",self.database)
+        self.assertEqual(sql(undo_sql,self.database),page)
+        self.assertEqual(sql(undo_sql,self.database),page)
+        self.assertEqual(sql(usage_count,self.database),'1')
+        self.assertEqual(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database),str(recovery_version+1))
+        self.assertEqual(json.loads(sql(f"SELECT content->'elements' FROM photobooks.pages WHERE id='{page}';",self.database)),before_remove)
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.photobook_canvas_element_recovery WHERE delete_command_id='{remove_command}';",self.database),'0')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.unlink_photobook_page_media(repeat('a',64),'{uuid.uuid4()}','{book}','{page}',{recovery_version+1},'{element}',true);",self.database),page)
+        self.assertEqual(sql(usage_count,self.database),'0')
+
         # Book Editors cannot write a private Page until the Page Editor grant is current.
         sql(f"UPDATE photobooks.pages SET access_mode='private' WHERE id='{page}';",self.database)
         private_page_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database))
@@ -5918,7 +6413,17 @@ COMMIT;""",self.database)
         trashed_remove_command=str(uuid.uuid4())
         trashed_remove_version=int(sql(f"SELECT version FROM photobooks.pages WHERE id='{page}';",self.database))
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.unlink_photobook_page_media(repeat('b',64),'{trashed_remove_command}','{book}','{page}',{trashed_remove_version},'{second_element}',true);",self.database),page)
-        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{page}' AND placement_id IN ('{element}','{second_element}') AND revoked_at IS NOT NULL;",self.database),'2')
+        # The first placement was unlinked, restored once and unlinked again.
+        # The other was removed once after the source was trashed.
+        revoked_counts=json.loads(sql(f"""
+          SELECT jsonb_object_agg(placement_id, removed) FROM (
+            SELECT placement_id, count(*) AS removed FROM media_library.media_usage_links
+            WHERE consumer_resource_id='{page}' AND revoked_at IS NOT NULL
+            GROUP BY placement_id
+          ) history;
+        """,self.database))
+        self.assertEqual(revoked_counts,{element:2,second_element:1})
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{page}' AND revoked_at IS NULL;",self.database),'0')
         self.assertEqual(json.loads(sql(f"SELECT content->'elements' FROM photobooks.pages WHERE id='{page}';",self.database)),[])
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.binary_objects WHERE resource_id='{media}' AND purpose='original';",self.database),'1')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id IN ('{remove_command}','{trashed_remove_command}');",self.database),'2')

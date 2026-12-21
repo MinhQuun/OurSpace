@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { photobookImageFrameStyle } from "../image-style/image-style";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   getPhotobookCanvasElements,
   photobookBackgroundStyle,
@@ -41,7 +41,8 @@ export default function PhotobookReaderCanvas({
     (element) => !element.hidden,
   );
 
-  useEffect(() => {
+  // Fit the selected Page before the first paint, including after a swipe.
+  useLayoutEffect(() => {
     const node = viewport.current;
     if (!node || thumbnail) return;
     const resize = () => setFitScale(Math.min(1, node.clientWidth / width));

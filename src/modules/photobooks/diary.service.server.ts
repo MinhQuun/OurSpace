@@ -101,7 +101,7 @@ type DiaryMediaLink = {
 export class DiaryService {
   constructor(private readonly db: ReturnType<typeof createDatabase>) {}
 
-async create(session: string, input: unknown): Promise<{ id: string }> {
+  async create(session: string, input: unknown): Promise<{ id: string }> {
     const tokenHash = sessionDigest(session);
     if (!input || typeof input !== "object" || Array.isArray(input))
       throw new AuthProviderError("invalid_input");
@@ -133,9 +133,8 @@ async create(session: string, input: unknown): Promise<{ id: string }> {
           tag.trim().length === 0 ||
           tag.trim().length > 100,
       ) ||
-      new Set(
-        (tags as string[]).map((tag) => tag.trim().toLowerCase()),
-      ).size !== tags.length
+      new Set((tags as string[]).map((tag) => tag.trim().toLowerCase()))
+        .size !== tags.length
     )
       throw new AuthProviderError("invalid_input");
     try {
@@ -155,6 +154,159 @@ async create(session: string, input: unknown): Promise<{ id: string }> {
       );
       if (!result.rows[0]?.id) throw new AuthProviderError("denied");
       return { id: result.rows[0].id };
+    } catch (error) {
+      return fail(error);
+    }
+  }
+
+  async browse(session: string, input: unknown) {
+    const digest = sessionDigest(session);
+    if (!input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const filters = input as Record<string, unknown>;
+    const keys = Object.keys(filters);
+    const allowed: Record<string, (value: string) => boolean> = {
+      status: (v) =>
+        ["active", "draft", "published", "archived", "trashed"].includes(v),
+      author: (v) => ["all", "mine", "partner"].includes(v),
+      access: (v) => ["all", "private", "shared"].includes(v),
+      sort: (v) => ["event", "created"].includes(v),
+      query: (v) => v.length <= 300,
+      mood: (v) => v.length <= 200,
+      tag: (v) => v.length <= 100,
+      place: (v) => v.length <= 200,
+      from: validDate,
+      to: validDate,
+      before: (v) =>
+        /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/.test(
+          v,
+        ) && Number.isFinite(Date.parse(v)),
+      beforeId: uuid,
+      entryId: uuid,
+    };
+    if (
+      keys.some((key) => {
+        const value = filters[key];
+        return (
+          !Object.hasOwn(allowed, key) ||
+          typeof value !== "string" ||
+          !value.trim() ||
+          value.includes("\0") ||
+          !allowed[key](value)
+        );
+      }) ||
+      (filters.before === undefined) !== (filters.beforeId === undefined) ||
+      (typeof filters.from === "string" &&
+        typeof filters.to === "string" &&
+        filters.from > filters.to) ||
+      (filters.entryId &&
+        keys.some((key) => key !== "entryId" && key !== "status"))
+    )
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{
+        entry: { id: string; sortKey: string };
+      }>("SELECT app_internal.browse_diary($1,$2::jsonb) AS entry", [
+        digest,
+        JSON.stringify(filters),
+      ]);
+      const entries = result.rows.slice(0, 25).map((r) => r.entry);
+      const last = entries.at(-1);
+      return {
+        entries,
+        nextCursor:
+          last && result.rows.length > 25
+            ? { before: last.sortKey, beforeId: last.id }
+            : null,
+      };
+    } catch (error) {
+      return fail(error);
+    }
+  }
+
+  async history(session: string, entryId: string, before?: number) {
+    const digest = sessionDigest(session);
+    if (
+      !uuid(entryId) ||
+      (before !== undefined && (!Number.isSafeInteger(before) || before < 1))
+    )
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ entry: { version: number } }>(
+        "SELECT app_internal.read_diary_history($1,$2,$3) AS entry",
+        [digest, entryId, before ?? null],
+      );
+      return {
+        entries: result.rows.slice(0, 10).map((r) => r.entry),
+        nextVersion:
+          result.rows.length > 10 ? result.rows[9].entry.version : null,
+      };
+    } catch (error) {
+      return fail(error);
+    }
+  }
+
+  async changeAccess(session: string, input: unknown) {
+    const digest = sessionDigest(session);
+    if (!input || typeof input !== "object" || Array.isArray(input))
+      throw new AuthProviderError("invalid_input");
+    const data = input as Record<string, unknown>;
+    if (
+      Object.keys(data).some(
+        (k) =>
+          ![
+            "entryId",
+            "commandId",
+            "expectedVersion",
+            "action",
+            "confirmed",
+            "spaceId",
+            "place",
+          ].includes(k),
+      ) ||
+      !uuid(data.entryId) ||
+      !uuid(data.commandId) ||
+      data.confirmed !== true ||
+      typeof data.expectedVersion !== "number" ||
+      !Number.isSafeInteger(data.expectedVersion) ||
+      data.expectedVersion < 1 ||
+      typeof data.action !== "string" ||
+      ![
+        "share",
+        "revoke",
+        "archive",
+        "unarchive",
+        "trash",
+        "restore",
+        "place",
+      ].includes(data.action) ||
+      (data.action === "share"
+        ? !uuid(data.spaceId)
+        : data.spaceId !== undefined) ||
+      (data.action === "place"
+        ? typeof data.place !== "string" ||
+          data.place.length > 200 ||
+          data.place.includes("\0")
+        : data.place !== undefined)
+    )
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ id: string }>(
+        "SELECT app_internal.change_diary_access($1,$2,$3,$4,$5,$6,$7,$8) AS id",
+        [
+          digest,
+          data.commandId,
+          data.entryId,
+          data.expectedVersion,
+          data.action,
+          data.spaceId ?? null,
+          data.place ?? null,
+          true,
+        ],
+      );
+      if (result.rows[0]?.id !== data.entryId)
+        throw new AuthProviderError("denied");
+      return { id: data.entryId, commandId: data.commandId };
     } catch (error) {
       return fail(error);
     }
@@ -194,7 +346,7 @@ async create(session: string, input: unknown): Promise<{ id: string }> {
     return result.rows[0] ? normalizeDiaryEntry(result.rows[0]) : null;
   }
 
-async update(
+  async update(
     session: string,
     entryId: string,
     input: unknown,
@@ -243,9 +395,8 @@ async update(
           tag.trim().length === 0 ||
           tag.trim().length > 100,
       ) ||
-      new Set(
-        (tags as string[]).map((tag) => tag.trim().toLowerCase()),
-      ).size !== tags.length
+      new Set((tags as string[]).map((tag) => tag.trim().toLowerCase()))
+        .size !== tags.length
     )
       throw new AuthProviderError("invalid_input");
     try {
@@ -419,71 +570,92 @@ async update(
     }
   }
 
-  async createPhotobookSnapshot(
-    session: string,
-    entryId: string,
-    input: unknown,
-  ): Promise<{ snapshotId: string; pageVersion: number }> {
-    const tokenHash = sessionDigest(session);
+  private snapshotInput(entryId: string, input: unknown, insert: boolean) {
     if (
       !uuid(entryId) ||
       !input ||
       typeof input !== "object" ||
       Array.isArray(input)
-    ) {
+    )
       throw new AuthProviderError("invalid_input");
-    }
     const value = input as Record<string, unknown>;
-    const allowed = [
-      "commandId",
-      "expectedEntryVersion",
-      "bookId",
-      "pageId",
-      "expectedPageVersion",
-      "mediaUsageIds",
-      "confirmedSharedSnapshot",
-    ];
+    const keys = ["bookId", "pageId", "mediaUsageIds"];
+    if (insert)
+      keys.push("commandId", "confirmation", "confirmedSharedSnapshot");
     if (
-      Object.keys(value).some((key) => !allowed.includes(key)) ||
-      !uuid(value.commandId) ||
-      !Number.isSafeInteger(value.expectedEntryVersion) ||
-      Number(value.expectedEntryVersion) < 1 ||
+      Object.keys(value).some((key) => !keys.includes(key)) ||
       !uuid(value.bookId) ||
-      !uuid(value.pageId) ||
-      !Number.isSafeInteger(value.expectedPageVersion) ||
-      Number(value.expectedPageVersion) < 1 ||
+      (value.pageId !== null && !uuid(value.pageId)) ||
       !Array.isArray(value.mediaUsageIds) ||
       value.mediaUsageIds.length > 30 ||
       !value.mediaUsageIds.every(uuid) ||
-      new Set(value.mediaUsageIds).size !== value.mediaUsageIds.length ||
-      value.confirmedSharedSnapshot !== true
-    ) {
+      new Set(value.mediaUsageIds).size !== value.mediaUsageIds.length
+    )
       throw new AuthProviderError("invalid_input");
+    return value;
+  }
+
+  async previewPhotobookSnapshot(
+    session: string,
+    entryId: string,
+    input: unknown,
+  ) {
+    const value = this.snapshotInput(entryId, input, false);
+    try {
+      const result = await this.db.query<{ preview: unknown }>(
+        "SELECT app_internal.preview_diary_snapshot($1,$2,$3,$4,$5::uuid[]) AS preview",
+        [
+          sessionDigest(session),
+          entryId,
+          value.bookId,
+          value.pageId,
+          value.mediaUsageIds,
+        ],
+      );
+      const preview = result.rows[0]?.preview;
+      if (!preview) throw new AuthProviderError("denied");
+      return preview;
+    } catch (error) {
+      return fail(error);
     }
+  }
+
+  async createPhotobookSnapshot(
+    session: string,
+    entryId: string,
+    input: unknown,
+  ) {
+    const value = this.snapshotInput(entryId, input, true);
+    if (
+      !uuid(value.commandId) ||
+      value.confirmedSharedSnapshot !== true ||
+      typeof value.confirmation !== "string" ||
+      !/^[a-f0-9]{64}$/.test(value.confirmation)
+    )
+      throw new AuthProviderError("invalid_input");
     try {
       const result = await this.db.query<{
         snapshot_id: string;
+        page_id: string;
         page_version: string | number;
       }>(
-        "SELECT snapshot_id,page_version FROM app_internal.create_diary_photobook_snapshot($1,$2,$3,$4,$5,$6,$7,$8::uuid[],$9)",
+        "SELECT * FROM app_internal.insert_confirmed_diary_snapshot($1,$2,$3,$4,$5,$6::uuid[],$7)",
         [
-          tokenHash,
+          sessionDigest(session),
           value.commandId,
           entryId,
-          value.expectedEntryVersion,
           value.bookId,
           value.pageId,
-          value.expectedPageVersion,
           value.mediaUsageIds,
-          value.confirmedSharedSnapshot,
+          value.confirmation,
         ],
       );
       const row = result.rows[0];
-      if (!row?.snapshot_id || row.page_version === undefined) {
+      if (!row?.snapshot_id || !row.page_id || row.page_version === undefined)
         throw new AuthProviderError("denied");
-      }
       return {
         snapshotId: row.snapshot_id,
+        pageId: row.page_id,
         pageVersion: Number(row.page_version),
       };
     } catch (error) {

@@ -4,6 +4,169 @@ import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 import sharp from "sharp";
 
+test("DI-01/03 Diary reading, partner access, retained history and private restore", async ({ browser, page, context }) => {
+  const db = new Pool({
+    host: "127.0.0.1",
+    port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner",
+    password: readFileSync(".local/db-password", "utf8").trim(),
+    max: 2,
+  });
+  const owner = randomUUID();
+  const partner = randomUUID();
+  const sessionIds = [randomUUID(), randomUUID()];
+  const tokens = [randomBytes(32).toString("base64url"), randomBytes(32).toString("base64url")];
+  const hashes = tokens.map((token) => createHash("sha256").update(token).digest("hex"));
+  const partnerContext = await browser.newContext();
+  const partnerPage = await partnerContext.newPage();
+  try {
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')", [owner, partner]);
+    await db.query(
+      "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
+      [sessionIds[0], owner, hashes[0], sessionIds[1], partner, hashes[1]],
+    );
+    await context.addCookies([{
+      name: "ourspace_session",
+      value: sessionIds[0] + ":" + tokens[0],
+      url: "http://127.0.0.1:3103",
+      httpOnly: true,
+      sameSite: "Lax",
+    }]);
+    await partnerContext.addCookies([{
+      name: "ourspace_session",
+      value: sessionIds[1] + ":" + tokens[1],
+      url: "http://127.0.0.1:3103",
+      httpOnly: true,
+      sameSite: "Lax",
+    }]);
+
+
+    const invitation = randomUUID();
+    const spaceId = randomUUID();
+    await db.query("BEGIN");
+    try {
+      await db.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [
+        invitation,
+        owner,
+        createHash("sha256").update(randomBytes(32)).digest("hex"),
+      ]);
+      await db.query(
+        "UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+        [invitation, partner],
+      );
+      await db.query(
+        "UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+        [invitation],
+      );
+      await db.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [spaceId, invitation]);
+      await db.query("INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [
+        spaceId,
+        owner,
+        partner,
+      ]);
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK");
+      throw error;
+    }
+    const create = async (date: string, title: string, body: string) =>
+      (await db.query(
+        "SELECT app_internal.create_diary_entry_with_metadata($1,$2,$3,$4,$5,'Bình yên',ARRAY['trip']) AS id",
+        [hashes[0], randomUUID(), date, title, body],
+      )).rows[0].id as string;
+    const name = "Mùa gió trên đồi";
+    const entry = await create("2023-08-12", name, "Ngắm **hoàng hôn**");
+    await db.query("SELECT app_internal.publish_diary_entry($1,$2,$3,1)", [hashes[0], randomUUID(), entry]);
+    const other = "Bản nháp không chia sẻ";
+    await create("2020-11-30", other, "Giấc mơ riêng tư");
+    const detail = "/diary/read?entry=" + entry;
+    await partnerPage.goto(detail);
+    await expect(partnerPage.getByRole("main").getByRole("alert")).toContainText("Không thể đọc");
+    await expect(partnerPage.getByText(name)).toHaveCount(0);
+    await page.goto("/diary");
+    await page.getByRole("link", { name: "Đọc và tìm nhật ký" }).click();
+    const cards = page.locator("main h2");
+    await expect(cards).toHaveText([name, other]);
+    await page.getByText("Bộ lọc và sắp xếp").click();
+    await page.getByLabel("Sắp xếp theo").selectOption("created");
+    const apply = page.getByRole("button", { name: "Áp dụng bộ lọc" });
+    await apply.click();
+    await expect(cards).toHaveText([other, name]);
+    await page.getByLabel("Từ ngày").fill("2023-08-01");
+    await page.getByLabel("Đến ngày").fill("2023-08-31");
+    await page.getByLabel("Thẻ", { exact: true }).fill("trip");
+    await page.getByLabel("Tâm trạng").fill("Bình yên");
+    await page.getByLabel("Tìm trong nhật ký").fill("hoàng hôn");
+    await apply.click();
+    await expect(cards).toHaveText([name]);
+    await page.getByRole("link", { name: new RegExp(name) }).click();
+    await expect(page.locator("article strong")).toHaveText("hoàng hôn");
+    await expect(page.getByRole("heading", { name })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+    const confirmed = async (label: string) => {
+      page.once("dialog", (dialog) => dialog.accept());
+      const saved = page.waitForResponse((r) => r.url().endsWith("/api/diary/explore") && r.request().method() === "PATCH");
+      await page.getByRole("button", { name: label, exact: true }).click();
+      expect((await saved).status()).toBe(200);
+    };
+    await page.getByLabel("Địa điểm ghi trong bài").fill("Đà Lạt");
+    await confirmed("Lưu địa điểm");
+    await expect(page.getByText(/Đà Lạt · Bình yên/)).toBeVisible();
+    page.once("dialog", (dialog) => dialog.dismiss());
+    await page.getByRole("button", { name: "Chia sẻ với người ấy" }).click();
+    expect((await db.query("SELECT count(*)::int AS n FROM account_platform.resource_grants WHERE resource_id=$1", [entry])).rows[0].n).toBe(0);
+    const sent: string[] = [];
+    await page.route("**/api/diary/explore", async route => {
+      if (route.request().method() !== "PATCH") return route.continue();
+      sent.push(route.request().postDataJSON().commandId);
+      if (sent.length !== 1) return route.continue();
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      await route.abort("failed");
+    });
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "Chia sẻ với người ấy" }).click();
+    await page.getByRole("button", { name: "Thử lại đúng thao tác" }).click();
+    await expect(page.getByRole("button", { name: "Thu hồi chia sẻ" })).toBeVisible();
+    expect(sent).toEqual([expect.any(String), sent[0]]);
+    await partnerPage.goto("/diary/read");
+    await expect(partnerPage.locator("main h2")).toHaveText([name]);
+    await partnerPage.getByRole("link", { name: new RegExp(name) }).click();
+    await expect(partnerPage.locator("article strong")).toHaveText("hoàng hôn");
+    await expect(partnerPage.getByRole("link", { name: "Chỉnh sửa" })).toHaveCount(0);
+    await expect(partnerPage.getByRole("button", { name: "Lịch sử chỉnh sửa" })).toHaveCount(0);
+    const forbidden = await partnerPage.evaluate(async entryId => (await fetch("/api/diary/explore", {
+      method:"PATCH",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({entryId,commandId:crypto.randomUUID(),confirmed:true,action:"archive",expectedVersion:4}),
+    })).status,entry);
+    expect(forbidden).toBe(403);
+    await confirmed("Thu hồi chia sẻ");
+    await partnerPage.getByRole("button", { name: "Tải lại" }).click();
+    await expect(partnerPage.getByRole("main").getByRole("alert")).toBeVisible();
+    await expect(partnerPage.locator("article")).toHaveCount(0);
+    await page.getByRole("button", { name: "Lịch sử chỉnh sửa" }).click();
+    await expect(page.getByText(/Phiên bản 1 ·/)).toBeVisible();
+    await page.getByRole("link", { name: "Thêm vào Photobook" }).click();
+    await expect(page.getByLabel("Tiêu đề")).toHaveValue(name);
+    await expect(page.locator("#diary-snapshot-book")).toBeVisible();
+    await page.goto(detail);
+    await confirmed("Lưu trữ");
+    await confirmed("Bỏ lưu trữ");
+    await confirmed("Chuyển vào thùng rác");
+    await expect(page.getByRole("button", { name: "Khôi phục nhật ký" })).toBeVisible();
+    await confirmed("Khôi phục nhật ký");
+    await expect(page.getByRole("button", { name: "Chia sẻ với người ấy" })).toBeVisible();
+    await partnerPage.reload();
+    await expect(partnerPage.getByRole("main").getByRole("alert")).toBeVisible();
+    await expect(partnerPage.getByText(name)).toHaveCount(0);
+  } finally {
+    await partnerContext.close();
+    await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [sessionIds]);
+    await db.end();
+  }
+});
+
 test("private Diary Timeline uses Event Date and prevents silent overwrites", async ({ browser, page, context }) => {
   const db = new Pool({
     host: "127.0.0.1",
@@ -500,6 +663,11 @@ test("Diary picker attaches private M02 media and supports media-only publish", 
     await page.locator("#diary-snapshot-book").selectOption(bookId);
     await page.locator("#diary-snapshot-page").selectOption(pageId);
     await page.getByLabel("Diary gallery fixture").check();
+    const preview = page.getByRole("region", { name: "Xem trước bản sao" });
+    await expect(preview).toContainText("Kỷ niệm chỉ bằng một bức ảnh");
+    await expect(preview.getByRole("listitem")).toHaveCount(2);
+    await expect(preview.getByRole("img", { name: "Diary gallery fixture" })).toBeVisible();
+    await expect.poll(() => preview.getByRole("img").evaluate((node: HTMLImageElement) => node.naturalWidth)).toBeGreaterThan(0);
     const snapshotConfirm = page.getByLabel(/Tôi xác nhận chỉ bản sao đã chọn/);
     const snapshotButton = page.getByRole("button", { name: "Xác nhận chèn bản sao" });
     await expect(snapshotButton).toBeDisabled();
@@ -521,8 +689,101 @@ test("Diary picker attaches private M02 media and supports media-only publish", 
     expect(originalSnapshotElements.some((element) => element.type === "image" && element.mediaId === mediaId)).toBe(true);
     expect((await db.query("SELECT count(*)::int AS n FROM photobooks.diary_snapshot_provenance WHERE page_id=$1 AND source_entry_id=$2", [pageId, entryId])).rows[0].n).toBe(1);
     expect((await db.query("SELECT count(*)::int AS n FROM media_library.media_usage_links WHERE consumer_resource_id=$1 AND revoked_at IS NULL", [pageId])).rows[0].n).toBe(1);
-    await db.query("UPDATE photobooks.diary_entries SET title='Changed source title',body='Changed source body',version=version+1 WHERE id=$1", [entryId]);
-    await db.query("UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=$1", [entryId]);
+    await page.locator("#diary-snapshot-page").selectOption("new");
+    await expect(preview.getByRole("listitem")).toHaveCount(2);
+    await expect(preview).toContainText("Tạo trang mới");
+    await snapshotConfirm.check();
+    await db.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=$2 AND revoked_at IS NULL", [bookId, partner]);
+    const staleResponse = page.waitForResponse((r) => r.url().endsWith("/snapshot") && r.request().method() === "POST");
+    await snapshotButton.click();
+    expect((await staleResponse).status()).toBe(409);
+    await expect(preview.getByRole("alert")).toContainText("quyền truy cập đã thay đổi");
+    await expect(snapshotButton).toBeDisabled();
+    expect((await db.query("SELECT count(*)::int AS n FROM photobooks.pages WHERE book_id=$1", [bookId])).rows[0].n).toBe(1);
+    await preview.getByRole("button", { name: "Xem trước lại" }).click();
+    await expect(preview.getByRole("listitem")).toHaveCount(1);
+    await expect(snapshotConfirm).not.toBeChecked();
+    await db.query(
+      "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",
+      [randomUUID(), bookId, owner, partner, space],
+    );
+    await page.getByLabel("Diary gallery fixture").uncheck();
+    await expect(preview.getByRole("listitem")).toHaveCount(2);
+    await expect(preview.getByRole("img")).toHaveCount(0);
+    await page.getByLabel("Diary gallery fixture").check();
+    await expect(preview.getByRole("img")).toHaveCount(1);
+    await expect(snapshotConfirm).not.toBeChecked();
+    await snapshotConfirm.check();
+    const snapshotPath = "/api/diary/" + entryId + "/snapshot";
+    let committedCommand = "";
+    await page.route("**" + snapshotPath, async (route) => {
+      committedCommand = route.request().postDataJSON().commandId;
+      const committed = await route.fetch();
+      expect(committed.status()).toBe(201);
+      await route.abort("failed");
+    }, { times: 1 });
+    await snapshotButton.click();
+    await expect(preview.getByRole("alert")).toContainText("Chưa xác nhận được kết quả");
+    const retried = page.waitForResponse((r) => r.url().endsWith(snapshotPath));
+    await snapshotButton.click();
+    const retry = await retried;
+    expect(retry.status()).toBe(201);
+    expect(retry.request().postDataJSON().commandId).toBe(committedCommand);
+    const newPageId = (await retry.json()).pageId;
+    expect(newPageId).not.toBe(pageId);
+    await expect(page.getByText(/Đã chèn bản sao độc lập/)).toBeVisible();
+    expect((await db.query("SELECT count(*)::int AS n FROM photobooks.pages WHERE book_id=$1", [bookId])).rows[0].n).toBe(2);
+    expect((await db.query("SELECT count(*)::int AS n FROM photobooks.diary_snapshot_provenance WHERE page_id=$1 AND source_entry_id=$2", [newPageId, entryId])).rows[0].n).toBe(1);
+    expect((await db.query("SELECT jsonb_array_length(content->'elements') AS n FROM photobooks.pages WHERE id=$1", [newPageId])).rows[0].n).toBe(2);
+    expect((await db.query("SELECT count(*)::int AS n FROM media_library.media_usage_links WHERE consumer_resource_id=$1 AND media_id=$2 AND revoked_at IS NULL", [newPageId, mediaId])).rows[0].n).toBe(1);
+    expect((await db.query("SELECT count(*)::int AS n FROM account_platform.resource_grants WHERE resource_id=$1", [entryId])).rows[0].n).toBe(0);
+    const destination = page.getByRole("link", { name: "Mở trang vừa chèn trong trình sửa" });
+    await expect(destination).toHaveAttribute("href", `/photobooks/${bookId}#page=${newPageId}`);
+    const editor = await context.newPage();
+    const editedCopy = "Chỉ sửa bản sao trong sách.";
+    try {
+      await editor.goto((await destination.getAttribute("href"))!);
+      await expect(editor.getByRole("button", { name: "Mở trang 2 trong trình sửa" })).toHaveAttribute("aria-pressed", "true");
+      const body = editor.getByRole("region", { name: "Simple Editor" }).getByLabel("Nội dung chữ");
+      await expect(body).toHaveValue(/Kỷ niệm chỉ bằng một bức ảnh/);
+      await expect(editor.locator('[data-collaboration-status="saved"]')).toBeVisible();
+      await body.fill(editedCopy);
+      await expect.poll(async () => (await db.query(
+        "SELECT content #>> '{elements,0,text}' AS body FROM photobooks.pages WHERE id=$1", [newPageId],
+      )).rows[0].body).toBe(editedCopy);
+      await expect(editor.locator('[data-collaboration-status="saved"]')).toBeVisible();
+      expect((await db.query("SELECT title,body FROM photobooks.diary_entries WHERE id=$1", [entryId])).rows[0])
+        .toEqual({ title: "Kỷ niệm chỉ bằng một bức ảnh", body: "" });
+    } finally {
+      await editor.close();
+    }
+    const reader = await context.newPage();
+    try {
+      await reader.goto("/diary/read?entry=" + entryId);
+      const imageLink = reader.getByRole("link", { name: "Mở ảnh lớn: Diary gallery fixture" });
+      await expect(imageLink).toBeVisible();
+      await expect.poll(() => imageLink.locator("img").evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+      const photoPath = await imageLink.getAttribute("href");
+      expect(photoPath).toContain("/api/media/");
+      const photo = await context.request.get(photoPath!, { headers });
+      expect(photo.status()).toBe(200);
+      expect(photo.headers()["content-type"]).toMatch(/^image\//);
+    } finally {
+      await reader.close();
+    }
+    const current = await context.request.get("/api/diary/" + entryId, { headers });
+    const revision = (await current.json()).entry.version;
+    const changed = await context.request.patch("/api/diary/" + entryId, {
+      headers,
+      data: { commandId: randomUUID(), expectedVersion: revision, eventDate: "2024-02-29", title: "Changed source title", body: "Changed source body", mood: null, tags: [] },
+    });
+    expect(changed.status()).toBe(200);
+    const trashed = await context.request.patch("/api/diary/explore", {
+      headers,
+      data: { entryId, commandId: randomUUID(), expectedVersion: revision + 1, action: "trash", confirmed: true },
+    });
+    expect(trashed.status()).toBe(200);
+    expect((await db.query("SELECT content #>> '{elements,0,text}' AS body FROM photobooks.pages WHERE id=$1", [newPageId])).rows[0].body).toBe(editedCopy);
     const partnerBook = await partnerContext.request.get("/api/photobooks/" + bookId, { headers: { Origin: "http://127.0.0.1:3103", Cookie: "ourspace_session=" + partnerSession + ":" + partnerToken } });
     expect(partnerBook.status()).toBe(200);
     const partnerSnapshot = (await partnerBook.json()).book.pages[0].content.elements as { type: string; text?: string }[];

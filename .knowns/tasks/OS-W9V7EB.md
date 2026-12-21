@@ -1,7 +1,7 @@
 ---
 id: OS-W9V7EB
 title: Stage05.91 — preview confirm and recover Book orientation changes
-status: in-progress
+status: done
 priority: high
 labels:
   - stage05
@@ -9,7 +9,8 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:02.375Z'
-updatedAt: '2026-12-17T09:55:33.224Z'
+updatedAt: '2026-12-19T05:56:18.128Z'
+completedAt: '2026-12-19T05:56:18.128Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -29,7 +30,7 @@ M01 §6.2 and EX-25 require later Portrait/Landscape changes with preview, confi
 - [x] #1 The owner and authorized editors can preview the target Portrait or Landscape page shape before any mutation, with the number of affected pages and a warning that elements will not be automatically cropped or removed.
 - [x] #2 Applying an orientation requires explicit confirmation and the current Book version; stale versions conflict, and all Page content, element geometry, media references, and immutable Published snapshots remain unchanged.
 - [x] #3 The previous orientation can be restored through an authorized, idempotent recovery command; the new orientation is reflected consistently in the Book overview, Reader, and PDF output.
-- [ ] #4 Synthetic PostgreSQL/API tests and authenticated desktop/mobile E2E cover preview, allow/deny, confirm, stale-version conflict, restore, and Reader/PDF consistency; independent review and final-source CI pass.
+- [x] #4 Synthetic PostgreSQL/API tests and authenticated desktop/mobile E2E cover preview, allow/deny, confirm, stale-version conflict, restore, and Reader/PDF consistency; independent review and final-source CI pass.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -85,5 +86,7 @@ Quality #710 progress update: exact source `8d6bb3984927303d20e8f9c5aff238dc7f92
 
 
 2026-12-17 final CI checkpoint: Quality workflow #710 completed SUCCESS on exact source/test SHA 8d6bb3984927303d20e8f9c5aff238dc7f92c23b (workflow_dispatch, run 50020422345). All setup, lint/typecheck/unit/requirements/audits/build, general E2E, full PostgreSQL, Photobook and Diary privacy/responsive E2E, isolated M01 recovery, sharing, database/auth tests, and cleanup steps passed. No task AC or task status changed; broader Stage 05 P0 remains open.
+
+AC4 accepted for orientation. Independent correction review approved e00d7d2 and subsequent review through 074bce0b. No changes to orientation-specific files or the source-selection scenario through 49c74e89. Inspected the 0266 active membership/space checks and passing test_m01_photobook_orientation_change_is_versioned_recoverable_and_non_destructive. It verifies confirmation, exact replay, stale denial, owner restore, Page and publication equality, plus denial of all three editor operations on disconnect. The desktop/mobile source-selection scenario in the passing Photobook suite checks page count, no-crop warning, Published portrait, landscape PDF MediaBox and restore. Quality #718 (run 50267199371) passed on exact source/test 49c74e89f82b09fe57e6247ea1ed3036cf873e03. Acceptance covers this task only, with independent review scope as recorded above.
 <!-- SECTION:NOTES:END -->
 

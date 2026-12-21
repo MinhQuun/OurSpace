@@ -1,7 +1,7 @@
 ---
 id: OS-AE2ZY7
 title: Stage05.97 — expose saved Draft revision preview and restore
-status: in-progress
+status: done
 priority: high
 labels:
   - stage05
@@ -9,7 +9,8 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:18.796Z'
-updatedAt: '2026-12-17T09:55:21.596Z'
+updatedAt: '2026-12-21T01:23:50.402Z'
+completedAt: '2026-12-21T01:23:50.402Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -72,5 +73,7 @@ Quality #710 progress update: exact source `8d6bb3984927303d20e8f9c5aff238dc7f92
 
 
 2026-12-17 final CI checkpoint: Quality workflow #710 completed SUCCESS on exact source/test SHA 8d6bb3984927303d20e8f9c5aff238dc7f92c23b (workflow_dispatch, run 50020422345). All setup, lint/typecheck/unit/requirements/audits/build, general E2E, full PostgreSQL, Photobook and Diary privacy/responsive E2E, isolated M01 recovery, sharing, database/auth tests, and cleanup steps passed. No task AC or task status changed; broader Stage 05 P0 remains open.
+
+Independent read-only review on exact source 7234373a accepted this task. Reviewed owner-only Draft revision preview and restore, version/replay fences, immutable publication retention, and 0270/0271 current background/media authorization. The 0286 PostgreSQL restore regression, authenticated desktop/mobile history case and Quality #728 passed. Task has no structured AC list, so completing it follows its written plan and implementation evidence.
 <!-- SECTION:NOTES:END -->
 

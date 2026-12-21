@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { BookCover, BookPresentation, type Presentation } from "../presentation/book-presentation";
+import presentationStyles from "../presentation/presentation.module.css";
 import styles from "../photobook-shared.module.css";
 import PhotobookCollaborationEditor from "./collaboration-editor";
 import PhotobookPublishedDraftEditor from "./published-draft-editor";
 import PhotobookPageMedia from "../page-media/page-media";
 import PhotobookPdfExport from "../pdf-export/pdf-export";
-import PhotobookAdvancedLayoutEditor from "./advanced-layout-editor";
+import PhotobookAdvancedLayoutEditor, { type CanvasMediaHistory } from "./advanced-layout-editor";
 import type { CanvasClipboard } from "./canvas-copy-controls";
 import PhotobookTemplateLibrary from "../templates/template-library";
 import PublicationHistory from "../history/publication-history";
@@ -25,6 +27,9 @@ type TextElement = {
   typography?: unknown;
 };
 type BookDetail = {
+  presentation: Presentation | null;
+  created_at: string;
+  updated_at: string;
   id: string;
   title: string;
   description: string | null;
@@ -46,6 +51,8 @@ type BookDetail = {
     accessMode?: "inherited" | "private";
     canManage?: boolean;
     content: {
+      templateId?: string;
+      templateSlotIds?: (string | null)[];
       elements: unknown[];
       background?: unknown;
     };
@@ -721,6 +728,8 @@ function PageStructureManager({
 
 export default function PhotobookDetail({ bookId }: { bookId: string }) {
   const [book, setBook] = useState<BookDetail | null>(null);
+  const mediaHistory = useRef<CanvasMediaHistory>(null);
+  const [simplePageId, setSimplePageId] = useState<string | null>(null);
   const [canvasClipboard, setCanvasClipboard] =
     useState<CanvasClipboard | null>(null);
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
@@ -999,7 +1008,11 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           return;
         }
         const data: { book?: BookDetail } = await response.json();
+        if (!active) return;
         if (data.book) {
+          const target = new URLSearchParams(window.location.hash.slice(1)).get("page");
+          const authorized = data.book.pages.find((page) => page.id === target);
+          setSelectedPageId(authorized?.id ?? null);
           setBook(data.book);
           setState("ready");
           setMessage((current) =>
@@ -1198,6 +1211,13 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
         </p>
         <h1>{book.title}</h1>
         {book.description && <p className={styles.lede}>{book.description}</p>}
+        {book.presentation && (
+          <section aria-label="Tổng quan photobook" className={presentationStyles.overview}>
+            <BookCover mediaId={book.presentation.coverMediaId} title={book.title} />
+            <BookPresentation data={book.presentation} created={book.created_at}
+              updated={book.updated_at} count={book.pages.length} />
+          </section>
+        )}
         <p className={styles.privacy}>
           🔒{" "}
           {book.source === "published"
@@ -1486,6 +1506,11 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
                 <PhotobookAdvancedLayoutEditor
                   key={`${displayPage.id}:layout`}
                   provider={pageProvider}
+                  mediaHistory={mediaHistory}
+                  templateId={displayPage.content.templateId}
+                  templateSlotIds={displayPage.content.templateSlotIds}
+                  simple={simplePageId === displayPage.id}
+                  onModeChange={(simple) => setSimplePageId(simple ? displayPage.id : null)}
                   clipboard={canvasClipboard}
                   onClipboardChange={setCanvasClipboard}
                   bookId={bookId}
@@ -1536,8 +1561,17 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
               )}
             </>
           )}
-          {!isReader && displayPage && (
+          {!isReader && displayPage && (simplePageId !== displayPage.id || book.status !== "draft") && (
             <PhotobookPageMedia
+              key={displayPage.id}
+              onAdded={(elementId, version) => {
+                if (mediaHistory.current?.pageId === displayPage.id)
+                  mediaHistory.current.added(elementId, version);
+              }}
+              onRemove={async (elementId) => {
+                if (mediaHistory.current?.pageId === displayPage.id)
+                  await mediaHistory.current.remove(elementId);
+              }}
               bookId={bookId}
               pageId={displayPage.id}
               pageVersion={displayPage.version}

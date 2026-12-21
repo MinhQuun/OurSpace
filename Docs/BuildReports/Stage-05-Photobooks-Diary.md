@@ -1,14 +1,20 @@
 # Stage 05 — M01 Photobook and Diary
 
-## Current checkpoint — 2026-12-18 follow-up
+## Current checkpoint — 2026-12-21 — Stage 05 completion review
 
-Source/test commit `bf803459be9fb4abc8debcd548f0674a02cedbc8` is pushed and Quality [#715](https://github.com/MinhQuun/OurSpace/actions/runs/50250566569) completed **SUCCESS** via `workflow_dispatch` on that exact SHA, including migration 0276 and every cleanup step. Current local/remote `master` is docs checkpoint `45b8e5f3b9079462cf6ff227f98844248cf61673`. Quality [#713](https://github.com/MinhQuun/OurSpace/actions/runs/50225250062) passed on exact `36bcf1b4`; [#714](https://github.com/MinhQuun/OurSpace/actions/runs/50246733666) succeeded on predecessor `fb72b6c`.
+The [resolved task and review ledger](../ReviewFindings/Stage-05-P0-Gap-Audit.md#resolved-work-by-knowns-task) records the final acceptance evidence for each previously open task.
 
-The local worktree now adds PB-02 initial-template selection and persistence on top of the already pushed theme slice. `OS-5W9T7Y` AC2 is locally checked; cover selection, explicit creation-time sharing, complete Overview metadata/activity, independent review, and exact-source CI remain outstanding. Template slice evidence: unit 54/54, lint/typecheck, build (111 routes), synthetic PostgreSQL test 1/1, and authenticated create/private-visibility/Reader/PDF flow on a fresh synthetic DB using hardened migration 0276: desktop passed 1/1 and isolated mobile passed 1/1. Two combined mobile reruns failed later at a separate canvas DELETE with HTTP 409; the earlier pre-hardening DB run passed desktop/mobile 2/2. Migration 0276 seeds the orientation-compatible canonical template into the opening Page in the same idempotent create transaction. Stage 05 remains **IN_PROGRESS**.
+Stage 05 is **DONE**. Knowns confirms all 121 Stage 05 and related M01 tasks are done, with no task left open. Three independent read-only reviews inspected the integrated source `7234373a227655bb63e678c741c4f323352237fa` and accepted all 13 previously open task scopes. The review specifically rechecked element-level Yjs text collaboration in `use-canvas-text.ts`, migrations 0272–0273 and its merge, reconnect, personal Undo and revocation probes. The reviewers also confirmed REV-0034, REV-0035 and REV-0036 against the layout retry, lease expiry and transform retry regressions. All 17 Stage 05 findings remain `VERIFIED_FIXED`.
 
-Knowns currently has 114 tasks tagged `stage05` (97 done, 13 in progress, 4 todo) plus 5 untagged Stage05 tasks in review: 119 combined, 22 open. All M05 changes, both user-modified CSS files, and `.knowns/memory/memory-w7qc13.md` remain unstaged and untouched. Source/test milestone `bf80345` is pushed; this report checkpoint records its exact SHA and CI run #715.
+Local source gates on 0286 passed lint, typecheck, build, unit (295/295), requirements (18/18), recovery artifact tests (4/4), PostgreSQL integration (118/118, including 42 M01), both WebSocket probes, authenticated E2E (22 desktop and 22 mobile; two intentional CI-only failure probes skipped) and isolated database and asset recovery (2/2). Quality #728 passed all 38 steps on exact source SHA `7234373a227655bb63e678c741c4f323352237fa`. CI-tested source checkpoint `5174a37d9b28b15edc6d68a84380199e0a0cedb1` was verified on local and remote master. Quality #732 passed all 39 steps on that exact SHA, including the new Calendar attendance E2E.
 
-The current Known inventory is 114 tasks carrying the `stage05` label (97 done, 13 in progress, 4 todo) plus 5 untagged Stage05 tasks in review: 119 combined, with 22 open. This replaces the inconsistent 116-task count in the preceding checkpoint. The inventory explains why Stage 05 still has substantial work even while Stage 06 has active code.
+### PB-11 checkpoint — 2026-12-18
+
+Quality [#718](https://github.com/MinhQuun/OurSpace/actions/runs/50267199371) passed on `49c74e89f82b09fe57e6247ea1ed3036cf873e03`. Verified docs base `9013c226` on local and remote `master`. Stage 05 remains **IN_PROGRESS**. **17 open** (13 in progress, 4 todo, 0 in review). The 114 tagged tasks plus five PB-11 tasks and two completed M01 tasks (`OS-RZCM4P`, `OS-PSYPXN`) give 121 total, 104 done. The earlier count of 119 omitted the last two. M02 integration tasks owned by Stage 04 are excluded.
+
+PB-02 now includes explicit sharing with Private selected by default. Next work covers M02 image authorization for covers and PB-03 Overview. Current-scope independent review remains open.
+
+### Earlier evidence
 
 ### PB-02 initial-template persistence slice — 2026-12-18
 
@@ -677,7 +683,342 @@ Fresh PostgreSQL tests passed both ordinary authorization/receipt/property prese
 
 ## PB-02 explicit creation-time sharing slice — 2026-12-18
 
-- Current local worktree adds `0277_m01_photobook_create_sharing.sql` and an explicit create-time role choice (`private`, `viewer`, `commenter`, `editor`). Private remains the default. For an explicit role, the database derives the recipient from the authenticated owner's active paired space, locks/rechecks that space and the partner account, and inserts the grant in the same transaction as the Book and opening Page. The client cannot supply the recipient or space. The role is included in the idempotency fingerprint.
+- Source/test commit `d94d45fc975d7a5a46b2b39cdce2e50d87f0933b` is pushed and verified through GitHub commit metadata. It adds `0277_m01_photobook_create_sharing.sql` and an explicit create-time role choice (`private`, `viewer`, `commenter`, `editor`). Private remains the default. For an explicit role, the database derives the recipient from the authenticated owner's active paired space, locks/rechecks that space and the partner account, and inserts the grant in the same transaction as the Book and opening Page. The client cannot supply the recipient or space. The role is included in the idempotency fingerprint.
 - Local checks: Photobook service unit **54/54**; focused synthetic PostgreSQL migration integration **1/1** (private default, valid active-partner editor grant, retry idempotency, unpaired denial, invalid-input denial); lint and typecheck pass; production build **111 routes**; new authenticated create-sharing E2E **desktop/mobile 2/2** on fresh synthetic `ourspace_stage05_create_share_20261218`. The E2E proves the partner cannot open the private-default Book and can open the Book after the owner explicitly selects the Editor role.
 - A separate full-book E2E attempt reached the known intermittent Publish gate on desktop: a disconnected session still reported unsaved changes. This belongs to `OS-0S5FV9`; that run is not counted as passing. The focused creation/sharing scenario passed on both devices.
-- No acceptance criterion is checked for the sharing slice yet. Independent review, source commit, exact-source CI, cover media and full Overview metadata/activity are still pending. Fresh Known inventory: 114 tagged tasks (97 done, 13 in progress, 4 todo), plus 5 in review without the `stage05` label; 22 open. Stage 05 remains **IN_PROGRESS**.
+- No acceptance criterion is checked for the sharing slice yet. Independent review and exact-source Quality `workflow_dispatch` on `d94d45fc` are pending; cover media and full Overview metadata/activity remain open. Fresh Known inventory: 114 tagged tasks (97 done, 13 in progress, 4 todo), plus 5 in review without the `stage05` label; 22 open. Stage 05 remains **IN_PROGRESS**.
+- Quality [#716](https://github.com/MinhQuun/OurSpace/actions/runs/50257655193) completed **FAILURE** on `master` at exact docs checkpoint `6c0ede903db592a52af69f7297338219f36155cc`, dispatched through the authorized ego-browser taskspace. Photobook privacy/responsive E2E was the failed step. Lint, typecheck, unit, requirements, recovery artifact, repository/dependency audits, build, general E2E, DB start/migrate/seed, PostgreSQL integration (`npm run test:db`), `db:runtime`, Storage startup and failure propagation passed; Diary, recovery, sharing, database/auth and cleanup gates were skipped.
+- Quality #717 completed **FAILURE** on mobile canvas deletion with HTTP 409 at `photobook.spec.ts:2250`; desktop passed. The owner/partner cookie fix is verified in the same run's desktop path. All gates through `db:runtime`, Storage startup and failure propagation passed; later Diary, recovery, sharing, database/Auth and cleanup gates were skipped (27 passed, 2 skipped, 1 failed overall).
+- Updated test commit `49c74e89f82b09fe57e6247ea1ed3036cf873e03` checks that a stale-version 409 leaves the element in storage, awaits the UI refresh and retries once; focused desktop/mobile passed **2/2** on isolated synthetic DB `ourspace_stage05_ci716_repro_20261218` (55.9s). Exact-source Quality [#718](https://github.com/MinhQuun/OurSpace/actions/runs/50267199371) completed **SUCCESS** via `workflow_dispatch` on the exact full SHA. GitHub confirms all gates and cleanup passed: lint, typecheck, unit/requirements/recovery tests, audits, build, general E2E, DB setup/migration/seed/PostgreSQL/runtime, Storage, failure propagation, Photobook privacy/responsive E2E, Diary E2E, M01 recovery, sharing, database and Auth tests. `OS-5W9T7Y` ACs and review findings remain open; cover media and full Overview metadata/activity remain open. Stage 05 stays **IN_PROGRESS**.
+
+## PB-11 acceptance — 2026-12-18
+
+Quality [#718](https://github.com/MinhQuun/OurSpace/actions/runs/50267199371) passed on `49c74e89f82b09fe57e6247ea1ed3036cf873e03`. GitHub logs show 277 unit tests, 18 requirements checks and 116 PostgreSQL tests passing. Photobook passed 28 with two intentional probe skips, Diary 8, recovery 2 and sharing 2. The failure probe passed separately. See the [individual criteria and review record](../ReviewFindings/History/2026-12-18.md#pb-11-acceptance-by-criterion) for `OS-SBT0RV`, `OS-CES984`, `OS-HE7ZNY`, `OS-HXBW88` and `OS-8TFAJE`. No new independent review was performed.
+
+## Cover selection and Book presentation — 2026-12-19
+
+PB-02/03 on base 1d116c0b. Migration 0278 and the create form support an optional M02 image. The transaction checks the current audience, rejects a changed cover on replay and never grants media access. Library and Overview recheck image authorization, show theme, participants, dates, page count and publication version, and limit reader activity to publication. Local migration and focused PostgreSQL test passed 1/1 (denial, rollback, replay, viewer isolation, revocation and deletion). Authenticated Playwright against ourspace_stage05_cover_20261218_01 passed 4/4 across desktop and mobile including actual PNG delivery and post-revocation API checks. Unit 278/278, requirements 18/18, lint, typecheck and build (111 pages) passed. AC2 remains checked and task remains in progress.
+
+On the uncommitted worktree based on `1d116c0b`, `npx playwright test --config playwright.media.config.ts e2e/photobooks --reporter=list` against fresh synthetic `ourspace_stage05_cover_20261219_final01` passed 38 tests (19 desktop and 19 mobile) in 4.7 minutes with zero failures. The two opt-in CI failure propagation probes were skipped. AC40 peer updates arrived within two seconds in 40/40 samples per project (local p95 218.06 ms desktop and 109.97 ms mobile). `npm run test:m01:recovery` recorded successful desktop and mobile reads after restore, 74 tables, 8 assets, 279 migrations and rejection of corrupted and replayed artifacts. Artifact SHA-256 `4714d30fcb098145c9a3d88b7e665a975431ec1b5e5503f802598f115d46ee70`. Full PostgreSQL regression, independent review and Quality on the new commit remain pending.
+
+Checks used `npm run lint`, `npm run typecheck`, `npm test`, `npm run test:requirements`, `npm run build`, `python -m unittest discover -s scripts -p integration_db.py -k test_m01_photobook_create_persists_supported_theme_idempotently -v` and Playwright with `playwright.media.config.ts` for library discovery and private/shared creation. The isolated lint rerun passed after a concurrent Playwright cleanup removed `test-results` during one scan. The local worktree includes unrelated edits excluded from the milestone. See [review history](../ReviewFindings/History/2026-12-19.md).
+
+- Accepted `OS-VQCVJK`, `OS-W9V7EB`, `OS-H2WRJX` and `OS-MDQ9DK` individually against previous scoped approvals, the relevant source and [Quality #718](https://github.com/MinhQuun/OurSpace/actions/runs/50267199371) on `49c74e89`. See [per-task evidence](../ReviewFindings/History/2026-12-19.md#individual-decisions-on-quality-718). Stage 05 is **IN_PROGRESS** with 108 of 121 tasks done and 13 open (9 in progress, 4 todo).
+
+- `OS-VJZ305` remains open. Reproduced the missing initial permission entry for both an editor and a viewer. A [database-only trial](../ReviewFindings/History/2026-12-19.md#creation-time-permission-history) passed on synthetic records. The tracked correction and browser checks belong to the following PB-12 milestone. The pre-push history scan inspected 5,734 blobs with zero credential-pattern matches. Manual binary review identified the existing reference video and contact sheet.
+
+## PB-02/03 push and Quality #719
+
+Verified local `master` and GitHub `origin/master` at `75ffddc2f27bab5c3e1a6714edbf0a437f537fe4` after a fast-forward push. The commit includes migration 0278, tests, all five milestone reports and the Knowns records. The 28 staged files passed whitespace and credential-pattern checks. [Quality #719](https://github.com/MinhQuun/OurSpace/actions/runs/50452757776) was dispatched manually via ego-browser on that exact SHA and is in progress. Full local PostgreSQL integration is still running. The independent review of this change remains pending. The PB-12 trial was confined to an isolated test database.
+
+## PB-12 initial grant regression
+
+PB-12 on base `75ffddc2` with candidate 0279 and the new history retry button. Fresh install and repeat of 280 SQL migrations via an isolated copy passed both test_m01_photobook_create_persists_supported_theme_idempotently and test_m01_photobook_private_create_list_and_opening_page (2/2). Revoke and regrant yield three unique ordered entries, with the original timestamp preserved across pagination and exact retry. Editor requests fail with 403. Build (111 routes), lint, typecheck, unit 278/278 and requirements 18/18 passed. Four focused desktop/mobile cases passed after adding a delayed 503 and successful in-place retry. The complete authenticated M01 Playwright suite on fresh `ourspace_stage05_pb12_20261219_full01` passed 38 (19 per project), zero failed, two opt-in failure probes skipped. AC40 40/40 under two seconds per project, p95 214.66 ms desktop and 215.28 ms mobile. Review and CI for PB-12 are pending. Quality #719 is for the preceding cover milestone only.
+
+### Cover verification
+
+2026-12-19 — AC1 and AC3 verified on 75ffddc2. The authenticated creation test passed on both browsers. Default Private creates zero grants and the partner sees no Book. Selecting a real PNG without shared access returned 403 and preserved input. With image access, the active partner alone received the requested editor grant and the PNG loaded. After revoking image access both library and detail omitted its ID and the cover fell back to the default. Synthetic PostgreSQL also checks an unpaired account, viewer, rollback, deleted image and conflicting/exact retries. AC4 and AC5 remain open pending the full presentation matrix, independent review and exact Quality result.
+
+## PB-12 verification before push
+
+PB-12 implementation on base `75ffddc2`. Migration 0279 in `db/migrations` is byte-identical to the isolated installation (SHA-256 `b1bf4206c6ab9400e37f0e442d4bc2d732089f16a58999344d49afe781cbd1e5`). Direct tests of Book creation/history and concurrent repeatable migration passed 2/2. `npm run test:m01:recovery` passed 2/2 with 74 tables, 8 assets and 280 migrations. AC1 rechecked after verifying owner-only grant history through revoke and regrant. AC4 remains pending independent review and exact-source CI. No change to REV-0034/0035/0036.
+
+The preceding 0278 `npm run test:db` completed 116/116 in 1219.778 s, including both WebSocket probes. The #719 workflow on `75ffddc2` is still running. The new history scan found no credential patterns in 5,762 blobs. The existing reference video and contact sheet remain the only flagged binary material.
+
+`OS-DP97R3` remains todo. Its Knowns plan now covers recipient disclosure, rechecking consent, atomic Page creation and replay. A synthetic database experiment rejected stale audience consent without creating an orphan Page and handled an exact retry. No Diary implementation is included in this PB-12 commit.
+
+## PB-12 push and Quality #720
+
+PB-12 commit `683c6dbcaee4cf9a49e20dbf8523a361860316b5` pushed fast-forward and verified against GitHub `master`. All 17 staged files passed whitespace and credential-pattern checks. The commit includes the five Stage 05 reports. Dispatched [Quality #720](https://github.com/MinhQuun/OurSpace/actions/runs/50454162242) via ego-browser on that exact SHA. It is queued behind [#719](https://github.com/MinhQuun/OurSpace/actions/runs/50452757776) on `75ffddc2`, which is running the PostgreSQL suite. The workflow keeps the active run. No CI success or independent acceptance claimed.
+
+## Quality #719 failure and DI-04 worktree
+
+Quality [#719](https://github.com/MinhQuun/OurSpace/actions/runs/50452757776) failed on `75ffddc2` after PostgreSQL 116/116 and the expected failure-propagation probe. Photobook desktop Publish remained blocked after 15 s. The active session was saved but disconnected session 2 on Page 1 still reported pending changes. Photobook totals 27 passed, 1 failed, 2 probe skips. The crop-peer E2E checks only lowercase pending text while the connected state uses uppercase. The check after closing can also observe the previous live roster. Keep Publish fail-closed. [Quality #720](https://github.com/MinhQuun/OurSpace/actions/runs/50454162242) is running on `683c6dbc`.
+
+DI-04 local worktree over `683c6dbc` (not included in #720). Added an authenticated no-store preview, actual Page audience, confirmation tied to saved content and media, and transactional existing/new Page insertion. A delayed response test discards a committed insertion response, then verifies one new Page and one provenance record after retry. The owner sees the changed reader count and has to reconfirm after a stale 409. Focused authenticated E2E passed 2/2, PostgreSQL 2/2, unit 280/280, requirements 18/18, lint, typecheck and production build passed. Corrected a fixture that tried to revoke an already revoked grant. Independent review and exact-source CI pending.
+
+## 2026-12-19 — Canvas Undo and two-tab Publish
+
+Local correction over `683c6dbc` for #719. A successful crop Undo wrote a new client draft against stale props while the parent deferred refresh during saving. In two tabs this left the owner's editor dirty and blocked Publish. History now waits for canonical data without recreating layout, rotation or crop drafts. Successful layout saves also clear the pointer draft. The regression checks both tabs for unsaved edits and enabled Publish, both live sessions and the subsequent saved disconnect. No relaxation of server or presence checks. An intermediate run returned 409 on deletion and another returned 503 on the final background save. The test now observes rendered layer removal and restoration rather than mistaking history preflight reads for completed refreshes. It uses a separate synthetic request window for backgrounds. The cause of the isolated 503 is unconfirmed. Repeated authenticated flow passed 4/4 (2 desktop, 2 mobile), typecheck, unit 280/280 and requirements 18/18 passed in the worktree including DI-04. Independent review and corrected-source CI pending.
+
+## 2026-12-19 — Canvas regression before push
+
+On a fresh synthetic PostgreSQL database through migration 0280, the full authenticated M01 suite passed 38 tests (19 desktop, 19 mobile). Two opt-in CI failure probes were skipped locally. AC-40 measured 40/40 responses within two seconds on each viewport, p95 114.28 ms desktop and 111.14 ms mobile. This includes the two-session retry and revoke scenario. Lint and production build also passed. These local results include DI-04. The corrective commit contains Canvas code, its E2E and reporting, with DI-04 implementation reserved for its own milestone. #720 covers the preceding source. No new review or finding closure.
+
+## 2026-12-19 — Canvas push and Quality #721
+
+Fast-forward pushed `7ebc8853536835397fa8f74e16fbb59f401f5a5e` to public `origin/master` and verified the identical remote commit. The commit contains the two-tab regression and Undo correction, five reports and Knowns checkpoints. [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) was dispatched manually on master and is pending behind #720. Both the corrected-source result and independent review are outstanding. No change to REV-0034/0035/0036 or task closure.
+
+## 2026-12-19 — DI-04 navigation, independent editing and stale confirmation
+
+DI-04 on the local worktree over `7ebc8853`. The destination link now selects the returned Page from the authorized Book response. The Diary form and entry navigation cannot replace the active source while insertion is in flight. A browser edit through the destination Simple Editor persisted independently of the source. Changing and deleting the Diary left the edited copy intact. Retrying the lost response with an image produced exactly one new Page, one provenance record, one text element, one image and one active media usage. Authenticated desktop/mobile 2/2. SQL regression now also rejects stale Diary, Page and Book versions without a receipt or extra Page. Focused PostgreSQL 2/2 including owner, editor, viewer denial, media revocation, private Page and replay. Seeded 0279 to 0280 upgrade plus repeat succeeded (280 to 281 migration records). Lint, typecheck, unit 280/280, requirements 18/18 and build 111 pages passed. AC1–3 have local evidence. AC4 remains open for independent review and exact-source Quality.
+
+## 2026-12-19 — Quality #720 failure and #721 start
+
+On verified `683c6dbc`, [Quality #720](https://github.com/MinhQuun/OurSpace/actions/runs/50454162242) failed the mobile Photobook Publish gate. PostgreSQL 116/116 and the intentional CI failure probe succeeded. The main Photobook run reported 27 passed, one mobile failure and two opt-in probe skips. The owner was saved, but disconnected Page 1 session 2 was still pending after 15 s, as on desktop in #719. The Diary and later gates were skipped. [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) is now running on `7ebc8853` with the Undo and presence regression changes. Neither workflow contains DI-04.
+
+## 2026-12-19 — Exact-source Quality #721 and local Reader regression
+
+Verified [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) SUCCESS on exact `7ebc8853536835397fa8f74e16fbb59f401f5a5e`. All workflow steps succeeded. Unit 278/278, requirements 18/18, PostgreSQL 116/116, Photobook 28 passed with two opt-in skips, Diary 8/8, M01 recovery 2/2 and sharing 2/2. The dedicated intentional failure probe propagated as expected. This verifies the Canvas fix after desktop #719 and mobile #720 failed. The subsequent local DI-04 run on the seeded upgrade database had 37 passed, one mobile failure and two opt-in skips. The Reader measured the initial 800 px canvas before fitting to 318 px. The actual 200% width was 636 px. DI-04 and the Reader sizing correction are outside #721. No new independent acceptance.
+
+## 2026-12-19 — Reader first paint and mobile zoom
+
+OS-PZPJW0 / AC-59. After the initial 37/1/2 run on the local DI-04 worktree, the Reader measures its viewport in a layout effect before painting and keeps ResizeObserver for later resizes. The regression asserts that mobile 100% width equals the available viewport, then verifies 200% width, geometry and horizontal pan. Repeated authenticated scenario passed 4/4 (two desktop, two mobile). Lint, typecheck, production build, unit 280/280 and requirements 18/18 passed locally. The Reader correction and Diary implementation are separate milestones. Independent review and CI for the correction are outstanding.
+
+## 2026-12-19 — Reader push and Quality #722
+
+Reader fix `2dc55afa28527d724a167272a4053923b90920a8` was pushed to public `origin/master` and the matching GitHub SHA verified. Git history and the 17 committed paths were checked before push, including the five reports. The subject is `fix(m01): fit Reader pages before first paint` with `Stage: 05.45` and `Related: M01 PB-04 / P0-M01-01 / AC-59 / OS-PZPJW0`. [Quality #722](https://github.com/MinhQuun/OurSpace/actions/runs/50494964038) dispatched on this exact SHA. DI-04 implementation remains local and excluded from this run. No new acceptance decision.
+
+## 2026-12-19 — DI-04 full M01 regression before push
+
+Local DI-04 worktree over `2dc55afa`, fresh synthetic database through 0280. Full authenticated M01 E2E passed 38 (19 desktop, 19 mobile) with two opt-in failure probes skipped. AC-40 p95 110.90 ms desktop and 214.76 ms mobile, 40/40 under two seconds each. The Reader mobile zoom regression, collaboration and layout retry, Draft and Published access, PDF, Diary consent, independent editing, revoked access and exact replay scenarios passed. Lint, typecheck, build, 280 unit tests, 18 requirements, two focused PostgreSQL tests and seeded upgrade plus repeat passed locally. Quality #722 is on the preceding Reader commit. DI-04 AC4 still needs independent review and its own CI.
+
+## 2026-12-19 — DI-04 push and Quality #723
+
+Verified `a11ec89271714f9fd5a7467a9e407e412d2dc881` on both local master and GitHub after a fast-forward push. The stored subject `feat(m01): confirm Diary snapshots and open the destination Page`, `Stage: 05.102`, `Related: M01 DI-04 / P0-M01-07 / AC-48/54/55/57 / OS-DP97R3` and 22 paths including the five reports were verified before push. [Quality #723](https://github.com/MinhQuun/OurSpace/actions/runs/50495255882) was dispatched on that SHA and is pending behind the Reader run #722. No independent review or task closure yet.
+
+## 2026-12-19 — PB-01/03 role and metadata checks
+
+OS-5W9T7Y AC4 local evidence over `a11ec892`. PB-01/03 now label the owner and expose creation and update dates as time elements. Authenticated role tests passed 6/6 (three desktop, three mobile). Different titles distinguish Draft from Published. Owner cards and Overview show all three authorized Draft pages, the collaborator, dates and current publication version. The editor sees the shared Draft, real cover and role. Viewer and commenter cards and Overview show only the published title, one authorized Page, publication dates and one publish event. Direct private Page links cannot select a hidden Draft Page. Draft requests return 404. A fixture initially tried to edit an immutable grant in place and was corrected to revoke and regrant. AC5 remains open for independent review and exact-source Quality.
+
+## 2026-12-19 — Scope of personal Undo
+
+OS-ATPTAV moved to in progress after checking AC-21 against the supported Canvas history kinds. Appearance, background and creation history are still missing. Four criteria record the necessary conflict, replay and independent verification evidence. No new completion claimed.
+
+## 2026-12-19 — PB-01/03 full regression
+
+Local PB-01/03 source and role tests over `a11ec892` passed the full M01 suite (19 desktop, 19 mobile, two dedicated CI probes skipped). AC-40 40/40 within two seconds each, p95 216.40 ms desktop and 221.96 ms mobile. The built Reader and presentation bundle predates the new appearance history work. Lint, typecheck, 280 unit tests, requirements 18/18 and build passed. The separate OS-ATPTAV appearance work subsequently passed four focused unit tests and a build. Its browser evidence is still pending.
+
+## 2026-12-19 — Session history for styles and backgrounds
+
+OS-ATPTAV local only over `a11ec892`. Added personal history for typography, shape style, sticker replacement and backgrounds using the existing versioned endpoints and field-specific comparisons. Intermediate browser checks caught case differences between HTML hex colors and stored uppercase values for shape fill and pattern backgrounds. Corrected both comparisons. Four focused unit tests and the authenticated two-session scenario passed on desktop and mobile (2/2). During forced response loss the same command ID replayed with only one version increment, a peer edit blocked stale reversal and reload cleared local history. Two sessions of one account were used. Creation/deletion, additional ACL cases, broader regressions, independent review and exact-source CI remain open. This work is excluded from the PB-01/03 presentation milestone.
+
+## 2026-12-19 — Quality #722 and #723
+
+Quality #722 passed on Reader 2dc55afa28527d724a167272a4053923b90920a8 (run 50494964038, job 155805616926). Quality #723 is running on Diary a11ec89271714f9fd5a7467a9e407e412d2dc881 (run 50495255882). Independent acceptance is pending. No finding or task closed.
+
+## 2026-12-19 — PB-01/03 push and DI-04 database regression
+
+Verified HEAD, origin/master and GitHub master at a66f6cc7fb7cab9bb213ccedecefa6e2804940c6. Checked the fix(m01) subject, Stage 05.90, Related mappings and all 17 committed paths including five reports. Role checks 6/6, authenticated M01 38 passed, two CI-only skips. Quality #724 dispatched manually for that SHA and queued. Quality #723 is running on a11ec892. Local npm run test:db completed on the DI-04 schema through 0280 with 116/116 in 1250.351 seconds and successful WebSocket checks. Independent review is pending. No finding or task closed.
+
+## 2026-12-19 — Canvas layer guards
+
+OS-ATPTAV working tree over a66f6cc7. Typecheck and production build passed. Focused Vitest 8/8 passed for appearance and layer history, including version-specific capture, changed payloads, moved or missing layers and required receipts. Two authenticated desktop/mobile appearance runs passed on this build. The new creation and deletion browser checks, independent review and final CI remain open.
+
+## 2026-12-19 — Desktop and mobile Canvas history
+
+Local OS-ATPTAV over a66f6cc7. Both authenticated sessions observed the expected changes on desktop and mobile. Undo removed only the newly added sticker, shape or text, Redo restored the exact payload and order. Dropping a successful delete response and retrying used the original command ID, incremented the Page version once and restored the original content on Undo. Focused browser runs 2/2, lint, typecheck, build, 288 unit tests, 18 requirements and repository audit passed. Full M01 on a fresh synthetic database is running. Quality #724 is pending behind #723. Review, media and denial cases remain open.
+
+## 2026-12-19 — Owner and Editor Undo permissions
+
+OS-ATPTAV AC1 verified locally on the Canvas build over a66f6cc7. Fresh authenticated M01 passed 20 desktop and 20 mobile cases, two CI-only probes skipped. AC-40 delivered 40/40 within two seconds per browser, p95 198.29 ms desktop and 216.62 ms mobile. A separate strengthened Owner/Editor test then passed 2/2. Owner Undo refused to delete a new shape after the Editor changed its fill. Revoking the Editor after lease acquisition but before Undo reached the API denied the write and preserved both content and Page version. Prettier checks passed for six editor sources after formatting. Rebuilding for the complete two-account regression. Image placement history, independent review and exact-source CI remain open.
+
+## 2026-12-19 — PB-07 appearance and layer regression
+
+OS-ATPTAV over a66f6cc7 through migration 0280. Formatting of six source files, lint, typecheck, 288/288 unit, 18/18 requirements, history scan and production build passed. Fresh M01 finished in 4.7 minutes with 20 desktop and 20 mobile passes including Owner/Editor Undo, revocation after lease acquisition, lost response replay and stale creation refusal. The two CI failure propagation probes were skipped locally. AC-40 delivered 40/40 within two seconds for each browser (p95 107.02 ms desktop, 211.21 ms mobile). Independent review and exact-source Quality remain pending. Separate local media recovery work on migration 0281 is excluded. Its first integration run denied the revoked audience but the historical count assertion failed after a second unlink of the same image. Rechecking by placement.
+
+## 2026-12-19 — Image recovery database checks
+
+Separate uncommitted migration 0281 and test. PostgreSQL passed the page-media lifecycle integration on a fresh database in 17.474 seconds. The first image has two revoked links because it was restored once then removed again. The second has one. No active usage remains. The test checks both counts by placement, exact payload and order, unchanged source, single active usage after replay, rejection of another actor and revocation of reader access. Picker integration, the full database suite, review and exact-source CI remain pending. The PB-07 appearance and layer commit excludes the SQL and database test.
+
+## 2026-12-19 — PB-07 push verified
+
+Verified ab48b051dc30cf5c13cc5853f3a3114689201fe0 on HEAD, origin/master and GitHub master. Read back the feat(m01) subject, Stage 05.95 and Related mapping against history and verified all 19 committed paths including the five reports. Local 288 unit, 18 requirements and 40 authenticated M01 cases passed, two CI-only probes skipped. Quality #723 is running and #724 pending in the same concurrency group. Dispatch for ab48b051 waits for #724 to start to preserve its pending run. No task or finding closed. Migration 0281 remains local.
+
+## 2026-12-19 — Image history in the picker
+
+OS-ATPTAV working tree over ab48b051. Connected image placement and removal to per-Page Canvas history. The authenticated shared-copy and original-image picker scenarios passed 2/2 on desktop/mobile after a production build. A dropped unlink response replayed the same command. Restoration preserved original order, variant, copy provenance, privacy of the source and one active usage per placement. Migration 0281 remains local. Full PostgreSQL, M01, independent review and exact-source CI still pending.
+
+## 2026-12-19 — Quality #723, #724, #725 and PB-06 scope
+
+Quality #723 passed on a11ec89271714f9fd5a7467a9e407e412d2dc881, including PostgreSQL, M01 authenticated browser checks and recovery. Quality #724 is running on a66f6cc7fb7cab9bb213ccedecefa6e2804940c6. Quality #725 dispatched on master via ego-browser, pending on ab48b051dc30cf5c13cc5853f3a3114689201fe0. Local 0281 is excluded from these runs. No finding or task closed. OS-GSC7NB started. Catalog photo placeholders are rectangles. Simple needs stable slot identity and preserved Advanced-only layers. All four criteria remain open.
+
+## 2026-12-19 — Image removal regression identified
+
+On local 0281 the first fresh M01 suite passed 38, failed 2 and skipped the two CI-only probes. Desktop and mobile failed the same image-style recovery assertion. An actor can now obtain a recovery lease for a removed image. The pending style command incorrectly treated this lease as proof that the image was still present. Recheck the live Page before resending, retain the original command and unrelated drafts, and explicitly verify the removed target receives no second style write. No changes to acceptance or finding status.
+
+## 2026-12-19 — Image style retry after removal
+
+OS-ATPTAV local source over ab48b051 with migration 0281. After a fresh build both image-style regression cases and both image picker cases passed (4/4, 35.7 seconds). Before retrying a sent style change, the editor verifies that the image still exists in the live Page. It preserves the original command and unrelated draft. The strengthened test counts requests and confirms no second style write after removal. Full rerun and independent acceptance remain open.
+
+## 2026-12-19 — PB-06 template slot identification
+
+OS-GSC7NB preliminary local work outside the image-history milestone. Three Vitest cases passed for stable slot identity after reordering across all ten templates, preserved numbering after replacement or deletion, and refusal of unmarked, duplicate or mismatched IDs. The new helper has no UI effect until server metadata and the editor are integrated. No acceptance criterion closed.
+
+## 2026-12-19 — Desktop unlink diagnostics and Simple slot experiment
+
+Local migration 0281 rerun. The long desktop Book scenario timed out at image removal after PDF. The rendered editor reported that another session was editing the layer. Added explicit checks for an active database lease and the acquire response before waiting for the unlink. Separately, PB-06 SQL in a rollback-only experiment mapped four template constructors, preserved neighboring text, handled duplicate placement, Undo and Redo, and retained exactly one active usage. No template migration deployed or acceptance claimed.
+
+## 2026-12-19 — Unlink lease and PDF retest
+
+Both previously failing style retry cases passed in the full rerun. That run ended with 39 passes, one desktop timeout after PDF and two skipped CI probes. The focused Book scenario now checks lease availability, acquisition and the actual DELETE response with independent time limits. It passed on desktop and mobile in 1.1 minutes and observed zero active leases before removal on both. Original contention was not reproduced. The new full M01 run and full database suite are pending.
+
+## 2026-12-19 — PostgreSQL through 0281
+
+Local npm run test:db completed successfully with 116/116 in 1451.406 seconds plus WebSocket checks on the image recovery schema over ab48b051. The image lifecycle case confirms exact payload, ordinal, original asset retention and usage accounting across removal, restore, replay and revoked readership. The additional template experiment used a different database and was rolled back. Typecheck and targeted lint passed with the lease checks. Full M01 rerun, independent review and exact-source Quality remain pending.
+
+## 2026-12-19 — Simple template photo command and route
+
+OS-GSC7NB local work outside 0281. A separate database migrated through 0282. The service, API route and slot helper passed typecheck, with 59 tests passing across the service and slot suites. Confirmed replacement and reversal accept a version and a lease. The service rejects unconfirmed or mixed inputs and arbitrary layout fields. A rolled-back smoke test confirmed duplicate request handling, Undo, Redo and one active media usage. User interaction and expanded access-denial cases remain pending. No AC closed.
+
+## 2026-12-20 — Image regression and CI reconciliation
+
+Verified Quality #724 on a66f6cc7fb7cab9bb213ccedecefa6e2804940c6 and Quality #725 on ab48b051dc30cf5c13cc5853f3a3114689201fe0. The latter matches HEAD, origin/master and GitHub master before the 0281 commit. Recounted Knowns and checked 13 open M01 tasks.
+
+Local 0281 passed lint, typecheck, build, 288 unit tests, 18 requirements, 116 PostgreSQL integration tests and WebSocket checks. Fresh authenticated M01 ran in 5.3 minutes with 20 desktop and 20 mobile passes and two CI-only probes skipped. Both browsers delivered 40/40 within two seconds (p95 226.22 and 223.73 ms). Both removal-style regressions and the post-PDF unlink passed. Neither device observed an active lease before unlink in this run. The initial desktop contention did not recur.
+
+Migration 0282, Simple UI, route, service and their tests are separate work and excluded from the 0281 milestone. Independent review and exact-source CI for 0281 remain pending. No task closed or finding changed.
+
+## 2026-12-20 — Image recovery push verified
+
+Verified HEAD, origin/master and GitHub master at 37ab01fa52c877289d3185cc138cf9ff63ba3a19. Read back feat(m01), Stage 05.95, the Related mapping and all 22 paths, including both dated review logs. Quality #726 dispatched manually via ego-browser on this exact SHA and is running. The local image build passed 116 PostgreSQL tests, WebSocket checks, 288 unit tests, 18 requirements and 40 M01 cases. Two CI probes were skipped locally. Independent acceptance and final-source verification remain pending. The uncommitted Simple template work is outside this commit.
+
+## 2026-12-20 — PB-06 — transaction and access checks
+
+OS-GSC7NB local checkpoint. The integrated Simple editor passed npm run typecheck. MigrationIntegrationTests.test_m01_template_slot_changes_are_atomic_and_recheck_access passed on an isolated database. It checks replay, Undo, Redo, preservation of neighboring text, one active placement and rejection of missing leases, unconfirmed input, invalid variants, locked or unmarked layers, stale revisions, changed replay payloads and Redo after a new reader lacks image access. The denied Redo left the placeholder, grants and usage unchanged. Granting access allowed the same reversal. Full PostgreSQL and browser checks remain pending. No AC closed.
+
+## 2026-12-20 — PB-06 — Draft projection and in-place edits
+
+OS-GSC7NB. First desktop run showed zero of three slots because read_photobook_source omitted the marker. Migration 0283 projects the marker only to Draft editors. A targeted PostgreSQL rerun confirmed that an unreadable image leaves a null slot and preserves adjacent numbering. After 0283 the authenticated desktop and mobile test passed 2/2 on the first editor build. The test checks three slots, an extra Advanced layer, a mode round trip, text save, personal Undo and Redo, font size, cancellation, replay after an intentionally dropped acknowledgement, a second photo, Undo and Redo, reload, Reader rendering and PDF markup. The image bytes are synthetic. The database showed one active usage and one version increment per change. Local follow-up allows multiple null slots. Full regression after that follow-up and concurrent editing remain pending.
+
+## 2026-12-20 — PB-06 — two-account collaboration and privacy
+
+OS-GSC7NB. Updated the editor to retain the typography baseline captured at first edit and offer an explicit discard and reload action. Typecheck and build passed. The expanded authenticated scenario passed on desktop and mobile (2/2). A second editor observed text edits and personal Undo and Redo in the selected slot. A stale size of 27 could not overwrite the peer’s saved size of 29. Discard refreshed the baseline and an explicit new edit succeeded. Selecting an image the other editor could not read returned 403 and left Page content and version intact. After explicit test grants, confirmed substitution, lost-response replay, Undo, Redo, reload, Reader and PDF checks passed. Full regression and independent acceptance remain open.
+
+## 2026-12-20 — PB-06 — local checks before full regression
+
+OS-GSC7NB over 37ab01fa. Simple mode now restricts Canvas history to photo and typography changes on accessible slots. npm run typecheck, npm test (292 tests across 52 files), npm run test:requirements (18), repository history scan and npm run build passed. npm run lint found one unused fixture variable in PB-08. Removed that binding and reran lint successfully. Full authenticated M01 started on a fresh database migrated through 0283. The full PostgreSQL run began on 0282 and the additional Draft projection on 0283 passed its separate targeted integration test. No CI result or independent approval claimed for this work.
+
+## 2026-12-20 — PB-06 — independent slot bindings on copies
+
+OS-GSC7NB. Review of both duplication functions showed they assigned fresh element IDs while retaining the old slot array. The Page copy also lacked its own slot usage. Migration 0284 remaps recorded slots to copied IDs in the original template order and registers a separate, permission-checked usage for each filled Page slot. The extended integration test passed on an isolated database after reordering the source layers, duplicating the Book and the Page, and replacing the copied image variant. The original variant and live usage were unchanged. This brings the explicit milestone path list to 27. Full regression on the new migration remains pending.
+
+## 2026-12-20 — PB-06 — local AC1–3 and M01 through 0283
+
+OS-GSC7NB. Local AC1–3 supported by ten catalog layouts, explicit per-slot markers, read-only Advanced layers, desktop and mobile two-editor text, stale typography refusal, private media 403, confirmed replacement, replay, version checks, locked-layer denial and reversible usage links. On a fresh database through 0283, all 42 ordinary M01 cases passed (21 desktop and 21 mobile, two intentional CI-only probes skipped, 5.3 minutes). Both AC-40 samples delivered 40/40 updates within two seconds with desktop p95 212.43 ms and mobile p95 214.68 ms. The additional 0284 copy tests passed separately. AC4, independent review, 0284 full regression and exact-source Quality remain open.
+
+## 2026-12-20 — PB-06 — full browser regression through 0284
+
+OS-GSC7NB. Fresh synthetic Database through 0284, 21 desktop and 21 mobile M01 cases passed with only the two CI failure-propagation probes skipped (5.5 minutes). Both AC-40 samples delivered 40/40 changes within two seconds with desktop p95 215.74 ms and mobile p95 222.32 ms. Authenticated two-session coverage includes retrying a layout after changing selection and replaying a transform with a fresh lease, preserving the other layer for REV-0034 and REV-0036. The database regression for REV-0035 is in the M01 rerun. Existing finding statuses are unchanged. Quality #726 on 37ab01fa has passed Photobook and Diary browser checks and is running auth HTTP checks. PB-06 is local and still needs review and its own Quality run.
+
+## 2026-12-20 — Diary feasibility check outside PB-06
+
+Separate DI-01/03 feasibility check for OS-XWRYBP, outside the Simple editor file list. A transaction on the disposable local browser database rolled back after testing two synthetic accounts. The first attempt caught an outbox foreign key error. After placing the command receipt first, assertions passed for private search denial, active partner sharing, replay, date, mood, place and tag filters, owner history, stale writes, revocation, archive, Trash Center visibility and private restore. No schema or application change from this experiment persists. The task is still todo pending its own implementation and tests.
+
+## 2026-12-20 — Quality #726 — verified success
+
+OS-ATPTAV. GitHub Actions [Quality #726](https://github.com/MinhQuun/OurSpace/actions/runs/50525849793) completed successfully on master at 37ab01fa52c877289d3185cc138cf9ff63ba3a19 via workflow_dispatch. The job passed PostgreSQL, Photobook privacy and responsive tests, Diary, Book sharing, authentication and cleanup. This covers image recovery through 0281. Local Simple template changes through 0284 will require their own run. No new independent approval. AC3–4 and all existing finding dispositions are unchanged.
+
+## 2026-12-20 — PB-06 — PostgreSQL suite and WebSocket evidence
+
+OS-GSC7NB. npm run test:db exited 0, 117 PostgreSQL tests passed in 1354.811 seconds. The two-client M01 WebSocket probe persisted two updates, reconnected successfully, blocked stale and revoked writes, and denied locked, deleted or oversized text and unauthorized roles. This run started with 0282 before the Draft and duplication migrations were added. It is recorded separately from the rerun of all M01 database cases started on 0284. Independent review and Quality for the template milestone remain pending.
+
+## 2026-12-20 — PB-06 — clean M01 database rerun and commit checkpoint
+
+OS-GSC7NB over verified 37ab01fa52c877289d3185cc138cf9ff63ba3a19. python scripts/integration_db.py -k test_m01_ passed 41/41 through 0284, including both duplicate commands, the live media checks, session expiry after lock wait (REV-0035) and both WebSocket probes. Full M01 on fresh 0284 passed 21 desktop and 21 mobile with only the two dedicated CI probes skipped. Layout and transform retry regressions passed on both projects. For safety, existing Pages without server-recorded template IDs keep their Advanced controls and show no inferred editable slots. No existing finding disposition changed. Only 27 explicit milestone paths are intended, including the five reports and Knowns history. The user’s calendar, runtime, CSS and memory changes remain outside this checkpoint. The staged message uses Stage 05.92, M01 PB-06, P0-M01-03, AC-10/20 and OS-GSC7NB. AC4 requires independent review and a run on the resulting SHA.
+
+## 2026-12-20 — PB-06 — commit body, paths and remote verified
+
+OS-GSC7NB. Pushed 1b8f37b7da557b2c4feb42b5f4a75439bb397eea to origin/master. Local HEAD, remote tracking ref and GitHub master matched. Checked the exact subject `feat(m01): edit template text and replace photos in place`, standalone `Stage: 05.92` and `Related: M01 PB-06 / P0-M01-03 / AC-10/20 / OS-GSC7NB` after commit. Verified all 27 paths, including the five reports. All eight unrelated paths stayed out. The previous ego-browser workspace was no longer available. Quality for this SHA awaits dispatch from a new authorized workspace. No approval or finding changes.
+
+## 2026-12-20 — PB-06 — Quality #727 dispatched
+
+OS-GSC7NB. Used ego-browser to dispatch Quality manually on master. GitHub returned [run #727](https://github.com/MinhQuun/OurSpace/actions/runs/50529085558), workflow_dispatch, queued with head SHA 1b8f37b7da557b2c4feb42b5f4a75439bb397eea. The task remains in progress. No task closure or independent acceptance claimed.
+
+## 2026-12-20 — DI-01/03 — scope and acceptance plan
+
+Separate DI-01/03 feasibility check for OS-XWRYBP, outside the Simple editor file list. A transaction on the disposable local browser database rolled back after testing two synthetic accounts. The first attempt caught an outbox foreign key error. After placing the command receipt first, assertions passed for private search denial, active partner sharing, replay, date, mood, place and tag filters, owner history, stale writes, revocation, archive, Trash Center visibility and private restore. No schema or application change from this experiment persists. Starting DI-01/03 against approved M01. The repository has no Place, Trip or M09 feature provider yet. A Diary place label will be distinct from a verified external link. The five criteria cover authorized discovery, read-only detail, lifecycle, owner history and source-final verification. No criterion or task was closed.
+
+## 2026-12-20 — DI-01/03 — access, history and platform lifecycle
+
+OS-XWRYBP. A fresh database migrated and provisioned through 0285. test_m01_diary_timeline_sharing_history_and_lifecycle passed with owner and partner sessions. The test checks denial before sharing, confirmed sharing of Published entries, duplicate commands, stale writes, filtering, pagination, private history, revocation, archive, Trash Center visibility, restore without grant revival and current media visibility before and after grants. The two targeted service and HTTP suites passed 16 tests, including confirmation, cursor, authentication, cross-origin, request budget and no-store checks. These checks do not cover the pending Reader UI. No AC closed.
+
+## 2026-12-20 — DI-01/03 — authenticated reading and lifecycle
+
+OS-XWRYBP. Build passed. The first browser run encountered the Next.js route announcer alongside the application alert. Scoped the assertion to the main landmark and reran the scenario. Both authenticated desktop and mobile passed (2/2, 9.9 seconds). Coverage includes direct-link denial, search, event and creation order, explicit cancellation, replay of one saved share after a dropped response, partner reading, forbidden partner archive, revocation, owner history, entry-specific snapshot navigation, Archive, Trash and Restore without restored sharing. The location field is a text label and does not assert a Place relationship. Full local checks, fresh full M01, independent review and Quality remain open.
+
+## 2026-12-20 — DI-01/03 — local quality checks
+
+OS-XWRYBP. Lint completed without warnings after moving the pending-read invalidation into a callback. Typecheck, production build, npm test (295 cases in 52 files), test:requirements (18) and repository history scan passed on local Diary changes. These results precede the expanded browser assertion for the original image and snapshot independence across source edits and Trash. Database, full M01 and independent review remain open.
+
+## 2026-12-20 — DI-03/04 — image delivery and snapshot isolation
+
+OS-XWRYBP and OS-DP97R3. Expanded the authenticated media-only Diary case to open the live gallery, check decoded image pixels and verify a 200 image response. The test now edits the source through the Diary API and uses the real Trash command in place of direct fixture changes. Copied Book text and a separately edited Page survived. The partner could still read the authorized Book snapshot while the source Diary returned 404. Both desktop and mobile passed (2/2, 13.7 seconds) using synthetic image data. No task closed.
+
+## 2026-12-20 — DI-03 — expired usage regression on 0286
+
+OS-XWRYBP. A fixture with an expired Diary and an attachment reproduced a media_usage_links_check violation because revocation omitted the responsible account. Migration 0286 pairs revoked_at with the authenticated Trash owner. The extended PostgreSQL test passed after the fix. It rejects premature removal, simulates expiry on test data only, removes the old entry and its private history, records the usage release and preserves M02 media and original data. No retention policy changed. Final database and browser gates will be counted separately from the 0285 runs.
+
+## 2026-12-20 — M01 browser regression on the 0285 database
+
+The authenticated Playwright run on a fresh synthetic database through 0285 passed 22 desktop and 22 mobile scenarios with zero failures. Only the two deliberate CI failure propagation probes were skipped. Both sets of 40 samples were within two seconds (p95 215.22 ms and 221.80 ms). This covers Diary reading, media, permissions, independent snapshots and Photobook collaboration, including the two-session layout retry. The separate 0286 gate is pending.
+
+## 2026-12-20 — DI-01/03 — full browser regression on 0286
+
+A clean synthetic 0286 database passed all 44 authenticated M01 cases with zero failures. Only the two dedicated CI failure propagation probes were skipped locally. Playwright recorded 40/40 peer updates within two seconds on each project (p95 desktop 220.17 ms, mobile 225.33 ms). The two-session case rechecked layout retry after switching selection and transform draft retention and order (REV-0034/0036). The database log records success for the lease expiry wait regression (REV-0035) and the Diary lifecycle and expiry regression. Lint, typecheck, build, unit (295 across 52 files), requirements (18) and artifact tests (4) passed. The history scan flagged no secret and reported three existing reference binaries. These are local results on a working tree with unrelated changes excluded from the planned commit. Finding dispositions are unchanged.
+
+## 2026-12-20 — Isolated M01 restore through 0286
+
+`npm run test:m01:recovery` passed on the synthetic 0286 working tree. The drill checked 76 tables, 8 assets and 287 migration history entries, rejected corruption and replay and passed the desktop and mobile browser probes on the restored database. The generated fixture, backup and keys stay outside Git. Quality #727, which covers the earlier PB-06 commit only, has passed its Photobook, Diary and recovery steps. Its authentication stage was still running at this checkpoint.
+
+## 2026-12-20 — Diary local acceptance evidence and review checklist
+
+Local 0286 evidence for AC1–4: the 42 M01 PostgreSQL cases all completed successfully, including test_m01_diary_timeline_sharing_history_and_lifecycle with the expiry assertion, the cursor and conflict checks and the snapshot regressions. The earlier full run started through 0285 passed 118/118 but predates the extended expiry assertion. On 0286, 16 service and HTTP cases and 44 browser cases passed, including authenticated owner and partner Diary scenarios on desktop/mobile. Place is a label only and history begins when 0285 is installed. AC5 remains open for final CI and independent review. The remainder of the 0286 integration run is pending.
+
+The checklist maps each open task to the relevant local tests. Each needs an individual review decision before closure.
+
+| Task | Evidence to replay on the 0286 source | Independent check still needed |
+| --- | --- | --- |
+| OS-02C158 | Two-session selection and presence, private Page projection and WebSocket revocation | Same-account and partner visibility, reconnect and cleanup |
+| OS-0S5FV9 | Two-session Publish block, saved peer edits and disconnect | Readiness must follow durable saves without exposing private Pages |
+| OS-1KPFX2 | Draft and Published source selection for Reader and PDF | Denied Draft, private omissions and revoked media |
+| OS-5W9T7Y | Private default, partner grant and role-specific Book Overview | Cover and theme defaults and audience-specific projections |
+| OS-AE2ZY7 | PB-11 publication history, saved Draft preview, restore and generation changes | Owner authorization and preserved revisions after recovery |
+| OS-ATPTAV | Personal Canvas Undo and image appearance retries with peer edits | AC3 ambiguous commands, stale targets and draft safety across operation types |
+| OS-C2Y8JS | Authorized library search, sorting and private duplicate | Independent copy and permission boundaries |
+| OS-DP97R3 | Diary snapshot destination, media and edits after source deletion | Changed audience, explicit consent and snapshot independence |
+| OS-GSC7NB | PB-06 Simple editing, shared slot text and photo history | Stable bindings, Advanced layers and output fidelity |
+| OS-M35RJ0 | Collaborative canvas text, local Undo and WebSocket generation fence | Concurrent edits and reconnect without replay after revoke |
+| OS-VJZ305 | Create-time grant and permission history in the sharing and creation scenarios | Owner-only pagination, recovery and retry |
+| OS-WPBWQF | Image and pattern backgrounds, sticker replacement and output in the private Book scenario | Current integrated Reader and PDF behavior |
+| OS-XWRYBP | Diary Reader, filters, history, grants, archive, trash, expiry and restore | All four local ACs, including limits of cross-module data |
+
+## 2026-12-20 — PB-06 — Quality #727 succeeded
+
+[Quality #727](https://github.com/MinhQuun/OurSpace/actions/runs/50529085558) completed successfully via workflow_dispatch on master at `1b8f37b7da557b2c4feb42b5f4a75439bb397eea`. GitHub reported the verify job succeeded, including the PostgreSQL suite, Photobook and Diary browser tests, isolated recovery, sharing, authentication and cleanup. This verifies PB-06 through 0284. AC4 and task OS-GSC7NB remain open for independent acceptance on the integrated code. The subsequent Diary implementation through 0286 requires its own run.
+
+## 2026-12-20 — DI-01/03 — integration complete before commit
+
+The full synthetic PostgreSQL suite through 0286 passed 118/118 in 1364.904 s including the 42 M01 cases. Both WebSocket probes passed. Presence clears selection after disconnect or revoke, reconciles reconnects and keeps private Pages hidden. Collaboration persisted both updates, restored the connection and rejected revoked, stale, locked, deleted and oversized writes. Local lint, typecheck, build, unit (295), requirements (18), artifact (4), authenticated E2E (44, 2 CI probes skipped) and isolated recovery (2) passed. The previous verified GitHub master is `1b8f37b7da557b2c4feb42b5f4a75439bb397eea` with 38 successful Quality #727 steps. The Diary milestone includes OS-XWRYBP and the OS-DP97R3 snapshot regression. Knowns still lists 13 open tasks. No new independent approval or finding change.
+
+## 2026-12-20 — Diary commit and remote verified
+
+Verified local HEAD, origin/master and GitHub master at `7234373a227655bb63e678c741c4f323352237fa`. Read back `feat(m01): read, share and restore Diary entries`, `Stage: 05.101` and `Related: M01 DI-01/03 / P0-M01-07 / AC-51/53/55/56/71 / OS-XWRYBP` against Docs/00 §D.1.2 and the recent log. All 27 paths matched the reviewed list, including five reports. The staged scan had no findings. Hashes of the eight unrelated files matched before and after push. The 118 database cases, 44 browser cases and two isolated restore cases are local evidence. Quality on this source and independent review remain pending.
+
+## 2026-12-20 — Diary — Quality #728 dispatched
+
+Used ego-browser to dispatch [Quality #728](https://github.com/MinhQuun/OurSpace/actions/runs/50532713304) on master. The GitHub Actions API confirmed workflow_dispatch at `7234373a227655bb63e678c741c4f323352237fa`. The run was queued at first observation. It covers Diary through 0286, the extended snapshot test and the integrated Photobook source. No new review sign-off or task closure.
+
+## 2026-12-20 — Personal Undo — evidence for AC3
+
+OS-ATPTAV AC3 — rechecked the assertions against `7234373a227655bb63e678c741c4f323352237fa` and the 44 passing desktop/mobile M01 cases on 0286. `image-style.spec.ts` checks ambiguous appearance, image and deletion commands, stale peer edits, grant revocation between lease and Undo, and explicit recovery after target deletion while unrelated text survives. `canvas-copy.spec.ts` compares retried commands and verifies a single audit event. `photobook.spec.ts` checks layout, transform and state payloads with renewed leases, confirms pending layout discard preserves the other layer’s rotation draft and exercises crop and collaborative text Undo. This supports AC3 locally. AC4 still requires independent review and final Quality. No task or finding closed.
+
+## 2026-12-20 — Quality #728 — integrated M01 verification
+
+GitHub Actions [Quality #728](https://github.com/MinhQuun/OurSpace/actions/runs/50532713304) passed all 38 steps on the exact source `7234373a227655bb63e678c741c4f323352237fa` (workflow_dispatch on master). This includes PostgreSQL, the deliberate failure probe, Photobook, Diary, isolated restore, sharing and authentication. On this source `test_m01_element_lease_rechecks_session_expiry_after_lock_wait` and the two-session layout and transform retries passed. The index and dossier agree on 17 existing VERIFIED_FIXED findings. No status was changed. Current independent confirmation of REV-0034/0035/0036 is outstanding. No task was closed based solely on CI. Independent review of the integrated changes remains open for the 13 tasks in the checklist.
+
+## 2026-12-20 — Review handoff after integrated CI
+
+Knowns returned 306 tasks, with 114 tagged Stage 05 plus seven related tasks. The audit and the 13 in-progress task IDs agree (108 done, 0 todo). Review through `074bce0b` precedes tab identity changes and the later adjustments to source selection, Draft restoration and permission history. Earlier background approval also predates integration of the current Reader and PDF. No new reviewer decision is attributed to those earlier reviews. The next step is independent review of `7234373a227655bb63e678c741c4f323352237fa` against the checklist, with a separate disposition for each task and the three retry and expiry regressions. The checkpoint includes only reports and Knowns state.
+
+## 2026-12-20 — Checkpoint push verified
+
+Verified local HEAD, origin/master and GitHub master at `669886ec1405ef0d01dd30390ef68583cd69886e`. The ten paths are the five Stage 05 reports and five Knowns state files. The application, tests, workflows and migrations are byte-identical to the source checked by Quality #728. Read back the `docs(m01)` subject and separate Stage and Related fields against Docs/00 §D.1.2. All eight unrelated file hashes remained unchanged. Independent review remains open.
+
+## 2026-12-20 — Quality #729 — checkpoint dispatch
+
+The existing ego-browser session submitted Quality gates for master. GitHub confirmed [Quality #729](https://github.com/MinhQuun/OurSpace/actions/runs/50535601067) on `669886ec1405ef0d01dd30390ef68583cd69886e` via workflow_dispatch. The first status was queued. Quality #728 remains the source run.
+
+## 2026-12-20 — Quality #729 — verified master
+
+[Quality #729](https://github.com/MinhQuun/OurSpace/actions/runs/50535601067) passed all 38 steps on `669886ec1405ef0d01dd30390ef68583cd69886e` via workflow_dispatch. GitHub master still resolves to that SHA. Only five reports and five Knowns files changed after the source run #728. Both checks succeeded. All eight unrelated files retained their original hashes. The remaining gate is independent review of the integrated work for 13 tasks and confirmation of REV-0034/0035/0036. The post-push notes stay in the working tree for the next milestone under Docs/00 §D.1.2.

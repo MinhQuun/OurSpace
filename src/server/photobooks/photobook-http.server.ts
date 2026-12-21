@@ -108,6 +108,7 @@ export function photobookHttpHandler(deps: {
         | "setPageShapeStyle"
         | "setPageImageStyle"
         | "copyPageCanvasElement"
+        | "replaceSlotPhoto"
         | "setCopyPresence"
         | "setPageBackground"
         | "editPageCanvasText"
@@ -989,6 +990,30 @@ export function photobookHttpHandler(deps: {
           await body(request),
         );
         return json(result);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async pageSlotPhotoPATCH(
+      request: NextRequest,
+      bookId: string,
+      pageId: string,
+    ) {
+      try {
+        const access = await authorize(request, true, false, true);
+        if (access.kind === "denied") return access.response;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        if (!deps.photobooks.replaceSlotPhoto)
+          return json({ error: "unavailable" }, 503);
+        return json(
+          await deps.photobooks.replaceSlotPhoto(
+            access.session,
+            bookId,
+            pageId,
+            await body(request),
+          ),
+        );
       } catch (error) {
         return failure(error);
       }

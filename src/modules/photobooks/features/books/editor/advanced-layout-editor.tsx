@@ -1,6 +1,27 @@
 "use client";
 
 import Image from "next/image";
+import SimpleSlots from "../templates/simple-slots";
+import { getTemplateSlots } from "../templates/template-slots";
+import {
+  submitSlotPhoto,
+  type SlotPhotoRequest,
+  type SlotHistoryEntry,
+} from "../templates/slot-photo";
+import PhotobookPageMedia from "../page-media/page-media";
+import {
+  appearancePatch,
+  sameBackground,
+  type AppearanceEntry,
+  type ShapeStyle,
+} from "./appearance-history";
+import {
+  captureCreatedLayer,
+  matchesLayerHistory,
+  shouldRestore,
+  type LayerEntry,
+  type LayerRequest,
+} from "./layer-history";
 import { useCanvasText } from "./use-canvas-text";
 import CanvasCopyControls, {
   type CanvasClipboard,
@@ -10,7 +31,7 @@ import {
   parsePhotobookImageStyle,
   type PhotobookImageStyle,
 } from "../image-style/image-style";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import { ElementEditLeaseClient } from "./element-edit-lease";
 import styles from "./advanced-layout-editor.module.css";
 import {
@@ -29,12 +50,11 @@ import {
 
 type Layout = CanvasLayout;
 type PhotobookShape = "rectangle" | "ellipse";
-type ShapeStyle = {
-  fillColor: string;
-  borderColor: string;
-  borderWidth: number;
-  opacity: number;
-};
+type EditorHistoryEntry =
+  | SlotHistoryEntry
+  | CanvasHistoryEntry
+  | AppearanceEntry
+  | LayerEntry;
 import {
   getPhotobookCanvasElements as getElements,
   photobookBackgroundStyle,
@@ -278,7 +298,18 @@ function orderAfterAction(
   return oldOrder;
 }
 
+export type CanvasMediaHistory = {
+  pageId: string;
+  added: (elementId: string, createdVersion: number) => void;
+  remove: (elementId: string) => Promise<void>;
+};
+
 export default function PhotobookAdvancedLayoutEditor({
+  mediaHistory,
+  simple,
+  onModeChange,
+  templateId,
+  templateSlotIds,
   provider,
   bodyTextElementId,
   bookId,
@@ -295,6 +326,11 @@ export default function PhotobookAdvancedLayoutEditor({
 }: {
   bookId: string;
   pageId: string;
+  mediaHistory: React.Ref<CanvasMediaHistory>;
+  simple: boolean;
+  onModeChange: (simple: boolean) => void;
+  templateId?: string;
+  templateSlotIds?: (string | null)[];
   provider: import("@hocuspocus/provider").HocuspocusProvider | null;
   pageVersion: number;
   background: unknown;
@@ -364,13 +400,33 @@ export default function PhotobookAdvancedLayoutEditor({
   const pendingShapeRequest = useRef<PendingShapeCommand | null>(null);
   const pendingShapeStyleRequest = useRef<PendingShapeStyle | null>(null);
   const pendingImageStyleRequest = useRef<PendingImageStyle | null>(null);
+  const pendingLayer = useRef<LayerRequest | null>(null);
+  const [layerPending, setLayerPending] = useState(false);
+  const [layerBusy, setLayerBusy] = useState(false);
+  const originalBackground = useRef<PhotobookBackground | null>(null);
+  const originalSticker = useRef<string | undefined>(undefined);
+  const [appearancePending, setAppearancePending] = useState(false);
+  const [appearanceBusy, setAppearanceBusy] = useState(false);
+  const pendingAppearance = useRef<{
+    entry: AppearanceEntry;
+    direction: "undo" | "redo";
+    patch: NonNullable<ReturnType<typeof appearancePatch>>;
+    command: { commandId: string; expectedVersion: number; confirmed: boolean };
+  } | null>(null);
   const pendingBackgroundRequest = useRef<BackgroundCommand | null>(null);
   const pendingLayoutHistory = useRef<CanvasHistoryEntry | null>(null);
   const pendingTransformHistory = useRef<CanvasHistoryEntry | null>(null);
   const pendingStateHistory = useRef<CanvasHistoryEntry | null>(null);
-  const undoHistory = useRef<CanvasHistoryEntry[]>([]);
-  const redoHistory = useRef<CanvasHistoryEntry[]>([]);
+  const undoHistory = useRef<EditorHistoryEntry[]>([]);
+  const redoHistory = useRef<EditorHistoryEntry[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [slotSaving, setSlotSaving] = useState(false);
+  const [pendingSlot, setPendingSlot] = useState<SlotPhotoRequest | null>(null);
+  const advancedOnly = simple ? { display: "none" } : undefined;
+  const slots = getTemplateSlots(templateId, templateSlotIds, elements);
+  const selectedSlot = slots.find(
+    (slot) => slot.id === selectedId && !slot.locked && !slot.hidden,
+  );
   const [layouts, setLayouts] = useState<Record<string, Layout>>({});
   const [rotations, setRotations] = useState<Record<string, number>>({});
   const [pending, setPending] = useState(false);
@@ -399,7 +455,10 @@ export default function PhotobookAdvancedLayoutEditor({
     Record<string, PhotobookImageCrop>
   >({});
   const [typographyDrafts, setTypographyDrafts] = useState<
-    Record<string, PhotobookTypography>
+    Record<
+      string,
+      { baseline: PhotobookTypography; value: PhotobookTypography }
+    >
   >({});
   const [shapeSaving, setShapeSaving] = useState(false);
   const [shapePending, setShapePending] = useState(false);
@@ -430,15 +489,28 @@ export default function PhotobookAdvancedLayoutEditor({
   });
 
   const [newText, setNewText] = useState("Văn bản mới");
-  const [historyAvailability, setHistoryAvailability] = useState({
-    canUndo: false,
-    canRedo: false,
-  });
+  const [historyAvailability, setHistoryAvailability] = useState<{
+    undo?: EditorHistoryEntry;
+    redo?: EditorHistoryEntry;
+  }>({});
+  const allowsHistory = (entry?: EditorHistoryEntry) => {
+    if (!entry || !simple) return !!entry;
+    if (
+      entry.kind !== "slot-photo" &&
+      !(entry.kind === "appearance" && entry.change.kind === "typography")
+    )
+      return false;
+    return slots.some(
+      (slot) => slot.id === entry.elementId && !slot.hidden && !slot.locked,
+    );
+  };
   const [feedback, setFeedback] = useState("");
   const lastReportedDirty = useRef<boolean | null>(null);
   const canvasElements = getElements(elements);
   const visibleElements = canvasElements.filter((element) => !element.hidden);
-  const selected = canvasElements.find((element) => element.id === selectedId);
+  const selected = canvasElements.find(
+    (element) => element.id === selectedId && (!simple || !!selectedSlot),
+  );
   const selectedElementForPresence =
     selected && !selected.hidden ? selected.id : null;
 
@@ -467,7 +539,8 @@ export default function PhotobookAdvancedLayoutEditor({
       ? (imageStyleDrafts[selected.id] ?? canonicalImageStyle(selected))
       : parsePhotobookImageStyle(null);
   const canvasTextId =
-    selected?.type === "text" && !selected.locked &&
+    selected?.type === "text" &&
+    !selected.locked &&
     selected.id !== bodyTextElementId
       ? selected.id
       : null;
@@ -476,10 +549,32 @@ export default function PhotobookAdvancedLayoutEditor({
   const textEditPending = !!liveText?.failed.length;
   const selectedTypography =
     selected?.type === "text"
-      ? (typographyDrafts[selected.id] ??
+      ? (typographyDrafts[selected.id]?.value ??
         selected.typography ??
         DEFAULT_PHOTOBOOK_TYPOGRAPHY)
       : DEFAULT_PHOTOBOOK_TYPOGRAPHY;
+  const editTypography = (patch: Partial<PhotobookTypography>) => {
+    if (selected?.type !== "text") return;
+    const { id, typography } = selected;
+    const base = typography ?? DEFAULT_PHOTOBOOK_TYPOGRAPHY;
+    setTypographyDrafts((current) => {
+      const baseline = current[id]?.baseline ?? base;
+      const value = { ...selectedTypography, ...patch };
+      if (JSON.stringify(value) === JSON.stringify(base)) {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      }
+      return { ...current, [id]: { baseline, value } };
+    });
+  };
+  const discardTypography = (id: string) => {
+    setTypographyDrafts((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  };
   const selectedShapeStyle =
     selected?.type === "shape"
       ? (shapeStyleDrafts[selected.id] ?? {
@@ -513,7 +608,7 @@ export default function PhotobookAdvancedLayoutEditor({
           JSON.stringify(element.type === "image" ? element.crop : null)
       );
     }) ||
-    Object.entries(typographyDrafts).some(([id, value]) => {
+    Object.entries(typographyDrafts).some(([id, { value }]) => {
       const element = activeElement(id);
       return (
         !!element &&
@@ -546,9 +641,15 @@ export default function PhotobookAdvancedLayoutEditor({
       );
     }) ||
     (backgroundSelection?.version === pageVersion &&
-      JSON.stringify(backgroundSelection.background) !== JSON.stringify(background)) ||
+      !sameBackground(background, backgroundSelection.background)) ||
     newText !== "Văn bản mới";
   const editorBusy =
+    slotSaving ||
+    pendingSlot !== null ||
+    layerBusy ||
+    layerPending ||
+    appearancePending ||
+    appearanceBusy ||
     copyBusy ||
     copyHistoryPending ||
     saving ||
@@ -593,14 +694,156 @@ export default function PhotobookAdvancedLayoutEditor({
 
   const syncHistoryAvailability = () =>
     setHistoryAvailability({
-      canUndo: undoHistory.current.length > 0,
-      canRedo: redoHistory.current.length > 0,
+      undo: undoHistory.current.at(-1),
+      redo: redoHistory.current.at(-1),
     });
-  const recordHistory = (entry: CanvasHistoryEntry) => {
+  useEffect(() => {
+    const latest = undoHistory.current.at(-1);
+    if (latest?.kind === "create")
+      captureCreatedLayer(latest, elements, pageVersion);
+  }, [elements, pageVersion]);
+
+  const recordHistory = (entry: EditorHistoryEntry) => {
     undoHistory.current = [...undoHistory.current, entry].slice(-100);
     redoHistory.current = [];
     syncHistoryAvailability();
   };
+
+  const submitLayerRequest = async (request: LayerRequest) => {
+    const { entry, direction, commandId, expectedVersion } = request;
+    const restore = shouldRestore(entry, direction);
+    const unlink =
+      !restore && isElement(entry.payload) && entry.payload.type === "image";
+    const { elementId } = entry;
+    setSaving(true);
+    setLayerBusy(true);
+    setFeedback("");
+    const lease = new ElementEditLeaseClient(bookId, pageId, elementId);
+    let timer: number | undefined;
+    try {
+      const acquired = await lease.acquire();
+      if (acquired.kind !== "acquired" || !lease.heldToken) {
+        setFeedback(
+          acquired.kind === "busy"
+            ? "Lớp đang được chỉnh sửa ở phiên khác. Thao tác chưa được xác nhận."
+            : "Không thể lấy quyền sửa lớp. Hãy kiểm tra lại trước khi thử tiếp.",
+        );
+        return;
+      }
+      timer = window.setInterval(
+        () => void lease.renew().catch(() => false),
+        5_000,
+      );
+      pendingLayer.current = request;
+      const response = await fetch(
+        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/${unlink ? "media" : "elements"}/${restore ? "restore" : encodeURIComponent(elementId)}`,
+        {
+          method: restore ? "POST" : "DELETE",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            commandId,
+            expectedVersion,
+            confirmed: true,
+            ...(unlink ? {} : { leaseToken: lease.heldToken }),
+            ...(restore
+              ? { deleteCommandId: entry.deleteCommandId, elementId }
+              : {}),
+          }),
+        },
+      );
+      if (!response.ok) {
+        if (![400, 401, 403, 404, 409].includes(response.status))
+          throw new Error("Unconfirmed layer change");
+        pendingLayer.current = null;
+        setLayerPending(false);
+        setFeedback(
+          response.status === 409
+            ? "Trang vừa thay đổi. Đã giữ nguyên lớp; hãy tải lại rồi thử lại."
+            : "Không thể sửa lớp với quyền hoặc nội dung hiện tại. Hãy kiểm tra lại trang.",
+        );
+        await onSaved().catch(() => undefined);
+        return;
+      }
+      if (!restore) {
+        const receipt = await response.json();
+        if (
+          unlink ? receipt.pageId !== pageId : receipt.commandId !== commandId
+        )
+          throw new Error("Invalid deletion receipt");
+        entry.deleteCommandId = commandId;
+        setSelectedId((current) => (current === elementId ? null : current));
+      }
+      pendingLayer.current = null;
+      setLayerPending(false);
+      if (direction === "delete") {
+        recordHistory(entry);
+      } else {
+        const source = direction === "undo" ? undoHistory : redoHistory;
+        const destination = direction === "undo" ? redoHistory : undoHistory;
+        source.current = source.current.filter((item) => item !== entry);
+        destination.current = [...destination.current, entry].slice(-100);
+        syncHistoryAvailability();
+      }
+      setFeedback(
+        restore
+          ? "Đã khôi phục lớp Canvas."
+          : direction === "delete"
+            ? unlink
+              ? "Đã gỡ ảnh. Ảnh gốc vẫn được giữ trong thư viện."
+              : "Đã xóa lớp Canvas. Có thể hoàn tác trong phiên này."
+            : direction === "undo"
+              ? "Đã hoàn tác thêm lớp Canvas."
+              : "Đã làm lại thao tác xóa.",
+      );
+      await onSaved().catch(() => undefined);
+    } catch {
+      if (pendingLayer.current) {
+        setLayerPending(true);
+        setFeedback(
+          "Chưa xác nhận được kết quả. Hãy thử lại đúng lệnh thay đổi lớp.",
+        );
+      } else setFeedback("Không thể kết nối để xác nhận quyền sửa lớp.");
+    } finally {
+      window.clearInterval(timer);
+      await lease.release().catch(() => false);
+      setLayerBusy(false);
+      setSaving(false);
+    }
+  };
+
+  useImperativeHandle(mediaHistory, () => ({
+    pageId,
+    added(elementId: string, createdVersion: number) {
+      const entry: LayerEntry = { kind: "create", elementId, createdVersion };
+      captureCreatedLayer(entry, elements, pageVersion);
+      recordHistory(entry);
+    },
+    async remove(elementId: string) {
+      const index = elements.findIndex(
+        (item) => isElement(item) && item.id === elementId,
+      );
+      const payload = elements[index];
+      if (
+        editorDirty ||
+        pointerDrag.current ||
+        !isElement(payload) ||
+        payload.type !== "image" ||
+        payload.locked === true
+      ) {
+        setFeedback(
+          "Hãy mở khóa ảnh và lưu hoặc bỏ bản nháp trước khi gỡ ảnh.",
+        );
+        return;
+      }
+      await submitLayerRequest({
+        entry: { kind: "delete", elementId, index, payload },
+        direction: "delete",
+        expectedVersion: pageVersion,
+        commandId: crypto.randomUUID(),
+      });
+    },
+  }));
 
   const deleteCanvasElement = async (element: LayoutElement) => {
     if (imageStyleSaving || imageStylePending) return;
@@ -619,84 +862,21 @@ export default function PhotobookAdvancedLayoutEditor({
       setFeedback("Chỉ có thể xóa lớp Canvas hợp lệ.");
       return;
     }
-    setSaving(true);
-    setFeedback("");
-    const lease = new ElementEditLeaseClient(bookId, pageId, element.id);
-    let renewalTimer: number | null = null;
-    let leaseReleased = false;
-    try {
-      const acquired = await lease.acquire();
-      if (acquired.kind !== "acquired") {
-        setFeedback(
-          acquired.kind === "busy"
-            ? "Lớp đang được chỉnh sửa ở phiên khác. Thao tác xóa chưa được lưu."
-            : "Không thể lấy quyền sửa lớp. Thao tác xóa chưa được lưu.",
-        );
-        return;
-      }
-      renewalTimer = window.setInterval(() => {
-        void lease
-          .renew()
-          .catch(() => setFeedback("Quyền sửa lớp đã hết hiệu lực."));
-      }, 5_000);
-      const leaseToken = lease.heldToken;
-      if (!leaseToken) {
-        setFeedback(
-          "Quyền sửa lớp đã hết hiệu lực. Thao tác xóa chưa được lưu.",
-        );
-        return;
-      }
-      const commandId = crypto.randomUUID();
-      const response = await fetch(
-        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(element.id)}`,
-        {
-          method: "DELETE",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            commandId,
-            expectedVersion: pageVersion,
-            confirmed: true,
-            leaseToken,
-          }),
-        },
-      );
-      if (!response.ok) {
-        setFeedback(
-          response.status === 409
-            ? "Trang vừa thay đổi. Đã giữ nguyên lớp; hãy tải lại rồi thử lại."
-            : response.status === 403
-              ? "Lớp đang được chỉnh sửa ở phiên khác. Thao tác xóa chưa được lưu."
-              : "Không thể xóa lớp Canvas.",
-        );
-        if (response.status === 409) await onSaved();
-        return;
-      }
-      const snapshot = snapshotElement(element);
-      recordHistory({
-        elementId: element.id,
-        kind: "delete",
-        before: snapshot,
-        after: snapshot,
-        elementPayload: rawElement,
-        deleteCommandId: commandId,
-      });
-      setSelectedId(null);
-      if (renewalTimer !== null) {
-        window.clearInterval(renewalTimer);
-        renewalTimer = null;
-      }
-      await lease.release();
-      leaseReleased = true;
-      await onSaved();
-      setFeedback("Đã xóa lớp Canvas. Có thể hoàn tác trong phiên này.");
-    } catch {
-      setFeedback("Không thể kết nối để xóa lớp Canvas.");
-    } finally {
-      if (renewalTimer !== null) window.clearInterval(renewalTimer);
-      if (!leaseReleased) void lease.release().catch(() => undefined);
-      setSaving(false);
+    if (editorBusy || hasUnsubmittedDrafts || pointerDrag.current) {
+      setFeedback("Hãy lưu hoặc bỏ bản nháp trước khi xóa lớp.");
+      return;
     }
+    await submitLayerRequest({
+      entry: {
+        kind: "delete",
+        elementId: element.id,
+        payload: rawElement,
+        index: elements.indexOf(rawElement),
+      },
+      direction: "delete",
+      expectedVersion: pageVersion,
+      commandId: crypto.randomUUID(),
+    });
   };
 
   const submitLayout = async (
@@ -868,6 +1048,9 @@ export default function PhotobookAdvancedLayoutEditor({
       if (trackHistory && pendingLayoutHistory.current)
         recordHistory(pendingLayoutHistory.current);
       pendingLayoutHistory.current = null;
+      const remainingLayouts = { ...latestLayouts.current };
+      delete remainingLayouts[command.elementId];
+      latestLayouts.current = remainingLayouts;
       setLayouts((current) => {
         const next = { ...current };
         delete next[command.elementId];
@@ -1363,12 +1546,193 @@ export default function PhotobookAdvancedLayoutEditor({
     }
   };
 
+  const applyAppearance = async (
+    entry: AppearanceEntry,
+    direction: "undo" | "redo",
+  ) => {
+    if (saving || hasUnsubmittedDrafts || pointerDrag.current) {
+      setFeedback("Hãy lưu hoặc bỏ bản nháp trước khi thay đổi lịch sử.");
+      return;
+    }
+    const source = direction === "undo" ? undoHistory : redoHistory;
+    if (source.current.at(-1) !== entry) return;
+    const replay = pendingAppearance.current;
+    const patch =
+      replay?.patch ??
+      appearancePatch(entry, direction, canvasElements, background);
+    if (!patch) {
+      source.current.pop();
+      syncHistoryAvailability();
+      setFeedback(
+        "Lớp đã bị xóa, khóa hoặc thay đổi. Đã bỏ thao tác không còn an toàn.",
+      );
+      return;
+    }
+    const request = replay ?? {
+      entry,
+      direction,
+      patch,
+      command: {
+        ...patch.values,
+        commandId: crypto.randomUUID(),
+        expectedVersion: pageVersion,
+        confirmed: true,
+      },
+    };
+    setAppearanceBusy(true);
+    setSaving(true);
+    const lease = patch.lease
+      ? new ElementEditLeaseClient(bookId, pageId, entry.elementId)
+      : null;
+    let timer: number | undefined;
+    try {
+      if (lease) {
+        const acquired = await lease.acquire();
+        if (acquired.kind !== "acquired" || !lease.heldToken) {
+          setFeedback("Không thể lấy quyền sửa lớp. Lịch sử vẫn được giữ.");
+          return;
+        }
+        timer = window.setInterval(
+          () => void lease.renew().catch(() => false),
+          5_000,
+        );
+      }
+      pendingAppearance.current = request;
+      const response = await fetch(
+        `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/${patch.path}`,
+        {
+          method: "PATCH",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...request.command,
+            ...(lease ? { leaseToken: lease.heldToken } : {}),
+          }),
+        },
+      );
+      if (!response.ok && ![400, 401, 403, 404, 409].includes(response.status))
+        throw new Error("Unconfirmed Canvas change");
+      pendingAppearance.current = null;
+      setAppearancePending(false);
+      if (response.ok) {
+        source.current.pop();
+        const destination = direction === "undo" ? redoHistory : undoHistory;
+        destination.current = [...destination.current, entry].slice(-100);
+        syncHistoryAvailability();
+        if (entry.change.kind === "background") setBackgroundSelection(null);
+        setFeedback(
+          direction === "undo"
+            ? "Đã hoàn tác thay đổi Canvas."
+            : "Đã làm lại thay đổi Canvas.",
+        );
+      } else {
+        setFeedback(
+          response.status === 409
+            ? "Trang vừa thay đổi. Kiểm tra lại sau khi đồng bộ."
+            : "Không thể áp dụng lịch sử với quyền hoặc nội dung hiện tại.",
+        );
+      }
+      await onSaved().catch(() => undefined);
+    } catch {
+      if (pendingAppearance.current) {
+        setAppearancePending(true);
+        setFeedback(
+          "Chưa xác nhận được thay đổi. Hãy thử lại đúng lệnh lịch sử.",
+        );
+      } else {
+        setFeedback("Không thể kiểm tra quyền sửa lớp. Lịch sử vẫn được giữ.");
+      }
+    } finally {
+      window.clearInterval(timer);
+      if (lease) await lease.release().catch(() => false);
+      setAppearanceBusy(false);
+      setSaving(false);
+    }
+  };
+
+  const changeSlotPhoto = async (request: SlotPhotoRequest) => {
+    if (slotSaving || hasUnsubmittedDrafts || pointerDrag.current) return;
+    const reverse = request.direction !== "replace";
+    const source = request.direction === "undo" ? undoHistory : redoHistory;
+    const previous = source.current.at(-1);
+    if (
+      reverse &&
+      (previous?.kind !== "slot-photo" ||
+        previous.commandId !== request.reverseCommandId)
+    )
+      return;
+    setSlotSaving(true);
+    setFeedback("");
+    const result = await submitSlotPhoto(bookId, pageId, request);
+    try {
+      if (result === "unconfirmed") {
+        setPendingSlot(request);
+        setFeedback(
+          "Chưa xác nhận được ảnh. Hãy thử lại đúng thao tác đã gửi.",
+        );
+        return;
+      }
+      if (result === "busy") {
+        setFeedback("Ô đang được chỉnh sửa ở phiên khác. Hãy thử lại sau.");
+        return;
+      }
+      setPendingSlot(null);
+      if (result !== "saved") {
+        setFeedback(
+          result === "conflict"
+            ? "Ô hoặc trang đã thay đổi. Hãy kiểm tra lại sau khi đồng bộ."
+            : "Không thể dùng ảnh này. Kiểm tra quyền sửa ô và quyền xem ảnh của người đọc.",
+        );
+        await onSaved().catch(() => undefined);
+        return;
+      }
+      const entry: SlotHistoryEntry = {
+        kind: "slot-photo",
+        commandId: request.commandId,
+        elementId: request.elementId,
+      };
+      if (request.direction === "replace") {
+        recordHistory(entry);
+      } else {
+        const destination =
+          request.direction === "undo" ? redoHistory : undoHistory;
+        source.current.pop();
+        destination.current = [...destination.current, entry].slice(-100);
+        syncHistoryAvailability();
+      }
+      setFeedback(
+        request.direction === "replace"
+          ? "Đã cập nhật ảnh trong ô."
+          : request.direction === "undo"
+            ? "Đã hoàn tác thay đổi ảnh."
+            : "Đã làm lại thay đổi ảnh.",
+      );
+      await onSaved().catch(() => undefined);
+    } finally {
+      setSlotSaving(false);
+    }
+  };
+
   const applyHistory = async (direction: "undo" | "redo") => {
     if (editorBusy) return;
     const source =
       direction === "undo" ? undoHistory.current : redoHistory.current;
     const entry = source.at(-1);
     if (!entry) return;
+    if (entry.kind === "slot-photo") {
+      await changeSlotPhoto({
+        elementId: entry.elementId,
+        direction,
+        expectedVersion: pageVersion,
+        commandId: crypto.randomUUID(),
+        reverseCommandId: entry.commandId,
+      });
+      return;
+    }
+    if (entry.kind === "appearance") {
+      await applyAppearance(entry, direction);
+      return;
+    }
     if (entry.kind === "copy") {
       if (hasUnsubmittedDrafts) {
         setFeedback(
@@ -1424,107 +1788,30 @@ export default function PhotobookAdvancedLayoutEditor({
         setFeedback("Không thể đọc trang hiện tại để hoàn tác an toàn.");
         return;
       }
-      if (entry.kind === "delete") {
-        const currentRaw = currentValues.find(
-          (value) => isElement(value) && value.id === entry.elementId,
-        );
+      if (entry.kind === "delete" || entry.kind === "create") {
+        if (hasUnsubmittedDrafts || pointerDrag.current) {
+          setFeedback(
+            "Hãy lưu hoặc bỏ bản nháp trước khi áp dụng lịch sử lớp.",
+          );
+          return;
+        }
         if (
-          direction === "undo"
-            ? currentRaw !== undefined
-            : currentRaw === undefined ||
-              JSON.stringify(currentRaw) !==
-                JSON.stringify(entry.elementPayload)
+          !matchesLayerHistory(entry, direction, currentValues, page.version)
         ) {
+          source.pop();
+          syncHistoryAvailability();
           setFeedback(
             "Lớp đã thay đổi ở nơi khác. Không thể áp dụng lịch sử cũ một cách an toàn.",
           );
+          await onSaved();
           return;
         }
-        historyLayoutLease = new ElementEditLeaseClient(
-          bookId,
-          pageId,
-          entry.elementId,
-        );
-        const acquired = await historyLayoutLease.acquire();
-        if (acquired.kind !== "acquired") {
-          setFeedback(
-            acquired.kind === "busy"
-              ? "Lớp đang được chỉnh sửa ở phiên khác. Lịch sử vẫn được giữ."
-              : "Không thể lấy quyền sửa lớp để áp dụng lịch sử. Lịch sử vẫn được giữ.",
-          );
-          return;
-        }
-        historyLeaseRenewal = window.setInterval(() => {
-          void historyLayoutLease?.renew().catch(() => undefined);
-        }, 5_000);
-        const leaseToken = historyLayoutLease.heldToken;
-        if (!leaseToken) {
-          setFeedback("Quyền sửa lớp đã hết hiệu lực. Lịch sử vẫn được giữ.");
-          return;
-        }
-        const commandId = crypto.randomUUID();
-        const endpoint =
-          direction === "undo"
-            ? `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/restore`
-            : `/api/photobooks/${encodeURIComponent(bookId)}/pages/${encodeURIComponent(pageId)}/elements/${encodeURIComponent(entry.elementId)}`;
-        const response = await fetch(endpoint, {
-          method: direction === "undo" ? "POST" : "DELETE",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(
-            direction === "undo"
-              ? {
-                  commandId,
-                  expectedVersion: page.version,
-                  deleteCommandId: entry.deleteCommandId,
-                  elementId: entry.elementId,
-                  confirmed: true,
-                  leaseToken,
-                }
-              : {
-                  commandId,
-                  expectedVersion: page.version,
-                  confirmed: true,
-                  leaseToken,
-                },
-          ),
+        await submitLayerRequest({
+          entry,
+          direction,
+          expectedVersion: page.version,
+          commandId: crypto.randomUUID(),
         });
-        if (historyLeaseRenewal !== null) {
-          window.clearInterval(historyLeaseRenewal);
-          historyLeaseRenewal = null;
-        }
-        await historyLayoutLease.release().catch(() => false);
-        historyLayoutLease = null;
-        if (!response.ok) {
-          if (response.status === 409) await onSaved();
-          setFeedback(
-            response.status === 409
-              ? "Trang vừa thay đổi trong lúc hoàn tác. Đã tải lại; lịch sử được giữ."
-              : "Không thể lưu thao tác hoàn tác. Lịch sử vẫn được giữ để thử lại.",
-          );
-          return;
-        }
-        if (direction === "redo") {
-          const receipt = (await response.json()) as { commandId?: unknown };
-          if (typeof receipt.commandId !== "string") {
-            setFeedback(
-              "Không xác minh được lệnh xóa mới để hoàn tác an toàn.",
-            );
-            return;
-          }
-          entry.deleteCommandId = receipt.commandId;
-        }
-        await onSaved();
-        source.pop();
-        if (direction === "undo")
-          redoHistory.current = [...redoHistory.current, entry].slice(-100);
-        else undoHistory.current = [...undoHistory.current, entry].slice(-100);
-        syncHistoryAvailability();
-        setFeedback(
-          direction === "undo"
-            ? "Đã khôi phục lớp Canvas."
-            : "Đã làm lại thao tác xóa.",
-        );
         return;
       }
       const currentElement = getElements(currentValues).find(
@@ -1643,18 +1930,13 @@ export default function PhotobookAdvancedLayoutEditor({
         return;
       }
       await onSaved();
-      setLayouts((current) => ({
-        ...current,
-        [entry.elementId]: target.layout,
-      }));
-      setRotations((current) => ({
-        ...current,
-        [entry.elementId]: target.rotation,
-      }));
-      if (entry.kind === "crop")
-        setImageCropDrafts((current) => ({
+      // A successful history command is already durable. The parent defers
+      // its refresh until saving ends. Recreating drafts here would leave the
+      // editor dirty against the old props and prevent that refresh forever.
+      if (entry.kind === "layout")
+        setSavedLayouts((current) => ({
           ...current,
-          [entry.elementId]: target.crop ?? { zoom: 1, x: 0, y: 0 },
+          [entry.elementId]: target.layout,
         }));
       source.pop();
       if (direction === "undo")
@@ -1707,7 +1989,10 @@ export default function PhotobookAdvancedLayoutEditor({
           ...(replace ? { replace: true } : {}),
         };
     if (!command) return;
-    if (!retry) pendingStickerRequest.current = command;
+    if (!retry) {
+      originalSticker.current = replace ? selected.emoji : undefined;
+      pendingStickerRequest.current = command;
+    }
     setStickerSaving(true);
     setFeedback("");
     try {
@@ -1748,7 +2033,23 @@ export default function PhotobookAdvancedLayoutEditor({
       pendingStickerRequest.current = null;
       setStickerPending(false);
       setSelectedId(command.elementId);
-      setFeedback(isReplacement ? "Đã thay sticker." : "Đã thêm sticker vào trang.");
+      if (!isReplacement)
+        recordHistory({
+          kind: "create",
+          elementId: command.elementId,
+          createdVersion: command.expectedVersion + 1,
+        });
+      const before = originalSticker.current;
+      if (isReplacement && before && before !== command.emoji) {
+        recordHistory({
+          kind: "appearance",
+          elementId: command.elementId,
+          change: { kind: "sticker", before, after: command.emoji },
+        });
+      }
+      setFeedback(
+        isReplacement ? "Đã thay sticker." : "Đã thêm sticker vào trang.",
+      );
       await onSaved();
     } catch {
       setStickerPending(true);
@@ -1845,6 +2146,11 @@ export default function PhotobookAdvancedLayoutEditor({
       pendingTextElementRequest.current = null;
       setTextElementPending(false);
       setSelectedId(command.elementId);
+      recordHistory({
+        kind: "create",
+        elementId: command.elementId,
+        createdVersion: command.expectedVersion + 1,
+      });
       setNewText("Văn bản mới");
       setFeedback("Đã thêm văn bản vào trang.");
       await onSaved();
@@ -1922,6 +2228,11 @@ export default function PhotobookAdvancedLayoutEditor({
       pendingShapeRequest.current = null;
       setShapePending(false);
       setSelectedId(command.elementId);
+      recordHistory({
+        kind: "create",
+        elementId: command.elementId,
+        createdVersion: command.expectedVersion + 1,
+      });
       setFeedback("Đã thêm hình vào trang.");
       await onSaved();
     } catch {
@@ -2024,19 +2335,23 @@ export default function PhotobookAdvancedLayoutEditor({
       renewalTimer = window.setInterval(() => {
         void lease.renew().catch(() => false);
       }, 5_000);
-      if (!request.sent) {
-        const current = await readCurrentLayoutTarget(
-          bookId,
-          pageId,
-          request.elementId,
+      // A deleted image can still be leased for recovery. Confirm the image
+      // is live before retrying a style command, without rebasing a sent request.
+      const current = await readCurrentLayoutTarget(
+        bookId,
+        pageId,
+        request.elementId,
+      );
+      if (!current || (request.sent && current.element?.type !== "image")) {
+        setImageStylePending(true);
+        setFeedback(
+          current
+            ? "Không thể xác nhận quyền sửa ảnh. Ảnh đã bị gỡ. Bản chỉnh sửa vẫn được giữ."
+            : "Không thể kiểm tra kiểu ảnh mới nhất. Bản chỉnh sửa vẫn được giữ.",
         );
-        if (!current) {
-          setImageStylePending(true);
-          setFeedback(
-            "Không thể kiểm tra kiểu ảnh mới nhất. Bản chỉnh sửa vẫn được giữ.",
-          );
-          return;
-        }
+        return;
+      }
+      if (!request.sent) {
         const latest = current.element;
         if (
           !latest ||
@@ -2259,7 +2574,7 @@ export default function PhotobookAdvancedLayoutEditor({
           pendingShapeStyleRequest.current = null;
           setShapeStylePending(false);
           setFeedback(
-            "Kiểu hình đã thay đổi ở nơi khác. Bản chỉnh sửa của bạn được giữ; hãy kiểm tra trước khi lưu.",
+            "Kiểu hình đã thay đổi ở nơi khác. Bản chỉnh sửa của bạn được giữ. Bỏ thay đổi kiểu chữ để đọc lại trang.",
           );
           return;
         }
@@ -2305,6 +2620,16 @@ export default function PhotobookAdvancedLayoutEditor({
         delete next[elementId];
         return next;
       });
+      const { fillColor, borderColor, borderWidth, opacity } = request.command;
+      recordHistory({
+        kind: "appearance",
+        elementId,
+        change: {
+          kind: "style",
+          before: request.baseline,
+          after: { fillColor, borderColor, borderWidth, opacity },
+        },
+      });
       setFeedback("Đã lưu kiểu hình.");
       await releaseLease();
       await onSaved();
@@ -2317,7 +2642,10 @@ export default function PhotobookAdvancedLayoutEditor({
     }
   };
 
-  const submitBackground = async (choice: PhotobookBackground | null, retry = false) => {
+  const submitBackground = async (
+    choice: PhotobookBackground | null,
+    retry = false,
+  ) => {
     if (imageStyleSaving || imageStylePending) return;
     if (backgroundSaving || (!retry && backgroundPending)) return;
     const command = retry
@@ -2329,7 +2657,11 @@ export default function PhotobookAdvancedLayoutEditor({
           confirmed: true as const,
         };
     if (!command) return;
-    if (!retry) pendingBackgroundRequest.current = command;
+    if (!retry) {
+      originalBackground.current = (background ??
+        null) as PhotobookBackground | null;
+      pendingBackgroundRequest.current = command;
+    }
     setBackgroundSaving(true);
     setFeedback("");
     try {
@@ -2361,10 +2693,15 @@ export default function PhotobookAdvancedLayoutEditor({
       }
       pendingBackgroundRequest.current = null;
       setBackgroundPending(false);
-      setBackgroundSelection({
-        version: pageVersion + 1,
-        background: command.background,
-      });
+      const before = originalBackground.current;
+      if (!sameBackground(before, command.background)) {
+        recordHistory({
+          kind: "appearance",
+          elementId: pageId,
+          change: { kind: "background", before, after: command.background },
+        });
+      }
+      setBackgroundSelection(null);
       setFeedback(
         command.background ? "Đã lưu nền trang." : "Đã xóa nền tùy chỉnh.",
       );
@@ -2419,7 +2756,10 @@ export default function PhotobookAdvancedLayoutEditor({
       pendingTypographyRequest.current = {
         elementId,
         command,
-        baseline: { ...(selected.typography ?? DEFAULT_PHOTOBOOK_TYPOGRAPHY) },
+        baseline:
+          typographyDrafts[selected.id]?.baseline ??
+          selected.typography ??
+          DEFAULT_PHOTOBOOK_TYPOGRAPHY,
         sent: false,
       };
     }
@@ -2524,10 +2864,16 @@ export default function PhotobookAdvancedLayoutEditor({
       }
       pendingTypographyRequest.current = null;
       setTypographyPending(false);
-      setTypographyDrafts((current) => {
-        const next = { ...current };
-        delete next[elementId];
-        return next;
+      discardTypography(elementId);
+      const { fontFamily, fontSize, color, textAlign } = request.command;
+      recordHistory({
+        kind: "appearance",
+        elementId,
+        change: {
+          kind: "typography",
+          before: request.baseline,
+          after: { fontFamily, fontSize, color, textAlign },
+        },
       });
       setFeedback("Đã lưu kiểu chữ.");
       await releaseLease();
@@ -3070,35 +3416,92 @@ export default function PhotobookAdvancedLayoutEditor({
       className={styles.section}
       aria-labelledby={`advanced-layout-${pageId}`}
     >
-      <h2 id={`advanced-layout-${pageId}`}>Bố cục nâng cao</h2>
-      <p className={styles.help}>
-        Chọn chữ, ảnh hoặc sticker để di chuyển bằng cách kéo. Kéo nút ở góc để
-        đổi kích thước; vị trí có thể tràn khỏi mép trang.
-      </p>
+      <h2 id={`advanced-layout-${pageId}`}>
+        {simple ? "Chỉnh sửa theo mẫu" : "Bố cục nâng cao"}
+      </h2>
+      <div className={styles.historyActions}>
+        <button
+          type="button"
+          disabled={editorDirty}
+          onClick={() => {
+            setSelectedId(null);
+            setMobileToolsOpen(false);
+            setFeedback("");
+            onModeChange(!simple);
+          }}
+        >
+          {simple ? "Mở bố cục nâng cao" : "Chỉnh sửa theo mẫu"}
+        </button>
+      </div>
+      {pendingSlot && (
+        <div className={styles.historyActions}>
+          <button
+            type="button"
+            disabled={slotSaving}
+            onClick={() => void changeSlotPhoto(pendingSlot)}
+          >
+            Thử lại đúng lệnh đổi ảnh
+          </button>
+          <button
+            type="button"
+            disabled={slotSaving}
+            onClick={() => {
+              if (
+                !window.confirm(
+                  "Ảnh có thể đã được lưu. Bỏ lệnh chờ và đồng bộ trang?",
+                )
+              )
+                return;
+              if (pendingSlot.direction !== "replace") {
+                const stack =
+                  pendingSlot.direction === "undo" ? undoHistory : redoHistory;
+                stack.current = stack.current.filter(
+                  (item) =>
+                    item.kind !== "slot-photo" ||
+                    item.commandId !== pendingSlot.reverseCommandId,
+                );
+                syncHistoryAvailability();
+              }
+              setPendingSlot(null);
+              void onSaved();
+            }}
+          >
+            Bỏ lệnh chờ đổi ảnh
+          </button>
+        </div>
+      )}
+      {!simple && (
+        <>
+          <p className={styles.help}>
+            Chọn chữ, ảnh hoặc sticker để di chuyển bằng cách kéo. Kéo nút ở góc
+            để đổi kích thước; vị trí có thể tràn khỏi mép trang.
+          </p>
 
-      <CanvasCopyControls
-        bookId={bookId}
-        pageId={pageId}
-        elements={elements}
-        selectedId={selectedId}
-        clipboard={clipboard}
-        onClipboardChange={onClipboardChange}
-        disabled={editorDirty}
-        onBusyChange={setCopyBusy}
-        onSaved={onSaved}
-        onInserted={(elementId, commandId, copiedElement) => {
-          const snapshot = snapshotElement(copiedElement);
-          recordHistory({
-            elementId,
-            kind: "copy",
-            before: snapshot,
-            after: snapshot,
-            copyCommandId: commandId,
-            copyHistoryVersion: 1,
-          });
-          setSelectedId(elementId);
-        }}
-      />
+          <CanvasCopyControls
+            bookId={bookId}
+            pageId={pageId}
+            elements={elements}
+            selectedId={selectedId}
+            clipboard={clipboard}
+            onClipboardChange={onClipboardChange}
+            disabled={editorDirty}
+            onBusyChange={setCopyBusy}
+            onSaved={onSaved}
+            onInserted={(elementId, commandId, copiedElement) => {
+              const snapshot = snapshotElement(copiedElement);
+              recordHistory({
+                elementId,
+                kind: "copy",
+                before: snapshot,
+                after: snapshot,
+                copyCommandId: commandId,
+                copyHistoryVersion: 1,
+              });
+              setSelectedId(elementId);
+            }}
+          />
+        </>
+      )}
       {copyHistoryPending && (
         <>
           <button
@@ -3135,8 +3538,98 @@ export default function PhotobookAdvancedLayoutEditor({
           </button>
         </>
       )}
+      {layerPending && (
+        <>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => {
+              if (pendingLayer.current)
+                void submitLayerRequest(pendingLayer.current);
+            }}
+          >
+            Thử lại đúng lệnh thay đổi lớp
+          </button>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => {
+              if (
+                !window.confirm(
+                  "Thay đổi có thể đã được lưu. Bỏ lệnh đang chờ và đồng bộ trang?",
+                )
+              )
+                return;
+              const request = pendingLayer.current;
+              if (!request) return;
+              if (request.direction !== "delete") {
+                const stack =
+                  request.direction === "undo" ? undoHistory : redoHistory;
+                stack.current = stack.current.filter(
+                  (item) => item !== request.entry,
+                );
+              }
+              pendingLayer.current = null;
+              setLayerPending(false);
+              syncHistoryAvailability();
+              void onSaved();
+            }}
+          >
+            Bỏ lệnh thay đổi lớp đang chờ
+          </button>
+        </>
+      )}
+      {appearancePending && (
+        <>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => {
+              const request = pendingAppearance.current;
+              if (request)
+                void applyAppearance(request.entry, request.direction);
+            }}
+          >
+            Thử lại đúng lệnh lịch sử kiểu và nền
+          </button>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => {
+              if (
+                !window.confirm(
+                  "Lệnh có thể đã được lưu. Bỏ thao tác đang chờ và đồng bộ trang?",
+                )
+              )
+                return;
+              const request = pendingAppearance.current;
+              if (!request) return;
+              const stack =
+                request.direction === "undo" ? undoHistory : redoHistory;
+              stack.current = stack.current.filter(
+                (item) => item !== request.entry,
+              );
+              pendingAppearance.current = null;
+              setAppearancePending(false);
+              syncHistoryAvailability();
+              void onSaved();
+            }}
+          >
+            Bỏ lệnh lịch sử kiểu và nền đang chờ
+          </button>
+        </>
+      )}
       <div
-        inert={copyBusy || copyHistoryPending}
+        inert={
+          pendingSlot !== null ||
+          slotSaving ||
+          copyBusy ||
+          copyHistoryPending ||
+          appearancePending ||
+          appearanceBusy ||
+          layerBusy ||
+          layerPending
+        }
         style={{ display: "contents" }}
       >
         <div
@@ -3149,7 +3642,7 @@ export default function PhotobookAdvancedLayoutEditor({
             aria-label="Hoàn tác Canvas"
             onClick={() => void applyHistory("undo")}
             disabled={
-              !historyAvailability.canUndo ||
+              !allowsHistory(historyAvailability.undo) ||
               editorBusy ||
               saving ||
               pending ||
@@ -3172,7 +3665,7 @@ export default function PhotobookAdvancedLayoutEditor({
             aria-label="Làm lại Canvas"
             onClick={() => void applyHistory("redo")}
             disabled={
-              !historyAvailability.canRedo ||
+              !allowsHistory(historyAvailability.redo) ||
               editorBusy ||
               saving ||
               pending ||
@@ -3191,7 +3684,50 @@ export default function PhotobookAdvancedLayoutEditor({
             Làm lại
           </button>
         </div>
-        <div className={styles.mobileTools}>
+        {simple && (
+          <>
+            <SimpleSlots
+              slots={slots}
+              selectedId={selectedId}
+              disabled={editorDirty}
+              onSelect={setSelectedId}
+              orientation={orientation}
+              background={background}
+              elements={elements.map((value) =>
+                canvasTextId &&
+                isElement(value) &&
+                value.id === canvasTextId &&
+                liveText?.value !== undefined
+                  ? { ...value, text: liveText.value }
+                  : value,
+              )}
+            />
+            {selectedSlot?.kind === "photo" && (
+              <PhotobookPageMedia
+                key={selectedSlot.id}
+                bookId={bookId}
+                pageId={pageId}
+                pageVersion={pageVersion}
+                elements={elements}
+                canEdit={!editorDirty}
+                onPlaced={onSaved}
+                slot={{
+                  label: selectedSlot.label,
+                  onChoose: (mediaId, variantId) =>
+                    changeSlotPhoto({
+                      direction: "replace",
+                      commandId: crypto.randomUUID(),
+                      elementId: selectedSlot.id,
+                      mediaId,
+                      variantId,
+                      expectedVersion: pageVersion,
+                    }),
+                }}
+              />
+            )}
+          </>
+        )}
+        <div className={styles.mobileTools} style={advancedOnly}>
           <button
             ref={mobileToolsToggleRef}
             type="button"
@@ -3249,7 +3785,9 @@ export default function PhotobookAdvancedLayoutEditor({
                   : "Sticker cơ bản"}
               </h3>
               {selected?.type === "sticker" && (
-                <p>Vị trí, kích thước và thứ tự lớp của sticker được giữ nguyên.</p>
+                <p>
+                  Vị trí, kích thước và thứ tự lớp của sticker được giữ nguyên.
+                </p>
               )}
               <div className={styles.stickerChoices}>
                 {STICKERS.map((sticker) => (
@@ -3445,16 +3983,20 @@ export default function PhotobookAdvancedLayoutEditor({
               <button
                 type="button"
                 onClick={() => void submitBackground(backgroundDraft)}
-                disabled={backgroundSaving || backgroundPending || !backgroundDraft}
+                disabled={
+                  backgroundSaving || backgroundPending || !backgroundDraft
+                }
               >
                 {backgroundSaving ? "Đang lưu nền…" : "Lưu nền trang"}
               </button>
               <div role="group" aria-label="Mẫu nền trang">
-                {([
-                  ["dots", "Chấm"],
-                  ["grid", "Lưới"],
-                  ["stripes", "Sọc"],
-                ] as const).map(([pattern, label]) => (
+                {(
+                  [
+                    ["dots", "Chấm"],
+                    ["grid", "Lưới"],
+                    ["stripes", "Sọc"],
+                  ] as const
+                ).map(([pattern, label]) => (
                   <button
                     type="button"
                     key={pattern}
@@ -3479,23 +4021,25 @@ export default function PhotobookAdvancedLayoutEditor({
                   </button>
                 ))}
               </div>
-              {selected?.type === "image" && typeof selected.mediaId === "string" && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setBackgroundSelection({
-                      version: pageVersion,
-                      background: {
-                        type: "image",
-                        mediaId: selected.mediaId!,
-                      },
-                    })
-                  }
-                  disabled={backgroundSaving}
-                >
-                  Dùng ảnh đang chọn làm nền
-                </button>
-              )}
+              {!simple &&
+                selected?.type === "image" &&
+                typeof selected.mediaId === "string" && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setBackgroundSelection({
+                        version: pageVersion,
+                        background: {
+                          type: "image",
+                          mediaId: selected.mediaId!,
+                        },
+                      })
+                    }
+                    disabled={backgroundSaving}
+                  >
+                    Dùng ảnh đang chọn làm nền
+                  </button>
+                )}
               <button
                 type="button"
                 onClick={() => void submitBackground(null)}
@@ -3519,6 +4063,7 @@ export default function PhotobookAdvancedLayoutEditor({
         </div>
         <div
           className={styles.canvasNavigation}
+          style={advancedOnly}
           role="group"
           aria-label="Điều hướng Canvas"
         >
@@ -3552,7 +4097,7 @@ export default function PhotobookAdvancedLayoutEditor({
             Vừa trang
           </button>
         </div>
-        <div className={styles.canvasViewport}>
+        <div className={styles.canvasViewport} style={advancedOnly}>
           <div
             ref={canvasRef}
             className={`${styles.canvas} ${orientation === "landscape" ? styles.landscape : styles.portrait}`}
@@ -3611,9 +4156,14 @@ export default function PhotobookAdvancedLayoutEditor({
                   {element.type === "text" ? (
                     <span
                       className={styles.textElement}
-                      style={typographyDrafts[element.id] ?? element.typography}
+                      style={
+                        typographyDrafts[element.id]?.value ??
+                        element.typography
+                      }
                     >
-                      {element.id === canvasTextId ? liveText?.value ?? element.text : element.text}
+                      {element.id === canvasTextId
+                        ? (liveText?.value ?? element.text)
+                        : element.text}
                     </span>
                   ) : element.type === "sticker" ? (
                     <span
@@ -3678,6 +4228,7 @@ export default function PhotobookAdvancedLayoutEditor({
         </div>
         <div
           className={styles.layers}
+          style={advancedOnly}
           role="group"
           aria-label="Các lớp trên trang"
         >
@@ -3776,7 +4327,10 @@ export default function PhotobookAdvancedLayoutEditor({
           ))}
         </div>
         {canvasTextId && selected && (
-          <fieldset className={styles.controls} disabled={saving || transformSaving || stateSaving}>
+          <fieldset
+            className={styles.controls}
+            disabled={saving || transformSaving || stateSaving}
+          >
             <legend>Chỉnh sửa nội dung văn bản</legend>
             <label>
               Nội dung lớp văn bản
@@ -3788,22 +4342,47 @@ export default function PhotobookAdvancedLayoutEditor({
                 onChange={(event) => liveText?.change(event.target.value)}
               />
             </label>
-            <p role="status" data-canvas-text-status={
-              textEditPending ? "error" : textEditSaving ? "saving" : liveText?.ready ? "saved" : "connecting"
-            }>
-              {textEditPending ? "Chưa xác nhận được thay đổi." :
-                liveText?.denied ? "Không thể sửa lớp này. Hãy tải lại trang." :
-                liveText?.offline ? "Đã mất kết nối. Bản nháp được giữ trên thiết bị này." :
-                textEditSaving ? "Đang lưu văn bản…" :
-                liveText?.ready ? "Đã lưu văn bản." : "Đang đồng bộ văn bản…"}
+            <p
+              role="status"
+              data-canvas-text-status={
+                textEditPending
+                  ? "error"
+                  : textEditSaving
+                    ? "saving"
+                    : liveText?.ready
+                      ? "saved"
+                      : "connecting"
+              }
+            >
+              {textEditPending
+                ? "Chưa xác nhận được thay đổi."
+                : liveText?.denied
+                  ? "Không thể sửa lớp này. Hãy tải lại trang."
+                  : liveText?.offline
+                    ? "Đã mất kết nối. Bản nháp được giữ trên thiết bị này."
+                    : textEditSaving
+                      ? "Đang lưu văn bản…"
+                      : liveText?.ready
+                        ? "Đã lưu văn bản."
+                        : "Đang đồng bộ văn bản…"}
             </p>
-            <button type="button" disabled={!liveText?.ready || !liveText.history?.canUndo()}
-              onClick={() => liveText?.history?.undo()}>Hoàn tác chữ của tôi</button>
-            <button type="button" disabled={!liveText?.ready || !liveText.history?.canRedo()}
-              onClick={() => liveText?.history?.redo()}>Làm lại chữ của tôi</button>
+            <button
+              type="button"
+              disabled={!liveText?.ready || !liveText.history?.canUndo()}
+              onClick={() => liveText?.history?.undo()}
+            >
+              Hoàn tác chữ của tôi
+            </button>
+            <button
+              type="button"
+              disabled={!liveText?.ready || !liveText.history?.canRedo()}
+              onClick={() => liveText?.history?.redo()}
+            >
+              Làm lại chữ của tôi
+            </button>
           </fieldset>
         )}
-        {selected?.type === "image" && (
+        {!simple && selected?.type === "image" && (
           <fieldset
             className={styles.controls}
             disabled={editorBusy || selected.locked}
@@ -3889,7 +4468,7 @@ export default function PhotobookAdvancedLayoutEditor({
             </button>
           </fieldset>
         )}
-        {selected?.type === "image" && selectedImageCrop && (
+        {!simple && selected?.type === "image" && selectedImageCrop && (
           <fieldset
             className={styles.controls}
             disabled={
@@ -4001,7 +4580,7 @@ export default function PhotobookAdvancedLayoutEditor({
             )}
           </fieldset>
         )}
-        {selected?.type === "shape" && (
+        {!simple && selected?.type === "shape" && (
           <fieldset
             className={styles.controls}
             disabled={
@@ -4125,14 +4704,10 @@ export default function PhotobookAdvancedLayoutEditor({
               <select
                 value={selectedTypography.fontFamily}
                 onChange={(event) =>
-                  setTypographyDrafts((current) => ({
-                    ...current,
-                    [selected.id]: {
-                      ...selectedTypography,
-                      fontFamily: event.target
-                        .value as PhotobookTypography["fontFamily"],
-                    },
-                  }))
+                  editTypography({
+                    fontFamily: event.target
+                      .value as PhotobookTypography["fontFamily"],
+                  })
                 }
               >
                 {PHOTOBOOK_FONT_FAMILIES.map((family) => (
@@ -4151,13 +4726,7 @@ export default function PhotobookAdvancedLayoutEditor({
                 step={1}
                 value={selectedTypography.fontSize}
                 onChange={(event) =>
-                  setTypographyDrafts((current) => ({
-                    ...current,
-                    [selected.id]: {
-                      ...selectedTypography,
-                      fontSize: Number(event.target.value),
-                    },
-                  }))
+                  editTypography({ fontSize: Number(event.target.value) })
                 }
               />
             </label>
@@ -4167,13 +4736,7 @@ export default function PhotobookAdvancedLayoutEditor({
                 type="color"
                 value={selectedTypography.color}
                 onChange={(event) =>
-                  setTypographyDrafts((current) => ({
-                    ...current,
-                    [selected.id]: {
-                      ...selectedTypography,
-                      color: event.target.value,
-                    },
-                  }))
+                  editTypography({ color: event.target.value })
                 }
               />
             </label>
@@ -4182,14 +4745,10 @@ export default function PhotobookAdvancedLayoutEditor({
               <select
                 value={selectedTypography.textAlign}
                 onChange={(event) =>
-                  setTypographyDrafts((current) => ({
-                    ...current,
-                    [selected.id]: {
-                      ...selectedTypography,
-                      textAlign: event.target
-                        .value as PhotobookTypography["textAlign"],
-                    },
-                  }))
+                  editTypography({
+                    textAlign: event.target
+                      .value as PhotobookTypography["textAlign"],
+                  })
                 }
               >
                 <option value="left">Trái</option>
@@ -4212,9 +4771,23 @@ export default function PhotobookAdvancedLayoutEditor({
             >
               {typographySaving ? "Đang lưu kiểu chữ…" : "Lưu kiểu chữ"}
             </button>
+            {typographyDrafts[selected.id] && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!window.confirm("Bỏ thay đổi kiểu chữ và đọc lại trang?"))
+                    return;
+                  discardTypography(selected.id);
+                  setFeedback("");
+                  void onSaved();
+                }}
+              >
+                Bỏ thay đổi kiểu chữ
+              </button>
+            )}
           </fieldset>
         )}
-        {selected && selectedLayout && (
+        {!simple && selected && selectedLayout && (
           <fieldset
             className={styles.controls}
             disabled={
@@ -4275,7 +4848,7 @@ export default function PhotobookAdvancedLayoutEditor({
             </button>
           </fieldset>
         )}
-        {selected && selectedRotation !== null && (
+        {!simple && selected && selectedRotation !== null && (
           <fieldset
             className={styles.controls}
             disabled={
@@ -4491,11 +5064,20 @@ export default function PhotobookAdvancedLayoutEditor({
         )}
         {liveText?.failed.map((item) => (
           <div key={item.key} role="alert">
-            <label>Văn bản chưa xác nhận<textarea readOnly value={item.draft} /></label>
-            <button type="button" onClick={item.retry} disabled={liveText.offline}>
+            <label>
+              Văn bản chưa xác nhận
+              <textarea readOnly value={item.draft} />
+            </label>
+            <button
+              type="button"
+              onClick={item.retry}
+              disabled={liveText.offline}
+            >
               Thử lại lần lưu văn bản
             </button>
-            <button type="button" onClick={item.discard}>Bỏ bản nháp chưa xác nhận</button>
+            <button type="button" onClick={item.discard}>
+              Bỏ bản nháp chưa xác nhận
+            </button>
           </div>
         ))}
         {typographyPending && selected && (

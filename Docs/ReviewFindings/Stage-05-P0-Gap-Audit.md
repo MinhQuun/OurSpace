@@ -1,6 +1,44 @@
 # Stage 05 — remaining approved P0 scope audit
 
-## Current checkpoint — 2026-12-18 template follow-up
+## Current checkpoint — 2026-12-21 — Stage 05 completion
+
+Stage 05 is **DONE**. All 121 Stage 05 and related M01 tasks are done. Three independent read-only reviewers accepted the 13 previously open task scopes on source `7234373a227655bb63e678c741c4f323352237fa`, including element-level Yjs text collaboration. REV-0034/0035/0036 were independently checked against current retry and expiry regressions. All 17 Stage 05 findings are `VERIFIED_FIXED`. Quality #728 passed all 38 steps on the exact source SHA. CI-tested source checkpoint `5174a37d9b28b15edc6d68a84380199e0a0cedb1` was verified on local and remote master, and Quality #732 passed all 39 steps on that SHA.
+
+[Individual decisions](History/2026-12-19.md#individual-decisions-on-quality-718) now cover Diary authoring, orientation, multi-select picker and canvas copy. The [registration history regression](History/2026-12-19.md#creation-time-permission-history) reproduced on both signatures.
+
+The [implementation checks](History/2026-12-19.md) include actual image delivery and denial after revocation. Viewer activity was checked in PostgreSQL. The independent role-matrix review was completed on 2026-12-21 and is recorded in Knowns.
+
+### Resolved work by Knowns task
+
+The 114 tagged tasks plus five PB-11 tasks and two additional M01 tasks make 121 unique tasks. The latest Knowns query confirms every one is done. Three independent reviewers separately inspected all 13 task scopes that were open at the prior checkpoint. Their individual decisions, tied to source and test evidence, are recorded in Knowns.
+
+| Work | Knowns | Final disposition on `7234373a` |
+| --- | --- | --- |
+| Selection presence | OS-02C158 | ACCEPT. Per-tab identity, same-Book visibility, disconnect and revoke checked in E2E and presence probe. |
+| Publish readiness | OS-0S5FV9 | ACCEPT. Saved and disconnected peer state, Publish blocking and revoke checked. |
+| Reader and PDF sources | OS-1KPFX2 | ACCEPT. Draft/Published selection, current Page/media ACL, revoked backgrounds and non-mutation checked. |
+| Cover and Overview | OS-5W9T7Y | ACCEPT. Private default, explicit grant, Overview projections, cover delivery and revoke checked. |
+| Draft revisions | OS-AE2ZY7 | ACCEPT. Owner-only preview/restore, revision fence, immutable publication and current media ACL checked. |
+| Library | OS-C2Y8JS | ACCEPT. Search, sort, access denial, replay and private duplication checked. |
+| Diary snapshot | OS-DP97R3 | ACCEPT. Destination audience, media consent, replay and independence after source change/trash checked. |
+| Canvas text | OS-M35RJ0 | ACCEPT. Per-element Y.Text merge, persistence, reconnect, personal Undo/Redo, generation fence and revoke checked. |
+| Permission history | OS-VJZ305 | ACCEPT. Creation-time grant history, owner-only projection, revoke, retry and pagination checked. |
+| Backgrounds and stickers | OS-WPBWQF | ACCEPT. ACL-filtered history and restore links, sticker replacement, editor, Reader and PDF checked. |
+| Personal Undo | OS-ATPTAV | ACCEPT. All four ACs. Retry, stale/deleted targets, revocation and peer draft preservation checked. |
+| Simple templates | OS-GSC7NB | ACCEPT. All four ACs. Stable slot bindings, media/text replacement and Advanced preservation checked. |
+| Diary Timeline | OS-XWRYBP | ACCEPT. All five ACs. Search privacy, media ACL, owner history, sharing and Trash Center lifecycle checked. |
+
+Each task has a separate review record in Knowns. No Stage 05 task is left for implementation or review.
+
+### PB-11 checkpoint — 2026-12-18
+
+Quality [#718](https://github.com/MinhQuun/OurSpace/actions/runs/50267199371) passed on `49c74e89f82b09fe57e6247ea1ed3036cf873e03`. Verified docs base `9013c226` on local and remote `master`. Stage 05 remains **IN_PROGRESS**. **17 open** (13 in progress, 4 todo, 0 in review). The 114 tagged tasks plus five PB-11 tasks and two completed M01 tasks (`OS-RZCM4P`, `OS-PSYPXN`) give 121 total, 104 done. The earlier count of 119 omitted the last two. M02 integration tasks owned by Stage 04 are excluded.
+
+PB-02 now includes explicit sharing with Private selected by default. Next work covers M02 image authorization for covers and PB-03 Overview. Current-scope independent review remains open.
+
+The [PB-11 decisions](History/2026-12-18.md#pb-11-acceptance-by-criterion) cover snapshot read, preview, comparison, write fencing and room isolation. They do not close the separate Draft revision history audit.
+
+### Earlier template checkpoint
 
 Local `HEAD` and verified `origin/master` are docs checkpoint `45b8e5f3b9079462cf6ff227f98844248cf61673`; source/test commit `bf803459be9fb4abc8debcd548f0674a02cedbc8` is the exact source covered by Quality #715, which completed SUCCESS. Quality #713 and #714 also passed on their respective earlier SHAs. Current-scope independent review remains pending; Stage 05 remains **IN_PROGRESS**.
 
@@ -61,4 +99,6 @@ The audit does **not** add Photobook video/music, sophisticated animation, comme
 
 Latest exact-source gate checkpoint (2026-12-18): Quality [#715](https://github.com/MinhQuun/OurSpace/actions/runs/50250566569) completed **SUCCESS** on template source/test SHA `bf803459be9fb4abc8debcd548f0674a02cedbc8`, including all workflow gates and cleanup. It verifies the initial-template creation slice only. It does not close any listed P0 implementation group; Stage 05 remains open, particularly arbitrary Advanced canvas text co-editing (`OS-M35RJ0`) and the creation-time cover/share/Overview requirements tracked by `OS-5W9T7Y`.
 
-Current local follow-up for `OS-5W9T7Y` implements explicit create-time `viewer`/`commenter`/`editor` sharing with a Private default, and derives/locks the active partner server-side. Synthetic PostgreSQL integration passed **1/1** and focused authenticated E2E passed desktop/mobile **2/2** on `ourspace_stage05_create_share_20261218`. This worktree is not committed or independently reviewed yet; exact-source CI is still pending. No P0 task or review finding is closed by these local results.
+Source/test commit `d94d45fc975d7a5a46b2b39cdce2e50d87f0933b` now contains the `OS-5W9T7Y` explicit create-time `viewer`/`commenter`/`editor` sharing slice with a Private default, resolving and locking the active partner server-side. Synthetic PostgreSQL integration passed **1/1** and focused authenticated E2E passed desktop/mobile **2/2** on `ourspace_stage05_create_share_20261218`. GitHub confirms the commit is present; exact-source Quality workflow_dispatch and independent review remain pending. No P0 task or review finding is closed.
+
+Quality [#716](https://github.com/MinhQuun/OurSpace/actions/runs/50257655193) completed **FAILURE** after the Photobook privacy/responsive E2E failed; its downstream gates were skipped. The owner/partner cookie correction was committed as `4c7d8ba47dde50e9aed76419575a945201289e9b`. Exact-source Quality [#717](https://github.com/MinhQuun/OurSpace/actions/runs/50263883098) then failed only at mobile canvas deletion: the stale-version API returned HTTP 409; desktop passed and 27 tests passed, 2 skipped, 1 failed. Earlier gates through DB runtime, Storage startup and failure propagation passed; later Diary, recovery/sharing, database/Auth and cleanup gates were skipped. Commit `49c74e89f82b09fe57e6247ea1ed3036cf873e03` updates the test to verify the element survives the conflict refresh and retry once; focused desktop/mobile passed **2/2**. Exact-source Quality [#718](https://github.com/MinhQuun/OurSpace/actions/runs/50267199371) completed **SUCCESS** on the exact commit; all gates and cleanup passed. No task or finding status changes; independent review and remaining P0 work stay open.

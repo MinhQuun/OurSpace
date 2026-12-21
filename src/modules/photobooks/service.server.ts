@@ -30,7 +30,12 @@ export type PhotobookPage = {
   pageOrder: number;
   title: string;
   accessMode?: "inherited" | "private";
-  content: { elements: unknown[]; background?: unknown };
+  content: {
+    elements: unknown[];
+    background?: unknown;
+    templateId?: string;
+    templateSlotIds?: (string | null)[];
+  };
   version: number;
   canManage?: boolean;
 };
@@ -56,6 +61,7 @@ export type PhotobookCreateInput = {
   orientation: "portrait" | "landscape";
   theme?: "classic" | "warm" | "minimal";
   templateId?: string;
+  coverMediaId?: string | null;
   shareRole?: "private" | "viewer" | "commenter" | "editor";
 };
 
@@ -164,6 +170,7 @@ export class PhotobookService {
             "theme",
             "templateId",
             "shareRole",
+            "coverMediaId",
           ].includes(key),
       ) ||
       !uuid(value.commandId) ||
@@ -175,6 +182,7 @@ export class PhotobookService {
       (value.orientation !== "portrait" && value.orientation !== "landscape") ||
       (theme !== "classic" && theme !== "warm" && theme !== "minimal") ||
       (shareRole !== "private" && shareRole !== "viewer" && shareRole !== "commenter" && shareRole !== "editor") ||
+      (value.coverMediaId != null && !uuid(value.coverMediaId)) ||
       !template ||
       !templateFitsOrientation(template, value.orientation)
     )
@@ -182,7 +190,7 @@ export class PhotobookService {
 
     try {
       const result = await this.db.query<{ id: string }>(
-        "SELECT app_internal.register_photobook_with_presentation($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) AS id",
+        "SELECT app_internal.register_photobook_with_presentation($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::uuid) AS id",
         [
           tokenHash,
           value.commandId,
@@ -193,11 +201,15 @@ export class PhotobookService {
           template.id,
           shareRole,
           JSON.stringify(template.elements),
+          value.coverMediaId ?? null,
         ],
       );
       if (!result.rows[0]?.id) throw new AuthProviderError("denied");
       return { id: result.rows[0].id };
     } catch (error) {
+      const reason = databaseFailureReason(error);
+      if (reason === "denied" || reason === "invalid_input")
+        throw new AuthProviderError(reason);
       if (error instanceof AuthProviderError) throw error;
       const code = (error as { code?: string }).code;
       if (code === "22023") throw new AuthProviderError("invalid_input");
@@ -208,7 +220,7 @@ export class PhotobookService {
 
   async list(session: string): Promise<PhotobookSummary[]> {
     const result = await this.db.query<PhotobookSummary>(
-      "SELECT * FROM app_internal.list_photobook_library($1)",
+      "SELECT b.*, app_internal.photobook_presentation($1,b.id,'current') AS presentation FROM app_internal.list_photobook_library($1) b",
       [sessionDigest(session)],
     );
     return result.rows;
@@ -494,7 +506,7 @@ export class PhotobookService {
         has_published: boolean;
 
       }
-    >("SELECT * FROM app_internal.read_photobook_source($1,$2,$3)", [
+    >("SELECT b.*, app_internal.photobook_presentation($1,b.id,b.source) AS presentation FROM app_internal.read_photobook_source($1,$2,$3) b", [
       tokenHash,
       bookId,
       source,
@@ -2704,6 +2716,91 @@ export class PhotobookService {
       if (error instanceof AuthProviderError) throw error;
       const code = (error as { code?: string }).code;
       if (code === "22023") throw new AuthProviderError("invalid_input");
+      if (code === "40001") throw new AuthProviderError("conflict");
+      if (code === "42501") throw new AuthProviderError("denied");
+      throw error;
+    }
+  }
+
+  async replaceSlotPhoto(
+    session: string,
+    bookId: string,
+    pageId: string,
+    input: unknown,
+  ): Promise<{ pageId: string; commandId: string }> {
+    const tokenHash = sessionDigest(session);
+    if (
+      !uuid(bookId) ||
+      !uuid(pageId) ||
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input)
+    ) {
+      throw new AuthProviderError("invalid_input");
+    }
+    const value = input as Record<string, unknown>;
+    if (
+      Object.keys(value).some(
+        (key) =>
+          ![
+            "commandId",
+            "expectedVersion",
+            "elementId",
+            "mediaId",
+            "variantId",
+            "reverseCommandId",
+            "confirmed",
+            "leaseToken",
+          ].includes(key),
+      ) ||
+      !uuid(value.commandId) ||
+      !uuid(value.elementId) ||
+      !Number.isSafeInteger(value.expectedVersion) ||
+      Number(value.expectedVersion) < 1 ||
+      !(value.reverseCommandId === undefined
+        ? uuid(value.mediaId) && uuid(value.variantId)
+        : uuid(value.reverseCommandId) &&
+          value.mediaId === undefined &&
+          value.variantId === undefined) ||
+      value.confirmed !== true
+    ) {
+      throw new AuthProviderError("invalid_input");
+    }
+    const leaseHash = leaseTokenDigest({ leaseToken: value.leaseToken });
+    try {
+      const result = await this.db.query<{
+        replace_photobook_slot_photo: string;
+      }>(
+        "SELECT app_internal.replace_photobook_slot_photo($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+        [
+          tokenHash,
+          value.commandId,
+          bookId,
+          pageId,
+          value.expectedVersion,
+          value.elementId,
+          value.mediaId ?? null,
+          value.variantId ?? null,
+          value.reverseCommandId ?? null,
+          value.confirmed,
+          leaseHash,
+        ],
+      );
+      if (result.rows[0]?.replace_photobook_slot_photo !== pageId)
+        throw new AuthProviderError("denied");
+      return { pageId, commandId: value.commandId };
+    } catch (error) {
+      if (error instanceof AuthProviderError) throw error;
+      const reason = databaseFailureReason(error);
+      if (
+        reason === "denied" ||
+        reason === "conflict" ||
+        reason === "invalid_input"
+      )
+        throw new AuthProviderError(reason);
+      const code = (error as { code?: string }).code;
+      if (code === "22023" || code === "22003" || code === "22P02")
+        throw new AuthProviderError("invalid_input");
       if (code === "40001") throw new AuthProviderError("conflict");
       if (code === "42501") throw new AuthProviderError("denied");
       throw error;

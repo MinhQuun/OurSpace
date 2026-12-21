@@ -23,7 +23,6 @@ export type CanvasHistoryKind =
   | "transform"
   | "state"
   | "crop"
-  | "delete"
   | "image-style"
   | "copy";
 
@@ -32,8 +31,6 @@ export type CanvasHistoryEntry = {
   kind: CanvasHistoryKind;
   before: CanvasSnapshot;
   after: CanvasSnapshot;
-  elementPayload?: unknown;
-  deleteCommandId?: string;
   copyCommandId?: string;
   copyHistoryVersion?: number;
 };
@@ -74,7 +71,7 @@ export function matchesCanvasHistoryTarget(
       current.imageStyle.borderWidth === expected.imageStyle.borderWidth
     );
   }
-  if (entry.kind === "delete" || entry.kind === "copy") return false;
+  if (entry.kind === "copy") return false;
   return (
     current.hidden === expected.hidden && current.locked === expected.locked
   );

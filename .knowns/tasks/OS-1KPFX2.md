@@ -1,7 +1,7 @@
 ---
 id: OS-1KPFX2
 title: Stage05.98 — choose authorized Draft or Published read and PDF sources
-status: in-progress
+status: done
 priority: high
 labels:
   - stage05
@@ -9,7 +9,8 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:21.193Z'
-updatedAt: '2026-12-17T09:55:26.687Z'
+updatedAt: '2026-12-21T01:23:37.702Z'
+completedAt: '2026-12-21T01:23:37.702Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -31,7 +32,7 @@ PB03/04/13 UC13 describes deliberate current Draft/Published reading and export 
 - [x] #2 Reader and PDF export use the explicitly selected source identity and preserve its Page order/content without restoring or mutating current Book state; Published content remains immutable.
 - [x] #3 Every selected Page and linked media asset is checked against current access. Private Pages are consistently excluded from the export with a clear user-facing notice, and revoked/private content is not leaked in Reader, thumbnails, or PDF.
 - [x] #4 Desktop and mobile provide clear source labeling and authorized source switching; PDF reports preparing/processing/completed/failed, supports safe retry/download, surfaces quality warnings, and warns that exported copies cannot be revoked.
-- [ ] #5 Database/API and desktop/mobile E2E evidence covers allowed Published and Draft source selection, denied Draft access, private Page omission, revoked media, stable export output, and no mutation of live state. Independent review and final-source CI pass.
+- [x] #5 Database/API and desktop/mobile E2E evidence covers allowed Published and Draft source selection, denied Draft access, private Page omission, revoked media, stable export output, and no mutation of live state. Independent review and final-source CI pass.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -109,5 +110,7 @@ Quality #710 progress update: exact source `8d6bb3984927303d20e8f9c5aff238dc7f92
 
 
 2026-12-17 final CI checkpoint: Quality workflow #710 completed SUCCESS on exact source/test SHA 8d6bb3984927303d20e8f9c5aff238dc7f92c23b (workflow_dispatch, run 50020422345). All setup, lint/typecheck/unit/requirements/audits/build, general E2E, full PostgreSQL, Photobook and Diary privacy/responsive E2E, isolated M01 recovery, sharing, database/auth tests, and cleanup steps passed. No task AC or task status changed; broader Stage 05 P0 remains open.
+
+Independent read-only review on exact source 7234373a accepted this task. Reviewed migration 0260 source authorization, immutable Published snapshot projection, Draft role restrictions, Page/media filtering and source-selection.spec.ts for access, UI switching, output and non-mutation. Later 0270/0283 projection changes are covered by the 0286 PostgreSQL suite and Quality #728. Final AC satisfied.
 <!-- SECTION:NOTES:END -->
 

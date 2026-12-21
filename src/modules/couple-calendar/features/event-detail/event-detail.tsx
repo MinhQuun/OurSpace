@@ -269,11 +269,12 @@ export default function EventDetail({ eventId }: { eventId: string }) {
               {event.attendees.map((attendee) => (
                 <li key={attendee.participant_id}>
                   <span>
-                    {attendee.is_self
-                      ? "Bạn"
-                      : attendee.is_owner
-                        ? "Chủ sự kiện"
-                        : "Người được mời"}
+                    {attendee.display_name ??
+                      (attendee.is_self
+                        ? "Bạn"
+                        : attendee.is_owner
+                          ? "Chủ sự kiện"
+                          : "Người được mời")}
                     {attendee.is_self && attendee.is_owner
                       ? " · chủ sự kiện"
                       : ""}

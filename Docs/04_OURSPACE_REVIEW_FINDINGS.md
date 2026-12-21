@@ -2,6 +2,29 @@
 
 ## Review Overview
 
+Stage 05 is **DONE**. Knowns confirms all 121 Stage 05 and related M01 tasks complete. Three independent read-only reviews accepted all 13 formerly open task scopes on source `7234373a227655bb63e678c741c4f323352237fa`. All 17 findings, including REV-0034/0035/0036, are VERIFIED_FIXED. Quality #728 passed all 38 steps on the source. CI-tested source checkpoint `5174a37d9b28b15edc6d68a84380199e0a0cedb1` was verified on local and remote master; Quality #732 passed all 39 steps on that exact SHA, including the new Calendar attendance E2E. Local results include 295/295 unit tests, 18/18 requirements, 118/118 PostgreSQL tests, 44 authenticated browser cases and 2/2 recovery checks.
+
+## 2026-12-21 — Review of current working changes
+
+- Reviewed the working tree at HEAD `bde3aa8e3bd4c02ae46132ecfc8cc694453a1a31`. The new source changes add ACL-filtered participant display names to Calendar Event Detail, update the corresponding service type and unit fixture, and add E2E cases for private, granted and revoked profile-name visibility. The code calls the existing M10 `read_partner_profile` projection, which returns only currently granted fields in an active or still-authorized disconnecting space. The E2E additions check the name is hidden, shown after a field grant, then hidden after revocation while retaining RSVP.
+- Reviewed the new Photobook shared-library form styles against the current labels and controls. The fields have wrapped flex placement, bounded widths, and visible keyboard focus styling. The other local changes are checkpoint documentation edits. No additional confirmed defect emerged.
+- Ran the non-database Calendar service unit suite, 6/6 passed. The new authenticated E2E scenarios had not yet run locally at this checkpoint.
+- Pushed the Calendar attendee display and regression coverage (`a4b1752`), shared-library filter styles (`b3c8818`), and review/status checkpoint (`5174a37`). Quality #732 passed all 39 steps on `5174a37`, including the new Calendar attendance E2E. Local Docker permission prevented running that browser test locally; the exact pushed source passed it in CI.
+
+## 2026-12-21 — Commit coverage audit from `a35a17a` to `bde3aa8`
+
+- Counted the complete range `a35a17a5f480b4a9535dc10bf8ab9076eaac1dd5..bde3aa8e3bd4c02ae46132ecfc8cc694453a1a31`: 109 commits. The cumulative source and migration state is `7234373a227655bb63e678c741c4f323352237fa` (107 commits after the review base); the two later commits, `669886ec` and `bde3aa8e`, change only Docs and Knowns state.
+- Cross-checked the cumulative source review record at `7234373a`: three independent read-only reviews accepted all 13 formerly open task scopes. The first reviewer rechecked `use-canvas-text.ts` and migrations 0272/0273 after initially missing them; another reviewer explicitly covered the text protocol, migrations and probe. The review record includes the layout retry, transform history and post-lock session-expiry regressions. Quality #728 passed all 38 steps on `7234373a`; Quality #730 passed all 38 steps on the final docs checkpoint `bde3aa8e`.
+- I additionally reviewed the two post-source commits' file lists and their `Docs/04` ledger changes, then spot-checked high-risk cumulative paths for Canvas retry/collaboration, lease expiry, Diary snapshots/timeline and template-slot authorization. I found no additional confirmed defect; all 17 existing findings remain `VERIFIED_FIXED`.
+- Coverage is cumulative at the integrated source SHA, not 109 isolated commit-by-commit verdicts. The review evidence covers the code changes represented by the full range; the two later commits contain no source, migration or test changes.
+
+### PB-11 checkpoint — 2026-12-18
+
+Quality [#718](https://github.com/MinhQuun/OurSpace/actions/runs/50267199371) passed on `49c74e89f82b09fe57e6247ea1ed3036cf873e03`. Five PB-11 task decisions are recorded in the [dated review](ReviewFindings/History/2026-12-18.md#pb-11-acceptance-by-criterion). **17 open** (13 in progress, 4 todo, 0 in review). The 114 tagged tasks plus five PB-11 tasks and two completed M01 tasks (`OS-RZCM4P`, `OS-PSYPXN`) give 121 total, 104 done. The earlier count of 119 omitted the last two. M02 integration tasks owned by Stage 04 are excluded. REV-0034/0035/0036 retain their recorded status. Stage 05 remains **IN_PROGRESS**.
+
+### Earlier checkpoints
+
+- Stage 05 progress (2026-12-18): Quality #716 failed at Photobook privacy/responsive E2E; the owner/partner cookie fix passed locally desktop/mobile 2/2. Quality #717 then failed only in the mobile canvas deletion assertion with HTTP 409 when the Page version changed; its desktop variant passed, with 27 tests passed, 2 skipped and 1 failed. Test commit `49c74e89f82b09fe57e6247ea1ed3036cf873e03` verifies the stale-version 409 leaves the element intact, waits for UI refresh, and retries once; focused desktop/mobile passed 2/2 on synthetic DB. Exact-source Quality [#718](https://github.com/MinhQuun/OurSpace/actions/runs/50267199371) completed **SUCCESS** on that commit, including M01, database, Auth and cleanup gates. Independent review and Stage 05 task/finding closure remain open.
 - Current 2026-12-18 PB-02 template slice: canonical, orientation-compatible opening templates are selected in the create form and persisted atomically with private Book/Page creation; synthetic PostgreSQL 1/1, service unit 54/54, lint, typecheck, and build pass. With hardened migration 0276 on a fresh DB, authenticated create/Reader/PDF passed desktop 1/1 and isolated mobile 1/1; two combined fresh-DB mobile runs failed later on a separate canvas DELETE HTTP 409. `OS-5W9T7Y` AC2 is checked; cover, explicit sharing, Overview and independent review remain open. No REV finding status changed. Quality #715 (run 50250566569) completed SUCCESS on exact source `bf803459be9fb4abc8debcd548f0674a02cedbc8`.
 - Local and remote `master` are docs checkpoint `45b8e5f3b9079462cf6ff227f98844248cf61673`; source/test `bf803459` is the exact commit verified by Quality #715 SUCCESS. Quality #713 and #714 also succeeded on earlier source trees. Current Known inventory is 114 tagged Stage05 tasks (97 done, 13 in progress, 4 todo) plus 5 untagged Stage05 tasks in review, for 22 open. Stage 05 remains IN_PROGRESS.
 - Current-source regression follow-up: the two-session collaboration/retry/revoke E2E on `36bcf1b4` passed desktop/mobile 2/2, with AC-40 40/40 within 2s (p95 223.02ms desktop / 231.5ms mobile). Quality #713 completed SUCCESS on that exact source; current-scope independent review remains pending. No finding status changed.
@@ -106,6 +129,10 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 - [Review 2026-12-08](ReviewFindings/History/2026-12-08.md)
 - [Review 2026-12-10](ReviewFindings/History/2026-12-10.md)
 - [Stage 05 review 2026-12-12](ReviewFindings/History/2026-12-12.md)
+- [Stage 05 review 2026-12-17](ReviewFindings/History/2026-12-17.md)
+- [Stage 05 review 2026-12-18](ReviewFindings/History/2026-12-18.md)
+- [Stage 05 review 2026-12-20](ReviewFindings/History/2026-12-20.md)
+- [Stage 05 review 2026-12-19](ReviewFindings/History/2026-12-19.md)
 
 ## Cách sử dụng
 

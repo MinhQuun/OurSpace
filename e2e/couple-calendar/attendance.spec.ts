@@ -38,6 +38,7 @@ test("M05 explicit invitations and independent RSVP survive reload and deny revo
     await db.query("UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
     await db.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
     await db.query("INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, ...accounts]);
+    await db.query("INSERT INTO account_platform.profiles(user_id,display_name) VALUES ($1,'Synthetic owner'),($2,'Synthetic partner')", accounts);
     await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')", [grant, eventId, ...accounts, space]);
     await db.query("COMMIT");
 
@@ -53,6 +54,10 @@ test("M05 explicit invitations and independent RSVP survive reload and deny revo
     await expect(page.getByText("Đã thêm người tham gia. Phản hồi ban đầu là Chưa phản hồi.")).toBeVisible();
     await page.getByRole("button", { name: "Mời người được chia sẻ tham gia" }).click();
     await expect(page.getByRole("button", { name: "Mời người được chia sẻ tham gia" })).toHaveCount(0);
+    const privateNameDetail = await (await page.request.get(`${origin}${path}`)).json() as {
+      event: { attendees: Array<{ participant_id: string; display_name: string | null }> };
+    };
+    expect(privateNameDetail.event.attendees.find((attendee) => attendee.participant_id === accounts[1])?.display_name).toBeNull();
     await page.getByRole("button", { name: "Có thể", exact: true }).click();
     await expect(page.getByText("Đã lưu phản hồi của bạn.")).toBeVisible();
     await secondPage.reload();
@@ -60,6 +65,14 @@ test("M05 explicit invitations and independent RSVP survive reload and deny revo
     await expect(secondPage.getByText("Đã lưu phản hồi của bạn.")).toBeVisible();
     await secondPage.reload();
     await expect(secondPage.getByRole("button", { name: "Sẽ tham gia", exact: true })).toHaveAttribute("aria-pressed", "true");
+    const profileGrant = await db.query<{ id: string }>(
+      "SELECT app_internal.issue_profile_field_grant($1,$2,$3,$4,$5,'display_name',1,true) AS id",
+      [hashes[1], randomUUID(), accounts[1], space, accounts[0]],
+    );
+    const grantedNameDetail = await (await page.request.get(`${origin}${path}`)).json() as {
+      event: { attendees: Array<{ participant_id: string; display_name: string | null }> };
+    };
+    expect(grantedNameDetail.event.attendees.find((attendee) => attendee.participant_id === accounts[1])?.display_name).toBe("Synthetic partner");
     const responses = await db.query("SELECT participant_id,response FROM couple_calendar.event_attendance WHERE event_id=$1", [eventId]);
     expect(responses.rows).toEqual(expect.arrayContaining([
       { participant_id: accounts[0], response: "maybe" },
@@ -68,10 +81,21 @@ test("M05 explicit invitations and independent RSVP survive reload and deny revo
     await secondPage.getByRole("button", { name: "Không tham gia", exact: true }).click();
     await expect(secondPage.getByText("Đã lưu phản hồi của bạn.")).toBeVisible();
     await page.reload();
-    await expect(page.getByRole("listitem").filter({ hasText: "Người được mời" })).toContainText("Không tham gia");
+    await expect(page.getByRole("listitem").filter({ hasText: "Synthetic partner" })).toContainText("Không tham gia");
     await expect(page.getByRole("button", { name: "Có thể", exact: true })).toHaveAttribute("aria-pressed", "true");
     const afterDecline = await db.query("SELECT status FROM couple_calendar.events WHERE id=$1", [eventId]);
     expect(afterDecline.rows).toEqual([{ status: "confirmed" }]);
+    await db.query(
+      "SELECT app_internal.revoke_profile_field_grant($1,$2,$3,$4,2,true)",
+      [hashes[1], randomUUID(), accounts[1], profileGrant.rows[0].id],
+    );
+    const revokedNameDetail = await (await page.request.get(`${origin}${path}`)).json() as {
+      event: { attendees: Array<{ participant_id: string; display_name: string | null; response: string }> };
+    };
+    const revokedNameAttendee = revokedNameDetail.event.attendees.find((attendee) => attendee.participant_id === accounts[1]);
+    expect(revokedNameAttendee).toMatchObject({ display_name: null, response: "not_going" });
+    await page.reload();
+    await expect(page.getByRole("listitem").filter({ hasText: "Người được mời" })).toContainText("Không tham gia");
     expect((await partner.request.post(`${origin}${path}/participants`, { headers: { origin }, data: { participantId: accounts[0], confirmed: true } })).status()).toBe(403);
     await expect(page.locator("html")).toHaveJSProperty("scrollWidth", await page.locator("html").evaluate((node) => node.clientWidth));
     await db.query("SELECT app_internal.revoke_resource_grant($1,$2,$3,$4,1,true)", [hashes[0], randomUUID(), eventId, grant]);

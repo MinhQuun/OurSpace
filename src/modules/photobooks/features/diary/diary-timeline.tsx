@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { Fragment, useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { renderDiaryInlinePreview } from "./diary-inline-preview";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import SnapshotConfirmation from "./snapshot-confirmation";
 import styles from "./diary-timeline.module.css";
 
 type DiaryEntry = {
@@ -123,18 +125,6 @@ function parseDiaryTags(value: string): string[] {
   return [...unique.values()];
 }
 
-function renderDiaryInlinePreview(value: string) {
-  return value.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g).map((part, index) => {
-    if (part.startsWith("**") && part.endsWith("**")) {
-      return <strong key={index}>{part.slice(2, -2)}</strong>;
-    }
-    if (part.startsWith("*") && part.endsWith("*")) {
-      return <em key={index}>{part.slice(1, -1)}</em>;
-    }
-    return <Fragment key={index}>{part}</Fragment>;
-  });
-}
-
 function sameDiaryDraft(left: Draft, right: Draft) {
   return (
     left.eventDate === right.eventDate &&
@@ -163,7 +153,13 @@ function requestError(status: number) {
   return "Không thể hoàn tất yêu cầu. Dữ liệu đang nhập vẫn được giữ lại.";
 }
 
-export default function DiaryTimeline() {
+export default function DiaryTimeline({
+  initialEntryId,
+  openSnapshot = false,
+}: {
+  initialEntryId?: string;
+  openSnapshot?: boolean;
+} = {}) {
   const [entries, setEntries] = useState<DiaryEntry[]>([]);
   const [nextCursor, setNextCursor] = useState<DiaryCursor | null>(null);
   const [loadingMoreEntries, setLoadingMoreEntries] = useState(false);
@@ -217,11 +213,9 @@ export default function DiaryTimeline() {
   );
   const [snapshotPageId, setSnapshotPageId] = useState("");
   const [snapshotMediaIds, setSnapshotMediaIds] = useState<string[]>([]);
-  const [snapshotConfirmed, setSnapshotConfirmed] = useState(false);
   const [snapshotLoading, setSnapshotLoading] = useState(false);
   const [snapshotBusy, setSnapshotBusy] = useState(false);
   const [snapshotMessage, setSnapshotMessage] = useState("");
-  const snapshotRetry = useRef<{ key: string; commandId: string }>({ key: "", commandId: "" });
 
   async function loadDiaryMedia(entryId: string) {
     try {
@@ -380,7 +374,21 @@ export default function DiaryTimeline() {
         const rows = Array.isArray(data.entries) ? data.entries : [];
         setEntries(rows);
         setNextCursor(data.nextCursor ?? null);
-        const first = rows[0];
+        let first = rows[0];
+        if (initialEntryId) {
+          const detail = await fetch(`/api/diary/${encodeURIComponent(initialEntryId)}`, {
+            cache: "no-store", credentials: "same-origin",
+          });
+          const result = detail.ok ? await detail.json() as {entry?: DiaryEntry} : null;
+          if (!active) return;
+          if (!result?.entry || !["draft","published"].includes(result.entry.status)) {
+            setError("Không thể mở bài nhật ký này để sửa.");
+            return;
+          }
+          first = result.entry;
+          if (!rows.some((row) => row.id === first.id)) setEntries([first, ...rows]);
+          if (openSnapshot) void loadSnapshotBooks();
+        }
         if (first) {
           setSelectedId(first.id);
           void loadDiaryMedia(first.id);
@@ -408,7 +416,7 @@ export default function DiaryTimeline() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [initialEntryId, openSnapshot]);
 
   function confirmDiaryNavigation(event: MouseEvent<HTMLAnchorElement>) {
     if (!dirty && !saving && !createRetry.current) return;
@@ -417,13 +425,16 @@ export default function DiaryTimeline() {
     }
   }
   function startNewEntry() {
-    if (savingRef.current || createRetry.current) return;
+    if (savingRef.current || createRetry.current || snapshotBusy || snapshotLoading) return;
     if (
       dirty &&
       !window.confirm("Bỏ các thay đổi chưa lưu để viết nhật ký mới?")
     )
       return;
     setSelectedId(null);
+    setSnapshotOpen(false);
+    setSnapshotTarget(null);
+    setSnapshotMediaIds([]);
     const nextDraft = { ...emptyDraft(), eventDate: todayInputValue() };
     persistedDraftRef.current = nextDraft;
     draftRef.current = nextDraft;
@@ -435,7 +446,7 @@ export default function DiaryTimeline() {
   }
 
   function chooseEntry(entry: DiaryEntry) {
-    if (savingRef.current || createRetry.current) return;
+    if (savingRef.current || createRetry.current || snapshotBusy || snapshotLoading) return;
     if (entry.id === selectedId) return;
     if (
       dirty &&
@@ -444,7 +455,6 @@ export default function DiaryTimeline() {
       return;
     setSelectedId(entry.id);
     setSnapshotOpen(false);
-    setSnapshotConfirmed(false);
     setSnapshotMediaIds([]);
     setSnapshotTarget(null);
     void loadDiaryMedia(entry.id);
@@ -829,7 +839,6 @@ async function persistDraft(showMessage = true): Promise<{ id: string; version: 
       setSnapshotBook(null);
       setSnapshotPageId("");
       setSnapshotTarget(null);
-      setSnapshotConfirmed(false);
       setSnapshotMediaIds([]);
       setSnapshotOpen(true);
     } catch {
@@ -844,7 +853,6 @@ async function persistDraft(showMessage = true): Promise<{ id: string; version: 
     setSnapshotBook(null);
     setSnapshotPageId("");
     setSnapshotTarget(null);
-    setSnapshotConfirmed(false);
     setSnapshotMessage("");
     if (!bookId) return;
     setSnapshotLoading(true);
@@ -866,107 +874,14 @@ async function persistDraft(showMessage = true): Promise<{ id: string; version: 
         (page) => page.canManage === true,
       );
       setSnapshotBook({ ...book, pages: editablePages });
-      setSnapshotPageId(editablePages[0]?.id ?? "");
-      if (editablePages.length === 0)
-        setSnapshotMessage(
-          "Không có trang mà tài khoản này được phép chỉnh sửa.",
-        );
+      setSnapshotPageId(editablePages[0]?.id ?? "new");
+
     } catch {
       setSnapshotMessage(
         "Chưa thể tải các trang có quyền chỉnh sửa của photobook.",
       );
     } finally {
       setSnapshotLoading(false);
-    }
-  }
-
-  async function createDiarySnapshot() {
-    if (
-      !selected ||
-      dirty ||
-      conflict ||
-      !snapshotBook ||
-      !snapshotPageId ||
-      !snapshotConfirmed ||
-      snapshotBusy
-    )
-      return;
-    const page = snapshotBook.pages.find((item) => item.id === snapshotPageId);
-    if (!page) return;
-    const mediaUsageIds = snapshotMediaIds
-      .filter((id) => currentMediaLinks.some((item) => item.id === id))
-      .sort();
-    const key = [
-      selected.id,
-      selected.version,
-      snapshotBook.id,
-      page.id,
-      page.version,
-      ...mediaUsageIds,
-    ].join(":");
-    const commandId =
-      snapshotRetry.current.key === key
-        ? snapshotRetry.current.commandId
-        : crypto.randomUUID();
-    snapshotRetry.current = { key, commandId };
-    setSnapshotBusy(true);
-    setSnapshotMessage("");
-    try {
-      const response = await fetch(
-        `/api/diary/${encodeURIComponent(selected.id)}/snapshot`,
-        {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            commandId,
-            expectedEntryVersion: selected.version,
-            bookId: snapshotBook.id,
-            pageId: page.id,
-            expectedPageVersion: page.version,
-            mediaUsageIds,
-            confirmedSharedSnapshot: true,
-          }),
-        },
-      );
-      if (!response.ok) {
-        setSnapshotMessage(
-          response.status === 409
-            ? "Nhật ký hoặc trang đã thay đổi. Tải lại cả hai trước khi chèn snapshot."
-            : response.status === 403
-              ? "Không thể chèn snapshot: kiểm tra quyền sửa trang và quyền đọc các ảnh đã chọn."
-              : "Chưa thể chèn snapshot. Nội dung nhật ký và trang vẫn được giữ nguyên.",
-        );
-        return;
-      }
-      const result = (await response.json()) as {
-        snapshotId: string;
-        pageVersion: number;
-      };
-      setSnapshotTarget({ bookId: snapshotBook.id, pageId: page.id });
-      setSnapshotMessage(
-        `Đã chèn bản sao độc lập vào trang (phiên bản ${result.pageVersion}). Nhật ký gốc vẫn riêng tư.`,
-      );
-      setSnapshotBook((current) =>
-        current
-          ? {
-              ...current,
-              pages: current.pages.map((item) =>
-                item.id === page.id
-                  ? { ...item, version: result.pageVersion }
-                  : item,
-              ),
-            }
-          : current,
-      );
-      snapshotRetry.current = { key: "", commandId: "" };
-      setSnapshotConfirmed(false);
-    } catch {
-      setSnapshotMessage(
-        "Kết nối bị gián đoạn. Thử lại bằng cùng yêu cầu để xác nhận trạng thái đã lưu.",
-      );
-    } finally {
-      setSnapshotBusy(false);
     }
   }
 
@@ -1165,10 +1080,16 @@ async function persistDraft(showMessage = true): Promise<{ id: string; version: 
             </p>
           </div>
           <span className={styles.privacy}>
-            <span aria-hidden="true">🔒</span> Riêng tư
+            <span aria-hidden="true">🔒</span> Mặc định riêng tư
           </span>
         </div>
         <nav className={styles.navLinks} aria-label="Điều hướng M01">
+          <Link href="/diary/read" onClick={confirmDiaryNavigation}>Đọc và tìm nhật ký</Link>
+          {selectedId && (
+            <Link href={`/diary/read?entry=${encodeURIComponent(selectedId)}`} onClick={confirmDiaryNavigation}>
+              Xem chi tiết và chia sẻ
+            </Link>
+          )}
           <Link href="/photobooks" onClick={confirmDiaryNavigation}>Photobook</Link>
           <Link href="/" onClick={confirmDiaryNavigation}>Trang chủ</Link>
         </nav>
@@ -1189,11 +1110,14 @@ async function persistDraft(showMessage = true): Promise<{ id: string; version: 
               className={styles.newButton}
               type="button"
               onClick={startNewEntry}
-              disabled={saving || createRetryPending}
+              disabled={saving || createRetryPending || snapshotBusy || snapshotLoading}
             >
               <span aria-hidden="true">＋</span> Viết bài mới
             </button>
           </div>
+          {draft.status === "published" && (
+            <p className={styles.lede}>Nếu bài này đang được chia sẻ, người đọc sẽ thấy các thay đổi đã lưu.</p>
+          )}
           {loading && entries.length === 0 ? (
             <p className={styles.empty} role="status">
               Đang tải nhật ký…
@@ -1228,7 +1152,7 @@ async function persistDraft(showMessage = true): Promise<{ id: string; version: 
                     }
                     aria-current={entry.id === selectedId ? "true" : undefined}
                     onClick={() => chooseEntry(entry)}
-                    disabled={saving || createRetryPending}
+                    disabled={saving || createRetryPending || snapshotBusy || snapshotLoading}
                   >
                     <span className={styles.dateMark} aria-hidden="true">
                       ✳
@@ -1287,6 +1211,7 @@ async function persistDraft(showMessage = true): Promise<{ id: string; version: 
           </div>
 
           <form
+            inert={snapshotBusy}
             onSubmit={(event) => {
               event.preventDefault();
               void persistDraft();
@@ -1613,11 +1538,12 @@ async function persistDraft(showMessage = true): Promise<{ id: string; version: 
                   </p>
                 </div>
               </div>
+              {!snapshotOpen && snapshotMessage && <p role="alert">{snapshotMessage}</p>}
               {!snapshotOpen ? (
                 <button
                   type="button"
                   onClick={() => void loadSnapshotBooks()}
-                  disabled={snapshotLoading || dirty || conflict}
+                  disabled={snapshotLoading || dirty || conflict || saving || mediaBusy || publishing}
                 >
                   {snapshotLoading
                     ? "Đang tải photobook…"
@@ -1662,10 +1588,11 @@ async function persistDraft(showMessage = true): Promise<{ id: string; version: 
                           onChange={(event) => {
                             setSnapshotPageId(event.target.value);
                             setSnapshotTarget(null);
-                            setSnapshotConfirmed(false);
+                            setSnapshotMessage("");
                           }}
                           disabled={snapshotBusy}
                         >
+                          <option value="new">Tạo trang mới ở cuối sách</option>
                           {snapshotBook.pages.map((page) => (
                             <option key={page.id} value={page.id}>
                               Trang {page.pageOrder}:{" "}
@@ -1688,12 +1615,13 @@ async function persistDraft(showMessage = true): Promise<{ id: string; version: 
                                 type="checkbox"
                                 checked={snapshotMediaIds.includes(link.id)}
                                 onChange={(event) => {
+                                  setSnapshotTarget(null);
+                                  setSnapshotMessage("");
                                   setSnapshotMediaIds((current) =>
                                     event.target.checked
                                       ? [...new Set([...current, link.id])]
                                       : current.filter((id) => id !== link.id),
                                   );
-                                  setSnapshotConfirmed(false);
                                 }}
                                 disabled={snapshotBusy}
                               />
@@ -1706,37 +1634,22 @@ async function persistDraft(showMessage = true): Promise<{ id: string; version: 
                           </p>
                         </fieldset>
                       )}
-                      <label className={styles.field}>
-                        <span>
-                          <input
-                            type="checkbox"
-                            checked={snapshotConfirmed}
-                            onChange={(event) =>
-                              setSnapshotConfirmed(event.target.checked)
-                            }
-                            disabled={snapshotBusy}
-                          />{" "}
-                          Tôi xác nhận chỉ bản sao đã chọn có thể được nhìn thấy
-                          theo quyền trang/photobook; nhật ký gốc và quyền riêng
-                          tư của nó không thay đổi.
-                        </span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => void createDiarySnapshot()}
-                        disabled={
-                          snapshotBusy ||
-                          snapshotLoading ||
-                          dirty ||
-                          conflict ||
-                          !snapshotPageId ||
-                          !snapshotConfirmed
-                        }
-                      >
-                        {snapshotBusy
-                          ? "Đang chèn snapshot…"
-                          : "Xác nhận chèn bản sao"}
-                      </button>
+                      {selected && !dirty && !conflict && !snapshotTarget && snapshotPageId && (
+                        <SnapshotConfirmation
+                          key={JSON.stringify([selected.id, selected.version, snapshotBook.id, snapshotPageId, snapshotMediaIds])}
+                          entryId={selected.id}
+                          entryVersion={selected.version}
+                          bookId={snapshotBook.id}
+                          pageId={snapshotPageId === "new" ? null : snapshotPageId}
+                          mediaUsageIds={[...snapshotMediaIds].sort()}
+                          busy={snapshotBusy || saving || mediaBusy || publishing}
+                          setBusy={setSnapshotBusy}
+                          onComplete={(pageId) => {
+                            setSnapshotTarget({ bookId: snapshotBook.id, pageId });
+                            setSnapshotMessage("Đã chèn bản sao độc lập. Quyền xem nhật ký gốc không thay đổi.");
+                          }}
+                        />
+                      )}
                     </>
                   )}
                   {snapshotLoading && (
@@ -1747,10 +1660,10 @@ async function persistDraft(showMessage = true): Promise<{ id: string; version: 
                   {snapshotMessage && <p role="status">{snapshotMessage}</p>}
                   {snapshotTarget && (
                     <Link
-                      href={`/photobooks/${encodeURIComponent(snapshotTarget.bookId)}`}
+                      href={`/photobooks/${encodeURIComponent(snapshotTarget.bookId)}#page=${encodeURIComponent(snapshotTarget.pageId)}`}
                       onClick={confirmDiaryNavigation}
                     >
-                      Mở photobook đã nhận snapshot
+                      Mở trang vừa chèn trong trình sửa
                     </Link>
                   )}
                 </div>

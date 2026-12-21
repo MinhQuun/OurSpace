@@ -1,7 +1,7 @@
 ---
 id: OS-0S5FV9
 title: Stage05.96 — coordinate Publish with other editors pending changes
-status: in-progress
+status: done
 priority: high
 labels:
   - stage05
@@ -9,7 +9,8 @@ labels:
   - p0
   - scope-audit
 createdAt: '2026-12-12T23:08:14.737Z'
-updatedAt: '2026-12-17T09:55:09.798Z'
+updatedAt: '2026-12-21T01:23:30.449Z'
+completedAt: '2026-12-21T01:23:30.449Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -30,7 +31,7 @@ M01 §8.10 UC10 EX13 explicitly covers A publishing while B edits. Current publi
 - [x] #1 Presence reports each authorized editor session's pending-save state only for the Page the viewer can read; disconnect and access revocation clear or invalidate that state without exposing private Page metadata.
 - [x] #2 Remote Simple text edits and Advanced Canvas drafts that are not yet acknowledged as saved block Publish with a clear explanation; no remote edits are represented as committed by the publish confirmation.
 - [x] #3 Once all active authorized sessions report saved, Publish becomes available again; an unavailable or reconnecting presence channel fails closed until state can be verified.
-- [ ] #4 WebSocket/database and authenticated desktop/mobile tests prove authorized pending-state visibility, private Page isolation, Publish block and recovery after durable acknowledgement, and disconnect/revoke handling; independent review and final-source CI pass.
+- [x] #4 WebSocket/database and authenticated desktop/mobile tests prove authorized pending-state visibility, private Page isolation, Publish block and recovery after durable acknowledgement, and disconnect/revoke handling; independent review and final-source CI pass.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -84,5 +85,19 @@ Quality #710 progress update: exact source `8d6bb3984927303d20e8f9c5aff238dc7f92
 
 
 2026-12-17 final CI checkpoint: Quality workflow #710 completed SUCCESS on exact source/test SHA 8d6bb3984927303d20e8f9c5aff238dc7f92c23b (workflow_dispatch, run 50020422345). All setup, lint/typecheck/unit/requirements/audits/build, general E2E, full PostgreSQL, Photobook and Diary privacy/responsive E2E, isolated M01 recovery, sharing, database/auth tests, and cleanup steps passed. No task AC or task status changed; broader Stage 05 P0 remains open.
+
+Quality [#719](https://github.com/MinhQuun/OurSpace/actions/runs/50452757776) failed on `75ffddc2` after PostgreSQL 116/116 and the expected failure-propagation probe. Photobook desktop Publish remained blocked after 15 s. The active session was saved but disconnected session 2 on Page 1 still reported pending changes. Photobook totals 27 passed, 1 failed, 2 probe skips. The crop-peer E2E checks only lowercase pending text while the connected state uses uppercase. The check after closing can also observe the previous live roster. Keep Publish fail-closed. [Quality #720](https://github.com/MinhQuun/OurSpace/actions/runs/50454162242) is running on `683c6dbc`.
+
+Local correction over `683c6dbc` for #719. A successful crop Undo wrote a new client draft against stale props while the parent deferred refresh during saving. In two tabs this left the owner's editor dirty and blocked Publish. History now waits for canonical data without recreating layout, rotation or crop drafts. Successful layout saves also clear the pointer draft. The regression checks both tabs for unsaved edits and enabled Publish, both live sessions and the subsequent saved disconnect. No relaxation of server or presence checks. An intermediate run returned 409 on deletion and another returned 503 on the final background save. The test now observes rendered layer removal and restoration rather than mistaking history preflight reads for completed refreshes. It uses a separate synthetic request window for backgrounds. The cause of the isolated 503 is unconfirmed. Repeated authenticated flow passed 4/4 (2 desktop, 2 mobile), typecheck, unit 280/280 and requirements 18/18 passed in the worktree including DI-04. Independent review and corrected-source CI pending.
+
+On a fresh synthetic PostgreSQL database through migration 0280, the full authenticated M01 suite passed 38 tests (19 desktop, 19 mobile). Two opt-in CI failure probes were skipped locally. AC-40 measured 40/40 responses within two seconds on each viewport, p95 114.28 ms desktop and 111.14 ms mobile. This includes the two-session retry and revoke scenario. Lint and production build also passed. These local results include DI-04. The corrective commit contains Canvas code, its E2E and reporting, with DI-04 implementation reserved for its own milestone. #720 covers the preceding source. No new review or finding closure.
+
+Fast-forward pushed `7ebc8853536835397fa8f74e16fbb59f401f5a5e` to public `origin/master` and verified the identical remote commit. The commit contains the two-tab regression and Undo correction, five reports and Knowns checkpoints. [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) was dispatched manually on master and is pending behind #720. Both the corrected-source result and independent review are outstanding. No change to REV-0034/0035/0036 or task closure.
+
+On verified `683c6dbc`, [Quality #720](https://github.com/MinhQuun/OurSpace/actions/runs/50454162242) failed the mobile Photobook Publish gate. PostgreSQL 116/116 and the intentional CI failure probe succeeded. The main Photobook run reported 27 passed, one mobile failure and two opt-in probe skips. The owner was saved, but disconnected Page 1 session 2 was still pending after 15 s, as on desktop in #719. The Diary and later gates were skipped. [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) is now running on `7ebc8853` with the Undo and presence regression changes. Neither workflow contains DI-04.
+
+Verified [Quality #721](https://github.com/MinhQuun/OurSpace/actions/runs/50456515918) SUCCESS on exact `7ebc8853536835397fa8f74e16fbb59f401f5a5e`. All workflow steps succeeded. Unit 278/278, requirements 18/18, PostgreSQL 116/116, Photobook 28 passed with two opt-in skips, Diary 8/8, M01 recovery 2/2 and sharing 2/2. The dedicated intentional failure probe propagated as expected. This verifies the Canvas fix after desktop #719 and mobile #720 failed. The subsequent local DI-04 run on the seeded upgrade database had 37 passed, one mobile failure and two opt-in skips. The Reader measured the initial 800 px canvas before fitting to 318 px. The actual 200% width was 636 px. DI-04 and the Reader sizing correction are outside #721. No new independent acceptance.
+
+Independent read-only review on exact source 7234373a accepted this task. Reviewed pending state derived from unsaved Yjs acknowledgements and canvas drafts, Publish readiness and authenticated two-session transitions across save, disconnect and revoke. Quality #728 passed on 7234373a. The remaining AC is satisfied.
 <!-- SECTION:NOTES:END -->
 
