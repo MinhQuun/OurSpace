@@ -3,6 +3,7 @@
 **Ngày kiểm kê:** 2026-12-21 (Asia/Saigon)
 **Approved source:** `Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md`, M05 D01–D22, CC-01–CC-17, BR-M05, AC-M05-01–75, and Definition of Done.
 **Baseline:** `5938a8b1d9de3469830846608a1842a0669cf6e6` (matched local `HEAD` and `origin/master` before the uncommitted Stage06.8.1 slice).
+**Implemented checkpoint:** `b582b4d483c310d0a70793c61bd6a4e9931d0046` (local source commit; push and exact-source Quality remain pending).
 **Nature of this file:** implementation coverage/task audit, not an independent acceptance review or a formal defect finding.
 
 ## Current coverage

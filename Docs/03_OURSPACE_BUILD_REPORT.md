@@ -38,7 +38,7 @@ Updated 2026-12-21 (Asia/Saigon). Product acceptance is tracked separately from 
 - Môi trường gần nhất được ghi nhận: Windows PowerShell, Node 20.20.2, Python 3.11.1; Docker local access was granted for the synthetic Stage06.8.1 PostgreSQL run and the disposable DB suite completed successfully.
 - Stage 04 còn chờ bằng chứng sign-off được nêu trong bảng; Stage 05/M01 đang hoàn thiện các nhóm P0 còn thiếu trong gap audit và kiểm tra từng mốc trên source cuối; Stage 06/M05 remains in progress. OP-01–OP-07 vẫn là đề xuất chưa duyệt.
 - Checkpoint đổi tên SQL theo nghiệp vụ và kết quả kiểm kê/nâng cấp cục bộ nằm trong [báo cáo Stage 01](BuildReports/Stage-01-Platform-CI.md); xem [quy tắc SQL](06_OURSPACE_SQL_RULES.md) khi viết migration hoặc truy vấn mới.
-- Git branch is `master`; base SHA `5938a8b1d9de3469830846608a1842a0669cf6e6` matched `origin/master` before Stage06.8.1. The Stage06.8.1 source/report and Knowns changes are local and unpushed; record their resulting SHA and Quality dispatch only after the checkpoint is committed/pushed. Continue Stage 06/M05 tasks only.
+- Git branch is `master`; Stage06.8.1 source commit `b582b4d483c310d0a70793c61bd6a4e9931d0046` is local and one commit ahead of `origin/master` (`5938a8b1d9de3469830846608a1842a0669cf6e6`). The Stage 06 docs checkpoint records this SHA; both commits are pending fast-forward push and exact-source Quality dispatch. Continue Stage 06/M05 tasks only.
 
 ## Quy tắc sử dụng chỉ mục và báo cáo stage
 
