@@ -9,6 +9,7 @@ import {
   monthGridDates,
 } from "./calendar-dates";
 import EventCreateForm from "./event-create-form";
+import AnniversaryPanel from "../anniversary/anniversary-panel";
 import styles from "./month-view.module.css";
 
 type CalendarEvent = {
@@ -390,6 +391,7 @@ export default function MonthView() {
           </div>
         )}
       </section>
+      <AnniversaryPanel />
     </div>
   );
 }

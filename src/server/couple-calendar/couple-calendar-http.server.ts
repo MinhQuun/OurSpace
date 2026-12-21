@@ -66,6 +66,8 @@ export function coupleCalendarHttpHandler(deps: {
     | "invite"
     | "anniversaries"
     | "createAnniversary"
+    | "anniversaryDetail"
+    | "updateAnniversaryOriginalDate"
   >;
 }) {
   async function authorize(
@@ -138,6 +140,45 @@ export function coupleCalendarHttpHandler(deps: {
           { anniversary: await deps.calendar.createAnniversary(access.session, await body(request)) },
           201,
         );
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async GET_ANNIVERSARY(
+      request: NextRequest,
+      anniversaryId: string,
+    ): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "read");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        return json({
+          anniversary: await deps.calendar.anniversaryDetail(
+            access.session,
+            anniversaryId,
+          ),
+        });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async PATCH_ANNIVERSARY(
+      request: NextRequest,
+      anniversaryId: string,
+    ): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "create");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search)
+          return json({ error: "invalid_input" }, 400);
+        return json({
+          anniversary: await deps.calendar.updateAnniversaryOriginalDate(
+            access.session,
+            anniversaryId,
+            await body(request),
+          ),
+        });
       } catch (error) {
         return failure(error);
       }

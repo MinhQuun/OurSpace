@@ -242,4 +242,23 @@ describe("M05 canonical Event service", () => {
     ).rejects.toBeInstanceOf(AuthProviderError);
     expect(query).toHaveBeenCalledOnce();
   });
+
+  it("updates only a valid original date with an optimistic version", async () => {
+    query.mockResolvedValueOnce({ rows: [{ version: "2" }] });
+    await expect(service.updateAnniversaryOriginalDate("A".repeat(43), eventId, {
+      commandId,
+      expectedVersion: 1,
+      originalDate: "2024-03-01",
+    })).resolves.toEqual({ version: 2 });
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining("app_internal.update_anniversary_original_date"),
+      [expect.stringMatching(/^[0-9a-f]{64}$/), commandId, eventId, 1, "2024-03-01"],
+    );
+    await expect(service.updateAnniversaryOriginalDate("A".repeat(43), eventId, {
+      commandId,
+      expectedVersion: 1,
+      originalDate: "2025-02-29",
+    })).rejects.toBeInstanceOf(AuthProviderError);
+    expect(query).toHaveBeenCalledOnce();
+  });
 });

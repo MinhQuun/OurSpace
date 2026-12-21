@@ -97,7 +97,8 @@ function mapCalendarError(error: unknown): never {
   const code = (error as { code?: string } | null)?.code;
   if (code === "22023") throw new AuthProviderError("invalid_input");
   if (code === "42501") throw new AuthProviderError("denied");
-  if (code === "23505") throw new AuthProviderError("conflict");
+  if (code === "23505" || code === "40001")
+    throw new AuthProviderError("conflict");
   throw error;
 }
 
@@ -112,6 +113,15 @@ export class CoupleCalendarService {
       [sessionDigest(session)],
     );
     return result.rows;
+  }
+
+  async anniversaryDetail(session: string, anniversaryId: string): Promise<Anniversary> {
+    if (!uuid(anniversaryId)) throw new AuthProviderError("invalid_input");
+    const item = (await this.anniversaries(session)).find(
+      (anniversary) => anniversary.id === anniversaryId,
+    );
+    if (!item) throw new AuthProviderError("denied");
+    return item;
   }
 
   async createAnniversary(session: string, input: unknown): Promise<{ id: string }> {
@@ -163,6 +173,37 @@ export class CoupleCalendarService {
       );
       if (!result.rows[0]?.id) throw new AuthProviderError("unavailable");
       return result.rows[0];
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
+  async updateAnniversaryOriginalDate(
+    session: string,
+    anniversaryId: string,
+    input: unknown,
+  ): Promise<{ version: number }> {
+    const tokenHash = sessionDigest(session);
+    if (
+      !uuid(anniversaryId) ||
+      !object(input) ||
+      !onlyKeys(input, ["commandId", "expectedVersion", "originalDate"]) ||
+      !uuid(input.commandId) ||
+      typeof input.expectedVersion !== "number" ||
+      !Number.isSafeInteger(input.expectedVersion) ||
+      input.expectedVersion < 1 ||
+      !validDate(input.originalDate)
+    )
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ version: string | number }>(
+        `SELECT app_internal.update_anniversary_original_date(
+          $1,$2,$3,$4,$5::date
+        ) AS version`,
+        [tokenHash, input.commandId, anniversaryId, input.expectedVersion, input.originalDate],
+      );
+      if (!result.rows[0]?.version) throw new AuthProviderError("denied");
+      return { version: Number(result.rows[0].version) };
     } catch (error) {
       mapCalendarError(error);
     }

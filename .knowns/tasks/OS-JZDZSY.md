@@ -1,7 +1,7 @@
 ---
 id: OS-JZDZSY
 title: Stage06.8.2 — M05 Anniversary occurrence, counter, and responsive UI
-status: todo
+status: in-progress
 priority: high
 labels:
   - stage06
@@ -14,7 +14,7 @@ labels:
   - authorization
   - timezone
 createdAt: '2026-12-21T04:08:39.075Z'
-updatedAt: '2026-12-21T04:08:39.075Z'
+updatedAt: '2026-12-21T04:24:40.427Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
