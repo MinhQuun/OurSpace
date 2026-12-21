@@ -11,6 +11,7 @@ import csv
 import io
 import secrets
 import time
+from datetime import date
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from pathlib import Path
@@ -6654,6 +6655,59 @@ COMMIT;""",self.database)
     def setUp(self):
         self.database = 'ourspace_test_' + uuid.uuid4().hex
         sql(f'CREATE DATABASE {self.database};')
+
+    def test_m05_anniversary_source_date_acl_and_date_only_counter(self):
+        migrate(database=self.database)
+        seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        other='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(other,'b')]:
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        command=str(uuid.uuid4())
+        created=sql(f"SELECT app_internal.register_anniversary(repeat('a',64),'{command}','Together','relationship','2024-02-29','Pacific/Kiritimati',true,'mar_1','ordinal');",self.database)
+        self.assertEqual(sql(f"SELECT app_internal.register_anniversary(repeat('a',64),'{command}','Together','relationship','2024-02-29','Pacific/Kiritimati',true,'mar_1','ordinal');",self.database),created)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SELECT app_internal.register_anniversary(repeat('a',64),'{command}','Changed','relationship','2024-02-29','Pacific/Kiritimati',true,'mar_1','ordinal');",self.database)
+        own=json.loads(sql(f"SELECT json_build_object('id',id,'original_date',original_date,'zone',reference_timezone,'yearly',yearly,'policy',feb_29_policy,'mode',counter_mode,'elapsed',days_elapsed,'local_today',local_today)::text FROM app_internal.list_anniversaries(repeat('a',64));",self.database))
+        self.assertEqual(own['id'],created)
+        self.assertEqual(own['original_date'],'2024-02-29')
+        self.assertEqual(own['zone'],'Pacific/Kiritimati')
+        self.assertTrue(own['yearly'])
+        self.assertEqual(own['policy'],'mar_1')
+        self.assertEqual(own['mode'],'ordinal')
+        self.assertEqual(own['elapsed'],max(0,(date.fromisoformat(own['local_today'])-date(2024,2,29)).days))
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.list_anniversaries(repeat('b',64));",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM couple_calendar.anniversaries WHERE id='{created}' AND original_date='2024-02-29';",self.database),'1')
+        invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
+        sql(f"""BEGIN;
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{other}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{other}',2);
+INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{created}','{owner}','{other}','{space}','viewer');
+COMMIT;""",self.database)
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.list_anniversaries(repeat('b',64));",self.database),'1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SELECT app_internal.update_anniversary_original_date(repeat('b',64),'{uuid.uuid4()}','{created}',1,'2024-03-01');",self.database)
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{command}' AND action='anniversary.register';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{command}' AND event_type='anniversary.registered';",self.database),'1')
+        edit_command=str(uuid.uuid4())
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}'; INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES (gen_random_uuid(),'{created}','{owner}','{other}','{space}','editor');",self.database)
+        edited=sql(f"SELECT app_internal.update_anniversary_original_date(repeat('b',64),'{edit_command}','{created}',1,'2024-03-01');",self.database)
+        self.assertEqual(edited,'2')
+        self.assertEqual(sql(f"SELECT app_internal.update_anniversary_original_date(repeat('b',64),'{edit_command}','{created}',1,'2024-03-01');",self.database),'2')
+        self.assertEqual(sql(f"SELECT original_date::text||':'||version::text FROM couple_calendar.anniversaries WHERE id='{created}';",self.database),'2024-03-01:2')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{edit_command}' AND action='anniversary.update_original_date';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{edit_command}' AND event_type='anniversary.original_date_updated';",self.database),'1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SELECT app_internal.update_anniversary_original_date(repeat('a',64),'{uuid.uuid4()}','{created}',1,'2024-03-02');",self.database)
+        self.assertEqual(sql(f"SELECT app_internal.update_anniversary_original_date(repeat('b',64),'{uuid.uuid4()}','{created}',2,'2024-03-02');",self.database),'3')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SELECT app_internal.register_anniversary(repeat('a',64),'{uuid.uuid4()}','Invalid','relationship','2025-02-29','UTC',true,'feb_28','elapsed');",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SELECT app_internal.register_anniversary(repeat('a',64),'{uuid.uuid4()}','Invalid','relationship','2024-02-29','Not/A_Timezone',true,'feb_28','elapsed');",self.database)
 
 
     def test_m01_yjs_collaboration_websocket_durability_and_revocation(self):

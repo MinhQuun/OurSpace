@@ -68,6 +68,82 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
 
     await page.goto("/calendar");
     await expect(page.getByRole("heading", { name: "Lịch của chúng mình" })).toBeVisible();
+    await page.getByRole("button", { name: "Thêm ngày kỷ niệm" }).click();
+    await page.getByLabel("Tên kỷ niệm").fill("Kỷ niệm kiểm thử giao diện");
+    await page.getByLabel("Loại kỷ niệm").fill("relationship");
+    await page.getByLabel("Ngày nguồn").fill("2024-02-29");
+    await page.getByLabel("Múi giờ tham chiếu").fill("Asia/Ho_Chi_Minh");
+    const anniversaryCreate = page.waitForResponse((response) =>
+      response.url().endsWith("/api/calendar/anniversaries") && response.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Lưu ngày kỷ niệm" }).click();
+    const anniversaryResponse = await anniversaryCreate;
+    expect(anniversaryResponse.status()).toBe(201);
+    const anniversaryRecord = await db.query<{ id: string }>(
+      "SELECT id FROM couple_calendar.anniversaries WHERE owner_id=$1 AND name=$2 ORDER BY created_at DESC LIMIT 1",
+      [owners[0], "Kỷ niệm kiểm thử giao diện"],
+    );
+    expect(anniversaryRecord.rows).toHaveLength(1);
+    privateEventIds.push(anniversaryRecord.rows[0].id);
+    const anniversaryItem = page.getByRole("listitem").filter({ hasText: "Kỷ niệm kiểm thử giao diện" });
+    await expect(anniversaryItem).toContainText("Ngày nguồn 2024-02-29");
+    await expect(anniversaryItem).toContainText("Asia/Ho_Chi_Minh");
+    const outsiderAnniversaries = await secondContext.request.get("http://127.0.0.1:3103/api/calendar/anniversaries");
+    expect(outsiderAnniversaries.status()).toBe(200);
+    expect(await outsiderAnniversaries.json()).toMatchObject({ anniversaries: [] });
+    const outsiderAnniversaryDetail = await secondContext.request.get(
+      `http://127.0.0.1:3103/api/calendar/anniversaries/${anniversaryRecord.rows[0].id}`,
+    );
+    expect(outsiderAnniversaryDetail.status()).toBe(403);
+    const invitationId = randomUUID();
+    const coupleSpaceId = randomUUID();
+    const grantId = randomUUID();
+    await db.query("BEGIN");
+    try {
+      await db.query(
+        "INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+        [invitationId, owners[0], randomBytes(32).toString("hex")],
+      );
+      await db.query(
+        "UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+        [invitationId, owners[1]],
+      );
+      await db.query(
+        "UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+        [invitationId],
+      );
+      await db.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [coupleSpaceId, invitationId]);
+      await db.query(
+        "INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
+        [coupleSpaceId, owners[0], owners[1]],
+      );
+      await db.query(
+        "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
+        [grantId, anniversaryRecord.rows[0].id, owners[0], owners[1], coupleSpaceId],
+      );
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK");
+      throw error;
+    }
+    const partnerAnniversaries = await secondContext.request.get("http://127.0.0.1:3103/api/calendar/anniversaries");
+    expect(partnerAnniversaries.status()).toBe(200);
+    expect(await partnerAnniversaries.json()).toMatchObject({ anniversaries: [{ id: anniversaryRecord.rows[0].id }] });
+    const partnerAnniversaryDetail = await secondContext.request.get(
+      `http://127.0.0.1:3103/api/calendar/anniversaries/${anniversaryRecord.rows[0].id}`,
+    );
+    expect(partnerAnniversaryDetail.status()).toBe(200);
+    await anniversaryItem.getByRole("button", { name: "Sửa ngày nguồn Kỷ niệm kiểm thử giao diện" }).click();
+    await page.getByLabel("Ngày nguồn mới").fill("2024-03-01");
+    await expect(page.getByText(/Ngày mới sẽ tính lại bộ đếm/)).toBeVisible();
+    const anniversaryEdit = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/calendar/anniversaries/${anniversaryRecord.rows[0].id}`) && response.request().method() === "PATCH",
+    );
+    await page.getByRole("button", { name: "Lưu ngày nguồn" }).click();
+    const anniversaryEditResponse = await anniversaryEdit;
+    expect(anniversaryEditResponse.status()).toBe(200);
+    await expect(anniversaryItem).toContainText("Ngày nguồn 2024-03-01");
+    expect((await db.query("SELECT 1 FROM couple_calendar.anniversaries WHERE id=$1 AND original_date='2024-03-01'", [anniversaryRecord.rows[0].id])).rowCount).toBe(1);
     const rangeRead = page.waitForResponse((response) =>
       response.url().includes("/api/calendar/events?from=2028-01-") && response.request().method() === "GET",
     );

@@ -23,6 +23,10 @@ function setup(options?: { authenticated?: boolean; allowed?: boolean }) {
     list: vi.fn(async () => [event]),
     detail: vi.fn(async () => ({ ...event, attendees: [] })),
     respond: vi.fn(async () => ({ response: "maybe" })),
+    anniversaries: vi.fn(async () => []),
+    createAnniversary: vi.fn(async () => event),
+    anniversaryDetail: vi.fn(async () => event),
+    updateAnniversaryOriginalDate: vi.fn(async () => ({ version: 2 })),
   };
   return {
     handler: coupleCalendarHttpHandler({
@@ -50,6 +54,51 @@ function request(path: string, method = "GET", body?: unknown) {
 }
 
 describe("M05 calendar HTTP boundary", () => {
+  it("serves Anniversary date sources through authenticated no-store requests", async () => {
+    const { handler, calendar } = setup();
+    const listed = await handler.GET_ANNIVERSARIES(
+      request("/api/calendar/anniversaries"),
+    );
+    expect(listed.status).toBe(200);
+    expect(listed.headers.get("cache-control")).toBe("no-store");
+    expect(calendar.anniversaries).toHaveBeenCalledWith("A".repeat(43));
+    const created = await handler.POST_ANNIVERSARY(
+      request("/api/calendar/anniversaries", "POST", {
+        commandId: "30000000-0000-4000-8000-000000000001",
+        name: "Together",
+        type: "relationship",
+        originalDate: "2024-02-29",
+        referenceTimezone: "UTC",
+        yearly: true,
+        feb29Policy: "feb_28",
+        counterMode: "elapsed",
+      }),
+    );
+    expect(created.status).toBe(201);
+    expect(calendar.createAnniversary).toHaveBeenCalledWith(
+      "A".repeat(43),
+      expect.objectContaining({ originalDate: "2024-02-29" }),
+    );
+    const detailed = await handler.GET_ANNIVERSARY(
+      request(`/api/calendar/anniversaries/${event.id}`),
+      event.id,
+    );
+    expect(detailed.status).toBe(200);
+    const edited = await handler.PATCH_ANNIVERSARY(
+      request(`/api/calendar/anniversaries/${event.id}`, "PATCH", {
+        commandId: "30000000-0000-4000-8000-000000000002",
+        expectedVersion: 1,
+        originalDate: "2024-03-01",
+      }),
+      event.id,
+    );
+    expect(edited.status).toBe(200);
+    expect(calendar.updateAnniversaryOriginalDate).toHaveBeenCalledWith(
+      "A".repeat(43),
+      event.id,
+      expect.objectContaining({ originalDate: "2024-03-01" }),
+    );
+  });
   it("requires an authenticated session before reading private events", async () => {
     const { handler, calendar } = setup({ authenticated: false });
     const response = await handler.GET(
