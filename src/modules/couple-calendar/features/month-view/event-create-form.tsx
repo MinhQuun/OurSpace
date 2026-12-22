@@ -75,6 +75,7 @@ export default function EventCreateForm({
   const [titleError, setTitleError] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [warning, setWarning] = useState<{fingerprint:string; lines:string[]} | null>(null);
   const [dirty, setDirty] = useState(false);
   const intent = useRef<{ fingerprint: string; commandId: string } | null>(
     null,
@@ -92,6 +93,7 @@ export default function EventCreateForm({
   const endChoice = selectedOffset(endOffsets, endOffsetChoice);
 
   function changed() {
+    setWarning(null);
     setDirty(true);
     setError("");
     setTitleError("");
@@ -160,6 +162,10 @@ export default function EventCreateForm({
         return;
       }
 
+      if (!endLocal) {
+        setError("Chọn giờ kết thúc để kiểm tra trùng lịch.");
+        return;
+      }
       if (endLocal) {
         if (endOffsets === null) {
           setError("Nhập giờ kết thúc và múi giờ hợp lệ.");
@@ -240,6 +246,30 @@ export default function EventCreateForm({
     setSaving(true);
     setError("");
     try {
+      if (kind === "timed" && warning?.fingerprint !== fingerprint) {
+        const start = resolveLocalDateTime(startLocal,timeZone,startChoice!).instant;
+        const end = resolveLocalDateTime(endLocal,timeZone,endChoice!).instant;
+        const check = await fetch("/api/calendar/conflicts", {
+          method: "POST", headers: { "Content-Type":"application/json" },
+          body: JSON.stringify({start,end}),
+        });
+        if (!check.ok) {
+          setWarning({fingerprint,lines:["Không kiểm tra được lịch trùng. Bạn vẫn có thể lưu."]});
+          return;
+        }
+        type Span = {start:string; end:string};
+        const result: {visible:(Span & {title:string})[];busy:Span[]} = await check.json();
+        const format = new Intl.DateTimeFormat("vi-VN",{timeZone,dateStyle:"short",timeStyle:"short"});
+        const range = (span:Span) => format.formatRange(new Date(span.start),new Date(span.end));
+        const lines = [
+          ...result.visible.map((row) => row.title + " · " + range(row)),
+          ...result.busy.map((row) => "Khoảng thời gian bận · " + range(row)),
+        ];
+        if (lines.length) {
+          setWarning({fingerprint,lines});
+          return;
+        }
+      }
       const response = await fetch("/api/calendar/events", {
         method: "POST",
         cache: "no-store",
@@ -463,8 +493,7 @@ export default function EventCreateForm({
                 className={styles.field}
                 htmlFor="calendar-event-end-local"
               >
-                Kết thúc{" "}
-                <span className={styles.optional}>(không bắt buộc)</span>
+                Kết thúc
                 <input
                   id="calendar-event-end-local"
                   type="datetime-local"
@@ -643,6 +672,11 @@ export default function EventCreateForm({
           )}
         </fieldset>
 
+        {warning && <section role="alert" className={styles.error}>
+          <strong>Kiểm tra trùng lịch · {timeZone}</strong>
+          <ul>{warning.lines.map((line,i) => <li key={i}>{line}</li>)}</ul>
+          Bạn có thể đổi giờ hoặc giữ cả hai sự kiện.
+        </section>}
         {error && (
           <p className={styles.error} role="alert">
             {error}
@@ -655,7 +689,7 @@ export default function EventCreateForm({
             disabled={saving}
             aria-busy={saving}
           >
-            {saving ? "Đang lưu…" : "Lưu sự kiện riêng tư"}
+            {saving ? "Đang xử lý…" : warning ? "Vẫn lưu sự kiện" : "Lưu sự kiện riêng tư"}
           </button>
           <button
             className={styles.cancelButton}

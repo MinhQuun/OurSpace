@@ -1,0 +1,98 @@
+import { expect, test } from "@playwright/test";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { Pool } from "pg";
+
+test("M05 private Busy/Free, overlap, DST and save anyway", async ({ browser, page, context }) => {
+  const db = new Pool({
+    host: "127.0.0.1", port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1,
+  });
+  const accounts = [randomUUID(), randomUUID()];
+  const sessions = [randomUUID(), randomUUID()];
+  const tokens = accounts.map(() => randomBytes(32).toString("base64url"));
+  const hashes = tokens.map((token) => createHash("sha256").update(token).digest("hex"));
+  const partner = await browser.newContext({ viewport: page.viewportSize()! });
+  const origin = "http://127.0.0.1:3103";
+  try {
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')", accounts);
+    for (let index = 0; index < 2; index++) {
+      await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[index], accounts[index], hashes[index]]);
+      await [context, partner][index].addCookies([{
+        name: "ourspace_session", value: `${sessions[index]}:${tokens[index]}`, url: origin,
+        httpOnly: true, sameSite: "Lax",
+      }]);
+    }
+    const {rows:[{id:eventId}]} = await db.query(
+      `SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'Private night','personal','Hidden location',
+      'confirmed',false,'2028-03-04',NULL,'America/New_York','2028-03-04 23:30','2028-03-05 04:30Z',
+      -300::smallint,'2028-03-05 03:30','2028-03-05 08:30Z',-300::smallint,
+      '{"frequency":"weekly","interval":1,"count":4}'::jsonb) AS id`,[hashes[0],randomUUID()]);
+    const path = `/api/calendar/events/${eventId}`;
+    expect((await partner.request.get(`${origin}${path}`)).status()).toBe(403);
+    const invitation = randomUUID(), space = randomUUID(), grant = randomUUID();
+    await db.query("BEGIN");
+    await db.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, accounts[0], randomBytes(32).toString("hex")]);
+    await db.query("UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, accounts[1]]);
+    await db.query("UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+    await db.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
+    await db.query("INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, ...accounts]);
+    await db.query("INSERT INTO account_platform.profiles(user_id,display_name) VALUES ($1,'Synthetic owner'),($2,'Synthetic partner')", accounts);
+    await db.query("COMMIT");
+
+
+    const headers = {origin};
+    const range = {start:"2028-03-12T07:00:00.000Z",end:"2028-03-12T08:00:00.000Z"};
+    const overlap = {start:range.start,end:"2028-03-12T07:30:00.000Z"};
+    const busy = `${origin}${path}/busy?date=2028-03-11`;
+    async function check(client: typeof context, data=range) {
+      const response=await client.request.post(origin+"/api/calendar/conflicts",{headers,data});
+      expect(response.status()).toBe(200);
+      return response.json();
+    }
+    expect(await check(partner)).toEqual({visible:[],busy:[]});
+    expect(await check(context)).toEqual({visible:[{title:"Private night",...overlap}],busy:[]});
+    expect((await partner.request.post(busy,{headers,data:{enabled:true,commandId:randomUUID()}})).status()).toBe(403);
+    await page.goto(`/calendar/events/${eventId}?occurrence=2028-03-11`);
+    const share = page.getByRole("button",{name:"Chia sẻ khoảng bận",exact:true});
+    await expect(share).toHaveAttribute("aria-pressed","false");
+    await share.click();
+    await expect(page.getByText("Đã chia sẻ khoảng bận.")).toBeVisible();
+    expect(await check(partner)).toEqual({visible:[],busy:[overlap]});
+    expect(await check(partner,{start:overlap.end,end:range.end})).toEqual({visible:[],busy:[]});
+    expect((await partner.request.get(origin+path)).status()).toBe(403);
+
+    const other=await partner.newPage();
+    await other.goto("/calendar");
+    await other.getByRole("button",{name:"Tạo sự kiện ngày này"}).click();
+    await other.getByRole("radio",{name:"Sự kiện có giờ"}).check();
+    await other.getByLabel(/Tiêu đề/).fill("Another event");
+    await other.getByLabel("Múi giờ IANA").fill("UTC");
+    await other.getByLabel("Bắt đầu").fill("2028-03-12T07:00");
+    await other.getByLabel("Kết thúc",{exact:true}).fill("2028-03-12T08:00");
+    await other.getByRole("button",{name:"Lưu sự kiện riêng tư"}).click();
+    await expect(other.locator("form").getByRole("alert")).toContainText("Khoảng thời gian bận");
+    await expect(other.locator("form").getByRole("alert")).not.toContainText("Private night");
+    expect(await other.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    const saved=other.waitForResponse(r=>r.url().endsWith("/api/calendar/events")&&r.request().method()==="POST");
+    await other.getByRole("button",{name:"Vẫn lưu sự kiện"}).click();
+    expect((await saved).status()).toBe(201);
+    await page.getByRole("button",{name:"Ngừng chia sẻ khoảng bận"}).click();
+    await expect(share).toBeVisible();
+    expect(await check(partner)).toEqual({visible:[{title:"Another event",...range}],busy:[]});
+    await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')", [grant,eventId,...accounts,space]);
+    expect((await check(partner)).visible).toContainEqual({title:"Private night",...overlap});
+    await db.query("SELECT app_internal.revoke_resource_grant($1,$2,$3,$4,1,true)",[hashes[0],randomUUID(),eventId,grant]);
+    expect(await check(partner)).toEqual({visible:[{title:"Another event",...range}],busy:[]});
+    await share.click();
+    await expect(page.getByRole("button",{name:"Ngừng chia sẻ khoảng bận"})).toBeVisible();
+    await db.query("UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id=$1",[space]);
+    expect((await check(partner)).busy).toEqual([]);
+  } finally {
+    await db.query("ROLLBACK");
+    await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [sessions]);
+    await partner.close();
+    await db.end();
+  }
+});

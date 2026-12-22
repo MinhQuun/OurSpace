@@ -475,11 +475,15 @@ export class CoupleCalendarService {
       return [...events.values()].flatMap((event) => {
         const series = rules.get(event.id);
         if (!series) return [event];
+        // A series starting outside the range can still occupy its first day.
+        const lastDay = event.end_date ?? event.end_local?.slice(0,10) ?? event.start_date;
+        const durationDays = Math.max(0, (Date.parse(lastDay)-Date.parse(event.start_date))/86_400_000);
+        const earliest = new Date(Date.parse(from)-durationDays*86_400_000).toISOString().slice(0,10);
         const occurrences = expandRecurrence({
           seriesId: event.id,
           startDate: event.start_date,
           rule: series.recurrence_rule,
-          from,
+          from: earliest,
           through,
           exceptions: series.exceptions,
         });
@@ -639,6 +643,74 @@ export class CoupleCalendarService {
     }
   }
 
+  private async resolveOccurrence(session: string, event: CalendarEventDetail, date: string) {
+    const hash = sessionDigest(session);
+    const eventId = event.id;
+    const target = (await this.db.query<{version: string; day_key: string}>(
+      "SELECT * FROM app_internal.calendar_reminder_target($1,$2,$3)", [hash,eventId,date],
+    )).rows[0];
+    const occurrence = target
+      ? (await this.list(session,target.day_key,target.day_key)).find(
+        (entry) => entry.id === eventId && entry.original_start_date === date,
+      )
+      : event.start_date === date && !event.recurrence_rule ? event : null;
+    if (!occurrence || ["cancelled","completed"].includes(occurrence.status))
+      throw new AuthProviderError("invalid_input");
+    return { target, occurrence };
+  }
+
+  async busyWindow(session: string, eventId: string, date: string, input?: unknown) {
+    const hash = sessionDigest(session);
+    if (!uuid(eventId) || !validDate(date)) throw new AuthProviderError("invalid_input");
+    if (input !== undefined && (!object(input) || !onlyKeys(input, ["enabled","commandId"]) ||
+      typeof input.enabled !== "boolean" || !uuid(input.commandId)))
+      throw new AuthProviderError("invalid_input");
+    try {
+      const event = await this.detail(session,eventId);
+      if (!event.is_owner) throw new AuthProviderError("denied");
+      const { target, occurrence } = await this.resolveOccurrence(session,event,date);
+      const result = await this.db.query<{ enabled: boolean }>(
+        "SELECT app_internal.calendar_busy_window($1,$2,$3,$4,$5,$6,$7,$8,$9) AS enabled",
+        [hash,eventId,date,event.version,target?.version ?? null,occurrence.start_at,
+          occurrence.end_at,input?.enabled ?? null,input?.commandId ?? null],
+      );
+      return {enabled: result.rows[0].enabled};
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
+  async conflicts(session: string, input: unknown) {
+    const hash = sessionDigest(session);
+    if (!object(input) || !onlyKeys(input, ["start","end","excludeId"]) ||
+      typeof input.start !== "string" || typeof input.end !== "string" ||
+      input.start.length > 32 || input.end.length > 32 ||
+      (input.excludeId !== undefined && !uuid(input.excludeId)))
+      throw new AuthProviderError("invalid_input");
+    const start = new Date(input.start);
+    const end = new Date(input.end);
+    const day = 86_400_000;
+    if (!(start < end) || end.valueOf() - start.valueOf() > 362 * day ||
+      start.toISOString() !== input.start || end.toISOString() !== input.end)
+      throw new AuthProviderError("invalid_input");
+    try {
+      const from = new Date(start.valueOf()-2*day).toISOString().slice(0,10);
+      const through = new Date(end.valueOf()+2*day).toISOString().slice(0,10);
+      const visible = (await this.list(session,from,through)).flatMap((e) => {
+        if (e.id === input.excludeId || e.is_all_day || !e.start_at || !e.end_at ||
+            !["tentative","confirmed"].includes(e.status) || e.start_at >= end || e.end_at <= start) return [];
+        return [{ title:e.title, start:new Date(Math.max(+start,+e.start_at)), end:new Date(Math.min(+end,+e.end_at)) }];
+      });
+      const busy = await this.db.query<{start: Date; end: Date}>(
+        'SELECT starts_at AS start,ends_at AS "end" FROM app_internal.calendar_busy_overlap($1,$2,$3)',
+        [hash,start,end],
+      );
+      return { visible, busy:busy.rows };
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
   async reminders(session: string, eventId: string, date: string, input?: unknown) {
     const hash = sessionDigest(session);
     if (!uuid(eventId) || !validDate(date)) throw new AuthProviderError("invalid_input");
@@ -651,16 +723,7 @@ export class CoupleCalendarService {
           (input.enabled && !input.offsets.length) ||
           input.offsets.some((n) => !Number.isSafeInteger(n) || n < 0 || n > 525600))
           throw new AuthProviderError("invalid_input");
-        const target = (await this.db.query<{version: string; day_key: string}>(
-          "SELECT * FROM app_internal.calendar_reminder_target($1,$2,$3)", [hash,eventId,date],
-        )).rows[0];
-        const occurrence = target
-          ? (await this.list(session,target.day_key,target.day_key)).find(
-            (entry) => entry.id === eventId && entry.original_start_date === date,
-          )
-          : event.start_date === date && !event.recurrence_rule ? event : null;
-        if (!occurrence || ["cancelled","completed"].includes(occurrence.status))
-          throw new AuthProviderError("invalid_input");
+        const {target, occurrence} = await this.resolveOccurrence(session, event, date);
         await this.db.query(
           "SELECT app_internal.configure_calendar_reminders($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
           [hash,input.commandId,eventId,date,event.version,target?.version ?? null,

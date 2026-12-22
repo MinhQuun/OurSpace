@@ -208,6 +208,19 @@ describe("M05 canonical Event service", () => {
     ]);
   });
 
+  it("includes a multi-day recurring interval that began before the requested day", async () => {
+    query.mockResolvedValueOnce({rows:[]});
+    query.mockResolvedValueOnce({rows:[{
+      id:eventId, event_id:eventId, status:"confirmed", is_all_day:false, title:"Retreat",
+      start_date:"2028-02-01", start_local:"2028-02-01 23:00", end_local:"2028-02-06 02:00",
+      time_zone:"UTC", recurrence_rule:{frequency:"weekly",interval:1},exceptions:{},
+    }]});
+    query.mockResolvedValueOnce({rows:[]});
+    const result = await service.list("A".repeat(43),"2028-02-13","2028-02-13");
+    expect(result).toMatchObject([{original_start_date:"2028-02-08",
+      start_at:new Date("2028-02-08T23:00Z"),end_at:new Date("2028-02-13T02:00Z")}]);
+  });
+
   it("keeps timed weekly wall-clock time across a DST boundary", async () => {
     query.mockResolvedValueOnce({ rows: [{
       id: eventId, title: "Sunday", category: "personal", description: null,

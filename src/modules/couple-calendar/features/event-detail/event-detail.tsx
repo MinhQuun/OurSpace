@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { CalendarEventDetail } from "../../service.server";
 import ReminderSettings from "./reminder-settings";
+import BusySettings from "./busy-settings";
 import styles from "./event-detail.module.css";
 
 const responses = [
@@ -104,6 +105,7 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
               (item) => item.id === eventId && item.original_start_date === occurrenceDate,
             );
             if (occurrence) {
+              setEvent({ ...data.event, ...occurrence });
               setOccurrenceTitle(occurrence.title);
               setOccurrenceDescription(occurrence.description ?? "");
             }
@@ -303,6 +305,9 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
               </div>
             )}
           </dl>
+          {event.is_owner && event.end_at && ["tentative","confirmed"].includes(event.status) &&
+            <BusySettings key={eventId + (occurrenceDate ?? event.start_date) + feedback}
+              eventId={eventId} date={occurrenceDate ?? event.start_date} />}
           {event.status !== "cancelled" && event.status !== "completed" && (event.is_all_day || event.end_at) && (
             <ReminderSettings key={eventId + (occurrenceDate ?? event.start_date)}
               eventId={eventId} date={occurrenceDate ?? event.start_date} allDay={event.is_all_day} />
