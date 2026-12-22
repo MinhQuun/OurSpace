@@ -1,14 +1,14 @@
 ---
 id: OS-YK2W24
 title: Stage06.14 — M05 recovery and reminder replay protection
-status: todo
+status: in-progress
 priority: high
 labels:
   - stage06
   - M05
   - P0
 createdAt: '2026-12-21T09:32:29.935Z'
-updatedAt: '2026-12-21T09:35:17.648Z'
+updatedAt: '2026-12-22T08:09:42.068Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -27,7 +27,7 @@ Exercise a real backup and restore of synthetic M05 data in an isolated local da
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Restore the synthetic backup into a new database and verify canonical identities, edits, exceptions, links, grants, invitations and Trash records.
-- [ ] #2 Prove stale or processed reminders do not replay and revoked users cannot see restored data. Record evidence and clean up isolated fixtures.
+- [x] #2 Prove stale or processed reminders do not replay and revoked users cannot see restored data. Record evidence and clean up isolated fixtures.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -35,4 +35,22 @@ Exercise a real backup and restore of synthetic M05 data in an isolated local da
 <!-- SECTION:PLAN:BEGIN -->
 Inventory the calendar tables and restore dependencies. Build an isolated backup fixture and restore it into a separate synthetic database. Exercise current ACL, linked references and reminder idempotence before cleaning up both databases.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+M05 synthetic recovery drill implemented in `scripts/m05_recovery_drill.mjs` and wired as `npm run test:m05:recovery` plus a Quality workflow step. Local run passed: pg_dump of a newly migrated/provisioned synthetic M05 database, pg_restore into a new isolated database, exact table/row-hash comparison across 85 tables, edited Event/version, recurrence series/exception, invitation, active and revoked grants, Trash item/recovery row, processed reminder state, post-restore `process_due_calendar_reminders=0`, partner allow for active grant, and deny for revoked/unrelated accounts. Both generated databases were marker-checked and removed by the drill. AC 2 is checked. AC 1 remains open because M05 source-link schema is not implemented, so linked source restoration cannot yet be proved. Exact-source Quality is pending for this code change.
+
+
+
+Code milestone source commit `865f2198a9e06e055082ae15a8fb2b1e17a33f8b` adds the isolated M05 pg_dump/pg_restore recovery drill and wires it into the Quality workflow. The commit is local on master and awaits its report checkpoint and fast-forward push. Local recovery, lint, typecheck, unit and requirements gates passed; exact-source Quality remains pending. AC 1 remains open because the source-link table/API does not exist; AC 2 is checked.
+
+
+
+Evidence audit correction: AC 2 remains unchecked until stale scheduled reminders are also explicitly covered. The current recovery drill proves processed reminders do not replay and revoked/unrelated users cannot read restored Events; upcoming code will add an explicit stale-after-reschedule case before re-checking AC 2.
+
+
+
+Follow-up evidence audit and expanded recovery drill: the first version proved processed reminders do not replay but did not explicitly test stale scheduled work, so AC 2 was temporarily unchecked. The updated drill now also creates a due-today reminder, reschedules its Event to a future date, verifies the reminder remains scheduled and `process_due_calendar_reminders` returns 0, then verifies post-restore processing still returns 0 and notification count is unchanged. The updated synthetic recovery run passed. Code commit (still local/unpushed): `4a615d01d38a0492738857e8e50e031bb1fa1ee7`. AC 2 is checked again; AC 1 remains open only for linked-source restoration.
+<!-- SECTION:NOTES:END -->
 

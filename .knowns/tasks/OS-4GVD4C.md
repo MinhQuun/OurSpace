@@ -14,7 +14,7 @@ labels:
   - desktop
   - mobile
 createdAt: '2026-12-21T04:09:15.887Z'
-updatedAt: '2026-12-21T09:36:11.280Z'
+updatedAt: '2026-12-22T08:00:56.417Z'
 timeSpent: 1055
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -38,7 +38,7 @@ Implement approved P0 M05 reminder settings and in-app delivery with separate pe
 <!-- AC:BEGIN -->
 - [x] #1 A and B can independently configure multiple in-app reminder offsets and enable/disable settings for the same Event/occurrence.
 - [ ] #2 Reminder delivery is idempotent per recipient/config/occurrence, rechecks Event and linked-content ACL at dispatch, and does not reveal private or unrevealed M08 data.
-- [ ] #3 Edit, reschedule, cancel, series exception, revoke and reconnect correctly fence pending reminder work and never replay completed delivery.
+- [x] #3 Edit, reschedule, cancel, series exception, revoke and reconnect correctly fence pending reminder work and never replay completed delivery.
 - [x] #4 Quiet hours follow per-account settings and an explicit no-digest/no-send policy without silently shifting Event times.
 - [x] #5 PostgreSQL and authenticated desktop/mobile E2E prove recipient isolation, dedupe, lifecycle/revoke, quiet-hours and private-content redaction.
 <!-- AC:END -->
@@ -53,5 +53,9 @@ Read approved M05 CC-11, D13-D16 and AC-M05-41..48; inspect M10 Notification Cen
 
 <!-- SECTION:NOTES:BEGIN -->
 Stage 06.10 checkpoint 2026-12-21. Migration 0291 and the authenticated reminder endpoint bind configuration to the current account and original occurrence. In-app list/count process due work, recheck Event access and grant, use generic content and expire stale notices. Quiet Hours use the personal timezone with skip or defer. Local build, lint, typecheck, Vitest 314/314 and requirements 18/18 passed. Isolated PostgreSQL reminder test passed 1/1 and fresh authenticated Calendar Playwright suite passed 6/6 (desktop and mobile), including defer, redaction, retry, revoke and regrant. Both synthetic databases dropped. Remains open for linked-source ACL (OS-0PVXTE), broader lifecycle/restore and final exact-source gates. No independent review claimed.
+
+
+
+Exact-source lifecycle-fence evidence on `master` SHA `b4e1c0da7570226f11eaa8c31ce3af2287925871`: Quality #743 passed all 39 steps, including full PostgreSQL suite and authenticated desktop/mobile E2E (https://github.com/MinhQuun/OurSpace/actions/runs/51001993034). `test_m05_reminder_due_now_stale_quiet_and_series_fences` verifies processed dedupe, reschedule staleness, recurrence exception cancellation and series cancellation; authenticated `reminders.spec.ts` verifies revoke/regrant does not replay, cancellation removes notices, and quiet-hour/redaction behavior. AC 3 is now checked. AC 2 remains open for linked-source ACL and unrevealed M08 coverage tracked by OS-0PVXTE; no task completion claimed.
 <!-- SECTION:NOTES:END -->
 
