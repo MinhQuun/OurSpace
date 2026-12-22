@@ -1,0 +1,110 @@
+.page {
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.page h1 {
+  font: 400 clamp(2rem, 5vw, 3rem) / 1.12 Georgia, serif;
+}
+
+.page fieldset,
+.page dialog {
+  min-width: 0;
+  margin: 0;
+  padding: 1.2rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 1rem;
+  color: inherit;
+  background: var(--surface);
+}
+
+.page dialog {
+  width: min(36rem, 95vw);
+  margin: auto;
+}
+
+.page dialog::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  align-items: end;
+  margin-top: 1rem;
+}
+
+.row:empty {
+  display: none;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: 1rem;
+  margin-bottom: 1.2rem;
+}
+
+.page label {
+  display: grid;
+  gap: 0.4rem;
+  font-weight: 600;
+  min-width: 0;
+  flex: 1 1 10rem;
+}
+
+.page input,
+.page select,
+.page button {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  border: 1px solid var(--line-strong);
+  padding: 0.55rem 0.8rem;
+  border-radius: 0.6rem;
+}
+
+.page button,
+.page summary {
+  cursor: pointer;
+}
+
+.page button[type="submit"] {
+  background: var(--success-bg);
+  font-weight: 700;
+}
+
+.page article {
+  display: grid;
+  gap: 0.45rem;
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--line-strong);
+}
+
+.page article a,
+.page summary {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.page span,
+.page p {
+  color: var(--muted);
+}
+
+@media (max-width: 38rem) {
+  .page dialog {
+    margin: auto 0 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 90dvh;
+    border-radius: 1rem 1rem 0 0;
+  }
+}

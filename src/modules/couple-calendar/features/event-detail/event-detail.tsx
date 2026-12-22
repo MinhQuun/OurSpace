@@ -100,11 +100,15 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
   const [occurrenceTitle, setOccurrenceTitle] = useState("");
   const [occurrenceDescription, setOccurrenceDescription] = useState("");
   const [occurrenceScope, setOccurrenceScope] = useState<"this_occurrence" | "this_and_following" | "entire_series">("this_occurrence");
+  const detailUrl = `/api/calendar/events/${encodeURIComponent(eventId)}`;
+  const selectedUrl = occurrenceDate
+    ? detailUrl + "?occurrence=" + encodeURIComponent(occurrenceDate)
+    : detailUrl;
   const occurrenceCommand = useRef<{ fingerprint: string; commandId: string } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`/api/calendar/events/${encodeURIComponent(eventId)}`, {
+    fetch(selectedUrl, {
       cache: "no-store",
       signal: controller.signal,
     })
@@ -126,23 +130,7 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
         setEvent(data.event);
         setOccurrenceTitle(data.event.title);
         setOccurrenceDescription(data.event.description ?? "");
-        if (occurrenceDate) {
-          const occurrenceResponse = await fetch(
-            `/api/calendar/events?from=${encodeURIComponent(occurrenceDate)}&through=${encodeURIComponent(occurrenceDate)}`,
-            { cache: "no-store", signal: controller.signal },
-          );
-          if (occurrenceResponse.ok) {
-            const occurrenceData = await occurrenceResponse.json() as { events?: Array<CalendarEventDetail & { original_start_date?: string }> };
-            const occurrence = occurrenceData.events?.find(
-              (item) => item.id === eventId && item.original_start_date === occurrenceDate,
-            );
-            if (occurrence) {
-              setEvent({ ...data.event, ...occurrence });
-              setOccurrenceTitle(occurrence.title);
-              setOccurrenceDescription(occurrence.description ?? "");
-            }
-          }
-        }
+        if (occurrenceDate) setOccurrenceStartDate(data.event.start_date);
       })
       .catch((cause: unknown) => {
         if (cause instanceof DOMException && cause.name === "AbortError")
@@ -154,11 +142,11 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [eventId, occurrenceDate, retry]);
+  }, [selectedUrl, occurrenceDate, retry]);
 
-  async function refreshDetail() {
+  async function refreshDetail(showRoot = false) {
     const result = await fetch(
-      `/api/calendar/events/${encodeURIComponent(eventId)}`,
+      showRoot ? detailUrl : selectedUrl,
       { cache: "no-store" },
     );
     if (!result.ok) {
@@ -287,7 +275,7 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
               ? "Đã cập nhật occurrence này và các lần sau."
               : "Đã cập nhật cả chuỗi sự kiện."
           : "Đã lưu ngày mới cho occurrence này.");
-      await refreshDetail();
+      await refreshDetail(cancelThisOccurrence);
     } catch {
       setFeedback("Chưa xác nhận được thay đổi occurrence. Hãy thử lại.");
     } finally {
@@ -300,7 +288,7 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
     setEditTitle(event.title);
     setEditDescription(event.description ?? "");
     setEditStartDate(event.start_date);
-    setEditEndDate(event.end_date ?? "");
+    setEditEndDate(event.end_date ?? event.end_local?.slice(0, 10) ?? "");
     setEditStartTime(event.start_local?.slice(11, 16) ?? "");
     setEditEndTime(event.end_local?.slice(11, 16) ?? "");
     setEditTimeZone(event.time_zone ?? "");
@@ -313,7 +301,7 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
   async function saveEventEdit() {
     if (!event || editPending) return;
     const startLocal = `${editStartDate}T${editStartTime}`;
-    const endLocal = editEndTime ? `${editStartDate}T${editEndTime}` : undefined;
+    const endLocal = editEndTime ? `${editEndDate || editStartDate}T${editEndTime}` : undefined;
     const startOffsets = event.is_all_day ? [] : localOffsetChoices(startLocal, editTimeZone);
     const endOffsets = endLocal ? localOffsetChoices(endLocal, editTimeZone) : [];
     if (startOffsets.length > 1 && !startOffsets.includes(Number(editStartOffset))) {
@@ -435,7 +423,7 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
     ? localOffsetChoices(`${editStartDate}T${editStartTime}`, editTimeZone)
     : [];
   const endOffsets = editEndTime
-    ? localOffsetChoices(`${editStartDate}T${editEndTime}`, editTimeZone)
+    ? localOffsetChoices(`${editEndDate || editStartDate}T${editEndTime}`, editTimeZone)
     : [];
 
   return (
@@ -542,8 +530,30 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
                     )}
                     <label className={styles.responseForm}>
                       Giờ kết thúc mới (không bắt buộc)
-                      <input type="time" value={editEndTime} disabled={editPending} onChange={(change) => setEditEndTime(change.target.value)} />
+                      <input
+                        type="time"
+                        value={editEndTime}
+                        disabled={editPending}
+                        onChange={(change) => {
+                          setEditEndTime(change.target.value);
+                          if (!change.target.value) {
+                            setEditEndDate("");
+                            setEditEndOffset("");
+                          }
+                        }}
+                      />
                     </label>
+                    {editEndTime && (
+                      <label className={styles.responseForm}>
+                        Ngày kết thúc mới
+                        <input
+                          type="date"
+                          value={editEndDate || editStartDate}
+                          disabled={editPending}
+                          onChange={(change) => setEditEndDate(change.target.value)}
+                        />
+                      </label>
+                    )}
                     {endOffsets.length > 1 && (
                       <label className={styles.responseForm}>
                         Lần xuất hiện của giờ kết thúc

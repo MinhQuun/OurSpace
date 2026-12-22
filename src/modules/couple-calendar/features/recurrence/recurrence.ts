@@ -141,14 +141,18 @@ export function expandRecurrence(input: {
 }): RecurrenceOccurrence[] {
   if (!validDate(input.startDate) || !validDate(input.from) || !validDate(input.through) || input.through < input.from || !validateRecurrenceRule(input.rule)) return [];
   const limit = Math.max(1, Math.min(input.limit ?? 1000, 1000));
-  const scanFrom = input.from > input.startDate ? input.from : input.startDate;
-  const exceptionLookahead = new Date(Date.parse(`${input.through}T00:00:00Z`) + 366 * DAY_MS).toISOString().slice(0, 10);
-  const candidates = occurrenceDates(input.startDate, input.rule, exceptionLookahead);
+  // A moved occurrence keeps the original recurrence identity, even before the series start.
+  let lastOriginal = input.through;
+  for (const [original, change] of Object.entries(input.exceptions ?? {})) {
+    if (!change.cancelled && change.startDate >= input.from && change.startDate <= input.through &&
+        original > lastOriginal && validDate(original)) lastOriginal = original;
+  }
+  const candidates = occurrenceDates(input.startDate, input.rule, lastOriginal);
   return candidates.flatMap((originalDate) => {
     const exception = input.exceptions?.[originalDate];
     if (exception?.cancelled) return [];
     const startDate = exception?.startDate ?? originalDate;
-    if (startDate < scanFrom || startDate > input.through) return [];
+    if (startDate < input.from || startDate > input.through) return [];
     return [{
       identity: `${input.seriesId}:${originalDate}`,
       seriesId: input.seriesId,

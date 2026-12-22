@@ -20,11 +20,11 @@ export function agendaDates(startDate: Date, length = 14): Date[] {
   );
 }
 
-export function agendaRange(startDate: Date): {
+export function agendaRange(startDate: Date, length = 14): {
   from: string;
   through: string;
 } {
-  const dates = agendaDates(startDate);
+  const dates = agendaDates(startDate, length);
   return { from: dateKey(dates[0]), through: dateKey(dates[dates.length - 1]) };
 }
 

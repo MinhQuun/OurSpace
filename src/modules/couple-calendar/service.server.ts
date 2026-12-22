@@ -1,4 +1,5 @@
 import "server-only";
+import { searchCalendar, validFilters, type SearchContext } from "./features/search/calendar-search";
 import { createHash } from "node:crypto";
 import {
   DatabaseUnavailableError,
@@ -525,6 +526,35 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
     }
   }
 
+  async search(session: string, input: unknown) {
+    if (!object(input) || !validFilters(input) ||
+      !validDate(input.from) || !validDate(input.through) ||
+      input.through < input.from || Date.parse(input.through) - Date.parse(input.from) > 366 * 86400000)
+      throw new AuthProviderError("invalid_input");
+    const hash = sessionDigest(session);
+    try {
+      return await this.db.transaction(async (client) => {
+        await client.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
+        const snapshot = new CoupleCalendarService({
+          ...this.db,
+          query: (text, values) => client.query(text, values),
+        });
+        const events = await snapshot.list(session, input.from, input.through);
+        const dates = await snapshot.anniversaries(session);
+        const ids = [...new Set([...events, ...dates].map((row) => row.id))];
+        const context = await client.query<SearchContext>(
+          `SELECT id,is_owner,shared,attendees,links,reminder_dates::text[] AS reminder_dates,
+             recurrence_rule,series_start::text AS series_start,exceptions
+           FROM app_internal.calendar_search_context($1,$2::uuid[],$3::date,$4::date)`,
+          [hash, ids, input.from, input.through],
+        );
+        return searchCalendar(input, events, dates, context.rows);
+      });
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
   async list(session: string, from: string, through: string) {
     const tokenHash = sessionDigest(session);
     if (
@@ -732,6 +762,28 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
     } catch (error) {
       mapCalendarError(error);
     }
+  }
+
+  async occurrenceDetail(session: string, eventId: string, original: string) {
+    if (!validDate(original)) throw new AuthProviderError("invalid_input");
+    const root = await this.detail(session, eventId);
+    const target = await this.db.query<{ day_key: string }>(
+      "SELECT day_key FROM app_internal.calendar_reminder_target($1,$2,$3)",
+      [sessionDigest(session), eventId, original],
+    );
+    const day = target.rows[0]?.day_key;
+    if (!day) throw new AuthProviderError("denied");
+    const occurrence = (await this.list(session, day, day)).find(
+      (row) => row.id === eventId && row.original_start_date === original,
+    );
+    if (!occurrence) throw new AuthProviderError("denied");
+    return {
+      ...root,
+      ...occurrence,
+      source_links: root.source_links.filter(
+        (link) => link.scope !== "occurrence" || link.occurrence_key === original,
+      ),
+    };
   }
 
   async detail(session: string, eventId: string): Promise<CalendarEventDetail> {

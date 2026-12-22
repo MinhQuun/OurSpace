@@ -1,6 +1,10 @@
 # OUR SPACE — INDEPENDENT REVIEW FINDINGS
 
-## 2026-12-22 — Stage 06 lifecycle checkpoint
+## 2026-12-22 — Stage 06 review
+
+The independent review of `fc03b5af` accepted OS-YK2W24. The 06.13 recheck accepted Day and Agenda. REV-0037, REV-0038, REV-0040, REV-0041 and REV-0043 are verified fixed. REV-0039 and REV-0042 remain open.
+
+### Earlier lifecycle checkpoint
 
 - The local, uncommitted 06.12 slice adds confirmed versioned Event cancellation and an ACL-gated append-only history projection. Focused PostgreSQL integration passed 1/1 and authenticated desktop/mobile E2E passed 2/2. History returned created/cancelled revisions to the owner and denied the unrelated account.
 - Independent review identified REV-0037: SQL authorized an Event editor to cancel, while Event Detail hid the action from editors. Migration 0295 and the authenticated editor E2E now cover the mismatch; the finding is FIXED_PENDING_REVIEW until a reviewer rechecks the correction.
@@ -127,6 +131,11 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 | REV-0036 | Transform retry can corrupt local draft or rebased layer-order history | Stage 05 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-05-Photobooks-Diary.md) |
 | REV-0037 | Authorized Event editor cannot access the cancellation action | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](BuildReports/Stage-06-Couple-Calendar.md) |
 | REV-0038 | M10 manual and expired cleanup cannot purge a trashed M05 Event | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](BuildReports/Stage-06-Couple-Calendar.md) |
+| REV-0039 | Week grouping ignores the selected display timezone | Stage 06 | MEDIUM | OPEN | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
+| REV-0040 | Scoped edits disappear on continuation days and moved occurrences | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
+| REV-0041 | Agenda cannot select seven days | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
+| REV-0042 | Edited and recurring times skip conflict checks | Stage 06 | MEDIUM | OPEN | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
+| REV-0043 | Editing a timed Event can lose its end date | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
 
 ## Nhật ký review
 
