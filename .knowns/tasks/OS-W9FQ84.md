@@ -16,7 +16,7 @@ labels:
   - desktop
   - mobile
 createdAt: '2026-12-21T04:09:17.899Z'
-updatedAt: '2026-12-22T07:33:27.146Z'
+updatedAt: '2026-12-22T09:27:10.773Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -94,5 +94,9 @@ Exact-source checkpoint after Trash/restore push: code `66c3b528e889a1bc09a44467
 
 
 Exact-source Quality follow-up after report checkpoint push: manual Quality #742 completed successfully with all 39 steps passing on `master` at exact SHA `3eebb05150db4cc355c4e4388c1223c7d7643a92`. Includes full PostgreSQL integration, authenticated Calendar desktop/mobile E2E, runtime and auth checks: https://github.com/MinhQuun/OurSpace/actions/runs/50996767175. This verifies the pushed lifecycle source checkpoint only; the task AC remain open for M03/M04 unlink/sync semantics, full role/race matrix and independent final review.
+
+
+
+Stage 06.15 local source-link contract (worktree based on pushed `1bdcb14e6326974c7462d18f94dddd9894a4f898`, not committed/pushed): migration 0301 adds reference-only M03 Date Plan/M04 Activity links with per-resource read/manage checks, expected-version fencing, idempotent link/unlink, recurrence scope fields, one active calendar purpose per source, source-authorized unlink, and no cascade delete. Calendar detail/list filters link projections by current source and Event ACL; authenticated POST/GET/DELETE endpoints added. Fresh synthetic PostgreSQL focused regression passed 1/1 (link replay, outsider deny/hidden, unlink replay, Event/source remain); authenticated source-link E2E passed desktop and Pixel 7 (2/2), including source ACL grant/revoke projection and unlink. Repository gates at this worktree checkpoint: lint, typecheck, unit 315/315, requirements 18/18, PostgreSQL 124/124 plus both realtime probes, build 115 routes. Synthetic E2E DB was dropped. No exact-source Quality or independent review yet. This slice does not close ACs: source UI/picker and M03/M04 sync/cancel contracts, complete series/occurrence mapping, full role/race matrix, and final exact-source Quality remain open.
 <!-- SECTION:NOTES:END -->
 

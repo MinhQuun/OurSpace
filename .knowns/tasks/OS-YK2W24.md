@@ -8,7 +8,7 @@ labels:
   - M05
   - P0
 createdAt: '2026-12-21T09:32:29.935Z'
-updatedAt: '2026-12-22T08:09:42.068Z'
+updatedAt: '2026-12-22T08:37:47.300Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -52,5 +52,9 @@ Evidence audit correction: AC 2 remains unchecked until stale scheduled reminder
 
 
 Follow-up evidence audit and expanded recovery drill: the first version proved processed reminders do not replay but did not explicitly test stale scheduled work, so AC 2 was temporarily unchecked. The updated drill now also creates a due-today reminder, reschedules its Event to a future date, verifies the reminder remains scheduled and `process_due_calendar_reminders` returns 0, then verifies post-restore processing still returns 0 and notification count is unchanged. The updated synthetic recovery run passed. Code commit (still local/unpushed): `4a615d01d38a0492738857e8e50e031bb1fa1ee7`. AC 2 is checked again; AC 1 remains open only for linked-source restoration.
+
+
+
+Exact-source Quality confirmation: manual Quality #744 completed successfully with all 40 workflow steps passing on pushed `master` SHA `1bdcb14e6326974c7462d18f94dddd9894a4f898`, including the newly wired isolated M05 recovery step, full DB integration, Calendar desktop/mobile E2E, runtime and auth suites: https://github.com/MinhQuun/OurSpace/actions/runs/51007776674. AC 2 remains checked. AC 1 remains open only for M03/M04 linked-source persistence/restore coverage.
 <!-- SECTION:NOTES:END -->
 

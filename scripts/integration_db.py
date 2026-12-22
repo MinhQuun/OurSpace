@@ -3777,6 +3777,33 @@ COMMIT;""",self.database)
             sql(f"SET ROLE {role}; SELECT app_internal.cancel_calendar_event(repeat('a',64),'{uuid.uuid4()}','{event}',1,'event',true);",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.cancel_calendar_event(repeat('a',64),'{uuid.uuid4()}','{event}',2,'event',false);",self.database)
+    def test_m05_source_link_requires_both_acls_is_idempotent_and_unlinks_without_deleting(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        outsider='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}',repeat('a',64),now()+interval '1 hour'),('{uuid.uuid4()}','{outsider}',repeat('b',64),now()+interval '1 hour');",self.database)
+        role='calendar_source_probe_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_calendar_event(text,uuid,text,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint),app_internal.link_calendar_source(text,uuid,uuid,uuid,text,text,date,bigint,bigint),app_internal.unlink_calendar_source(text,uuid,uuid,bigint),app_internal.list_calendar_event_sources(text,uuid) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        event=sql(f"SET ROLE {role}; SELECT app_internal.register_calendar_event(repeat('a',64),'{uuid.uuid4()}','Linked Event','personal',NULL,'confirmed',true,'2026-01-10'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);",self.database)
+        source=str(uuid.uuid4())
+        sql(f"INSERT INTO account_platform.resources(id,module,kind,owner_id,access_mode) VALUES ('{source}','M03','date_plan','{owner}','standard');",self.database)
+        command=str(uuid.uuid4())
+        link=f"SET ROLE {role}; SELECT app_internal.link_calendar_source(repeat('a',64),'{command}','{event}','{source}','calendar','event',NULL,1,1);"
+        link_id=sql(link,self.database)
+        self.assertEqual(sql(link,self.database),link_id)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT source_module||'|'||scope FROM app_internal.list_calendar_event_sources(repeat('a',64),'{event}');",self.database),'M03|event')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_calendar_event_sources(repeat('b',64),'{event}');",self.database),'0')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.link_calendar_source(repeat('b',64),'{uuid.uuid4()}','{event}','{source}','calendar','event',NULL,1,1);",self.database)
+        unlink_command=str(uuid.uuid4())
+        unlink=f"SET ROLE {role}; SELECT app_internal.unlink_calendar_source(repeat('a',64),'{unlink_command}','{link_id}',1);"
+        self.assertEqual(sql(unlink,self.database),'2')
+        self.assertEqual(sql(unlink,self.database),'2')
+        self.assertEqual(sql(f"SELECT ((EXISTS(SELECT FROM couple_calendar.events WHERE id='{event}') AND EXISTS(SELECT FROM account_platform.resources WHERE id='{source}'))::int);",self.database),'1')
+        self.assertEqual(sql(f"SELECT state||'|'||version::text FROM couple_calendar.event_source_links WHERE id='{link_id}';",self.database),'unlinked|2')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_calendar_event_sources(repeat('a',64),'{event}');",self.database),'0')
     def test_m05_event_edit_is_versioned_and_preserves_reminders(self):
         migrate(database=self.database)
         seed(self.database)

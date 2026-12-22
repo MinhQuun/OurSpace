@@ -41,12 +41,22 @@ export type CalendarEventAttendee = {
   is_owner: boolean;
 };
 
+export type CalendarEventSourceLink = {
+  link_id: string;
+  source_module: "M03" | "M04";
+  scope: "event" | "series" | "occurrence";
+  occurrence_key: string | null;
+  state: "linked" | "pending_sync" | "conflict";
+  version: string;
+};
+
 export type CalendarEventDetail = CalendarEvent & {
   attendees: CalendarEventAttendee[];
   is_owner: boolean;
   can_manage: boolean;
   invitation_options: Array<{ participant_id: string; is_self: boolean }>;
   recurrence_rule?: RecurrenceRule;
+  source_links: CalendarEventSourceLink[];
 };
 
 export type Anniversary = {
@@ -739,18 +749,65 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
       );
       const event = result.rows[0];
       if (!event) throw new AuthProviderError("denied");
-      const recurrence = await this.db.query<{ recurrence_rule: RecurrenceRule }>(
-        "SELECT recurrence_rule FROM app_internal.list_calendar_event_recurrence($1,$2::date,$2::date) WHERE event_id=$3",
-        [tokenHash, event.start_date, event.id],
-      );
-      return recurrence.rows[0]
-        ? { ...event, recurrence_rule: recurrence.rows[0].recurrence_rule }
-        : event;
+      const [recurrence, links] = await Promise.all([
+        this.db.query<{ recurrence_rule: RecurrenceRule }>(
+          "SELECT recurrence_rule FROM app_internal.list_calendar_event_recurrence($1,$2::date,$2::date) WHERE event_id=$3",
+          [tokenHash, event.start_date, event.id],
+        ),
+        this.db.query<CalendarEventSourceLink>(
+          "SELECT link_id,source_module,scope,occurrence_key::text AS occurrence_key,state,version FROM app_internal.list_calendar_event_sources($1,$2)",
+          [tokenHash, eventId],
+        ),
+      ]);
+      return {
+        ...event,
+        source_links: links.rows,
+        ...(recurrence.rows[0] ? { recurrence_rule: recurrence.rows[0].recurrence_rule } : {}),
+      };
     } catch (error) {
       mapCalendarError(error);
     }
   }
 
+
+  async linkSource(session: string, eventId: string, input: unknown): Promise<{ linkId: string }> {
+    if (!uuid(eventId) || !object(input) ||
+      !onlyKeys(input, ["commandId", "sourceResourceId", "purpose", "scope", "occurrenceKey", "eventVersion", "sourceVersion"]) ||
+      !uuid(input.commandId) || !uuid(input.sourceResourceId) || input.purpose !== "calendar" ||
+      !["event", "series", "occurrence"].includes(input.scope as string) ||
+      (input.scope === "occurrence" ? !validDate(input.occurrenceKey) : input.occurrenceKey !== undefined) ||
+      typeof input.eventVersion !== "number" || !Number.isSafeInteger(input.eventVersion) || input.eventVersion < 1 ||
+      typeof input.sourceVersion !== "number" || !Number.isSafeInteger(input.sourceVersion) || input.sourceVersion < 1)
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ link_id: string }>(
+        "SELECT app_internal.link_calendar_source($1,$2,$3,$4,$5,$6,$7::date,$8,$9) AS link_id",
+        [sessionDigest(session), input.commandId, eventId, input.sourceResourceId, input.purpose,
+          input.scope, input.occurrenceKey ?? null, input.eventVersion, input.sourceVersion],
+      );
+      if (!result.rows[0]?.link_id) throw new AuthProviderError("denied");
+      return { linkId: result.rows[0].link_id };
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
+  async unlinkSource(session: string, linkId: string, input: unknown): Promise<{ version: number }> {
+    if (!uuid(linkId) || !object(input) || !onlyKeys(input, ["commandId", "expectedVersion"]) ||
+      !uuid(input.commandId) || typeof input.expectedVersion !== "number" ||
+      !Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1)
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ version: string | number }>(
+        "SELECT app_internal.unlink_calendar_source($1,$2,$3,$4) AS version",
+        [sessionDigest(session), input.commandId, linkId, input.expectedVersion],
+      );
+      if (!result.rows[0]?.version) throw new AuthProviderError("denied");
+      return { version: Number(result.rows[0].version) };
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
 
   async history(session: string, eventId: string) {
     if (!uuid(eventId)) throw new AuthProviderError("invalid_input");

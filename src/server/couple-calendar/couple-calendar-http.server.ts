@@ -76,6 +76,8 @@ export function coupleCalendarHttpHandler(deps: {
     | "reminders"
     | "busyWindow"
     | "conflicts"
+    | "linkSource"
+    | "unlinkSource"
   >;
 }) {
   async function authorize(
@@ -283,6 +285,37 @@ export function coupleCalendarHttpHandler(deps: {
     },
 
 
+    async GET_SOURCES(request: NextRequest, eventId: string): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "read");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        const event = await deps.calendar.detail(access.session, eventId);
+        return json({ sourceLinks: event.source_links });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async POST_SOURCE_LINK(request: NextRequest, eventId: string): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "create");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json({ link: await deps.calendar.linkSource(access.session, eventId, await body(request)) }, 201);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async DELETE_SOURCE_LINK(request: NextRequest, linkId: string): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "create");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json({ link: await deps.calendar.unlinkSource(access.session, linkId, await body(request)) });
+      } catch (error) {
+        return failure(error);
+      }
+    },
     async GET_HISTORY(request: NextRequest, eventId: string): Promise<NextResponse> {
       try {
         const access = await authorize(request, "read");
