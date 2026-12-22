@@ -69,6 +69,9 @@ export function coupleCalendarHttpHandler(deps: {
     | "anniversaryDetail"
     | "updateAnniversaryOriginalDate"
     | "setOccurrenceException"
+    | "reminders"
+    | "busyWindow"
+    | "conflicts"
   >;
 }) {
   async function authorize(
@@ -259,6 +262,46 @@ export function coupleCalendarHttpHandler(deps: {
             await body(request),
           ),
         });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async POST_CONFLICTS(request: NextRequest) {
+      try {
+        const access = await authorize(request, "create");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json(await deps.calendar.conflicts(access.session, await body(request)));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async BUSY(request: NextRequest, eventId: string) {
+      try {
+        const write = request.method === "POST";
+        const access = await authorize(request, write ? "create" : "read");
+        if ("response" in access) return access.response!;
+        const params = request.nextUrl.searchParams;
+        if ([...params.keys()].some((key) => key !== "date") || params.getAll("date").length !== 1)
+          return json({ error: "invalid_input" }, 400);
+        return json(await deps.calendar.busyWindow(access.session, eventId,
+          params.get("date")!, write ? await body(request) : undefined));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async REMINDERS(request: NextRequest, eventId: string) {
+      try {
+        const write = request.method === "POST";
+        const access = await authorize(request, write ? "create" : "read");
+        if ("response" in access) return access.response!;
+        const params = request.nextUrl.searchParams;
+        if ([...params.keys()].some((key) => key !== "date") || params.getAll("date").length !== 1)
+          return json({ error: "invalid_input" }, 400);
+        const reminders = await deps.calendar.reminders(
+          access.session, eventId, params.get("date")!, write ? await body(request) : undefined,
+        );
+        return json({ reminders });
       } catch (error) {
         return failure(error);
       }

@@ -1,7 +1,7 @@
 ---
 id: OS-4GVD4C
 title: Stage06.10 — M05 per-account in-app reminders and quiet hours
-status: todo
+status: in-progress
 priority: high
 labels:
   - stage06
@@ -14,8 +14,8 @@ labels:
   - desktop
   - mobile
 createdAt: '2026-12-21T04:09:15.887Z'
-updatedAt: '2026-12-21T04:09:15.887Z'
-timeSpent: 0
+updatedAt: '2026-12-21T09:36:11.280Z'
+timeSpent: 1055
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
   - M05 D13
@@ -23,8 +23,8 @@ fulfills:
   - M05 D15
   - M05 D16
   - M05 CC-11
-  - M05 BR-M05-25..31
-  - AC-M05-41..46
+  - BR-M05-23..32
+  - AC-M05-41..48
 ---
 # Stage06.10 — M05 per-account in-app reminders and quiet hours
 
@@ -36,16 +36,22 @@ Implement approved P0 M05 reminder settings and in-app delivery with separate pe
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A and B can independently configure multiple in-app reminder offsets and enable/disable settings for the same Event/occurrence.
+- [x] #1 A and B can independently configure multiple in-app reminder offsets and enable/disable settings for the same Event/occurrence.
 - [ ] #2 Reminder delivery is idempotent per recipient/config/occurrence, rechecks Event and linked-content ACL at dispatch, and does not reveal private or unrevealed M08 data.
 - [ ] #3 Edit, reschedule, cancel, series exception, revoke and reconnect correctly fence pending reminder work and never replay completed delivery.
-- [ ] #4 Quiet hours follow per-account settings and an explicit no-digest/no-send policy without silently shifting Event times.
-- [ ] #5 PostgreSQL and authenticated desktop/mobile E2E prove recipient isolation, dedupe, lifecycle/revoke, quiet-hours and private-content redaction.
+- [x] #4 Quiet hours follow per-account settings and an explicit no-digest/no-send policy without silently shifting Event times.
+- [x] #5 PostgreSQL and authenticated desktop/mobile E2E prove recipient isolation, dedupe, lifecycle/revoke, quiet-hours and private-content redaction.
 <!-- AC:END -->
 
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-Read approved CC-11, D13-D16 and AC-M05-41..46; inspect M10 notification/outbox interfaces. Implement reminder config and P0 in-app delivery only; use idempotent transactional scheduling and ACL rechecks. Verify fresh DB, two-account UI E2E and exact-source CI.
+Read approved M05 CC-11, D13-D16 and AC-M05-41..48; inspect M10 Notification Center/preferences and current M05 ACL/recurrence APIs. Design per-account reminder configurations and idempotent in-app delivery that rechecks ACL at processing and read time, fences pending work on lifecycle/revoke, and applies explicit no-digest/no-send quiet-hour behavior. Implement the database/service/API/UI slice, add fresh PostgreSQL and authenticated two-account desktop/mobile coverage, then run required gates and reconcile exact-source Quality before closure.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Stage 06.10 checkpoint 2026-12-21. Migration 0291 and the authenticated reminder endpoint bind configuration to the current account and original occurrence. In-app list/count process due work, recheck Event access and grant, use generic content and expire stale notices. Quiet Hours use the personal timezone with skip or defer. Local build, lint, typecheck, Vitest 314/314 and requirements 18/18 passed. Isolated PostgreSQL reminder test passed 1/1 and fresh authenticated Calendar Playwright suite passed 6/6 (desktop and mobile), including defer, redaction, retry, revoke and regrant. Both synthetic databases dropped. Remains open for linked-source ACL (OS-0PVXTE), broader lifecycle/restore and final exact-source gates. No independent review claimed.
+<!-- SECTION:NOTES:END -->
 

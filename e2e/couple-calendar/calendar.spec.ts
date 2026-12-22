@@ -443,12 +443,16 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await page.getByLabel(/Tiêu đề/).fill("Timed event in Paris");
     await page.getByLabel("Múi giờ IANA").fill("Europe/Paris");
     await page.getByLabel("Bắt đầu").fill("2028-02-29T18:30");
+    await page.getByLabel("Kết thúc", {exact:true}).fill("2028-02-29T19:30");
     const timedCreatePromise = page.waitForResponse((response) =>
       response.url().endsWith("/api/calendar/events") &&
       response.request().method() === "POST" &&
       response.status() === 201,
     );
     await page.getByRole("button", { name: "Lưu sự kiện riêng tư" }).click();
+    await expect(page.locator("form").getByRole("alert")).toContainText("Overlapping appointment");
+    await expect(page.locator("form").getByRole("alert")).not.toContainText("Our anniversary");
+    await page.getByRole("button",{name:"Vẫn lưu sự kiện"}).click();
     const timedCreate = await timedCreatePromise;
     const timedResult = await timedCreate.json() as { event: { id: string } };
     privateEventIds.push(timedResult.event.id);
@@ -482,6 +486,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     );
     expect(repeatedHourBeforeChoice.rows[0].count).toBe("0");
     await page.getByRole("radio", { name: /UTC−04:00 · lần 1/ }).check();
+    await page.getByLabel("Kết thúc",{exact:true}).fill("2028-11-05T02:30");
     const repeatedHourCreatePromise = page.waitForResponse((response) =>
       response.url().endsWith("/api/calendar/events") &&
       response.request().method() === "POST" &&
