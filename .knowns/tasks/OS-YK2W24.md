@@ -8,7 +8,7 @@ labels:
   - M05
   - P0
 createdAt: '2026-12-21T09:32:29.935Z'
-updatedAt: '2026-12-22T08:37:47.300Z'
+updatedAt: '2026-12-22T10:03:33.880Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -56,5 +56,11 @@ Follow-up evidence audit and expanded recovery drill: the first version proved p
 
 
 Exact-source Quality confirmation: manual Quality #744 completed successfully with all 40 workflow steps passing on pushed `master` SHA `1bdcb14e6326974c7462d18f94dddd9894a4f898`, including the newly wired isolated M05 recovery step, full DB integration, Calendar desktop/mobile E2E, runtime and auth suites: https://github.com/MinhQuun/OurSpace/actions/runs/51007776674. AC 2 remains checked. AC 1 remains open only for M03/M04 linked-source persistence/restore coverage.
+
+
+
+
+
+M05 linked-source recovery extension 2026-12-22: `scripts/m05_recovery_drill.mjs` now creates synthetic M03 Date Plan and M04 Activity resources plus two source links to a shared Event. A fresh marker-protected dump/restore compared 86 application tables and canonical row hashes; restored link IDs/modules/resource kinds matched, the Event owner read both links, and an Event-only partner saw neither private source reference. `node --check`, `npm run test:m05:recovery`, and `npm run lint` passed. Commit ff5c2541566138fad24849e08a87f4373d55aeea is on origin/master; manual exact-source Quality #747 is pending on that SHA. AC 1 is not checked pending green exact-source Quality and recorded checkpoint.
 <!-- SECTION:NOTES:END -->
 
