@@ -16,7 +16,7 @@ labels:
   - desktop
   - mobile
 createdAt: '2026-12-21T04:09:17.899Z'
-updatedAt: '2026-12-22T05:48:51.381Z'
+updatedAt: '2026-12-22T07:05:22.728Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -86,5 +86,9 @@ Independent review follow-up 2026-12-22: reviewer found that migration 0299 reje
 
 
 Local full-suite validation note 2026-12-22: `npm run test:db` on the working tree ran 124 tests and reported 123 pass / 1 error. The failing `test_m05_reminder_due_now_stale_quiet_and_series_fences` had lost its `migrate(database=self.database)` fixture call during test insertion; restored the call and reran that test successfully (1/1). The full suite was not rerun after the setup correction. Final fresh synthetic desktop/mobile E2E with migrations through 0300 passed 2/2. Quality #740 on prior SHA failed an unrelated Photobook mobile E2E timeout and skipped Calendar; exact-source Quality remains required.
+
+
+
+Exact-source checkpoint after Trash/restore push: code `66c3b528e889a1bc09a44467007f806283e8ce4c` and documentation checkpoint `dc5f9e85dad00e3595aa00042991531847435af1` are on origin/master. Manual Quality #741 passed all workflow steps on exact `head_sha=dc5f9e85dad00e3595aa00042991531847435af1`, including full PostgreSQL integration, authenticated Calendar desktop/mobile E2E, database runtime and auth suites: https://github.com/MinhQuun/OurSpace/actions/runs/50984926100. This is evidence for the pushed lifecycle slice only. AC remain open because M03/M04 unlink/sync semantics, full role and race matrix, and final independent review are still outstanding; task remains in progress.
 <!-- SECTION:NOTES:END -->
 
