@@ -3,6 +3,7 @@
 **Ngày kiểm kê:** 2026-12-22 (Asia/Saigon)
 **Approved source:** `Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md`, M05 D01–D22, CC-01–CC-17, BR-M05, AC-M05-01–75, and Definition of Done.
 **Baseline:** `5938a8b1d9de3469830846608a1842a0669cf6e6` (before Stage06.8.1).
+**Latest local source:** `66c3b528e889a1bc09a44467007f806283e8ce4c` (06.12.2 Trash/restore; not yet pushed). Re-query Knowns before any task closure.
 **Implemented checkpoints:** `600a627c7aefe59870833b8e023c9be12304a656` (Anniversary source/UI; pushed and exact-source Quality #734 passed), pushed recurrence source `f3fc73a08fb252e8dd44d5c2862820265023fcba` (exact-source Quality #735 passed), and scoped edits `8d9fd937beced325777717b22e918704baadb3d4` ([Quality #736](https://github.com/MinhQuun/OurSpace/actions/runs/50767917442) passed).
 **Nature of this file:** implementation coverage/task audit, not an independent acceptance review or a formal defect finding.
 
