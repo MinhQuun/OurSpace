@@ -19,6 +19,12 @@ const overnight: WeekEvent = {
 };
 
 describe("M05 Agenda View data", () => {
+  it("covers seven inclusive dates from leap day without spilling into the next page", () => {
+    const anchor = new Date(2028, 1, 29);
+    expect(agendaDates(anchor, 7)).toHaveLength(7);
+    expect(agendaRange(anchor, 7)).toEqual({ from: "2028-02-29", through: "2028-03-06" });
+  });
+
   it("builds a continuous 14-day local-date range across a DST boundary", () => {
     const start = new Date(2028, 2, 9);
     const dates = agendaDates(start);

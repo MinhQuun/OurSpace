@@ -58,6 +58,7 @@
 
 .actions button,
 .actions input,
+.actions select,
 .viewSwitch a {
   min-height: 44px;
   border: 1px solid var(--line-strong);

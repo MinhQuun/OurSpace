@@ -195,6 +195,7 @@ export default function MonthView() {
         </div>
         <nav className={styles.navLinks} aria-label="Điều hướng Our Space">
           <Link href="/">Trang chủ</Link>
+          <Link href="/calendar/search">Tìm kiếm và xuất lịch</Link>
           <Link href="/diary">Nhật ký</Link>
           <Link href="/photobooks">Photobook</Link>
         </nav>

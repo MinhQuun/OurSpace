@@ -86,10 +86,11 @@ export default function AgendaView() {
   const [loadedRequest, setLoadedRequest] = useState("");
   const [retryCount, setRetryCount] = useState(0);
   const [error, setError] = useState("");
-  const dates = useMemo(() => agendaDates(anchorDate), [anchorDate]);
+  const [rangeDays, setRangeDays] = useState<7 | 14>(14);
+  const dates = useMemo(() => agendaDates(anchorDate, rangeDays), [anchorDate, rangeDays]);
   const { from, through } = useMemo(
-    () => agendaRange(anchorDate),
-    [anchorDate],
+    () => agendaRange(anchorDate, rangeDays),
+    [anchorDate, rangeDays],
   );
   const requestKey = `${from}:${through}:${retryCount}`;
   const loading = loadedRequest !== requestKey;
@@ -151,7 +152,7 @@ export default function AgendaView() {
         new Date(
           current.getFullYear(),
           current.getMonth(),
-          current.getDate() + amount * 14,
+          current.getDate() + amount * rangeDays,
         ),
     );
   }
@@ -211,6 +212,18 @@ export default function AgendaView() {
             value={dateKey(anchorDate)}
             onChange={(event) => jumpToDate(event.target.value)}
           />
+          <label htmlFor="agenda-length">Hiển thị</label>
+          <select
+            id="agenda-length"
+            value={rangeDays}
+            onChange={(event) => {
+              setError("");
+              setRangeDays(event.target.value === "7" ? 7 : 14);
+            }}
+          >
+            <option value="7">7 ngày</option>
+            <option value="14">14 ngày</option>
+          </select>
         </div>
         <nav className={styles.viewSwitch} aria-label="Chế độ xem lịch">
           <Link href="/calendar">Tháng</Link>

@@ -16,7 +16,7 @@ labels:
   - desktop
   - mobile
 createdAt: '2026-12-21T04:09:17.899Z'
-updatedAt: '2026-12-22T05:48:51.381Z'
+updatedAt: '2026-12-22T09:57:01.402Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -86,5 +86,23 @@ Independent review follow-up 2026-12-22: reviewer found that migration 0299 reje
 
 
 Local full-suite validation note 2026-12-22: `npm run test:db` on the working tree ran 124 tests and reported 123 pass / 1 error. The failing `test_m05_reminder_due_now_stale_quiet_and_series_fences` had lost its `migrate(database=self.database)` fixture call during test insertion; restored the call and reran that test successfully (1/1). The full suite was not rerun after the setup correction. Final fresh synthetic desktop/mobile E2E with migrations through 0300 passed 2/2. Quality #740 on prior SHA failed an unrelated Photobook mobile E2E timeout and skipped Calendar; exact-source Quality remains required.
+
+
+
+Exact-source checkpoint after Trash/restore push: code `66c3b528e889a1bc09a44467007f806283e8ce4c` and documentation checkpoint `dc5f9e85dad00e3595aa00042991531847435af1` are on origin/master. Manual Quality #741 passed all workflow steps on exact `head_sha=dc5f9e85dad00e3595aa00042991531847435af1`, including full PostgreSQL integration, authenticated Calendar desktop/mobile E2E, database runtime and auth suites: https://github.com/MinhQuun/OurSpace/actions/runs/50984926100. This is evidence for the pushed lifecycle slice only. AC remain open because M03/M04 unlink/sync semantics, full role and race matrix, and final independent review are still outstanding; task remains in progress.
+
+
+
+Exact-source Quality follow-up after report checkpoint push: manual Quality #742 completed successfully with all 39 steps passing on `master` at exact SHA `3eebb05150db4cc355c4e4388c1223c7d7643a92`. Includes full PostgreSQL integration, authenticated Calendar desktop/mobile E2E, runtime and auth checks: https://github.com/MinhQuun/OurSpace/actions/runs/50996767175. This verifies the pushed lifecycle source checkpoint only; the task AC remain open for M03/M04 unlink/sync semantics, full role/race matrix and independent final review.
+
+
+
+Stage 06.15 local source-link contract (worktree based on pushed `1bdcb14e6326974c7462d18f94dddd9894a4f898`, not committed/pushed): migration 0301 adds reference-only M03 Date Plan/M04 Activity links with per-resource read/manage checks, expected-version fencing, idempotent link/unlink, recurrence scope fields, one active calendar purpose per source, source-authorized unlink, and no cascade delete. Calendar detail/list filters link projections by current source and Event ACL; authenticated POST/GET/DELETE endpoints added. Fresh synthetic PostgreSQL focused regression passed 1/1 (link replay, outsider deny/hidden, unlink replay, Event/source remain); authenticated source-link E2E passed desktop and Pixel 7 (2/2), including source ACL grant/revoke projection and unlink. Repository gates at this worktree checkpoint: lint, typecheck, unit 315/315, requirements 18/18, PostgreSQL 124/124 plus both realtime probes, build 115 routes. Synthetic E2E DB was dropped. No exact-source Quality or independent review yet. This slice does not close ACs: source UI/picker and M03/M04 sync/cancel contracts, complete series/occurrence mapping, full role/race matrix, and final exact-source Quality remain open.
+
+
+
+
+
+Exact-source Quality follow-up for 06.15 source-link checkpoint: commit 6555a3a9b92d7162eeab1b4021822ef9bb042ed0 was pushed to origin/master. Manual Quality #745 passed successfully on exact run head SHA 6555a3a9b92d7162eeab1b4021822ef9bb042ed0: full PostgreSQL integration, recovery artifact drill, Calendar authenticated desktop/mobile E2E, responsive suites, runtime and auth checks. Run: https://github.com/MinhQuun/OurSpace/actions/runs/51023307626. This verifies the source-link checkpoint only; the task remains in-progress with all AC unchecked because source UI/cancel/sync semantics, strict recurrence split mapping, broad ACL/race matrix, complete lifecycle coverage, and independent review remain open. Stage 06 remains IN_PROGRESS.
 <!-- SECTION:NOTES:END -->
 

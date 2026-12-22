@@ -1,7 +1,7 @@
 ---
 id: OS-MJG8JT
 title: Stage06.13 — M05 authorized search, structured export, and integration audit
-status: todo
+status: in-progress
 priority: high
 labels:
   - stage06
@@ -16,7 +16,7 @@ labels:
   - desktop
   - mobile
 createdAt: '2026-12-21T04:09:21.902Z'
-updatedAt: '2026-12-21T04:09:21.902Z'
+updatedAt: '2026-12-22T13:12:50.911Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -46,6 +46,12 @@ Complete remaining P0 M05 discovery/portability requirements: authorized search 
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-Read approved CC-13/14, D19/D21 and AC-M05-65..75; inspect M03/M04 contract boundaries and platform export conventions. Implement ACL-scoped search/export and real link sync/retry contracts. Add synthetic integration and responsive authenticated tests, then all gates.
+Stage 06.13 • CC-14/17, D21, AC-M05-61..63/72. Build bounded search and on-demand JSON export from the authenticated Event and Anniversary projections. Re-check Event, participant, reminder and source permissions per request. Exercise composed filters, exceptions, repeat downloads, grants and revocation on fresh PostgreSQL, desktop and mobile. Track calendar location and settings separately in OS-R1V96H. Keep the integration AC open until M03/M04 sync and retry are covered.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-22 • 06.13 on base fc03b5af. Added authenticated bounded search and JSON export with fresh ACL decisions for Event, Anniversary, recipients and linked resources. Migration 0302 resolves moved identities and applies scoped edits on continuation days. Search desktop and Pixel 7 passed 2/2 on synthetic ourspace_m05_search_cbaacc8579d8, including moves before series start and ±2 years, entire-series edits from a future occurrence, repeat export, M04 and Event revocation. Awaiting re-review. Location, M06/M08 filters, Calendar assignment and full M03/M04 sync/retry remain open. No full AC claimed.
+<!-- SECTION:NOTES:END -->
 

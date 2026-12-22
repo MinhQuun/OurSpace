@@ -31,6 +31,19 @@ describe("M05 recurrence identities and bounded expansion", () => {
     ]);
   });
 
+  it("resolves distant moves before the series starts and ignores nonexistent identities", () => {
+    const rows = expandRecurrence({
+      seriesId: id, startDate: "2028-03-04",
+      rule: { frequency: "weekly", interval: 1, count: 2 },
+      from: "2026-03-03", through: "2026-03-03",
+      exceptions: {
+        "2028-03-11": { startDate: "2026-03-03" },
+        "2028-03-18": { startDate: "2026-03-03" },
+      },
+    });
+    expect(rows.map((row) => row.identity)).toEqual([`${id}:2028-03-11`]);
+  });
+
   it("returns a future occurrence moved back into the requested range", () => {
     const rows = expandRecurrence({
       seriesId: id,

@@ -63,7 +63,9 @@ export function coupleCalendarHttpHandler(deps: {
     | "cancelEvent"
     | "trashEvent"
     | "editEvent"
+    | "search"
     | "list"
+    | "occurrenceDetail"
     | "detail"
     | "history"
     | "respond"
@@ -76,6 +78,8 @@ export function coupleCalendarHttpHandler(deps: {
     | "reminders"
     | "busyWindow"
     | "conflicts"
+    | "linkSource"
+    | "unlinkSource"
   >;
 }) {
   async function authorize(
@@ -127,6 +131,26 @@ export function coupleCalendarHttpHandler(deps: {
   }
 
   return {
+    async SEARCH(request: NextRequest, download: boolean): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "read");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        const results = await deps.calendar.search(access.session, await body(request));
+        if (download) {
+          const response = json(results);
+          response.headers.set("Content-Disposition", 'attachment; filename="calendar.json"');
+          return response;
+        }
+        return json({
+          events: results.events.map(({ id, title, start_date, start_local, time_zone, status, original_start_date }) =>
+            ({ id, title, start_date, start_local, time_zone, status, original_start_date })),
+          anniversaries: results.anniversaries,
+        });
+      } catch (error) {
+        return failure(error);
+      }
+    },
     async GET_ANNIVERSARIES(request: NextRequest): Promise<NextResponse> {
       try {
         const access = await authorize(request, "read");
@@ -272,8 +296,13 @@ export function coupleCalendarHttpHandler(deps: {
       try {
         const access = await authorize(request, "read");
         if ("response" in access) return access.response!;
-        if (request.nextUrl.search)
-          return json({ error: "invalid_input" }, 400);
+        const params = request.nextUrl.searchParams;
+        if (params.size === 1 && params.has("occurrence")) {
+          return json({
+            event: await deps.calendar.occurrenceDetail(access.session, eventId, params.get("occurrence")!),
+          });
+        }
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
         return json({
           event: await deps.calendar.detail(access.session, eventId),
         });
@@ -283,6 +312,37 @@ export function coupleCalendarHttpHandler(deps: {
     },
 
 
+    async GET_SOURCES(request: NextRequest, eventId: string): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "read");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        const event = await deps.calendar.detail(access.session, eventId);
+        return json({ sourceLinks: event.source_links });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async POST_SOURCE_LINK(request: NextRequest, eventId: string): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "create");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json({ link: await deps.calendar.linkSource(access.session, eventId, await body(request)) }, 201);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async DELETE_SOURCE_LINK(request: NextRequest, linkId: string): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "create");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json({ link: await deps.calendar.unlinkSource(access.session, linkId, await body(request)) });
+      } catch (error) {
+        return failure(error);
+      }
+    },
     async GET_HISTORY(request: NextRequest, eventId: string): Promise<NextResponse> {
       try {
         const access = await authorize(request, "read");

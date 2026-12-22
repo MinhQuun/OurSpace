@@ -623,6 +623,31 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await expect(page.getByLabel("Từ ngày")).toHaveValue("2028-03-14");
     await page.getByRole("button", { name: "Khoảng thời gian trước" }).click();
     await expect(page.getByLabel("Từ ngày")).toHaveValue("2028-02-29");
+    const sevenDays = page.waitForResponse((response) =>
+      response.url().includes("/api/calendar/events?from=2028-02-29&through=2028-03-06"),
+    );
+    await page.getByLabel("Hiển thị", { exact: true }).selectOption("7");
+    expect((await sevenDays).status()).toBe(200);
+    await expect(page.getByText("Overnight return", { exact: true })).toHaveCount(2);
+    await expect(page.getByText("Partner private plan", { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Khoảng thời gian sau" }).click();
+    await expect(page.getByLabel("Từ ngày")).toHaveValue("2028-03-07");
+    await page.getByRole("button", { name: "Khoảng thời gian trước" }).click();
+    await expect(page.getByLabel("Từ ngày")).toHaveValue("2028-02-29");
+    await expect(page.getByText("Tiếp diễn · đến 01:00", { exact: true })).toBeVisible();
+
+    await page.goto(`/calendar/events/${overnight.rows[0].id}`);
+    await page.getByRole("button", { name: "Chỉnh sửa sự kiện" }).click();
+    await expect(page.getByLabel("Ngày kết thúc mới")).toHaveValue("2028-03-01");
+    await page.getByLabel("Tiêu đề").fill("Overnight return edited");
+    await page.getByRole("button", { name: "Lưu thay đổi" }).click();
+    await expect(page.getByText("Đã cập nhật sự kiện.")).toBeVisible();
+    const updated = await page.request.get(`/api/calendar/events/${overnight.rows[0].id}`);
+    expect((await updated.json()).event).toMatchObject({
+      title: "Overnight return edited",
+      start_at: "2028-02-29T23:30:00.000Z", end_at: "2028-03-01T01:00:00.000Z",
+      start_offset_minutes: 0, end_offset_minutes: 0,
+    });
 
     await page.goto("/calendar");
     await expect(page.getByRole("heading", { name: "Lịch của chúng mình" })).toBeVisible();
