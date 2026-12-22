@@ -16,7 +16,7 @@ labels:
   - desktop
   - mobile
 createdAt: '2026-12-21T04:09:17.899Z'
-updatedAt: '2026-12-22T04:19:18.695Z'
+updatedAt: '2026-12-22T04:48:16.635Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -51,7 +51,7 @@ Complete P0 canonical Event lifecycle and safe integration link handling. Implem
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-Read approved CC-06/13/17 and Event lifecycle/linked-module contracts. Audit current Event endpoint/service/UI and all linked-resource ownership rules. Implement only explicit, versioned lifecycle and link operations. Add DB, HTTP and two-account desktop/mobile E2E; run full gate and record source SHA.
+Finish the approved Event lifecycle contract in small verifiable slices. First implement owner/editor versioned Event edits with expected-version fencing, idempotent commands and stale-conflict UI for title/description/timing; then implement owner-only confirmed event Trash through M10 with explicit event scope, 30-day retention, audit/history and trigger-driven restore that preserves event identity, recurrence, grants and reminder state. Finally add M03/M04 unlink choices that preserve source records and retry state. For each slice: update stage/review evidence, run focused PostgreSQL and authenticated desktop/Pixel 7 E2E, independent review, then full gates and exact-source Quality before closing the task.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -70,5 +70,9 @@ Independent review follow-up: REV-0037 found editor cancellation was authorized 
 
 
 Independent reviewer follow-up confirmed the 0295 can_manage projection matches cancellation ACL and that the editor E2E secondary context inherits the active project's viewport/device/touch settings. Playwright rerun passed desktop and Pixel 7 mobile 2/2; `npm run lint` passed. Review finding REV-0037 is VERIFIED_FIXED.
+
+Stage 06.12.1 versioned Event edit slice now includes migrations 0296–0298, authenticated PATCH, responsive edit controls, DST fold offset preservation/selection, optimistic versioning, reminder rescheduling and revision/audit/outbox receipts. Focused PostgreSQL passed 1/1, including editor writes, stale conflict, viewer/revoked denial, reminder preservation and replay denial after editor grant revocation. Authenticated Calendar E2E passed desktop and Pixel 7 2/2 with a DST-fold edit. Lint, typecheck, build, 315 unit tests and 18 requirements tests passed. Independent review verified both DST offset and replay ACL findings fixed; no remaining confirmed defect. Exact-source Quality #739 is still on prior pushed checkpoint 33053c2f5b103f639a18319c3a4488ac3d5e1ed8 and does not cover this current diff. Continue with Trash/restore, series lifecycle, M03/M04 unlink, remaining M05 task families, review and exact-source Quality.
+
+Quality #739 completed with failure on checkpoint 33053c2f5b103f639a18319c3a4488ac3d5e1ed8: the Calendar attendance E2E strict locator matched the participant-added status in two DOM locations (desktop and mobile). Current uncommitted diff removes the redundant root announcement; focused attendance E2E passed 2/2 on desktop and Pixel 7. The versioned edit E2E including a New York DST-fold event also passed 2/2. Exact-source Quality still needs a rerun after the current changes are committed/pushed.
 <!-- SECTION:NOTES:END -->
 

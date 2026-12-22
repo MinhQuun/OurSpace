@@ -3777,6 +3777,69 @@ COMMIT;""",self.database)
             sql(f"SET ROLE {role}; SELECT app_internal.cancel_calendar_event(repeat('a',64),'{uuid.uuid4()}','{event}',1,'event',true);",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.cancel_calendar_event(repeat('a',64),'{uuid.uuid4()}','{event}',2,'event',false);",self.database)
+    def test_m05_event_edit_is_versioned_and_preserves_reminders(self):
+        migrate(database=self.database)
+        seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        partner='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE account_platform.accounts SET state='active';", self.database)
+        sql(f"""INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at)
+            VALUES ('{uuid.uuid4()}','{owner}',repeat('a',64),now()+interval '1 hour'),
+                   ('{uuid.uuid4()}','{partner}',repeat('b',64),now()+interval '1 hour');""", self.database)
+        role='calendar_edit_probe_'+uuid.uuid4().hex
+        signature='text,uuid,uuid,bigint,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint'
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_calendar_event(text,uuid,text,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint),app_internal.edit_calendar_event({signature}),app_internal.configure_calendar_reminders(text,uuid,uuid,date,bigint,bigint,timestamptz,timestamptz,integer[],boolean),app_internal.list_calendar_event_revisions(text,uuid) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        event=sql(f"""SET ROLE {role}; SELECT app_internal.register_calendar_event(repeat('a',64),'{uuid.uuid4()}',
+            'Dinner','personal',NULL,'confirmed',false,'2028-02-29'::date,NULL,'Europe/Paris',
+            '2028-02-29 18:30'::timestamp,'2028-02-29 17:30Z'::timestamptz,60::smallint,
+            '2028-02-29 19:30'::timestamp,'2028-02-29 18:30Z'::timestamptz,60::smallint);""",self.database)
+        sql(f"""SET ROLE {role}; SELECT app_internal.configure_calendar_reminders(repeat('a',64),'{uuid.uuid4()}',
+            '{event}','2028-02-29'::date,1,NULL,'2028-02-29 17:30Z'::timestamptz,'2028-02-29 18:30Z'::timestamptz,ARRAY[60],true);""",self.database)
+        command=str(uuid.uuid4())
+        edit=f"""SET ROLE {role}; SELECT app_internal.edit_calendar_event(repeat('a',64),'{command}','{event}',1,
+            'Dinner moved','personal','Updated plan',false,'2028-03-01'::date,NULL,'Europe/Paris',
+            '2028-03-01 19:00'::timestamp,'2028-03-01 18:00Z'::timestamptz,60::smallint,
+            '2028-03-01 20:00'::timestamp,'2028-03-01 19:00Z'::timestamptz,60::smallint);"""
+        self.assertEqual(sql(edit,self.database),'2')
+        self.assertEqual(sql(edit,self.database),'2')
+        self.assertEqual(sql(f"SELECT title||'|'||version::text||'|'||start_at::text FROM couple_calendar.events WHERE id='{event}';",self.database),'Dinner moved|2|2028-03-01 18:00:00+00')
+        self.assertEqual(sql(f"SELECT state||'|'||enabled::text||'|'||occurrence_date::text||'|'||starts_at::text FROM couple_calendar.event_reminder_configs WHERE event_id='{event}';",self.database),'scheduled|true|2028-03-01|2028-03-01 18:00:00+00')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT string_agg(action,',' ORDER BY revision) FROM app_internal.list_calendar_event_revisions(repeat('a',64),'{event}');",self.database),'created,updated')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(edit.replace(f"'{command}'", f"'{uuid.uuid4()}'"),self.database)
+
+        invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
+        sql(f"""BEGIN;
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{event}','{owner}','{partner}','{space}','editor');
+COMMIT;""",self.database)
+        editor_command=str(uuid.uuid4())
+        editor_edit=f"""SET ROLE {role}; SELECT app_internal.edit_calendar_event(repeat('b',64),'{editor_command}','{event}',2,
+            'Partner edit','personal','Updated by editor',false,'2028-03-01'::date,NULL,'Europe/Paris',
+            '2028-03-01 19:00'::timestamp,'2028-03-01 18:00Z'::timestamptz,60::smallint,
+            '2028-03-01 20:00'::timestamp,'2028-03-01 19:00Z'::timestamptz,60::smallint);"""
+        self.assertEqual(sql(editor_edit,self.database),'3')
+        self.assertEqual(sql(f"SELECT title||'|'||version::text FROM couple_calendar.events WHERE id='{event}';",self.database),'Partner edit|3')
+        self.assertEqual(sql(f"SELECT actor_id::text FROM couple_calendar.event_revisions WHERE event_id='{event}' AND revision=3;",self.database),partner)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"""SET ROLE {role}; SELECT app_internal.edit_calendar_event(repeat('b',64),'{uuid.uuid4()}','{event}',2,
+                'Stale edit','personal',NULL,false,'2028-03-01'::date,NULL,'Europe/Paris',
+                '2028-03-01 19:00'::timestamp,'2028-03-01 18:00Z'::timestamptz,60::smallint,
+                '2028-03-01 20:00'::timestamp,'2028-03-01 19:00Z'::timestamptz,60::smallint);""",self.database)
+        viewer_grant=str(uuid.uuid4())
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}'; INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{viewer_grant}','{event}','{owner}','{partner}','{space}','viewer');",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.edit_calendar_event(repeat('b',64),'{uuid.uuid4()}','{event}',3,'Denied','personal',NULL,false,'2028-03-01'::date,NULL,'Europe/Paris','2028-03-01 19:00'::timestamp,'2028-03-01 18:00Z'::timestamptz,60::smallint,'2028-03-01 20:00'::timestamp,'2028-03-01 19:00Z'::timestamptz,60::smallint);",self.database)
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{viewer_grant}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(editor_edit,self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.edit_calendar_event(repeat('b',64),'{uuid.uuid4()}','{event}',3,'Revoked','personal',NULL,false,'2028-03-01'::date,NULL,'Europe/Paris','2028-03-01 19:00'::timestamp,'2028-03-01 18:00Z'::timestamptz,60::smallint,'2028-03-01 20:00'::timestamp,'2028-03-01 19:00Z'::timestamptz,60::smallint);",self.database)
     def test_m05_reminder_due_now_stale_quiet_and_series_fences(self):
         migrate(database=self.database)
         seed(self.database)

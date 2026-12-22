@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { CalendarEventDetail } from "../../service.server";
+import { possibleOffsetMinutes } from "../../time";
 import ReminderSettings from "./reminder-settings";
 import BusySettings from "./busy-settings";
 import styles from "./event-detail.module.css";
@@ -55,6 +56,20 @@ function requestError(status: number) {
   return "Không thể tải sự kiện. Hãy thử lại.";
 }
 
+function offsetLabel(offset: number) {
+  const sign = offset < 0 ? "−" : "+";
+  const absolute = Math.abs(offset);
+  return `UTC${sign}${String(Math.floor(absolute / 60)).padStart(2, "0")}:${String(absolute % 60).padStart(2, "0")}`;
+}
+
+function localOffsetChoices(local: string, timeZone: string) {
+  try {
+    return possibleOffsetMinutes(local, timeZone);
+  } catch {
+    return [];
+  }
+}
+
 export default function EventDetail({ eventId, occurrenceDate }: { eventId: string; occurrenceDate?: string }) {
   const [event, setEvent] = useState<CalendarEventDetail | null>(null);
   const [error, setError] = useState("");
@@ -63,6 +78,18 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
   const [pending, setPending] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
   const [cancelPending, setCancelPending] = useState(false);
+  const [editingEvent, setEditingEvent] = useState(false);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editStartDate, setEditStartDate] = useState("");
+  const [editEndDate, setEditEndDate] = useState("");
+  const [editStartTime, setEditStartTime] = useState("");
+  const [editEndTime, setEditEndTime] = useState("");
+  const [editTimeZone, setEditTimeZone] = useState("");
+  const [editStartOffset, setEditStartOffset] = useState("");
+  const [editEndOffset, setEditEndOffset] = useState("");
+  const [editPending, setEditPending] = useState(false);
+  const editCommand = useRef<{ fingerprint: string; commandId: string } | null>(null);
   const [history, setHistory] = useState<Array<{ revision: number; action: string; occurred_at: string }>>([]);
   const [occurrenceStartDate, setOccurrenceStartDate] = useState(occurrenceDate ?? "");
   const [cancelThisOccurrence, setCancelThisOccurrence] = useState(false);
@@ -265,6 +292,84 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
     }
   }
 
+  function beginEventEdit() {
+    if (!event) return;
+    setEditTitle(event.title);
+    setEditDescription(event.description ?? "");
+    setEditStartDate(event.start_date);
+    setEditEndDate(event.end_date ?? "");
+    setEditStartTime(event.start_local?.slice(11, 16) ?? "");
+    setEditEndTime(event.end_local?.slice(11, 16) ?? "");
+    setEditTimeZone(event.time_zone ?? "");
+    setEditStartOffset(event.start_offset_minutes?.toString() ?? "");
+    setEditEndOffset(event.end_offset_minutes?.toString() ?? "");
+    setEditingEvent(true);
+    setFeedback("");
+  }
+
+  async function saveEventEdit() {
+    if (!event || editPending) return;
+    const startLocal = `${editStartDate}T${editStartTime}`;
+    const endLocal = editEndTime ? `${editStartDate}T${editEndTime}` : undefined;
+    const startOffsets = event.is_all_day ? [] : localOffsetChoices(startLocal, editTimeZone);
+    const endOffsets = endLocal ? localOffsetChoices(endLocal, editTimeZone) : [];
+    if (startOffsets.length > 1 && !startOffsets.includes(Number(editStartOffset))) {
+      setFeedback("Chọn lần xuất hiện của giờ bắt đầu trong múi giờ này.");
+      return;
+    }
+    if (endOffsets.length > 1 && !endOffsets.includes(Number(editEndOffset))) {
+      setFeedback("Chọn lần xuất hiện của giờ kết thúc trong múi giờ này.");
+      return;
+    }
+    const timing = event.is_all_day
+      ? { kind: "all_day", startDate: editStartDate, ...(editEndDate ? { endDate: editEndDate } : {}) }
+      : {
+          kind: "timed",
+          startLocal,
+          ...(endLocal ? { endLocal } : {}),
+          timeZone: editTimeZone,
+          ...(startOffsets.length > 1 && editStartOffset !== ""
+            ? { startOffsetMinutes: Number(editStartOffset) }
+            : {}),
+          ...(endOffsets.length > 1 && editEndOffset !== ""
+            ? { endOffsetMinutes: Number(editEndOffset) }
+            : {}),
+        };
+    const fingerprint = JSON.stringify([editTitle, editDescription, timing]);
+    if (editCommand.current?.fingerprint !== fingerprint)
+      editCommand.current = { fingerprint, commandId: window.crypto.randomUUID() };
+    setEditPending(true);
+    setFeedback("");
+    try {
+      const result = await fetch(`/api/calendar/events/${encodeURIComponent(eventId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          commandId: editCommand.current.commandId,
+          expectedVersion: Number(event.version),
+          title: editTitle,
+          category: event.category,
+          description: editDescription.trim() || null,
+          timing,
+        }),
+      });
+      if (!result.ok) {
+        if (result.status === 401 || result.status === 403) await refreshDetail();
+        setFeedback(result.status === 409
+          ? "Sự kiện đã được cập nhật ở nơi khác. Bản nháp của bạn vẫn còn; tải lại trước khi lưu."
+          : result.status === 403
+            ? "Quyền sửa sự kiện đã thay đổi."
+            : "Không lưu được thay đổi sự kiện. Hãy kiểm tra các trường và thử lại.");
+        return;
+      }
+      setEditingEvent(false);
+      if (await refreshDetail()) setFeedback("Đã cập nhật sự kiện.");
+    } catch {
+      setFeedback("Chưa xác nhận được thay đổi. Hãy thử lưu lại.");
+    } finally {
+      setEditPending(false);
+    }
+  }
   async function cancelEvent() {
     if (!event || !window.confirm("Hủy sự kiện này? Sự kiện sẽ được giữ trong lịch sử.")) return;
     setCancelPending(true);
@@ -287,6 +392,13 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
       setCancelPending(false);
     }
   }
+
+  const startOffsets = event && !event.is_all_day
+    ? localOffsetChoices(`${editStartDate}T${editStartTime}`, editTimeZone)
+    : [];
+  const endOffsets = editEndTime
+    ? localOffsetChoices(`${editStartDate}T${editEndTime}`, editTimeZone)
+    : [];
 
   return (
     <main className={styles.page} aria-busy={loading}>
@@ -350,7 +462,78 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
               </ol>
             ) : <p>Chưa có thay đổi được ghi nhận.</p>}
           </section>
-          {feedback && <p role="status">{feedback}</p>}
+          {event.can_manage && ["tentative", "confirmed"].includes(event.status) && !event.recurrence_rule && (
+            editingEvent ? (
+              <section className={styles.attendance} aria-labelledby="event-edit-title">
+                <h2 id="event-edit-title">Chỉnh sửa sự kiện</h2>
+                <label className={styles.responseForm}>
+                  Tiêu đề
+                  <input value={editTitle} maxLength={160} disabled={editPending} onChange={(change) => setEditTitle(change.target.value)} />
+                </label>
+                <label className={styles.responseForm}>
+                  Mô tả
+                  <textarea value={editDescription} maxLength={4000} disabled={editPending} onChange={(change) => setEditDescription(change.target.value)} />
+                </label>
+                <label className={styles.responseForm}>
+                  Ngày bắt đầu mới
+                  <input type="date" value={editStartDate} disabled={editPending} onChange={(change) => setEditStartDate(change.target.value)} />
+                </label>
+                {event.is_all_day ? (
+                  <label className={styles.responseForm}>
+                    Ngày kết thúc mới (không bắt buộc)
+                    <input type="date" value={editEndDate} disabled={editPending} onChange={(change) => setEditEndDate(change.target.value)} />
+                  </label>
+                ) : (
+                  <>
+                    <label className={styles.responseForm}>
+                      Giờ bắt đầu mới
+                      <input type="time" value={editStartTime} disabled={editPending} onChange={(change) => setEditStartTime(change.target.value)} />
+                    </label>
+                    {startOffsets.length > 1 && (
+                      <label className={styles.responseForm}>
+                        Lần xuất hiện của giờ bắt đầu
+                        <select value={startOffsets.includes(Number(editStartOffset)) ? editStartOffset : ""} disabled={editPending} onChange={(change) => setEditStartOffset(change.target.value)}>
+                          <option value="">Chọn offset múi giờ</option>
+                          {startOffsets.map((offset) => (
+                            <option key={offset} value={offset}>
+                              {offsetLabel(offset)} · offset {offset} phút
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    <label className={styles.responseForm}>
+                      Giờ kết thúc mới (không bắt buộc)
+                      <input type="time" value={editEndTime} disabled={editPending} onChange={(change) => setEditEndTime(change.target.value)} />
+                    </label>
+                    {endOffsets.length > 1 && (
+                      <label className={styles.responseForm}>
+                        Lần xuất hiện của giờ kết thúc
+                        <select value={endOffsets.includes(Number(editEndOffset)) ? editEndOffset : ""} disabled={editPending} onChange={(change) => setEditEndOffset(change.target.value)}>
+                          <option value="">Chọn offset múi giờ</option>
+                          {endOffsets.map((offset) => (
+                            <option key={offset} value={offset}>
+                              {offsetLabel(offset)} · offset {offset} phút
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    <label className={styles.responseForm}>
+                      Múi giờ sự kiện
+                      <input value={editTimeZone} maxLength={64} disabled={editPending} onChange={(change) => setEditTimeZone(change.target.value)} />
+                    </label>
+                  </>
+                )}
+                <button type="button" disabled={editPending} onClick={() => void saveEventEdit()}>
+                  {editPending ? "Đang lưu…" : "Lưu thay đổi"}
+                </button>
+                <button type="button" disabled={editPending} onClick={() => setEditingEvent(false)}>Bỏ chỉnh sửa</button>
+              </section>
+            ) : (
+              <button type="button" onClick={beginEventEdit}>Chỉnh sửa sự kiện</button>
+            )
+          )}
           {event.can_manage && ["tentative", "confirmed"].includes(event.status) && (
             <button type="button" disabled={cancelPending} onClick={() => void cancelEvent()}>
               {cancelPending ? "Đang hủy…" : "Hủy sự kiện"}

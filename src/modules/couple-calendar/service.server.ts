@@ -410,6 +410,75 @@ export class CoupleCalendarService {
   }
 
 
+  async editEvent(session: string, eventId: string, input: unknown): Promise<{ version: number }> {
+    const tokenHash = sessionDigest(session);
+    if (
+      !uuid(eventId) ||
+      !object(input) ||
+      !onlyKeys(input, ["commandId", "expectedVersion", "title", "category", "description", "timing"]) ||
+      !uuid(input.commandId) ||
+      typeof input.expectedVersion !== "number" ||
+      !Number.isSafeInteger(input.expectedVersion) ||
+      input.expectedVersion < 1 ||
+      typeof input.title !== "string" ||
+      !input.title.trim() ||
+      !["couple_date", "anniversary", "birthday", "trip", "personal", "appointment", "custom"].includes(input.category as string) ||
+      (input.description !== undefined && input.description !== null && typeof input.description !== "string") ||
+      !object(input.timing)
+    ) throw new AuthProviderError("invalid_input");
+
+    const timing = input.timing;
+    let parameters: [
+      boolean, string, string | null, string | null, string | null, string | null,
+      number | null, string | null, string | null, number | null,
+    ];
+    if (timing.kind === "all_day") {
+      if (!onlyKeys(timing, ["kind", "startDate", "endDate"]) ||
+        !validDate(timing.startDate) ||
+        (timing.endDate !== undefined && (!validDate(timing.endDate) || timing.endDate < timing.startDate)))
+        throw new AuthProviderError("invalid_input");
+      parameters = [true, timing.startDate, timing.endDate ?? null, null, null, null, null, null, null, null];
+    } else if (timing.kind === "timed") {
+      if (!onlyKeys(timing, ["kind", "startLocal", "endLocal", "timeZone", "startOffsetMinutes", "endOffsetMinutes"]) ||
+        typeof timing.startLocal !== "string" || typeof timing.timeZone !== "string" ||
+        (timing.endOffsetMinutes !== undefined && timing.endLocal === undefined) ||
+        (timing.endLocal !== undefined && typeof timing.endLocal !== "string") ||
+        (timing.startOffsetMinutes !== undefined && typeof timing.startOffsetMinutes !== "number") ||
+        (timing.endOffsetMinutes !== undefined && typeof timing.endOffsetMinutes !== "number"))
+        throw new AuthProviderError("invalid_input");
+      try {
+        const start = resolveLocalDateTime(timing.startLocal, timing.timeZone, timing.startOffsetMinutes);
+        const end = timing.endLocal === undefined ? null :
+          resolveLocalDateTime(timing.endLocal, timing.timeZone, timing.endOffsetMinutes);
+        if (end && Date.parse(end.instant) <= Date.parse(start.instant))
+          throw new InvalidCalendarTimeError();
+        parameters = [
+          false, start.local.slice(0, 10), null, timing.timeZone, start.local, start.instant,
+          start.offsetMinutes, end?.local ?? null, end?.instant ?? null, end?.offsetMinutes ?? null,
+        ];
+      } catch {
+        throw new AuthProviderError("invalid_input");
+      }
+    } else {
+      throw new AuthProviderError("invalid_input");
+    }
+
+    try {
+      const result = await this.db.query<{ version: string | number }>(
+        `SELECT app_internal.edit_calendar_event(
+          $1,$2,$3,$4,$5,$6,$7,$8,$9::date,$10::date,$11,
+          $12::timestamp without time zone,$13::timestamptz,$14::smallint,
+          $15::timestamp without time zone,$16::timestamptz,$17::smallint
+        ) AS version`,
+        [tokenHash, input.commandId, eventId, input.expectedVersion, input.title.trim(), input.category,
+          input.description ?? null, ...parameters],
+      );
+      if (!result.rows[0]?.version) throw new AuthProviderError("denied");
+      return { version: Number(result.rows[0].version) };
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
 async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ version: number }> {
     if (!uuid(eventId) || !object(input) || !onlyKeys(input, ["commandId", "expectedVersion", "scope", "confirmed"]) ||
       !uuid(input.commandId) || typeof input.expectedVersion !== "number" || !Number.isSafeInteger(input.expectedVersion) ||

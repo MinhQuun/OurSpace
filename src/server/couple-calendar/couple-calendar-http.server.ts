@@ -61,6 +61,7 @@ export function coupleCalendarHttpHandler(deps: {
     CoupleCalendarService,
     | "create"
     | "cancelEvent"
+    | "editEvent"
     | "list"
     | "detail"
     | "history"
@@ -239,6 +240,16 @@ export function coupleCalendarHttpHandler(deps: {
           },
           201,
         );
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async PATCH_DETAIL(request: NextRequest, eventId: string): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "create");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json({ event: await deps.calendar.editEvent(access.session, eventId, await body(request)) });
       } catch (error) {
         return failure(error);
       }
