@@ -114,6 +114,14 @@ async function setupFixture(db) {
   await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
     [activeGrant, sharedId, owner.id, partner.id, space]);
   await db.query("SELECT app_internal.invite_calendar_participant($1,$2,$3,true)", [owner.hash, sharedId, partner.id]);
+  const datePlanSourceId = randomUUID();
+  const activitySourceId = randomUUID();
+  await db.query("INSERT INTO account_platform.resources(id,module,kind,owner_id,access_mode) VALUES ($1,'M03','date_plan',$3,'standard'),($2,'M04','activity',$3,'standard')",
+    [datePlanSourceId, activitySourceId, owner.id]);
+  await db.query(`INSERT INTO couple_calendar.event_source_links(
+    event_id,source_resource_id,source_module,purpose,scope,created_by,updated_by
+  ) VALUES ($1,$2,'M03','calendar','event',$3,$3),($1,$4,'M04','calendar','event',$3,$3)`,
+  [sharedId, datePlanSourceId, owner.id, activitySourceId]);
 
   const revokedId = await register(owner.hash, "Revoked restored event", addDays(today, 21));
   const revokedGrant = randomUUID();
@@ -144,7 +152,7 @@ async function setupFixture(db) {
   const trashItem = (await db.query("SELECT app_internal.trash_calendar_event($1,$2,$3,1,'event',true) AS id",
     [owner.hash, randomUUID(), trashId])).rows[0].id;
 
-  return { owner, partner, unrelated, ids: { seriesId, editedId, sharedId, revokedId, reminderId, staleReminderId, trashId, trashItem, exceptionDate, deliveredBeforeRestore } };
+  return { owner, partner, unrelated, ids: { seriesId, editedId, sharedId, revokedId, reminderId, staleReminderId, trashId, trashItem, datePlanSourceId, activitySourceId, exceptionDate, deliveredBeforeRestore } };
 }
 
 async function readDetail(db, hash, eventId) {
@@ -188,6 +196,16 @@ try {
     assert.equal((await restoredDb.query("SELECT count(*)::int AS n FROM couple_calendar.event_attendance WHERE event_id=$1 AND participant_id=$2", [ids.sharedId, partner.id])).rows[0].n, 1);
     assert.equal((await restoredDb.query("SELECT count(*)::int AS n FROM account_platform.resource_grants WHERE resource_id=$1 AND revoked_at IS NULL", [ids.sharedId])).rows[0].n, 1);
     assert.equal((await restoredDb.query("SELECT count(*)::int AS n FROM account_platform.resource_grants WHERE resource_id=$1 AND revoked_at IS NOT NULL", [ids.revokedId])).rows[0].n, 1);
+    const restoredLinks = await restoredDb.query(`SELECT l.source_module,r.id AS source_id,r.kind
+      FROM couple_calendar.event_source_links l JOIN account_platform.resources r ON r.id=l.source_resource_id
+      WHERE l.event_id=$1 AND l.state='linked' ORDER BY l.source_module`, [ids.sharedId]);
+    assert.deepEqual(restoredLinks.rows, [
+      { source_module: "M03", source_id: ids.datePlanSourceId, kind: "date_plan" },
+      { source_module: "M04", source_id: ids.activitySourceId, kind: "activity" },
+    ], "M03/M04 canonical resources and links must survive backup restore");
+    assert.equal((await restoredDb.query("SELECT count(*)::int AS n FROM app_internal.list_calendar_event_sources($1,$2)", [owner.hash, ids.sharedId])).rows[0].n, 2);
+    assert.equal((await restoredDb.query("SELECT count(*)::int AS n FROM app_internal.list_calendar_event_sources($1,$2)", [partner.hash, ids.sharedId])).rows[0].n, 0,
+      "Shared Event readers must not learn private source references without source ACL");
     assert.equal((await restoredDb.query("SELECT count(*)::int AS n FROM account_platform.trashed_items WHERE id=$1 AND state='trashed'", [ids.trashItem])).rows[0].n, 1);
     assert.equal((await restoredDb.query("SELECT count(*)::int AS n FROM couple_calendar.event_trash_recoveries WHERE trash_item_id=$1 AND event_id=$2", [ids.trashItem, ids.trashId])).rows[0].n, 1);
     assert.equal((await restoredDb.query("SELECT state FROM couple_calendar.event_reminder_configs WHERE event_id=$1", [ids.reminderId])).rows[0].state, "processed");
@@ -200,7 +218,7 @@ try {
     assert.equal(await readDetail(restoredDb, partner.hash, ids.sharedId) !== null, true);
     assert.equal(await readDetail(restoredDb, partner.hash, ids.revokedId), null, "Revoked participant must not see restored Event");
     assert.equal(await readDetail(restoredDb, unrelated.hash, ids.editedId), null, "Unrelated account must not see restored Event");
-    console.log(`M05 recovery drill PASS: ${JSON.stringify({ tableCount: sourceTables.length, source, target, ...ids, linkedSourceCoverage: "pending source-link implementation" })}`);
+    console.log(`M05 recovery drill PASS: ${JSON.stringify({ tableCount: sourceTables.length, source, target, ...ids, linkedSourceCoverage: 2 })}`);
   } finally {
     await restoredDb.end();
   }
