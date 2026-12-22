@@ -17,3 +17,16 @@ export async function GET(
     calendar: auth.calendar,
   }).GET_DETAIL(request, eventId);
 }
+export async function PATCH(
+  request: NextRequest,
+  context: { params: Promise<{ eventId: string }> },
+) {
+  const { eventId } = await context.params;
+  const auth = authRuntime();
+  return coupleCalendarHttpHandler({
+    origin: auth.origin,
+    sessions: auth.sessions,
+    budgets: auth.pairing,
+    calendar: auth.calendar,
+  }).PATCH_DETAIL(request, eventId);
+}
