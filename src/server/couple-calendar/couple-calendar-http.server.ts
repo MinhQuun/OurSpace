@@ -61,6 +61,7 @@ export function coupleCalendarHttpHandler(deps: {
     CoupleCalendarService,
     | "create"
     | "cancelEvent"
+    | "trashEvent"
     | "editEvent"
     | "list"
     | "detail"
@@ -221,6 +222,16 @@ export function coupleCalendarHttpHandler(deps: {
         if ("response" in access) return access.response!;
         if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
         return json({ event: await deps.calendar.cancelEvent(access.session, eventId, await body(request)) });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async POST_TRASH(request: NextRequest, eventId: string): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "create");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json(await deps.calendar.trashEvent(access.session, eventId, await body(request)));
       } catch (error) {
         return failure(error);
       }

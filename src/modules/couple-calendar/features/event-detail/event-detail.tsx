@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { CalendarEventDetail } from "../../service.server";
 import { possibleOffsetMinutes } from "../../time";
@@ -71,6 +72,7 @@ function localOffsetChoices(local: string, timeZone: string) {
 }
 
 export default function EventDetail({ eventId, occurrenceDate }: { eventId: string; occurrenceDate?: string }) {
+  const router = useRouter();
   const [event, setEvent] = useState<CalendarEventDetail | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -78,6 +80,7 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
   const [pending, setPending] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
   const [cancelPending, setCancelPending] = useState(false);
+  const [trashPending, setTrashPending] = useState(false);
   const [editingEvent, setEditingEvent] = useState(false);
   const [editTitle, setEditTitle] = useState("");
   const [editDescription, setEditDescription] = useState("");
@@ -393,6 +396,41 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
     }
   }
 
+  async function trashEvent() {
+    if (!event || trashPending) return;
+    const scope = event.recurrence_rule ? "series" : "event";
+    const label = scope === "series" ? "chuỗi sự kiện" : "sự kiện";
+    if (!window.confirm(`Chuyển ${label} vào Thùng rác? Có thể khôi phục trong 30 ngày.`)) return;
+    setTrashPending(true);
+    setFeedback("");
+    try {
+      const response = await fetch(`/api/calendar/events/${encodeURIComponent(eventId)}/trash`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          commandId: crypto.randomUUID(),
+          expectedVersion: Number(event.version),
+          scope,
+          confirmed: true,
+        }),
+      });
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403) await refreshDetail();
+        setFeedback(response.status === 409
+          ? "Sự kiện đã thay đổi. Tải lại trước khi chuyển vào Thùng rác."
+          : response.status === 403
+            ? "Chỉ chủ sở hữu hiện tại có thể chuyển sự kiện vào Thùng rác."
+            : "Không thể chuyển sự kiện vào Thùng rác.");
+        return;
+      }
+      router.push("/account/trash");
+    } catch {
+      setFeedback("Chưa xác nhận được thao tác. Hãy tải lại chi tiết trước khi thử lại.");
+    } finally {
+      setTrashPending(false);
+    }
+  }
+
   const startOffsets = event && !event.is_all_day
     ? localOffsetChoices(`${editStartDate}T${editStartTime}`, editTimeZone)
     : [];
@@ -537,6 +575,11 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
           {event.can_manage && ["tentative", "confirmed"].includes(event.status) && (
             <button type="button" disabled={cancelPending} onClick={() => void cancelEvent()}>
               {cancelPending ? "Đang hủy…" : "Hủy sự kiện"}
+            </button>
+          )}
+          {event.is_owner && event.status !== "completed" && (
+            <button type="button" disabled={trashPending} onClick={() => void trashEvent()}>
+              {trashPending ? "Đang chuyển vào Thùng rác…" : "Chuyển vào Thùng rác"}
             </button>
           )}
           {event.is_owner && event.end_at && ["tentative","confirmed"].includes(event.status) &&

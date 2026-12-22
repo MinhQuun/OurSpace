@@ -16,7 +16,7 @@ labels:
   - desktop
   - mobile
 createdAt: '2026-12-21T04:09:17.899Z'
-updatedAt: '2026-12-22T04:48:16.635Z'
+updatedAt: '2026-12-22T05:48:51.381Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -74,5 +74,17 @@ Independent reviewer follow-up confirmed the 0295 can_manage projection matches 
 Stage 06.12.1 versioned Event edit slice now includes migrations 0296–0298, authenticated PATCH, responsive edit controls, DST fold offset preservation/selection, optimistic versioning, reminder rescheduling and revision/audit/outbox receipts. Focused PostgreSQL passed 1/1, including editor writes, stale conflict, viewer/revoked denial, reminder preservation and replay denial after editor grant revocation. Authenticated Calendar E2E passed desktop and Pixel 7 2/2 with a DST-fold edit. Lint, typecheck, build, 315 unit tests and 18 requirements tests passed. Independent review verified both DST offset and replay ACL findings fixed; no remaining confirmed defect. Exact-source Quality #739 is still on prior pushed checkpoint 33053c2f5b103f639a18319c3a4488ac3d5e1ed8 and does not cover this current diff. Continue with Trash/restore, series lifecycle, M03/M04 unlink, remaining M05 task families, review and exact-source Quality.
 
 Quality #739 completed with failure on checkpoint 33053c2f5b103f639a18319c3a4488ac3d5e1ed8: the Calendar attendance E2E strict locator matched the participant-added status in two DOM locations (desktop and mobile). Current uncommitted diff removes the redundant root announcement; focused attendance E2E passed 2/2 on desktop and Pixel 7. The versioned edit E2E including a New York DST-fold event also passed 2/2. Exact-source Quality still needs a rerun after the current changes are committed/pushed.
+
+
+
+Stage 06.12.2 Trash/restore checkpoint on 2026-12-22. Migration 0299 implements owner-only, explicitly confirmed Event/series Trash with expected-version fencing, idempotent receipt, M10 30-day Trash record, soft-deleted stable Event identity, audit/outbox/history, and restoration through the shared M10 route. Restore reinstates only eligible unprocessed future reminder configurations and respects current grant state. Focused PostgreSQL integration passed 1/1. Fresh migrated/seeded synthetic DB `ourspace_m05_trash_20261222` authenticated calendar E2E passed desktop Chromium and Pixel 7 (2/2), covering the actual Trash UI, restore, same Event ID and version 3. The first E2E attempt used the default stale DB and failed because `account_platform.sessions` was absent; it did not reach M05. Re-running on the new synthetic DB passed. Local lint, typecheck and production build (115 routes) passed; git diff --check passed. Independent review is requested and pending. Do not close the task: M03/M04 unlink, full access/revoke/race matrix, series lifecycle confirmation and exact-source Quality remain open. Stage 06 remains IN_PROGRESS.
+
+
+
+Independent review follow-up 2026-12-22: reviewer found that migration 0299 rejected M10 `trashed -> purged`, breaking manual purge and aborting expired batch cleanup. Migration 0300 permits this state transition while keeping the Event Resource soft-deleted and preserving all linked source data. Focused PostgreSQL regression passed 1/1 for manual purge, expired batch purge and restore; reviewer rechecked the correction and confirmed the defect closed with no further confirmed issue. Recorded as REV-0038 VERIFIED_FIXED. Broader task acceptance and Stage 06 remain open.
+
+
+
+Local full-suite validation note 2026-12-22: `npm run test:db` on the working tree ran 124 tests and reported 123 pass / 1 error. The failing `test_m05_reminder_due_now_stale_quiet_and_series_fences` had lost its `migrate(database=self.database)` fixture call during test insertion; restored the call and reran that test successfully (1/1). The full suite was not rerun after the setup correction. Final fresh synthetic desktop/mobile E2E with migrations through 0300 passed 2/2. Quality #740 on prior SHA failed an unrelated Photobook mobile E2E timeout and skipped Calendar; exact-source Quality remains required.
 <!-- SECTION:NOTES:END -->
 

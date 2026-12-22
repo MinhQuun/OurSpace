@@ -496,6 +496,25 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
     }
   }
 
+  async trashEvent(session: string, eventId: string, input: unknown): Promise<{ itemId: string }> {
+    if (!uuid(eventId) || !object(input) ||
+      !onlyKeys(input, ["commandId", "expectedVersion", "scope", "confirmed"]) ||
+      !uuid(input.commandId) || typeof input.expectedVersion !== "number" ||
+      !Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1 ||
+      !["event", "series"].includes(input.scope as string) || input.confirmed !== true)
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ item_id: string }>(
+        "SELECT app_internal.trash_calendar_event($1,$2,$3,$4,$5,$6) AS item_id",
+        [sessionDigest(session), input.commandId, eventId, input.expectedVersion, input.scope, input.confirmed],
+      );
+      if (!result.rows[0]?.item_id) throw new AuthProviderError("denied");
+      return { itemId: result.rows[0].item_id };
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
   async list(session: string, from: string, through: string) {
     const tokenHash = sessionDigest(session);
     if (

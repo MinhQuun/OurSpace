@@ -1,6 +1,6 @@
 # Stage 06 — M05 P0 coverage audit
 
-**Ngày kiểm kê:** 2026-12-21 (Asia/Saigon)
+**Ngày kiểm kê:** 2026-12-22 (Asia/Saigon)
 **Approved source:** `Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md`, M05 D01–D22, CC-01–CC-17, BR-M05, AC-M05-01–75, and Definition of Done.
 **Baseline:** `5938a8b1d9de3469830846608a1842a0669cf6e6` (before Stage06.8.1).
 **Implemented checkpoints:** `600a627c7aefe59870833b8e023c9be12304a656` (Anniversary source/UI; pushed and exact-source Quality #734 passed), pushed recurrence source `f3fc73a08fb252e8dd44d5c2862820265023fcba` (exact-source Quality #735 passed), and scoped edits `8d9fd937beced325777717b22e918704baadb3d4` ([Quality #736](https://github.com/MinhQuun/OurSpace/actions/runs/50767917442) passed).
@@ -16,7 +16,7 @@
 | Recurring Series and occurrence exceptions | Pushed migration 0289 provides bounded rule persistence, stable occurrence projection, exceptions, explicit cancellation scopes, ACL and replay checks; exact-source Quality #735 passed. Pushed migration 0290 adds append-only scoped title/description edit overlays for one occurrence, following occurrences and the whole series. Fresh authenticated desktop/mobile E2E passed 2/2, covering projected scopes and preserved edit records. Broader event edit fields, reminder ACL integration and independent review remain open. | OS-C009W7 in-progress |
 | Per-account in-app reminders and quiet hours | Migration 0291 (pushed in `97f209a4`, Quality #737 running) and the Notification Center passed local PostgreSQL 1/1 and authenticated reminder E2E 2/2. Grant revocation and generic body protection are covered. Linked-source permissions, restore and exact-source Quality remain open. | OS-4GVD4C in-progress |
 | Conflict detection and Busy/Free | Migration 0292 and conflict API/UI implement owner opt-in Busy/Free and private interval projection. Lint, typecheck, build, 315 unit tests, 18 requirements, full PostgreSQL exit 0 and fresh authenticated desktop/mobile E2E 8/8 passed. Exact-source Quality and independent review pending. | OS-YGK8X2 in-review |
-| Event edit/cancel/restore/history/Trash and unlink semantics | Existing P0 requires versioned edits, explicit lifecycle scope, safe restore and no cascade deletion across linked modules. Comprehensive evidence not recorded. | OS-W9FQ84 todo |
+| Event edit/cancel/restore/history/Trash and unlink semantics | Versioned owner/editor edits, cancellation/history and owner-only 30-day Trash/restore have focused PostgreSQL and authenticated desktop/mobile evidence. REV-0038 (M10 manual/expired purge transition) was fixed in migration 0300 and independently verified against the PostgreSQL regression. M03/M04 unlink/sync, full multi-role/revoke/race coverage, remaining task acceptance and exact-source Quality remain open. | OS-W9FQ84 in-progress |
 | Authorized search, structured export, M03 Date Plan and M04 Activity contracts | P0 contracts and privacy-safe export/search are not evidenced as complete. | OS-MJG8JT todo |
 
 Additional exit criteria tracked on 2026-12-21 include isolated recovery (OS-YK2W24), linked-source ACL and scheduled reveal (OS-0PVXTE), and Upcoming plus account timezone and cross-device parity (OS-BZ0BXX).

@@ -3840,6 +3840,48 @@ COMMIT;""",self.database)
             sql(editor_edit,self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.edit_calendar_event(repeat('b',64),'{uuid.uuid4()}','{event}',3,'Revoked','personal',NULL,false,'2028-03-01'::date,NULL,'Europe/Paris','2028-03-01 19:00'::timestamp,'2028-03-01 18:00Z'::timestamptz,60::smallint,'2028-03-01 20:00'::timestamp,'2028-03-01 19:00Z'::timestamptz,60::smallint);",self.database)
+    def test_m05_event_trash_restore_preserves_identity_and_future_reminders(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}',repeat('a',64),now()+interval '1 hour');",self.database)
+        role='calendar_trash_probe_'+uuid.uuid4().hex
+        signature='text,uuid,uuid,bigint,text,boolean'
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_calendar_event(text,uuid,text,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint),app_internal.configure_calendar_reminders(text,uuid,uuid,date,bigint,bigint,timestamptz,timestamptz,integer[],boolean),app_internal.trash_calendar_event({signature}),app_internal.restore_trashed_item(text,uuid,uuid),app_internal.purge_trashed_item(text,uuid,uuid),app_internal.purge_expired_trashed_items(text),app_internal.list_trashed_items(text) TO {role};",self.database)
+        event=sql(f"""SET ROLE {role}; SELECT app_internal.register_calendar_event(repeat('a',64),'{uuid.uuid4()}','Trash me','appointment',NULL,'confirmed',false,'2028-06-01'::date,NULL,'UTC','2028-06-01 10:00'::timestamp,'2028-06-01 10:00Z'::timestamptz,0::smallint,'2028-06-01 11:00'::timestamp,'2028-06-01 11:00Z'::timestamptz,0::smallint);""",self.database)
+        sql(f"SET ROLE {role}; SELECT app_internal.configure_calendar_reminders(repeat('a',64),'{uuid.uuid4()}','{event}','2028-06-01'::date,1,NULL,'2028-06-01 10:00Z'::timestamptz,'2028-06-01 11:00Z'::timestamptz,ARRAY[60],true);",self.database)
+        command=str(uuid.uuid4())
+        trash=f"SET ROLE {role}; SELECT app_internal.trash_calendar_event(repeat('a',64),'{command}','{event}',1,'event',true);"
+        item=sql(trash,self.database)
+        self.assertEqual(sql(trash,self.database),item)
+        self.assertEqual(sql(f"SELECT source_module||':'||source_type||':'||state FROM account_platform.trashed_items WHERE id='{item}';",self.database),'M05:event:trashed')
+        self.assertEqual(sql(f"SELECT expires_at-trashed_at=interval '30 days' FROM account_platform.trashed_items WHERE id='{item}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT status||'|'||version::text FROM couple_calendar.events WHERE id='{event}';",self.database),'confirmed|2')
+        self.assertEqual(sql(f"SELECT deleted_at IS NOT NULL FROM account_platform.resources WHERE id='{event}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT state||'|'||enabled::text FROM couple_calendar.event_reminder_configs WHERE event_id='{event}';",self.database),'cancelled|false')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_trashed_items(repeat('a',64)) WHERE id='{item}';",self.database),'1')
+        restore_command=str(uuid.uuid4())
+        restore=f"SET ROLE {role}; SELECT app_internal.restore_trashed_item(repeat('a',64),'{restore_command}','{item}');"
+        self.assertEqual(sql(restore,self.database),item)
+        self.assertEqual(sql(restore,self.database),item)
+        self.assertEqual(sql(f"SELECT deleted_at IS NULL FROM account_platform.resources WHERE id='{event}';",self.database),'t')
+        self.assertEqual(sql(f"SELECT status||'|'||version::text FROM couple_calendar.events WHERE id='{event}';",self.database),'confirmed|3')
+        self.assertEqual(sql(f"SELECT state||'|'||enabled::text FROM couple_calendar.event_reminder_configs WHERE event_id='{event}';",self.database),'scheduled|true')
+        self.assertEqual(sql(f"SELECT string_agg(action,',' ORDER BY revision) FROM couple_calendar.event_revisions WHERE event_id='{event}';",self.database),'created,trashed,restored')
+        self.assertEqual(sql(f"SELECT count(*) FROM couple_calendar.events WHERE id='{event}';",self.database),'1')
+        manual_event=sql(f"SET ROLE {role}; SELECT app_internal.register_calendar_event(repeat('a',64),'{uuid.uuid4()}','Purge me manually','appointment',NULL,'confirmed',true,'2028-06-02'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);",self.database)
+        manual_item=sql(f"SET ROLE {role}; SELECT app_internal.trash_calendar_event(repeat('a',64),'{uuid.uuid4()}','{manual_event}',1,'event',true);",self.database)
+        manual_purge=f"SET ROLE {role}; SELECT app_internal.purge_trashed_item(repeat('a',64),'{uuid.uuid4()}','{manual_item}');"
+        self.assertEqual(sql(manual_purge,self.database),manual_item)
+        self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{manual_item}';",self.database),'purged')
+        self.assertEqual(sql(f"SELECT deleted_at IS NOT NULL FROM account_platform.resources WHERE id='{manual_event}';",self.database),'t')
+        expired_event=sql(f"SET ROLE {role}; SELECT app_internal.register_calendar_event(repeat('a',64),'{uuid.uuid4()}','Purge me after expiry','appointment',NULL,'confirmed',true,'2028-06-03'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);",self.database)
+        expired_item=sql(f"SET ROLE {role}; SELECT app_internal.trash_calendar_event(repeat('a',64),'{uuid.uuid4()}','{expired_event}',1,'event',true);",self.database)
+        sql(f"UPDATE account_platform.trashed_items SET expires_at=clock_timestamp()-interval '1 second' WHERE id='{expired_item}';",self.database)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.purge_expired_trashed_items(repeat('a',64));",self.database),'1')
+        self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{expired_item}';",self.database),'purged')
+        self.assertEqual(sql(f"SELECT deleted_at IS NOT NULL FROM account_platform.resources WHERE id='{expired_event}';",self.database),'t')
+        sql(f'DROP OWNED BY {role}; DROP ROLE {role};',self.database)
     def test_m05_reminder_due_now_stale_quiet_and_series_fences(self):
         migrate(database=self.database)
         seed(self.database)

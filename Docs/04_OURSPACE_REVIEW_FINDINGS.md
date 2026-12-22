@@ -126,6 +126,7 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 | REV-0035 | A session can expire while waiting and still change an element lease | Stage 05 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-05-Photobooks-Diary.md) |
 | REV-0036 | Transform retry can corrupt local draft or rebased layer-order history | Stage 05 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-05-Photobooks-Diary.md) |
 | REV-0037 | Authorized Event editor cannot access the cancellation action | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](BuildReports/Stage-06-Couple-Calendar.md) |
+| REV-0038 | M10 manual and expired cleanup cannot purge a trashed M05 Event | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](BuildReports/Stage-06-Couple-Calendar.md) |
 
 ## Nhật ký review
 

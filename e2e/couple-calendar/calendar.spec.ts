@@ -683,6 +683,26 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     expect((await db.query<{ version: number }>("SELECT version::int AS version FROM couple_calendar.events WHERE id=$1", [foldEvent.rows[0].id])).rows[0].version).toBe(2);
     await page.goto(`/calendar/events/${timed.rows[0].id}`);
 
+    const trashEvent = await db.query<{ id: string }>(
+      "SELECT app_internal.register_calendar_event($1,$2,'Trash and restore this event','appointment',NULL,'confirmed',true,'2028-05-20'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL) AS id",
+      [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(trashEvent.rows[0].id);
+    await page.goto(`/calendar/events/${trashEvent.rows[0].id}`);
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "Chuyển vào Thùng rác" }).click();
+    await expect(page).toHaveURL(/\/account\/trash$/);
+    const trashedEvent = page.getByRole("listitem").filter({ hasText: "Trash and restore this event" });
+    await expect(trashedEvent).toBeVisible();
+    await trashedEvent.getByRole("button", { name: "Khôi phục" }).click();
+    await expect(page.getByText("Đã khôi phục nội dung.")).toBeVisible();
+    expect((await db.query<{ deleted_at: Date | null; version: number }>(
+      "SELECT r.deleted_at,e.version::int AS version FROM account_platform.resources r JOIN couple_calendar.events e ON e.id=r.id WHERE e.id=$1",
+      [trashEvent.rows[0].id],
+    )).rows[0]).toMatchObject({ deleted_at: null, version: 3 });
+    await expect(page.getByText("Trash and restore this event")).toHaveCount(0);
+    await page.goto(`/calendar/events/${timed.rows[0].id}`);
+
     const editorEvent = await db.query<{ id: string }>(
       "SELECT app_internal.register_calendar_event($1,$2,'Editor cancellation','appointment',NULL,'confirmed',true,'2028-02-29'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL) AS id",
       [hashes[0], randomUUID()],
