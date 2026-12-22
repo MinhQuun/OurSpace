@@ -17,7 +17,12 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
   const sessions = [randomUUID(), randomUUID()];
   const tokens = [randomBytes(32).toString("base64url"), randomBytes(32).toString("base64url")];
   const hashes = tokens.map((token) => createHash("sha256").update(token).digest("hex"));
-  const secondContext = await browser.newContext();
+  const secondContext = await browser.newContext({
+    viewport: test.info().project.use.viewport ?? { width: 1280, height: 720 },
+    deviceScaleFactor: test.info().project.use.deviceScaleFactor ?? 1,
+    isMobile: test.info().project.use.isMobile ?? false,
+    hasTouch: test.info().project.use.hasTouch ?? false,
+  });
   const privateEventIds: string[] = [];
 
   try {
@@ -646,6 +651,47 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await expect(page.getByRole("heading", { name: "tháng 2 năm 2028" })).toBeVisible();
     await page.getByRole("button", { name: "Tháng sau" }).click();
     await expect(page.getByRole("heading", { name: "tháng 3 năm 2028" })).toBeVisible();
+    await page.goto(`/calendar/events/${timed.rows[0].id}`);
+    await expect(page.getByRole("heading", { name: "Dinner together" })).toBeVisible();
+    const ownerDetail = await page.request.get(`/api/calendar/events/${timed.rows[0].id}`);
+    expect(ownerDetail.status()).toBe(200);
+    expect((await ownerDetail.json()).event.is_owner).toBe(true);
+
+    const editorEvent = await db.query<{ id: string }>(
+      "SELECT app_internal.register_calendar_event($1,$2,'Editor cancellation','appointment',NULL,'confirmed',true,'2028-02-29'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL) AS id",
+      [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(editorEvent.rows[0].id);
+    await db.query(
+      "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",
+      [randomUUID(), editorEvent.rows[0].id, owners[0], owners[1], coupleSpaceId],
+    );
+    const editorPage = await secondContext.newPage();
+    await editorPage.goto(`/calendar/events/${editorEvent.rows[0].id}`);
+    await expect(editorPage.getByRole("heading", { name: "Editor cancellation" })).toBeVisible();
+    const editorDetail = await editorPage.request.get(`/api/calendar/events/${editorEvent.rows[0].id}`);
+    expect(editorDetail.status()).toBe(200);
+    expect((await editorDetail.json()).event).toMatchObject({ is_owner: false, can_manage: true });
+    await expect(editorPage.getByRole("button", { name: "Hủy sự kiện" })).toBeVisible();
+    editorPage.once("dialog", (dialog) => dialog.accept());
+    await editorPage.getByRole("button", { name: "Hủy sự kiện" }).click();
+    await expect(editorPage.getByText("Đã hủy sự kiện.").first()).toBeVisible();
+    expect((await db.query<{ status: string }>("SELECT status FROM couple_calendar.events WHERE id=$1", [editorEvent.rows[0].id])).rows[0].status).toBe("cancelled");
+    await editorPage.close();
+
+    const hiddenHistory = await secondContext.request.get(`http://127.0.0.1:3103/api/calendar/events/${timed.rows[0].id}/history`);
+    expect(hiddenHistory.status()).toBe(403);
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "Hủy sự kiện" }).click();
+    await expect(page.getByText("Đã hủy sự kiện.").first()).toBeVisible();
+    const historyResponse = await page.request.get(`/api/calendar/events/${timed.rows[0].id}/history`);
+    expect(historyResponse.status()).toBe(200);
+    expect((await historyResponse.json()).revisions.map((revision: { action: string }) => revision.action)).toEqual(["cancelled", "created"]);
+    const cancelled = await db.query<{ status: string; version: number }>("SELECT status,version::int AS version FROM couple_calendar.events WHERE id=$1", [timed.rows[0].id]);
+    expect(cancelled.rows[0]).toMatchObject({ status: "cancelled", version: 2 });
+    await page.goto("/calendar");
+    await expect(page.getByRole("heading", { name: "Lịch của chúng mình" })).toBeVisible();
+
     await context.clearCookies({ name: "ourspace_session" });
     await page.getByRole("button", { name: "Tháng trước" }).click();
     await expect(page.locator("div[role='alert']").filter({ hasText: "Đăng nhập để xem lịch của bạn." })).toBeVisible();

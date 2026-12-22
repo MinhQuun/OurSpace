@@ -3753,6 +3753,30 @@ COMMIT;""",self.database)
             with self.assertRaises(subprocess.CalledProcessError):
                 sql(f"SET ROLE {role}; SELECT app_internal.set_calendar_event_attendance(repeat('{token}',64),'{event}','going');",self.database)
 
+
+
+    def test_m05_event_cancel_is_versioned_confirmed_and_idempotent(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}',repeat('a',64),now()+interval '1 hour');",self.database)
+        role='calendar_cancel_probe_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_calendar_event(text,uuid,text,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint),app_internal.cancel_calendar_event(text,uuid,uuid,bigint,text,boolean),app_internal.list_calendar_event_revisions(text,uuid) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        event=sql(f"SET ROLE {role}; SELECT app_internal.register_calendar_event(repeat('a',64),'{uuid.uuid4()}','Cancel me','personal',NULL,'confirmed',true,'2026-01-10'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);",self.database)
+        command=str(uuid.uuid4())
+        cancel=f"SET ROLE {role}; SELECT app_internal.cancel_calendar_event(repeat('a',64),'{command}','{event}',1,'event',true);"
+        self.assertEqual(sql(cancel,self.database),'2')
+        self.assertEqual(sql(cancel,self.database),'2')
+        self.assertEqual(sql(f"SELECT status||'|'||version::text FROM couple_calendar.events WHERE id='{event}';",self.database),'cancelled|2')
+        self.assertEqual(sql(f"SELECT count(*) FROM couple_calendar.event_revisions WHERE event_id='{event}';",self.database),'2')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT string_agg(action,',' ORDER BY revision) FROM app_internal.list_calendar_event_revisions(repeat('a',64),'{event}');",self.database),'created,cancelled')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_calendar_event_revisions(repeat('b',64),'{event}');",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.cancel_calendar_event(repeat('a',64),'{uuid.uuid4()}','{event}',1,'event',true);",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SET ROLE {role}; SELECT app_internal.cancel_calendar_event(repeat('a',64),'{uuid.uuid4()}','{event}',2,'event',false);",self.database)
     def test_m05_reminder_due_now_stale_quiet_and_series_fences(self):
         migrate(database=self.database)
         seed(self.database)

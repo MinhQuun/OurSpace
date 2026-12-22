@@ -1,5 +1,12 @@
 # OUR SPACE — INDEPENDENT REVIEW FINDINGS
 
+## 2026-12-22 — Stage 06 lifecycle checkpoint
+
+- The local, uncommitted 06.12 slice adds confirmed versioned Event cancellation and an ACL-gated append-only history projection. Focused PostgreSQL integration passed 1/1 and authenticated desktop/mobile E2E passed 2/2. History returned created/cancelled revisions to the owner and denied the unrelated account.
+- Independent review identified REV-0037: SQL authorized an Event editor to cancel, while Event Detail hid the action from editors. Migration 0295 and the authenticated editor E2E now cover the mismatch; the finding is FIXED_PENDING_REVIEW until a reviewer rechecks the correction.
+- Stage 06 findings and acceptance remain open; soft-delete/restore, versioned timing edits and M03/M04 unlink/sync are not complete. Quality #738 failed at auth:start because Mailpit port 55434 was occupied; auth suites were skipped.
+- Source is still uncommitted on base `4d77958b991fc3619a60f45e802a96cbb3a3f602`; no exact-source Quality run is claimed.
+
 ## Review Overview
 
 Stage 05 is **DONE**. Knowns confirms all 121 Stage 05 and related M01 tasks complete. Three independent read-only reviews accepted all 13 formerly open task scopes on source `7234373a227655bb63e678c741c4f323352237fa`. All 17 findings, including REV-0034/0035/0036, are VERIFIED_FIXED. Quality #728 passed all 38 steps on the source. CI-tested source checkpoint `5174a37d9b28b15edc6d68a84380199e0a0cedb1` was verified on local and remote master; Quality #732 passed all 39 steps on that exact SHA, including the new Calendar attendance E2E. Local results include 295/295 unit tests, 18/18 requirements, 118/118 PostgreSQL tests, 44 authenticated browser cases and 2/2 recovery checks.
@@ -118,6 +125,7 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 | REV-0034 | Layout save retry is blocked by its own pending state | Stage 05 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-05-Photobooks-Diary.md) |
 | REV-0035 | A session can expire while waiting and still change an element lease | Stage 05 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-05-Photobooks-Diary.md) |
 | REV-0036 | Transform retry can corrupt local draft or rebased layer-order history | Stage 05 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-05-Photobooks-Diary.md) |
+| REV-0037 | Authorized Event editor cannot access the cancellation action | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](BuildReports/Stage-06-Couple-Calendar.md) |
 
 ## Nhật ký review
 

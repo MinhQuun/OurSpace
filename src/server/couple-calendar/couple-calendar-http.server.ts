@@ -60,8 +60,10 @@ export function coupleCalendarHttpHandler(deps: {
   calendar: Pick<
     CoupleCalendarService,
     | "create"
+    | "cancelEvent"
     | "list"
     | "detail"
+    | "history"
     | "respond"
     | "invite"
     | "anniversaries"
@@ -211,6 +213,17 @@ export function coupleCalendarHttpHandler(deps: {
         return failure(error);
       }
     },
+
+    async POST_CANCEL(request: NextRequest, eventId: string): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "create");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json({ event: await deps.calendar.cancelEvent(access.session, eventId, await body(request)) });
+      } catch (error) {
+        return failure(error);
+      }
+    },
     async POST(request: NextRequest): Promise<NextResponse> {
       try {
         const access = await authorize(request, "create");
@@ -242,6 +255,18 @@ export function coupleCalendarHttpHandler(deps: {
         return json({
           event: await deps.calendar.detail(access.session, eventId),
         });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+
+
+    async GET_HISTORY(request: NextRequest, eventId: string): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "read");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json({ revisions: await deps.calendar.history(access.session, eventId) });
       } catch (error) {
         return failure(error);
       }

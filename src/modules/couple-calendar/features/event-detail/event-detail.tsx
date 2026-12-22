@@ -62,6 +62,8 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
   const [retry, setRetry] = useState(0);
   const [pending, setPending] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
+  const [cancelPending, setCancelPending] = useState(false);
+  const [history, setHistory] = useState<Array<{ revision: number; action: string; occurred_at: string }>>([]);
   const [occurrenceStartDate, setOccurrenceStartDate] = useState(occurrenceDate ?? "");
   const [cancelThisOccurrence, setCancelThisOccurrence] = useState(false);
   const [editOccurrenceDetails, setEditOccurrenceDetails] = useState(false);
@@ -131,11 +133,19 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
     );
     if (!result.ok) {
       setEvent(null);
+      setHistory([]);
       setError(requestError(result.status));
       return false;
     }
     const data = (await result.json()) as { event: CalendarEventDetail };
     setEvent(data.event);
+    const historyResult = await fetch(`/api/calendar/events/${encodeURIComponent(eventId)}/history`, { cache: "no-store" });
+    if (historyResult.ok) {
+      const historyData = (await historyResult.json()) as { revisions: Array<{ revision: number; action: string; occurred_at: string }> };
+      setHistory(historyData.revisions);
+    } else {
+      setHistory([]);
+    }
     return true;
   }
 
@@ -255,6 +265,29 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
     }
   }
 
+  async function cancelEvent() {
+    if (!event || !window.confirm("Hủy sự kiện này? Sự kiện sẽ được giữ trong lịch sử.")) return;
+    setCancelPending(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/calendar/events/${encodeURIComponent(eventId)}/cancel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), expectedVersion: Number(event.version), scope: "event", confirmed: true }),
+      });
+      if (!response.ok) {
+        setFeedback(response.status === 409 ? "Sự kiện đã đổi. Hãy tải lại trước khi hủy." : "Không thể hủy sự kiện.");
+        return;
+      }
+      await refreshDetail();
+      setFeedback("Đã hủy sự kiện.");
+    } catch {
+      setFeedback("Không thể hủy sự kiện. Hãy thử lại.");
+    } finally {
+      setCancelPending(false);
+    }
+  }
+
   return (
     <main className={styles.page} aria-busy={loading}>
       <nav className={styles.breadcrumbs} aria-label="Điều hướng sự kiện">
@@ -305,6 +338,24 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
               </div>
             )}
           </dl>
+          <section aria-labelledby="event-history-title">
+            <h2 id="event-history-title">Lịch sử sự kiện</h2>
+            {history.length ? (
+              <ol>
+                {history.map((revision) => (
+                  <li key={revision.revision}>
+                    Phiên bản {revision.revision} · {revision.action} · {new Date(revision.occurred_at).toLocaleString()}
+                  </li>
+                ))}
+              </ol>
+            ) : <p>Chưa có thay đổi được ghi nhận.</p>}
+          </section>
+          {feedback && <p role="status">{feedback}</p>}
+          {event.can_manage && ["tentative", "confirmed"].includes(event.status) && (
+            <button type="button" disabled={cancelPending} onClick={() => void cancelEvent()}>
+              {cancelPending ? "Đang hủy…" : "Hủy sự kiện"}
+            </button>
+          )}
           {event.is_owner && event.end_at && ["tentative","confirmed"].includes(event.status) &&
             <BusySettings key={eventId + (occurrenceDate ?? event.start_date) + feedback}
               eventId={eventId} date={occurrenceDate ?? event.start_date} />}

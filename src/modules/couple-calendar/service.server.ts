@@ -44,6 +44,7 @@ export type CalendarEventAttendee = {
 export type CalendarEventDetail = CalendarEvent & {
   attendees: CalendarEventAttendee[];
   is_owner: boolean;
+  can_manage: boolean;
   invitation_options: Array<{ participant_id: string; is_self: boolean }>;
   recurrence_rule?: RecurrenceRule;
 };
@@ -408,6 +409,24 @@ export class CoupleCalendarService {
     }
   }
 
+
+async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ version: number }> {
+    if (!uuid(eventId) || !object(input) || !onlyKeys(input, ["commandId", "expectedVersion", "scope", "confirmed"]) ||
+      !uuid(input.commandId) || typeof input.expectedVersion !== "number" || !Number.isSafeInteger(input.expectedVersion) ||
+      input.expectedVersion < 1 || input.scope !== "event" || input.confirmed !== true)
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ version: string | number }>(
+        "SELECT app_internal.cancel_calendar_event($1,$2,$3,$4,$5,$6) AS version",
+        [sessionDigest(session), input.commandId, eventId, input.expectedVersion, input.scope, input.confirmed],
+      );
+      if (!result.rows[0]?.version) throw new AuthProviderError("denied");
+      return { version: Number(result.rows[0].version) };
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
   async list(session: string, from: string, through: string) {
     const tokenHash = sessionDigest(session);
     if (
@@ -625,7 +644,8 @@ export class CoupleCalendarService {
         `SELECT id,title,category,description,status,is_all_day,
           start_date::text AS start_date,end_date::text AS end_date,time_zone,
           start_local::text AS start_local,start_at,start_offset_minutes,
-          end_local::text AS end_local,end_at,end_offset_minutes,created_at,updated_at,version,attendees,is_owner,invitation_options
+          end_local::text AS end_local,end_at,end_offset_minutes,created_at,updated_at,version,attendees,is_owner,
+          app_internal.can_manage_calendar_event($1,$2) AS can_manage,invitation_options
           FROM app_internal.read_calendar_event_detail($1,$2)`,
         [tokenHash, eventId],
       );
@@ -638,6 +658,20 @@ export class CoupleCalendarService {
       return recurrence.rows[0]
         ? { ...event, recurrence_rule: recurrence.rows[0].recurrence_rule }
         : event;
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
+
+  async history(session: string, eventId: string) {
+    if (!uuid(eventId)) throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ revision: string; actor_id: string; action: string; snapshot: unknown; occurred_at: Date }>(
+        "SELECT revision,actor_id,action,snapshot,occurred_at FROM app_internal.list_calendar_event_revisions($1,$2)",
+        [sessionDigest(session), eventId],
+      );
+      return result.rows.map((entry) => ({ ...entry, revision: Number(entry.revision) }));
     } catch (error) {
       mapCalendarError(error);
     }
