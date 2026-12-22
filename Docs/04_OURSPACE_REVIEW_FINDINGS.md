@@ -2,7 +2,7 @@
 
 ## 2026-12-22 — Stage 06 review
 
-The independent review of `fc03b5af` accepted OS-YK2W24. The 06.13 recheck accepted Day and Agenda. REV-0037, REV-0038, REV-0040, REV-0041 and REV-0043 are verified fixed. REV-0039 and REV-0042 remain open.
+The independent review of `fc03b5af` accepted OS-YK2W24. The 06.13 recheck accepted Day and Agenda. REV-0037, REV-0038, REV-0040, REV-0041, REV-0042 and REV-0043 are verified fixed. REV-0039 remains open.
 
 ### Earlier lifecycle checkpoint
 
@@ -134,7 +134,7 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 | REV-0039 | Week grouping ignores the selected display timezone | Stage 06 | MEDIUM | OPEN | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
 | REV-0040 | Scoped edits disappear on continuation days and moved occurrences | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
 | REV-0041 | Agenda cannot select seven days | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
-| REV-0042 | Edited and recurring times skip conflict checks | Stage 06 | MEDIUM | OPEN | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
+| REV-0042 | Edited and recurring times skip conflict checks | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
 | REV-0043 | Editing a timed Event can lose its end date | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
 
 ## Nhật ký review

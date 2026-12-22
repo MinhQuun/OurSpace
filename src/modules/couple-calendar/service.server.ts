@@ -6,7 +6,8 @@ import {
   type createDatabase,
 } from "@/server/shared/database.server";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
-import { InvalidCalendarTimeError, possibleOffsetMinutes, resolveLocalDateTime } from "./time";
+import { InvalidCalendarTimeError, resolveLocalDateTime } from "./time";
+import { projectTime } from "./features/recurrence/preview";
 import { expandRecurrence, validateRecurrenceRule, type RecurrenceRule } from "./features/recurrence/recurrence";
 
 export type CalendarEvent = {
@@ -103,40 +104,6 @@ function object(value: unknown): value is Record<string, unknown> {
 
 function onlyKeys(value: Record<string, unknown>, keys: string[]) {
   return Object.keys(value).every((key) => keys.includes(key));
-}
-
-function recurrenceLocalTime(local: string, zone: string, rule: RecurrenceRule) {
-  let candidate = local;
-  let offsets = possibleOffsetMinutes(candidate, zone);
-  if (!offsets.length && rule.dstGapPolicy === "shift_forward") {
-    const [date, time] = local.split("T");
-    const [hour, minute] = time.split(":").map(Number);
-    const base = Date.parse(`${date}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00Z`);
-    let nextValidDelta: number | undefined;
-    let nextOffsets: number[] = [];
-    for (let delta = 1; delta <= 180 && !nextOffsets.length; delta += 1) {
-      const shifted = new Date(base + delta * 60_000).toISOString();
-      const localCandidate = `${shifted.slice(0, 10)}T${shifted.slice(11, 16)}`;
-      nextOffsets = possibleOffsetMinutes(localCandidate, zone);
-      if (nextOffsets.length) nextValidDelta = delta;
-    }
-    let previousOffsets: number[] = [];
-    for (let delta = 1; delta <= 180 && !previousOffsets.length; delta += 1) {
-      const shifted = new Date(base - delta * 60_000).toISOString();
-      previousOffsets = possibleOffsetMinutes(`${shifted.slice(0, 10)}T${shifted.slice(11, 16)}`, zone);
-    }
-    if (nextValidDelta !== undefined && previousOffsets.length && nextOffsets.length) {
-      const gapMinutes = Math.abs(nextOffsets[0]! - previousOffsets[0]!);
-      const shifted = new Date(base + Math.max(nextValidDelta, gapMinutes) * 60_000).toISOString();
-      candidate = `${shifted.slice(0, 10)}T${shifted.slice(11, 16)}`;
-      offsets = possibleOffsetMinutes(candidate, zone);
-    }
-  }
-  if (!offsets.length) return null;
-  const selected = offsets.length === 1
-    ? offsets[0]
-    : rule.dstFoldPolicy === "later" ? offsets[offsets.length - 1] : offsets[0];
-  return resolveLocalDateTime(candidate, zone, selected);
 }
 
 function mapCalendarError(error: unknown): never {
@@ -653,14 +620,11 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
           if (event.is_all_day)
             return [{ ...projectedEvent, start_date: occurrence.startDate, end_date: endDate, occurrence_id: occurrence.identity, original_start_date: occurrence.originalDate, series_id: event.id }];
           if (!event.start_local || !event.time_zone) return [];
-          const localStart = `${occurrence.startDate}T${event.start_local.slice(11, 16)}`;
-          const start = recurrenceLocalTime(localStart, event.time_zone, series.recurrence_rule);
-          if (!start) return [];
-          const localEnd = event.end_local
-            ? `${new Date(Date.parse(`${event.end_local.slice(0, 10)}T00:00:00Z`) + dayOffset * 86_400_000).toISOString().slice(0, 10)}T${event.end_local.slice(11, 16)}`
-            : null;
-          const end = localEnd ? recurrenceLocalTime(localEnd, event.time_zone, series.recurrence_rule) : null;
-          if (localEnd && (!end || Date.parse(end.instant) <= Date.parse(start.instant))) return [];
+          const timing = projectTime(
+            occurrence.startDate, event.start_local, event.end_local, event.time_zone, series.recurrence_rule,
+          );
+          if (!timing) return [];
+          const { start, end } = timing;
           return [{
             ...projectedEvent,
             start_date: occurrence.startDate,
@@ -911,32 +875,96 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
     }
   }
 
+  private async conflictWindows(session: string, input: unknown) {
+    const invalid = () => new AuthProviderError("invalid_input");
+    if (!object(input)) throw invalid();
+    if ("move" in input) {
+      const move = input.move;
+      if (!onlyKeys(input, ["move"]) || !object(move) ||
+          !onlyKeys(move, ["eventId", "originalDate", "startDate"]) ||
+          !uuid(move.eventId) || !validDate(move.originalDate) || !validDate(move.startDate)) throw invalid();
+      const root = await this.detail(session, move.eventId);
+      if (!root.can_manage) throw new AuthProviderError("denied");
+      if (!root.recurrence_rule || !root.time_zone || !root.start_local || !root.end_local) throw invalid();
+      const timing = projectTime(move.startDate, root.start_local, root.end_local, root.time_zone, root.recurrence_rule);
+      if (!timing?.end) throw invalid();
+      return {
+        excludeId: move.eventId, original: move.originalDate,
+        intervals: [{ start: new Date(timing.start.instant), end: new Date(timing.end.instant) }],
+      };
+    }
+    const repeated = "intervals" in input;
+    if (!onlyKeys(input, repeated ? ["intervals"] : ["start", "end", "excludeId"]) ||
+        (input.excludeId !== undefined && !uuid(input.excludeId))) throw invalid();
+    const values = repeated ? input.intervals : [input];
+    if (!Array.isArray(values) || !values.length || values.length > 12) throw invalid();
+    const intervals = values.map((value: unknown) => {
+      if (!object(value) || (repeated && !onlyKeys(value, ["start", "end"])) ||
+          typeof value.start !== "string" || typeof value.end !== "string" ||
+          value.start.length > 32 || value.end.length > 32) throw invalid();
+      const start = new Date(value.start);
+      const end = new Date(value.end);
+      if (!(start < end) || +end - +start > 362 * 86_400_000 ||
+          start.toISOString() !== value.start || end.toISOString() !== value.end) throw invalid();
+      return { start, end };
+    }).sort((a, b) => +a.start - +b.start);
+    return { excludeId: input.excludeId, original: undefined, intervals };
+  }
+
   async conflicts(session: string, input: unknown) {
     const hash = sessionDigest(session);
-    if (!object(input) || !onlyKeys(input, ["start","end","excludeId"]) ||
-      typeof input.start !== "string" || typeof input.end !== "string" ||
-      input.start.length > 32 || input.end.length > 32 ||
-      (input.excludeId !== undefined && !uuid(input.excludeId)))
-      throw new AuthProviderError("invalid_input");
-    const start = new Date(input.start);
-    const end = new Date(input.end);
-    const day = 86_400_000;
-    if (!(start < end) || end.valueOf() - start.valueOf() > 362 * day ||
-      start.toISOString() !== input.start || end.toISOString() !== input.end)
-      throw new AuthProviderError("invalid_input");
     try {
-      const from = new Date(start.valueOf()-2*day).toISOString().slice(0,10);
-      const through = new Date(end.valueOf()+2*day).toISOString().slice(0,10);
-      const visible = (await this.list(session,from,through)).flatMap((e) => {
-        if (e.id === input.excludeId || e.is_all_day || !e.start_at || !e.end_at ||
-            !["tentative","confirmed"].includes(e.status) || e.start_at >= end || e.end_at <= start) return [];
-        return [{ title:e.title, start:new Date(Math.max(+start,+e.start_at)), end:new Date(Math.min(+end,+e.end_at)) }];
-      });
-      const busy = await this.db.query<{start: Date; end: Date}>(
-        'SELECT starts_at AS start,ends_at AS "end" FROM app_internal.calendar_busy_overlap($1,$2,$3)',
-        [hash,start,end],
-      );
-      return { visible, busy:busy.rows };
+      const { intervals, excludeId, original } = await this.conflictWindows(session, input);
+      type Span = { start: Date; end: Date };
+      const visible: (Span & { title: string })[] = [];
+      const busy: Span[] = [];
+      const day = 86_400_000;
+      // A long occurrence can overlap later occurrences of the same unsaved draft.
+      for (const [index, slot] of intervals.entries()) {
+        for (const next of intervals.slice(index + 1)) {
+          if (next.start >= slot.end) break;
+          visible.push({
+            title: "Hai lần lặp của sự kiện này trùng nhau",
+            start: next.start,
+            end: new Date(Math.min(+slot.end, +next.end)),
+          });
+        }
+      }
+      // Read each bounded calendar window once, then clip both ACL projections to the requested slots.
+      for (let index = 0; index < intervals.length;) {
+        const first = intervals[index].start;
+        let last = intervals[index].end;
+        const batch = [intervals[index++]];
+        while (index < intervals.length && +intervals[index].end - +first <= 362 * day) {
+          const next = intervals[index++];
+          batch.push(next);
+          if (next.end > last) last = next.end;
+        }
+        const from = new Date(+first - 2 * day).toISOString().slice(0, 10);
+        const through = new Date(+last + 2 * day).toISOString().slice(0, 10);
+        const events = await this.list(session, from, through);
+        const windows = await this.db.query<Span>(
+          'SELECT starts_at AS start,ends_at AS "end" FROM app_internal.calendar_busy_overlap($1,$2,$3)',
+          [hash, first, last],
+        );
+        for (const slot of batch) {
+          const overlap = (start: Date, end: Date) => start < slot.end && end > slot.start
+            ? { start: new Date(Math.max(+slot.start, +start)), end: new Date(Math.min(+slot.end, +end)) }
+            : null;
+          for (const event of events) {
+            if (event.id === excludeId && (!original || event.original_start_date === original)) continue;
+            if (event.is_all_day || !event.start_at || !event.end_at ||
+                !["tentative", "confirmed"].includes(event.status)) continue;
+            const span = overlap(event.start_at, event.end_at);
+            if (span) visible.push({ title: event.title, ...span });
+          }
+          for (const row of windows.rows) {
+            const span = overlap(row.start, row.end);
+            if (span) busy.push(span);
+          }
+        }
+      }
+      return { visible, busy };
     } catch (error) {
       mapCalendarError(error);
     }
