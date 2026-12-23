@@ -10,7 +10,7 @@ import {
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
 import { InvalidCalendarTimeError, resolveLocalDateTime } from "./time";
 import { projectTime } from "./features/recurrence/preview";
-import { expandRecurrence, validateRecurrenceRule, type RecurrenceRule } from "./features/recurrence/recurrence";
+import { expandRecurrence, validateRecurrenceRule, validReplacement, type RuleSegment, type RecurrenceRule } from "./features/recurrence/recurrence";
 
 type OccurrenceClock = { start: string; end: string | null };
 
@@ -94,6 +94,11 @@ export type CalendarEventDetail = CalendarEvent & {
   can_manage: boolean;
   invitation_options: Array<{ participant_id: string; is_self: boolean }>;
   recurrence_rule?: RecurrenceRule;
+  series_start?: string;
+  series_start_local?: string | null;
+  series_end_local?: string | null;
+  series_offsets?: { start: number | null; end: number | null };
+  rule_segments?: RuleSegment[];
   occurrence_impact?: Record<"this_occurrence" | "this_and_following" | "entire_series", {
     scope: string;
     originalDate: string;
@@ -633,7 +638,7 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
         const ids = [...new Set([...events, ...dates].map((row) => row.id))];
         const context = await client.query<SearchContext>(
           `SELECT id,is_owner,shared,attendees,links,reminder_dates::text[] AS reminder_dates,
-             recurrence_rule,series_start::text AS series_start,exceptions
+             recurrence_rule,series_start::text AS series_start,exceptions,app_internal.calendar_rule_segments($1,id) AS rule_segments
            FROM app_internal.calendar_search_context($1,$2::uuid[],$3::date,$4::date)`,
           [hash, ids, input.from, input.through],
         );
@@ -685,9 +690,10 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
         updated_at: Date;
         version: string;
         recurrence_rule: RecurrenceRule;
+        rule_segments: RuleSegment[];
         exceptions: Record<string, { startDate: string; cancelled?: boolean }>;
       }>(
-        "SELECT event_id,id,title,category,description,status,is_all_day,start_date::text AS start_date,end_date::text AS end_date,time_zone,start_local::text AS start_local,start_at,start_offset_minutes,end_local::text AS end_local,end_at,end_offset_minutes,created_at,updated_at,version,recurrence_rule,exceptions,attr.location,attr.shared FROM app_internal.list_calendar_event_recurrence($1,$2::date,$3::date) e CROSS JOIN LATERAL app_internal.calendar_event_attributes($1,e.id) attr",
+        "SELECT event_id,id,title,category,description,status,is_all_day,start_date::text AS start_date,end_date::text AS end_date,time_zone,start_local::text AS start_local,start_at,start_offset_minutes,end_local::text AS end_local,end_at,end_offset_minutes,created_at,updated_at,version,recurrence_rule,exceptions,app_internal.calendar_rule_segments($1,e.id) AS rule_segments,attr.location,attr.shared FROM app_internal.list_calendar_event_recurrence($1,$2::date,$3::date) e CROSS JOIN LATERAL app_internal.calendar_event_attributes($1,e.id) attr",
         [tokenHash, from, through],
       );
       const editsResult = await this.db.query<{
@@ -719,7 +725,7 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
         const occurrences = expandRecurrence({
           seriesId: event.id,
           startDate: event.start_date,
-          rule: series.recurrence_rule,
+          rule: series.recurrence_rule, segments: series.rule_segments,
           from: earliest,
           through,
           exceptions: series.exceptions,
@@ -790,7 +796,9 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
     if (object(input.changes)) {
       if (
         !onlyKeys(input, ["commandId", "scope", "originalDate", "changes", "impact"]) ||
-        !onlyKeys(input.changes, ["title", "category", "description", "timing"]) ||
+        !onlyKeys(input.changes, ["title", "category", "description", "timing", "pattern"]) ||
+        (input.changes.pattern !== undefined && (input.scope === "this_occurrence" ||
+          !validReplacement(input.changes.pattern) || Object.keys(input.changes).length !== 1)) ||
         (input.changes.timing !== undefined && (!isClock(input.changes.timing) || Object.keys(input.changes).length !== 1)) ||
         !Object.keys(input.changes).length ||
         (input.changes.title !== undefined && (typeof input.changes.title !== "string" || input.changes.title.trim().length < 1 || input.changes.title.length > 160)) ||
@@ -809,8 +817,9 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
       const series = await this.db.query<{
         start_date: string;
         recurrence_rule: RecurrenceRule;
+        rule_segments: RuleSegment[];
       }>(
-        `SELECT start_date::text AS start_date,recurrence_rule
+        `SELECT start_date::text AS start_date,recurrence_rule,app_internal.calendar_rule_segments($1,event_id) AS rule_segments
           FROM app_internal.list_calendar_event_recurrence($1,$2::date-366,$2::date)
           WHERE event_id=$3`,
         [tokenHash, input.originalDate, eventId],
@@ -820,7 +829,7 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
       const isOccurrence = expandRecurrence({
         seriesId: eventId,
         startDate: root.start_date,
-        rule: root.recurrence_rule,
+        rule: root.recurrence_rule, segments: root.rule_segments,
         from: input.originalDate,
         through: input.originalDate,
         limit: 1,
@@ -828,11 +837,11 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
       // Truncation removes the original date. SQL checks the receipt under lock
       // and rejects any new command past the current boundary.
       const possibleRetry = root.recurrence_rule.endDate !== undefined && input.originalDate > root.recurrence_rule.endDate;
-      if (!isOccurrence && !possibleRetry) throw new AuthProviderError("invalid_input");
+      if (!isOccurrence && !possibleRetry && !root.rule_segments?.length) throw new AuthProviderError("invalid_input");
       const args = [tokenHash, input.commandId, eventId, input.originalDate, input.scope];
       await this.db.query(
         "SELECT app_internal.apply_calendar_occurrence_change($1,$2,$3,$4::date,$5,$6::jsonb,$7::jsonb,$8::date,$9)",
-        [...args, JSON.stringify(input.impact) ?? null, JSON.stringify(input.changes) ?? null,
+        [...args, isOccurrence ? JSON.stringify(input.impact) ?? null : null, JSON.stringify(input.changes) ?? null,
           input.overrideStartDate ?? null, input.cancelled ?? null],
       );
       return { saved: true };
@@ -882,8 +891,8 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
       const event = result.rows[0];
       if (!event) throw new AuthProviderError("denied");
       const [recurrence, links] = await Promise.all([
-        this.db.query<{ recurrence_rule: RecurrenceRule }>(
-          "SELECT recurrence_rule FROM app_internal.list_calendar_event_recurrence($1,$2::date,$2::date) WHERE event_id=$3",
+        this.db.query<{ recurrence_rule: RecurrenceRule; rule_segments: RuleSegment[] }>(
+          "SELECT recurrence_rule,app_internal.calendar_rule_segments($1,$3) AS rule_segments FROM app_internal.list_calendar_event_recurrence($1,$2::date,$2::date) WHERE event_id=$3",
           [tokenHash, event.start_date, event.id],
         ),
         this.db.query<CalendarEventSourceLink>(
@@ -896,7 +905,10 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
       return {
         ...event,
         source_links: links.rows,
-        ...(recurrence.rows[0] ? { recurrence_rule: recurrence.rows[0].recurrence_rule } : {}),
+        ...(recurrence.rows[0] ? { recurrence_rule: recurrence.rows[0].recurrence_rule,
+          series_start: event.start_date, rule_segments: recurrence.rows[0].rule_segments,
+          series_start_local: event.start_local, series_end_local: event.end_local,
+          series_offsets: { start: event.start_offset_minutes, end: event.end_offset_minutes } } : {}),
       };
     } catch (error) {
       mapCalendarError(error);
@@ -1082,7 +1094,9 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
     if ("move" in input) {
       const move = input.move;
       if (!onlyKeys(input, ["move"]) || !object(move) ||
-          !onlyKeys(move, ["eventId", "originalDate", "startDate", "timing", "scope"]) ||
+          !onlyKeys(move, ["eventId", "originalDate", "startDate", "timing", "scope", "pattern"]) ||
+          (move.pattern !== undefined && (!validReplacement(move.pattern) || move.timing !== undefined ||
+            (move.scope !== "entire_series" && move.scope !== "this_and_following"))) ||
           (move.timing !== undefined && (!isClock(move.timing) || !move.timing.end)) ||
           (move.scope !== undefined && !["this_occurrence", "this_and_following", "entire_series"].includes(String(move.scope))) ||
           !uuid(move.eventId) || !validDate(move.originalDate) || !validDate(move.startDate)) throw invalid();
@@ -1090,18 +1104,30 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
       if (!root.can_manage) throw new AuthProviderError("denied");
       if (!root.recurrence_rule || !root.time_zone || !root.start_local || !root.end_local) throw invalid();
       const clock = isClock(move.timing) ? move.timing : undefined;
-      const broad = !!clock && (move.scope === "entire_series" || move.scope === "this_and_following");
-      const start = move.originalDate;
+      const pattern = validReplacement(move.pattern) ? move.pattern : undefined;
+      const broad = (!!clock || !!pattern) && (move.scope === "entire_series" || move.scope === "this_and_following");
+      const start = pattern && move.scope === "entire_series" ? root.start_date : move.originalDate;
       const intervals: { start: Date; end: Date }[] = [];
       const through = Math.min(9999, Number(start.slice(0, 4)) + 12) + "-12-31";
-      const dates = broad ? expandRecurrence({
-        startDate: root.start_date, from: start, through, rule: root.recurrence_rule,
+      const dates = pattern ? expandRecurrence({
+        startDate: start, from: start, seriesId: root.id, rule: pattern, limit: 24,
+        through: root.recurrence_rule.endDate && root.recurrence_rule.endDate < through
+          ? root.recurrence_rule.endDate : through,
+      }).map(item => item.originalDate) : broad ? expandRecurrence({
+        startDate: root.start_date, from: start, through, rule: root.recurrence_rule, segments: root.rule_segments,
         seriesId: root.id, limit: 24,
       }).map(item => item.originalDate) : [move.originalDate];
+      if (pattern && move.scope === "entire_series" && expandRecurrence({
+        seriesId: root.id, startDate: start, rule: pattern, from: move.originalDate, through: move.originalDate,
+      }).length) {
+        const index = dates.indexOf(move.originalDate);
+        if (index >= 0) dates.splice(index, 1);
+        dates.unshift(move.originalDate);
+      }
       if (clock && move.scope === "entire_series" && start > root.start_date) {
         const before = expandRecurrence({
           seriesId: root.id, from: root.start_date, through: start, startDate: root.start_date,
-          rule: root.recurrence_rule, limit: 12,
+          rule: root.recurrence_rule, segments: root.rule_segments, limit: 12,
         });
         dates.push(...before.map(item => item.originalDate).filter(day => day < start));
       }

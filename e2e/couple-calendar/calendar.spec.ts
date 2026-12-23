@@ -808,6 +808,10 @@ test("M05 recurrence boundaries, whole-series cancellation and revoked editor", 
       [hashes[0], randomUUID()],
     );
     privateEventIds.push(dstSeries.rows[0].id);
+    await page.goto("/calendar/events/" + dstSeries.rows[0].id + "?occurrence=2026-03-01");
+    await page.getByLabel("Đổi quy tắc lặp").check();
+    await page.getByLabel("Số lần tính từ mốc").fill("3");
+    await expect(page.getByText(/Ngày theo quy tắc trước/)).toContainText("2026-03-08 03:30 (đã dịch giờ)");
     const dstResponse = await context.request.get(
       "http://127.0.0.1:3103/api/calendar/events?from=2026-03-01&through=2026-03-08",
     );
@@ -1098,6 +1102,94 @@ test("M05 lifecycle checks access at each role and serializes competing edits an
   });
 });
 
+test("M05 rule segments keep history and exceptions across future and whole-series changes", async ({
+  browser, context, page,
+}) => {
+  await withCalendarActors(browser, context, async ({ db, hashes, privateEventIds, secondContext }) => {
+    const { rows: [{ id }] } = await db.query<{ id: string }>(
+      `SELECT app_internal.register_calendar_event_with_recurrence(
+        $1,$2,'Routine','personal',NULL,'confirmed',true,'2033-05-01',NULL,
+        NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{"frequency":"daily","interval":1,"count":10}') AS id`,
+      [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(id);
+    const origin = "http://127.0.0.1:3103";
+    const url = origin + "/api/calendar/events/" + id;
+    const path = url + "/occurrences";
+    const headers = { origin };
+    const day = (n: number) => "2033-05-" + String(n).padStart(2, "0");
+    for (const n of [5, 7]) {
+      await db.query("SELECT app_internal.set_calendar_event_occurrence_scope($1,$2,$3,$4,'this_occurrence',$5,$6)",
+        [hashes[0], randomUUID(), id, day(n), n === 5 ? day(12) : null, n === 7]);
+    }
+    for (const n of [2, 4, 5, 9]) {
+      expect((await context.request.post(url + "/reminders?date=" + day(n), {
+        headers, data: { commandId: randomUUID(), enabled: true, offsets: [10] },
+      })).status()).toBe(200);
+    }
+    const verify = async (expected: number[], enabled: number[]) => {
+      const list = await context.request.get(origin + "/api/calendar/events?from=" + day(1) + "&through=" + day(15));
+      const events = (await list.json()).events as Array<{ id: string; original_start_date: string; start_date: string }>;
+      const rows = events.filter(item => item.id === id).sort((a,b) => a.original_start_date.localeCompare(b.original_start_date));
+      expect(rows.map(r => [r.original_start_date, r.start_date])).toEqual(expected.map(n => [day(n), day(n === 5 ? 12 : n)]));
+      const configs = await db.query(
+        "SELECT occurrence_date::text AS day FROM couple_calendar.event_reminder_configs WHERE event_id=$1 AND enabled ORDER BY occurrence_date", [id]);
+      expect(configs.rows.map(row => row.day)).toEqual(enabled.map(day));
+    };
+    const edit = async (n: number, interval: number, count: number, scope: string) => {
+      await page.goto("/calendar/events/" + id + "?occurrence=" + day(n));
+      await page.getByLabel("Đổi quy tắc lặp").check();
+      await page.getByLabel("Phạm vi thay đổi").selectOption(scope);
+      await page.getByLabel("Đơn vị lặp").selectOption("daily");
+      await page.getByLabel("Lặp sau mỗi").fill(String(interval));
+      await page.getByLabel("Số lần tính từ mốc").fill(String(count));
+      await expect(page.getByText(/Ngày theo quy tắc trước/)).toContainText(day(scope === "entire_series" ? 1 : n));
+      await expect(page.getByRole("group", { name: "Ảnh hưởng của thay đổi" })).toContainText("1 lần đã dời · 1 lần đã hủy");
+      page.once("dialog", dialog => dialog.accept());
+      const response = page.waitForResponse(res => res.url() === path && res.request().method() === "POST");
+      await page.getByRole("button", { name: "Lưu thay đổi occurrence" }).click();
+      const result = await response;
+      expect(result.status()).toBe(200);
+      if (scope === "entire_series" && n !== 1) {
+        await expect(page).toHaveURL(origin + "/calendar/events/" + id);
+        await expect(page.getByText(/Để sửa hoặc hủy lịch lặp/)).toBeVisible();
+      } else {
+        await expect(page.getByLabel("Đổi quy tắc lặp")).not.toBeChecked();
+      }
+      return result.request().postDataJSON();
+    };
+    const first = await edit(3, 2, 5, "this_and_following");
+    await verify([1, 2, 3, 5, 9, 11], [2, 5, 9]);
+    expect((await secondContext.request.post(path, { headers, data: first })).status()).toBe(403);
+    const entire = await edit(9, 3, 4, "entire_series");
+    await verify([1, 4, 10], []);
+    expect((await context.request.post(path, { headers, data: entire })).status()).toBe(200);
+    expect((await context.request.post(path, { headers, data: { ...entire, commandId: randomUUID() } })).status()).toBe(409);
+    expect((await context.request.get(url + "?occurrence=" + day(5))).status()).toBe(403);
+    await edit(1, 1, 10, "entire_series");
+    await verify([1, 2, 3, 4, 5, 6, 8, 9, 10], []);
+    expect((await context.request.post(path, { headers, data: {
+      commandId: randomUUID(), scope: "this_occurrence", originalDate: day(1), cancelled: true,
+      impact: await impactFor(context, path, day(1), "this_occurrence"),
+    } })).status()).toBe(200);
+    expect((await context.request.post(path, { headers, data: {
+      commandId: randomUUID(), scope: "entire_series", originalDate: day(3),
+      impact: await impactFor(context, path, day(3), "entire_series"),
+      changes: { pattern: { frequency: "daily", interval: 1, count: 1 } },
+    } })).status()).toBe(400);
+    await page.goto("/calendar/events/" + id + "?occurrence=" + day(3));
+    await page.getByLabel("Đổi quy tắc lặp").check();
+    await page.getByLabel("Phạm vi thay đổi").selectOption("entire_series");
+    await page.getByLabel("Đơn vị lặp").selectOption("daily");
+    await page.getByLabel("Số lần tính từ mốc").fill("3");
+    page.once("dialog", dialog => dialog.accept());
+    await page.getByRole("button", { name: "Lưu thay đổi occurrence" }).click();
+    await expect(page).toHaveURL(origin + "/calendar/events/" + id);
+    await expect(page.getByText(/Để sửa hoặc hủy lịch lặp/)).toBeVisible();
+    await verify([2, 3], []);
+  });
+});
+
 test("M05 whole series clock warning includes the selected moved day beyond the first twelve", async ({
   browser, context,
 }) => {
@@ -1127,6 +1219,18 @@ test("M05 whole series clock warning includes the selected moved day beyond the 
     });
     expect(check.status()).toBe(200);
     expect((await check.json()).visible).toMatchObject([{ title: "Late appointment" }]);
+    const morning = await db.query(
+      `SELECT app_internal.register_calendar_event($1,$2,'Morning appointment','personal',NULL,'confirmed',false,
+        '2032-06-26',NULL,'UTC','2032-06-26T10:30','2032-06-26T10:30Z',0::smallint,
+        '2032-06-26T11:30','2032-06-26T11:30Z',0::smallint) AS id`, [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(morning.rows[0].id);
+    const patternCheck = await context.request.post(origin + "/api/calendar/conflicts", {
+      headers: { origin }, data: { move: { eventId: id, originalDate: "2032-06-20", startDate: "2032-06-26",
+        pattern: { frequency: "daily", interval: 1, count: 25 }, scope: "entire_series" } },
+    });
+    expect(patternCheck.status()).toBe(200);
+    expect((await patternCheck.json()).visible).toMatchObject([{ title: "Morning appointment" }]);
   });
 });
 

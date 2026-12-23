@@ -3,7 +3,19 @@
 **Chỉ mục:** [OurSpace Build Report](../03_OURSPACE_BUILD_REPORT.md)
 **Trạng thái:** Xem bảng trạng thái trong chỉ mục.
 
+## 06.31 — Thay quy tắc và giữ lịch sử chuỗi
+
+06.31 · M05 D11 · P0-M05-04 · AC-M05-34–40. `recurrence_review` chấp nhận AC3 sau khi rà soát lại mã và bằng chứng. REV-0051 chuyển sang VERIFIED_FIXED. Thay quy tắc từ ngày gốc hoặc từ một mốc xác định giữ nguyên mã sự kiện, lịch sử trước mốc, các phản hồi, ngoại lệ và liên kết. Ngày bị loại khỏi lịch sẽ dừng nhắc. Ngoại lệ áp dụng lại khi ngày gốc trở lại, lời nhắc đã tắt không tự bật.
+
+Quy tắc thay thế hỗ trợ khoảng cách theo ngày, tuần, tháng hoặc năm tính từ mốc, giới hạn theo số lần hoặc ngày kết thúc và giữ giới hạn cuối của chuỗi gốc. Thay quy tắc không có lựa chọn lại nhiều thứ trong tuần hoặc thứ tự tuần trong tháng như khi tạo mới. Đổi giờ giữ múi giờ và số đêm. Xem trước nêu chính sách DST và hiển thị ngày bị bỏ hoặc dịch. Cảnh báo trùng ưu tiên lần đang chọn trong tối đa 12 lần. PostgreSQL chặn ghi, bật nhắc ở ngày bị loại, sửa từ phiên bản cũ và quy tắc không còn ngày nào sau hủy hoặc bỏ qua giờ DST.
+
+Trên nền `4f4d66cb`, lint, typecheck và build 122 trang đạt. Vitest 348/348, requirements 18/18, PostgreSQL M05 15/15 và Chromium có đăng nhập trên DB tổng hợp mới `ourspace_m05_lifecycle_631d` đạt 34/34 (17 desktop, 17 Pixel 7). Reviewer đọc mã và đối chiếu kết quả do tác nhân chính chạy. CI cho 0319 chưa chạy ở thời điểm chốt kiểm thử local.
+
+Stage 06 đang thực hiện. Knowns đã đóng 15/18 task. Còn `OS-4GVD4C` (quyền khi nhắc lịch), `OS-MJG8JT` (đồng bộ M03/M04) và `OS-0PVXTE` (quyền đọc nội dung liên kết).
+
 ## 06.30 — Đổi giờ theo phạm vi và tính lại lời nhắc
+
+Đã xác minh HEAD và `origin/master` tại `4f4d66cb9917b65220066daa773e2d0ac3ebb344`. [Quality #770](https://github.com/MinhQuun/OurSpace/actions/runs/51348515930) đã được kích hoạt thủ công trên đúng SHA và đang chờ.
 
 06.30 · M05 D11/D13 · P0-M05-04 · AC-M05-34–40. Đã hỗ trợ đổi giờ cho một lần, từ một mốc trở đi hoặc cả chuỗi. Giữ múi giờ, số đêm, ngày đã dời và khóa ngày gốc. Chỉ tính lại lời nhắc đang chờ cho giờ bắt đầu còn ở tương lai. REV-0051 và AC3 của OS-C009W7 còn mở cho đổi quy tắc lặp.
 

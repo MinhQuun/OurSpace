@@ -122,7 +122,34 @@ export function validateRecurrenceRule(value: unknown): value is RecurrenceRule 
   return true;
 }
 
+export type RuleSegment = { from: string; rule: RecurrenceRule };
+
+export function validReplacement(rule: unknown): rule is RecurrenceRule {
+  return validateRecurrenceRule(rule) && rule.frequency !== "custom" &&
+    Object.keys(rule).every(key => ["frequency", "interval", "endDate", "count"].includes(key));
+}
+
+// Segments are keyed by the original (not moved) day. Apply the root's final
+// cutoff even after a later cancellation has shortened a revised series.
+function* scheduledDates(start: string, rule: RecurrenceRule, segments: RuleSegment[] | undefined,
+  from: string, through: string) {
+  if (!segments?.length) {
+    yield* occurrenceDates(start, rule, from, through);
+    return;
+  }
+  const last = rule.endDate && rule.endDate < through ? rule.endDate : through;
+  const ranges = [{ from: start, rule }, ...segments];
+  for (const [index, range] of ranges.entries()) {
+    if (range.from > last) break;
+    const next = ranges[index + 1]?.from;
+    if (next && (next <= from || next <= range.from)) continue;
+    const end = next && next <= last ? new Date(Date.parse(next) - DAY_MS).toISOString().slice(0, 10) : last;
+    yield* occurrenceDates(range.from, range.rule, from, end);
+  }
+}
+
 export function expandRecurrence(input: {
+  segments?: RuleSegment[];
   seriesId: string;
   startDate: string;
   rule: RecurrenceRule;
@@ -141,11 +168,11 @@ export function expandRecurrence(input: {
   for (const [original, change] of Object.entries(input.exceptions ?? {})) {
     if (change.cancelled || change.startDate < input.from || change.startDate > input.through ||
         !validDate(original) || (original >= input.from && original <= input.through)) continue;
-    if (!occurrenceDates(input.startDate, input.rule, original, original).next().done)
+    if (!scheduledDates(input.startDate, input.rule, input.segments, original, original).next().done)
       add(original, change.startDate);
   }
   let visible = 0;
-  for (const original of occurrenceDates(input.startDate, input.rule, input.from, input.through)) {
+  for (const original of scheduledDates(input.startDate, input.rule, input.segments, input.from, input.through)) {
     const change = input.exceptions?.[original];
     const date = change?.startDate ?? original;
     if (change?.cancelled || date < input.from || date > input.through) continue;

@@ -4211,6 +4211,74 @@ COMMIT;""",self.database)
         query(f"UPDATE couple_calendar.events SET status='cancelled' WHERE id='{series}';")
         self.assertEqual(query(f"SELECT count(*) FROM couple_calendar.event_reminder_configs WHERE event_id='{series}' AND enabled;"), '0')
 
+    def test_m05_recurrence_pattern_acl_history_and_month_end(self):
+        migrate(database=self.database)
+        seed(self.database)
+
+        def query(statement):
+            return sql(statement, self.database)
+
+        query("""UPDATE account_platform.accounts SET state='active';
+            INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at)
+            SELECT gen_random_uuid(),id,repeat(CASE WHEN right(id::text,1)='1' THEN 'a' ELSE 'b' END,64),
+              now()+interval '1 hour' FROM account_platform.accounts;""")
+        event = query("""SELECT app_internal.register_calendar_event_with_recurrence(
+            repeat('a',64),gen_random_uuid(),'Month-end','personal',NULL,'confirmed',true,'2032-01-30',NULL,
+            NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{"frequency":"daily","interval":1,"count":150}');""")
+        query(f"""SELECT app_internal.configure_calendar_reminders(repeat('a',64),gen_random_uuid(),
+            '{event}',d,1,1,NULL,NULL,ARRAY[30],true)
+            FROM unnest(ARRAY['2032-01-30','2032-02-28','2032-02-29','2032-03-31','2032-04-30']::date[]) AS d;""")
+        def save(scope, pattern, day='2032-01-31'):
+            return f"""SET ROLE ourspace_runtime;
+                SELECT app_internal.apply_calendar_occurrence_change(repeat('a',64),'{uuid.uuid4()}',
+                  '{event}','{day}','{scope}',
+                  app_internal.calendar_occurrence_impact(repeat('a',64),'{event}','{day}')->'{scope}',
+                  jsonb_build_object('pattern','{json.dumps(pattern)}'::jsonb),NULL,NULL);"""
+        pattern = {'frequency': 'monthly', 'interval': 1, 'count': 3}
+        command = save('this_and_following', pattern)
+        for denied in [command.replace("repeat('a',64)", "repeat('b',64)"),
+                       save('this_occurrence', pattern), save('entire_series', dict(pattern, interval=0))]:
+            with self.assertRaises(subprocess.CalledProcessError):
+                query(denied)
+        self.assertEqual(query(command), 't')
+        self.assertEqual(query(command), 't')
+        segments = f"""SET ROLE ourspace_runtime;
+            SELECT app_internal.calendar_rule_segments(repeat('a',64),'{event}');"""
+        self.assertEqual(json.loads(query(segments)), [{'from': '2032-01-31', 'rule': pattern}])
+        self.assertEqual(query(segments.replace("repeat('a',64)", "repeat('b',64)")), '[]')
+        self.assertEqual(query(f"""SELECT string_agg(occurrence_date::text,',' ORDER BY occurrence_date)
+            FROM couple_calendar.event_reminder_configs WHERE event_id='{event}' AND enabled;"""),
+            '2032-01-30,2032-02-29,2032-03-31')
+        with self.assertRaises(subprocess.CalledProcessError) as stale:
+            query(save('this_and_following', pattern, '2032-02-28'))
+        self.assertIn('calendar preview changed', stale.exception.stderr)
+        with self.assertRaises(subprocess.CalledProcessError) as stale_reminder:
+            query(f"""SET ROLE ourspace_runtime;
+                SELECT app_internal.configure_calendar_reminders(repeat('a',64),gen_random_uuid(),
+                '{event}','2032-02-28',1,2,NULL,NULL,ARRAY[30],true);""")
+        self.assertIn('invalid reminder day', stale_reminder.exception.stderr)
+        later = {'frequency': 'weekly', 'interval': 2}
+        self.assertEqual(query(save('this_and_following', later, '2032-03-31')), 't')
+        self.assertEqual(len(json.loads(query(segments))), 2)
+        self.assertEqual(query(save('entire_series', later)), 't')
+        self.assertEqual(json.loads(query(segments)), [{'from': '2032-01-30', 'rule': later}])
+        self.assertEqual(query(f"""SELECT count(*) FROM couple_calendar.event_occurrence_edits
+            WHERE series_event_id='{event}';"""), '3')
+
+        gap = query("""SELECT app_internal.register_calendar_event_with_recurrence(
+            repeat('a',64),gen_random_uuid(),'Gap','personal',NULL,'confirmed',false,'2026-03-07',NULL,
+            'America/New_York','2026-03-07 02:30','2026-03-07 07:30Z',-300::smallint,
+            '2026-03-07 03:30','2026-03-07 08:30Z',-300::smallint,
+            '{"frequency":"daily","interval":1,"count":3,"dstGapPolicy":"skip","dstFoldPolicy":"earlier"}');""")
+        query(f"""SELECT app_internal.set_calendar_event_occurrence_scope(repeat('a',64),gen_random_uuid(),
+            '{gap}','2026-03-07','this_occurrence',NULL,true);""")
+        last = save('entire_series', {'frequency': 'daily', 'interval': 1, 'count': 2}, '2026-03-09').replace(event,gap)
+        with self.assertRaises(subprocess.CalledProcessError) as empty:
+            query(last)
+        self.assertIn('no remaining occurrences', empty.exception.stderr)
+        self.assertEqual(query(segments.replace(event, gap)), '[]')
+        self.assertEqual(query(last.replace('"count": 2', '"count": 3')), 't')
+
     def test_m05_occurrence_clock_keeps_fold_and_pending_reminders_only(self):
         migrate(database=self.database)
         seed(self.database)

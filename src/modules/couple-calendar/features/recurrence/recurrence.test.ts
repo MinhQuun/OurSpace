@@ -4,6 +4,34 @@ import { expandRecurrence, validateRecurrenceRule, type RecurrenceRule } from ".
 const id = "11111111-1111-4111-8111-111111111111";
 
 describe("M05 recurrence identities and bounded expansion", () => {
+  it("keeps the original boundary for moved days when several segments are present", () => {
+    const rows = expandRecurrence({
+      seriesId: id, startDate: "2032-01-29", from: "2032-01-29", through: "2032-06-30",
+      rule: { frequency: "daily", interval: 1, endDate: "2032-04-20" },
+      segments: [
+        { from: "2032-01-31", rule: { frequency: "monthly", interval: 1, count: 6 } },
+        { from: "2032-03-31", rule: { frequency: "weekly", interval: 2 } },
+      ],
+      exceptions: {
+        "2032-01-30": { startDate: "2032-03-15" },
+        "2032-02-29": { startDate: "2032-02-29", cancelled: true },
+        "2032-04-28": { startDate: "2032-04-19" },
+      },
+    });
+    expect(rows.map(row => row.originalDate)).toEqual(["2032-01-29", "2032-01-30", "2032-01-31", "2032-03-31", "2032-04-14"]);
+    expect(rows[1].startDate).toBe("2032-03-15");
+  });
+
+  it("clamps each month from the replacement anchor and retains a moved-in key", () => {
+    const rows = expandRecurrence({
+      seriesId: id, startDate: "2032-01-31", from: "2032-02-01", through: "2032-03-31",
+      rule: { frequency: "daily", interval: 1, count: 2 },
+      segments: [{ from: "2032-01-31", rule: { frequency: "monthly", interval: 1, count: 4 } }],
+      exceptions: { "2032-04-30": { startDate: "2032-03-20" } },
+    });
+    expect(rows.map(row => row.startDate)).toEqual(["2032-02-29", "2032-03-31", "2032-03-20"]);
+  });
+
   it("expands a four-week weekly series with stable occurrence identities", () => {
     const rule: RecurrenceRule = { frequency: "weekly", interval: 1, weekdays: [6], count: 4 };
     const input = { seriesId: id, startDate: "2026-06-06", rule, from: "2026-06-01", through: "2026-06-30" };

@@ -63,6 +63,7 @@ GRANT EXECUTE ON FUNCTION app_internal.read_calendar_preferences(text),\n    app
     app_internal.list_calendar_event_recurrence(text,date,date),
     app_internal.list_calendar_event_occurrence_edits(text,uuid,date,date),
     app_internal.calendar_occurrence_impact(text,uuid,date),
+    app_internal.calendar_rule_segments(text,uuid),
     app_internal.apply_calendar_occurrence_change(text,uuid,uuid,date,text,jsonb,jsonb,date,boolean),
     app_internal.revoke_session(text, uuid),
     app_internal.issue_verified_session(text,text,uuid,text),

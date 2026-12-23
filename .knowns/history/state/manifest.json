@@ -981,9 +981,9 @@
       "entityType": "task",
       "entityId": "OS-C009W7",
       "path": "tasks/OS-C009W7.md",
-      "hash": "2bf4248bb92f4d2ea3ef4b4e47ad8281a4ab115d207762e8fd4351ebda9c7c94",
-      "revision": 28,
-      "headHash": "2bf4248bb92f4d2ea3ef4b4e47ad8281a4ab115d207762e8fd4351ebda9c7c94"
+      "hash": "139137a8e29c81904f2dab567b85f5d8755ae8480780f2418109b8100d6e5872",
+      "revision": 30,
+      "headHash": "139137a8e29c81904f2dab567b85f5d8755ae8480780f2418109b8100d6e5872"
     },
     "task:OS-C08F3R": {
       "entityType": "task",
