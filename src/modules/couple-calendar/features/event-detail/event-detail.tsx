@@ -184,6 +184,28 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
     return true;
   }
 
+  async function unlinkSource(link: CalendarEventDetail["source_links"][number], label: string) {
+    if (pending || !window.confirm(`Gỡ liên kết với ${label}? Sự kiện và dữ liệu gốc đều được giữ lại.`)) return;
+    setPending(link.link_id);
+    setFeedback("");
+    try {
+      const response = await fetch(`${detailUrl}/sources/${link.link_id}`, {
+        method: "DELETE",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), expectedVersion: Number(link.version) }),
+      });
+      if (await refreshDetail()) {
+        setFeedback(response.ok
+          ? "Đã gỡ liên kết. Sự kiện và dữ liệu gốc vẫn được giữ."
+          : "Không thể gỡ liên kết. Hãy kiểm tra quyền và phiên bản hiện tại.");
+      }
+    } catch {
+      setFeedback("Chưa xác nhận được kết quả. Hãy tải lại để kiểm tra liên kết.");
+    } finally {
+      setPending(null);
+    }
+  }
+
   async function invite(participantId: string) {
     if (pending) return;
     setPending(participantId);
@@ -466,7 +488,7 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
     if (!event || trashPending) return;
     const scope = event.recurrence_rule ? "series" : "event";
     const label = scope === "series" ? "chuỗi sự kiện" : "sự kiện";
-    if (!window.confirm(`Chuyển ${label} vào Thùng rác? Có thể khôi phục trong 30 ngày.`)) return;
+    if (!window.confirm(`Chuyển ${label} vào Thùng rác? Có thể khôi phục trong 30 ngày. Khi xóa vĩnh viễn, các liên kết sẽ được gỡ và dữ liệu nguồn vẫn được giữ.`)) return;
     setTrashPending(true);
     setFeedback("");
     try {
@@ -568,6 +590,31 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
               </div>
             )}
           </dl>
+          {event.source_links.some(link => link.source_module !== "M01") && (
+            <section aria-labelledby="event-sources-title">
+              <h2 id="event-sources-title">Kế hoạch và hoạt động liên kết</h2>
+              <ul>
+                {event.source_links.map(link => {
+                  if (link.source_module === "M01") return null;
+                  const label = link.source_module === "M03" ? "Kế hoạch hẹn" : "Hoạt động";
+                  const scope = link.scope === "series" ? "cả chuỗi"
+                    : link.occurrence_key ? dateLabel(link.occurrence_key) : "sự kiện";
+                  return (
+                    <li key={link.link_id}>
+                      <span>{label} · {scope}</span>
+                      {link.state === "pending_sync" && <p>Đang chờ đồng bộ với nguồn.</p>}
+                      {link.state === "conflict" && <p>Thời gian chưa đồng bộ. Hãy kiểm tra thay đổi ở nguồn.</p>}
+                      {link.can_unlink && (
+                        <button type="button" disabled={!!pending} onClick={() => void unlinkSource(link, label)}>
+                          Gỡ liên kết {label}
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
           <EventMedia eventId={eventId} canManage={event.can_manage} />
           <EventDiaryReferences eventId={eventId} eventVersion={Number(event.version)} canManage={event.can_manage} />
           <section aria-labelledby="event-history-title">
@@ -730,7 +777,7 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
               {cancelPending ? "Đang hủy…" : "Hủy sự kiện"}
             </button>
           )}
-          {event.is_owner && event.status !== "completed" && (
+          {event.is_owner && event.can_manage && event.status !== "completed" && (
             <button type="button" disabled={trashPending} onClick={() => void trashEvent()}>
               {trashPending ? "Đang chuyển vào Thùng rác…" : "Chuyển vào Thùng rác"}
             </button>

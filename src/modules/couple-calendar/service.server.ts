@@ -53,6 +53,7 @@ export type CalendarEventSourceLink = {
   scope: "event" | "series" | "occurrence";
   occurrence_key: string | null;
   state: "linked" | "pending_sync" | "conflict";
+  can_unlink: boolean;
   version: string;
 };
 
@@ -856,7 +857,9 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
           [tokenHash, event.start_date, event.id],
         ),
         this.db.query<CalendarEventSourceLink>(
-          "SELECT link_id,source_module,scope,occurrence_key::text AS occurrence_key,state,version FROM app_internal.list_calendar_event_sources($1,$2)",
+          `SELECT link_id,source_module,scope,occurrence_key::text AS occurrence_key,state,version,
+              app_internal.can_unlink_event_source($1,$2,link_id) AS can_unlink
+            FROM app_internal.list_calendar_event_sources($1,$2)`,
           [tokenHash, eventId],
         ),
       ]);
@@ -969,15 +972,15 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
     }
   }
 
-  async unlinkSource(session: string, linkId: string, input: unknown): Promise<{ version: number }> {
-    if (!uuid(linkId) || !object(input) || !onlyKeys(input, ["commandId", "expectedVersion"]) ||
+  async unlinkSource(session: string, eventId: string, linkId: string, input: unknown): Promise<{ version: number }> {
+    if (!uuid(eventId) || !uuid(linkId) || !object(input) || !onlyKeys(input, ["commandId", "expectedVersion"]) ||
       !uuid(input.commandId) || typeof input.expectedVersion !== "number" ||
       !Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1)
       throw new AuthProviderError("invalid_input");
     try {
       const result = await this.db.query<{ version: string | number }>(
-        "SELECT app_internal.unlink_calendar_source($1,$2,$3,$4) AS version",
-        [sessionDigest(session), input.commandId, linkId, input.expectedVersion],
+        "SELECT app_internal.unlink_calendar_source($1,$2,$3,$4,$5) AS version",
+        [sessionDigest(session), input.commandId, eventId, linkId, input.expectedVersion],
       );
       if (!result.rows[0]?.version) throw new AuthProviderError("denied");
       return { version: Number(result.rows[0].version) };

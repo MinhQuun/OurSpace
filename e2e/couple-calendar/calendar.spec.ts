@@ -1,10 +1,22 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext } from "@playwright/test";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 
-test("M05 Month View shows only authorized Events on desktop and mobile", async ({ browser, page, context }) => {
-  test.setTimeout(90_000);
+type CalendarActors = {
+  db: Pool;
+  owners: string[];
+  sessions: string[];
+  hashes: string[];
+  secondContext: BrowserContext;
+  privateEventIds: string[];
+};
+
+async function withCalendarActors(
+  browser: Browser,
+  context: BrowserContext,
+  run: (actors: CalendarActors) => Promise<void>,
+) {
   const db = new Pool({
     host: "127.0.0.1",
     port: 55432,
@@ -32,16 +44,82 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
       [sessions[0], owners[0], hashes[0], sessions[1], owners[1], hashes[1]],
     );
     await db.query("INSERT INTO account_platform.personal_preferences(user_id,timezone) VALUES ($1,'UTC')", [owners[0]]);
+    await context.addCookies([{
+      name: "ourspace_session",
+      value: `${sessions[0]}:${tokens[0]}`,
+      url: "http://127.0.0.1:3103",
+      httpOnly: true,
+      sameSite: "Lax",
+    }]);
+    await secondContext.addCookies([{
+      name: "ourspace_session",
+      value: `${sessions[1]}:${tokens[1]}`,
+      url: "http://127.0.0.1:3103",
+      httpOnly: true,
+      sameSite: "Lax",
+    }]);
+    await run({ db, owners, sessions, hashes, secondContext, privateEventIds });
+  } finally {
+    if (privateEventIds.length) {
+      await db.query(
+        "UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND deleted_at IS NULL",
+        [privateEventIds],
+      );
+    }
+    await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [sessions]);
+    await secondContext.close();
+    await db.end();
+  }
+}
+
+async function pairAccounts(db: Pool, owners: string[]) {
+  const invitationId = randomUUID();
+  const coupleSpaceId = randomUUID();
+  await db.query("BEGIN");
+  try {
+    await db.query(
+      "INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+      [invitationId, owners[0], randomBytes(32).toString("hex")],
+    );
+    await db.query(
+      "UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+      [invitationId, owners[1]],
+    );
+    await db.query(
+      "UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+      [invitationId],
+    );
+    await db.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [coupleSpaceId, invitationId]);
+    await db.query(
+      "INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
+      [coupleSpaceId, owners[0], owners[1]],
+    );
+    await db.query("COMMIT");
+  } catch (error) {
+    await db.query("ROLLBACK");
+    throw error;
+  }
+  return coupleSpaceId;
+}
+
+async function createDinner(db: Pool, hashes: string[], privateEventIds: string[]) {
+  const timed = await db.query<{ id: string }>(
+    "SELECT app_internal.register_calendar_event($1,$2,'Dinner together','couple_date',NULL,'confirmed',false,'2028-02-29'::date,NULL,'Europe/Paris','2028-02-29T18:30'::timestamp,('2028-02-29T18:30'::timestamp AT TIME ZONE 'UTC')-interval '60 minutes',60::smallint,NULL,NULL,NULL) AS id",
+    [hashes[0], randomUUID()],
+  );
+  privateEventIds.push(timed.rows[0].id);
+  return timed;
+}
+
+test("M05 Month View shows only authorized Events on desktop and mobile", async ({ browser, page, context }) => {
+  test.setTimeout(90_000);
+  await withCalendarActors(browser, context, async ({ db, owners, sessions, hashes, secondContext, privateEventIds }) => {
     const created = await db.query<{ id: string }>(
       "SELECT app_internal.register_calendar_event($1,$2,'Our anniversary','anniversary',NULL,'confirmed',true,'2028-02-29'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL) AS id",
       [hashes[0], randomUUID()],
     );
     privateEventIds.push(created.rows[0].id);
-    const timed = await db.query<{ id: string }>(
-      "SELECT app_internal.register_calendar_event($1,$2,'Dinner together','couple_date',NULL,'confirmed',false,'2028-02-29'::date,NULL,'Europe/Paris','2028-02-29T18:30'::timestamp,('2028-02-29T18:30'::timestamp AT TIME ZONE 'UTC')-interval '60 minutes',60::smallint,NULL,NULL,NULL) AS id",
-      [hashes[0], randomUUID()],
-    );
-    privateEventIds.push(timed.rows[0].id);
+    await createDinner(db, hashes, privateEventIds);
     const overlapping = await db.query<{ id: string }>(
       "SELECT app_internal.register_calendar_event($1,$2,'Overlapping appointment','appointment',NULL,'confirmed',false,'2028-02-29'::date,NULL,'Europe/Paris','2028-02-29T18:45'::timestamp,('2028-02-29T18:45'::timestamp AT TIME ZONE 'UTC')-interval '60 minutes',60::smallint,'2028-02-29T20:00'::timestamp,('2028-02-29T20:00'::timestamp AT TIME ZONE 'UTC')-interval '60 minutes',60::smallint) AS id",
       [hashes[0], randomUUID()],
@@ -57,21 +135,6 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
       [hashes[1], randomUUID()],
     );
     privateEventIds.push(outsider.rows[0].id);
-    await context.addCookies([{
-      name: "ourspace_session",
-      value: `${sessions[0]}:${tokens[0]}`,
-      url: "http://127.0.0.1:3103",
-      httpOnly: true,
-      sameSite: "Lax",
-    }]);
-    await secondContext.addCookies([{
-      name: "ourspace_session",
-      value: `${sessions[1]}:${tokens[1]}`,
-      url: "http://127.0.0.1:3103",
-      httpOnly: true,
-      sameSite: "Lax",
-    }]);
-
     await page.goto("/calendar");
     await expect(page.getByRole("heading", { name: "Lịch của chúng mình" })).toBeVisible();
     await page.getByRole("button", { name: "Thêm ngày kỷ niệm" }).click();
@@ -101,37 +164,12 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
       `http://127.0.0.1:3103/api/calendar/anniversaries/${anniversaryRecord.rows[0].id}`,
     );
     expect(outsiderAnniversaryDetail.status()).toBe(403);
-    const invitationId = randomUUID();
-    const coupleSpaceId = randomUUID();
+    const coupleSpaceId = await pairAccounts(db, owners);
     const grantId = randomUUID();
-    await db.query("BEGIN");
-    try {
-      await db.query(
-        "INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
-        [invitationId, owners[0], randomBytes(32).toString("hex")],
-      );
-      await db.query(
-        "UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
-        [invitationId, owners[1]],
-      );
-      await db.query(
-        "UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
-        [invitationId],
-      );
-      await db.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [coupleSpaceId, invitationId]);
-      await db.query(
-        "INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
-        [coupleSpaceId, owners[0], owners[1]],
-      );
-      await db.query(
-        "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
-        [grantId, anniversaryRecord.rows[0].id, owners[0], owners[1], coupleSpaceId],
-      );
-      await db.query("COMMIT");
-    } catch (error) {
-      await db.query("ROLLBACK");
-      throw error;
-    }
+    await db.query(
+      "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
+      [grantId, anniversaryRecord.rows[0].id, owners[0], owners[1], coupleSpaceId],
+    );
     const partnerAnniversaries = await secondContext.request.get("http://127.0.0.1:3103/api/calendar/anniversaries");
     expect(partnerAnniversaries.status()).toBe(200);
     expect(await partnerAnniversaries.json()).toMatchObject({ anniversaries: [{ id: anniversaryRecord.rows[0].id }] });
@@ -219,35 +257,6 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
         recurrenceRule: { frequency: "daily", interval: 1, endDate: "2027-12-31" } },
     });
     expect(invalidEnd.status()).toBe(400);
-    const dstSeries = await db.query<{ id: string }>(
-      "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'DST gap series','personal',NULL,'confirmed',false,'2026-03-01'::date,NULL,'America/New_York','2026-03-01T02:30'::timestamp,'2026-03-01T07:30:00Z'::timestamptz,-300::smallint,'2026-03-01T03:30'::timestamp,'2026-03-01T08:30:00Z'::timestamptz,-300::smallint,'{\"frequency\":\"weekly\",\"interval\":1,\"weekdays\":[0],\"count\":2,\"dstGapPolicy\":\"shift_forward\",\"dstFoldPolicy\":\"later\"}'::jsonb) AS id",
-      [hashes[0], randomUUID()],
-    );
-    privateEventIds.push(dstSeries.rows[0].id);
-    const dstResponse = await context.request.get(
-      "http://127.0.0.1:3103/api/calendar/events?from=2026-03-01&through=2026-03-08",
-    );
-    const dstResponseBody = await dstResponse.text();
-    expect(dstResponse.status(), dstResponseBody).toBe(200);
-    const dstBody = JSON.parse(dstResponseBody) as { events?: Array<{ id: string; end_local: string; start_local?: string; start_at?: string; start_offset_minutes?: number }> };
-    const dstOccurrences = dstBody.events?.filter((event) => event.id === dstSeries.rows[0].id) ?? [];
-    expect(dstOccurrences.map((event) => [event.start_local, event.start_at, event.start_offset_minutes])).toEqual([
-      ["2026-03-01T02:30:00", "2026-03-01T07:30:00.000Z", -300],
-      ["2026-03-08T03:30:00", "2026-03-08T07:30:00.000Z", -240],
-    ]);
-    expect(dstOccurrences.map(event => event.end_local)).toEqual(["2026-03-01T03:30:00", "2026-03-08T04:30:00"]);
-    const monthEndSeries = await db.query<{ id: string }>(
-      "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'Month end','personal',NULL,'confirmed',true,'2026-01-31'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{\"frequency\":\"monthly\",\"interval\":1,\"dayOfMonth\":31,\"count\":5}'::jsonb) AS id",
-      [hashes[0], randomUUID()],
-    );
-    privateEventIds.push(monthEndSeries.rows[0].id);
-    const monthEndResponse = await context.request.get(
-      "http://127.0.0.1:3103/api/calendar/events?from=2026-02-01&through=2026-05-31",
-    );
-    const monthEndBody = await monthEndResponse.json() as { events?: Array<{ id: string; start_date: string }> };
-    expect(monthEndBody.events?.filter((event) => event.id === monthEndSeries.rows[0].id).map((event) => event.start_date)).toEqual([
-      "2026-02-28", "2026-03-31", "2026-04-30", "2026-05-31",
-    ]);
     const leapSeries = await db.query<{ id: string }>(
       "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'Leap day series','personal',NULL,'confirmed',true,'2028-02-29'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{\"frequency\":\"yearly\",\"interval\":1,\"count\":3}'::jsonb) AS id",
       [hashes[0], randomUUID()],
@@ -268,34 +277,6 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     const leapNextBody = await leapNextResponse.json() as { events?: Array<{ id: string; start_date: string }> };
     expect(leapNextBody.events?.filter((event) => event.id === leapSeries.rows[0].id).map((event) => event.start_date)).toEqual([
       "2030-02-28",
-    ]);
-    const foldSeries = await db.query<{ id: string }>(
-      "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'DST fold series','personal',NULL,'confirmed',false,'2026-10-25'::date,NULL,'America/New_York','2026-10-25T01:30'::timestamp,'2026-10-25T05:30:00Z'::timestamptz,-240::smallint,NULL,NULL,NULL,'{\"frequency\":\"weekly\",\"interval\":1,\"weekdays\":[0],\"count\":2,\"dstGapPolicy\":\"shift_forward\",\"dstFoldPolicy\":\"later\"}'::jsonb) AS id",
-      [hashes[0], randomUUID()],
-    );
-    privateEventIds.push(foldSeries.rows[0].id);
-    const firstFold = await db.query<{ id: string }>(
-      `SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'First fold','personal',NULL,'confirmed',
-         false,'2026-11-01',NULL,'America/New_York','2026-11-01 01:30','2026-11-01 06:30Z',-300::smallint,
-         NULL,NULL,NULL,'{"frequency":"weekly","interval":1,"count":2,"dstGapPolicy":"skip","dstFoldPolicy":"earlier"}'::jsonb) AS id`,
-      [hashes[0], randomUUID()],
-    );
-    privateEventIds.push(firstFold.rows[0].id);
-    await db.query(
-      "SELECT app_internal.set_calendar_event_occurrence_scope($1,$2,$3,'2026-11-08','this_occurrence','2026-11-01',false)",
-      [hashes[0], randomUUID(), firstFold.rows[0].id],
-    );
-    const foldResponse = await context.request.get(
-      "http://127.0.0.1:3103/api/calendar/events?from=2026-10-25&through=2026-11-01",
-    );
-    const foldBody = await foldResponse.json() as { events?: Array<{ id: string; start_local?: string; start_at?: string; start_offset_minutes?: number }> };
-    expect(foldBody.events?.filter((event) => event.id === foldSeries.rows[0].id).map((event) => [event.start_local, event.start_at, event.start_offset_minutes])).toEqual([
-      ["2026-10-25T01:30:00", "2026-10-25T05:30:00.000Z", -240],
-      ["2026-11-01T01:30:00", "2026-11-01T06:30:00.000Z", -300],
-    ]);
-    expect(foldBody.events?.filter(event => event.id === firstFold.rows[0].id)).toMatchObject([
-      { original_start_date: "2026-11-01", start_local: "2026-11-01T01:30:00", start_at: "2026-11-01T06:30:00.000Z", start_offset_minutes: -300 },
-      { original_start_date: "2026-11-08", start_local: "2026-11-01T01:30:00", start_at: "2026-11-01T05:30:00.000Z", start_offset_minutes: -240 },
     ]);
     const savedSeries = await db.query<{ frequency: string; count: number }>(
       "SELECT recurrence_rule->>'frequency' AS frequency,(recurrence_rule->>'count')::int AS count FROM couple_calendar.event_series WHERE event_id=$1",
@@ -428,71 +409,6 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
       "SELECT 1 FROM couple_calendar.event_occurrence_edits WHERE series_event_id=$1 HAVING count(*)=3",
       [editableSeries.rows[0].id],
     )).rowCount).toBe(1);
-
-    const wholeSeries = await db.query<{ id: string }>(
-      "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'Whole series cancellation','personal',NULL,'confirmed',true,'2028-02-29'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{\"frequency\":\"weekly\",\"interval\":1,\"weekdays\":[4],\"count\":3}'::jsonb) AS id",
-      [hashes[0], randomUUID()],
-    );
-    privateEventIds.push(wholeSeries.rows[0].id);
-    await page.goto(`/calendar/events/${wholeSeries.rows[0].id}?occurrence=2028-03-02`);
-    await expect(page.getByRole("heading", { name: "Whole series cancellation" })).toBeVisible();
-    await page.getByLabel("Hủy recurrence").check();
-    await page.getByLabel("Phạm vi thay đổi").selectOption("entire_series");
-    page.once("dialog", async dialog => {
-      expect(dialog.message()).toContain("Hủy toàn bộ chuỗi");
-      await dialog.accept();
-    });
-    const cancelEntireResponsePromise = page.waitForResponse((response) =>
-      response.url().endsWith(`/api/calendar/events/${wholeSeries.rows[0].id}/occurrences`) &&
-      response.request().method() === "POST" && response.status() === 200,
-    );
-    await page.getByRole("button", { name: "Lưu thay đổi occurrence" }).click();
-    expect((await cancelEntireResponsePromise).status()).toBe(200);
-    expect((await db.query(
-      "SELECT 1 FROM couple_calendar.events WHERE id=$1 AND status='cancelled'",
-      [wholeSeries.rows[0].id],
-    )).rowCount).toBe(1);
-
-    const protectedSeries = await db.query<{ id: string }>(
-      "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'Revoked recurrence','personal',NULL,'confirmed',true,'2028-02-29'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{\"frequency\":\"weekly\",\"interval\":1,\"weekdays\":[4],\"count\":3}'::jsonb) AS id",
-      [hashes[0], randomUUID()],
-    );
-    privateEventIds.push(protectedSeries.rows[0].id);
-    const recurrenceGrantId = randomUUID();
-    await db.query(
-      "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",
-      [recurrenceGrantId, protectedSeries.rows[0].id, owners[0], owners[1], coupleSpaceId],
-    );
-    const recurrenceScopePath = `http://127.0.0.1:3103/api/calendar/events/${protectedSeries.rows[0].id}/occurrences`;
-    const partnerOccurrenceEdit = await secondContext.request.post(recurrenceScopePath, {
-      headers: { origin: "http://127.0.0.1:3103" },
-      data: { commandId: randomUUID(), scope: "this_occurrence", originalDate: "2028-03-02", cancelled: true },
-    });
-    expect(partnerOccurrenceEdit.status()).toBe(200);
-    const seriesCancel = { commandId: randomUUID(), scope: "entire_series", originalDate: "2028-03-09", cancelled: true };
-    const cancelAsEditor = () => secondContext.request.post(recurrenceScopePath, {
-      headers: { origin: "http://127.0.0.1:3103" }, data: seriesCancel,
-    });
-    expect((await cancelAsEditor()).status()).toBe(200);
-    expect((await cancelAsEditor()).status()).toBe(200);
-    expect((await db.query(
-      "SELECT source_revision::int AS revision FROM app_internal.outbox WHERE source_id=$1 AND event_type='calendar.event.occurrence_scope' ORDER BY source_revision",
-      [protectedSeries.rows[0].id],
-    )).rows).toEqual([{ revision: 2 }, { revision: 3 }]);
-    expect((await db.query(
-      "SELECT actor_id FROM couple_calendar.event_revisions WHERE event_id=$1 AND action='cancelled'",
-      [protectedSeries.rows[0].id],
-    )).rows).toEqual([{ actor_id: owners[1] }]);
-    await db.query(
-      "SELECT app_internal.revoke_resource_grant($1,$2,$3,$4,1,true)",
-      [hashes[0], randomUUID(), protectedSeries.rows[0].id, recurrenceGrantId],
-    );
-    expect((await cancelAsEditor()).status()).toBe(403);
-    const revokedOccurrenceEdit = await secondContext.request.post(recurrenceScopePath, {
-      headers: { origin: "http://127.0.0.1:3103" },
-      data: { commandId: randomUUID(), scope: "this_occurrence", originalDate: "2028-03-09", cancelled: true },
-    });
-    expect(revokedOccurrenceEdit.status()).toBe(403);
 
     await page.goto("/calendar");
     await page.getByLabel("Đến ngày").fill("2028-02-29");
@@ -826,6 +742,151 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await expect(page.getByRole("heading", { name: "tháng 2 năm 2028" })).toBeVisible();
     await page.getByRole("button", { name: "Tháng sau" }).click();
     await expect(page.getByRole("heading", { name: "tháng 3 năm 2028" })).toBeVisible();
+    await page.goto("/calendar");
+    await expect(page.getByRole("heading", { name: "Lịch của chúng mình" })).toBeVisible();
+
+    await context.clearCookies({ name: "ourspace_session" });
+    await page.getByRole("button", { name: "Tháng trước" }).click();
+    await expect(page.locator("div[role='alert']").filter({ hasText: "Đăng nhập để xem lịch của bạn." })).toBeVisible();
+    await expect(page.getByText("Our anniversary", { exact: true })).toHaveCount(0);
+    await expect(page.locator("html")).toHaveJSProperty(
+      "scrollWidth",
+      await page.locator("html").evaluate((node) => node.clientWidth),
+    );
+  });
+});
+
+test("M05 recurrence boundaries, whole-series cancellation and revoked editor", async ({ browser, context, page }) => {
+  await withCalendarActors(browser, context, async ({ db, owners, hashes, secondContext, privateEventIds }) => {
+    const coupleSpaceId = await pairAccounts(db, owners);
+    const dstSeries = await db.query<{ id: string }>(
+      "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'DST gap series','personal',NULL,'confirmed',false,'2026-03-01'::date,NULL,'America/New_York','2026-03-01T02:30'::timestamp,'2026-03-01T07:30:00Z'::timestamptz,-300::smallint,'2026-03-01T03:30'::timestamp,'2026-03-01T08:30:00Z'::timestamptz,-300::smallint,'{\"frequency\":\"weekly\",\"interval\":1,\"weekdays\":[0],\"count\":2,\"dstGapPolicy\":\"shift_forward\",\"dstFoldPolicy\":\"later\"}'::jsonb) AS id",
+      [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(dstSeries.rows[0].id);
+    const dstResponse = await context.request.get(
+      "http://127.0.0.1:3103/api/calendar/events?from=2026-03-01&through=2026-03-08",
+    );
+    const dstResponseBody = await dstResponse.text();
+    expect(dstResponse.status(), dstResponseBody).toBe(200);
+    const dstBody = JSON.parse(dstResponseBody) as { events?: Array<{ id: string; end_local: string; start_local?: string; start_at?: string; start_offset_minutes?: number }> };
+    const dstOccurrences = dstBody.events?.filter((event) => event.id === dstSeries.rows[0].id) ?? [];
+    expect(dstOccurrences.map((event) => [event.start_local, event.start_at, event.start_offset_minutes])).toEqual([
+      ["2026-03-01T02:30:00", "2026-03-01T07:30:00.000Z", -300],
+      ["2026-03-08T03:30:00", "2026-03-08T07:30:00.000Z", -240],
+    ]);
+    expect(dstOccurrences.map(event => event.end_local)).toEqual(["2026-03-01T03:30:00", "2026-03-08T04:30:00"]);
+    const monthEndSeries = await db.query<{ id: string }>(
+      "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'Month end','personal',NULL,'confirmed',true,'2026-01-31'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{\"frequency\":\"monthly\",\"interval\":1,\"dayOfMonth\":31,\"count\":5}'::jsonb) AS id",
+      [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(monthEndSeries.rows[0].id);
+    const monthEndResponse = await context.request.get(
+      "http://127.0.0.1:3103/api/calendar/events?from=2026-02-01&through=2026-05-31",
+    );
+    const monthEndBody = await monthEndResponse.json() as { events?: Array<{ id: string; start_date: string }> };
+    expect(monthEndBody.events?.filter((event) => event.id === monthEndSeries.rows[0].id).map((event) => event.start_date)).toEqual([
+      "2026-02-28", "2026-03-31", "2026-04-30", "2026-05-31",
+    ]);
+    const foldSeries = await db.query<{ id: string }>(
+      "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'DST fold series','personal',NULL,'confirmed',false,'2026-10-25'::date,NULL,'America/New_York','2026-10-25T01:30'::timestamp,'2026-10-25T05:30:00Z'::timestamptz,-240::smallint,NULL,NULL,NULL,'{\"frequency\":\"weekly\",\"interval\":1,\"weekdays\":[0],\"count\":2,\"dstGapPolicy\":\"shift_forward\",\"dstFoldPolicy\":\"later\"}'::jsonb) AS id",
+      [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(foldSeries.rows[0].id);
+    const firstFold = await db.query<{ id: string }>(
+      `SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'First fold','personal',NULL,'confirmed',
+         false,'2026-11-01',NULL,'America/New_York','2026-11-01 01:30','2026-11-01 06:30Z',-300::smallint,
+         NULL,NULL,NULL,'{"frequency":"weekly","interval":1,"count":2,"dstGapPolicy":"skip","dstFoldPolicy":"earlier"}'::jsonb) AS id`,
+      [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(firstFold.rows[0].id);
+    await db.query(
+      "SELECT app_internal.set_calendar_event_occurrence_scope($1,$2,$3,'2026-11-08','this_occurrence','2026-11-01',false)",
+      [hashes[0], randomUUID(), firstFold.rows[0].id],
+    );
+    const foldResponse = await context.request.get(
+      "http://127.0.0.1:3103/api/calendar/events?from=2026-10-25&through=2026-11-01",
+    );
+    const foldBody = await foldResponse.json() as { events?: Array<{ id: string; start_local?: string; start_at?: string; start_offset_minutes?: number }> };
+    expect(foldBody.events?.filter((event) => event.id === foldSeries.rows[0].id).map((event) => [event.start_local, event.start_at, event.start_offset_minutes])).toEqual([
+      ["2026-10-25T01:30:00", "2026-10-25T05:30:00.000Z", -240],
+      ["2026-11-01T01:30:00", "2026-11-01T06:30:00.000Z", -300],
+    ]);
+    expect(foldBody.events?.filter(event => event.id === firstFold.rows[0].id)).toMatchObject([
+      { original_start_date: "2026-11-01", start_local: "2026-11-01T01:30:00", start_at: "2026-11-01T06:30:00.000Z", start_offset_minutes: -300 },
+      { original_start_date: "2026-11-08", start_local: "2026-11-01T01:30:00", start_at: "2026-11-01T05:30:00.000Z", start_offset_minutes: -240 },
+    ]);
+    const wholeSeries = await db.query<{ id: string }>(
+      "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'Whole series cancellation','personal',NULL,'confirmed',true,'2028-02-29'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{\"frequency\":\"weekly\",\"interval\":1,\"weekdays\":[4],\"count\":3}'::jsonb) AS id",
+      [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(wholeSeries.rows[0].id);
+    await page.goto(`/calendar/events/${wholeSeries.rows[0].id}?occurrence=2028-03-02`);
+    await expect(page.getByRole("heading", { name: "Whole series cancellation" })).toBeVisible();
+    await page.getByLabel("Hủy recurrence").check();
+    await page.getByLabel("Phạm vi thay đổi").selectOption("entire_series");
+    page.once("dialog", async dialog => {
+      expect(dialog.message()).toContain("Hủy toàn bộ chuỗi");
+      await dialog.accept();
+    });
+    const cancelEntireResponsePromise = page.waitForResponse((response) =>
+      response.url().endsWith(`/api/calendar/events/${wholeSeries.rows[0].id}/occurrences`) &&
+      response.request().method() === "POST" && response.status() === 200,
+    );
+    await page.getByRole("button", { name: "Lưu thay đổi occurrence" }).click();
+    expect((await cancelEntireResponsePromise).status()).toBe(200);
+    expect((await db.query(
+      "SELECT 1 FROM couple_calendar.events WHERE id=$1 AND status='cancelled'",
+      [wholeSeries.rows[0].id],
+    )).rowCount).toBe(1);
+
+    const protectedSeries = await db.query<{ id: string }>(
+      "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'Revoked recurrence','personal',NULL,'confirmed',true,'2028-02-29'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{\"frequency\":\"weekly\",\"interval\":1,\"weekdays\":[4],\"count\":3}'::jsonb) AS id",
+      [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(protectedSeries.rows[0].id);
+    const recurrenceGrantId = randomUUID();
+    await db.query(
+      "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",
+      [recurrenceGrantId, protectedSeries.rows[0].id, owners[0], owners[1], coupleSpaceId],
+    );
+    const recurrenceScopePath = `http://127.0.0.1:3103/api/calendar/events/${protectedSeries.rows[0].id}/occurrences`;
+    const partnerOccurrenceEdit = await secondContext.request.post(recurrenceScopePath, {
+      headers: { origin: "http://127.0.0.1:3103" },
+      data: { commandId: randomUUID(), scope: "this_occurrence", originalDate: "2028-03-02", cancelled: true },
+    });
+    expect(partnerOccurrenceEdit.status()).toBe(200);
+    const seriesCancel = { commandId: randomUUID(), scope: "entire_series", originalDate: "2028-03-09", cancelled: true };
+    const cancelAsEditor = () => secondContext.request.post(recurrenceScopePath, {
+      headers: { origin: "http://127.0.0.1:3103" }, data: seriesCancel,
+    });
+    expect((await cancelAsEditor()).status()).toBe(200);
+    expect((await cancelAsEditor()).status()).toBe(200);
+    expect((await db.query(
+      "SELECT source_revision::int AS revision FROM app_internal.outbox WHERE source_id=$1 AND event_type='calendar.event.occurrence_scope' ORDER BY source_revision",
+      [protectedSeries.rows[0].id],
+    )).rows).toEqual([{ revision: 2 }, { revision: 3 }]);
+    expect((await db.query(
+      "SELECT actor_id FROM couple_calendar.event_revisions WHERE event_id=$1 AND action='cancelled'",
+      [protectedSeries.rows[0].id],
+    )).rows).toEqual([{ actor_id: owners[1] }]);
+    await db.query(
+      "SELECT app_internal.revoke_resource_grant($1,$2,$3,$4,1,true)",
+      [hashes[0], randomUUID(), protectedSeries.rows[0].id, recurrenceGrantId],
+    );
+    expect((await cancelAsEditor()).status()).toBe(403);
+    const revokedOccurrenceEdit = await secondContext.request.post(recurrenceScopePath, {
+      headers: { origin: "http://127.0.0.1:3103" },
+      data: { commandId: randomUUID(), scope: "this_occurrence", originalDate: "2028-03-09", cancelled: true },
+    });
+    expect(revokedOccurrenceEdit.status()).toBe(403);
+  });
+});
+
+test("M05 timed edits, DST fold, trash, restore and editor cancellation", async ({ browser, context, page }) => {
+  await withCalendarActors(browser, context, async ({ db, owners, hashes, secondContext, privateEventIds }) => {
+    const coupleSpaceId = await pairAccounts(db, owners);
+    const timed = await createDinner(db, hashes, privateEventIds);
     await page.goto(`/calendar/events/${timed.rows[0].id}`);
     await expect(page.getByRole("heading", { name: "Dinner together" })).toBeVisible();
     const ownerDetail = await page.request.get(`/api/calendar/events/${timed.rows[0].id}`);
@@ -919,26 +980,5 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await cancelPage.close();
     const cancelled = await db.query<{ status: string; version: number }>("SELECT status,version::int AS version FROM couple_calendar.events WHERE id=$1", [timed.rows[0].id]);
     expect(cancelled.rows[0]).toMatchObject({ status: "cancelled", version: 3 });
-    await page.goto("/calendar");
-    await expect(page.getByRole("heading", { name: "Lịch của chúng mình" })).toBeVisible();
-
-    await context.clearCookies({ name: "ourspace_session" });
-    await page.getByRole("button", { name: "Tháng trước" }).click();
-    await expect(page.locator("div[role='alert']").filter({ hasText: "Đăng nhập để xem lịch của bạn." })).toBeVisible();
-    await expect(page.getByText("Our anniversary", { exact: true })).toHaveCount(0);
-    await expect(page.locator("html")).toHaveJSProperty(
-      "scrollWidth",
-      await page.locator("html").evaluate((node) => node.clientWidth),
-    );
-  } finally {
-    if (privateEventIds.length) {
-      await db.query(
-        "UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND deleted_at IS NULL",
-        [privateEventIds],
-      );
-    }
-    await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [sessions]);
-    await secondContext.close();
-    await db.end();
-  }
+  });
 });

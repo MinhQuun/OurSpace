@@ -4,13 +4,13 @@ import { coupleCalendarHttpHandler } from "@/server/couple-calendar/couple-calen
 
 export const runtime = "nodejs";
 
-export async function DELETE(request: NextRequest, context: { params: Promise<{ linkId: string }> }) {
-  const { linkId } = await context.params;
+export async function DELETE(request: NextRequest, context: { params: Promise<{ eventId: string; linkId: string }> }) {
+  const { eventId, linkId } = await context.params;
   const auth = authRuntime();
   return coupleCalendarHttpHandler({
     origin: auth.origin,
     sessions: auth.sessions,
     budgets: auth.pairing,
     calendar: auth.calendar,
-  }).DELETE_SOURCE_LINK(request, linkId);
+  }).DELETE_SOURCE_LINK(request, eventId, linkId);
 }

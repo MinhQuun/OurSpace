@@ -16,7 +16,7 @@ labels:
   - desktop
   - mobile
 createdAt: '2026-12-21T04:09:17.899Z'
-updatedAt: '2026-12-23T05:11:32.919Z'
+updatedAt: '2026-12-23T05:33:25.902Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -42,9 +42,9 @@ Complete P0 canonical Event lifecycle and safe integration link handling. Implem
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Authorized owner/editor can version and edit Event details/time with stale-write conflict handling; private defaults and server ACL are enforced.
-- [ ] #2 Cancel, soft-delete, restore and series-level actions require explicit scope/confirmation, retain source-link safety and avoid cascade deletes.
+- [x] #2 Cancel, soft-delete, restore and series-level actions require explicit scope/confirmation, retain source-link safety and avoid cascade deletes.
 - [ ] #3 History records actor, version and lifecycle transitions with access filtering; Trash retention and restore comply with shared platform policy.
-- [ ] #4 Unlink from M03/M04 is explicit and preserves both canonical sources; canceling an Event does not mark a Plan/Activity complete or erase origin data.
+- [x] #4 Unlink from M03/M04 is explicit and preserves both canonical sources; canceling an Event does not mark a Plan/Activity complete or erase origin data.
 - [ ] #5 Desktop/mobile E2E and fresh PostgreSQL checks cover owner/editor/invitee/partner/unrelated/revoked rights, retries, conflicts, restore and unlink races.
 <!-- AC:END -->
 
@@ -118,5 +118,7 @@ Exact-source Quality follow-up for 06.15 source-link checkpoint: commit 6555a3a9
 06.21 on 529910a710beda687d3c3dd6140ebbfe288bf894. AC1 reviewed by lifecycle_review. Migration 0308 merges independent fields under row lock and rejects overlapping time edits, stale completion and drafts crossing Trash. Uses immutable revision location at restore. Replay returns the original committed version. UI pins draft version and shows latest values on 409. Fresh PostgreSQL M05 11/11 including restore, editor and stale writes. Authenticated Calendar desktop + Pixel 7 20/20 including 409 and revoked editor denial. Build, lint, typecheck, requirements 18/18 and Vitest 336/336 with 3 workers passed. Initial parallel run timed out in 2 media/storage tests. AC2–5 await REV-0044..0046, explicit M03/M04 unlink and race coverage. Quality #755 passed on prior code and #756 is on the docs base only.
 
 06.22 trên a3e599581b2706586e2dd47abe6f2256d8c2a3ff. Reviewer recurrence_review chấp nhận REV-0044, REV-0047, REV-0048 sau khi đọc lại thay đổi. Migration 0309 chặn hủy chuỗi bằng lệnh Event đơn, dùng phiên bản chuỗi cho outbox, ghi đúng editor và kiểm tra lại quyền khi nhận lệnh cũ. PostgreSQL 1/1, Calendar lifecycle desktop và Pixel 7 2/2, Vitest M05 70/70, lint, typecheck và build đạt. Lệnh hủy từ mốc được gửi lại nguyên vẹn trả 200, thay ngày hoặc mã lệnh trả 400. Sau thu hồi quyền trả 403. AC2–5 còn mở cho REV-0045..0046, liên kết M03/M04 và tranh chấp khi gỡ.
+
+06.24 trên `3de21b9db1014cdb93fb8fbdcfec9b39655e7103`. Reviewer lifecycle_review đã kiểm tra lại REV-0045 và REV-0052. Migration 0311 giữ liên kết qua Trash và Restore, gỡ sau purge thủ công hoặc hết hạn, giải phóng tham chiếu ảnh M02 và giữ nguyên dữ liệu M01 đến M04. Migration 0312 kiểm tra đúng mã sự kiện, mã liên kết và quyền nguồn kể cả khi gửi lại. Migration 0313 khóa trạng thái không gian chung trước khi ghi. Chủ sở hữu và editor còn được đọc trong thời gian đóng băng nhưng không thể hủy hoặc gỡ liên kết. PostgreSQL M05 12/12 trên 314 migration, gồm hai giao dịch chạy đồng thời, một thông báo gỡ cho mỗi liên kết và từ chối lệnh runtime sau Trash. Playwright source-links 6/6 trên desktop và Pixel 7. Đã xác minh AC2 và AC4 của OS-W9FQ84. AC3 và AC5 chờ lịch sử, rà soát và kiểm tra cuối.
 <!-- SECTION:NOTES:END -->
 

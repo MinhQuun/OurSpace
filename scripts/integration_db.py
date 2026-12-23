@@ -4016,6 +4016,85 @@ COMMIT;""",self.database)
             sql(update.replace("'agenda'","'day'"),self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_calendar_preferences(repeat('b',64));",self.database),'0')
 
+    def test_m05_purge_releases_sources_only_once_even_during_unlink(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        def query(statement):
+            return sql(statement,self.database)
+        query(f"""UPDATE account_platform.accounts SET state='active';
+            INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at)
+            VALUES ('{uuid.uuid4()}','{owner}',repeat('a',64),now()+interval '1 hour');""")
+        def call(name,args):
+            return f"SELECT app_internal.{name}(repeat('a',64),'{uuid.uuid4()}',{args});"
+        def event():
+            return query(call('register_calendar_event',"'Reference','personal',NULL,'confirmed',true,'2028-02-01'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL"))
+        first,second,third=event(),event(),event()
+        entry=query(call('create_diary_entry_with_metadata',"'2028-02-01'::date,'Private entry','Original',NULL,ARRAY[]::text[]"))
+        media=query(call('register_media',f"'Private photo','image/jpeg','media','{uuid.uuid4()}',3,repeat('a',64)"))
+        query(call('register_media_usage_link',f"'{media}',NULL,'M05','{first}','{uuid.uuid4()}','event',true"))
+        def attach(target,source):
+            return query(call('link_calendar_source',f"'{target}','{source}','calendar','event',NULL,1,1"))
+        def choices():
+            return query(f"SELECT count(*) FROM app_internal.list_calendar_linkable_diary_entries(repeat('a',64),'{third}') WHERE entry_id='{entry}';")
+        diary_link=attach(first,entry)
+        plan,activity=uuid.uuid4(),uuid.uuid4()
+        query(f"""INSERT INTO account_platform.resources(id,module,kind,owner_id)
+            VALUES ('{plan}','M03','date_plan','{owner}'),('{activity}','M04','activity','{owner}');""")
+        plan_link=attach(first,plan)
+        activity_link=attach(first,activity)
+        query(f"UPDATE couple_calendar.event_source_links SET state=CASE WHEN id='{plan_link}' THEN 'pending_sync' ELSE 'conflict' END WHERE id IN ('{plan_link}','{activity_link}');")
+        trashed=query(call('trash_calendar_event',f"'{first}',1,'event',true"))
+        self.assertEqual(choices(),'0')
+        query(call('restore_trashed_item',f"'{trashed}'"))
+        self.assertEqual(query(f"SELECT count(*) FROM app_internal.list_calendar_event_sources(repeat('a',64),'{first}');"),'3')
+        self.assertEqual(query(f"SELECT count(*) FROM app_internal.list_calendar_event_media(repeat('a',64),'{first}');"),'1')
+        item=query(call('trash_calendar_event',f"'{first}',3,'event',true"))
+        purge=call('purge_trashed_item',f"'{item}'")
+        def race(statement):
+            gate.wait(timeout=10)
+            return query(statement)
+        for target,link,statement in [(first,plan_link,purge),(second,None,"SELECT app_internal.purge_expired_trashed_items(repeat('a',64));")]:
+            if target==second:
+                link=attach(second,entry)
+                expired=query(call('trash_calendar_event',f"'{second}',1,'event',true"))
+                query(f"UPDATE account_platform.trashed_items SET expires_at=clock_timestamp()-interval '1 second' WHERE id='{expired}';")
+            gate=Barrier(2)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                cleanup=pool.submit(race,statement)
+                unlink=pool.submit(race,call('unlink_calendar_source',f"'{link}',1"))
+                self.assertEqual(cleanup.result(),item if target==first else '1')
+                try:
+                    self.assertEqual(unlink.result(),'2')
+                except subprocess.CalledProcessError as error:
+                    self.assertIn('calendar unlink conflict',str(error.stderr))
+            self.assertEqual(query(statement),item if target==first else '0')
+            self.assertEqual(choices(),'1')
+            self.assertEqual(query(f"""SELECT count(*) FROM couple_calendar.event_source_links l
+                JOIN app_internal.outbox o ON o.source_id=l.id AND o.source_revision=l.version
+                JOIN app_internal.audit_events a ON a.command_id=o.command_id AND a.resource_id=l.event_id
+                WHERE l.event_id='{target}' AND l.state='unlinked' AND l.version=2
+                AND o.event_type='calendar.source.unlinked';"""),'3' if target==first else '1')
+        self.assertEqual(query(f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{first}' AND revoked_by='{owner}' AND revoked_at IS NOT NULL;"),'1')
+        self.assertEqual(query(f"SELECT count(*) FROM account_platform.resources WHERE id IN ('{entry}','{media}','{plan}','{activity}') AND deleted_at IS NULL AND version=1;"),'4')
+        self.assertNotEqual(attach(third,entry),diary_link)
+        self.assertNotEqual(attach(third,plan),plan_link)
+        active_link=attach(third,activity)
+        self.assertNotEqual(active_link,activity_link)
+        self.assertEqual(query(call('cancel_calendar_event',f"'{third}',1,'event',true")),'2')
+        self.assertEqual(query(f"SELECT count(*) FROM app_internal.list_calendar_event_sources(repeat('a',64),'{third}');"),'3')
+        self.assertEqual(query(f"SELECT count(*) FROM account_platform.resources WHERE id IN ('{plan}','{activity}') AND deleted_at IS NULL AND version=1;"),'2')
+        final_item=query(call('trash_calendar_event',f"'{third}',2,'event',true"))
+        runtime_unlink="SET ROLE ourspace_runtime; "+call('unlink_calendar_source',f"'{third}','{active_link}',1")
+        gate=Barrier(2)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            cleanup=pool.submit(race,call('purge_trashed_item',f"'{final_item}'"))
+            denied=pool.submit(race,runtime_unlink)
+            self.assertEqual(cleanup.result(),final_item)
+            with self.assertRaises(subprocess.CalledProcessError) as rejection:
+                denied.result()
+            self.assertIn('calendar unlink denied',str(rejection.exception.stderr))
+        self.assertEqual(query(f"SELECT count(*) FROM app_internal.outbox WHERE source_id='{active_link}' AND event_type='calendar.source.unlinked' AND source_revision=2;"),'1')
+
     def test_m05_event_trash_restore_preserves_identity_and_future_reminders(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'

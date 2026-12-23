@@ -66,16 +66,68 @@ test("M05 source links recheck each source ACL and unlink without deleting eithe
     await db.query("SELECT app_internal.revoke_resource_grant($1,$2,$3,$4,1,true)", [hashes[0], randomUUID(), sourceId, sourceGrant]);
     expect(((await (await partner.request.get(`${origin}${sourcePath}`)).json()) as { sourceLinks: unknown[] }).sourceLinks).toHaveLength(0);
 
-    const unlink = await page.request.delete(`${origin}${sourcePath}/${link.linkId}`, {
-      headers: { origin }, data: { commandId: randomUUID(), expectedVersion: 1 },
+    const options = { headers: { origin }, data: { commandId: randomUUID(), expectedVersion: 1 } };
+    expect((await partner.request.delete(`${origin}${sourcePath}/${link.linkId}`, options)).status()).toBe(403);
+    expect((await page.request.delete(`${origin}/api/calendar/events/${randomUUID()}/sources/${link.linkId}`, options)).status()).toBe(403);
+    const activity = randomUUID();
+    await db.query("INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ($1,'M04','activity',$2)", [activity, accounts[0]]);
+    const activityLink = await page.request.post(`${origin}${sourcePath}`, {
+      headers: { origin },
+      data: { commandId: randomUUID(), sourceResourceId: activity, purpose: "calendar", scope: "event", eventVersion: 1, sourceVersion: 1 },
     });
-    expect(unlink.status()).toBe(200);
+    expect(activityLink.status()).toBe(201);
+    await page.goto(`/calendar/events/${eventId}`);
+    const planButton = page.getByRole("button", { name: "Gỡ liên kết Kế hoạch hẹn" });
+    page.once("dialog", dialog => dialog.dismiss());
+    await planButton.click();
+    await expect(planButton).toBeVisible();
+    for (const button of [planButton, page.getByRole("button", { name: "Gỡ liên kết Hoạt động" })]) {
+      page.once("dialog", dialog => dialog.accept());
+      const request = page.waitForRequest(req => req.method() === "DELETE" && req.url().includes(sourcePath));
+      await button.click();
+      const sent = await request;
+      await expect(button).toHaveCount(0);
+      expect((await page.request.delete(sent.url(), { headers: { origin }, data: sent.postDataJSON() })).status()).toBe(200);
+    }
+    expect((await db.query("SELECT id FROM account_platform.resources WHERE id=$1 AND version=1 AND deleted_at IS NULL", [activity])).rowCount).toBe(1);
     const saved = await db.query<{ eventExists: boolean; sourceExists: boolean }>(
       "SELECT EXISTS(SELECT FROM couple_calendar.events WHERE id=$1) AS \"eventExists\", EXISTS(SELECT FROM account_platform.resources WHERE id=$2) AS \"sourceExists\"",
       [eventId, sourceId],
     );
     expect(saved.rows[0]).toEqual({ eventExists: true, sourceExists: true });
     expect(((await (await page.request.get(`${origin}${sourcePath}`)).json()) as { sourceLinks: unknown[] }).sourceLinks).toHaveLength(0);
+
+    // Reconnect the same Activity, then freeze the Space while an editor still has read access.
+    await db.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1", [eventGrant]);
+    for (const id of [activity, eventId]) {
+      await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')", [randomUUID(), id, ...accounts, space]);
+    }
+    const active = await partner.request.post(`${origin}${sourcePath}`, {
+      headers: { origin },
+      data: { commandId: randomUUID(), sourceResourceId: activity, purpose: "calendar", scope: "event", eventVersion: 1, sourceVersion: 1 },
+    });
+    expect(active.status()).toBe(201);
+    const activeId = (await active.json()).link.linkId;
+    const detail = async () => (await (await partner.request.get(`${origin}${eventPath}`)).json()).event;
+    expect((await detail()).source_links[0].can_unlink).toBe(true);
+    await db.query("BEGIN");
+    await db.query("INSERT INTO account_platform.space_disconnects(space_id,initiated_by) VALUES ($1,$2)", [space, accounts[0]]);
+    await db.query("UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id=$1", [space]);
+    await db.query("UPDATE account_platform.couple_spaces SET state='frozen' WHERE id=$1", [space]);
+    await db.query("COMMIT");
+    const frozen = await detail();
+    expect(frozen.can_manage).toBe(false);
+    expect(frozen.source_links[0].can_unlink).toBe(false);
+    for (const client of [page.request, partner.request]) {
+      expect((await client.delete(`${origin}${sourcePath}/${activeId}`, options)).status()).toBe(403);
+      expect((await client.post(`${origin}${eventPath}/cancel`, {
+        headers: { origin }, data: { commandId: randomUUID(), expectedVersion: 1, scope: "event", confirmed: true },
+      })).status()).toBe(403);
+    }
+    await page.reload();
+    await expect(page.getByText("Hoạt động · sự kiện", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Gỡ liên kết Hoạt động" })).toHaveCount(0);
+    expect((await detail()).status).toBe("confirmed");
   } finally {
     await partner.close();
     await db.end();
@@ -219,6 +271,23 @@ test("M05 Diary references use the live M01 projection and hide revoked links", 
 
     await page.getByRole("button", { name: "Gỡ liên kết", exact: true }).click();
     await expect(page.getByText("Không có mục Nhật ký khả dụng để hiển thị.")).toBeVisible();
+    await page.getByLabel("Liên kết mục Nhật ký").selectOption(entryId);
+    await expect(page.getByText("Private diary title · 2028-02-01", { exact: true })).toBeVisible();
+    const item = await db.query<{ id: string }>(
+      "SELECT app_internal.trash_calendar_event($1,$2,$3,1,'event',true) AS id",
+      [hashes[0], randomUUID(), eventId],
+    );
+    const replacement = await db.query<{ id: string }>(
+      "SELECT app_internal.register_calendar_event($1,$2,'Replacement','personal',NULL,'confirmed',true,'2028-02-01'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL) AS id",
+      [hashes[0], randomUUID()],
+    );
+    const nextId = replacement.rows[0].id;
+    const choices = await page.request.get(`${origin}/api/calendar/events/${nextId}/diary-references`);
+    expect((await choices.json()).entries).toHaveLength(0);
+    await db.query("SELECT app_internal.purge_trashed_item($1,$2,$3)", [hashes[0], randomUUID(), item.rows[0].id]);
+    await page.goto(`/calendar/events/${nextId}`);
+    await page.getByLabel("Liên kết mục Nhật ký").selectOption(entryId);
+    await expect(page.getByText("Private diary title · 2028-02-01", { exact: true })).toBeVisible();
     const sourcesRemain = await db.query<{ count: number }>(
       "SELECT count(*)::int AS count FROM account_platform.resources WHERE id=ANY($1::uuid[])",
       [[eventId, entryId]],

@@ -383,12 +383,12 @@ export function coupleCalendarHttpHandler(deps: {
         return failure(error);
       }
     },
-    async DELETE_SOURCE_LINK(request: NextRequest, linkId: string): Promise<NextResponse> {
+    async DELETE_SOURCE_LINK(request: NextRequest, eventId: string, linkId: string): Promise<NextResponse> {
       try {
         const access = await authorize(request, "create");
         if ("response" in access) return access.response!;
         if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
-        return json({ link: await deps.calendar.unlinkSource(access.session, linkId, await body(request)) });
+        return json({ link: await deps.calendar.unlinkSource(access.session, eventId, linkId, await body(request)) });
       } catch (error) {
         return failure(error);
       }
