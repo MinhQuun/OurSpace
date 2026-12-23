@@ -6,7 +6,7 @@ Reviewer `lifecycle_review` chấp nhận cách xử lý AC-M05-66 đến 68 tr�
 
 [Quality #755](https://github.com/MinhQuun/OurSpace/actions/runs/51236882065) đạt trên `8de44b2ab2a8b988f9ab1f1fbdc0cd89c59f16cb`. #753 thất bại và #754 bị hủy. HEAD và master trên GitHub khớp `529910a710beda687d3c3dd6140ebbfe288bf894`. [Quality #756](https://github.com/MinhQuun/OurSpace/actions/runs/51251645549) đang chạy trên commit tài liệu này.
 
-Stage 06 đang thực hiện. Knowns có 13/18 task đã đóng. OS-W9FQ84, OS-C009W7, OS-4GVD4C, OS-MJG8JT và OS-0PVXTE còn mở. Review độc lập ghi nhận REV-0044 đến REV-0051. [Chi tiết và cách tái hiện](ReviewFindings/History/2026-12-23.md).
+Stage 06 đang thực hiện. Knowns có 13/18 task đã đóng. OS-W9FQ84, OS-C009W7, OS-4GVD4C, OS-MJG8JT và OS-0PVXTE còn mở. Review độc lập ghi nhận REV-0044 đến REV-0053; REV-0051 còn OPEN. [Chi tiết và cách tái hiện](ReviewFindings/History/2026-12-23.md).
 
 ## 2026-12-23 — Stage 06.18 M02 media-reference checkpoint
 
@@ -163,6 +163,7 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 | REV-0050 | Chuyển giờ mùa hè có thể làm mất hoặc lệch lần lặp | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
 | REV-0051 | Chỉnh sửa theo phạm vi chưa áp dụng đủ ngày giờ và quy tắc | Stage 06 | MEDIUM | OPEN | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
 | REV-0052 | Còn quyền ghi vào sự kiện chung sau khi ngắt kết nối | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0053 | Hàm SQL legacy có thể khôi phục occurrence đã hủy | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
 
 ## Nhật ký review
 

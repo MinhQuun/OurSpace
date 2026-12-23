@@ -4246,11 +4246,11 @@ COMMIT;""",self.database)
         self.assertEqual(rows[0]['exceptions']['2026-06-13']['startDate'],'2026-06-14')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{exception_command}';",self.database),'1')
         cancelled_date_command=str(uuid.uuid4())
-        cancelled_date=f"SET ROLE {role}; SELECT app_internal.set_calendar_event_occurrence_scope(repeat('a',64),'{cancelled_date_command}','{event}','2026-06-19'::date,'this_occurrence',NULL,true);"
+        cancelled_date=f"SET ROLE {role}; SELECT app_internal.set_calendar_event_occurrence_scope(repeat('a',64),'{cancelled_date_command}','{event}','2026-06-20'::date,'this_occurrence',NULL,true);"
         self.assertEqual(sql(cancelled_date,self.database),'t')
-        with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"SET ROLE {role}; SELECT app_internal.set_calendar_event_occurrence_scope(repeat('a',64),'{uuid.uuid4()}','{event}','2026-06-19'::date,'this_occurrence','2026-06-21'::date,false);",self.database)
-        self.assertEqual(sql(f"SELECT is_cancelled::text FROM couple_calendar.event_occurrence_exceptions WHERE series_event_id='{event}' AND original_date='2026-06-19';",self.database),'true')
+        sql(f"SET ROLE {role}; DO $assert$ BEGIN PERFORM app_internal.set_calendar_event_occurrence_scope(repeat('a',64),'{uuid.uuid4()}','{event}','2026-06-20'::date,'this_occurrence','2026-06-21'::date,false); RAISE EXCEPTION 'scoped cancellation fence did not reject resurrection' USING ERRCODE='P0001'; EXCEPTION WHEN serialization_failure THEN NULL; END $assert$;",self.database)
+        sql(f"SET ROLE {role}; DO $assert$ BEGIN PERFORM app_internal.set_calendar_event_exception(repeat('a',64),'{uuid.uuid4()}','{event}','2026-06-20'::date,'2026-06-21'::date,false); RAISE EXCEPTION 'legacy cancellation fence did not reject resurrection' USING ERRCODE='P0001'; EXCEPTION WHEN serialization_failure THEN NULL; END $assert$;",self.database)
+        self.assertEqual(sql(f"SELECT is_cancelled::text FROM couple_calendar.event_occurrence_exceptions WHERE series_event_id='{event}' AND original_date='2026-06-20';",self.database),'true')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_calendar_event_recurrence(repeat('b',64),'2026-06-01'::date,'2026-06-30'::date);",self.database),'0')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.set_calendar_event_exception(repeat('b',64),gen_random_uuid(),'{event}','2026-06-20'::date,NULL,true);",self.database)
