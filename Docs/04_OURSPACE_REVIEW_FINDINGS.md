@@ -1,5 +1,13 @@
 # OUR SPACE — INDEPENDENT REVIEW FINDINGS
 
+## 2026-12-23 — Rà soát lịch lặp và vòng đời sự kiện
+
+Reviewer `lifecycle_review` chấp nhận cách xử lý AC-M05-66 đến 68 trên Event đơn sau khi sửa trường hợp Restore. PostgreSQL đạt 11/11 và Playwright đạt 20/20. OS-W9FQ84 đạt AC1.
+
+[Quality #755](https://github.com/MinhQuun/OurSpace/actions/runs/51236882065) đạt trên `8de44b2ab2a8b988f9ab1f1fbdc0cd89c59f16cb`. #753 thất bại và #754 bị hủy. HEAD và master trên GitHub khớp `529910a710beda687d3c3dd6140ebbfe288bf894`. [Quality #756](https://github.com/MinhQuun/OurSpace/actions/runs/51251645549) đang chạy trên commit tài liệu này.
+
+Stage 06 đang thực hiện. Knowns có 13/18 task đã đóng. OS-W9FQ84, OS-C009W7, OS-4GVD4C, OS-MJG8JT và OS-0PVXTE còn mở. Review độc lập ghi nhận REV-0044 đến REV-0051. [Chi tiết và cách tái hiện](ReviewFindings/History/2026-12-23.md).
+
 ## 2026-12-23 — Stage 06.18 M02 media-reference checkpoint
 
 - Local M05 implementation adds a current-ACL Event media projection and Event Detail link/unlink using M02's existing `event` usage contract. Focused PostgreSQL passed 1/1; the complete M05 PostgreSQL selection passed 10/10; authenticated source-links desktop/mobile E2E passed 4/4 on a fresh synthetic database. Lint, typecheck, unit (334/334), requirements (18/18) and build (122 routes) passed.
@@ -146,6 +154,14 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 | REV-0041 | Agenda cannot select seven days | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
 | REV-0042 | Edited and recurring times skip conflict checks | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
 | REV-0043 | Editing a timed Event can lose its end date | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
+| REV-0044 | Hủy ở trang một lần lặp có thể hủy cả chuỗi mà chưa chọn phạm vi | Stage 06 | HIGH | OPEN | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0045 | Liên kết còn hoạt động sau khi xóa vĩnh viễn Event | Stage 06 | HIGH | OPEN | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0046 | Mở lại Event không tải lịch sử và thiếu tác nhân | Stage 06 | MEDIUM | OPEN | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0047 | Hủy một lần rồi hủy cả chuỗi có thể trùng khóa outbox và ghi sai tác nhân | Stage 06 | HIGH | OPEN | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0048 | Gửi lại lệnh hủy từ một mốc bị từ chối | Stage 06 | MEDIUM | OPEN | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0049 | Ngày kết thúc có thể đứng trước ngày đầu và truy vấn ngắn vẫn duyệt từ đầu chuỗi | Stage 06 | MEDIUM | OPEN | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0050 | Chuyển giờ mùa hè có thể làm mất hoặc lệch lần lặp | Stage 06 | HIGH | OPEN | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0051 | Chỉnh sửa theo phạm vi chưa áp dụng đủ ngày giờ và quy tắc | Stage 06 | MEDIUM | OPEN | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
 
 ## Nhật ký review
 

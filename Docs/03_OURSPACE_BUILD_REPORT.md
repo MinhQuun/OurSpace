@@ -1,8 +1,10 @@
 # Our Space — Build Report Index
 
-Updated 2026-12-22 (Asia/Saigon). Product acceptance is tracked separately from implementation evidence.
+Updated 2026-12-23 (Asia/Saigon). Product acceptance is tracked separately from implementation evidence.
 
 > Đây là chỉ mục tiến độ chung. Mở báo cáo stage trong bảng để xem lịch sử triển khai và bằng chứng chi tiết.
+
+**Stage 06.21** · OS-W9FQ84 đạt AC1 cho chỉnh sửa đồng thời trên Event đơn. PostgreSQL M05 đạt 11/11 và Calendar đạt 20/20 trên desktop và Pixel 7. Mốc 0308 đang chờ đẩy và chạy Quality.
 
 ## Workspace and authority
 
@@ -22,7 +24,7 @@ Updated 2026-12-22 (Asia/Saigon). Product acceptance is tracked separately from 
 | 03 | DONE | Shared-platform/M10 journeys complete: own profile, field sharing, Couple Profile, preferences, notification center/preferences/Quiet Hours, personalized home, Privacy Inspector, Trash Center, export section artifacts, backup/restore center schemas, notification source ACL. Remaining: domain integration in Stage 13; full export/backup/restore artifact workflows depend on domain modules  | [Stage 03](BuildReports/Stage-03-Shared-Platform.md) |
 | 04 | IN_PROGRESS | M02 implementation is recorded complete; formal sign-off remains open for REV-0004/0007/0008 production evidence and reviewer-owned REV-0015 recurring-schedule/monitor/retry evidence. No production schedule/service was configured  | [Stage 04](BuildReports/Stage-04-Media-Library.md) |
 | 05 | DONE | Stage 05 completed all 121 Stage 05 and related M01 tasks. Three independent read-only reviewers accepted the 13 previously open task scopes on source `7234373a227655bb63e678c741c4f323352237fa`. All 17 findings are VERIFIED_FIXED, including REV-0034/0035/0036. Local gates passed lint, typecheck, build, 295 unit tests, 18 requirements, 118 PostgreSQL tests (42 M01), both WebSocket probes, 44 authenticated M01 E2E cases (22 desktop and 22 mobile, with two CI-only probes skipped), and 2/2 isolated recovery checks. Quality #728 passed 38/38 on source `7234373a`. CI-tested source checkpoint `5174a37d9b28b15edc6d68a84380199e0a0cedb1` was verified on local and remote master. Quality #732 passed all 39 steps on that exact SHA, including the new Calendar attendance E2E. See [P0 audit](ReviewFindings/Stage-05-P0-Gap-Audit.md). | [Stage 05](BuildReports/Stage-05-Photobooks-Diary.md) |
-| 06 | IN_PROGRESS | Latest source `8de44b2ab2a8b988f9ab1f1fbdc0cd89c59f16cb` is pushed and verified on GitHub master. Exact-source [Quality #755](https://github.com/MinhQuun/OurSpace/actions/runs/51236882065) is pending; GitHub shows no jobs started yet. #753 remains in progress on older `66eab9a…`; #754 is queued on `9892f189…`. Local gates pass: lint/typecheck, 336 unit tests, 18 requirements, all 11 M05 PostgreSQL tests, 122-route build and authenticated full Calendar E2E 18/18 desktop/mobile (including search/source-links 8/8). The lifecycle test uses two existing actor sessions within the unchanged 120-read/minute policy. M08 reveal and M03/M04 sync plus other M05 review/integration gaps remain open. See [P0 audit](ReviewFindings/Stage-06-P0-Gap-Audit.md). | [Stage 06](BuildReports/Stage-06-Couple-Calendar.md) |
+| 06 | IN_PROGRESS | [Quality #755](https://github.com/MinhQuun/OurSpace/actions/runs/51236882065) đạt trên `8de44b2ab2a8b988f9ab1f1fbdc0cd89c59f16cb`. #753 thất bại và #754 bị hủy. HEAD và master trên GitHub khớp `529910a710beda687d3c3dd6140ebbfe288bf894`. [Quality #756](https://github.com/MinhQuun/OurSpace/actions/runs/51251645549) đang chạy trên commit tài liệu này. Stage 06 đang thực hiện. Knowns có 13/18 task đã đóng. OS-W9FQ84, OS-C009W7, OS-4GVD4C, OS-MJG8JT và OS-0PVXTE còn mở. Review độc lập ghi nhận REV-0044 đến REV-0051. Xem [kiểm kê P0](ReviewFindings/Stage-06-P0-Gap-Audit.md). | [Stage 06](BuildReports/Stage-06-Couple-Calendar.md) |
 | 07 | NOT_STARTED | M03  | Tạo file khi bắt đầu |
 | 08 | NOT_STARTED | M04  | Tạo file khi bắt đầu |
 | 09 | NOT_STARTED | M06  | Tạo file khi bắt đầu |

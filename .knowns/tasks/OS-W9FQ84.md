@@ -16,7 +16,7 @@ labels:
   - desktop
   - mobile
 createdAt: '2026-12-21T04:09:17.899Z'
-updatedAt: '2026-12-23T03:24:30.045Z'
+updatedAt: '2026-12-23T05:06:14.571Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -41,7 +41,7 @@ Complete P0 canonical Event lifecycle and safe integration link handling. Implem
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Authorized owner/editor can version and edit Event details/time with stale-write conflict handling; private defaults and server ACL are enforced.
+- [x] #1 Authorized owner/editor can version and edit Event details/time with stale-write conflict handling; private defaults and server ACL are enforced.
 - [ ] #2 Cancel, soft-delete, restore and series-level actions require explicit scope/confirmation, retain source-link safety and avoid cascade deletes.
 - [ ] #3 History records actor, version and lifecycle transitions with access filtering; Trash retention and restore comply with shared platform policy.
 - [ ] #4 Unlink from M03/M04 is explicit and preserves both canonical sources; canceling an Event does not mark a Plan/Activity complete or erase origin data.
@@ -114,5 +114,7 @@ Exact-source Quality follow-up for 06.15 source-link checkpoint: commit 6555a3a9
 
 
 06.20 exact-source follow-up: full authenticated Calendar E2E passed 18/18 desktop/mobile after splitting independent lifecycle actions across the existing two authenticated actor sessions; the 120-read/minute policy is unchanged. Latest source 8de44b2ab2a8b988f9ab1f1fbdc0cd89c59f16cb is pushed. Exact-source Quality #755 (run 51236882065) is pending with no jobs started yet. Task ACs remain open: M03/M04 unlink/sync semantics, complete role/race acceptance and independent review are outstanding.
+
+06.21 on 529910a710beda687d3c3dd6140ebbfe288bf894. AC1 reviewed by lifecycle_review. Migration 0308 merges independent fields under row lock and rejects overlapping time edits, stale completion and drafts crossing Trash. Uses immutable revision location at restore. Replay returns the original committed version. UI pins draft version and shows latest values on 409. Fresh PostgreSQL M05 11/11 including restore, editor and stale writes. Authenticated Calendar desktop + Pixel 7 20/20 including 409 and revoked editor denial. Build, lint, typecheck, requirements 18/18 and Vitest 336/336 with 3 workers passed. Initial parallel run timed out in 2 media/storage tests. AC2–5 await REV-0044..0046, explicit M03/M04 unlink and race coverage. Quality #755 passed on prior code and #756 is on the docs base only.
 <!-- SECTION:NOTES:END -->
 

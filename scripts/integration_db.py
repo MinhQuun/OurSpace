@@ -3947,6 +3947,21 @@ COMMIT;""",self.database)
                 'Stale edit','personal',NULL,false,'2028-03-01'::date,NULL,'Europe/Paris',
                 '2028-03-01 19:00'::timestamp,'2028-03-01 18:00Z'::timestamptz,60::smallint,
                 '2028-03-01 20:00'::timestamp,'2028-03-01 19:00Z'::timestamptz,60::smallint);""",self.database)
+        # Owner and editor opened revision 2. The editor changed details at v3.
+        # The owner's date change must preserve every editor field and move reminders.
+        moved = edit.replace(command, str(uuid.uuid4())).replace(f"'{event}',1,", f"'{event}',2,").replace("2028-03-01", "2028-03-02")
+        moved = moved[:-2] + """,'{"status":"confirmed","location":null}'::jsonb);"""
+        self.assertEqual(sql(moved,self.database),'4')
+        self.assertEqual(sql(f"SELECT title||'|'||description||'|'||location||'|'||status||'|'||start_date FROM couple_calendar.events WHERE id='{event}';",self.database),'Partner edit|Updated by editor|Gallery|tentative|2028-03-02')
+        self.assertEqual(sql(f"SELECT starts_at FROM couple_calendar.event_reminder_configs WHERE event_id='{event}';",self.database),'2028-03-02 18:00:00+00')
+        # Same stale time, different proposed date: reject instead of overwriting.
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(moved.replace("2028-03-02", "2028-03-03").replace("repeat('a',64)", "repeat('b',64)"),self.database)
+        rename = editor_edit.replace(editor_command,str(uuid.uuid4())).replace(f"'{event}',2,", f"'{event}',3,").replace("Partner edit","Latest title")
+        self.assertEqual(sql(rename,self.database),'5')
+        self.assertEqual(sql(moved,self.database),'4')
+        self.assertEqual(sql(f"SELECT title||'|'||version||'|'||start_date FROM couple_calendar.events WHERE id='{event}';",self.database),'Latest title|5|2028-03-02')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE source_id='{event}' AND event_type='calendar.event.edited';",self.database),'4')
         viewer_grant=str(uuid.uuid4())
         sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}'; INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{viewer_grant}','{event}','{owner}','{partner}','{space}','viewer');",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
@@ -3957,8 +3972,8 @@ COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.edit_calendar_event(repeat('b',64),'{uuid.uuid4()}','{event}',3,'Revoked','personal',NULL,false,'2028-03-01'::date,NULL,'Europe/Paris','2028-03-01 19:00'::timestamp,'2028-03-01 18:00Z'::timestamptz,60::smallint,'2028-03-01 20:00'::timestamp,'2028-03-01 19:00Z'::timestamptz,60::smallint);",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.calendar_event_attributes(repeat('b',64),'{event}');",self.database),'0')
-        complete = editor_edit.replace("repeat('b',64)", "repeat('a',64)").replace(editor_command,str(uuid.uuid4())).replace(f"'{event}',2,",f"'{event}',3,").replace('tentative','completed')
-        self.assertEqual(sql(complete,self.database),'4')
+        complete = editor_edit.replace("repeat('b',64)", "repeat('a',64)").replace(editor_command,str(uuid.uuid4())).replace(f"'{event}',2,",f"'{event}',5,").replace('tentative','completed').replace('Partner edit','Latest title').replace('2028-03-01','2028-03-02')
+        self.assertEqual(sql(complete,self.database),'6')
         self.assertEqual(sql(f"SELECT count(*) FROM couple_calendar.event_reminder_configs WHERE event_id='{event}' AND enabled;",self.database),'0')
         create = f"""SET ROLE {role}; SELECT app_internal.register_calendar_event_with_recurrence(repeat('a',64),'{uuid.uuid4()}',
             'Test place','personal',NULL,'confirmed',true,'2029-02-01',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'Park');"""
@@ -3967,6 +3982,20 @@ COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(create.replace("'Park'", "'Cafe'"),self.database)
         self.assertEqual(sql(f"SELECT snapshot->>'location' FROM couple_calendar.event_revisions WHERE event_id='{place}' AND revision=1;",self.database),'Park')
+        item = sql(f"SELECT app_internal.trash_calendar_event(repeat('a',64),'{uuid.uuid4()}','{place}',1,'event',true);",self.database)
+        sql(f"SELECT app_internal.restore_trashed_item(repeat('a',64),'{uuid.uuid4()}','{item}');",self.database)
+
+        def change_place(version, title, day, location):
+            details = json.dumps({"location": location, "status": "confirmed"})
+            return sql(f"""SET ROLE {role}; SELECT app_internal.edit_calendar_event(
+                repeat('a',64),'{uuid.uuid4()}','{place}',{version},'{title}','personal',NULL,true,
+                '{day}'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{details}'::jsonb);""",self.database)
+
+        with self.assertRaises(subprocess.CalledProcessError):
+            change_place(1, 'Before Trash', '2029-02-01', 'Park')
+        self.assertEqual(change_place(3, 'Restored', '2029-02-01', 'Cafe'), '4')
+        self.assertEqual(change_place(3, 'Test place', '2029-02-02', 'Park'), '5')
+        self.assertEqual(sql(f"SELECT title||'|'||location||'|'||start_date FROM couple_calendar.events WHERE id='{place}';",self.database),'Restored|Cafe|2029-02-02')
 
     def test_m05_calendar_preferences_are_private_versioned_and_idempotent(self):
         migrate(database=self.database); seed(self.database)

@@ -178,6 +178,16 @@
 
 - Full Calendar E2E recheck after the initial run hit the 120-per-minute per-account read ceiling in the long lifecycle test: the test now uses its already-authenticated second actor for independent Trash/restore and editor cancel/history actions. No runtime policy was changed. Fresh synthetic authenticated full Calendar suite passed 18/18 on desktop and Pixel 7; focused lifecycle passed 2/2. The 0307 M05 PostgreSQL suite passed 11/11; lint, typecheck, unit 336/336, requirements 18/18 and 122-route build pass.
 
-## 2026-12-23 — Exact-source Quality status
+## 2026-12-23 — Exact-source Quality status at dispatch
 
 Commit `8de44b2ab2a8b988f9ab1f1fbdc0cd89c59f16cb` is pushed and verified on GitHub master. Manual exact-source Quality #755 (run `51236882065`) is pending on this SHA; GitHub has not started its jobs. Earlier runs #753 and #754 remain in progress/queued on older checkpoints. Local authenticated full Calendar E2E passed 18/18 across desktop and Pixel 7 with the existing 120-read/minute policy unchanged. Stage 06 remains IN_PROGRESS; M08 reveal, M03/M04 source-driven sync, independent review, and remaining M05 contracts are open.
+
+## 06.21 — Chỉnh sửa từ hai phiên trên Event đơn
+
+[Quality #755](https://github.com/MinhQuun/OurSpace/actions/runs/51236882065) đạt trên `8de44b2ab2a8b988f9ab1f1fbdc0cd89c59f16cb`. #753 thất bại và #754 bị hủy. HEAD và master trên GitHub khớp `529910a710beda687d3c3dd6140ebbfe288bf894`. [Quality #756](https://github.com/MinhQuun/OurSpace/actions/runs/51251645549) đang chạy trên commit tài liệu này.
+
+Migration 0308 dùng phiên bản khi mở biểu mẫu để giữ cả hai thay đổi độc lập. Gửi lại lệnh trả về đúng phiên bản đã ghi. Khi hai người cùng sửa giờ, giao diện giữ bản nháp, hiển thị bản đã lưu và cho phép sửa từ bản đó. Một lần đưa vào Trash và khôi phục khiến bản nháp cũ hết hiệu lực. Hai người mở sau khi khôi phục vẫn có thể sửa các trường độc lập.
+
+Reviewer `lifecycle_review` đã kiểm tra lại trường hợp khôi phục. OS-W9FQ84 đạt AC1. AC2–5 còn mở. Stage 06 vẫn IN_PROGRESS, 13/18 task hoàn thành. REV-0044 đến REV-0051 đang mở. M03/M04, M06/M09 và M08 còn thiếu bằng chứng tích hợp.
+
+PostgreSQL M05 đạt 11/11. Playwright trên database tổng hợp mới đạt 20/20, gồm 10 desktop và 10 Pixel 7. Lint, typecheck, build và 18/18 kiểm thử yêu cầu đạt. Hai ca đọc HEIC và lưu trữ quá thời gian khi chạy nhiều lệnh đồng thời. Chạy lại toàn bộ Vitest với ba worker đạt 336/336. CI cho 0308 chưa chạy.

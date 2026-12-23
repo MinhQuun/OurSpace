@@ -92,7 +92,9 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
   const [feedback, setFeedback] = useState("");
   const [cancelPending, setCancelPending] = useState(false);
   const [trashPending, setTrashPending] = useState(false);
-  const [editingEvent, setEditingEvent] = useState(false);
+  // Detail refreshes (e.g. after sharing) must not advance an open draft's version.
+  const [editBase, setEditBase] = useState<CalendarEventDetail | null>(null);
+  const [editConflict, setEditConflict] = useState<CalendarEventDetail | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [sharingRevision, setSharingRevision] = useState(0);
   const [editLocation, setEditLocation] = useState("");
@@ -309,8 +311,9 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
     }
   }
 
-  function beginEventEdit() {
-    if (!event) return;
+  function beginEventEdit(event: CalendarEventDetail) {
+    setEditConflict(null);
+    editCommand.current = null;
     setEditTitle(event.title);
     setEditLocation(event.location ?? "");
     setEditCategory(event.category);
@@ -324,12 +327,13 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
     setEditStartOffset(event.start_offset_minutes?.toString() ?? "");
     setEditEndOffset(event.end_offset_minutes?.toString() ?? "");
     setEditWarning(null);
-    setEditingEvent(true);
+    setEditBase(event);
     setFeedback("");
   }
 
   async function saveEventEdit() {
-    if (!event || editPending) return;
+    const event = editBase;
+    if (!event || event.id !== eventId || editPending || editConflict) return;
     const startLocal = `${editStartDate}T${editStartTime}`;
     const endLocal = editEndTime ? `${editEndDate || editStartDate}T${editEndTime}` : undefined;
     const startOffsets = event.is_all_day ? [] : localOffsetChoices(startLocal, editTimeZone);
@@ -391,15 +395,35 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
         }),
       });
       if (!result.ok) {
-        if (result.status === 401 || result.status === 403) await refreshDetail();
-        setFeedback(result.status === 409
-          ? "Sự kiện đã được cập nhật ở nơi khác. Bản nháp của bạn vẫn còn; tải lại trước khi lưu."
-          : result.status === 403
-            ? "Quyền sửa sự kiện đã thay đổi."
-            : "Không lưu được thay đổi sự kiện. Hãy kiểm tra các trường và thử lại.");
+        if ([401, 403, 404].includes(result.status)) {
+          setEditBase(null);
+          await refreshDetail();
+          setFeedback("Quyền sửa sự kiện đã thay đổi.");
+        } else if (result.status === 409) {
+          const latest = await fetch(detailUrl, { cache: "no-store" });
+          if (!latest.ok) {
+            if ([401, 403, 404].includes(latest.status)) {
+              setEditBase(null);
+              setEvent(null);
+              setError(requestError(latest.status));
+              return;
+            }
+            throw new Error("Cannot read the current revision");
+          }
+          const { event: current } = await latest.json() as { event: CalendarEventDetail };
+          setEvent(current);
+          if (!current.can_manage || !["tentative", "confirmed"].includes(current.status)) {
+            setEditBase(null);
+            setFeedback("Sự kiện đã đổi trạng thái hoặc bạn không còn quyền chỉnh sửa. Thay đổi chưa được lưu.");
+          } else {
+            setEditConflict(current);
+          }
+        } else {
+          setFeedback("Không lưu được thay đổi sự kiện. Hãy kiểm tra các trường và thử lại.");
+        }
         return;
       }
-      setEditingEvent(false);
+      setEditBase(null);
       if (await refreshDetail()) setFeedback("Đã cập nhật sự kiện.");
     } catch {
       setFeedback("Chưa xác nhận được thay đổi. Hãy thử lưu lại.");
@@ -569,7 +593,7 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
             </details>
           )}
           {event.can_manage && ["tentative", "confirmed"].includes(event.status) && !event.recurrence_rule && (
-            editingEvent ? (
+            editBase?.id === eventId ? (
               <section className={styles.attendance} aria-labelledby="event-edit-title" onChangeCapture={() => setEditWarning(null)}>
                 <h2 id="event-edit-title">Chỉnh sửa sự kiện</h2>
                 <label className={styles.responseForm}>
@@ -672,13 +696,25 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
                   </>
                 )}
                 {editWarning && <ConflictWarning warning={editWarning} zone={editTimeZone} />}
-                <button type="button" disabled={editPending} onClick={() => void saveEventEdit()}>
+                {editConflict && (
+                  <div role="alert" className={styles.responseForm}>
+                    <strong>Sự kiện đã thay đổi. Bản nháp của bạn chưa được lưu.</strong>
+                    <p>Bản đã lưu: {editConflict.title} · {timingLabel(editConflict)}</p>
+                    <p>{choices.category[editConflict.category as keyof typeof choices.category]} · {editConflict.status === "confirmed" ? "Đã xác nhận" : "Dự kiến"}</p>
+                    <p>Địa điểm: {editConflict.location || "Chưa có"}</p>
+                    <p>Mô tả: {editConflict.description || "Chưa có"}</p>
+                    <button type="button" onClick={() => beginEventEdit(editConflict)}>
+                      Bỏ bản nháp và sửa từ bản đã lưu
+                    </button>
+                  </div>
+                )}
+                <button type="button" disabled={editPending || Boolean(editConflict)} onClick={() => void saveEventEdit()}>
                   {editPending ? "Đang lưu…" : editWarning ? "Vẫn lưu thay đổi" : "Lưu thay đổi"}
                 </button>
-                <button type="button" disabled={editPending} onClick={() => setEditingEvent(false)}>Bỏ chỉnh sửa</button>
+                <button type="button" disabled={editPending} onClick={() => { setEditBase(null); setEditConflict(null); }}>Bỏ chỉnh sửa</button>
               </section>
             ) : (
-              <button type="button" onClick={beginEventEdit}>Chỉnh sửa sự kiện</button>
+              <button type="button" onClick={() => beginEventEdit(event)}>Chỉnh sửa sự kiện</button>
             )
           )}
           {event.can_manage && ["tentative", "confirmed"].includes(event.status) && (

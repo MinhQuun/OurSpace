@@ -3,7 +3,9 @@
 **Ngày kiểm kê:** 2026-12-23 (Asia/Saigon)
 **Approved source:** `Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md`, M05 D01–D22, CC-01–CC-17, BR-M05, AC-M05-01–75, and Definition of Done.
 **Baseline:** `5938a8b1d9de3469830846608a1842a0669cf6e6` (before Stage06.8.1).
-**Latest pushed source:** `66eab9a292168112101c0764435a80e5a41292f9` includes 06.19 M01 Diary references, in addition to 06.18 M02 media references from Event Detail. Manual Quality #753 is pending on this exact SHA: https://github.com/MinhQuun/OurSpace/actions/runs/51231611198. Quality #752 is queued/running on `cb75e318d239c7a144f80496d3f797006f73d9bc`; Quality #751 passed on the preceding 06.17 checkpoint `7d200f2c64524dda6ec49d9fc65053f88bb9930a`.
+**Mốc đã đẩy.** [Quality #755](https://github.com/MinhQuun/OurSpace/actions/runs/51236882065) đạt trên `8de44b2ab2a8b988f9ab1f1fbdc0cd89c59f16cb`. #753 thất bại và #754 bị hủy. HEAD và master trên GitHub khớp `529910a710beda687d3c3dd6140ebbfe288bf894`. [Quality #756](https://github.com/MinhQuun/OurSpace/actions/runs/51251645549) đang chạy trên commit tài liệu này.
+
+Stage 06 đang thực hiện. Knowns có 13/18 task đã đóng. OS-W9FQ84, OS-C009W7, OS-4GVD4C, OS-MJG8JT và OS-0PVXTE còn mở. Review độc lập ghi nhận REV-0044 đến REV-0051. Xem [hồ sơ ngày 23/12](History/2026-12-23.md).
 **Implemented checkpoints:** `600a627c7aefe59870833b8e023c9be12304a656` (Anniversary source/UI; pushed and exact-source Quality #734 passed), pushed recurrence source `f3fc73a08fb252e8dd44d5c2862820265023fcba` (exact-source Quality #735 passed), and scoped edits `8d9fd937beced325777717b22e918704baadb3d4` ([Quality #736](https://github.com/MinhQuun/OurSpace/actions/runs/50767917442) passed).
 **Nature of this file:** implementation coverage/task audit, not an independent acceptance review or a formal defect finding.
 
@@ -71,3 +73,7 @@ The long lifecycle browser scenario exhausted the existing per-account 120/minut
 ## 2026-12-23 — Latest exact-source verification
 
 Latest source `8de44b2ab2a8b988f9ab1f1fbdc0cd89c59f16cb` is pushed to GitHub master. Exact-source Quality #755 (`51236882065`) is pending and has no jobs started yet. #753 is still running on older SHA `66eab9a…`; #754 is queued on `9892f189…`. The full local authenticated Calendar suite passed 18/18 desktop/mobile without changing the 120-read/minute policy. This does not satisfy independent review or close remaining source-driven M03/M04, M08 reveal, broader M05 contract and task acceptance gaps. Stage 06 remains IN_PROGRESS.
+
+## 06.21 — AC-M05-66 đến 68
+
+OS-W9FQ84 AC1 đạt sau kiểm tra độc lập trên Event đơn. Các trường hợp sửa khác trường, trùng giờ, thu hồi quyền khi đang sửa và thay đổi sau Restore đều đã có kiểm thử. PostgreSQL M05 đạt 11/11. Playwright trên database tổng hợp mới đạt 20/20, gồm 10 desktop và 10 Pixel 7. Lint, typecheck, build và 18/18 kiểm thử yêu cầu đạt. Hai ca đọc HEIC và lưu trữ quá thời gian khi chạy nhiều lệnh đồng thời. Chạy lại toàn bộ Vitest với ba worker đạt 336/336. CI cho 0308 chưa chạy.
