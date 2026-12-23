@@ -368,6 +368,10 @@ export class CoupleCalendarService {
       throw new AuthProviderError("invalid_input");
     }
 
+    const recurrence = input.recurrenceRule as RecurrenceRule | undefined;
+    if (recurrence?.endDate && recurrence.endDate < parameters[1])
+      throw new AuthProviderError("invalid_input");
+
     try {
       const result = await this.db.query<{ id: string }>(
         `SELECT app_internal.register_calendar_event_with_recurrence(
@@ -696,6 +700,8 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
           if (!event.start_local || !event.time_zone) return [];
           const timing = projectTime(
             occurrence.startDate, event.start_local, event.end_local, event.time_zone, series.recurrence_rule,
+            occurrence.originalDate === event.start_date
+              ? { start: event.start_offset_minutes, end: event.end_offset_minutes } : undefined,
           );
           if (!timing) return [];
           const { start, end } = timing;
@@ -1041,7 +1047,9 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
       const root = await this.detail(session, move.eventId);
       if (!root.can_manage) throw new AuthProviderError("denied");
       if (!root.recurrence_rule || !root.time_zone || !root.start_local || !root.end_local) throw invalid();
-      const timing = projectTime(move.startDate, root.start_local, root.end_local, root.time_zone, root.recurrence_rule);
+      const timing = projectTime(move.startDate, root.start_local, root.end_local, root.time_zone, root.recurrence_rule,
+        move.originalDate === root.start_date
+          ? { start: root.start_offset_minutes, end: root.end_offset_minutes } : undefined);
       if (!timing?.end) throw invalid();
       return {
         excludeId: move.eventId, original: move.originalDate,

@@ -4122,6 +4122,10 @@ COMMIT;""",self.database)
         changed_rule="'{\"frequency\":\"weekly\",\"interval\":2,\"weekdays\":[6],\"count\":4,\"dstGapPolicy\":\"skip\",\"dstFoldPolicy\":\"earlier\"}'::jsonb"
         with self.assertRaises(subprocess.CalledProcessError):
             sql(statement.replace(rule,changed_rule),self.database)
+        for ending in ('2026-06-05', '2026-02-30'):
+            invalid = json.dumps({"frequency":"weekly","interval":1,"endDate":ending})
+            with self.assertRaises(subprocess.CalledProcessError):
+                sql(statement.replace(command,str(uuid.uuid4())).replace(rule,"'"+invalid+"'::jsonb"),self.database)
         rows=json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(row_to_json(s)),'[]') FROM app_internal.list_calendar_event_recurrence(repeat('a',64),'2026-06-01'::date,'2026-06-30'::date) s;",self.database))
         self.assertEqual(len(rows),1)
         self.assertEqual(rows[0]['recurrence_rule']['frequency'],'weekly')

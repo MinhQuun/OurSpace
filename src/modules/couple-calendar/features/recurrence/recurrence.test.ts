@@ -61,6 +61,27 @@ describe("M05 recurrence identities and bounded expansion", () => {
     expect(rows.map((row) => row.startDate)).toEqual(["2026-06-01", "2026-06-02", "2026-06-03"]);
   });
 
+  it("seeks distant dates and preserves count boundaries and moved identities", () => {
+    const input = { seriesId: id, startDate: "1400-01-01", from: "2028-01-01", through: "2028-01-02" };
+    const rule = { frequency: "daily", interval: 1 } as const;
+    expect(expandRecurrence({ ...input, rule, exceptions: {
+      "1400-01-02": { startDate: "2028-01-01" },
+      "2028-01-02": { startDate: "2028-01-02", cancelled: true },
+    }}).map(row => row.originalDate)).toEqual(["1400-01-02", "2028-01-01"]);
+    expect(expandRecurrence({ ...input, rule: { ...rule, count: 1000 } })).toEqual([]);
+    expect(expandRecurrence({ ...input, rule: { frequency: "weekly", interval: 1, weekdays: [0, 6] } })
+      .map(row => row.startDate)).toEqual(["2028-01-01", "2028-01-02"]);
+    expect(expandRecurrence({ ...input, rule: { frequency: "custom", unit: "month", interval: 2 } })
+      .map(row => row.startDate)).toEqual(["2028-01-01"]);
+  });
+
+  it("does not count a monthly candidate before the series starts", () => {
+    const rows = expandRecurrence({ seriesId: id, startDate: "2026-01-28",
+      rule: { frequency: "monthly", interval: 1, dayOfMonth: 2, count: 1 },
+      from: "2026-01-01", through: "2026-03-31" });
+    expect(rows.map(row => row.startDate)).toEqual(["2026-02-02"]);
+  });
+
   it("validates finite bounds and custom intervals", () => {
     expect(validateRecurrenceRule({ frequency: "custom", unit: "week", interval: 2, weekdays: [2, 4], endDate: "2026-12-31" })).toBe(true);
     expect(validateRecurrenceRule({ frequency: "weekly", interval: 0 })).toBe(false);

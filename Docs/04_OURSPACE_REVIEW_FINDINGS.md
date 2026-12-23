@@ -159,8 +159,8 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 | REV-0046 | Mở lại Event không tải lịch sử và thiếu tác nhân | Stage 06 | MEDIUM | OPEN | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
 | REV-0047 | Hủy một lần rồi hủy cả chuỗi có thể trùng khóa outbox và ghi sai tác nhân | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
 | REV-0048 | Gửi lại lệnh hủy từ một mốc bị từ chối | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
-| REV-0049 | Ngày kết thúc có thể đứng trước ngày đầu và truy vấn ngắn vẫn duyệt từ đầu chuỗi | Stage 06 | MEDIUM | OPEN | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
-| REV-0050 | Chuyển giờ mùa hè có thể làm mất hoặc lệch lần lặp | Stage 06 | HIGH | OPEN | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0049 | Ngày kết thúc có thể đứng trước ngày đầu và truy vấn ngắn vẫn duyệt từ đầu chuỗi | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0050 | Chuyển giờ mùa hè có thể làm mất hoặc lệch lần lặp | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
 | REV-0051 | Chỉnh sửa theo phạm vi chưa áp dụng đủ ngày giờ và quy tắc | Stage 06 | MEDIUM | OPEN | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
 
 ## Nhật ký review
@@ -212,3 +212,5 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 - Local authenticated full Calendar E2E passed 18/18 across desktop and Pixel 7 after the fixture split. The `calendar_event_read=120/60s` application policy is unchanged. This is implementation evidence only: no finding status changed, and M08 reveal, M03/M04 sync contracts, independent review, and broader M05 acceptance remain open.
 
 Đã đẩy `a3e599581b2706586e2dd47abe6f2256d8c2a3ff` lên master và xác minh SHA đầy đủ bằng git ls-remote. [Quality #757](https://github.com/MinhQuun/OurSpace/actions/runs/51253202135) đang chờ chạy trên đúng commit.
+
+Đã đẩy `a0cef65a09aabfccc1e6de07ebbc9ecb44368e65` lên master và xác minh SHA bằng git ls-remote. [Quality #758](https://github.com/MinhQuun/OurSpace/actions/runs/51254014575) đang chờ chạy trên commit này. GitHub đã hủy #757 khi có lượt chạy mới cùng nhánh.

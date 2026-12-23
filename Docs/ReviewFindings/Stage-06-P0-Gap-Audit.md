@@ -85,3 +85,11 @@ OS-W9FQ84 AC1 đạt sau kiểm tra độc lập trên Event đơn. Các trườ
 06.22 trên a3e599581b2706586e2dd47abe6f2256d8c2a3ff. Reviewer recurrence_review chấp nhận REV-0044, REV-0047, REV-0048 sau khi đọc lại thay đổi. Migration 0309 chặn hủy chuỗi bằng lệnh Event đơn, dùng phiên bản chuỗi cho outbox, ghi đúng editor và kiểm tra lại quyền khi nhận lệnh cũ. PostgreSQL 1/1, Calendar lifecycle desktop và Pixel 7 2/2, Vitest M05 70/70, lint, typecheck và build đạt. Lệnh hủy từ mốc được gửi lại nguyên vẹn trả 200, thay ngày hoặc mã lệnh trả 400. Sau thu hồi quyền trả 403.
 
 REV-0045, REV-0046 và REV-0049 đến REV-0051 còn mở. Stage 06 vẫn IN_PROGRESS với 13/18 task hoàn thành. #756 đang chạy và #757 chờ chạy trên hai commit trước. CI cho 0309 chưa chạy.
+
+Đã đẩy `a0cef65a09aabfccc1e6de07ebbc9ecb44368e65` lên master và xác minh SHA bằng git ls-remote. [Quality #758](https://github.com/MinhQuun/OurSpace/actions/runs/51254014575) đang chờ chạy trên commit này. GitHub đã hủy #757 khi có lượt chạy mới cùng nhánh.
+
+## 06.23 — Giới hạn chuỗi và thời điểm chuyển giờ mùa hè
+
+06.23 trên `a0cef65a09aabfccc1e6de07ebbc9ecb44368e65`. Migration 0310 và API từ chối ngày kết thúc không hợp lệ. Chuỗi mở bắt đầu tính từ khoảng cần xem. Các lần bị dời được kiểm tra bằng ngày gốc. Khi giờ bắt đầu rơi vào khoảng trống DST, tùy chọn dịch giờ giữ nguyên độ dài theo giờ địa phương. Khi hai lần lặp cùng rơi vào 01:30 ngày 01/11/2026 tại New York, lần gốc giữ 06:30 UTC, lần dời về dùng 05:30 UTC theo quy tắc. Reviewer recurrence_review đã kiểm tra lại cả danh sách và cảnh báo trùng giờ. Vitest M05 74/74, PostgreSQL lịch lặp 1/1 và calendar.spec.ts desktop/Pixel 7 2/2 đạt. Lint, typecheck và build đạt. REV-0049 và REV-0050 được xác minh. OS-C009W7 đạt AC1, AC2, AC4 và AC5. AC3 còn mở cho REV-0051.
+
+Còn REV-0045, REV-0046 và REV-0051. Stage 06 vẫn IN_PROGRESS, 13/18 task đã đóng.

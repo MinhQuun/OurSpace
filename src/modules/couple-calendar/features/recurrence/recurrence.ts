@@ -51,58 +51,50 @@ function monthOccurrence(year: number, month: number, rule: RecurrenceRule, star
   return dateAt(year, month, Math.min(rule.dayOfMonth ?? startDay, lastDay));
 }
 
-function candidateAtIndex(start: string, rule: RecurrenceRule, index: number): string | null {
+function* occurrenceDates(start: string, rule: RecurrenceRule, from: string, through: string) {
+  const end = rule.endDate && rule.endDate < through ? rule.endDate : through;
+  if (end < start || end < from) return;
+  const unit = rule.frequency === "custom" ? rule.unit : {
+    daily: "day", weekly: "week", monthly: "month", yearly: "year",
+  }[rule.frequency];
   const origin = parts(start);
-  const step = rule.interval * index;
-  const frequency = rule.frequency === "custom" ? rule.unit : {
-    daily: "day", weekly: "week", monthly: "month", yearly: "year",
-  }[rule.frequency];
-  if (!frequency) return null;
-  if (frequency === "day") return dateAt(origin.year, origin.month - 1, origin.day + step);
-  if (frequency === "week") {
-    const days = [...new Set(rule.weekdays?.length ? rule.weekdays : [weekday(start)])].sort((a, b) => a - b);
-    const startWeek = Date.parse(`${start}T00:00:00Z`) - weekday(start) * DAY_MS;
-    const matches = days.map((day) => new Date(startWeek + (step * 7 + day) * DAY_MS).toISOString().slice(0, 10));
-    return matches[0] ?? null;
-  }
-  if (frequency === "month") {
-    const absoluteMonth = origin.year * 12 + origin.month - 1 + step;
-    return monthOccurrence(Math.floor(absoluteMonth / 12), absoluteMonth % 12, rule, origin.day);
-  }
-  if (frequency === "year") {
-    const year = origin.year + step;
-    return monthOccurrence(year, origin.month - 1, rule, origin.day);
-  }
-  return null;
-}
-
-function occurrenceDates(start: string, rule: RecurrenceRule, through: string) {
-  const output: string[] = [];
-  const frequency = rule.frequency === "custom" ? rule.unit : {
-    daily: "day", weekly: "week", monthly: "month", yearly: "year",
-  }[rule.frequency];
-  const startWeekday = weekday(start);
-  const weeklyDays = [...new Set(rule.weekdays?.length ? rule.weekdays : [startWeekday])].sort((a, b) => a - b);
-  const startWeek = Date.parse(`${start}T00:00:00Z`) - startWeekday * DAY_MS;
-  const maxIterations = 200_000;
-  for (let index = 0; index < maxIterations; index += 1) {
-    let candidate: string | null;
-    if (frequency === "week") {
-      const weeks = Math.floor(daysBetween(start, through) / 7) + 2;
-      const firstWeek = Math.floor(index / weeklyDays.length);
-      if (firstWeek >= weeks) break;
-      const day = weeklyDays[index % weeklyDays.length];
-      candidate = new Date(startWeek + (firstWeek * rule.interval * 7 + day) * DAY_MS).toISOString().slice(0, 10);
-      if (candidate < start) continue;
+  const firstDay = weekday(start);
+  const days = [...new Set(rule.weekdays ?? [firstDay])].sort((a, b) => a - b);
+  const period = (date: string) => {
+    const target = parts(date);
+    const years = target.year - origin.year;
+    const distance = unit === "year" ? years
+      : unit === "month" ? years * 12 + target.month - origin.month
+      : unit === "week" ? (daysBetween(start, date) + firstDay) / 7
+      : daysBetween(start, date);
+    return Math.max(0, Math.floor(distance / rule.interval));
+  };
+  const last = period(end);
+  // A finite count is capped at 1000. Count only actual dates (some months
+  // have no fifth weekday). Open series can jump directly to the visible period.
+  let remaining = rule.count ?? Infinity;
+  for (let index = rule.count ? 0 : period(from); index <= last; index++) {
+    const step = index * rule.interval;
+    if (unit === "week") {
+      for (const day of days) {
+        const offset = 7 * step + day - firstDay;
+        if (offset < 0) continue;
+        if (offset > daysBetween(start, end)) return;
+        const candidate = dateAt(origin.year, origin.month - 1, origin.day + offset);
+        if (candidate >= from) yield candidate;
+        if (--remaining === 0) return;
+      }
     } else {
-      candidate = candidateAtIndex(start, rule, index);
-      if (!candidate) continue;
+      const month = origin.year * 12 + origin.month - 1 + (unit === "year" ? 12 * step : step);
+      const candidate = unit === "day"
+        ? dateAt(origin.year, origin.month - 1, origin.day + step)
+        : monthOccurrence(Math.floor(month / 12), month % 12, rule, origin.day);
+      if (!candidate || candidate < start) continue;
+      if (candidate > end) return;
+      if (candidate >= from) yield candidate;
+      if (--remaining === 0) return;
     }
-    if (candidate > through || (rule.endDate && candidate > rule.endDate)) break;
-    output.push(candidate);
-    if (rule.count !== undefined && output.length >= rule.count) break;
   }
-  return output;
 }
 
 export function validateRecurrenceRule(value: unknown): value is RecurrenceRule {
@@ -141,23 +133,24 @@ export function expandRecurrence(input: {
 }): RecurrenceOccurrence[] {
   if (!validDate(input.startDate) || !validDate(input.from) || !validDate(input.through) || input.through < input.from || !validateRecurrenceRule(input.rule)) return [];
   const limit = Math.max(1, Math.min(input.limit ?? 1000, 1000));
-  // A moved occurrence keeps the original recurrence identity, even before the series start.
-  let lastOriginal = input.through;
+  const rows: RecurrenceOccurrence[] = [];
+  const add = (originalDate: string, startDate: string) => rows.push({
+    identity: `${input.seriesId}:${originalDate}`, seriesId: input.seriesId, originalDate, startDate,
+  });
+  // Check moved-in dates individually so one distant exception cannot widen the scan.
   for (const [original, change] of Object.entries(input.exceptions ?? {})) {
-    if (!change.cancelled && change.startDate >= input.from && change.startDate <= input.through &&
-        original > lastOriginal && validDate(original)) lastOriginal = original;
+    if (change.cancelled || change.startDate < input.from || change.startDate > input.through ||
+        !validDate(original) || (original >= input.from && original <= input.through)) continue;
+    if (!occurrenceDates(input.startDate, input.rule, original, original).next().done)
+      add(original, change.startDate);
   }
-  const candidates = occurrenceDates(input.startDate, input.rule, lastOriginal);
-  return candidates.flatMap((originalDate) => {
-    const exception = input.exceptions?.[originalDate];
-    if (exception?.cancelled) return [];
-    const startDate = exception?.startDate ?? originalDate;
-    if (startDate < input.from || startDate > input.through) return [];
-    return [{
-      identity: `${input.seriesId}:${originalDate}`,
-      seriesId: input.seriesId,
-      originalDate,
-      startDate,
-    }];
-  }).slice(0, limit);
+  let visible = 0;
+  for (const original of occurrenceDates(input.startDate, input.rule, input.from, input.through)) {
+    const change = input.exceptions?.[original];
+    const date = change?.startDate ?? original;
+    if (change?.cancelled || date < input.from || date > input.through) continue;
+    add(original, date);
+    if (++visible >= limit) break;
+  }
+  return rows.sort((a, b) => a.originalDate.localeCompare(b.originalDate)).slice(0, limit);
 }

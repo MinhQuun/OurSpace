@@ -337,6 +337,22 @@ describe("M05 canonical Event service", () => {
     expect(folded.map((event) => event.start_at?.toISOString())).toEqual(["2026-10-25T05:30:00.000Z", "2026-11-01T06:30:00.000Z"]);
   });
 
+  it("uses the saved fold only for the original first occurrence, even when another moves onto it", async () => {
+    query.mockResolvedValueOnce({ rows: [] });
+    query.mockResolvedValueOnce({ rows: [{
+      id: eventId, event_id: eventId, start_date: "2026-11-01", start_local: "2026-11-01 01:30:00",
+      start_offset_minutes: -300, end_local: null, is_all_day: false, time_zone: "America/New_York",
+      recurrence_rule: { frequency: "weekly", interval: 1, count: 2, dstFoldPolicy: "earlier", dstGapPolicy: "skip" },
+      exceptions: { "2026-11-08": { startDate: "2026-11-01" } },
+    }] });
+    query.mockResolvedValueOnce({ rows: [] });
+    const rows = await service.list("A".repeat(43), "2026-11-01", "2026-11-01");
+    expect(rows.map(row => [row.original_start_date, row.start_at?.toISOString()])).toEqual([
+      ["2026-11-01", "2026-11-01T06:30:00.000Z"],
+      ["2026-11-08", "2026-11-01T05:30:00.000Z"],
+    ]);
+  });
+
   it("reads a permission-filtered Event detail with its participant responses", async () => {
     const attendee = {
       participant_id: "10000000-0000-4000-8000-000000000001",

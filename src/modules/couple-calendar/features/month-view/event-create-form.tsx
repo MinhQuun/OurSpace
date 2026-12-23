@@ -126,11 +126,13 @@ export default function EventCreateForm({
   const preview = useMemo(() => {
     if (!recurrenceRule) return [];
     try {
-      return previewSeries(kind === "all_day" ? startDate : startLocal, endLocal, timeZone, recurrenceRule);
+      return previewSeries(kind === "all_day" ? startDate : startLocal, endLocal, timeZone, recurrenceRule, {
+        start: startChoice, end: endChoice,
+      });
     } catch {
       return [];
     }
-  }, [recurrenceRule, kind, startDate, startLocal, endLocal, timeZone]);
+  }, [recurrenceRule, kind, startDate, startLocal, endLocal, timeZone, startChoice, endChoice]);
 
   function changed() {
     setWarning(null);

@@ -212,8 +212,15 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     const retryResult = await retryResponse.json() as { event: { id: string } };
     expect(retryResult.event.id).toBe(acceptedEventId);
     await expect(page.getByRole("list").getByText(retryTitle, { exact: true })).toBeVisible();
+    const invalidEnd = await context.request.post("http://127.0.0.1:3103/api/calendar/events", {
+      headers: { origin: "http://127.0.0.1:3103" },
+      data: { commandId: randomUUID(), title: "Invalid bounds", category: "personal",
+        timing: { kind: "all_day", startDate: "2028-01-01" },
+        recurrenceRule: { frequency: "daily", interval: 1, endDate: "2027-12-31" } },
+    });
+    expect(invalidEnd.status()).toBe(400);
     const dstSeries = await db.query<{ id: string }>(
-      "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'DST gap series','personal',NULL,'confirmed',false,'2026-03-01'::date,NULL,'America/New_York','2026-03-01T02:30'::timestamp,'2026-03-01T07:30:00Z'::timestamptz,-300::smallint,NULL,NULL,NULL,'{\"frequency\":\"weekly\",\"interval\":1,\"weekdays\":[0],\"count\":2,\"dstGapPolicy\":\"shift_forward\",\"dstFoldPolicy\":\"later\"}'::jsonb) AS id",
+      "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'DST gap series','personal',NULL,'confirmed',false,'2026-03-01'::date,NULL,'America/New_York','2026-03-01T02:30'::timestamp,'2026-03-01T07:30:00Z'::timestamptz,-300::smallint,'2026-03-01T03:30'::timestamp,'2026-03-01T08:30:00Z'::timestamptz,-300::smallint,'{\"frequency\":\"weekly\",\"interval\":1,\"weekdays\":[0],\"count\":2,\"dstGapPolicy\":\"shift_forward\",\"dstFoldPolicy\":\"later\"}'::jsonb) AS id",
       [hashes[0], randomUUID()],
     );
     privateEventIds.push(dstSeries.rows[0].id);
@@ -222,12 +229,13 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     );
     const dstResponseBody = await dstResponse.text();
     expect(dstResponse.status(), dstResponseBody).toBe(200);
-    const dstBody = JSON.parse(dstResponseBody) as { events?: Array<{ id: string; start_local?: string; start_at?: string; start_offset_minutes?: number }> };
+    const dstBody = JSON.parse(dstResponseBody) as { events?: Array<{ id: string; end_local: string; start_local?: string; start_at?: string; start_offset_minutes?: number }> };
     const dstOccurrences = dstBody.events?.filter((event) => event.id === dstSeries.rows[0].id) ?? [];
     expect(dstOccurrences.map((event) => [event.start_local, event.start_at, event.start_offset_minutes])).toEqual([
       ["2026-03-01T02:30:00", "2026-03-01T07:30:00.000Z", -300],
       ["2026-03-08T03:30:00", "2026-03-08T07:30:00.000Z", -240],
     ]);
+    expect(dstOccurrences.map(event => event.end_local)).toEqual(["2026-03-01T03:30:00", "2026-03-08T04:30:00"]);
     const monthEndSeries = await db.query<{ id: string }>(
       "SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'Month end','personal',NULL,'confirmed',true,'2026-01-31'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{\"frequency\":\"monthly\",\"interval\":1,\"dayOfMonth\":31,\"count\":5}'::jsonb) AS id",
       [hashes[0], randomUUID()],
@@ -266,6 +274,17 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
       [hashes[0], randomUUID()],
     );
     privateEventIds.push(foldSeries.rows[0].id);
+    const firstFold = await db.query<{ id: string }>(
+      `SELECT app_internal.register_calendar_event_with_recurrence($1,$2,'First fold','personal',NULL,'confirmed',
+         false,'2026-11-01',NULL,'America/New_York','2026-11-01 01:30','2026-11-01 06:30Z',-300::smallint,
+         NULL,NULL,NULL,'{"frequency":"weekly","interval":1,"count":2,"dstGapPolicy":"skip","dstFoldPolicy":"earlier"}'::jsonb) AS id`,
+      [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(firstFold.rows[0].id);
+    await db.query(
+      "SELECT app_internal.set_calendar_event_occurrence_scope($1,$2,$3,'2026-11-08','this_occurrence','2026-11-01',false)",
+      [hashes[0], randomUUID(), firstFold.rows[0].id],
+    );
     const foldResponse = await context.request.get(
       "http://127.0.0.1:3103/api/calendar/events?from=2026-10-25&through=2026-11-01",
     );
@@ -273,6 +292,10 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     expect(foldBody.events?.filter((event) => event.id === foldSeries.rows[0].id).map((event) => [event.start_local, event.start_at, event.start_offset_minutes])).toEqual([
       ["2026-10-25T01:30:00", "2026-10-25T05:30:00.000Z", -240],
       ["2026-11-01T01:30:00", "2026-11-01T06:30:00.000Z", -300],
+    ]);
+    expect(foldBody.events?.filter(event => event.id === firstFold.rows[0].id)).toMatchObject([
+      { original_start_date: "2026-11-01", start_local: "2026-11-01T01:30:00", start_at: "2026-11-01T06:30:00.000Z", start_offset_minutes: -300 },
+      { original_start_date: "2026-11-08", start_local: "2026-11-01T01:30:00", start_at: "2026-11-01T05:30:00.000Z", start_offset_minutes: -240 },
     ]);
     const savedSeries = await db.query<{ frequency: string; count: number }>(
       "SELECT recurrence_rule->>'frequency' AS frequency,(recurrence_rule->>'count')::int AS count FROM couple_calendar.event_series WHERE event_id=$1",
