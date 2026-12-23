@@ -67,3 +67,7 @@ Authenticated search/export on the 06.19 source found that multiple references t
 ## 2026-12-23 — Full Calendar E2E recheck
 
 The long lifecycle browser scenario exhausted the existing per-account 120/minute Calendar read budget. The regression fixture now uses the second authenticated actor for independent Trash/restore and editor cancellation/history actions. The production budget remains unchanged. Full authenticated M05 Calendar E2E passed 18/18 desktop/mobile, and full PostgreSQL M05 passed 11/11. This closes only the test fixture issue; no remaining acceptance gaps are closed by this evidence.
+
+## 2026-12-23 — Latest exact-source verification
+
+Latest source `8de44b2ab2a8b988f9ab1f1fbdc0cd89c59f16cb` is pushed to GitHub master. Exact-source Quality #755 (`51236882065`) is pending and has no jobs started yet. #753 is still running on older SHA `66eab9a…`; #754 is queued on `9892f189…`. The full local authenticated Calendar suite passed 18/18 desktop/mobile without changing the 120-read/minute policy. This does not satisfy independent review or close remaining source-driven M03/M04, M08 reveal, broader M05 contract and task acceptance gaps. Stage 06 remains IN_PROGRESS.

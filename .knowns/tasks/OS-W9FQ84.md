@@ -16,7 +16,7 @@ labels:
   - desktop
   - mobile
 createdAt: '2026-12-21T04:09:17.899Z'
-updatedAt: '2026-12-23T03:20:24.954Z'
+updatedAt: '2026-12-23T03:24:30.045Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -110,5 +110,9 @@ Exact-source Quality follow-up for 06.15 source-link checkpoint: commit 6555a3a9
 
 
 06.20 full authenticated M05 browser regression on 0307 source: `e2e/couple-calendar/` passed 18/18 desktop/mobile, including lifecycle cancel, history, Trash/restore, source links, search/export, attendance, recurrence, reminders, conflicts and preferences. The consolidated lifecycle scenario splits independent owner/editor actions across its two authenticated sessions so the intended 120 Calendar reads per minute per account remains under policy. PostgreSQL M05 passed 11/11. Broader source-driven M03/M04 sync, full concurrency/revoke matrix, independent review and exact-source Quality remain open; task stays in progress.
+
+
+
+06.20 exact-source follow-up: full authenticated Calendar E2E passed 18/18 desktop/mobile after splitting independent lifecycle actions across the existing two authenticated actor sessions; the 120-read/minute policy is unchanged. Latest source 8de44b2ab2a8b988f9ab1f1fbdc0cd89c59f16cb is pushed. Exact-source Quality #755 (run 51236882065) is pending with no jobs started yet. Task ACs remain open: M03/M04 unlink/sync semantics, complete role/race acceptance and independent review are outstanding.
 <!-- SECTION:NOTES:END -->
 

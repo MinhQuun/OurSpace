@@ -8,7 +8,7 @@ labels:
   - M05
   - P0
 createdAt: '2026-12-21T09:32:36.312Z'
-updatedAt: '2026-12-23T03:20:28.525Z'
+updatedAt: '2026-12-23T03:24:26.171Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -75,5 +75,9 @@ Push/Quality evidence: commit `9892f18992755879b4ebb63e76e4f2a0500e3034` was fas
 
 
 Full M05 verification after the 06.20 outbox fix: authenticated Calendar suite passed 18/18 across desktop and Pixel 7, including lifecycle, attendance, recurrence, reminders, conflicts, search/export, and M01/M02/M03/M04 references. The existing `calendar_event_read=120/60s` policy was kept. The long combined lifecycle E2E now distributes independent actions across its two authenticated test accounts, avoiding the test exhausting one actor's budget. No production rate-limit change was made. AC2/AC3 remain open.
+
+
+
+06.20 exact-source follow-up: commit 8de44b2ab2a8b988f9ab1f1fbdc0cd89c59f16cb is pushed and verified on GitHub master. Manual Quality #755 (run 51236882065) is pending on this exact SHA; GitHub reports no jobs started yet. Quality #753 is still in progress on older 66eab9a… and #754 is queued on 9892f189…. Local authenticated full Calendar E2E passed 18/18 desktop/mobile with the existing 120-read/minute policy unchanged. AC1 remains checked; AC2 still lacks the M08 reveal source API/schema and AC3 still needs M06/M09/M10 contract proof. No review/finding closure or Stage 06 completion is claimed.
 <!-- SECTION:NOTES:END -->
 

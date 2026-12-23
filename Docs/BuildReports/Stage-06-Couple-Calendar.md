@@ -177,3 +177,7 @@
 
 
 - Full Calendar E2E recheck after the initial run hit the 120-per-minute per-account read ceiling in the long lifecycle test: the test now uses its already-authenticated second actor for independent Trash/restore and editor cancel/history actions. No runtime policy was changed. Fresh synthetic authenticated full Calendar suite passed 18/18 on desktop and Pixel 7; focused lifecycle passed 2/2. The 0307 M05 PostgreSQL suite passed 11/11; lint, typecheck, unit 336/336, requirements 18/18 and 122-route build pass.
+
+## 2026-12-23 — Exact-source Quality status
+
+Commit `8de44b2ab2a8b988f9ab1f1fbdc0cd89c59f16cb` is pushed and verified on GitHub master. Manual exact-source Quality #755 (run `51236882065`) is pending on this SHA; GitHub has not started its jobs. Earlier runs #753 and #754 remain in progress/queued on older checkpoints. Local authenticated full Calendar E2E passed 18/18 across desktop and Pixel 7 with the existing 120-read/minute policy unchanged. Stage 06 remains IN_PROGRESS; M08 reveal, M03/M04 source-driven sync, independent review, and remaining M05 contracts are open.

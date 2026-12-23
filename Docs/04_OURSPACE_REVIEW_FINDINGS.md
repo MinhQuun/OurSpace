@@ -189,3 +189,8 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 
 - The complete authenticated Calendar suite initially hit the existing 120 reads/minute per-account budget in one long combined lifecycle test. The test now assigns separate Trash/restore and editor cancel/history work to its existing second authenticated actor. Product rate limits remain unchanged. Full Calendar desktop/mobile E2E passed 18/18; full M05 PostgreSQL passed 11/11; unit 336/336, requirements 18/18, lint, typecheck and production build (122 routes) passed.
 - Quality #754 is still queued on `9892f18992755879b4ebb63e76e4f2a0500e3034`; this small E2E-only adjustment will need a new exact-source run after push. Stage 06 remains open.
+
+## 2026-12-23 — Stage 06 exact-source E2E fixture checkpoint
+
+- Commit `8de44b2ab2a8b988f9ab1f1fbdc0cd89c59f16cb` is pushed and verified on GitHub master. Exact-source Quality #755 is pending on this SHA; GitHub has not started its jobs yet. Quality #753 remains in progress on the earlier `66eab9a…` SHA, and #754 is queued on `9892f189…`.
+- Local authenticated full Calendar E2E passed 18/18 across desktop and Pixel 7 after the fixture split. The `calendar_event_read=120/60s` application policy is unchanged. This is implementation evidence only: no finding status changed, and M08 reveal, M03/M04 sync contracts, independent review, and broader M05 acceptance remain open.
