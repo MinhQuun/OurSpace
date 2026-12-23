@@ -180,3 +180,6 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 
 - Search/export E2E exposed `outbox_source_module_source_id_source_revision_event_type_key` collisions when two different linked resources belonged to one Event. Migration 0307 keys each M05 link/unlink outbox row by its reference ID; Event audit resource identity remains unchanged.
 - PostgreSQL M05 passed 11/11 and authenticated desktop/mobile search/source-link E2E passed 8/8. The regression now asserts separate outbox records for two links and two unlinks on one Event. This is local verification; Stage 06 findings and task families remain open pending their actual M03/M04 source-sync contracts, M08 reveal support, independent review, and exact-source Quality.
+
+
+- Push follow-up: `9892f18992755879b4ebb63e76e4f2a0500e3034` is verified on GitHub master. Exact-source Quality #754 is queued behind #753: https://github.com/MinhQuun/OurSpace/actions/runs/51234001376. Stage 06 remains open.

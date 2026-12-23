@@ -8,7 +8,7 @@ labels:
   - M05
   - P0
 createdAt: '2026-12-21T09:32:36.312Z'
-updatedAt: '2026-12-23T03:01:37.796Z'
+updatedAt: '2026-12-23T03:04:25.667Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -63,5 +63,11 @@ M05 06.18 local implementation on top of pushed `7d200f2c64524dda6ec49d9fc65053f
 
 
 06.20 outbox/source-link regression on the 06.19 base: authenticated E2E search/export created M04 and M01 links for one Event and exposed a uniqueness collision because link outbox identity used the Event ID and version. Added migration 0307 to key linked/unlinked outbox events by link ID, preserving Event IDs in audit records. Expanded `search.spec.ts` asserts two independent linked outbox events and two independent unlink events for the same Event, while M01 revoke/search/export redaction still hold. Full M05 PostgreSQL passed 11/11; authenticated search plus source-links E2E passed 8/8 (desktop/mobile); all unit 336, requirements 18, lint, typecheck, and 122-route build passed. This strengthens AC1 and search/export evidence, but AC2 remains open without the actual M08 reveal API/schema and AC3 remains open without M06/M09 contracts and broader cross-module tests. Stage 06 remains in progress.
+
+
+
+
+
+Push/Quality evidence: commit `9892f18992755879b4ebb63e76e4f2a0500e3034` was fast-forward pushed to origin/master and fetched from GitHub. Manual exact-source Quality #754 is queued on that exact SHA behind in-progress #753: https://github.com/MinhQuun/OurSpace/actions/runs/51234001376. Local AC1/search-export source projection tests still pass; AC2/AC3 stay open.
 <!-- SECTION:NOTES:END -->
 
