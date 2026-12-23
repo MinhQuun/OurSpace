@@ -791,7 +791,11 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
         through: input.originalDate,
         limit: 1,
       }).some((occurrence) => occurrence.originalDate === input.originalDate);
-      if (!isOccurrence) throw new AuthProviderError("invalid_input");
+      // Truncation removes the original date. SQL checks the receipt under lock
+      // and rejects any new command past the current boundary.
+      const possibleRetry = input.scope === "this_and_following" && input.cancelled &&
+        root.recurrence_rule.endDate !== undefined && input.originalDate > root.recurrence_rule.endDate;
+      if (!isOccurrence && !possibleRetry) throw new AuthProviderError("invalid_input");
       await this.db.query(
         "SELECT app_internal.set_calendar_event_occurrence_scope($1,$2,$3,$4::date,$5,$6::date,$7)",
         [tokenHash, input.commandId, eventId, input.originalDate, input.scope, input.overrideStartDate ?? null, input.cancelled],

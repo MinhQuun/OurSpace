@@ -4150,6 +4150,19 @@ COMMIT;""",self.database)
         self.assertEqual(sql(whole,self.database),'t')
         self.assertEqual(sql(whole,self.database),'t')
         self.assertEqual(sql(f"SELECT status FROM couple_calendar.events WHERE id='{event}';",self.database),'cancelled')
+        # A single cancellation and an entire-series cancellation share the same
+        # outbox event type, even when the Event itself is still at version 1.
+        fresh = sql(statement.replace(command, str(uuid.uuid4())),self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SELECT app_internal.cancel_calendar_event(repeat('a',64),gen_random_uuid(),'{fresh}',1,'event',true);",self.database)
+        first = whole.replace(event,fresh).replace(whole_command,str(uuid.uuid4())).replace('entire_series','this_occurrence')
+        last = whole.replace(event,fresh).replace(whole_command,str(uuid.uuid4())).replace('2026-06-13','2026-06-20')
+        self.assertEqual(sql(first,self.database),'t')
+        self.assertEqual(sql(last,self.database),'t')
+        self.assertEqual(sql(last,self.database),'t')
+        self.assertEqual(sql(f"SELECT array_agg(source_revision ORDER BY source_revision) FROM app_internal.outbox WHERE source_id='{fresh}' AND event_type='calendar.event.occurrence_scope';",self.database),'{2,3}')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(following.replace(following_command,str(uuid.uuid4())),self.database)
 
     def test_m01_diary_timeline_sharing_history_and_lifecycle(self):
         migrate(database=self.database)

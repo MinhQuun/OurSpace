@@ -191,3 +191,11 @@ Migration 0308 dùng phiên bản khi mở biểu mẫu để giữ cả hai tha
 Reviewer `lifecycle_review` đã kiểm tra lại trường hợp khôi phục. OS-W9FQ84 đạt AC1. AC2–5 còn mở. Stage 06 vẫn IN_PROGRESS, 13/18 task hoàn thành. REV-0044 đến REV-0051 đang mở. M03/M04, M06/M09 và M08 còn thiếu bằng chứng tích hợp.
 
 PostgreSQL M05 đạt 11/11. Playwright trên database tổng hợp mới đạt 20/20, gồm 10 desktop và 10 Pixel 7. Lint, typecheck, build và 18/18 kiểm thử yêu cầu đạt. Hai ca đọc HEIC và lưu trữ quá thời gian khi chạy nhiều lệnh đồng thời. Chạy lại toàn bộ Vitest với ba worker đạt 336/336. CI cho 0308 chưa chạy.
+
+Đã đẩy `a3e599581b2706586e2dd47abe6f2256d8c2a3ff` lên master và xác minh SHA đầy đủ bằng git ls-remote. [Quality #757](https://github.com/MinhQuun/OurSpace/actions/runs/51253202135) đang chờ chạy trên đúng commit.
+
+## 06.22 — Hủy lịch lặp theo phạm vi
+
+06.22 trên a3e599581b2706586e2dd47abe6f2256d8c2a3ff. Reviewer recurrence_review chấp nhận REV-0044, REV-0047, REV-0048 sau khi đọc lại thay đổi. Migration 0309 chặn hủy chuỗi bằng lệnh Event đơn, dùng phiên bản chuỗi cho outbox, ghi đúng editor và kiểm tra lại quyền khi nhận lệnh cũ. PostgreSQL 1/1, Calendar lifecycle desktop và Pixel 7 2/2, Vitest M05 70/70, lint, typecheck và build đạt. Lệnh hủy từ mốc được gửi lại nguyên vẹn trả 200, thay ngày hoặc mã lệnh trả 400. Sau thu hồi quyền trả 403.
+
+REV-0045, REV-0046 và REV-0049 đến REV-0051 còn mở. Stage 06 vẫn IN_PROGRESS với 13/18 task hoàn thành. #756 đang chạy và #757 chờ chạy trên hai commit trước. CI cho 0309 chưa chạy.

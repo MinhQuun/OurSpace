@@ -251,6 +251,14 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
   async function saveOccurrence() {
     if (!event || !occurrenceDate || pending) return;
     const scope = cancelThisOccurrence || editOccurrenceDetails ? occurrenceScope : "this_occurrence";
+    if (cancelThisOccurrence) {
+      const message = {
+        this_occurrence: "Chỉ hủy lần lặp ngày " + occurrenceDate + "?",
+        this_and_following: "Hủy từ ngày " + occurrenceDate + " và mọi lần sau, kể cả những lần đã dời? Các lần trước đó vẫn được giữ.",
+        entire_series: "Hủy toàn bộ chuỗi, kể cả những lần đã chỉnh riêng? Lịch sử và dữ liệu nguồn vẫn được giữ.",
+      };
+      if (!window.confirm(message[scope])) return;
+    }
     const fingerprint = `${occurrenceDate}|${occurrenceStartDate}|${cancelThisOccurrence}|${editOccurrenceDetails}|${occurrenceTitle}|${occurrenceDescription}|${scope}`;
     if (occurrenceCommand.current?.fingerprint !== fingerprint)
       occurrenceCommand.current = { fingerprint, commandId: window.crypto.randomUUID() };
@@ -717,7 +725,7 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
               <button type="button" onClick={() => beginEventEdit(event)}>Chỉnh sửa sự kiện</button>
             )
           )}
-          {event.can_manage && ["tentative", "confirmed"].includes(event.status) && (
+          {!event.recurrence_rule && event.can_manage && ["tentative", "confirmed"].includes(event.status) && (
             <button type="button" disabled={cancelPending} onClick={() => void cancelEvent()}>
               {cancelPending ? "Đang hủy…" : "Hủy sự kiện"}
             </button>
@@ -735,16 +743,19 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
               eventId={eventId} date={occurrenceDate ?? event.start_date} allDay={event.is_all_day}
               defaultOffsets={calendarPreferences.default_reminder_offsets} />
           )}
-          {occurrenceDate && event.recurrence_rule && event.can_manage && (
+          {!occurrenceDate && event.recurrence_rule && event.can_manage && ["tentative", "confirmed"].includes(event.status) && (
+            <p>Để sửa hoặc hủy lịch lặp, hãy mở một lần lặp trên lịch và chọn phạm vi thay đổi.</p>
+          )}
+          {occurrenceDate && event.recurrence_rule && event.can_manage && ["tentative", "confirmed"].includes(event.status) && (
             <section className={styles.attendance} aria-labelledby="occurrence-edit-title" onChangeCapture={() => setMoveWarning(null)}>
               <h2 id="occurrence-edit-title">Occurrence của chuỗi lặp</h2>
               <p>Ngày đang chọn: {occurrenceDate}. Khi đổi ngày, thao tác chỉ áp dụng cho occurrence này.</p>
               <label className={styles.responseForm}>
                 Ngày mới cho occurrence
-                <input type="date" value={occurrenceStartDate} disabled={cancelThisOccurrence || pending !== null} onChange={(change) => setOccurrenceStartDate(change.target.value)} />
+                <input type="date" value={occurrenceStartDate} disabled={cancelThisOccurrence || editOccurrenceDetails || pending !== null} onChange={(change) => setOccurrenceStartDate(change.target.value)} />
               </label>
               <label className={styles.responseForm + " " + styles.occurrenceToggle}>
-                <input type="checkbox" checked={cancelThisOccurrence} disabled={pending !== null} onChange={(change) => setCancelThisOccurrence(change.target.checked)} />
+                <input type="checkbox" checked={cancelThisOccurrence} disabled={pending !== null} onChange={(change) => { setCancelThisOccurrence(change.target.checked); setEditOccurrenceDetails(false); setOccurrenceScope("this_occurrence"); }} />
                 Hủy recurrence
               </label>
               <label className={styles.responseForm + " " + styles.occurrenceToggle}>
