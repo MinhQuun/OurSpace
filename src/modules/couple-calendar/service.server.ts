@@ -12,6 +12,26 @@ import { InvalidCalendarTimeError, resolveLocalDateTime } from "./time";
 import { projectTime } from "./features/recurrence/preview";
 import { expandRecurrence, validateRecurrenceRule, type RecurrenceRule } from "./features/recurrence/recurrence";
 
+type OccurrenceClock = { start: string; end: string | null };
+
+function isClock(value: unknown): value is OccurrenceClock {
+  const clock = (text: unknown) => typeof text === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(text);
+  return object(value) && onlyKeys(value, ["start", "end"]) &&
+    clock(value.start) && (value.end === null || clock(value.end));
+}
+
+function atClock(local: string, time?: string | null) {
+  return time ? local.slice(0, 10) + "T" + time : local;
+}
+
+function originalOffsets(event: CalendarEvent, original: string, clock?: OccurrenceClock | null) {
+  if (original !== event.start_date) return undefined;
+  return {
+    start: !clock || clock.start === event.start_local?.slice(11, 16) ? event.start_offset_minutes : null,
+    end: !clock || clock.end === event.end_local?.slice(11, 16) ? event.end_offset_minutes : null,
+  };
+}
+
 export type CalendarEvent = {
   location?: string | null;
   shared?: boolean;
@@ -674,7 +694,7 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
         event_id: string;
         scope: "this_occurrence" | "this_and_following" | "entire_series";
         original_date: string;
-        changes: Partial<Pick<CalendarEvent, "title" | "category" | "description" | "status">>;
+        changes: Partial<Pick<CalendarEvent, "title" | "category" | "description" | "status">> & { timing?: OccurrenceClock };
         created_at: Date;
       }>(
         `SELECT series.event_id,edit.scope,edit.original_date::text AS original_date,edit.changes,edit.created_at
@@ -730,10 +750,11 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
           if (event.is_all_day)
             return [{ ...projectedEvent, start_date: occurrence.startDate, end_date: endDate, occurrence_id: occurrence.identity, original_start_date: occurrence.originalDate, series_id: event.id }];
           if (!event.start_local || !event.time_zone) return [];
+          const clock = applicableEdits.findLast(edit => edit.changes.timing)?.changes.timing;
           const timing = projectTime(
-            occurrence.startDate, event.start_local, event.end_local, event.time_zone, series.recurrence_rule,
-            occurrence.originalDate === event.start_date
-              ? { start: event.start_offset_minutes, end: event.end_offset_minutes } : undefined,
+            occurrence.startDate, atClock(event.start_local, clock?.start),
+            event.end_local && atClock(event.end_local, clock?.end), event.time_zone, series.recurrence_rule,
+            originalOffsets(event, occurrence.originalDate, clock),
           );
           if (!timing) return [];
           const { start, end } = timing;
@@ -769,7 +790,8 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
     if (object(input.changes)) {
       if (
         !onlyKeys(input, ["commandId", "scope", "originalDate", "changes", "impact"]) ||
-        !onlyKeys(input.changes, ["title", "category", "description"]) ||
+        !onlyKeys(input.changes, ["title", "category", "description", "timing"]) ||
+        (input.changes.timing !== undefined && (!isClock(input.changes.timing) || Object.keys(input.changes).length !== 1)) ||
         !Object.keys(input.changes).length ||
         (input.changes.title !== undefined && (typeof input.changes.title !== "string" || input.changes.title.trim().length < 1 || input.changes.title.length > 160)) ||
         (input.changes.category !== undefined && !["couple_date", "anniversary", "birthday", "trip", "personal", "appointment", "custom"].includes(String(input.changes.category))) ||
@@ -1060,19 +1082,55 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
     if ("move" in input) {
       const move = input.move;
       if (!onlyKeys(input, ["move"]) || !object(move) ||
-          !onlyKeys(move, ["eventId", "originalDate", "startDate"]) ||
+          !onlyKeys(move, ["eventId", "originalDate", "startDate", "timing", "scope"]) ||
+          (move.timing !== undefined && (!isClock(move.timing) || !move.timing.end)) ||
+          (move.scope !== undefined && !["this_occurrence", "this_and_following", "entire_series"].includes(String(move.scope))) ||
           !uuid(move.eventId) || !validDate(move.originalDate) || !validDate(move.startDate)) throw invalid();
       const root = await this.detail(session, move.eventId);
       if (!root.can_manage) throw new AuthProviderError("denied");
       if (!root.recurrence_rule || !root.time_zone || !root.start_local || !root.end_local) throw invalid();
-      const timing = projectTime(move.startDate, root.start_local, root.end_local, root.time_zone, root.recurrence_rule,
-        move.originalDate === root.start_date
-          ? { start: root.start_offset_minutes, end: root.end_offset_minutes } : undefined);
-      if (!timing?.end) throw invalid();
-      return {
-        excludeId: move.eventId, original: move.originalDate,
-        intervals: [{ start: new Date(timing.start.instant), end: new Date(timing.end.instant) }],
-      };
+      const clock = isClock(move.timing) ? move.timing : undefined;
+      const broad = !!clock && (move.scope === "entire_series" || move.scope === "this_and_following");
+      const start = move.originalDate;
+      const intervals: { start: Date; end: Date }[] = [];
+      const through = Math.min(9999, Number(start.slice(0, 4)) + 12) + "-12-31";
+      const dates = broad ? expandRecurrence({
+        startDate: root.start_date, from: start, through, rule: root.recurrence_rule,
+        seriesId: root.id, limit: 24,
+      }).map(item => item.originalDate) : [move.originalDate];
+      if (clock && move.scope === "entire_series" && start > root.start_date) {
+        const before = expandRecurrence({
+          seriesId: root.id, from: root.start_date, through: start, startDate: root.start_date,
+          rule: root.recurrence_rule, limit: 12,
+        });
+        dates.push(...before.map(item => item.originalDate).filter(day => day < start));
+      }
+      const targets = await this.db.query<{ original: string; day_key: string; timing: OccurrenceClock | null }>(
+        `SELECT d.day::text AS original,t.day_key,prev.timing
+          FROM unnest($3::date[]) WITH ORDINALITY d(day,priority)
+          CROSS JOIN LATERAL app_internal.calendar_reminder_target($1,$2,d.day) t
+          CROSS JOIN LATERAL app_internal.list_calendar_event_recurrence($1,d.day,d.day) series
+          LEFT JOIN LATERAL (
+            SELECT changes->'timing' AS timing
+            FROM app_internal.list_calendar_event_occurrence_edits($1,$2,t.day_key::date,t.day_key::date)
+            WHERE changes ? 'timing' AND (scope='entire_series' OR original_date=d.day
+              OR (scope='this_and_following' AND original_date<d.day)) ORDER BY created_at DESC LIMIT 1
+          ) prev ON true
+          WHERE series.event_id=$2 AND (series.exceptions->d.day::text->>'cancelled') IS DISTINCT FROM 'true'
+          ORDER BY d.priority LIMIT 12`,
+        [sessionDigest(session), root.id, dates],
+      );
+      for (const { original, day_key, timing: previous } of targets.rows) {
+        const day = broad ? day_key : move.startDate;
+        const saved = clock ?? previous;
+        const timing = projectTime(day, atClock(root.start_local, saved?.start), atClock(root.end_local, saved?.end),
+          root.time_zone, root.recurrence_rule, originalOffsets(root, original, saved));
+        if (timing?.end) intervals.push({ start: new Date(timing.start.instant), end: new Date(timing.end.instant) });
+      }
+      if (!intervals.length) throw invalid();
+      intervals.sort((a, b) => +a.start - +b.start);
+      return { excludeId: move.eventId, original: broad ? undefined : move.originalDate,
+        following: move.scope === "this_and_following" ? move.originalDate : undefined, intervals };
     }
     const repeated = "intervals" in input;
     if (!onlyKeys(input, repeated ? ["intervals"] : ["start", "end", "excludeId"]) ||
@@ -1095,7 +1153,7 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
   async conflicts(session: string, input: unknown) {
     const hash = sessionDigest(session);
     try {
-      const { intervals, excludeId, original } = await this.conflictWindows(session, input);
+      const { intervals, excludeId, original, following } = await this.conflictWindows(session, input);
       type Span = { start: Date; end: Date };
       const visible: (Span & { title: string })[] = [];
       const busy: Span[] = [];
@@ -1133,7 +1191,8 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
             ? { start: new Date(Math.max(+slot.start, +start)), end: new Date(Math.min(+slot.end, +end)) }
             : null;
           for (const event of events) {
-            if (event.id === excludeId && (!original || event.original_start_date === original)) continue;
+            if (event.id === excludeId && (following ? (event.original_start_date ?? "") >= following
+              : !original || event.original_start_date === original)) continue;
             if (event.is_all_day || !event.start_at || !event.end_at ||
                 !["tentative", "confirmed"].includes(event.status)) continue;
             const span = overlap(event.start_at, event.end_at);

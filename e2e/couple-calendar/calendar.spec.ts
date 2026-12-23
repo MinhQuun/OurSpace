@@ -1098,6 +1098,114 @@ test("M05 lifecycle checks access at each role and serializes competing edits an
   });
 });
 
+test("M05 whole series clock warning includes the selected moved day beyond the first twelve", async ({
+  browser, context,
+}) => {
+  await withCalendarActors(browser, context, async ({ db, hashes, privateEventIds }) => {
+    const origin = "http://127.0.0.1:3103";
+    const { rows: [{ id }] } = await db.query<{ id: string }>(
+      `SELECT app_internal.register_calendar_event_with_recurrence(
+        $1,$2,'Lunch','personal',NULL,'confirmed',false,'2032-06-01',NULL,'UTC',
+        '2032-06-01T10:00','2032-06-01T10:00Z',0::smallint,'2032-06-01T11:00','2032-06-01T11:00Z',0::smallint,
+        '{"frequency":"daily","interval":1,"count":22,"dstGapPolicy":"skip","dstFoldPolicy":"later"}') AS id`,
+      [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(id);
+    await db.query(
+      "SELECT app_internal.set_calendar_event_occurrence_scope($1,$2,$3,'2032-06-20','this_occurrence','2032-06-26',false)",
+      [hashes[0], randomUUID(), id],
+    );
+    const collision = await db.query(
+      `SELECT app_internal.register_calendar_event($1,$2,'Late appointment','personal',NULL,'confirmed',false,
+        '2032-06-26',NULL,'UTC','2032-06-26T15:30','2032-06-26T15:30Z',0::smallint,
+        '2032-06-26T16:30','2032-06-26T16:30Z',0::smallint) AS id`, [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(collision.rows[0].id);
+    const check = await context.request.post(origin + "/api/calendar/conflicts", {
+      headers: { origin }, data: { move: { eventId: id, originalDate: "2032-06-20", startDate: "2032-06-26",
+        timing: { start: "15:00", end: "16:00" }, scope: "entire_series" } },
+    });
+    expect(check.status()).toBe(200);
+    expect((await check.json()).visible).toMatchObject([{ title: "Late appointment" }]);
+  });
+});
+
+test("M05 scoped clock edits preserve earlier days, shift DST and reschedule each pending reminder", async ({
+  browser, context, page,
+}) => {
+  await withCalendarActors(browser, context, async ({ db, hashes, privateEventIds }) => {
+    const { rows: [{ id }] } = await db.query<{ id: string }>(
+      `SELECT app_internal.register_calendar_event_with_recurrence(
+        $1,$2,'Sunday walk','personal',NULL,'confirmed',false,'2032-03-07',NULL,'America/New_York',
+        '2032-03-07T10:00','2032-03-07T15:00Z',-300::smallint,'2032-03-07T11:00','2032-03-07T16:00Z',-300::smallint,
+        '{"frequency":"weekly","interval":1,"weekdays":[0],"count":4,"dstGapPolicy":"shift_forward","dstFoldPolicy":"later"}') AS id`,
+      [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(id);
+    const origin = "http://127.0.0.1:3103";
+    const url = origin + "/api/calendar/events/" + id;
+    const headers = { origin };
+    const day = "2032-03-14";
+    const following = "2032-03-21";
+    const last = "2032-03-28";
+    const days = ["2032-03-07", day, following, last];
+    for (const date of days) {
+      const response = await context.request.post(url + "/reminders?date=" + date, {
+        headers, data: { commandId: randomUUID(), enabled: true, offsets: [15] },
+      });
+      expect(response.status()).toBe(200);
+    }
+    const times = async () => {
+      const response = await context.request.get(origin + "/api/calendar/events?from=2032-03-01&through=2032-04-01");
+      const events = (await response.json()).events as Array<{ id: string; start_local: string; start_at: string }>;
+      const values = events.filter(event => event.id === id);
+      const configs = await db.query(
+        "SELECT starts_at,enabled,state FROM couple_calendar.event_reminder_configs WHERE event_id=$1 ORDER BY occurrence_date", [id],
+      );
+      expect(configs.rows).toEqual(values.map(event => ({
+        starts_at: new Date(event.start_at), enabled: true, state: "scheduled",
+      })));
+      return values.map(event => event.start_local.slice(11, 16));
+    };
+    const save = async (date: string, scope: string, start: string, end: string) => {
+      await page.goto("/calendar/events/" + id + "?occurrence=" + date);
+      await page.getByLabel("Đổi giờ lặp").check();
+      await page.getByLabel("Giờ bắt đầu mới").fill(start);
+      await page.getByLabel("Giờ kết thúc mới").fill(end);
+      await page.getByLabel("Phạm vi thay đổi").selectOption(scope);
+      page.once("dialog", dialog => dialog.accept());
+      const result = page.waitForResponse(response => response.url().endsWith("/occurrences") && response.request().method() === "POST");
+      await page.getByRole("button", { name: "Lưu thay đổi occurrence" }).click();
+      const response = await result;
+      expect(response.status()).toBe(200);
+      await expect(page.getByLabel("Đổi giờ lặp")).not.toBeChecked();
+      return response.request().postDataJSON();
+    };
+    const first = await save(day, "this_occurrence", "02:30", "03:30");
+    expect(await times()).toEqual(["10:00", "03:30", "10:00", "10:00"]);
+    const reminder = await context.request.get(url + "/reminders?date=" + day);
+    expect((await reminder.json()).reminders[0].due_at).toBe("2032-03-14T07:15:00.000Z");
+    await save(following, "this_and_following", "15:00", "16:00");
+    expect(await times()).toEqual(["10:00", "03:30", "15:00", "15:00"]);
+    const path = url + "/occurrences";
+    expect((await context.request.post(path, { headers, data: {
+      impact: await impactFor(context, path, last, "this_occurrence"), commandId: randomUUID(),
+      originalDate: last, scope: "this_occurrence", cancelled: false, overrideStartDate: "2032-03-29",
+    } })).status()).toBe(200);
+    expect(await times()).toEqual(["10:00", "03:30", "15:00", "15:00"]);
+    await save(day, "entire_series", "16:00", "17:00");
+    expect((await context.request.post(path, { headers, data: first })).status()).toBe(200);
+    expect(await times()).toEqual(["16:00", "16:00", "16:00", "16:00"]);
+    const moved = (await (await context.request.get(url + "?occurrence=" + last)).json()).event;
+    expect(moved).toMatchObject({ start_date: "2032-03-29", original_start_date: last });
+    expect((await context.request.post(path, { headers, data: {
+      ...first, commandId: randomUUID(), impact: await impactFor(context, path, day, "this_occurrence"),
+      changes: { timing: { start: "16:30", end: "15:30" } },
+    } })).status()).toBe(400);
+    expect(await times()).toEqual(["16:00", "16:00", "16:00", "16:00"]);
+  });
+});
+
 test("M05 occurrence preview respects source and reminder privacy and rejects stale drafts", async ({
   browser, context, page,
 }) => {

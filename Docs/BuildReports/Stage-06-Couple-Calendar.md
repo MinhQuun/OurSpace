@@ -3,7 +3,17 @@
 **Chỉ mục:** [OurSpace Build Report](../03_OURSPACE_BUILD_REPORT.md)
 **Trạng thái:** Xem bảng trạng thái trong chỉ mục.
 
+## 06.30 — Đổi giờ theo phạm vi và tính lại lời nhắc
+
+06.30 · M05 D11/D13 · P0-M05-04 · AC-M05-34–40. Đã hỗ trợ đổi giờ cho một lần, từ một mốc trở đi hoặc cả chuỗi. Giữ múi giờ, số đêm, ngày đã dời và khóa ngày gốc. Chỉ tính lại lời nhắc đang chờ cho giờ bắt đầu còn ở tương lai. REV-0051 và AC3 của OS-C009W7 còn mở cho đổi quy tắc lặp.
+
+Reviewer `recurrence_review` xác nhận đã xử lý ba lỗi qua đọc mã. Cảnh báo trùng giờ ưu tiên ngày đang sửa, kể cả lần thứ 20 đã dời. Khi chỉ đổi giờ kết thúc vào ngày lặp giờ DST, giờ bắt đầu vẫn giữ độ lệch UTC đã chọn. Xử lý và tính lại lời nhắc dùng cùng thứ tự khóa. Ca PostgreSQL kiểm tra quyền, gửi lại lệnh, giữ mốc 06:30 UTC tại New York ngày 07/11/2032 và không bật lại lời nhắc đã gửi hoặc đã tắt.
+
+Nền `607bcec0`. Lint, typecheck và build 122 trang đạt. Vitest 346/346, requirements 18/18, PostgreSQL M05 14/14 và Playwright có đăng nhập 32/32 trên `ourspace_m05_lifecycle_630c` (16 desktop, 16 Pixel 7). Lượt đầu chờ đọc thân phản hồi quá hạn. Ca sửa giờ hiện kiểm tra mã HTTP, thời gian hiển thị sau tải lại và các mốc UTC trong DB. Đã chạy lại cả bộ sau khi bộ lọc lệnh chạy riêng không được Windows nhận.
+
 ## 06.29 — Xem trước tác động khi sửa lịch lặp
+
+Đã xác minh HEAD và `origin/master` cùng là `607bcec0b054daf079ba90e42125e75847c80e0f`. [Quality #769](https://github.com/MinhQuun/OurSpace/actions/runs/51346396655) đang chạy trên đúng SHA sau khi kích hoạt thủ công.
 
 06.29 · M05 D11 · P0-M05-04 · AC-M05-34–39. Bản xem trước dùng ngày gốc cho cả ba phạm vi, chỉ đếm lời nhắc của người xem và liên kết mà họ có quyền đọc. REV-0051 và AC3 của OS-C009W7 còn mở cho đổi giờ, quy tắc và tính lại lời nhắc.
 
@@ -13,7 +23,7 @@ Trên nền `0837ef15`, lint, typecheck và build 122 trang đạt. Vitest đạ
 
 ## 06.28 — Quyền và thao tác đồng thời trên sự kiện
 
-Đã đẩy `0837ef15e52185cfc1356267d66ade1157436634` lên `origin/master` và xác minh SHA. [Quality #768](https://github.com/MinhQuun/OurSpace/actions/runs/51343685922) đang chạy trên commit này.
+[Quality #768](https://github.com/MinhQuun/OurSpace/actions/runs/51343685922) đạt 40/40 bước trên `0837ef15e52185cfc1356267d66ade1157436634` của 06.28.
 
 `lifecycle_review` đã rà soát mã và chấp nhận AC5 của `OS-W9FQ84` khi ca mới đạt trên cả hai thiết bị. PostgreSQL M05 đạt 13/13, Calendar có đăng nhập đạt 26/26 (13 desktop Chromium, 13 Pixel 7). Hai phiên đăng nhập kiểm tra quyền trước và sau ghép đôi, lời mời, RSVP, quyền chỉnh sửa và thu hồi. Hai thay đổi độc lập cùng được lưu. Hai lệnh dời sang hai ngày khác nhau hoặc cùng gỡ liên kết cho một kết quả 200 và một 409. Gửi lại lệnh gỡ chỉ tạo tổng cộng một thông báo outbox. Khôi phục hai lần không tăng thêm phiên bản và bản nháp trước khi xóa bị từ chối.
 

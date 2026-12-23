@@ -4,7 +4,8 @@ export type Warning = { fingerprint: string; lines: string[] };
 
 export async function checkConflicts(
   request: Span | (Span & { excludeId: string }) | { intervals: Span[] } |
-    { move: { eventId: string; originalDate: string; startDate: string } },
+    { move: { eventId: string; originalDate: string; startDate: string;
+        timing?: { start: string; end: string | null }; scope?: string } },
   timeZone: string,
   fingerprint: string,
 ): Promise<Warning | null> {

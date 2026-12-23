@@ -4211,6 +4211,46 @@ COMMIT;""",self.database)
         query(f"UPDATE couple_calendar.events SET status='cancelled' WHERE id='{series}';")
         self.assertEqual(query(f"SELECT count(*) FROM couple_calendar.event_reminder_configs WHERE event_id='{series}' AND enabled;"), '0')
 
+    def test_m05_occurrence_clock_keeps_fold_and_pending_reminders_only(self):
+        migrate(database=self.database)
+        seed(self.database)
+
+        def query(statement):
+            return sql(statement, self.database)
+
+        query("""UPDATE account_platform.accounts SET state='active';
+            INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at)
+            SELECT gen_random_uuid(),id,repeat(CASE WHEN right(id::text,1)='1' THEN 'a' ELSE 'b' END,64),
+              now()+interval '1 hour' FROM account_platform.accounts;""")
+        series = query("""SELECT app_internal.register_calendar_event_with_recurrence(
+            repeat('a',64),gen_random_uuid(),'Fold','personal',NULL,'confirmed',false,'2032-11-07',NULL,
+            'America/New_York','2032-11-07 01:30','2032-11-07 06:30Z',-300::smallint,
+            '2032-11-07 02:30','2032-11-07 07:30Z',-300::smallint,
+            '{"frequency":"weekly","interval":1,"count":3,"dstGapPolicy":"skip","dstFoldPolicy":"earlier"}');""")
+        query(f"""SELECT app_internal.configure_calendar_reminders(repeat('a',64),gen_random_uuid(),
+              '{series}','2032-11-07',1,1,'2032-11-07 06:30Z','2032-11-07 07:30Z',ARRAY[0,15,60],true);
+            UPDATE couple_calendar.event_reminder_configs SET state='processed',processed_at=now()
+              WHERE event_id='{series}' AND offset_minutes=15;
+            UPDATE couple_calendar.event_reminder_configs SET enabled=false,state='cancelled'
+              WHERE event_id='{series}' AND offset_minutes=60;""")
+        command = str(uuid.uuid4())
+        edit = f"""SET ROLE ourspace_runtime;
+            SELECT app_internal.apply_calendar_occurrence_change(repeat('a',64),'{command}',
+              '{series}','2032-11-07','this_occurrence',
+              app_internal.calendar_occurrence_impact(repeat('a',64),'{series}','2032-11-07')->'this_occurrence',
+              jsonb_build_object('timing',jsonb_build_object('start','01:30','end','03:00')),NULL,NULL);"""
+        with self.assertRaises(subprocess.CalledProcessError):
+            query(edit.replace("repeat('a',64)", "repeat('b',64)"))
+        self.assertEqual(query(edit), 't')
+        self.assertEqual(query(edit), 't')
+        self.assertEqual(query(f"""SELECT count(*) FROM couple_calendar.event_occurrence_edits
+            WHERE series_event_id='{series}' AND command_id='{command}';"""), '1')
+        self.assertEqual(query(f"""SELECT string_agg(state||'/'||enabled::text||'/'||
+            to_char(starts_at AT TIME ZONE 'UTC','HH24:MI')||'/'||
+            to_char(ends_at AT TIME ZONE 'UTC','HH24:MI'),',' ORDER BY offset_minutes)
+            FROM couple_calendar.event_reminder_configs WHERE event_id='{series}';"""),
+            'scheduled/true/06:30/08:00,processed/false/06:30/07:30,cancelled/false/06:30/07:30')
+
     def test_m05_recurrence_series_exception_acl_and_retry(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'

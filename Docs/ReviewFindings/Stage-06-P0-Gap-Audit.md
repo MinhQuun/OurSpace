@@ -3,7 +3,9 @@
 **Ngày kiểm kê:** 2026-12-23 (Asia/Saigon)
 **Approved source:** `Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md`, M05 D01–D22, CC-01–CC-17, BR-M05, AC-M05-01–75, and Definition of Done.
 **Baseline:** `5938a8b1d9de3469830846608a1842a0669cf6e6` (before Stage06.8.1).
-[Quality #768](https://github.com/MinhQuun/OurSpace/actions/runs/51343685922) đang chạy trên `0837ef15e52185cfc1356267d66ade1157436634` của 06.28.
+[Quality #768](https://github.com/MinhQuun/OurSpace/actions/runs/51343685922) đạt 40/40 bước trên `0837ef15e52185cfc1356267d66ade1157436634` của 06.28. Đã xác minh HEAD và `origin/master` cùng là `607bcec0b054daf079ba90e42125e75847c80e0f`. [Quality #769](https://github.com/MinhQuun/OurSpace/actions/runs/51346396655) đang chạy trên đúng SHA sau khi kích hoạt thủ công.
+
+06.30 · M05 D11/D13 · P0-M05-04 · AC-M05-34–40. Đã hỗ trợ đổi giờ cho một lần, từ một mốc trở đi hoặc cả chuỗi. Giữ múi giờ, số đêm, ngày đã dời và khóa ngày gốc. Chỉ tính lại lời nhắc đang chờ cho giờ bắt đầu còn ở tương lai. REV-0051 và AC3 của OS-C009W7 còn mở cho đổi quy tắc lặp. Nền `607bcec0`. Lint, typecheck và build 122 trang đạt. Vitest 346/346, requirements 18/18, PostgreSQL M05 14/14 và Playwright có đăng nhập 32/32 trên `ourspace_m05_lifecycle_630c` (16 desktop, 16 Pixel 7). Lượt đầu chờ đọc thân phản hồi quá hạn. Ca sửa giờ hiện kiểm tra mã HTTP, thời gian hiển thị sau tải lại và các mốc UTC trong DB. Đã chạy lại cả bộ sau khi bộ lọc lệnh chạy riêng không được Windows nhận.
 
 06.29 · M05 D11 · P0-M05-04 · AC-M05-34–39. Bản xem trước dùng ngày gốc cho cả ba phạm vi, chỉ đếm lời nhắc của người xem và liên kết mà họ có quyền đọc. REV-0051 và AC3 của OS-C009W7 còn mở cho đổi giờ, quy tắc và tính lại lời nhắc. Trên nền `0837ef15`, lint, typecheck và build 122 trang đạt. Vitest đạt 345/345, requirements 18/18, PostgreSQL M05 13/13 và Playwright có đăng nhập trên DB mới `ourspace_m05_lifecycle_629d` đạt 28/28 (14 desktop, 14 Pixel 7). Đã sửa bộ chọn thông báo 409 trùng với Next.js và thứ tự khai báo hook trước lượt cuối.
 

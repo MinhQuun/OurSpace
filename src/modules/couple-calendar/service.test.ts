@@ -372,6 +372,25 @@ describe("M05 canonical Event service", () => {
     ]);
   });
 
+  it("retains the chosen start fold when only the end clock changes", async () => {
+    query.mockResolvedValueOnce({ rows: [] });
+    query.mockResolvedValueOnce({ rows: [{
+      id: eventId, event_id: eventId, start_date: "2032-11-07", start_local: "2032-11-07 01:30:00",
+      start_offset_minutes: -300, end_local: "2032-11-07 02:30:00", end_offset_minutes: -300,
+      is_all_day: false, time_zone: "America/New_York",
+      recurrence_rule: { frequency: "weekly", interval: 1, count: 3, dstFoldPolicy: "earlier", dstGapPolicy: "skip" },
+      exceptions: {},
+    }] });
+    query.mockResolvedValueOnce({ rows: [{
+      event_id: eventId, scope: "this_occurrence", original_date: "2032-11-07",
+      changes: { timing: { start: "01:30", end: "03:00" } }, created_at: new Date(),
+    }] });
+    const rows = await service.list("A".repeat(43), "2032-11-07", "2032-11-07");
+    expect(rows[0]).toMatchObject({
+      start_at: new Date("2032-11-07T06:30Z"), end_at: new Date("2032-11-07T08:00Z"),
+    });
+  });
+
   it("reads a permission-filtered Event detail with its participant responses", async () => {
     const attendee = {
       participant_id: "10000000-0000-4000-8000-000000000001",
