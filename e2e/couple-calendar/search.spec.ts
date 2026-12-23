@@ -55,8 +55,20 @@ test("Calendar search and export recheck Event and linked resource permissions",
     expect((await context.request.post(url, { headers, data: { ...filters, through: "2030-02-01" } })).status()).toBe(400);
     expect((await context.request.post(url, { headers, data: { ...filters, actor: accounts[1] } })).status()).toBe(400);
     await db.query("INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ($1,'M04','activity',$2)", [sourceId, accounts[0]]);
-    await db.query("SELECT app_internal.link_calendar_source($1,$2,$3,$4,'calendar','occurrence','2028-03-11',1,1)",
+    const sourceLink = await db.query<{ link_id: string }>("SELECT app_internal.link_calendar_source($1,$2,$3,$4,'calendar','occurrence','2028-03-11',1,1) AS link_id",
       [hashes[0],randomUUID(),eventId,sourceId]);
+    const diary = await db.query<{ id: string }>(
+      "SELECT app_internal.create_diary_entry_with_metadata($1,$2,'2028-03-11'::date,'Linked private Diary title','Private Diary body must not enter export',NULL,ARRAY[]::text[]) AS id",
+      [hashes[0], randomUUID()],
+    );
+    const diaryId = diary.rows[0].id;
+    const diaryLink = await db.query<{ link_id: string }>("SELECT app_internal.link_calendar_source($1,$2,$3,$4,'calendar','event',NULL,1,1) AS link_id",
+      [hashes[0], randomUUID(), eventId, diaryId]);
+    const linkedOutbox = await db.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM app_internal.outbox WHERE source_module='M05' AND event_type='calendar.source.linked' AND source_id IN ($1,$2)",
+      [sourceLink.rows[0].link_id, diaryLink.rows[0].link_id],
+    );
+    expect(linkedOutbox.rows[0].count).toBe("2");
     const invitation = randomUUID(), space = randomUUID(), eventGrant = randomUUID();
     await db.query("BEGIN");
     await db.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, accounts[0], randomBytes(32).toString("hex")]);
@@ -79,6 +91,21 @@ test("Calendar search and export recheck Event and linked resource permissions",
       [sourceGrant, sourceId, ...accounts, space]);
     expect((await read(partner, { module: "M04" })).events).toHaveLength(1);
     await db.query("SELECT app_internal.revoke_resource_grant($1,$2,$3,$4,1,true)",[hashes[0],randomUUID(),sourceId,sourceGrant]);
+    expect(await read(partner, onlyNight)).toEqual(visible);
+
+    const diaryGrant = randomUUID();
+    await db.query("BEGIN");
+    await db.query("UPDATE photobooks.diary_entries SET status='published',published_at=clock_timestamp(),version=version+1 WHERE id=$1", [diaryId]);
+    await db.query("UPDATE account_platform.resources SET version=version+1 WHERE id=$1", [diaryId]);
+    await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')", [diaryGrant, diaryId, ...accounts, space]);
+    await db.query("COMMIT");
+    const diaryVisible = await read(partner, onlyNight);
+    expect(diaryVisible.events[0].links).toEqual([expect.objectContaining({ source_module: "M01" })]);
+    expect(JSON.stringify(diaryVisible)).not.toContain("Linked private Diary title");
+    expect(JSON.stringify(diaryVisible)).not.toContain("Private Diary body must not enter export");
+    const diaryVersion = await db.query<{ version: string }>("SELECT version::text FROM account_platform.resources WHERE id=$1", [diaryId]);
+    await db.query("SELECT app_internal.revoke_resource_grant($1,$2,$3,$4,$5,true)",
+      [hashes[0], randomUUID(), diaryId, diaryGrant, Number(diaryVersion.rows[0].version)]);
     expect(await read(partner, onlyNight)).toEqual(visible);
 
     await page.goto("/calendar/search");
@@ -133,6 +160,13 @@ test("Calendar search and export recheck Event and linked resource permissions",
       expect((await detail.json()).event).toMatchObject(expected);
     }
     expect((await read(context, { from: "2028-03-11", through: "2028-03-12" })).events).toEqual([]);
+    await db.query("SELECT app_internal.unlink_calendar_source($1,$2,$3,1)", [hashes[0], randomUUID(), diaryLink.rows[0].link_id]);
+    await db.query("SELECT app_internal.unlink_calendar_source($1,$2,$3,1)", [hashes[0], randomUUID(), sourceLink.rows[0].link_id]);
+    const unlinkedOutbox = await db.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM app_internal.outbox WHERE source_module='M05' AND event_type='calendar.source.unlinked' AND source_id IN ($1,$2)",
+      [sourceLink.rows[0].link_id, diaryLink.rows[0].link_id],
+    );
+    expect(unlinkedOutbox.rows[0].count).toBe("2");
     await db.query("SELECT app_internal.revoke_resource_grant($1,$2,$3,$4,1,true)",[hashes[0],randomUUID(),eventId,eventGrant]);
     expect((await read(partner, { creator: "partner" })).events).toEqual([]);
     const after = await partner.request.post(origin + "/api/calendar/search", { headers, data: { ...filters, query: "Chuyến" } });

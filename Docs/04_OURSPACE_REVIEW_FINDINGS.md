@@ -8,7 +8,7 @@
 ## 2026-12-23 — Stage 06.19 M01 Diary-reference checkpoint
 
 - Local migration 0306 and Event Detail projection use M01 `browse_diary` for current visibility. The UI shows only title/date, links by reference, and unlinks without deleting Diary/Event. Focused PostgreSQL passed 1/1, all M05 PostgreSQL tests passed 11/11, authenticated source-links desktop/mobile passed 6/6, unit 336/336, requirements 18/18, lint/typecheck and build 122 routes passed.
-- The E2E caught and verified a date-only timezone serialization fix. `OS-0PVXTE` AC1 is checked; M08 reveal AC2 and cross-module audit AC3 remain open. This is local implementation/test evidence, not independent acceptance. No REV status changes. Source is uncommitted and exact-source Quality has not run.
+- The E2E caught and verified a date-only timezone serialization fix. `OS-0PVXTE` AC1 is checked; M08 reveal AC2 and cross-module audit AC3 remain open. Commit `66eab9a292168112101c0764435a80e5a41292f9` is pushed; exact-source Quality #753 is pending (https://github.com/MinhQuun/OurSpace/actions/runs/51231611198). This is local implementation/test evidence, not independent acceptance. No REV status changes.
 
 ## 2026-12-22 — Stage 06 review
 
@@ -174,3 +174,9 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 - Re-read the Photobook dirty-state reporting and refresh/navigation paths. Compared pending-command retry guards for layout, transform, layer state, image crop, text, typography, background, shape style and element creation. REV-0034 is specific to layout; adjacent retry handlers exempt pending state during retry.
 - Cross-checked Calendar Week, Day and Agenda date ranges, overnight event selection and timezone display against the M05 BRD. Traced Event Detail invite/RSVP through authenticated HTTP handlers to attendance SQL. The visible date ranges fit the database query bound, and the RSVP write checks the actor's invitation and current event readability. No additional confirmed issue emerged from this pass.
 - These extra paths received static review. The prior isolated Chromium reproduction and unit/typecheck results are listed in Review History. No full application E2E or database-backed suite was run here.
+
+
+## 2026-12-23 — Stage 06.20 M05 outbox link identity regression
+
+- Search/export E2E exposed `outbox_source_module_source_id_source_revision_event_type_key` collisions when two different linked resources belonged to one Event. Migration 0307 keys each M05 link/unlink outbox row by its reference ID; Event audit resource identity remains unchanged.
+- PostgreSQL M05 passed 11/11 and authenticated desktop/mobile search/source-link E2E passed 8/8. The regression now asserts separate outbox records for two links and two unlinks on one Event. This is local verification; Stage 06 findings and task families remain open pending their actual M03/M04 source-sync contracts, M08 reveal support, independent review, and exact-source Quality.

@@ -8,7 +8,7 @@ labels:
   - M05
   - P0
 createdAt: '2026-12-21T09:32:36.312Z'
-updatedAt: '2026-12-23T02:44:46.199Z'
+updatedAt: '2026-12-23T03:01:37.796Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -53,5 +53,15 @@ M05 06.18 local implementation on top of pushed `7d200f2c64524dda6ec49d9fc65053f
 
 
 06.19 M01 Diary implementation evidence on local WIP based on pushed `cb75e318d239c7a144f80496d3f797006f73d9bc`: migration 0306 extends M05 references to M01 and delegates availability/title/date to `app_internal.browse_diary`, so draft/published/share/Trash/current ACL rules remain M01-owned. Event Detail links only entries the actor can manage, shows no body/content, rechecks source permission per read, and unlinks without deleting the Event or Diary. PostgreSQL `test_m05_diary_reference_rechecks_m01_projection_and_never_copies_source` passed 1/1; authenticated source-links E2E passed 6/6 across desktop and Pixel 7 with M03/M04, M02 and M01 references. A discovered DATE-to-JavaScript timezone serialization error was fixed by selecting date fields as text and the 6/6 E2E rerun passed. AC1 is checked on this local evidence. AC2 remains open because this checkout lacks M08 reveal API/schema; AC3 remains open for M06/M09/M10 integration audit and role coverage. No finding/review closure claimed; exact-source Quality is pending the next commit.
+
+
+
+06.19 checkpoint commit `66eab9a292168112101c0764435a80e5a41292f9` is fast-forward pushed and confirmed by GitHub commit fetch. Manual exact-source Quality #753 is pending: https://github.com/MinhQuun/OurSpace/actions/runs/51231611198. Local complete M05 PostgreSQL passed 11/11 and authenticated source-links desktop/mobile passed 6/6; AC1 remains checked. AC2 (real M08 reveal) and AC3 (M06/M09/M10 contract audit) remain open.
+
+
+
+
+
+06.20 outbox/source-link regression on the 06.19 base: authenticated E2E search/export created M04 and M01 links for one Event and exposed a uniqueness collision because link outbox identity used the Event ID and version. Added migration 0307 to key linked/unlinked outbox events by link ID, preserving Event IDs in audit records. Expanded `search.spec.ts` asserts two independent linked outbox events and two independent unlink events for the same Event, while M01 revoke/search/export redaction still hold. Full M05 PostgreSQL passed 11/11; authenticated search plus source-links E2E passed 8/8 (desktop/mobile); all unit 336, requirements 18, lint, typecheck, and 122-route build passed. This strengthens AC1 and search/export evidence, but AC2 remains open without the actual M08 reveal API/schema and AC3 remains open without M06/M09 contracts and broader cross-module tests. Stage 06 remains in progress.
 <!-- SECTION:NOTES:END -->
 

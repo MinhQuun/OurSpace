@@ -3,7 +3,7 @@
 **Ngày kiểm kê:** 2026-12-23 (Asia/Saigon)
 **Approved source:** `Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md`, M05 D01–D22, CC-01–CC-17, BR-M05, AC-M05-01–75, and Definition of Done.
 **Baseline:** `5938a8b1d9de3469830846608a1842a0669cf6e6` (before Stage06.8.1).
-**Latest pushed source:** `cb75e318d239c7a144f80496d3f797006f73d9bc` includes 06.18 M02 media references from Event Detail. Manual Quality #752 is running on this exact SHA: https://github.com/MinhQuun/OurSpace/actions/runs/51228878720. Quality #751 passed on the preceding `7d200f2c64524dda6ec49d9fc65053f88bb9930a` checkpoint.
+**Latest pushed source:** `66eab9a292168112101c0764435a80e5a41292f9` includes 06.19 M01 Diary references, in addition to 06.18 M02 media references from Event Detail. Manual Quality #753 is pending on this exact SHA: https://github.com/MinhQuun/OurSpace/actions/runs/51231611198. Quality #752 is queued/running on `cb75e318d239c7a144f80496d3f797006f73d9bc`; Quality #751 passed on the preceding 06.17 checkpoint `7d200f2c64524dda6ec49d9fc65053f88bb9930a`.
 **Implemented checkpoints:** `600a627c7aefe59870833b8e023c9be12304a656` (Anniversary source/UI; pushed and exact-source Quality #734 passed), pushed recurrence source `f3fc73a08fb252e8dd44d5c2862820265023fcba` (exact-source Quality #735 passed), and scoped edits `8d9fd937beced325777717b22e918704baadb3d4` ([Quality #736](https://github.com/MinhQuun/OurSpace/actions/runs/50767917442) passed).
 **Nature of this file:** implementation coverage/task audit, not an independent acceptance review or a formal defect finding.
 
@@ -27,7 +27,7 @@ Additional exit criteria tracked on 2026-12-21 include isolated recovery (OS-YK2
 
 - Requeried all 18 Stage 06/M05 Knowns tasks before 06.19: 13 were done; OS-0PVXTE was todo. After local 06.19 M01/M02 references and AC1 evidence, OS-0PVXTE is in progress; OS-4GVD4C, OS-C009W7, OS-MJG8JT and OS-W9FQ84 remain in progress.
 - The approved M05 AC-M05-60..63 require M08/M01/M02 source-scoped links. Migration 0305 adds M02 Event media references and migration 0306 adds M01 Diary references on the local 06.19 WIP. Both use live source ACLs; focused PostgreSQL and authenticated desktop/mobile tests pass, and Knowns OS-0PVXTE AC1 is checked. The M08 BRD is in the source archive; this checkout has no Special Moments module or M08 domain migration/API, so a real Scheduled Reveal transition/revocation cannot be exercised. M08 reveal AC remains open and is not claimed verified.
-- Commit `cb75e318d239c7a144f80496d3f797006f73d9bc` is pushed to local and remote `master`; Quality #752 runs on that exact SHA. Quality #751 passed on preceding source `7d200f2c64524dda6ec49d9fc65053f88bb9930a`. Local 06.18/06.19 passes lint, typecheck, 336 unit tests, 18 requirements, all 11 M05 PostgreSQL integration tests, production build (122 routes), and authenticated source-links E2E 6/6 (desktop 3, Pixel 7 3) on a fresh synthetic DB. M01/M02 references are implemented and AC1 checked in Knowns; M08 reveal and AC3 integration audit remain open. Stage 06 is still IN_PROGRESS. 06.19 is not pushed and has no exact-source Quality run yet.
+- Commit `66eab9a292168112101c0764435a80e5a41292f9` is pushed and fetched from GitHub `master`; Quality #753 is pending on that exact SHA. Quality #752 runs on the preceding `cb75e318d239c7a144f80496d3f797006f73d9bc` checkpoint, and #751 passed earlier. Local 06.18/06.19 passes lint, typecheck, 336 unit tests, 18 requirements, all 11 M05 PostgreSQL integration tests, production build (122 routes), and authenticated source-links E2E 6/6 (desktop 3, Pixel 7 3) on a fresh synthetic DB. M01/M02 references are implemented and AC1 checked in Knowns; M08 reveal and AC3 integration audit remain open. Stage 06 is still IN_PROGRESS.
 
 ## Verification for the new persistence slice
 
@@ -57,3 +57,8 @@ Additional exit criteria tracked on 2026-12-21 include isolated recovery (OS-YK2
 ## Stage 06 exit status
 
 Stage 06 is **IN_PROGRESS**. Independent review accepted recovery and verified REV-0037 through REV-0043. Additional P0 implementation remains open. Query Knowns and the findings index for current acceptance status. Final-source Quality and authenticated desktop/mobile verification remain required.
+
+
+## 2026-12-23 — 06.20 source-link outbox regression
+
+Authenticated search/export on the 06.19 source found that multiple references to the same Event collided in the command outbox because source identity was the Event ID. Migration 0307 uses each link ID as the outbox source identity for link and unlink events. Fresh full M05 PostgreSQL passed 11/11 and authenticated desktop/mobile search/source-links passed 8/8. This closes the reproduced outbox collision only; no P0 task, finding, or Stage 06 sign-off is inferred. M08 reveal, M03/M04 source-driven sync, remaining contract coverage, independent review and exact-source Quality remain open.

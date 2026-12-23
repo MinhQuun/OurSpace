@@ -3852,17 +3852,20 @@ COMMIT;""",self.database)
         sql("UPDATE account_platform.accounts SET state='active';",self.database)
         sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}',repeat('a',64),now()+interval '1 hour'),('{uuid.uuid4()}','{partner}',repeat('b',64),now()+interval '1 hour');",self.database)
         role='calendar_diary_probe_'+uuid.uuid4().hex
-        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_calendar_event(text,uuid,text,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint),app_internal.create_diary_entry_with_metadata(text,uuid,date,text,text,text,text[]),app_internal.link_calendar_source(text,uuid,uuid,uuid,text,text,date,bigint,bigint),app_internal.unlink_calendar_source(text,uuid,uuid,bigint),app_internal.list_calendar_event_sources(text,uuid),app_internal.list_calendar_event_diary_links(text,uuid),app_internal.list_calendar_linkable_diary_entries(text,uuid) TO {role};",self.database)
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_calendar_event(text,uuid,text,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint),app_internal.create_diary_entry_with_metadata(text,uuid,date,text,text,text,text[]),app_internal.link_calendar_source(text,uuid,uuid,uuid,text,text,date,bigint,bigint),app_internal.unlink_calendar_source(text,uuid,uuid,bigint),app_internal.list_calendar_event_sources(text,uuid),app_internal.list_calendar_event_diary_links(text,uuid),app_internal.list_calendar_linkable_diary_entries(text,uuid),app_internal.calendar_search_context(text,uuid[],date,date) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         event=sql(f"SET ROLE {role}; SELECT app_internal.register_calendar_event(repeat('a',64),'{uuid.uuid4()}','Diary reference','personal',NULL,'confirmed',true,'2028-02-01'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);",self.database)
         entry=sql(f"SET ROLE {role}; SELECT app_internal.create_diary_entry_with_metadata(repeat('a',64),'{uuid.uuid4()}','2028-02-01'::date,'Private entry','body must not leak',NULL,ARRAY[]::text[]);",self.database)
         listing=lambda token: sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_calendar_event_diary_links(repeat('{token}',64),'{event}');",self.database)
         choices=lambda token: sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_calendar_linkable_diary_entries(repeat('{token}',64),'{event}');",self.database)
+        search_links=lambda token: sql(f"SET ROLE {role}; SELECT coalesce((SELECT jsonb_array_length(links) FROM app_internal.calendar_search_context(repeat('{token}',64),ARRAY['{event}'::uuid],'2028-02-01'::date,'2028-02-01'::date)),0);",self.database)
         self.assertEqual(choices('a'),'1')
         self.assertEqual(choices('b'),'0')
         link=sql(f"SET ROLE {role}; SELECT app_internal.link_calendar_source(repeat('a',64),'{uuid.uuid4()}','{event}','{entry}','calendar','event',NULL,1,1);",self.database)
         self.assertEqual(listing('a'),'1')
+        self.assertEqual(search_links('a'),'1')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_calendar_event_diary_links(repeat('b',64),'{event}');",self.database),'0')
+        self.assertEqual(search_links('b'),'0')
         invitation,space,event_grant,diary_grant=[str(uuid.uuid4()) for _ in range(4)]
         sql(f"""BEGIN;
 INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('d',64));
@@ -3878,9 +3881,11 @@ INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_i
  ('{diary_grant}','{entry}','{owner}','{partner}','{space}','viewer');
 COMMIT;""",self.database)
         self.assertEqual(listing('b'),'1')
+        self.assertEqual(search_links('b'),'1')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT title||'|'||event_date::text FROM app_internal.list_calendar_event_diary_links(repeat('b',64),'{event}');",self.database),'Private entry|2028-02-01')
         sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{diary_grant}';",self.database)
         self.assertEqual(listing('b'),'0')
+        self.assertEqual(search_links('b'),'0')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.unlink_calendar_source(repeat('a',64),'{uuid.uuid4()}','{link}',1);",self.database),'2')
         self.assertEqual(sql(f"SELECT ((EXISTS(SELECT FROM couple_calendar.events WHERE id='{event}') AND EXISTS(SELECT FROM photobooks.diary_entries WHERE id='{entry}'))::int);",self.database),'1')
 
