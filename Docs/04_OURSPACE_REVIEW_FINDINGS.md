@@ -1,5 +1,10 @@
 # OUR SPACE — INDEPENDENT REVIEW FINDINGS
 
+## 2026-12-23 — Stage 06.18 M02 media-reference checkpoint
+
+- Local M05 implementation adds a current-ACL Event media projection and Event Detail link/unlink using M02's existing `event` usage contract. Focused PostgreSQL passed 1/1; the complete M05 PostgreSQL selection passed 10/10; authenticated source-links desktop/mobile E2E passed 4/4 on a fresh synthetic database. Lint, typecheck, unit (334/334), requirements (18/18) and build (122 routes) passed.
+- This is implementation/test evidence, not independent acceptance. No finding status changes. `OS-0PVXTE` remains open for M01 Diary and M08 reveal semantics, which are not implemented or verified in this checkout. Stage 06 remains IN_PROGRESS. Local source is uncommitted; exact-source Quality has not run.
+
 ## 2026-12-22 — Stage 06 review
 
 The independent review of `fc03b5af` accepted OS-YK2W24. Later rechecks accepted Day, Agenda, conflict checks and Week. REV-0037 through REV-0043 are VERIFIED_FIXED. Remaining implementation is tracked in the [Stage 06 P0 audit](ReviewFindings/Stage-06-P0-Gap-Audit.md).

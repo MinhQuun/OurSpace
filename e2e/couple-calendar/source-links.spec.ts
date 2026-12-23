@@ -81,3 +81,76 @@ test("M05 source links recheck each source ACL and unlink without deleting eithe
     await db.end();
   }
 });
+
+test("M05 media attachments remain references and recheck the M02 ACL", async ({ browser, page, context }) => {
+  const db = new Pool({
+    host: "127.0.0.1", port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1,
+  });
+  const accounts = [randomUUID(), randomUUID()];
+  const sessions = [randomUUID(), randomUUID()];
+  const tokens = accounts.map(() => randomBytes(32).toString("base64url"));
+  const hashes = tokens.map((token) => createHash("sha256").update(token).digest("hex"));
+  const partner = await browser.newContext({ viewport: page.viewportSize()! });
+  const origin = "http://127.0.0.1:3103";
+  let eventId = "";
+  let mediaId = "";
+  try {
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')", accounts);
+    for (let index = 0; index < 2; index++) {
+      await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[index], accounts[index], hashes[index]]);
+      await [context, partner][index].addCookies([{
+        name: "ourspace_session", value: `${sessions[index]}:${tokens[index]}`, url: origin,
+        httpOnly: true, sameSite: "Lax",
+      }]);
+    }
+    const event = await db.query<{ id: string }>(
+      "SELECT app_internal.register_calendar_event($1,$2,'M05 media link','personal',NULL,'confirmed',true,'2028-02-29'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL) AS id",
+      [hashes[0], randomUUID()],
+    );
+    eventId = event.rows[0].id;
+    const media = await db.query<{ id: string }>(
+      "SELECT app_internal.register_media($1,$2,'Trip photo','image/jpeg','media',$3,3,$4) AS id",
+      [hashes[0], randomUUID(), randomUUID(), "a".repeat(64)],
+    );
+    mediaId = media.rows[0].id;
+    const invitation = randomUUID(), space = randomUUID(), eventGrant = randomUUID();
+    await db.query("BEGIN");
+    await db.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, accounts[0], randomBytes(32).toString("hex")]);
+    await db.query("UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, accounts[1]]);
+    await db.query("UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+    await db.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
+    await db.query("INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, ...accounts]);
+    await db.query("INSERT INTO account_platform.profiles(user_id,display_name) VALUES ($1,'Media owner'),($2,'Media partner')", accounts);
+    await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')", [eventGrant, eventId, ...accounts, space]);
+    await db.query("COMMIT");
+
+    const mediaPath = `${origin}/api/calendar/events/${eventId}/media`;
+    expect(((await (await partner.request.get(mediaPath)).json()) as { attachments: unknown[] }).attachments).toHaveLength(0);
+    await page.goto(`/calendar/events/${eventId}`);
+    await page.getByRole("button", { name: "Chọn ảnh từ thư viện" }).click();
+    await expect(page.getByText("Trip photo", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Liên kết ảnh", exact: true }).click();
+    await expect(page.getByText("Trip photo", { exact: true })).toBeVisible();
+    expect(((await (await partner.request.get(mediaPath)).json()) as { attachments: unknown[] }).attachments).toHaveLength(0);
+
+    const mediaGrant = randomUUID();
+    await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')", [mediaGrant, mediaId, ...accounts, space]);
+    expect(((await (await partner.request.get(mediaPath)).json()) as { attachments: Array<{ title: string }> }).attachments.map(item => item.title)).toEqual(["Trip photo"]);
+    await db.query("SELECT app_internal.revoke_resource_grant($1,$2,$3,$4,1,true)", [hashes[0], randomUUID(), mediaId, mediaGrant]);
+    expect(((await (await partner.request.get(mediaPath)).json()) as { attachments: unknown[] }).attachments).toHaveLength(0);
+
+    await page.getByRole("button", { name: "Gỡ liên kết" }).click();
+    await expect(page.getByText("Chưa có ảnh nào bạn được phép xem.")).toBeVisible();
+    const sourcesRemain = await db.query<{ count: number }>(
+      "SELECT count(*)::int AS count FROM account_platform.resources WHERE id=ANY($1::uuid[])",
+      [[eventId, mediaId]],
+    );
+    expect(sourcesRemain.rows[0].count).toBe(2);
+    await expect(page.getByText("Ảnh được liên kết. Mỗi người chỉ thấy ảnh họ có quyền đọc.")).toHaveCount(0);
+  } finally {
+    await partner.close();
+    await db.end();
+  }
+});

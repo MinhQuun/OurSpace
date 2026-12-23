@@ -22,6 +22,7 @@ function setup(options?: { authenticated?: boolean; allowed?: boolean }) {
     create: vi.fn(async () => event),
     list: vi.fn(async () => [event]),
     detail: vi.fn(async () => ({ ...event, attendees: [] })),
+    mediaAttachments: vi.fn(async () => ({ attachments: [] })),
     respond: vi.fn(async () => ({ response: "maybe" })),
     anniversaries: vi.fn(async () => []),
     createAnniversary: vi.fn(async () => event),
@@ -55,6 +56,21 @@ function request(path: string, method = "GET", body?: unknown) {
 }
 
 describe("M05 calendar HTTP boundary", () => {
+  it("serves Event media only through the authenticated no-store boundary", async () => {
+    const { handler, calendar } = setup();
+    const response = await handler.GET_MEDIA_ATTACHMENTS(
+      request(`/api/calendar/events/${event.id}/media`),
+      event.id,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(calendar.mediaAttachments).toHaveBeenCalledWith("A".repeat(43), event.id);
+
+    const denied = setup({ authenticated: false });
+    expect((await denied.handler.GET_MEDIA_ATTACHMENTS(request(`/api/calendar/events/${event.id}/media`), event.id)).status).toBe(401);
+    expect(denied.calendar.mediaAttachments).not.toHaveBeenCalled();
+  });
+
   it("serves Anniversary date sources through authenticated no-store requests", async () => {
     const { handler, calendar } = setup();
     const listed = await handler.GET_ANNIVERSARIES(

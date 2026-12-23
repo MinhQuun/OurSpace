@@ -861,6 +861,37 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
   }
 
 
+  async mediaAttachments(session: string, eventId: string) {
+    if (!uuid(eventId)) throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{
+        usage_id: string;
+        media_id: string;
+        variant_id: string | null;
+        title: string;
+        mime_type: string;
+        created_at: Date;
+        can_unlink: boolean;
+      }>(
+        "SELECT * FROM app_internal.list_calendar_event_media($1,$2)",
+        [sessionDigest(session), eventId],
+      );
+      return {
+        attachments: result.rows.map((row) => ({
+          usageId: row.usage_id,
+          mediaId: row.media_id,
+          variantId: row.variant_id,
+          title: row.title,
+          mimeType: row.mime_type,
+          createdAt: row.created_at,
+          canUnlink: row.can_unlink,
+        })),
+      };
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
   async linkSource(session: string, eventId: string, input: unknown): Promise<{ linkId: string }> {
     if (!uuid(eventId) || !object(input) ||
       !onlyKeys(input, ["commandId", "sourceResourceId", "purpose", "scope", "occurrenceKey", "eventVersion", "sourceVersion"]) ||

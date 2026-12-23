@@ -12,6 +12,7 @@ import { choices } from "../search/calendar-search";
 import { useCalendarDisplay } from "../display/use-calendar-display";
 import ReminderSettings from "./reminder-settings";
 import BusySettings from "./busy-settings";
+import EventMedia from "./event-media";
 import styles from "./event-detail.module.css";
 
 const responses = [
@@ -534,6 +535,7 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
               </div>
             )}
           </dl>
+          <EventMedia eventId={eventId} canManage={event.can_manage} />
           <section aria-labelledby="event-history-title">
             <h2 id="event-history-title">Lịch sử sự kiện</h2>
             {history.length ? (

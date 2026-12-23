@@ -14,7 +14,7 @@ labels:
   - desktop
   - mobile
 createdAt: '2026-12-21T04:09:15.887Z'
-updatedAt: '2026-12-22T08:00:56.417Z'
+updatedAt: '2026-12-23T02:09:13.261Z'
 timeSpent: 1055
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -57,5 +57,9 @@ Stage 06.10 checkpoint 2026-12-21. Migration 0291 and the authenticated reminder
 
 
 Exact-source lifecycle-fence evidence on `master` SHA `b4e1c0da7570226f11eaa8c31ce3af2287925871`: Quality #743 passed all 39 steps, including full PostgreSQL suite and authenticated desktop/mobile E2E (https://github.com/MinhQuun/OurSpace/actions/runs/51001993034). `test_m05_reminder_due_now_stale_quiet_and_series_fences` verifies processed dedupe, reschedule staleness, recurrence exception cancellation and series cancellation; authenticated `reminders.spec.ts` verifies revoke/regrant does not replay, cancellation removes notices, and quiet-hour/redaction behavior. AC 3 is now checked. AC 2 remains open for linked-source ACL and unrevealed M08 coverage tracked by OS-0PVXTE; no task completion claimed.
+
+
+
+Stage 06.18 dependency recheck after M05 06.17 commit `7d200f2c64524dda6ec49d9fc65053f88bb9930a`: M05 reminder body is generic and dispatch/read gates recheck the Event ACL, avoiding linked-content metadata by omission. Existing M02 media usage contract supports M05 `event` usage and separate media ACL; M05 does not yet consume it as Event attachment delivery context. The linked-source/reveal AC remains unchecked: M05 source-link migration currently permits M03/M04 only, and this checkout has no M08 API/module/source lifecycle to exercise pre-reveal, post-reveal or revoke. M05 reminder delivery cannot safely acknowledge this as complete until live M01/M02 projections and a real M08 reveal contract are enforced and verified.
 <!-- SECTION:NOTES:END -->
 

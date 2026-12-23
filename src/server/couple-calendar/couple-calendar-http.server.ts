@@ -83,6 +83,7 @@ export function coupleCalendarHttpHandler(deps: {
     | "conflicts"
     | "linkSource"
     | "unlinkSource"
+    | "mediaAttachments"
   >;
 }) {
   async function authorize(
@@ -347,6 +348,16 @@ export function coupleCalendarHttpHandler(deps: {
         if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
         const event = await deps.calendar.detail(access.session, eventId);
         return json({ sourceLinks: event.source_links });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async GET_MEDIA_ATTACHMENTS(request: NextRequest, eventId: string): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "read");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json(await deps.calendar.mediaAttachments(access.session, eventId));
       } catch (error) {
         return failure(error);
       }

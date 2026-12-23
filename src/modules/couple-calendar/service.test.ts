@@ -58,6 +58,30 @@ describe("M05 canonical Event service", () => {
     ]);
   });
 
+  it("loads only the M02 media links authorized for the current Event and user", async () => {
+    query.mockResolvedValueOnce({ rows: [{
+      usage_id: "40000000-0000-4000-8000-000000000001",
+      media_id: "50000000-0000-4000-8000-000000000001",
+      variant_id: null,
+      title: "Trip photo",
+      mime_type: "image/jpeg",
+      created_at: new Date("2028-01-01T00:00:00Z"),
+      can_unlink: true,
+    }] });
+    const result = await service.mediaAttachments("A".repeat(43), eventId);
+    expect(result.attachments).toEqual([{
+      usageId: "40000000-0000-4000-8000-000000000001",
+      mediaId: "50000000-0000-4000-8000-000000000001",
+      variantId: null,
+      title: "Trip photo",
+      mimeType: "image/jpeg",
+      createdAt: new Date("2028-01-01T00:00:00Z"),
+      canUnlink: true,
+    }]);
+    expect(query.mock.calls[0]?.[0]).toContain("app_internal.list_calendar_event_media");
+    expect(query.mock.calls[0]?.[1]).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/), eventId]);
+  });
+
   it("stores chosen timezone offsets and does not invent an end time", async () => {
     await service.create("A".repeat(43), {
       commandId,

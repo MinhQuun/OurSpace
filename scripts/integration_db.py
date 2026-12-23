@@ -3811,6 +3811,40 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT ((EXISTS(SELECT FROM couple_calendar.events WHERE id='{event}') AND EXISTS(SELECT FROM account_platform.resources WHERE id='{source}'))::int);",self.database),'1')
         self.assertEqual(sql(f"SELECT state||'|'||version::text FROM couple_calendar.event_source_links WHERE id='{link_id}';",self.database),'unlinked|2')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_calendar_event_sources(repeat('a',64),'{event}');",self.database),'0')
+    def test_m05_event_media_reference_rechecks_media_acl_and_never_copies_source(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        partner='10000000-0000-4000-8000-000000000002'
+        outsider='10000000-0000-4000-8000-000000000003'
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO account_platform.accounts(id,state) VALUES ('{outsider}','active') ON CONFLICT (id) DO NOTHING;",self.database)
+        sql(f"""INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at)
+            VALUES ('{uuid.uuid4()}','{owner}',repeat('a',64),now()+interval '1 hour'),
+                   ('{uuid.uuid4()}','{partner}',repeat('b',64),now()+interval '1 hour'),
+                   ('{uuid.uuid4()}','{outsider}',repeat('c',64),now()+interval '1 hour');""",self.database)
+        event=sql(f"SELECT app_internal.register_calendar_event(repeat('a',64),'{uuid.uuid4()}','Media reference','personal',NULL,'confirmed',true,'2028-02-29'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);",self.database)
+        media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Private photo','image/jpeg','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
+        usage=sql(f"SELECT app_internal.register_media_usage_link(repeat('a',64),'{uuid.uuid4()}','{media}',NULL,'M05','{event}','{uuid.uuid4()}','event',true);",self.database)
+        listing=lambda token: sql(f"SELECT count(*) FROM app_internal.list_calendar_event_media(repeat('{token}',64),'{event}');",self.database)
+        self.assertEqual(listing('a'),'1')
+        self.assertEqual(listing('c'),'0')
+        invitation,space,event_grant,media_grant=[str(uuid.uuid4()) for _ in range(4)]
+        sql(f"""BEGIN;
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('d',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{event_grant}','{event}','{owner}','{partner}','{space}','viewer');
+COMMIT;""",self.database)
+        self.assertEqual(listing('b'),'0')
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{media_grant}','{media}','{owner}','{partner}','{space}','viewer');",self.database)
+        self.assertEqual(sql(f"SELECT title FROM app_internal.list_calendar_event_media(repeat('b',64),'{event}');",self.database),'Private photo')
+        sql(f"SELECT app_internal.revoke_resource_grant(repeat('a',64),'{uuid.uuid4()}','{media}','{media_grant}',1,true);",self.database)
+        self.assertEqual(listing('b'),'0')
+        self.assertEqual(sql(f"SELECT app_internal.revoke_media_usage_link(repeat('a',64),'{uuid.uuid4()}','{usage}',true);",self.database),usage)
+        self.assertEqual(sql(f"SELECT ((EXISTS(SELECT FROM couple_calendar.events WHERE id='{event}') AND EXISTS(SELECT FROM media_library.media WHERE id='{media}'))::int);",self.database),'1')
+
     def test_m05_event_edit_is_versioned_and_preserves_reminders(self):
         migrate(database=self.database)
         seed(self.database)
