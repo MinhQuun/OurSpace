@@ -81,6 +81,8 @@ export default function CalendarSearch() {
             onChange={(e) => change({ query: e.target.value })} />
         </label>
         <div className={styles.row}>
+          <label>Địa điểm<input type="search" maxLength={300} value={filters.location ?? ""}
+            onChange={(e) => change({ location: e.target.value || undefined })} /></label>
           <label>Từ ngày<input type="date" required value={filters.from}
             onChange={(e) => change({ from: e.target.value })} /></label>
           <label>Đến ngày<input type="date" required min={filters.from} value={filters.through}
@@ -121,6 +123,7 @@ export default function CalendarSearch() {
         <Link href={"/calendar/events/" + item.id + (item.original_start_date ? "?occurrence=" + item.original_start_date : "")}>
           {item.title}
         </Link>
+        {item.location && <span>{item.location}</span>}
         <span>{item.start_date} · {item.start_local ? item.start_local.slice(11,16) + " " + item.time_zone : "Cả ngày"} · {choices.status[item.status as keyof typeof choices.status]}</span>
       </article>)}
       {results.anniversaries.map((item) => <article key={item.id}>

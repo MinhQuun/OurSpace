@@ -28,6 +28,17 @@ describe("M05 Week View date and occurrence helpers", () => {
     });
   });
 
+  it("starts Sunday weeks on Sunday without changing their seven-day range", () => {
+    const dates = weekDates(new Date(2027, 0, 1), "sunday");
+    expect(dates.map(dateKey)).toEqual([
+      "2026-12-27", "2026-12-28", "2026-12-29", "2026-12-30",
+      "2026-12-31", "2027-01-01", "2027-01-02",
+    ]);
+    expect(weekRange(dates[4], "sunday")).toEqual({
+      from: "2026-12-27", through: "2027-01-02",
+    });
+  });
+
   it("places all-day, timed, and overnight events on covered dates without hiding overlaps", () => {
     const events = [
       {

@@ -1,7 +1,7 @@
 ---
 id: OS-PGDY0J
 title: Stage06.4 — add responsive M05 Week View
-status: in-review
+status: done
 priority: high
 labels:
   - stage06
@@ -13,7 +13,8 @@ labels:
   - authorization
   - timezone
 createdAt: '2026-12-09T09:24:02.135Z'
-updatedAt: '2026-12-09T09:38:19.863Z'
+updatedAt: '2026-12-22T13:38:06.656Z'
+completedAt: '2026-12-22T13:38:06.656Z'
 timeSpent: 851
 spec: Docs/02_OURSPACE_SOURCE_ARCHIVE/Docs/OUR_SPACE_M05_COUPLE_CALENDAR_BRD_V1.0.md
 fulfills:
@@ -48,5 +49,7 @@ Implement the P0 Week View required by M05 D01, CC-03, AC-M05-03 and AC-M05-15. 
 
 <!-- SECTION:NOTES:BEGIN -->
 Implemented responsive Week View route and view switch. The authenticated API returned only the visible week and filtered the second account's private event. Desktop/mobile E2E passed 2/2 with all-day, timed, overlapping and cross-midnight events; week next/previous range, continuation on the next day and mobile viewport overflow were checked. Initial E2E was run against the pre-change production build and could not see the new route; after rebuilding, the fresh synthetic-database run passed. Full gates: lint, typecheck, unit 46 files/227 tests, requirements 18/18 and build 109 routes passed. The disposable synthetic database was dropped. Awaiting independent review.
+
+06.16.1 • Independent reviewer review_m05_views confirmed AC1–4 and REV-0039 after display timezone projection, Today rollover fix and requirements 18/18. Account calendar views fetch a 2-day margin and clip to the requested dates. Tokyo/UTC week boundary, 12h/24h, overnight and all-day assertions passed desktop and Pixel 7. Lint, typecheck, build and full unit tests passed.
 <!-- SECTION:NOTES:END -->
 

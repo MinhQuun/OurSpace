@@ -1,14 +1,15 @@
 ---
 id: OS-YK2W24
 title: Stage06.14 — M05 recovery and reminder replay protection
-status: in-progress
+status: done
 priority: high
 labels:
   - stage06
   - M05
   - P0
 createdAt: '2026-12-21T09:32:29.935Z'
-updatedAt: '2026-12-22T10:03:33.880Z'
+updatedAt: '2026-12-22T13:30:19.738Z'
+completedAt: '2026-12-22T13:30:19.738Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -26,7 +27,7 @@ Exercise a real backup and restore of synthetic M05 data in an isolated local da
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Restore the synthetic backup into a new database and verify canonical identities, edits, exceptions, links, grants, invitations and Trash records.
+- [x] #1 Restore the synthetic backup into a new database and verify canonical identities, edits, exceptions, links, grants, invitations and Trash records.
 - [x] #2 Prove stale or processed reminders do not replay and revoked users cannot see restored data. Record evidence and clean up isolated fixtures.
 <!-- AC:END -->
 
@@ -62,5 +63,7 @@ Exact-source Quality confirmation: manual Quality #744 completed successfully wi
 
 
 M05 linked-source recovery extension 2026-12-22: `scripts/m05_recovery_drill.mjs` now creates synthetic M03 Date Plan and M04 Activity resources plus two source links to a shared Event. A fresh marker-protected dump/restore compared 86 application tables and canonical row hashes; restored link IDs/modules/resource kinds matched, the Event owner read both links, and an Event-only partner saw neither private source reference. `node --check`, `npm run test:m05:recovery`, and `npm run lint` passed. Commit ff5c2541566138fad24849e08a87f4373d55aeea is on origin/master; manual exact-source Quality #747 is pending on that SHA. AC 1 is not checked pending green exact-source Quality and recorded checkpoint.
+
+2026-12-22 • Independent reviewer review_m05_views accepted both recovery ACs. Quality #747 was cancelled in queue. On fc03b5af68e6fd519e66515583292d18f21f8334 containing the drill, #748 passed recovery but initially timed out in Photobook. Full attempt 2 succeeded (40 steps) on the same SHA including recovery and authenticated Calendar. https://github.com/MinhQuun/OurSpace/actions/runs/51029436256/job/157665062306
 <!-- SECTION:NOTES:END -->
 

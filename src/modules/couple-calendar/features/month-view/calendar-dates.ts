@@ -24,10 +24,10 @@ export function dateFromKey(value: string): Date | null {
     : null;
 }
 
-export function monthGridDates(year: number, month: number): Date[] {
+export function monthGridDates(year: number, month: number, weekStart: "monday" | "sunday" = "monday"): Date[] {
   const first = new Date(year, month, 1);
-  const mondayOffset = (first.getDay() + 6) % 7;
-  const gridStart = new Date(year, month, 1 - mondayOffset);
+  const offset = weekStart === "monday" ? (first.getDay() + 6) % 7 : first.getDay();
+  const gridStart = new Date(year, month, 1 - offset);
   return Array.from(
     { length: 42 },
     (_, index) =>

@@ -54,6 +54,72 @@ describe("M05 canonical Event service", () => {
       null,
       null,
       null,
+      null,
+    ]);
+  });
+
+  it("loads only the M02 media links authorized for the current Event and user", async () => {
+    query.mockResolvedValueOnce({ rows: [{
+      usage_id: "40000000-0000-4000-8000-000000000001",
+      media_id: "50000000-0000-4000-8000-000000000001",
+      variant_id: null,
+      title: "Trip photo",
+      mime_type: "image/jpeg",
+      created_at: new Date("2028-01-01T00:00:00Z"),
+      can_unlink: true,
+    }] });
+    const result = await service.mediaAttachments("A".repeat(43), eventId);
+    expect(result.attachments).toEqual([{
+      usageId: "40000000-0000-4000-8000-000000000001",
+      mediaId: "50000000-0000-4000-8000-000000000001",
+      variantId: null,
+      title: "Trip photo",
+      mimeType: "image/jpeg",
+      createdAt: new Date("2028-01-01T00:00:00Z"),
+      canUnlink: true,
+    }]);
+    expect(query.mock.calls[0]?.[0]).toContain("app_internal.list_calendar_event_media");
+    expect(query.mock.calls[0]?.[1]).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/), eventId]);
+  });
+
+  it("maps Diary references and available source choices from the M01 ACL projections", async () => {
+    query
+      .mockResolvedValueOnce({ rows: [{
+        link_id: "60000000-0000-4000-8000-000000000001",
+        entry_id: "70000000-0000-4000-8000-000000000001",
+        title: "Weekend journal",
+        event_date: "2028-01-02",
+        source_version: "3",
+        link_version: "1",
+        can_unlink: true,
+      }] })
+      .mockResolvedValueOnce({ rows: [{
+        entry_id: "70000000-0000-4000-8000-000000000002",
+        title: null,
+        event_date: "2028-01-03",
+        source_version: "1",
+      }] });
+    const result = await service.diaryReferences("A".repeat(43), eventId);
+    expect(result).toEqual({
+      links: [{
+        linkId: "60000000-0000-4000-8000-000000000001",
+        entryId: "70000000-0000-4000-8000-000000000001",
+        title: "Weekend journal",
+        eventDate: "2028-01-02",
+        sourceVersion: 3,
+        linkVersion: 1,
+        canUnlink: true,
+      }],
+      entries: [{
+        id: "70000000-0000-4000-8000-000000000002",
+        title: null,
+        eventDate: "2028-01-03",
+        version: 1,
+      }],
+    });
+    expect(query.mock.calls.map(([sql]) => sql)).toEqual([
+      expect.stringContaining("list_calendar_event_diary_links"),
+      expect.stringContaining("list_calendar_linkable_diary_entries"),
     ]);
   });
 
@@ -76,7 +142,7 @@ describe("M05 canonical Event service", () => {
     expect(values[10]).toBe("2025-11-02T01:30:00");
     expect(values[11]).toBe("2025-11-02T06:30:00.000Z");
     expect(values[12]).toBe(-300);
-    expect(values.slice(13)).toEqual([null, null, null, null]);
+    expect(values.slice(13)).toEqual([null, null, null, null, null]);
   });
 
   it("rejects DST gaps, invalid timing, and extra fields before database access", async () => {

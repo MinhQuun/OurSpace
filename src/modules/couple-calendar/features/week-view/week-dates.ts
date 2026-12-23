@@ -17,28 +17,30 @@ export type WeekEvent = CalendarRangeEvent & {
   time_zone: string | null;
   occurrence_id?: string;
   original_start_date?: string;
+  hourCycle?: "h12" | "h23";
+  shared?: boolean;
 };
 
-export function weekDates(date: Date): Date[] {
-  const mondayOffset = (date.getDay() + 6) % 7;
-  const monday = new Date(
+export function weekDates(date: Date, weekStart: "monday" | "sunday" = "monday"): Date[] {
+  const offset = weekStart === "monday" ? (date.getDay() + 6) % 7 : date.getDay();
+  const first = new Date(
     date.getFullYear(),
     date.getMonth(),
-    date.getDate() - mondayOffset,
+    date.getDate() - offset,
   );
   return Array.from(
     { length: 7 },
     (_, index) =>
       new Date(
-        monday.getFullYear(),
-        monday.getMonth(),
-        monday.getDate() + index,
+        first.getFullYear(),
+        first.getMonth(),
+        first.getDate() + index,
       ),
   );
 }
 
-export function weekRange(date: Date): { from: string; through: string } {
-  const dates = weekDates(date);
+export function weekRange(date: Date, weekStart: "monday" | "sunday" = "monday"): { from: string; through: string } {
+  const dates = weekDates(date, weekStart);
   return { from: dateKey(dates[0]), through: dateKey(dates[dates.length - 1]) };
 }
 

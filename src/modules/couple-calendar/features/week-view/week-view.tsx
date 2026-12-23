@@ -1,5 +1,9 @@
 "use client";
 
+import { useCalendarDisplay } from "../display/use-calendar-display";
+import { calendarIsVisible } from "../display/use-calendar-display";
+import { displayClock } from "../display/display";
+
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -40,28 +44,16 @@ function formatEventTime(event: WeekEvent, date: Date): string {
   const key = dateKey(date);
   if (eventContinuesFromPreviousDay(event, key)) {
     if (eventEndDateKey(event) === key && event.end_at) {
-      return `Tiếp diễn · đến ${formatClock(event.end_at, event.time_zone)}`;
+      return `Tiếp diễn · đến ${displayClock(event.end_at, event.time_zone, event.hourCycle)}`;
     }
     return eventContinuesNextDay(event, key)
       ? "Tiếp diễn cả ngày"
       : "Tiếp diễn đến cuối ngày";
   }
   if (!event.start_at) return "Giờ chưa xác định";
-  const start = formatClock(event.start_at, event.time_zone);
+  const start = displayClock(event.start_at, event.time_zone, event.hourCycle);
   if (!event.end_at) return start;
-  return `${start}–${formatClock(event.end_at, event.time_zone)}`;
-}
-
-function formatClock(value: string, timeZone: string | null): string {
-  try {
-    return new Intl.DateTimeFormat("vi-VN", {
-      hour: "2-digit",
-      minute: "2-digit",
-      timeZone: timeZone ?? undefined,
-    }).format(new Date(value));
-  } catch {
-    return "Giờ địa phương";
-  }
+  return `${start}–${displayClock(event.end_at, event.time_zone, event.hourCycle)}`;
 }
 
 function DayColumn({
@@ -145,20 +137,20 @@ function EventCard({ event, date }: { event: WeekEvent; date: Date }) {
 }
 
 export default function WeekView() {
-  const [anchorDate, setAnchorDate] = useState(() => new Date());
+  const { anchorDate, setAnchorDate, today: accountToday, currentDate, timezone, hourCycle, calendarPreferences } = useCalendarDisplay();
   const [events, setEvents] = useState<WeekEvent[]>([]);
   const [loadedRequest, setLoadedRequest] = useState("");
   const [retryCount, setRetryCount] = useState(0);
   const [error, setError] = useState("");
-  const dates = useMemo(() => weekDates(anchorDate), [anchorDate]);
-  const { from, through } = useMemo(() => weekRange(anchorDate), [anchorDate]);
-  const requestKey = `${from}:${through}:${retryCount}`;
+  const dates = useMemo(() => weekDates(anchorDate, calendarPreferences.week_start), [anchorDate, calendarPreferences.week_start]);
+  const { from, through } = useMemo(() => weekRange(anchorDate, calendarPreferences.week_start), [anchorDate, calendarPreferences.week_start]);
+  const requestKey = `${from}:${through}:${timezone}:${hourCycle}:${retryCount}`;
   const loading = loadedRequest !== requestKey;
-  const today = dateKey(new Date());
+  const today = dateKey(accountToday);
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`/api/calendar/events?from=${from}&through=${through}`, {
+    fetch(`/api/calendar/events?from=${from}&through=${through}&displayZone=${encodeURIComponent(timezone)}`, {
       cache: "no-store",
       signal: controller.signal,
     })
@@ -187,7 +179,9 @@ export default function WeekView() {
           setError("Phản hồi lịch không hợp lệ. Hãy thử tải lại.");
           return;
         }
-        setEvents((data as { events: WeekEvent[] }).events);
+        if (!controller.signal.aborted) {
+          setEvents((data as { events: WeekEvent[] }).events.filter((event) => calendarIsVisible(event.shared, calendarPreferences)).map((event) => ({ ...event, hourCycle })));
+        }
         setError("");
       })
       .catch((cause: unknown) => {
@@ -200,7 +194,7 @@ export default function WeekView() {
         if (!controller.signal.aborted) setLoadedRequest(requestKey);
       });
     return () => controller.abort();
-  }, [from, through, requestKey]);
+  }, [from, through, requestKey, timezone, hourCycle, calendarPreferences]);
 
   function changeWeek(amount: number) {
     setError("");
@@ -230,6 +224,7 @@ export default function WeekView() {
       <header className={styles.brand}>
         <p className={styles.eyebrow}>OUR SPACE · M05</p>
         <h1>Lịch của chúng mình</h1>
+        <span>Múi giờ hiển thị · {timezone}</span>
         <p className={styles.lede}>
           Sự kiện chỉ hiện khi tài khoản của bạn có quyền xem.
         </p>
@@ -253,7 +248,7 @@ export default function WeekView() {
           >
             ›
           </button>
-          <button type="button" onClick={() => setAnchorDate(new Date())}>
+          <button type="button" onClick={() => setAnchorDate(currentDate())}>
             Hôm nay
           </button>
           <label htmlFor="week-jump-date">Đến ngày</label>

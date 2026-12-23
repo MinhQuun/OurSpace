@@ -1,12 +1,19 @@
 "use client";
 
+import { usePreferences } from "@/modules/account-platform/features/preference-runtime";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { CalendarEventDetail } from "../../service.server";
-import { possibleOffsetMinutes } from "../../time";
+import { possibleOffsetMinutes, resolveLocalDateTime } from "../../time";
+import { checkConflicts, ConflictWarning, type Warning } from "../conflicts/conflict-warning";
+import SharingPanel from "@/modules/account-platform/features/account/permissions/sharing-panel";
+import { choices } from "../search/calendar-search";
+import { useCalendarDisplay } from "../display/use-calendar-display";
 import ReminderSettings from "./reminder-settings";
 import BusySettings from "./busy-settings";
+import EventMedia from "./event-media";
+import EventDiaryReferences from "./event-diary-references";
 import styles from "./event-detail.module.css";
 
 const responses = [
@@ -73,16 +80,24 @@ function localOffsetChoices(local: string, timeZone: string) {
 
 export default function EventDetail({ eventId, occurrenceDate }: { eventId: string; occurrenceDate?: string }) {
   const router = useRouter();
+  const { formatDateTime, preferences } = usePreferences();
+  const { calendarPreferences } = useCalendarDisplay();
   const [event, setEvent] = useState<CalendarEventDetail | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
   const [pending, setPending] = useState<string | null>(null);
+  const [editWarning, setEditWarning] = useState<Warning | null>(null);
+  const [moveWarning, setMoveWarning] = useState<Warning | null>(null);
   const [feedback, setFeedback] = useState("");
   const [cancelPending, setCancelPending] = useState(false);
   const [trashPending, setTrashPending] = useState(false);
   const [editingEvent, setEditingEvent] = useState(false);
   const [editTitle, setEditTitle] = useState("");
+  const [sharingRevision, setSharingRevision] = useState(0);
+  const [editLocation, setEditLocation] = useState("");
+  const [editCategory, setEditCategory] = useState("");
+  const [editStatus, setEditStatus] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [editStartDate, setEditStartDate] = useState("");
   const [editEndDate, setEditEndDate] = useState("");
@@ -240,6 +255,17 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
     setPending("occurrence");
     setFeedback("");
     try {
+      if (!cancelThisOccurrence && !editOccurrenceDetails && event.time_zone && event.end_local &&
+          event.start_date !== occurrenceStartDate && moveWarning?.fingerprint !== fingerprint) {
+        const next = await checkConflicts({
+          move: { eventId, originalDate: occurrenceDate, startDate: occurrenceStartDate },
+        }, event.time_zone, fingerprint);
+        if (next) {
+          setMoveWarning(next);
+          return;
+        }
+      }
+      setMoveWarning(null);
       const result = await fetch(`/api/calendar/events/${encodeURIComponent(eventId)}/occurrences`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -286,6 +312,9 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
   function beginEventEdit() {
     if (!event) return;
     setEditTitle(event.title);
+    setEditLocation(event.location ?? "");
+    setEditCategory(event.category);
+    setEditStatus(event.status);
     setEditDescription(event.description ?? "");
     setEditStartDate(event.start_date);
     setEditEndDate(event.end_date ?? event.end_local?.slice(0, 10) ?? "");
@@ -294,6 +323,7 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
     setEditTimeZone(event.time_zone ?? "");
     setEditStartOffset(event.start_offset_minutes?.toString() ?? "");
     setEditEndOffset(event.end_offset_minutes?.toString() ?? "");
+    setEditWarning(null);
     setEditingEvent(true);
     setFeedback("");
   }
@@ -326,12 +356,26 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
             ? { endOffsetMinutes: Number(editEndOffset) }
             : {}),
         };
-    const fingerprint = JSON.stringify([editTitle, editDescription, timing]);
+    const fingerprint = JSON.stringify([event.version, editTitle, editDescription, editLocation, editCategory, editStatus, timing]);
+    if (editStatus === "completed" && !window.confirm("Hoàn thành sự kiện và dừng lời nhắc chưa gửi? Bạn sẽ không thể chỉnh sửa tiếp.")) return;
     if (editCommand.current?.fingerprint !== fingerprint)
       editCommand.current = { fingerprint, commandId: window.crypto.randomUUID() };
     setEditPending(true);
     setFeedback("");
     try {
+      if ("startLocal" in timing && endLocal && editWarning?.fingerprint !== fingerprint) {
+        const start = resolveLocalDateTime(startLocal, editTimeZone, timing.startOffsetMinutes).instant;
+        const end = resolveLocalDateTime(endLocal, editTimeZone, timing.endOffsetMinutes).instant;
+        if (!event.start_at || !event.end_at || Date.parse(start) !== +new Date(event.start_at) ||
+            Date.parse(end) !== +new Date(event.end_at)) {
+          const next = await checkConflicts({ start, end, excludeId: eventId }, editTimeZone, fingerprint);
+          if (next) {
+            setEditWarning(next);
+            return;
+          }
+        }
+      }
+      setEditWarning(null);
       const result = await fetch(`/api/calendar/events/${encodeURIComponent(eventId)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -339,7 +383,9 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
           commandId: editCommand.current.commandId,
           expectedVersion: Number(event.version),
           title: editTitle,
-          category: event.category,
+          category: editCategory,
+          location: editLocation.trim() || null,
+          status: editStatus,
           description: editDescription.trim() || null,
           timing,
         }),
@@ -456,19 +502,33 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
             <p className={styles.eyebrow}>OUR SPACE · LỊCH</p>
             <h1>{event.title}</h1>
             <p>
-              {event.category} ·{" "}
-              {event.status === "cancelled" ? "Đã hủy" : event.status}
+              {choices.category[event.category as keyof typeof choices.category]} ·{" "}
+              {choices.status[event.status as keyof typeof choices.status]}
             </p>
           </header>
           <dl className={styles.details}>
             <div>
-              <dt>Thời gian</dt>
+              <dt>Thời gian gốc</dt>
               <dd>{timingLabel(event)}</dd>
             </div>
             <div>
               <dt>Múi giờ</dt>
               <dd>{event.time_zone ?? "Theo ngày địa phương"}</dd>
             </div>
+            {!event.is_all_day && event.start_at && (
+              <div>
+                <dt>Giờ của tôi · {preferences.timezone}</dt>
+                <dd>
+                  {formatDateTime(event.start_at)}
+                  {event.end_at && " – " + formatDateTime(event.end_at)}
+                </dd>
+              </div>
+            )}
+            <div>
+              <dt>Hiển thị</dt>
+              <dd>{event.shared ? "Lịch chung" : "Lịch cá nhân"} · {event.is_owner ? "Chủ sở hữu" : event.can_manage ? "Người chỉnh sửa" : "Người xem"}</dd>
+            </div>
+            {event.location && <div><dt>Địa điểm</dt><dd>{event.location}</dd></div>}
             {event.description && (
               <div>
                 <dt>Mô tả</dt>
@@ -476,21 +536,41 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
               </div>
             )}
           </dl>
+          <EventMedia eventId={eventId} canManage={event.can_manage} />
+          <EventDiaryReferences eventId={eventId} eventVersion={Number(event.version)} canManage={event.can_manage} />
           <section aria-labelledby="event-history-title">
             <h2 id="event-history-title">Lịch sử sự kiện</h2>
             {history.length ? (
               <ol>
                 {history.map((revision) => (
                   <li key={revision.revision}>
-                    Phiên bản {revision.revision} · {revision.action} · {new Date(revision.occurred_at).toLocaleString()}
+                    Phiên bản {revision.revision} · {revision.action} · {formatDateTime(revision.occurred_at)}
                   </li>
                 ))}
               </ol>
             ) : <p>Chưa có thay đổi được ghi nhận.</p>}
           </section>
+          {event.is_owner && (
+            <details id="sharing" className={styles.attendance}
+              ref={(panel) => {
+                if (panel && window.location.hash === "#sharing" && !panel.dataset.opened) {
+                  panel.dataset.opened = "true";
+                  panel.open = true;
+                  panel.scrollIntoView();
+                }
+              }}>
+              <summary>{event.shared ? "Quản lý lịch chung và thu hồi quyền" : "Chuyển sang lịch chung"}</summary>
+              <p>Chia sẻ toàn bộ sự kiện, gồm địa điểm và các lần lặp. Lời mời tham gia và nhắc lịch được đặt riêng.</p>
+              <p>Thu hồi quyền cuối cùng đưa sự kiện về lịch cá nhân và dừng lời nhắc của người mất quyền.</p>
+              <SharingPanel key={eventId + sharingRevision} resourceId={eventId} onChanged={() => {
+                setSharingRevision((value) => value + 1);
+                void refreshDetail().catch(() => setError("Hãy tải lại để kiểm tra quyền mới."));
+              }} />
+            </details>
+          )}
           {event.can_manage && ["tentative", "confirmed"].includes(event.status) && !event.recurrence_rule && (
             editingEvent ? (
-              <section className={styles.attendance} aria-labelledby="event-edit-title">
+              <section className={styles.attendance} aria-labelledby="event-edit-title" onChangeCapture={() => setEditWarning(null)}>
                 <h2 id="event-edit-title">Chỉnh sửa sự kiện</h2>
                 <label className={styles.responseForm}>
                   Tiêu đề
@@ -499,6 +579,24 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
                 <label className={styles.responseForm}>
                   Mô tả
                   <textarea value={editDescription} maxLength={4000} disabled={editPending} onChange={(change) => setEditDescription(change.target.value)} />
+                </label>
+                <label className={styles.responseForm}>
+                  Địa điểm
+                  <input value={editLocation} maxLength={300} disabled={editPending} onChange={(e) => setEditLocation(e.target.value)} />
+                </label>
+                <label className={styles.responseForm}>
+                  Danh mục
+                  <select value={editCategory} disabled={editPending} onChange={(e) => setEditCategory(e.target.value)}>
+                    {Object.entries(choices.category).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                  </select>
+                </label>
+                <label className={styles.responseForm}>
+                  Trạng thái
+                  <select value={editStatus} disabled={editPending} onChange={(e) => setEditStatus(e.target.value)}>
+                    <option value="tentative">Dự kiến</option>
+                    <option value="confirmed">Đã xác nhận</option>
+                    {event.is_owner && <option value="completed">Đã hoàn thành</option>}
+                  </select>
                 </label>
                 <label className={styles.responseForm}>
                   Ngày bắt đầu mới
@@ -573,8 +671,9 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
                     </label>
                   </>
                 )}
+                {editWarning && <ConflictWarning warning={editWarning} zone={editTimeZone} />}
                 <button type="button" disabled={editPending} onClick={() => void saveEventEdit()}>
-                  {editPending ? "Đang lưu…" : "Lưu thay đổi"}
+                  {editPending ? "Đang lưu…" : editWarning ? "Vẫn lưu thay đổi" : "Lưu thay đổi"}
                 </button>
                 <button type="button" disabled={editPending} onClick={() => setEditingEvent(false)}>Bỏ chỉnh sửa</button>
               </section>
@@ -596,11 +695,12 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
             <BusySettings key={eventId + (occurrenceDate ?? event.start_date) + feedback}
               eventId={eventId} date={occurrenceDate ?? event.start_date} />}
           {event.status !== "cancelled" && event.status !== "completed" && (event.is_all_day || event.end_at) && (
-            <ReminderSettings key={eventId + (occurrenceDate ?? event.start_date)}
-              eventId={eventId} date={occurrenceDate ?? event.start_date} allDay={event.is_all_day} />
+            <ReminderSettings key={eventId + (occurrenceDate ?? event.start_date) + calendarPreferences.default_reminder_offsets.join(",")}
+              eventId={eventId} date={occurrenceDate ?? event.start_date} allDay={event.is_all_day}
+              defaultOffsets={calendarPreferences.default_reminder_offsets} />
           )}
-          {occurrenceDate && event.recurrence_rule && (
-            <section className={styles.attendance} aria-labelledby="occurrence-edit-title">
+          {occurrenceDate && event.recurrence_rule && event.can_manage && (
+            <section className={styles.attendance} aria-labelledby="occurrence-edit-title" onChangeCapture={() => setMoveWarning(null)}>
               <h2 id="occurrence-edit-title">Occurrence của chuỗi lặp</h2>
               <p>Ngày đang chọn: {occurrenceDate}. Khi đổi ngày, thao tác chỉ áp dụng cho occurrence này.</p>
               <label className={styles.responseForm}>
@@ -639,8 +739,9 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
                   <option value="entire_series">Cả chuỗi</option>
                 </select>
               </label>
+              {moveWarning && <ConflictWarning warning={moveWarning} zone={event.time_zone ?? "UTC"} />}
               <button type="button" disabled={pending !== null || (!cancelThisOccurrence && !editOccurrenceDetails && !occurrenceStartDate) || (editOccurrenceDetails && !occurrenceTitle.trim())} onClick={() => void saveOccurrence()}>
-                {pending === "occurrence" ? "Đang lưu…" : "Lưu thay đổi occurrence"}
+                {pending === "occurrence" ? "Đang lưu…" : moveWarning ? "Vẫn dời lịch" : "Lưu thay đổi occurrence"}
               </button>
             </section>
           )}

@@ -21,13 +21,14 @@ export const choices = {
   module: { M03: "Kế hoạch hẹn hò", M04: "Hoạt động chuyến đi" },
 };
 
-export type Filters = { from: string; through: string; query?: string } &
+export type Filters = { from: string; through: string; query?: string; location?: string } &
   Partial<Record<keyof typeof choices, string>>;
 
 export function validFilters(input: Record<string, unknown>): input is Filters {
   return Object.entries(input).every(([key, value]) => {
     if (typeof value !== "string") return false;
     if (key === "from" || key === "through") return true;
+    if (key === "location") return value.length <= 300;
     if (key === "query") return value.length <= 200;
     return Object.hasOwn(choices, key) &&
       Object.hasOwn(choices[key as keyof typeof choices], value);
@@ -57,6 +58,7 @@ export function searchCalendar(
   context: SearchContext[],
 ) {
   const metadata = new Map(context.map((item) => [item.id, item]));
+  const location = normalized(filters.location ?? "");
   const query = normalized(filters.query ?? "");
   const matches = (key: keyof typeof choices, value: string) =>
     !filters[key] || filters[key] === value;
@@ -70,7 +72,7 @@ export function searchCalendar(
 
   const eventResults = events.flatMap((event) => {
     const item = visible(event.id, event.title, !!event.series_id);
-    if (!item || !matches("kind", "event") || !matches("category", event.category) ||
+    if (!item || !normalized(event.location ?? "").includes(location) || !matches("kind", "event") || !matches("category", event.category) ||
         !matches("status", event.status)) return [];
     const day = event.original_start_date ?? event.start_date;
     const links = item.links.filter((link) =>
@@ -83,7 +85,7 @@ export function searchCalendar(
     // Whitelist fields: range queries can also carry internal series data.
     return [{
       id: event.id, title: event.title, description: event.description, status: event.status,
-      category: event.category, version: event.version, is_all_day: event.is_all_day,
+      location: event.location ?? null, category: event.category, version: event.version, is_all_day: event.is_all_day,
       start_date: event.start_date, end_date: event.end_date, time_zone: event.time_zone,
       start_local: event.start_local, end_local: event.end_local,
       start_at: event.start_at, end_at: event.end_at,
@@ -106,7 +108,7 @@ export function searchCalendar(
     });
   const dates = anniversaries.flatMap((item) => {
     const info = visible(item.id, item.name, item.yearly);
-    if (!info || !matches("kind", "anniversary") || !matches("category", "anniversary") ||
+    if (location || !info || !matches("kind", "anniversary") || !matches("category", "anniversary") ||
         filters.module || filters.status || filters.participant || !matches("reminder", "no")) return [];
     const occurrences = new Set<string>();
     for (let year = Number(filters.from.slice(0,4)); year <= Number(filters.through.slice(0,4)); year++) {

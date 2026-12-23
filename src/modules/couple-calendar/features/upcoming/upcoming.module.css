@@ -1,0 +1,64 @@
+.page {
+  max-width: 52rem;
+  margin: auto;
+  padding: clamp(1rem, 5vw, 3rem);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.page h1, .page h2 {
+  font: 400 1.5rem/1.2 Georgia, serif;
+  margin: 2rem 0 0.75rem;
+}
+
+.page h1 {
+  font-size: clamp(2rem, 7vw, 3.5rem);
+}
+
+.page nav {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-block: 1.5rem;
+}
+
+.page button {
+  min-height: 44px;
+  padding: 0.5rem 0.875rem;
+  border-radius: 1.5rem;
+  border: 1px solid var(--line-strong);
+  color: inherit;
+  background: var(--surface);
+  font: inherit;
+  cursor: pointer;
+}
+
+.page button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--surface);
+}
+
+.page article {
+  padding: 1rem 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 1rem;
+  row-gap: 0.5rem;
+  border-top: 1px solid var(--line-strong);
+}
+
+.page a {
+  color: inherit;
+  font-weight: 700;
+  text-underline-offset: 0.2em;
+}
+
+.page article a {
+  margin-right: auto;
+}
+
+.page article span, .page time {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.95rem;
+}

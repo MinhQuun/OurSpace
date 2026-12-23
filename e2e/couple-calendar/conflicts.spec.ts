@@ -13,7 +13,12 @@ test("M05 private Busy/Free, overlap, DST and save anyway", async ({ browser, pa
   const sessions = [randomUUID(), randomUUID()];
   const tokens = accounts.map(() => randomBytes(32).toString("base64url"));
   const hashes = tokens.map((token) => createHash("sha256").update(token).digest("hex"));
-  const partner = await browser.newContext({ viewport: page.viewportSize()! });
+  const partner = await browser.newContext({
+    viewport: page.viewportSize()!,
+    deviceScaleFactor: await page.evaluate(() => devicePixelRatio),
+    hasTouch: await page.evaluate(() => navigator.maxTouchPoints > 0),
+    isMobile: await page.evaluate(() => navigator.maxTouchPoints > 0),
+  });
   const origin = "http://127.0.0.1:3103";
   try {
     await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')", accounts);
@@ -89,6 +94,73 @@ test("M05 private Busy/Free, overlap, DST and save anyway", async ({ browser, pa
     await expect(page.getByRole("button",{name:"Ngừng chia sẻ khoảng bận"})).toBeVisible();
     await db.query("UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id=$1",[space]);
     expect((await check(partner)).busy).toEqual([]);
+    const previousId = (await (await saved).json()).event.id;
+    const denied = await partner.request.post(origin + "/api/calendar/conflicts", {
+      headers, data: { move: { eventId, originalDate: "2028-03-11", startDate: "2028-03-12" } },
+    });
+    expect(denied.status()).toBe(403);
+    const oversized = await partner.request.post(origin + "/api/calendar/conflicts", {
+      headers, data: { intervals: Array(13).fill(range) },
+    });
+    expect(oversized.status()).toBe(400);
+    const consecutive = async (end: string) => {
+      const response = await partner.request.post(origin + "/api/calendar/conflicts", {
+        headers, data: { intervals: [
+          { start: "2028-03-04T20:00:00.000Z", end },
+          { start: "2028-03-05T20:00:00.000Z", end: "2028-03-06T22:00:00.000Z" },
+        ] },
+      });
+      expect(response.status()).toBe(200);
+      return response.json();
+    };
+    expect(await consecutive("2028-03-05T20:00:00.000Z")).toEqual({ visible: [], busy: [] });
+    expect(await consecutive("2028-03-05T22:00:00.000Z")).toEqual({
+      visible: [{
+        title: "Hai lần lặp của sự kiện này trùng nhau",
+        start: "2028-03-05T20:00:00.000Z", end: "2028-03-05T22:00:00.000Z",
+      }],
+      busy: [],
+    });
+
+    // The first date is free. Only the second occurrence overlaps a readable Event.
+    await other.goto("/calendar");
+    await other.getByRole("button", { name: "Tạo sự kiện ngày này" }).click();
+    await other.getByRole("radio", { name: "Sự kiện có giờ" }).check();
+    await other.getByLabel(/Tiêu đề/).fill("Sunday walk");
+    await other.getByLabel("Múi giờ IANA").fill("UTC");
+    await other.getByLabel("Bắt đầu").fill("2028-03-05T07:00");
+    await other.getByLabel("Kết thúc", { exact: true }).fill("2028-03-05T08:00");
+    await other.getByLabel("Chu kỳ").selectOption("weekly");
+    await other.getByLabel(/Số lần/).fill("2");
+    await expect(other.getByLabel("Xem trước lịch lặp")).toContainText("2028-03-12");
+    await other.getByRole("button", { name: "Lưu sự kiện riêng tư" }).click();
+    const warning = other.getByRole("alert").filter({ hasText: "Kiểm tra trùng lịch" });
+    await expect(warning).toContainText("Another event");
+    await expect(warning).not.toContainText("Private night");
+    const created = other.waitForResponse(r => r.url().endsWith("/api/calendar/events") && r.request().method() === "POST");
+    await other.getByRole("button", { name: "Vẫn lưu sự kiện" }).click();
+    const seriesId = (await (await created).json()).event.id;
+
+    await other.goto("/calendar/events/" + previousId);
+    await other.getByRole("button", { name: "Chỉnh sửa sự kiện" }).click();
+    await other.getByLabel("Giờ bắt đầu mới").fill("07:15");
+    await other.getByRole("button", { name: "Lưu thay đổi" }).click();
+    await expect(warning).toContainText("Sunday walk");
+    await expect(warning).not.toContainText("Another event");
+    await other.getByRole("button", { name: "Vẫn lưu thay đổi" }).click();
+    await expect(other.getByText("Đã cập nhật sự kiện.")).toBeVisible();
+
+    await other.goto("/calendar/events/" + seriesId + "?occurrence=2028-03-05");
+    await other.getByLabel("Ngày mới cho occurrence").fill("2028-03-12");
+    await other.getByRole("button", { name: "Lưu thay đổi occurrence" }).click();
+    await expect(warning).toContainText("Sunday walk");
+    await expect(warning).toContainText("Another event");
+    await expect(warning).not.toContainText("Private night");
+    await other.getByRole("button", { name: "Vẫn dời lịch" }).click();
+    await expect(other.getByText("Đã lưu ngày mới cho occurrence này.")).toBeVisible();
+    expect((await check(partner)).visible.filter((row: { title: string }) => row.title === "Sunday walk")).toHaveLength(2);
+    expect(await check(partner, { start: "2028-03-05T07:00:00.000Z", end: "2028-03-05T08:00:00.000Z" }))
+      .toEqual({ visible: [], busy: [] });
   } finally {
     await db.query("ROLLBACK");
     await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [sessions]);

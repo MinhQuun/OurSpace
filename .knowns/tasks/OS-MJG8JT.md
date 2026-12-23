@@ -16,7 +16,7 @@ labels:
   - desktop
   - mobile
 createdAt: '2026-12-21T04:09:21.902Z'
-updatedAt: '2026-12-22T13:12:50.911Z'
+updatedAt: '2026-12-23T02:10:18.899Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -37,10 +37,10 @@ Complete remaining P0 M05 discovery/portability requirements: authorized search 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Search and filters return only currently authorized Event/Anniversary data and do not leak private names, counts, previews or linked metadata.
-- [ ] #2 Structured export contains authorized canonical M05 data, timezone, recurrence and exceptions, with private linked resources filtered by their own ACL; iCalendar remains P1.
+- [x] #1 Search and filters return only currently authorized Event/Anniversary data and do not leak private names, counts, previews or linked metadata.
+- [x] #2 Structured export contains authorized canonical M05 data, timezone, recurrence and exceptions, with private linked resources filtered by their own ACL; iCalendar remains P1.
 - [ ] #3 M03 Date Plan and M04 Activity link/update/unlink flows use stable idempotent contracts, avoid duplicate Events, expose sync failure clearly, and preserve origin-owned status.
-- [ ] #4 Fresh PostgreSQL/integration and desktop/mobile tests cover owner, invitee, unrelated, revoked access, repeat export/search and link/unlink failure/retry.
+- [x] #4 Fresh PostgreSQL/integration and desktop/mobile tests cover owner, invitee, unrelated, revoked access, repeat export/search and link/unlink failure/retry.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -53,5 +53,9 @@ Stage 06.13 • CC-14/17, D21, AC-M05-61..63/72. Build bounded search and on-dem
 
 <!-- SECTION:NOTES:BEGIN -->
 2026-12-22 • 06.13 on base fc03b5af. Added authenticated bounded search and JSON export with fresh ACL decisions for Event, Anniversary, recipients and linked resources. Migration 0302 resolves moved identities and applies scoped edits on continuation days. Search desktop and Pixel 7 passed 2/2 on synthetic ourspace_m05_search_cbaacc8579d8, including moves before series start and ±2 years, entire-series edits from a future occurrence, repeat export, M04 and Event revocation. Awaiting re-review. Location, M06/M08 filters, Calendar assignment and full M03/M04 sync/retry remain open. No full AC claimed.
+
+
+
+M05 06.17 verification refresh on source `7d200f2c64524dda6ec49d9fc65053f88bb9930a`: migration 0302 search and JSON export return ACL-filtered Event/Anniversary projections and authorized M03/M04 links; export retains timezone, recurrence rule and exceptions. `e2e/couple-calendar/search.spec.ts` covers owner/partner isolation, private Event and anniversary hiding, source grant and revoke, repeated filtered search/export, recurrence exception and timezone. `e2e/couple-calendar/source-links.spec.ts` plus `test_m05_source_link_requires_both_acls_is_idempotent_and_unlinks_without_deleting` cover event+source ACL, outsider denial, idempotent link/unlink retry and independent source/Event preservation on desktop and Pixel 7. Full authenticated Calendar suite passed 14/14 on the pushed source and fresh synthetic DB. AC 1,2,4 checked. AC 3 remains open: there is no M03/M04 source-driven update, conflict resolution or visible sync failure/retry contract.
 <!-- SECTION:NOTES:END -->
 

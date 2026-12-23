@@ -1,8 +1,18 @@
 # OUR SPACE — INDEPENDENT REVIEW FINDINGS
 
+## 2026-12-23 — Stage 06.18 M02 media-reference checkpoint
+
+- Local M05 implementation adds a current-ACL Event media projection and Event Detail link/unlink using M02's existing `event` usage contract. Focused PostgreSQL passed 1/1; the complete M05 PostgreSQL selection passed 10/10; authenticated source-links desktop/mobile E2E passed 4/4 on a fresh synthetic database. Lint, typecheck, unit (334/334), requirements (18/18) and build (122 routes) passed.
+- Commit `cb75e318d239c7a144f80496d3f797006f73d9bc` is pushed; exact-source Quality #752 is running (https://github.com/MinhQuun/OurSpace/actions/runs/51228878720). This is implementation/test evidence, not independent acceptance. No finding status changes. `OS-0PVXTE` remains open for M01 Diary and M08 reveal semantics, which are not implemented or verified in this checkout. Stage 06 remains IN_PROGRESS.
+
+## 2026-12-23 — Stage 06.19 M01 Diary-reference checkpoint
+
+- Local migration 0306 and Event Detail projection use M01 `browse_diary` for current visibility. The UI shows only title/date, links by reference, and unlinks without deleting Diary/Event. Focused PostgreSQL passed 1/1, all M05 PostgreSQL tests passed 11/11, authenticated source-links desktop/mobile passed 6/6, unit 336/336, requirements 18/18, lint/typecheck and build 122 routes passed.
+- The E2E caught and verified a date-only timezone serialization fix. `OS-0PVXTE` AC1 is checked; M08 reveal AC2 and cross-module audit AC3 remain open. This is local implementation/test evidence, not independent acceptance. No REV status changes. Source is uncommitted and exact-source Quality has not run.
+
 ## 2026-12-22 — Stage 06 review
 
-The independent review of `fc03b5af` accepted OS-YK2W24. The 06.13 recheck accepted Day and Agenda. REV-0037, REV-0038, REV-0040, REV-0041 and REV-0043 are verified fixed. REV-0039 and REV-0042 remain open.
+The independent review of `fc03b5af` accepted OS-YK2W24. Later rechecks accepted Day, Agenda, conflict checks and Week. REV-0037 through REV-0043 are VERIFIED_FIXED. Remaining implementation is tracked in the [Stage 06 P0 audit](ReviewFindings/Stage-06-P0-Gap-Audit.md).
 
 ### Earlier lifecycle checkpoint
 
@@ -131,10 +141,10 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 | REV-0036 | Transform retry can corrupt local draft or rebased layer-order history | Stage 05 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-05-Photobooks-Diary.md) |
 | REV-0037 | Authorized Event editor cannot access the cancellation action | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](BuildReports/Stage-06-Couple-Calendar.md) |
 | REV-0038 | M10 manual and expired cleanup cannot purge a trashed M05 Event | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](BuildReports/Stage-06-Couple-Calendar.md) |
-| REV-0039 | Week grouping ignores the selected display timezone | Stage 06 | MEDIUM | OPEN | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
+| REV-0039 | Week grouping ignores the selected display timezone | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
 | REV-0040 | Scoped edits disappear on continuation days and moved occurrences | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
 | REV-0041 | Agenda cannot select seven days | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
-| REV-0042 | Edited and recurring times skip conflict checks | Stage 06 | MEDIUM | OPEN | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
+| REV-0042 | Edited and recurring times skip conflict checks | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
 | REV-0043 | Editing a timed Event can lose its end date | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
 
 ## Nhật ký review

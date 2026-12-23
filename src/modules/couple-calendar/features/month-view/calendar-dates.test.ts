@@ -16,6 +16,13 @@ describe("M05 month calendar dates", () => {
     expect(dateKey(dates[41])).toBe("2026-03-08");
   });
 
+  it("builds the same month grid from Sunday when the account selects Sunday", () => {
+    const dates = monthGridDates(2026, 1, "sunday");
+    expect(dates).toHaveLength(42);
+    expect(dates[0].getDay()).toBe(0);
+    expect(dateKey(dates[0])).toBe("2026-02-01");
+  });
+
   it("keeps leap-day dates valid and rejects impossible dates", () => {
     expect(dateKey(dateFromKey("2028-02-29")!)).toBe("2028-02-29");
     expect(dateFromKey("2027-02-29")).toBeNull();

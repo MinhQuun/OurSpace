@@ -1,6 +1,10 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, type FormEvent } from "react";
+import { checkConflicts, ConflictWarning, type Warning } from "../conflicts/conflict-warning";
+import { validateRecurrenceRule } from "../recurrence/recurrence";
+import { previewSeries } from "../recurrence/preview";
 import { dateFromKey } from "./calendar-dates";
 import { possibleOffsetMinutes, resolveLocalDateTime } from "../../time";
 import styles from "./event-create-form.module.css";
@@ -48,7 +52,11 @@ export default function EventCreateForm({
   onCreated,
   onCancel,
 }: Props) {
+  const router = useRouter();
   const [title, setTitle] = useState("");
+  const [location, setLocation] = useState("");
+  const [status, setStatus] = useState("tentative");
+  const [share, setShare] = useState(false);
   const [category, setCategory] = useState<Category>("personal");
   const [description, setDescription] = useState("");
   const [repeatFrequency, setRepeatFrequency] = useState("none");
@@ -75,7 +83,7 @@ export default function EventCreateForm({
   const [titleError, setTitleError] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [warning, setWarning] = useState<{fingerprint:string; lines:string[]} | null>(null);
+  const [warning, setWarning] = useState<Warning | null>(null);
   const [dirty, setDirty] = useState(false);
   const intent = useRef<{ fingerprint: string; commandId: string } | null>(
     null,
@@ -91,6 +99,38 @@ export default function EventCreateForm({
   );
   const startChoice = selectedOffset(startOffsets, startOffsetChoice);
   const endChoice = selectedOffset(endOffsets, endOffsetChoice);
+
+  const recurrenceRule = useMemo(() => {
+    if (repeatFrequency === "none") return undefined;
+    const rule = {
+      frequency: repeatFrequency,
+      interval: Number(repeatInterval),
+      ...(repeatFrequency === "custom" ? { unit: repeatUnit } : {}),
+      ...(repeatFrequency === "weekly"
+        ? { weekdays: [new Date(`${kind === "all_day" ? startDate : startLocal.slice(0, 10)}T00:00:00Z`).getUTCDay()] }
+        : {}),
+      ...(repeatFrequency === "monthly"
+        ? monthlyMode === "date"
+          ? { dayOfMonth: Number((kind === "all_day" ? startDate : startLocal.slice(0, 10)).slice(8)) }
+          : {
+              weekOfMonth: monthlyWeekOfMonth === "last" ? -1 : Number(monthlyWeekOfMonth),
+              weekdays: [new Date(`${kind === "all_day" ? startDate : startLocal.slice(0, 10)}T00:00:00Z`).getUTCDay()],
+            }
+        : {}),
+      ...(kind === "timed" ? { dstGapPolicy, dstFoldPolicy } : {}),
+      ...(repeatCount ? { count: Number(repeatCount) } : repeatEndDate ? { endDate: repeatEndDate } : {}),
+    };
+    return validateRecurrenceRule(rule) ? rule : undefined;
+  }, [repeatFrequency, repeatInterval, repeatUnit, kind, startDate, startLocal, monthlyMode,
+    monthlyWeekOfMonth, dstGapPolicy, dstFoldPolicy, repeatCount, repeatEndDate]);
+  const preview = useMemo(() => {
+    if (!recurrenceRule) return [];
+    try {
+      return previewSeries(kind === "all_day" ? startDate : startLocal, endLocal, timeZone, recurrenceRule);
+    } catch {
+      return [];
+    }
+  }, [recurrenceRule, kind, startDate, startLocal, endLocal, timeZone]);
 
   function changed() {
     setWarning(null);
@@ -207,33 +247,16 @@ export default function EventCreateForm({
       };
     }
 
+    if (repeatFrequency !== "none" && (!recurrenceRule || !preview.length)) {
+      setError("Kiểm tra lại chu kỳ, thời gian và ngày kết thúc.");
+      return;
+    }
     const command = {
       title: cleanTitle,
-      category,
+      category, status, location: location.trim() || null,
       ...(description.trim() ? { description: description.trim() } : {}),
       timing,
-      ...(repeatFrequency !== "none"
-        ? {
-            recurrenceRule: {
-              frequency: repeatFrequency,
-              interval: Number(repeatInterval),
-              ...(repeatFrequency === "custom" ? { unit: repeatUnit } : {}),
-              ...(repeatFrequency === "weekly"
-                ? { weekdays: [new Date(`${kind === "all_day" ? startDate : startLocal.slice(0, 10)}T00:00:00Z`).getUTCDay()] }
-                : {}),
-              ...(repeatFrequency === "monthly"
-                ? monthlyMode === "date"
-                  ? { dayOfMonth: Number((kind === "all_day" ? startDate : startLocal.slice(0, 10)).slice(8)) }
-                  : {
-                      weekOfMonth: monthlyWeekOfMonth === "last" ? -1 : Number(monthlyWeekOfMonth),
-                      weekdays: [new Date(`${kind === "all_day" ? startDate : startLocal.slice(0, 10)}T00:00:00Z`).getUTCDay()],
-                    }
-                : {}),
-              ...(kind === "timed" ? { dstGapPolicy, dstFoldPolicy } : {}),
-              ...(repeatCount ? { count: Number(repeatCount) } : repeatEndDate ? { endDate: repeatEndDate } : {}),
-            },
-          }
-        : {}),
+      ...(recurrenceRule ? { recurrenceRule } : {}),
     };
     const fingerprint = JSON.stringify(command);
     if (intent.current?.fingerprint !== fingerprint) {
@@ -247,26 +270,15 @@ export default function EventCreateForm({
     setError("");
     try {
       if (kind === "timed" && warning?.fingerprint !== fingerprint) {
-        const start = resolveLocalDateTime(startLocal,timeZone,startChoice!).instant;
-        const end = resolveLocalDateTime(endLocal,timeZone,endChoice!).instant;
-        const check = await fetch("/api/calendar/conflicts", {
-          method: "POST", headers: { "Content-Type":"application/json" },
-          body: JSON.stringify({start,end}),
-        });
-        if (!check.ok) {
-          setWarning({fingerprint,lines:["Không kiểm tra được lịch trùng. Bạn vẫn có thể lưu."]});
-          return;
-        }
-        type Span = {start:string; end:string};
-        const result: {visible:(Span & {title:string})[];busy:Span[]} = await check.json();
-        const format = new Intl.DateTimeFormat("vi-VN",{timeZone,dateStyle:"short",timeStyle:"short"});
-        const range = (span:Span) => format.formatRange(new Date(span.start),new Date(span.end));
-        const lines = [
-          ...result.visible.map((row) => row.title + " · " + range(row)),
-          ...result.busy.map((row) => "Khoảng thời gian bận · " + range(row)),
-        ];
-        if (lines.length) {
-          setWarning({fingerprint,lines});
+        const request = recurrenceRule
+          ? { intervals: preview.flatMap((row) => row.interval ? [row.interval] : []) }
+          : {
+              start: resolveLocalDateTime(startLocal, timeZone, startChoice!).instant,
+              end: resolveLocalDateTime(endLocal, timeZone, endChoice!).instant,
+            };
+        const next = await checkConflicts(request, timeZone, fingerprint);
+        if (next) {
+          setWarning(next);
           return;
         }
       }
@@ -308,7 +320,8 @@ export default function EventCreateForm({
         );
         return;
       }
-      onCreated();
+      if (share) router.push("/calendar/events/" + result.event.id + "#sharing");
+      else onCreated();
     } catch {
       setError(
         "Chưa xác nhận lưu được. Dữ liệu vẫn còn trên form; hãy thử lại.",
@@ -331,7 +344,7 @@ export default function EventCreateForm({
         Chỉ tài khoản của bạn có thể xem cho đến khi bạn chủ động chia sẻ.
       </p>
 
-      <form onSubmit={(event) => void submit(event)} noValidate>
+      <form onChangeCapture={() => setWarning(null)} onSubmit={(event) => void submit(event)} noValidate>
         <label className={styles.field} htmlFor="calendar-event-title">
           Tiêu đề <span aria-hidden="true">*</span>
           <input
@@ -375,6 +388,22 @@ export default function EventCreateForm({
           </select>
         </label>
 
+        <label className={styles.field}>Địa điểm
+          <input value={location} maxLength={300} onChange={(e) => { setLocation(e.target.value); changed(); }} />
+        </label>
+        <label className={styles.field}>Trạng thái
+          <select value={status} onChange={(e) => { setStatus(e.target.value); changed(); }}>
+            <option value="tentative">Dự kiến</option>
+            <option value="confirmed">Đã xác nhận</option>
+          </select>
+        </label>
+        <label className={styles.field}>Lịch lưu sự kiện
+          <select value={share ? "shared" : "mine"} onChange={(e) => setShare(e.target.value === "shared")}>
+            <option value="mine">Lịch cá nhân</option>
+            <option value="shared">Lịch chung</option>
+          </select>
+        </label>
+        {share && <p>Sự kiện được lưu riêng tư trước. Chọn người nhận và xác nhận quyền ở bước tiếp theo để đưa vào lịch chung.</p>}
         <label className={styles.field} htmlFor="calendar-event-description">
           Ghi chú <span className={styles.optional}>(không bắt buộc)</span>
           <textarea
@@ -672,11 +701,14 @@ export default function EventCreateForm({
           )}
         </fieldset>
 
-        {warning && <section role="alert" className={styles.error}>
-          <strong>Kiểm tra trùng lịch · {timeZone}</strong>
-          <ul>{warning.lines.map((line,i) => <li key={i}>{line}</li>)}</ul>
-          Bạn có thể đổi giờ hoặc giữ cả hai sự kiện.
-        </section>}
+        {!!preview.length && (
+          <section aria-label="Xem trước lịch lặp">
+            <strong>Các lần sắp tới{kind === "timed" ? " · " + timeZone : ""}</strong>
+            <ol>{preview.slice(0, 5).map(({ label }) => <li key={label}>{label}</li>)}</ol>
+            {kind === "timed" && <p>Khi lưu, kiểm tra trùng lịch cho {preview.length} lần trong bản xem trước, tối đa 12 lần.</p>}
+          </section>
+        )}
+        {warning && <div className={styles.error}><ConflictWarning warning={warning} zone={timeZone} /></div>}
         {error && (
           <p className={styles.error} role="alert">
             {error}
@@ -689,7 +721,7 @@ export default function EventCreateForm({
             disabled={saving}
             aria-busy={saving}
           >
-            {saving ? "Đang xử lý…" : warning ? "Vẫn lưu sự kiện" : "Lưu sự kiện riêng tư"}
+            {saving ? "Đang xử lý…" : warning ? "Vẫn lưu sự kiện" : share ? "Lưu và chọn quyền chia sẻ" : "Lưu sự kiện riêng tư"}
           </button>
           <button
             className={styles.cancelButton}
