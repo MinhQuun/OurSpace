@@ -154,3 +154,78 @@ test("M05 media attachments remain references and recheck the M02 ACL", async ({
     await db.end();
   }
 });
+
+test("M05 Diary references use the live M01 projection and hide revoked links", async ({ browser, page, context }) => {
+  const db = new Pool({
+    host: "127.0.0.1", port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1,
+  });
+  const accounts = [randomUUID(), randomUUID()];
+  const sessions = [randomUUID(), randomUUID()];
+  const tokens = accounts.map(() => randomBytes(32).toString("base64url"));
+  const hashes = tokens.map((token) => createHash("sha256").update(token).digest("hex"));
+  const partner = await browser.newContext({ viewport: page.viewportSize()! });
+  const origin = "http://127.0.0.1:3103";
+  let eventId = "";
+  let entryId = "";
+  try {
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')", accounts);
+    for (let index = 0; index < 2; index++) {
+      await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[index], accounts[index], hashes[index]]);
+      await [context, partner][index].addCookies([{
+        name: "ourspace_session", value: `${sessions[index]}:${tokens[index]}`, url: origin,
+        httpOnly: true, sameSite: "Lax",
+      }]);
+    }
+    const event = await db.query<{ id: string }>(
+      "SELECT app_internal.register_calendar_event($1,$2,'M05 Diary link','personal',NULL,'confirmed',true,'2028-02-01'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL) AS id",
+      [hashes[0], randomUUID()],
+    );
+    eventId = event.rows[0].id;
+    const entry = await db.query<{ id: string }>(
+      "SELECT app_internal.create_diary_entry_with_metadata($1,$2,'2028-02-01'::date,'Private diary title','Private body',NULL,ARRAY[]::text[]) AS id",
+      [hashes[0], randomUUID()],
+    );
+    entryId = entry.rows[0].id;
+    const invitation = randomUUID(), space = randomUUID(), eventGrant = randomUUID();
+    await db.query("BEGIN");
+    await db.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, accounts[0], randomBytes(32).toString("hex")]);
+    await db.query("UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, accounts[1]]);
+    await db.query("UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+    await db.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
+    await db.query("INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, ...accounts]);
+    await db.query("INSERT INTO account_platform.profiles(user_id,display_name) VALUES ($1,'Diary owner'),($2,'Diary partner')", accounts);
+    await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')", [eventGrant, eventId, ...accounts, space]);
+    await db.query("COMMIT");
+
+    const diaryPath = `${origin}/api/calendar/events/${eventId}/diary-references`;
+    await page.goto(`/calendar/events/${eventId}`);
+    await expect(page.getByRole("combobox", { name: "Liên kết mục Nhật ký" })).toBeVisible();
+    await page.getByLabel("Liên kết mục Nhật ký").selectOption(entryId);
+    await expect(page.getByText("Private diary title · 2028-02-01", { exact: true })).toBeVisible();
+    expect(((await (await partner.request.get(diaryPath)).json()) as { links: unknown[] }).links).toHaveLength(0);
+
+    const diaryGrant = randomUUID();
+    await db.query("BEGIN");
+    await db.query("UPDATE photobooks.diary_entries SET status='published',published_at=clock_timestamp(),version=version+1 WHERE id=$1", [entryId]);
+    await db.query("UPDATE account_platform.resources SET version=version+1 WHERE id=$1", [entryId]);
+    await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')", [diaryGrant, entryId, ...accounts, space]);
+    await db.query("COMMIT");
+    expect(((await (await partner.request.get(diaryPath)).json()) as { links: Array<{ title: string | null }> }).links.map(item => item.title)).toEqual(["Private diary title"]);
+    const diaryVersion = await db.query<{ version: string }>("SELECT version::text FROM account_platform.resources WHERE id=$1", [entryId]);
+    await db.query("SELECT app_internal.revoke_resource_grant($1,$2,$3,$4,$5,true)", [hashes[0], randomUUID(), entryId, diaryGrant, Number(diaryVersion.rows[0].version)]);
+    expect(((await (await partner.request.get(diaryPath)).json()) as { links: unknown[] }).links).toHaveLength(0);
+
+    await page.getByRole("button", { name: "Gỡ liên kết", exact: true }).click();
+    await expect(page.getByText("Không có mục Nhật ký khả dụng để hiển thị.")).toBeVisible();
+    const sourcesRemain = await db.query<{ count: number }>(
+      "SELECT count(*)::int AS count FROM account_platform.resources WHERE id=ANY($1::uuid[])",
+      [[eventId, entryId]],
+    );
+    expect(sourcesRemain.rows[0].count).toBe(2);
+  } finally {
+    await partner.close();
+    await db.end();
+  }
+});

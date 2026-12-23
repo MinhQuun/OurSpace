@@ -44,6 +44,8 @@ GRANT EXECUTE ON FUNCTION app_internal.read_calendar_preferences(text),\n    app
     app_internal.calendar_search_context(text,uuid[],date,date),
     app_internal.list_calendar_event_sources(text,uuid),
     app_internal.list_calendar_event_media(text,uuid),
+    app_internal.list_calendar_event_diary_links(text,uuid),
+    app_internal.list_calendar_linkable_diary_entries(text,uuid),
     app_internal.register_media_usage_link(text,uuid,uuid,uuid,text,uuid,uuid,text,boolean),
     app_internal.read_media_usage_links(text,uuid),
     app_internal.revoke_media_usage_link(text,uuid,uuid,boolean),

@@ -49,7 +49,7 @@ export type CalendarEventAttendee = {
 
 export type CalendarEventSourceLink = {
   link_id: string;
-  source_module: "M03" | "M04";
+  source_module: "M01" | "M03" | "M04";
   scope: "event" | "series" | "occurrence";
   occurrence_key: string | null;
   state: "linked" | "pending_sync" | "conflict";
@@ -885,6 +885,51 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
           mimeType: row.mime_type,
           createdAt: row.created_at,
           canUnlink: row.can_unlink,
+        })),
+      };
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
+  async diaryReferences(session: string, eventId: string) {
+    if (!uuid(eventId)) throw new AuthProviderError("invalid_input");
+    try {
+      const hash = sessionDigest(session);
+      const [links, choices] = await Promise.all([
+        this.db.query<{
+          link_id: string;
+          entry_id: string;
+          title: string | null;
+          event_date: string;
+          source_version: string;
+          link_version: string;
+          can_unlink: boolean;
+        }>(`SELECT link_id,entry_id,title,event_date::text AS event_date,source_version,link_version,can_unlink
+            FROM app_internal.list_calendar_event_diary_links($1,$2)`, [hash, eventId]),
+        this.db.query<{
+          entry_id: string;
+          title: string | null;
+          event_date: string;
+          source_version: string;
+        }>(`SELECT entry_id,title,event_date::text AS event_date,source_version
+            FROM app_internal.list_calendar_linkable_diary_entries($1,$2)`, [hash, eventId]),
+      ]);
+      return {
+        links: links.rows.map((row) => ({
+          linkId: row.link_id,
+          entryId: row.entry_id,
+          title: row.title,
+          eventDate: row.event_date,
+          sourceVersion: Number(row.source_version),
+          linkVersion: Number(row.link_version),
+          canUnlink: row.can_unlink,
+        })),
+        entries: choices.rows.map((row) => ({
+          id: row.entry_id,
+          title: row.title,
+          eventDate: row.event_date,
+          version: Number(row.source_version),
         })),
       };
     } catch (error) {

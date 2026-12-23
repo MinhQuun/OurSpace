@@ -29,9 +29,9 @@
       "entityType": "task",
       "entityId": "OS-0PVXTE",
       "path": "tasks/OS-0PVXTE.md",
-      "hash": "78e4146cefb4dcb0804960970a62ae4a856fefe7486d504992fbddee44292145",
-      "revision": 6,
-      "headHash": "78e4146cefb4dcb0804960970a62ae4a856fefe7486d504992fbddee44292145"
+      "hash": "594f0e7543af8271f84ae8ef07e8758efd0be086aa4dc36aa24d5449b8d3655a",
+      "revision": 8,
+      "headHash": "594f0e7543af8271f84ae8ef07e8758efd0be086aa4dc36aa24d5449b8d3655a"
     },
     "task:OS-0Q4FR6": {
       "entityType": "task",

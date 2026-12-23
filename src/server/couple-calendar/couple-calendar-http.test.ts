@@ -23,6 +23,7 @@ function setup(options?: { authenticated?: boolean; allowed?: boolean }) {
     list: vi.fn(async () => [event]),
     detail: vi.fn(async () => ({ ...event, attendees: [] })),
     mediaAttachments: vi.fn(async () => ({ attachments: [] })),
+    diaryReferences: vi.fn(async () => ({ links: [], entries: [] })),
     respond: vi.fn(async () => ({ response: "maybe" })),
     anniversaries: vi.fn(async () => []),
     createAnniversary: vi.fn(async () => event),
@@ -69,6 +70,21 @@ describe("M05 calendar HTTP boundary", () => {
     const denied = setup({ authenticated: false });
     expect((await denied.handler.GET_MEDIA_ATTACHMENTS(request(`/api/calendar/events/${event.id}/media`), event.id)).status).toBe(401);
     expect(denied.calendar.mediaAttachments).not.toHaveBeenCalled();
+  });
+
+  it("serves Diary references only through the authenticated no-store boundary", async () => {
+    const { handler, calendar } = setup();
+    const response = await handler.GET_DIARY_REFERENCES(
+      request(`/api/calendar/events/${event.id}/diary-references`),
+      event.id,
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(calendar.diaryReferences).toHaveBeenCalledWith("A".repeat(43), event.id);
+
+    const denied = setup({ authenticated: false });
+    expect((await denied.handler.GET_DIARY_REFERENCES(request(`/api/calendar/events/${event.id}/diary-references`), event.id)).status).toBe(401);
+    expect(denied.calendar.diaryReferences).not.toHaveBeenCalled();
   });
 
   it("serves Anniversary date sources through authenticated no-store requests", async () => {

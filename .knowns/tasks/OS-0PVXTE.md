@@ -1,14 +1,14 @@
 ---
 id: OS-0PVXTE
 title: Stage06.15 — M05 linked content and scheduled reveal privacy
-status: todo
+status: in-progress
 priority: high
 labels:
   - stage06
   - M05
   - P0
 createdAt: '2026-12-21T09:32:36.312Z'
-updatedAt: '2026-12-23T02:24:56.631Z'
+updatedAt: '2026-12-23T02:44:46.199Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -26,7 +26,7 @@ Complete M05-side source contracts for linked Media, Diary, Special Moments and 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 M01/M02 references remain independent and unavailable links are hidden without deleting the Event or granting source access.
+- [x] #1 M01/M02 references remain independent and unavailable links are hidden without deleting the Event or granting source access.
 - [ ] #2 M08 unrevealed content and time metadata remain protected even on shared anniversaries. Verify before and after reveal and after revoke.
 - [ ] #3 Audit M06/M09/M10 contracts and prove allow/deny paths in PostgreSQL and authenticated desktop/mobile tests.
 <!-- AC:END -->
@@ -45,5 +45,13 @@ Stage 06.18 audit after M05 06.17 push `7d200f2c64524dda6ec49d9fc65053f88bb9930a
 
 
 M05 06.18 local implementation on top of pushed `7d200f2c64524dda6ec49d9fc65053f88bb9930a`: migration 0305 adds a no-store M05 projection over M02's existing `event` media-usage links. It returns only live media whose Event and media ACL both allow the current actor and whose source is not deleted; it never copies the asset. Event Detail now supports M02 picker references and safe unlink under the M02 owner/usage-creator rule. Fresh synthetic PostgreSQL test `test_m05_event_media_reference_rechecks_media_acl_and_never_copies_source` passed 1/1; authenticated desktop and Pixel 7 source-links E2E passed 4/4, including link, partner deny, media grant allow, revoke hide and unlink without deleting Event or Media. Fresh runtime provisioning now explicitly grants the existing M02 usage functions and the new M05 projection. This only covers the M02 Media part: M01 Diary references remain absent, and the checkout still has no M08 app/schema/reveal transition. All three task ACs remain open pending those contracts, full search/reminder/export projection coverage and independent review.
+
+
+
+06.18 checkpoint pushed as `cb75e318d239c7a144f80496d3f797006f73d9bc` on origin/master after all local M05 gates passed. Manual exact-source Quality #752 is running: https://github.com/MinhQuun/OurSpace/actions/runs/51228878720. Quality #751 passed on prior 06.17 SHA `7d200f2c64524dda6ec49d9fc65053f88bb9930a`. ACs remain unchecked: M01 Diary and M08 reveal remain unimplemented/unverified; no independent review claim.
+
+
+
+06.19 M01 Diary implementation evidence on local WIP based on pushed `cb75e318d239c7a144f80496d3f797006f73d9bc`: migration 0306 extends M05 references to M01 and delegates availability/title/date to `app_internal.browse_diary`, so draft/published/share/Trash/current ACL rules remain M01-owned. Event Detail links only entries the actor can manage, shows no body/content, rechecks source permission per read, and unlinks without deleting the Event or Diary. PostgreSQL `test_m05_diary_reference_rechecks_m01_projection_and_never_copies_source` passed 1/1; authenticated source-links E2E passed 6/6 across desktop and Pixel 7 with M03/M04, M02 and M01 references. A discovered DATE-to-JavaScript timezone serialization error was fixed by selecting date fields as text and the 6/6 E2E rerun passed. AC1 is checked on this local evidence. AC2 remains open because this checkout lacks M08 reveal API/schema; AC3 remains open for M06/M09/M10 integration audit and role coverage. No finding/review closure claimed; exact-source Quality is pending the next commit.
 <!-- SECTION:NOTES:END -->
 

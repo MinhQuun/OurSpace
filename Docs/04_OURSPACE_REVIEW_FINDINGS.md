@@ -3,7 +3,12 @@
 ## 2026-12-23 — Stage 06.18 M02 media-reference checkpoint
 
 - Local M05 implementation adds a current-ACL Event media projection and Event Detail link/unlink using M02's existing `event` usage contract. Focused PostgreSQL passed 1/1; the complete M05 PostgreSQL selection passed 10/10; authenticated source-links desktop/mobile E2E passed 4/4 on a fresh synthetic database. Lint, typecheck, unit (334/334), requirements (18/18) and build (122 routes) passed.
-- This is implementation/test evidence, not independent acceptance. No finding status changes. `OS-0PVXTE` remains open for M01 Diary and M08 reveal semantics, which are not implemented or verified in this checkout. Stage 06 remains IN_PROGRESS. Local source is uncommitted; exact-source Quality has not run.
+- Commit `cb75e318d239c7a144f80496d3f797006f73d9bc` is pushed; exact-source Quality #752 is running (https://github.com/MinhQuun/OurSpace/actions/runs/51228878720). This is implementation/test evidence, not independent acceptance. No finding status changes. `OS-0PVXTE` remains open for M01 Diary and M08 reveal semantics, which are not implemented or verified in this checkout. Stage 06 remains IN_PROGRESS.
+
+## 2026-12-23 — Stage 06.19 M01 Diary-reference checkpoint
+
+- Local migration 0306 and Event Detail projection use M01 `browse_diary` for current visibility. The UI shows only title/date, links by reference, and unlinks without deleting Diary/Event. Focused PostgreSQL passed 1/1, all M05 PostgreSQL tests passed 11/11, authenticated source-links desktop/mobile passed 6/6, unit 336/336, requirements 18/18, lint/typecheck and build 122 routes passed.
+- The E2E caught and verified a date-only timezone serialization fix. `OS-0PVXTE` AC1 is checked; M08 reveal AC2 and cross-module audit AC3 remain open. This is local implementation/test evidence, not independent acceptance. No REV status changes. Source is uncommitted and exact-source Quality has not run.
 
 ## 2026-12-22 — Stage 06 review
 

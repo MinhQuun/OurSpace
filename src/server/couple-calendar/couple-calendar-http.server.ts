@@ -84,6 +84,7 @@ export function coupleCalendarHttpHandler(deps: {
     | "linkSource"
     | "unlinkSource"
     | "mediaAttachments"
+    | "diaryReferences"
   >;
 }) {
   async function authorize(
@@ -358,6 +359,16 @@ export function coupleCalendarHttpHandler(deps: {
         if ("response" in access) return access.response!;
         if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
         return json(await deps.calendar.mediaAttachments(access.session, eventId));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async GET_DIARY_REFERENCES(request: NextRequest, eventId: string): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "read");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json(await deps.calendar.diaryReferences(access.session, eventId));
       } catch (error) {
         return failure(error);
       }

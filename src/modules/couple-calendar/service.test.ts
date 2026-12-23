@@ -82,6 +82,47 @@ describe("M05 canonical Event service", () => {
     expect(query.mock.calls[0]?.[1]).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/), eventId]);
   });
 
+  it("maps Diary references and available source choices from the M01 ACL projections", async () => {
+    query
+      .mockResolvedValueOnce({ rows: [{
+        link_id: "60000000-0000-4000-8000-000000000001",
+        entry_id: "70000000-0000-4000-8000-000000000001",
+        title: "Weekend journal",
+        event_date: "2028-01-02",
+        source_version: "3",
+        link_version: "1",
+        can_unlink: true,
+      }] })
+      .mockResolvedValueOnce({ rows: [{
+        entry_id: "70000000-0000-4000-8000-000000000002",
+        title: null,
+        event_date: "2028-01-03",
+        source_version: "1",
+      }] });
+    const result = await service.diaryReferences("A".repeat(43), eventId);
+    expect(result).toEqual({
+      links: [{
+        linkId: "60000000-0000-4000-8000-000000000001",
+        entryId: "70000000-0000-4000-8000-000000000001",
+        title: "Weekend journal",
+        eventDate: "2028-01-02",
+        sourceVersion: 3,
+        linkVersion: 1,
+        canUnlink: true,
+      }],
+      entries: [{
+        id: "70000000-0000-4000-8000-000000000002",
+        title: null,
+        eventDate: "2028-01-03",
+        version: 1,
+      }],
+    });
+    expect(query.mock.calls.map(([sql]) => sql)).toEqual([
+      expect.stringContaining("list_calendar_event_diary_links"),
+      expect.stringContaining("list_calendar_linkable_diary_entries"),
+    ]);
+  });
+
   it("stores chosen timezone offsets and does not invent an end time", async () => {
     await service.create("A".repeat(43), {
       commandId,
