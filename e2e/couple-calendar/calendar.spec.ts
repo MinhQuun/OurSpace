@@ -792,17 +792,19 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
 
     const trashEvent = await db.query<{ id: string }>(
       "SELECT app_internal.register_calendar_event($1,$2,'Trash and restore this event','appointment',NULL,'confirmed',true,'2028-05-20'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL) AS id",
-      [hashes[0], randomUUID()],
+      [hashes[1], randomUUID()],
     );
     privateEventIds.push(trashEvent.rows[0].id);
-    await page.goto(`/calendar/events/${trashEvent.rows[0].id}`);
-    page.once("dialog", (dialog) => dialog.accept());
-    await page.getByRole("button", { name: "Chuyển vào Thùng rác" }).click();
-    await expect(page).toHaveURL(/\/account\/trash$/);
-    const trashedEvent = page.getByRole("listitem").filter({ hasText: "Trash and restore this event" });
+    const trashPage = await secondContext.newPage();
+    await trashPage.goto(`/calendar/events/${trashEvent.rows[0].id}`);
+    trashPage.once("dialog", (dialog) => dialog.accept());
+    await trashPage.getByRole("button", { name: "Chuyển vào Thùng rác" }).click();
+    await expect(trashPage).toHaveURL(/\/account\/trash$/);
+    const trashedEvent = trashPage.getByRole("listitem").filter({ hasText: "Trash and restore this event" });
     await expect(trashedEvent).toBeVisible();
     await trashedEvent.getByRole("button", { name: "Khôi phục" }).click();
-    await expect(page.getByText("Đã khôi phục nội dung.")).toBeVisible();
+    await expect(trashPage.getByText("Đã khôi phục nội dung.")).toBeVisible();
+    await trashPage.close();
     expect((await db.query<{ deleted_at: Date | null; version: number }>(
       "SELECT r.deleted_at,e.version::int AS version FROM account_platform.resources r JOIN couple_calendar.events e ON e.id=r.id WHERE e.id=$1",
       [trashEvent.rows[0].id],
@@ -834,12 +836,19 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
 
     const hiddenHistory = await secondContext.request.get(`http://127.0.0.1:3103/api/calendar/events/${timed.rows[0].id}/history`);
     expect(hiddenHistory.status()).toBe(403);
-    page.once("dialog", (dialog) => dialog.accept());
-    await page.getByRole("button", { name: "Hủy sự kiện" }).click();
-    await expect(page.getByText("Đã hủy sự kiện.").first()).toBeVisible();
-    const historyResponse = await page.request.get(`/api/calendar/events/${timed.rows[0].id}/history`);
+    await db.query(
+      "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",
+      [randomUUID(), timed.rows[0].id, owners[0], owners[1], coupleSpaceId],
+    );
+    const cancelPage = await secondContext.newPage();
+    await cancelPage.goto(`/calendar/events/${timed.rows[0].id}`);
+    cancelPage.once("dialog", (dialog) => dialog.accept());
+    await cancelPage.getByRole("button", { name: "Hủy sự kiện" }).click();
+    await expect(cancelPage.getByText("Đã hủy sự kiện.").first()).toBeVisible();
+    const historyResponse = await cancelPage.request.get(`/api/calendar/events/${timed.rows[0].id}/history`);
     expect(historyResponse.status()).toBe(200);
     expect((await historyResponse.json()).revisions.map((revision: { action: string }) => revision.action)).toEqual(["cancelled", "updated", "created"]);
+    await cancelPage.close();
     const cancelled = await db.query<{ status: string; version: number }>("SELECT status,version::int AS version FROM couple_calendar.events WHERE id=$1", [timed.rows[0].id]);
     expect(cancelled.rows[0]).toMatchObject({ status: "cancelled", version: 3 });
     await page.goto("/calendar");

@@ -62,3 +62,8 @@ Stage 06 is **IN_PROGRESS**. Independent review accepted recovery and verified R
 ## 2026-12-23 — 06.20 source-link outbox regression
 
 Authenticated search/export on the 06.19 source found that multiple references to the same Event collided in the command outbox because source identity was the Event ID. Migration 0307 uses each link ID as the outbox source identity for link and unlink events. Fresh full M05 PostgreSQL passed 11/11 and authenticated desktop/mobile search/source-links passed 8/8. This closes the reproduced outbox collision only; no P0 task, finding, or Stage 06 sign-off is inferred. M08 reveal, M03/M04 source-driven sync, remaining contract coverage, independent review and exact-source Quality remain open.
+
+
+## 2026-12-23 — Full Calendar E2E recheck
+
+The long lifecycle browser scenario exhausted the existing per-account 120/minute Calendar read budget. The regression fixture now uses the second authenticated actor for independent Trash/restore and editor cancellation/history actions. The production budget remains unchanged. Full authenticated M05 Calendar E2E passed 18/18 desktop/mobile, and full PostgreSQL M05 passed 11/11. This closes only the test fixture issue; no remaining acceptance gaps are closed by this evidence.

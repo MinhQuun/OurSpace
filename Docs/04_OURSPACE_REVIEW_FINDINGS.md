@@ -183,3 +183,9 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 
 
 - Push follow-up: `9892f18992755879b4ebb63e76e4f2a0500e3034` is verified on GitHub master. Exact-source Quality #754 is queued behind #753: https://github.com/MinhQuun/OurSpace/actions/runs/51234001376. Stage 06 remains open.
+
+
+## 2026-12-23 — Full M05 browser regression and request-budget fixture
+
+- The complete authenticated Calendar suite initially hit the existing 120 reads/minute per-account budget in one long combined lifecycle test. The test now assigns separate Trash/restore and editor cancel/history work to its existing second authenticated actor. Product rate limits remain unchanged. Full Calendar desktop/mobile E2E passed 18/18; full M05 PostgreSQL passed 11/11; unit 336/336, requirements 18/18, lint, typecheck and production build (122 routes) passed.
+- Quality #754 is still queued on `9892f18992755879b4ebb63e76e4f2a0500e3034`; this small E2E-only adjustment will need a new exact-source run after push. Stage 06 remains open.

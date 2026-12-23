@@ -16,7 +16,7 @@ labels:
   - desktop
   - mobile
 createdAt: '2026-12-21T04:09:17.899Z'
-updatedAt: '2026-12-22T09:57:01.402Z'
+updatedAt: '2026-12-23T03:20:24.954Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -104,5 +104,11 @@ Stage 06.15 local source-link contract (worktree based on pushed `1bdcb14e632697
 
 
 Exact-source Quality follow-up for 06.15 source-link checkpoint: commit 6555a3a9b92d7162eeab1b4021822ef9bb042ed0 was pushed to origin/master. Manual Quality #745 passed successfully on exact run head SHA 6555a3a9b92d7162eeab1b4021822ef9bb042ed0: full PostgreSQL integration, recovery artifact drill, Calendar authenticated desktop/mobile E2E, responsive suites, runtime and auth checks. Run: https://github.com/MinhQuun/OurSpace/actions/runs/51023307626. This verifies the source-link checkpoint only; the task remains in-progress with all AC unchecked because source UI/cancel/sync semantics, strict recurrence split mapping, broad ACL/race matrix, complete lifecycle coverage, and independent review remain open. Stage 06 remains IN_PROGRESS.
+
+
+
+
+
+06.20 full authenticated M05 browser regression on 0307 source: `e2e/couple-calendar/` passed 18/18 desktop/mobile, including lifecycle cancel, history, Trash/restore, source links, search/export, attendance, recurrence, reminders, conflicts and preferences. The consolidated lifecycle scenario splits independent owner/editor actions across its two authenticated sessions so the intended 120 Calendar reads per minute per account remains under policy. PostgreSQL M05 passed 11/11. Broader source-driven M03/M04 sync, full concurrency/revoke matrix, independent review and exact-source Quality remain open; task stays in progress.
 <!-- SECTION:NOTES:END -->
 

@@ -8,7 +8,7 @@ labels:
   - M05
   - P0
 createdAt: '2026-12-21T09:32:36.312Z'
-updatedAt: '2026-12-23T03:04:25.667Z'
+updatedAt: '2026-12-23T03:20:28.525Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -69,5 +69,11 @@ M05 06.18 local implementation on top of pushed `7d200f2c64524dda6ec49d9fc65053f
 
 
 Push/Quality evidence: commit `9892f18992755879b4ebb63e76e4f2a0500e3034` was fast-forward pushed to origin/master and fetched from GitHub. Manual exact-source Quality #754 is queued on that exact SHA behind in-progress #753: https://github.com/MinhQuun/OurSpace/actions/runs/51234001376. Local AC1/search-export source projection tests still pass; AC2/AC3 stay open.
+
+
+
+
+
+Full M05 verification after the 06.20 outbox fix: authenticated Calendar suite passed 18/18 across desktop and Pixel 7, including lifecycle, attendance, recurrence, reminders, conflicts, search/export, and M01/M02/M03/M04 references. The existing `calendar_event_read=120/60s` policy was kept. The long combined lifecycle E2E now distributes independent actions across its two authenticated test accounts, avoiding the test exhausting one actor's budget. No production rate-limit change was made. AC2/AC3 remain open.
 <!-- SECTION:NOTES:END -->
 
