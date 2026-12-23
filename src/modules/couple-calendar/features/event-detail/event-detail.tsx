@@ -265,6 +265,11 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
   async function saveOccurrence() {
     if (!event || !occurrenceDate || pending) return;
     const scope = cancelThisOccurrence || editOccurrenceDetails ? occurrenceScope : "this_occurrence";
+    const scopeMessages = {
+      this_occurrence: "Chỉ cập nhật lần lặp ngày " + occurrenceDate + ".",
+      this_and_following: "Cập nhật lần lặp ngày " + occurrenceDate + " và mọi lần sau. Những lần trước không đổi.",
+      entire_series: "Cập nhật toàn bộ chuỗi.",
+    };
     if (cancelThisOccurrence) {
       const message = {
         this_occurrence: "Chỉ hủy lần lặp ngày " + occurrenceDate + "?",
@@ -272,7 +277,9 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
         entire_series: "Hủy toàn bộ chuỗi, kể cả những lần đã chỉnh riêng? Lịch sử và dữ liệu nguồn vẫn được giữ.",
       };
       if (!window.confirm(message[scope])) return;
-    }
+    } else if (editOccurrenceDetails && scope !== "this_occurrence" && !window.confirm(
+      scopeMessages[scope] + " Thay đổi tiêu đề hoặc mô tả đã lưu trong phạm vi này sẽ bị thay thế. Lần đã dời hoặc hủy vẫn giữ nguyên.",
+    )) return;
     const fingerprint = `${occurrenceDate}|${occurrenceStartDate}|${cancelThisOccurrence}|${editOccurrenceDetails}|${occurrenceTitle}|${occurrenceDescription}|${scope}`;
     if (occurrenceCommand.current?.fingerprint !== fingerprint)
       occurrenceCommand.current = { fingerprint, commandId: window.crypto.randomUUID() };
@@ -815,6 +822,15 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
                 </select>
               </label>
               {moveWarning && <ConflictWarning warning={moveWarning} zone={event.time_zone ?? "UTC"} />}
+              {(cancelThisOccurrence || editOccurrenceDetails) && (
+                <p role="status">
+                  {occurrenceScope === "this_occurrence"
+                    ? "Phạm vi là lần lặp đang mở."
+                    : occurrenceScope === "this_and_following"
+                      ? "Phạm vi bắt đầu từ lần đang mở. Các lần trước không đổi; sửa tiêu đề hoặc mô tả trước đó trong phạm vi sẽ bị thay thế. Ngày đã dời hoặc hủy vẫn giữ nguyên."
+                      : "Phạm vi là toàn bộ chuỗi. Thay đổi tiêu đề hoặc mô tả đã lưu cho từng lần sẽ bị thay thế; ngày đã dời hoặc hủy vẫn giữ nguyên."}
+                </p>
+              )}
               <button type="button" disabled={pending !== null || (!cancelThisOccurrence && !editOccurrenceDetails && !occurrenceStartDate) || (editOccurrenceDetails && !occurrenceTitle.trim())} onClick={() => void saveOccurrence()}>
                 {pending === "occurrence" ? "Đang lưu…" : moveWarning ? "Vẫn dời lịch" : "Lưu thay đổi occurrence"}
               </button>

@@ -378,6 +378,25 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     expect(editOneEvents.map((event) => event.title)).toEqual([
       "Scoped edit series", "Edited occurrence", "Scoped edit series", "Scoped edit series",
     ]);
+    await page.goto(`/calendar/events/${editableSeries.rows[0].id}?occurrence=2028-04-10`);
+    await page.getByLabel("Chỉnh sửa tiêu đề và mô tả").check();
+    await page.getByLabel("Tiêu đề", { exact: true }).fill("Edited future series");
+    await page.getByLabel("Phạm vi thay đổi").selectOption("this_and_following");
+    page.once("dialog", dialog => {
+      expect(dialog.message()).toContain("Những lần trước không đổi");
+      expect(dialog.message()).toContain("Thay đổi tiêu đề hoặc mô tả");
+      void dialog.accept();
+    });
+    const editFutureResponse = page.waitForResponse(response =>
+      response.url().endsWith(`/api/calendar/events/${editableSeries.rows[0].id}/occurrences`) &&
+      response.request().method() === "POST" && response.status() === 200);
+    await page.getByRole("button", { name: "Lưu thay đổi occurrence" }).click();
+    expect((await editFutureResponse).status()).toBe(200);
+    const afterUiFuture = await context.request.get("http://127.0.0.1:3103/api/calendar/events?from=2028-04-03&through=2028-04-24");
+    expect(((await afterUiFuture.json() as { events?: Array<{id:string;title:string}> }).events ?? [])
+      .filter(event => event.id === editableSeries.rows[0].id).map(event => event.title)).toEqual([
+        "Scoped edit series", "Edited future series", "Edited future series", "Edited future series",
+      ]);
     const editScopePath = `http://127.0.0.1:3103/api/calendar/events/${editableSeries.rows[0].id}/occurrences`;
     const editFollowing = await context.request.post(editScopePath, {
       headers: { origin: "http://127.0.0.1:3103" },
@@ -390,7 +409,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     const editFollowingEvents = (await editFollowingList.json() as { events?: Array<{ id: string; title: string }> }).events
       ?.filter((event) => event.id === editableSeries.rows[0].id) ?? [];
     expect(editFollowingEvents.map((event) => event.title)).toEqual([
-      "Scoped edit series", "Edited occurrence", "Rest of series", "Rest of series",
+      "Scoped edit series", "Edited future series", "Rest of series", "Rest of series",
     ]);
     const editEntire = await context.request.post(editScopePath, {
       headers: { origin: "http://127.0.0.1:3103" },
@@ -405,8 +424,22 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     expect(editEntireEvents.map((event) => event.title)).toEqual([
       "Entire series changed", "Entire series changed", "Entire series changed", "Entire series changed",
     ]);
+    const cancelOccurrence = await context.request.post(editScopePath, {
+      headers: { origin: "http://127.0.0.1:3103" },
+      data: { commandId: randomUUID(), scope: "this_occurrence", originalDate: "2028-04-24", cancelled: true },
+    });
+    expect(cancelOccurrence.status()).toBe(200);
+    const staleMove = await context.request.post(editScopePath, {
+      headers: { origin: "http://127.0.0.1:3103" },
+      data: { commandId: randomUUID(), scope: "this_occurrence", originalDate: "2028-04-24", overrideStartDate: "2028-04-25", cancelled: false },
+    });
+    expect(staleMove.status()).toBe(409);
     expect((await db.query(
-      "SELECT 1 FROM couple_calendar.event_occurrence_edits WHERE series_event_id=$1 HAVING count(*)=3",
+      "SELECT 1 FROM couple_calendar.event_occurrence_exceptions WHERE series_event_id=$1 AND original_date='2028-04-24' AND is_cancelled",
+      [editableSeries.rows[0].id],
+    )).rowCount).toBe(1);
+    expect((await db.query(
+      "SELECT 1 FROM couple_calendar.event_occurrence_edits WHERE series_event_id=$1 HAVING count(*)=4",
       [editableSeries.rows[0].id],
     )).rowCount).toBe(1);
 
