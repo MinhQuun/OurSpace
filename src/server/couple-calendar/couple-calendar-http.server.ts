@@ -398,7 +398,7 @@ export function coupleCalendarHttpHandler(deps: {
         const access = await authorize(request, "read");
         if ("response" in access) return access.response!;
         if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
-        return json({ revisions: await deps.calendar.history(access.session, eventId) });
+        return json(await deps.calendar.history(access.session, eventId));
       } catch (error) {
         return failure(error);
       }

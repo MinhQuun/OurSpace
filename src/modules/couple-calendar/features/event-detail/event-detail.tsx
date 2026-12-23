@@ -14,6 +14,7 @@ import ReminderSettings from "./reminder-settings";
 import BusySettings from "./busy-settings";
 import EventMedia from "./event-media";
 import EventDiaryReferences from "./event-diary-references";
+import EventHistory from "./event-history";
 import styles from "./event-detail.module.css";
 
 const responses = [
@@ -110,7 +111,6 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
   const [editEndOffset, setEditEndOffset] = useState("");
   const [editPending, setEditPending] = useState(false);
   const editCommand = useRef<{ fingerprint: string; commandId: string } | null>(null);
-  const [history, setHistory] = useState<Array<{ revision: number; action: string; occurred_at: string }>>([]);
   const [occurrenceStartDate, setOccurrenceStartDate] = useState(occurrenceDate ?? "");
   const [cancelThisOccurrence, setCancelThisOccurrence] = useState(false);
   const [editOccurrenceDetails, setEditOccurrenceDetails] = useState(false);
@@ -168,19 +168,11 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
     );
     if (!result.ok) {
       setEvent(null);
-      setHistory([]);
       setError(requestError(result.status));
       return false;
     }
     const data = (await result.json()) as { event: CalendarEventDetail };
     setEvent(data.event);
-    const historyResult = await fetch(`/api/calendar/events/${encodeURIComponent(eventId)}/history`, { cache: "no-store" });
-    if (historyResult.ok) {
-      const historyData = (await historyResult.json()) as { revisions: Array<{ revision: number; action: string; occurred_at: string }> };
-      setHistory(historyData.revisions);
-    } else {
-      setHistory([]);
-    }
     return true;
   }
 
@@ -617,18 +609,7 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
           )}
           <EventMedia eventId={eventId} canManage={event.can_manage} />
           <EventDiaryReferences eventId={eventId} eventVersion={Number(event.version)} canManage={event.can_manage} />
-          <section aria-labelledby="event-history-title">
-            <h2 id="event-history-title">Lịch sử sự kiện</h2>
-            {history.length ? (
-              <ol>
-                {history.map((revision) => (
-                  <li key={revision.revision}>
-                    Phiên bản {revision.revision} · {revision.action} · {formatDateTime(revision.occurred_at)}
-                  </li>
-                ))}
-              </ol>
-            ) : <p>Chưa có thay đổi được ghi nhận.</p>}
-          </section>
+          <EventHistory event={event} />
           {event.is_owner && (
             <details id="sharing" className={styles.attendance}
               ref={(panel) => {

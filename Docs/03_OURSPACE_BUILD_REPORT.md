@@ -4,7 +4,7 @@ Updated 2026-12-23 (Asia/Saigon). Product acceptance is tracked separately from 
 
 > Đây là chỉ mục tiến độ chung. Mở báo cáo stage trong bảng để xem lịch sử triển khai và bằng chứng chi tiết.
 
-**Stage 06.24** · Gỡ liên kết an toàn và chặn ghi khi đóng băng. Còn REV-0046 và REV-0051. Stage 06 vẫn IN_PROGRESS với 13/18 task đã đóng.
+**Stage 06.25** · Lịch sử theo tác nhân và quyền hiện tại. Còn REV-0051 và các task M05 chưa hoàn tất. Stage 06 vẫn IN_PROGRESS với 13/18 task đã đóng.
 
 ## Workspace and authority
 

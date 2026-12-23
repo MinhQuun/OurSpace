@@ -57,6 +57,17 @@ export type CalendarEventSourceLink = {
   version: string;
 };
 
+export type CalendarHistoryItem = {
+  kind: "event" | "permission" | "series" | "source" | "attendance";
+  revision: number | null;
+  actor_role: "self" | "owner" | "partner";
+  action: string;
+  occurred_at: string;
+  changed_fields: string[];
+  scope: string | null;
+  occurrence_date: string | null;
+};
+
 export type CalendarEventDetail = CalendarEvent & {
   attendees: CalendarEventAttendee[];
   is_owner: boolean;
@@ -992,11 +1003,18 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
   async history(session: string, eventId: string) {
     if (!uuid(eventId)) throw new AuthProviderError("invalid_input");
     try {
-      const result = await this.db.query<{ revision: string; actor_id: string; action: string; snapshot: unknown; occurred_at: Date }>(
-        "SELECT revision,actor_id,action,snapshot,occurred_at FROM app_internal.list_calendar_event_revisions($1,$2)",
+      const result = await this.db.query<Omit<CalendarHistoryItem, "revision"> & { revision: string | null }>(
+        `SELECT kind,revision,actor_role,action,occurred_at,changed_fields,scope,
+          occurrence_date::text AS occurrence_date FROM app_internal.calendar_event_history($1,$2)`,
         [sessionDigest(session), eventId],
       );
-      return result.rows.map((entry) => ({ ...entry, revision: Number(entry.revision) }));
+      const items = result.rows.map(row => ({
+        ...row, revision: row.revision === null ? null : Number(row.revision),
+      }));
+      return {
+        revisions: items.filter(item => item.kind === "event"),
+        activities: items.filter(item => item.kind !== "event"),
+      };
     } catch (error) {
       mapCalendarError(error);
     }

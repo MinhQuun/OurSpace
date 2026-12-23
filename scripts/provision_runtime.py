@@ -35,7 +35,7 @@ GRANT EXECUTE ON FUNCTION app_internal.read_calendar_preferences(text),\n    app
     app_internal.edit_calendar_event(text,uuid,uuid,bigint,text,text,text,boolean,date,date,text,timestamp,timestamptz,smallint,timestamp,timestamptz,smallint,jsonb),
     app_internal.calendar_event_attributes(text,uuid),
     app_internal.edit_calendar_event(text,uuid,uuid,bigint,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint),
-    app_internal.list_calendar_event_revisions(text,uuid),
+    app_internal.calendar_event_history(text,uuid),
     app_internal.read_calendar_reminders(text,uuid,date),
     app_internal.configure_calendar_reminders(text,uuid,uuid,date,bigint,bigint,timestamptz,timestamptz,integer[],boolean),
     app_internal.process_due_calendar_reminders(text),

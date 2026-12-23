@@ -217,3 +217,9 @@ Còn REV-0045, REV-0046 và REV-0051. Stage 06 vẫn IN_PROGRESS, 13/18 task đ�
 Cả bộ Playwright đạt 24/24 trên DB tổng hợp mới, gồm 12 desktop và 12 Pixel 7. Lần đầu đạt 18/20 do một tài khoản chạm giới hạn đọc 120 lượt. Sau khi tách ca, 22/24 đạt do thiếu sự kiện ngày nhuận trong dữ liệu của lịch tháng. Đã đưa sự kiện đó về nhóm cũ, giữ nguyên kỳ vọng và giới hạn. Lint, typecheck, build và Vitest M05 74/74 đạt. Quét lịch sử từ mốc 529910a7 kiểm tra 6.417 blob, không có phát hiện tự động. Ba tham chiếu ảnh/video cũ được liệt kê để kiểm tra thủ công.
 
 Còn REV-0046 và REV-0051. Stage 06 vẫn IN_PROGRESS với 13/18 task đã đóng. Quality #756 đạt trên 529910a7. #759 đang chạy trên 3de21b9d. Chưa có kết quả CI cho mốc này.
+
+## 06.25 — Lịch sử Event theo quyền hiện tại
+
+0314 bổ sung API lịch sử không trả snapshot hoặc UUID người dùng. Ghi vai trò tác nhân, nhóm thay đổi của Event, RSVP, cấp/thu hồi quyền, chuỗi và liên kết M03/M04 chỉ khi người xem còn quyền đọc cả hai tài nguyên. Lịch sử được nạp khi mở trang và có thể tải lại sau lỗi. Bản migration giữ Event cũ qua audit register, đồng thời chuẩn hóa trường location khi tính thay đổi sau Restore. PostgreSQL history 1/1 và Calendar E2E desktop/Pixel 7 đạt 6/6. Lint, typecheck và build đạt. Reviewer độc lập đã chỉ ra hai hồi quy được sửa; đang chờ xác nhận lại. REV-0046 chưa VERIFIED_FIXED.
+
+Reviewer lifecycle_review xác nhận REV-0046 VERIFIED_FIXED trên bản hiện tại. Lần kiểm tra cuối sửa thêm so sánh changed fields bằng snapshot đã chuẩn hóa, giữ location từ revision trước gần nhất có khóa.

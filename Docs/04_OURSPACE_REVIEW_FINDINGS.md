@@ -156,7 +156,7 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 | REV-0043 | Editing a timed Event can lose its end date | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
 | REV-0044 | Hủy ở trang một lần lặp có thể hủy cả chuỗi mà chưa chọn phạm vi | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
 | REV-0045 | Liên kết còn hoạt động sau khi xóa vĩnh viễn Event | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
-| REV-0046 | Mở lại Event không tải lịch sử và thiếu tác nhân | Stage 06 | MEDIUM | OPEN | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0046 | Mở lại Event không tải lịch sử và thiếu tác nhân | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
 | REV-0047 | Hủy một lần rồi hủy cả chuỗi có thể trùng khóa outbox và ghi sai tác nhân | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
 | REV-0048 | Gửi lại lệnh hủy từ một mốc bị từ chối | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
 | REV-0049 | Ngày kết thúc có thể đứng trước ngày đầu và truy vấn ngắn vẫn duyệt từ đầu chuỗi | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |

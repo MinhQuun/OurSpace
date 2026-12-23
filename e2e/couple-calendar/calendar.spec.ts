@@ -974,9 +974,19 @@ test("M05 timed edits, DST fold, trash, restore and editor cancellation", async 
     cancelPage.once("dialog", (dialog) => dialog.accept());
     await cancelPage.getByRole("button", { name: "Hủy sự kiện" }).click();
     await expect(cancelPage.getByText("Đã hủy sự kiện.").first()).toBeVisible();
+    await expect(cancelPage.getByRole("heading", { name: "Lịch sử sự kiện" })).toBeVisible();
+    const historyItem = cancelPage.getByRole("listitem").filter({ hasText: "Hủy sự kiện" });
+    await expect(historyItem).toContainText("Bạn");
+    await cancelPage.reload();
+    await expect(cancelPage.getByRole("heading", { name: "Lịch sử sự kiện" })).toBeVisible();
+    await expect(cancelPage.getByRole("listitem").filter({ hasText: "Hủy sự kiện" })).toContainText("Bạn");
     const historyResponse = await cancelPage.request.get(`/api/calendar/events/${timed.rows[0].id}/history`);
     expect(historyResponse.status()).toBe(200);
     expect((await historyResponse.json()).revisions.map((revision: { action: string }) => revision.action)).toEqual(["cancelled", "updated", "created"]);
+    await db.query("SELECT app_internal.revoke_resource_grant($1,$2,$3,$4,1,true)",
+      [hashes[0], randomUUID(), timed.rows[0].id,
+        (await db.query<{ id: string }>("SELECT id FROM account_platform.resource_grants WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL", [timed.rows[0].id, owners[1]])).rows[0].id]);
+    expect((await cancelPage.request.get(`/api/calendar/events/${timed.rows[0].id}/history`)).status()).toBe(403);
     await cancelPage.close();
     const cancelled = await db.query<{ status: string; version: number }>("SELECT status,version::int AS version FROM couple_calendar.events WHERE id=$1", [timed.rows[0].id]);
     expect(cancelled.rows[0]).toMatchObject({ status: "cancelled", version: 3 });
