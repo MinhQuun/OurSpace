@@ -1,7 +1,7 @@
 ---
 id: OS-W9FQ84
 title: Stage06.12 — M05 Event edit, cancel, restore, history, and unlink
-status: in-progress
+status: done
 priority: high
 labels:
   - stage06
@@ -16,7 +16,8 @@ labels:
   - desktop
   - mobile
 createdAt: '2026-12-21T04:09:17.899Z'
-updatedAt: '2026-12-23T08:28:54.455Z'
+updatedAt: '2026-12-23T13:25:42.390Z'
+completedAt: '2026-12-23T13:25:42.390Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -45,7 +46,7 @@ Complete P0 canonical Event lifecycle and safe integration link handling. Implem
 - [x] #2 Cancel, soft-delete, restore and series-level actions require explicit scope/confirmation, retain source-link safety and avoid cascade deletes.
 - [x] #3 History records actor, version and lifecycle transitions with access filtering; Trash retention and restore comply with shared platform policy.
 - [x] #4 Unlink from M03/M04 is explicit and preserves both canonical sources; canceling an Event does not mark a Plan/Activity complete or erase origin data.
-- [ ] #5 Desktop/mobile E2E and fresh PostgreSQL checks cover owner/editor/invitee/partner/unrelated/revoked rights, retries, conflicts, restore and unlink races.
+- [x] #5 Desktop/mobile E2E and fresh PostgreSQL checks cover owner/editor/invitee/partner/unrelated/revoked rights, retries, conflicts, restore and unlink races.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -124,5 +125,9 @@ Exact-source Quality follow-up for 06.15 source-link checkpoint: commit 6555a3a9
 
 
 06.25 history acceptance reconciled: AC3 is satisfied by migration 0314’s normalized history projection and role-filtered reads for Event, RSVP, grants, series and M03/M04 links, including legacy Event audit registration and restore location normalization. `Docs/ReviewFindings/History/2026-12-23.md` records lifecycle_review recheck of REV-0046 as VERIFIED_FIXED on `e3f7eb8bcf6a368ca26da36aba250926e502b705`; REV-0045 independently verifies M10 Trash/purge/restore retention safety. AC3 checked; AC5 remains open for the full desktop/mobile role and race matrix.
+
+06.28 trên nền c1510db1f2aefd7d528d89bb9bef6be9a7cecaa0 (Quality #767 đạt 40/40 trước thay đổi). Ca M05 lifecycle checks access at each role trong calendar.spec.ts đạt 2/2 desktop và Pixel 7. Hai phiên đăng nhập kiểm tra quyền trước và sau ghép đôi, lời mời, RSVP, quyền editor, từ chối sau thu hồi kể cả replay, gộp trường độc lập, tranh chấp ngày, gỡ liên kết đồng thời chỉ ghi một outbox, khôi phục lặp và bản nháp cũ. M10 0073 trả 409 như nhau cho mục không thuộc người gọi và mục không tồn tại. Kiểm tra lại version tài nguyên sau Restore trước khi revoke. PostgreSQL M05 mới đạt 13/13. lifecycle_review rà soát mã và chấp nhận AC5 với các kết quả này. Lint, typecheck, build, Vitest 340/340 và requirements 18/18 đạt.
+
+06.28 kiểm tra cuối tại máy trên bản build mới và DB tổng hợp riêng. Cả bộ Calendar có đăng nhập đạt 26/26 (13 desktop Chromium và 13 Pixel 7). Đã đối chiếu 5/5 tiêu chí với review độc lập. Đồng bộ từ nguồn M03/M04 tiếp tục theo OS-MJG8JT. Quality của commit chứa ca mới sẽ chạy sau khi push.
 <!-- SECTION:NOTES:END -->
 

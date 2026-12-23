@@ -4,9 +4,9 @@
 
 Reviewer `lifecycle_review` chấp nhận cách xử lý AC-M05-66 đến 68 trên Event đơn sau khi sửa trường hợp Restore. PostgreSQL đạt 11/11 và Playwright đạt 20/20. OS-W9FQ84 đạt AC1.
 
-[Quality #755](https://github.com/MinhQuun/OurSpace/actions/runs/51236882065) đạt trên `8de44b2ab2a8b988f9ab1f1fbdc0cd89c59f16cb`. #753 thất bại và #754 bị hủy. HEAD và master trên GitHub khớp `529910a710beda687d3c3dd6140ebbfe288bf894`. [Quality #756](https://github.com/MinhQuun/OurSpace/actions/runs/51251645549) đang chạy trên commit tài liệu này.
+[Quality #767](https://github.com/MinhQuun/OurSpace/actions/runs/51304292603) đạt 40/40 trên `c1510db1f2aefd7d528d89bb9bef6be9a7cecaa0` trước khi bổ sung ca kiểm thử 06.28. `lifecycle_review` đã rà soát mã và chấp nhận AC5 của `OS-W9FQ84` khi ca mới đạt trên cả hai thiết bị. PostgreSQL M05 đạt 13/13, Calendar có đăng nhập đạt 26/26 (13 desktop Chromium, 13 Pixel 7).
 
-Stage 06 đang thực hiện. Knowns có 13/18 task đã đóng. OS-W9FQ84, OS-C009W7, OS-4GVD4C, OS-MJG8JT và OS-0PVXTE còn mở. Review độc lập ghi nhận REV-0044 đến REV-0053; REV-0051 còn OPEN. [Chi tiết và cách tái hiện](ReviewFindings/History/2026-12-23.md).
+Stage 06 đang thực hiện. Knowns đã đóng 14/18 task. `OS-C009W7` (REV-0051), `OS-4GVD4C` (nhắc lịch), `OS-MJG8JT` (đồng bộ M03/M04) và `OS-0PVXTE` (nội dung liên kết) còn mở. [Hồ sơ ngày 23/12](ReviewFindings/History/2026-12-23.md).
 
 ## 2026-12-23 — Stage 06.18 M02 media-reference checkpoint
 

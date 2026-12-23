@@ -916,6 +916,175 @@ test("M05 recurrence boundaries, whole-series cancellation and revoked editor", 
   });
 });
 
+test("M05 lifecycle checks access at each role and serializes competing edits and unlinks", async ({
+  browser, context, page,
+}) => {
+  await withCalendarActors(browser, context, async ({
+    db, owners, hashes, secondContext, privateEventIds,
+  }) => {
+    const origin = "http://127.0.0.1:3103";
+    const headers = { origin };
+    const owner = page.request;
+    const partner = secondContext.request;
+    const guest = await secondContext.newPage();
+    const event = await db.query<{ id: string }>(
+      "SELECT app_internal.register_calendar_event($1,$2,'Private outing','personal',NULL,'confirmed',true,'2028-04-01'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL) AS id",
+      [hashes[0], randomUUID()],
+    );
+    const id = event.rows[0].id;
+    privateEventIds.push(id);
+    const path = origin + "/api/calendar/events/" + id;
+    const detail = origin + "/calendar/events/" + id;
+    const edit = (expectedVersion: number, title: string, startDate: string) => ({
+      headers,
+      data: {
+        commandId: randomUUID(), expectedVersion, title, category: "personal",
+        timing: { kind: "all_day", startDate },
+      },
+    });
+    const lifecycle = (expectedVersion: number) => ({
+      headers,
+      data: { commandId: randomUUID(), expectedVersion, scope: "event", confirmed: true },
+    });
+    const denyRead = async () => {
+      for (const suffix of ["", "/history"]) {
+        const response = await partner.get(path + suffix);
+        expect(response.status()).toBe(403);
+        expect(await response.json()).toEqual({ error: "denied" });
+      }
+      await guest.goto(detail);
+      await expect(guest.getByText("Bạn không có quyền xem sự kiện này.")).toBeVisible();
+      await expect(guest.getByText("Private outing")).toHaveCount(0);
+    };
+    const denyWrites = async (version: number) => {
+      expect((await partner.patch(path, edit(version, "Denied", "2028-04-02"))).status()).toBe(403);
+      for (const suffix of ["/cancel", "/trash"]) {
+        expect((await partner.post(path + suffix, lifecycle(version))).status()).toBe(403);
+      }
+    };
+
+    await denyRead();
+    await denyWrites(1);
+    const space = await pairAccounts(db, owners);
+    await denyRead();
+    await denyWrites(1);
+    async function grant(resource: string, role: "viewer" | "editor") {
+      const grantId = randomUUID();
+      await db.query(
+        "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,$6)",
+        [grantId, resource, ...owners, space, role],
+      );
+      return grantId;
+    }
+    async function revoke(resource: string, grantId: string) {
+      await db.query(
+        `SELECT app_internal.revoke_resource_grant($1,$2,id,$4,version,true)
+         FROM account_platform.resources WHERE id=$3`,
+        [hashes[0], randomUUID(), resource, grantId],
+      );
+    }
+    const viewer = await grant(id, "viewer");
+    expect((await owner.post(path + "/participants", {
+      headers, data: { participantId: owners[1], confirmed: true },
+    })).status()).toBe(200);
+    expect((await partner.patch(path + "/attendance", {
+      headers, data: { response: "going" },
+    })).status()).toBe(200);
+    await guest.reload();
+    await expect(guest.getByRole("heading", { name: "Private outing" })).toBeVisible();
+    await expect(guest.getByRole("button", { name: "Chỉnh sửa sự kiện" })).toHaveCount(0);
+    await denyWrites(1);
+    await revoke(id, viewer);
+    await denyRead();
+    const editor = await grant(id, "editor");
+    await guest.reload();
+    await expect(guest.getByRole("button", { name: "Chỉnh sửa sự kiện" })).toBeVisible();
+    await expect(guest.getByRole("button", { name: "Chuyển vào Thùng rác" })).toHaveCount(0);
+    expect((await partner.post(path + "/trash", lifecycle(1))).status()).toBe(403);
+
+    const rename = edit(1, "Shared outing", "2028-04-01");
+    const move = edit(1, "Private outing", "2028-04-02");
+    const independent = await Promise.all([owner.patch(path, rename), partner.patch(path, move)]);
+    expect(independent.map(result => result.status())).toEqual([200, 200]);
+    const replay = await partner.patch(path, move);
+    expect(replay.status()).toBe(200);
+    expect(await replay.json()).toEqual(await independent[1].json());
+    const stored = async () => (await db.query(
+      "SELECT title,start_date::text AS date,version::int FROM couple_calendar.events WHERE id=$1",
+      [id],
+    )).rows[0];
+    expect(await stored()).toEqual({ title: "Shared outing", date: "2028-04-02", version: 3 });
+
+    const dates = ["2028-04-03", "2028-04-04"];
+    const clients = [owner, partner];
+    const competing = await Promise.all(clients.map((client, index) =>
+      client.patch(path, edit(3, "Shared outing", dates[index]))));
+    expect(competing.map(result => result.status()).sort()).toEqual([200, 409]);
+    const date = dates[competing.findIndex(result => result.ok())];
+    expect(await stored()).toEqual({ title: "Shared outing", date, version: 4 });
+
+    const source = randomUUID();
+    await db.query(
+      "INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ($1,'M04','activity',$2)",
+      [source, owners[0]],
+    );
+    const created = await owner.post(path + "/sources", {
+      headers, data: {
+        commandId: randomUUID(), sourceResourceId: source, purpose: "calendar",
+        scope: "event", eventVersion: 4, sourceVersion: 1,
+      },
+    });
+    expect(created.status()).toBe(201);
+    const { link: { linkId } } = await created.json();
+    const linkPath = path + "/sources/" + linkId;
+    const unlink = () => ({ headers, data: { commandId: randomUUID(), expectedVersion: 1 } });
+    expect((await partner.delete(linkPath, unlink())).status()).toBe(403);
+    await grant(source, "editor");
+    const commands = [unlink(), unlink()];
+    const results = await Promise.all(clients.map((client, i) => client.delete(linkPath, commands[i])));
+    expect(results.map(result => result.status()).sort()).toEqual([200, 409]);
+    const winner = results.findIndex(result => result.ok());
+    expect((await clients[winner].delete(linkPath, commands[winner])).status()).toBe(200);
+    expect((await db.query(
+      `SELECT count(*)::int AS total FROM app_internal.outbox
+       WHERE source_id=$1 AND event_type='calendar.source.unlinked'`,
+      [linkId],
+    )).rows[0].total).toBe(1);
+    expect((await db.query(
+      "SELECT id FROM account_platform.resources WHERE id=$1 AND version=1 AND deleted_at IS NULL",
+      [source],
+    )).rowCount).toBe(1);
+
+    const stale = edit(4, "Stale draft", date);
+    const trash = await owner.post(path + "/trash", lifecycle(4));
+    expect(trash.status()).toBe(200);
+    const { itemId } = await trash.json();
+    await denyRead();
+    const restore = { headers, data: { commandId: randomUUID(), itemId } };
+    // M10 reports unavailable and unowned Trash items identically (0073).
+    for (const target of [itemId, randomUUID()]) {
+      const denied = await partner.post(origin + "/api/trash/restore", {
+        headers, data: { commandId: randomUUID(), itemId: target },
+      });
+      expect(denied.status()).toBe(409);
+      expect(await denied.json()).toEqual({ error: "conflict" });
+    }
+    expect((await stored()).version).toBe(5);
+    expect((await owner.post(origin + "/api/trash/restore", restore)).status()).toBe(200);
+    expect((await owner.post(origin + "/api/trash/restore", restore)).status()).toBe(200);
+    expect((await partner.patch(path, stale)).status()).toBe(409);
+    expect(await stored()).toEqual({ title: "Shared outing", date, version: 6 });
+    await guest.reload();
+    await expect(guest.getByRole("heading", { name: "Shared outing" })).toBeVisible();
+    await revoke(id, editor);
+    expect((await partner.patch(path, move)).status()).toBe(403);
+    await denyWrites(6);
+    await denyRead();
+    await expect(guest.getByText("Shared outing")).toHaveCount(0);
+    expect(await stored()).toEqual({ title: "Shared outing", date, version: 6 });
+  });
+});
+
 test("M05 timed edits, DST fold, trash, restore and editor cancellation", async ({ browser, context, page }) => {
   await withCalendarActors(browser, context, async ({ db, owners, hashes, secondContext, privateEventIds }) => {
     const coupleSpaceId = await pairAccounts(db, owners);

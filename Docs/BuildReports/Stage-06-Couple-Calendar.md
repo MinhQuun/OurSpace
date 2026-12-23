@@ -3,6 +3,14 @@
 **Chỉ mục:** [OurSpace Build Report](../03_OURSPACE_BUILD_REPORT.md)
 **Trạng thái:** Xem bảng trạng thái trong chỉ mục.
 
+## 06.28 — Quyền và thao tác đồng thời trên sự kiện
+
+`lifecycle_review` đã rà soát mã và chấp nhận AC5 của `OS-W9FQ84` khi ca mới đạt trên cả hai thiết bị. PostgreSQL M05 đạt 13/13, Calendar có đăng nhập đạt 26/26 (13 desktop Chromium, 13 Pixel 7). Hai phiên đăng nhập kiểm tra quyền trước và sau ghép đôi, lời mời, RSVP, quyền chỉnh sửa và thu hồi. Hai thay đổi độc lập cùng được lưu. Hai lệnh dời sang hai ngày khác nhau hoặc cùng gỡ liên kết cho một kết quả 200 và một 409. Gửi lại lệnh gỡ chỉ tạo tổng cộng một thông báo outbox. Khôi phục hai lần không tăng thêm phiên bản và bản nháp trước khi xóa bị từ chối.
+
+Trên nền `c1510db1`, `npm run lint`, `npm run typecheck`, `npm run build`, `npm test -- --maxWorkers=3` (340/340), `npm run test:requirements` (18/18), `python scripts/integration_db.py -k test_m05` và Playwright với `playwright.media.config.ts e2e/couple-calendar/` đều đạt. Hai lượt đầu của ca mới sai giả định về mã trả về của Thùng rác và phiên bản quyền sau khôi phục. Đã kiểm tra mã 409 giống nhau cho mục không tồn tại và mục thuộc người khác theo 0073, dùng phiên bản thực khi thu hồi quyền. Stage 06 đang thực hiện. Knowns đã đóng 14/18 task. `OS-C009W7` (REV-0051), `OS-4GVD4C` (nhắc lịch), `OS-MJG8JT` (đồng bộ M03/M04) và `OS-0PVXTE` (nội dung liên kết) còn mở. CI cho ca mới chờ push.
+
+**06.27** · [Quality #767](https://github.com/MinhQuun/OurSpace/actions/runs/51304292603) chạy thủ công và đạt 40/40 bước trên `c1510db1f2aefd7d528d89bb9bef6be9a7cecaa0`, khớp HEAD và origin/master khi kiểm tra. PostgreSQL, phục hồi M05, Calendar có đăng nhập trên desktop và Pixel 7, cùng auth HTTP đều đạt. Commit tài liệu trung gian `4513205e` không có lần chạy riêng được xác nhận. REV-0051 còn mở.
+
 ---
 
 ## Stage 06.4 — Calendar Week View — 2026-12-09
