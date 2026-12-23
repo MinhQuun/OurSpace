@@ -1,3 +1,4 @@
+import { displayRange } from "@/modules/couple-calendar/features/display/display";
 import { NextResponse, type NextRequest } from "next/server";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
 import type { PairingService } from "@/modules/account-platform/pairing/service.server";
@@ -64,6 +65,8 @@ export function coupleCalendarHttpHandler(deps: {
     | "trashEvent"
     | "editEvent"
     | "search"
+    | "upcoming"
+    | "calendarPreferences"
     | "list"
     | "occurrenceDetail"
     | "detail"
@@ -131,6 +134,25 @@ export function coupleCalendarHttpHandler(deps: {
   }
 
   return {
+    async CALENDAR_PREFERENCES(request: NextRequest): Promise<NextResponse> {
+      try {
+        const write=request.method==="PATCH";
+        const access=await authorize(request,write?"create":"read");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({error:"invalid_input"},400);
+        return json(await deps.calendar.calendarPreferences(access.session,write?await body(request):undefined));
+      } catch(error) { return failure(error); }
+    },
+    async UPCOMING(request: NextRequest): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "read");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json(await deps.calendar.upcoming(access.session));
+      } catch (error) {
+        return failure(error);
+      }
+    },
     async SEARCH(request: NextRequest, download: boolean): Promise<NextResponse> {
       try {
         const access = await authorize(request, "read");
@@ -143,8 +165,8 @@ export function coupleCalendarHttpHandler(deps: {
           return response;
         }
         return json({
-          events: results.events.map(({ id, title, start_date, start_local, time_zone, status, original_start_date }) =>
-            ({ id, title, start_date, start_local, time_zone, status, original_start_date })),
+          events: results.events.map(({ id, title, location, start_date, start_local, time_zone, status, original_start_date }) =>
+            ({ id, title, location, start_date, start_local, time_zone, status, original_start_date })),
           anniversaries: results.anniversaries,
         });
       } catch (error) {
@@ -220,21 +242,27 @@ export function coupleCalendarHttpHandler(deps: {
         const access = await authorize(request, "read");
         if ("response" in access) return access.response!;
         const params = request.nextUrl.searchParams;
-        if (
-          params.size !== 2 ||
-          !params.has("from") ||
-          !params.has("through") ||
-          params.getAll("from").length !== 1 ||
-          params.getAll("through").length !== 1
-        )
+        const zone = params.get("displayZone");
+        const from = params.get("from");
+        const through = params.get("through");
+        if (!from || !through || params.size !== (zone === null ? 2 : 3))
           return json({ error: "invalid_input" }, 400);
-        return json({
-          events: await deps.calendar.list(
-            access.session,
-            params.get("from")!,
-            params.get("through")!,
-          ),
-        });
+        if (zone === null) return json({ events: await deps.calendar.list(access.session, from, through) });
+        const validDay = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+          Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day;
+        if (!validDay(from) || !validDay(through) || through < from || zone.length > 100 ||
+            !/^[a-zA-Z_]+(?:\/[a-zA-Z_0-9+-]+)*$/.test(zone))
+          return json({ error: "invalid_input" }, 400);
+        try {
+          new Intl.DateTimeFormat("vi-VN", { timeZone: zone });
+        } catch {
+          return json({ error: "invalid_input" }, 400);
+        }
+        // UTC-12 to UTC+14 can span two date boundaries. Clip before sending any data.
+        const offset = (day: string, days: number) =>
+          new Date(Date.parse(day) + days * 86_400_000).toISOString().slice(0, 10);
+        const rows = await deps.calendar.list(access.session, offset(from, -2), offset(through, 2));
+        return json({ events: displayRange(rows, from, through, zone) });
       } catch (error) {
         return failure(error);
       }

@@ -31,6 +31,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
       "INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour'),($4,$5,$6,now()+interval '1 hour')",
       [sessions[0], owners[0], hashes[0], sessions[1], owners[1], hashes[1]],
     );
+    await db.query("INSERT INTO account_platform.personal_preferences(user_id,timezone) VALUES ($1,'UTC')", [owners[0]]);
     const created = await db.query<{ id: string }>(
       "SELECT app_internal.register_calendar_event($1,$2,'Our anniversary','anniversary',NULL,'confirmed',true,'2028-02-29'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL) AS id",
       [hashes[0], randomUUID()],
@@ -170,7 +171,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await expect(page.getByText("Partner private plan", { exact: true })).toHaveCount(0);
     await expect(page.getByText("4 sự kiện có quyền xem", { exact: true })).toBeVisible();
     await expect(page.getByText("Cả ngày", { exact: true }).first()).toBeVisible();
-    await expect(page.getByText("18:30", { exact: true })).toBeVisible();
+    await expect(page.getByText("17:30", { exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "Tạo sự kiện ngày này" }).click();
     await expect(page.getByLabel("Ngày bắt đầu")).toHaveValue("2028-02-29");
@@ -473,7 +474,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     });
     expect(timedRecord.rows[0].start_local).toContain("2028-02-29 18:30");
     await expect(page.getByText("7 sự kiện có quyền xem", { exact: true })).toBeVisible();
-    await expect(page.getByText("18:30", { exact: true })).toHaveCount(2);
+    await expect(page.getByText("17:30", { exact: true })).toHaveCount(2);
 
     await page.getByLabel("Đến ngày").fill("2028-11-01");
     await expect(page.getByRole("heading", { name: "tháng 11 năm 2028" })).toBeVisible();
@@ -526,20 +527,37 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await page.getByRole("button", { name: "Bỏ qua" }).click();
     await expect(page.getByLabel(/Tiêu đề/)).toHaveCount(0);
 
-    const todayKey = await page.evaluate(() => {
-      const today = new Date();
-      return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-    });
+    const todayKey = new Date().toISOString().slice(0, 10);
     await page.getByRole("button", { name: "Hôm nay" }).click();
     await expect(page.getByLabel("Đến ngày")).toHaveValue(todayKey);
 
+    const boundary = await db.query<{ id: string }>(
+      `SELECT app_internal.register_calendar_event($1,$2,'Monday in Tokyo','appointment',NULL,'confirmed',false,
+        '2028-03-06',NULL,'Asia/Tokyo','2028-03-06 01:00','2028-03-05 16:00Z',540::smallint,
+        '2028-03-06 02:00','2028-03-05 17:00Z',540::smallint) AS id`, [hashes[0], randomUUID()],
+    );
+    privateEventIds.push(boundary.rows[0].id);
+    await db.query("UPDATE account_platform.personal_preferences SET timezone='Asia/Tokyo',hour_cycle='h12' WHERE user_id=$1", [owners[0]]);
     await page.goto("/calendar/week");
+    await expect(page.getByText("Múi giờ hiển thị · Asia/Tokyo")).toBeVisible();
+    await page.getByLabel("Đến ngày").fill("2028-02-29");
+    await expect(page.getByText("Our anniversary", { exact: true })).toBeVisible();
+    await expect(page.getByText("Monday in Tokyo")).toHaveCount(0);
+    await page.getByRole("button", { name: "Tuần sau" }).click();
+    await expect(page.getByText("Monday in Tokyo")).toBeVisible();
+    await expect(page.getByText(/01:00.*02:00/)).toBeVisible();
+    await db.query("UPDATE account_platform.personal_preferences SET timezone='UTC',hour_cycle='h23' WHERE user_id=$1", [owners[0]]);
+
+    await page.goto("/calendar/week");
+    await expect(page.getByText("Múi giờ hiển thị · UTC")).toBeVisible();
     const weekRead = page.waitForResponse((response) =>
       response.url().includes("/api/calendar/events?from=2028-02-28&through=2028-03-05") &&
       response.request().method() === "GET",
     );
     await page.getByLabel("Đến ngày").fill("2028-02-29");
     const weekResponse = await weekRead;
+    await expect(page.getByText("Monday in Tokyo")).toBeVisible();
+    await expect(page.getByText("16:00–17:00", { exact: true })).toBeVisible();
     expect(weekResponse.status()).toBe(200);
     await expect(page.getByRole("heading", { name: /28.*2.*5.*3.*2028/ })).toBeVisible();
     await expect(page.getByText("Our anniversary", { exact: true })).toBeVisible();
@@ -640,6 +658,16 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await page.getByRole("button", { name: "Chỉnh sửa sự kiện" }).click();
     await expect(page.getByLabel("Ngày kết thúc mới")).toHaveValue("2028-03-01");
     await page.getByLabel("Tiêu đề").fill("Overnight return edited");
+    await page.route("**/api/calendar/events/" + overnight.rows[0].id, async (route) => {
+      expect(route.request().method()).toBe("PATCH");
+      const result = await route.fetch();
+      expect(result.status()).toBe(200);
+      await route.abort("connectionreset");
+    }, { times: 1 });
+    await page.getByRole("button", { name: "Lưu thay đổi" }).click();
+    await expect(page.getByText("Chưa xác nhận được thay đổi. Hãy thử lưu lại.")).toBeVisible();
+    await expect(page.getByLabel("Tiêu đề")).toHaveValue("Overnight return edited");
+    await expect(page.getByText("Đã cập nhật sự kiện.")).toHaveCount(0);
     await page.getByRole("button", { name: "Lưu thay đổi" }).click();
     await expect(page.getByText("Đã cập nhật sự kiện.")).toBeVisible();
     const updated = await page.request.get(`/api/calendar/events/${overnight.rows[0].id}`);
@@ -648,6 +676,60 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
       start_at: "2028-02-29T23:30:00.000Z", end_at: "2028-03-01T01:00:00.000Z",
       start_offset_minutes: 0, end_offset_minutes: 0,
     });
+    expect((await db.query("SELECT version::int FROM couple_calendar.events WHERE id=$1",
+      [overnight.rows[0].id])).rows[0].version).toBe(2);
+    // A separate signed-in device sees the same date boundary and acknowledged edit.
+    const mobile = test.info().project.name === "desktop";
+    const otherDevice = await browser.newContext({
+      viewport: mobile ? { width: 412, height: 915 } : { width: 1280, height: 720 },
+      isMobile: mobile, hasTouch: mobile, timezoneId: "America/Los_Angeles",
+    });
+    try {
+      const deviceId = randomUUID();
+      const deviceToken = randomBytes(32).toString("base64url");
+      sessions.push(deviceId);
+      await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        [deviceId, owners[0], createHash("sha256").update(deviceToken).digest("hex")]);
+      await otherDevice.addCookies([{
+        name: "ourspace_session", value: deviceId + ":" + deviceToken, url: "http://127.0.0.1:3103",
+        httpOnly: true, sameSite: "Lax",
+      }]);
+      const headers = { origin: "http://127.0.0.1:3103" };
+      const move = await context.request.post(editScopePath, {
+        headers, data: {
+          commandId: randomUUID(), scope: "this_occurrence", originalDate: "2028-04-10",
+          overrideStartDate: "2028-04-11", cancelled: false,
+        },
+      });
+      expect(move.status()).toBe(200);
+      const eventPath = headers.origin + "/api/calendar/events/" + editableSeries.rows[0].id;
+      const remindersPath = eventPath + "/reminders?date=2028-04-10";
+      const personal = await context.request.post(remindersPath, {
+        headers, data: { commandId: randomUUID(), enabled: true, offsets: [15] },
+      });
+      expect(personal.ok()).toBe(true);
+      const firstDevice = (await (await context.request.get(remindersPath)).json()).reminders;
+      expect(firstDevice).toMatchObject([{ offset_minutes: 15, enabled: true, due_at: "2028-04-10T23:45:00.000Z" }]);
+      expect((await (await otherDevice.request.get(remindersPath)).json()).reminders).toEqual(firstDevice);
+      const moved = (await (await otherDevice.request.get(eventPath + "?occurrence=2028-04-10")).json()).event;
+      expect(moved).toMatchObject({
+        start_date: "2028-04-11", original_start_date: "2028-04-10", title: "Entire series changed",
+      });
+      expect((await secondContext.request.get(remindersPath)).status()).toBe(403);
+      const device = await otherDevice.newPage();
+      await device.clock.setFixedTime(new Date("2028-02-29T23:59:00Z"));
+      await device.goto("/calendar/day");
+      await expect(device.getByText("Múi giờ hiển thị · UTC")).toBeVisible();
+      await expect(device.getByLabel("Đến ngày")).toHaveValue("2028-02-29");
+      await expect(device.getByText("Overnight return edited")).toBeVisible();
+      await expect(device.getByText("23:30–01:00", { exact: true })).toBeVisible();
+      await device.clock.setFixedTime(new Date("2028-03-01T00:01:00Z"));
+      await device.getByRole("button", { name: "Hôm nay" }).click();
+      await expect(device.getByLabel("Đến ngày")).toHaveValue("2028-03-01");
+      await expect(device.getByText("Tiếp diễn · đến 01:00", { exact: true })).toBeVisible();
+    } finally {
+      await otherDevice.close();
+    }
 
     await page.goto("/calendar");
     await expect(page.getByRole("heading", { name: "Lịch của chúng mình" })).toBeVisible();

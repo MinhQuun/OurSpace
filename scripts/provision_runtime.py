@@ -25,12 +25,15 @@ END $$;""")
     sql(f"ALTER ROLE ourspace_runtime PASSWORD '{password}';")
     sql(f'GRANT CONNECT ON DATABASE {database} TO ourspace_runtime;')
     sql('''GRANT USAGE ON SCHEMA app_internal TO ourspace_runtime;
-GRANT EXECUTE ON FUNCTION app_internal.session_actor(text),
+GRANT EXECUTE ON FUNCTION app_internal.read_calendar_preferences(text),\n    app_internal.update_calendar_preferences(text,uuid,bigint,text,text,boolean,boolean,boolean,integer[]),\n    app_internal.session_actor(text),
     app_internal.register_calendar_event(text,uuid,text,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint),
     app_internal.calendar_busy_window(text,uuid,date,bigint,bigint,timestamptz,timestamptz,boolean,uuid),
     app_internal.calendar_busy_overlap(text,timestamptz,timestamptz),
     app_internal.cancel_calendar_event(text,uuid,uuid,bigint,text,boolean),
     app_internal.can_manage_calendar_event(text,uuid),
+    app_internal.register_calendar_event_with_recurrence(text,uuid,text,text,text,text,boolean,date,date,text,timestamp,timestamptz,smallint,timestamp,timestamptz,smallint,jsonb,text),
+    app_internal.edit_calendar_event(text,uuid,uuid,bigint,text,text,text,boolean,date,date,text,timestamp,timestamptz,smallint,timestamp,timestamptz,smallint,jsonb),
+    app_internal.calendar_event_attributes(text,uuid),
     app_internal.edit_calendar_event(text,uuid,uuid,bigint,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint),
     app_internal.list_calendar_event_revisions(text,uuid),
     app_internal.read_calendar_reminders(text,uuid,date),

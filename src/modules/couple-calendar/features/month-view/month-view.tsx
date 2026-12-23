@@ -1,6 +1,10 @@
 "use client";
 
+import { calendarIsVisible, useCalendarDisplay } from "../display/use-calendar-display";
+import { displayClock } from "../display/display";
+
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import {
   dateFromKey,
@@ -13,6 +17,7 @@ import AnniversaryPanel from "../anniversary/anniversary-panel";
 import styles from "./month-view.module.css";
 
 type CalendarEvent = {
+  shared?: boolean;
   id: string;
   title: string;
   category: string;
@@ -27,6 +32,7 @@ type CalendarEvent = {
   end_local: string | null;
   occurrence_id?: string;
   original_start_date?: string;
+  hourCycle?: "h12" | "h23";
 };
 
 const weekdayLabels = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
@@ -53,23 +59,21 @@ function formatDayLabel(value: string) {
 function eventTime(event: CalendarEvent): string {
   if (event.is_all_day) return "Cả ngày";
   if (!event.start_at) return "Giờ chưa xác định";
-  try {
-    return new Intl.DateTimeFormat("vi-VN", {
-      hour: "2-digit",
-      minute: "2-digit",
-      timeZone: event.time_zone ?? undefined,
-    }).format(new Date(event.start_at));
-  } catch {
-    return "Giờ địa phương";
-  }
+  return displayClock(event.start_at, event.time_zone, event.hourCycle);
 }
 
 export default function MonthView() {
-  const today = useMemo(() => new Date(), []);
-  const [month, setMonth] = useState(
-    () => new Date(today.getFullYear(), today.getMonth(), 1),
-  );
-  const [selectedDate, setSelectedDate] = useState(() => dateKey(today));
+  const { today, timezone, hourCycle, currentDate, calendarPreferences, calendarPreferencesLoaded } = useCalendarDisplay();
+  const pathname = usePathname();
+  const router = useRouter();
+  useEffect(() => {
+    if (calendarPreferencesLoaded && pathname === "/calendar" && calendarPreferences.default_view !== "month")
+      router.replace("/calendar/" + calendarPreferences.default_view);
+  }, [calendarPreferencesLoaded, calendarPreferences.default_view, pathname, router]);
+  const [chosenMonth, setMonth] = useState<Date | null>(null);
+  const month = useMemo(() => chosenMonth ?? new Date(today.getFullYear(), today.getMonth(), 1), [chosenMonth, today]);
+  const [chosenDate, setSelectedDate] = useState<string | null>(null);
+  const selectedDate = chosenDate ?? dateKey(today);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [loadedRequest, setLoadedRequest] = useState("");
   const [retryCount, setRetryCount] = useState(0);
@@ -77,17 +81,20 @@ export default function MonthView() {
   const [createOpen, setCreateOpen] = useState(false);
 
   const dates = useMemo(
-    () => monthGridDates(month.getFullYear(), month.getMonth()),
-    [month],
+    () => monthGridDates(month.getFullYear(), month.getMonth(), calendarPreferences.week_start),
+    [month, calendarPreferences.week_start],
   );
+  const visibleWeekdayLabels = calendarPreferences.week_start === "sunday"
+    ? ["CN", "T2", "T3", "T4", "T5", "T6", "T7"]
+    : weekdayLabels;
   const from = dateKey(dates[0]);
   const through = dateKey(dates[dates.length - 1]);
-  const requestKey = `${from}:${through}:${retryCount}`;
+  const requestKey = `${from}:${through}:${timezone}:${hourCycle}:${retryCount}`;
   const loading = loadedRequest !== requestKey;
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`/api/calendar/events?from=${from}&through=${through}`, {
+    fetch(`/api/calendar/events?from=${from}&through=${through}&displayZone=${encodeURIComponent(timezone)}`, {
       cache: "no-store",
       signal: controller.signal,
     })
@@ -116,7 +123,9 @@ export default function MonthView() {
           setError("Phản hồi lịch không hợp lệ. Hãy thử tải lại.");
           return;
         }
-        setEvents((data as { events: CalendarEvent[] }).events);
+        if (!controller.signal.aborted) {
+          setEvents((data as { events: CalendarEvent[] }).events.map((event) => ({ ...event, hourCycle })));
+        }
         setError("");
       })
       .catch((cause: unknown) => {
@@ -129,14 +138,14 @@ export default function MonthView() {
         if (!controller.signal.aborted) setLoadedRequest(requestKey);
       });
     return () => controller.abort();
-  }, [from, through, requestKey]);
+  }, [from, through, requestKey, timezone, hourCycle]);
 
   const selectedEvents = useMemo(
     () =>
       loading
         ? []
-        : events.filter((event) => eventCoversDate(event, selectedDate)),
-    [events, loading, selectedDate],
+        : events.filter((event) => calendarIsVisible(event.shared, calendarPreferences) && eventCoversDate(event, selectedDate)),
+    [events, loading, selectedDate, calendarPreferences],
   );
 
   function changeMonth(amount: number) {
@@ -185,6 +194,7 @@ export default function MonthView() {
         <div className={styles.heroRow}>
           <div>
             <h1 id="calendar-title">Lịch của chúng mình</h1>
+            <span>Múi giờ hiển thị · {timezone}</span>
             <p className={styles.lede}>
               Lịch chỉ hiển thị sự kiện tài khoản của bạn có quyền xem.
             </p>
@@ -195,6 +205,8 @@ export default function MonthView() {
         </div>
         <nav className={styles.navLinks} aria-label="Điều hướng Our Space">
           <Link href="/">Trang chủ</Link>
+          <Link href="/calendar/settings">Cài đặt lịch</Link>
+          <Link href="/calendar/upcoming">Sắp tới</Link>
           <Link href="/calendar/search">Tìm kiếm và xuất lịch</Link>
           <Link href="/diary">Nhật ký</Link>
           <Link href="/photobooks">Photobook</Link>
@@ -234,7 +246,7 @@ export default function MonthView() {
               </button>
               <button
                 type="button"
-                onClick={() => goToDate(dateKey(new Date()))}
+                onClick={() => goToDate(dateKey(currentDate()))}
               >
                 Hôm nay
               </button>
@@ -267,7 +279,7 @@ export default function MonthView() {
         )}
 
         <div className={styles.grid} role="grid" aria-label="Lịch theo tháng">
-          {weekdayLabels.map((label) => (
+          {visibleWeekdayLabels.map((label) => (
             <div className={styles.weekday} role="columnheader" key={label}>
               {label}
             </div>
@@ -277,9 +289,9 @@ export default function MonthView() {
             const dayEvents =
               loading || error
                 ? []
-                : events.filter((event) => eventCoversDate(event, key));
+                : events.filter((event) => calendarIsVisible(event.shared, calendarPreferences) && eventCoversDate(event, key));
             const inMonth = date.getMonth() === month.getMonth();
-            const isToday = key === dateKey(new Date());
+            const isToday = key === dateKey(today);
             const isSelected = key === selectedDate;
             return (
               <button
@@ -394,7 +406,7 @@ export default function MonthView() {
           </div>
         )}
       </section>
-      <AnniversaryPanel />
+      <AnniversaryPanel showCounter={calendarPreferences.show_counter} />
     </div>
   );
 }

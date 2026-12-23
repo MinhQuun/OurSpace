@@ -1,5 +1,8 @@
 "use client";
 
+import { useCalendarDisplay } from "../display/use-calendar-display";
+import { calendarIsVisible } from "../display/use-calendar-display";
+
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { dateFromKey, dateKey } from "../month-view/calendar-dates";
@@ -33,14 +36,14 @@ function EventItem({ event, keyDate }: { event: WeekEvent; keyDate: string }) {
 }
 
 export default function DayView() {
-  const [anchorDate, setAnchorDate] = useState(() => new Date());
+  const { anchorDate, setAnchorDate, currentDate, timezone, hourCycle, calendarPreferences } = useCalendarDisplay();
   const [events, setEvents] = useState<WeekEvent[]>([]);
   const [loadedRequest, setLoadedRequest] = useState("");
   const [retryCount, setRetryCount] = useState(0);
   const [error, setError] = useState("");
   const keyDate = dateKey(anchorDate);
   const { from, through } = dayRange(anchorDate);
-  const requestKey = `${from}:${through}:${retryCount}`;
+  const requestKey = `${from}:${through}:${timezone}:${hourCycle}:${retryCount}`;
   const loading = loadedRequest !== requestKey;
   const dayEvents = useMemo(
     () => (loading || error ? [] : eventsForWeekDate(events, keyDate)),
@@ -51,7 +54,7 @@ export default function DayView() {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`/api/calendar/events?from=${from}&through=${through}`, {
+    fetch(`/api/calendar/events?from=${from}&through=${through}&displayZone=${encodeURIComponent(timezone)}`, {
       cache: "no-store",
       signal: controller.signal,
     })
@@ -80,7 +83,9 @@ export default function DayView() {
           setError("Phản hồi lịch không hợp lệ. Hãy thử tải lại.");
           return;
         }
-        setEvents((data as { events: WeekEvent[] }).events);
+        if (!controller.signal.aborted) {
+          setEvents((data as { events: WeekEvent[] }).events.filter((event) => calendarIsVisible(event.shared, calendarPreferences)).map((event) => ({ ...event, hourCycle })));
+        }
         setError("");
       })
       .catch((cause: unknown) => {
@@ -93,7 +98,7 @@ export default function DayView() {
         if (!controller.signal.aborted) setLoadedRequest(requestKey);
       });
     return () => controller.abort();
-  }, [from, through, requestKey]);
+  }, [from, through, requestKey, timezone, hourCycle, calendarPreferences]);
 
   function changeDay(amount: number) {
     setError("");
@@ -123,6 +128,7 @@ export default function DayView() {
       <header className={styles.brand}>
         <p className={styles.eyebrow}>OUR SPACE · M05</p>
         <h1>Lịch của chúng mình</h1>
+        <span>Múi giờ hiển thị · {timezone}</span>
         <p className={styles.lede}>
           Sự kiện chỉ hiện khi tài khoản của bạn có quyền xem.
         </p>
@@ -150,7 +156,7 @@ export default function DayView() {
             type="button"
             onClick={() => {
               setError("");
-              setAnchorDate(new Date());
+              setAnchorDate(currentDate());
             }}
           >
             Hôm nay

@@ -1,5 +1,8 @@
 "use client";
 
+import { useCalendarDisplay } from "../display/use-calendar-display";
+import { calendarIsVisible } from "../display/use-calendar-display";
+
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { dateFromKey, dateKey } from "../month-view/calendar-dates";
@@ -81,7 +84,7 @@ function AgendaDate({ day }: { day: AgendaDay }) {
 }
 
 export default function AgendaView() {
-  const [anchorDate, setAnchorDate] = useState(() => new Date());
+  const { anchorDate, setAnchorDate, currentDate, timezone, hourCycle, calendarPreferences } = useCalendarDisplay();
   const [events, setEvents] = useState<WeekEvent[]>([]);
   const [loadedRequest, setLoadedRequest] = useState("");
   const [retryCount, setRetryCount] = useState(0);
@@ -92,7 +95,7 @@ export default function AgendaView() {
     () => agendaRange(anchorDate, rangeDays),
     [anchorDate, rangeDays],
   );
-  const requestKey = `${from}:${through}:${retryCount}`;
+  const requestKey = `${from}:${through}:${timezone}:${hourCycle}:${retryCount}`;
   const loading = loadedRequest !== requestKey;
   const days = useMemo(
     () => (loading || error ? [] : agendaDays(events, dates)),
@@ -101,7 +104,7 @@ export default function AgendaView() {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`/api/calendar/events?from=${from}&through=${through}`, {
+    fetch(`/api/calendar/events?from=${from}&through=${through}&displayZone=${encodeURIComponent(timezone)}`, {
       cache: "no-store",
       signal: controller.signal,
     })
@@ -130,7 +133,9 @@ export default function AgendaView() {
           setError("Phản hồi lịch không hợp lệ. Hãy thử tải lại.");
           return;
         }
-        setEvents((data as { events: WeekEvent[] }).events);
+        if (!controller.signal.aborted) {
+          setEvents((data as { events: WeekEvent[] }).events.filter((event) => calendarIsVisible(event.shared, calendarPreferences)).map((event) => ({ ...event, hourCycle })));
+        }
         setError("");
       })
       .catch((cause: unknown) => {
@@ -143,7 +148,7 @@ export default function AgendaView() {
         if (!controller.signal.aborted) setLoadedRequest(requestKey);
       });
     return () => controller.abort();
-  }, [from, through, requestKey]);
+  }, [from, through, requestKey, timezone, hourCycle, calendarPreferences]);
 
   function changeRange(amount: number) {
     setError("");
@@ -173,6 +178,7 @@ export default function AgendaView() {
       <header className={styles.brand}>
         <p className={styles.eyebrow}>OUR SPACE · M05</p>
         <h1>Lịch của chúng mình</h1>
+        <span>Múi giờ hiển thị · {timezone}</span>
         <p className={styles.lede}>
           Chỉ những sự kiện bạn có quyền xem mới xuất hiện trong lịch.
         </p>
@@ -200,7 +206,7 @@ export default function AgendaView() {
             type="button"
             onClick={() => {
               setError("");
-              setAnchorDate(new Date());
+              setAnchorDate(currentDate());
             }}
           >
             Hôm nay

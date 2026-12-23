@@ -1,5 +1,6 @@
 "use client";
 
+import { usePreferences } from "@/modules/account-platform/features/preference-runtime";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import styles from "./event-detail.module.css";
@@ -12,12 +13,13 @@ const states: Record<string, string> = {
 };
 type Reminder = { offset_minutes: number; enabled: boolean; state: string; due_at: string };
 
-export default function ReminderSettings({eventId, date, allDay}: {
-  eventId: string; date: string; allDay: boolean;
+export default function ReminderSettings({eventId, date, allDay, defaultOffsets = []}: {
+  eventId: string; date: string; allDay: boolean; defaultOffsets?: number[];
 }) {
+  const { formatDateTime, preferences } = usePreferences();
   const url = `/api/calendar/events/${eventId}/reminders?date=${encodeURIComponent(date)}`;
   const [items, setItems] = useState<Reminder[] | null>(null);
-  const [offsets, setOffsets] = useState<number[]>([]);
+  const [offsets, setOffsets] = useState<number[]>(defaultOffsets);
   const [custom, setCustom] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -47,7 +49,8 @@ export default function ReminderSettings({eventId, date, allDay}: {
       }
       const data: {reminders: Reminder[]} = await response.json();
       setItems(data.reminders);
-      setOffsets(data.reminders.filter((r) => r.enabled).map((r) => r.offset_minutes));
+      const configured = data.reminders.filter((r) => r.enabled).map((r) => r.offset_minutes);
+      setOffsets(data.reminders.length ? configured : defaultOffsets);
       retry.current.payload = "";
       if (save) setMessage(config.enabled ? "Đã lưu lời nhắc của bạn." : "Đã tắt lời nhắc.");
     } catch {
@@ -90,7 +93,7 @@ export default function ReminderSettings({eventId, date, allDay}: {
           <button type="button" onClick={() => void request(true)}>Lưu lời nhắc</button>
         </div>
         {items.filter((r) => r.enabled).map((r) => <p key={r.offset_minutes}>
-          {states[r.state]} · {new Date(r.due_at).toLocaleString("vi-VN", {timeZoneName:"short"})}
+          {states[r.state]} · {formatDateTime(r.due_at)} · {preferences.timezone}
         </p>)}
         <Link href="/account/notifications">Cài đặt thông báo và giờ yên tĩnh</Link>
       </fieldset>}

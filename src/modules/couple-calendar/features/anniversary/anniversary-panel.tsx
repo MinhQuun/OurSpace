@@ -27,7 +27,7 @@ const emptyForm = {
   counterMode: "elapsed" as const,
 };
 
-export default function AnniversaryPanel() {
+export default function AnniversaryPanel({ showCounter = true }: { showCounter?: boolean }) {
   const [anniversaries, setAnniversaries] = useState<Anniversary[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [open, setOpen] = useState(false);
@@ -163,12 +163,12 @@ export default function AnniversaryPanel() {
               setEditingVersion(Number(item.version));
             }}>Sửa ngày nguồn {item.name}</button>
           </div>
-          <div className={styles.count}>
+          {showCounter && <div className={styles.count}>
             <strong>{counter ? counter.future ? `Còn ${counter.days} ngày đến ngày nguồn` : `${counter.days} ngày` : "Không đọc được bộ đếm"}</strong>
             {item.yearly && occurrence && <span>Lần tiếp theo: {occurrence}</span>}
             {years !== null && <span>{years} năm kỷ niệm đã qua</span>}
             {!item.yearly && <span>Không lặp hằng năm</span>}
-          </div>
+          </div>}
           {editingId === item.id && <form className={styles.editForm} onSubmit={saveOriginalDate}>
             <label htmlFor={`anniversary-date-${item.id}`}>Ngày nguồn mới</label>
             <input id={`anniversary-date-${item.id}`} required type="date" value={editingDate} onChange={(event) => setEditingDate(event.target.value)} />

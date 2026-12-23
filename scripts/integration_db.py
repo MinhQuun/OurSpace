@@ -3822,7 +3822,7 @@ COMMIT;""",self.database)
                    ('{uuid.uuid4()}','{partner}',repeat('b',64),now()+interval '1 hour');""", self.database)
         role='calendar_edit_probe_'+uuid.uuid4().hex
         signature='text,uuid,uuid,bigint,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint'
-        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_calendar_event(text,uuid,text,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint),app_internal.edit_calendar_event({signature}),app_internal.configure_calendar_reminders(text,uuid,uuid,date,bigint,bigint,timestamptz,timestamptz,integer[],boolean),app_internal.list_calendar_event_revisions(text,uuid) TO {role};",self.database)
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.register_calendar_event(text,uuid,text,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint),app_internal.edit_calendar_event({signature}),app_internal.edit_calendar_event({signature},jsonb),app_internal.calendar_event_attributes(text,uuid),app_internal.register_calendar_event_with_recurrence(text,uuid,text,text,text,text,boolean,date,date,text,timestamp,timestamptz,smallint,timestamp,timestamptz,smallint,jsonb,text),app_internal.configure_calendar_reminders(text,uuid,uuid,date,bigint,bigint,timestamptz,timestamptz,integer[],boolean),app_internal.list_calendar_event_revisions(text,uuid) TO {role};",self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
         event=sql(f"""SET ROLE {role}; SELECT app_internal.register_calendar_event(repeat('a',64),'{uuid.uuid4()}',
             'Dinner','personal',NULL,'confirmed',false,'2028-02-29'::date,NULL,'Europe/Paris',
@@ -3857,7 +3857,11 @@ COMMIT;""",self.database)
             'Partner edit','personal','Updated by editor',false,'2028-03-01'::date,NULL,'Europe/Paris',
             '2028-03-01 19:00'::timestamp,'2028-03-01 18:00Z'::timestamptz,60::smallint,
             '2028-03-01 20:00'::timestamp,'2028-03-01 19:00Z'::timestamptz,60::smallint);"""
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(editor_edit[:-2] + """,'{"status":"completed"}'::jsonb);""",self.database)
+        editor_edit = editor_edit[:-2] + """,'{"location":"Gallery","status":"tentative"}'::jsonb);"""
         self.assertEqual(sql(editor_edit,self.database),'3')
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT location||'|'||shared::text FROM app_internal.calendar_event_attributes(repeat('b',64),'{event}');",self.database),'Gallery|true')
         self.assertEqual(sql(f"SELECT title||'|'||version::text FROM couple_calendar.events WHERE id='{event}';",self.database),'Partner edit|3')
         self.assertEqual(sql(f"SELECT actor_id::text FROM couple_calendar.event_revisions WHERE event_id='{event}' AND revision=3;",self.database),partner)
         with self.assertRaises(subprocess.CalledProcessError):
@@ -3874,6 +3878,37 @@ COMMIT;""",self.database)
             sql(editor_edit,self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.edit_calendar_event(repeat('b',64),'{uuid.uuid4()}','{event}',3,'Revoked','personal',NULL,false,'2028-03-01'::date,NULL,'Europe/Paris','2028-03-01 19:00'::timestamp,'2028-03-01 18:00Z'::timestamptz,60::smallint,'2028-03-01 20:00'::timestamp,'2028-03-01 19:00Z'::timestamptz,60::smallint);",self.database)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.calendar_event_attributes(repeat('b',64),'{event}');",self.database),'0')
+        complete = editor_edit.replace("repeat('b',64)", "repeat('a',64)").replace(editor_command,str(uuid.uuid4())).replace(f"'{event}',2,",f"'{event}',3,").replace('tentative','completed')
+        self.assertEqual(sql(complete,self.database),'4')
+        self.assertEqual(sql(f"SELECT count(*) FROM couple_calendar.event_reminder_configs WHERE event_id='{event}' AND enabled;",self.database),'0')
+        create = f"""SET ROLE {role}; SELECT app_internal.register_calendar_event_with_recurrence(repeat('a',64),'{uuid.uuid4()}',
+            'Test place','personal',NULL,'confirmed',true,'2029-02-01',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'Park');"""
+        place = sql(create,self.database)
+        self.assertEqual(sql(create,self.database),place)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(create.replace("'Park'", "'Cafe'"),self.database)
+        self.assertEqual(sql(f"SELECT snapshot->>'location' FROM couple_calendar.event_revisions WHERE event_id='{place}' AND revision=1;",self.database),'Park')
+
+    def test_m05_calendar_preferences_are_private_versioned_and_idempotent(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{owner}',repeat('a',64),now()+interval '1 hour');",self.database)
+        role='calendar_preferences_probe_'+uuid.uuid4().hex
+        sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.read_calendar_preferences(text),app_internal.update_calendar_preferences(text,uuid,bigint,text,text,boolean,boolean,boolean,integer[]) TO {role};",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        read=f"SET ROLE {role}; SELECT week_start||'|'||default_view||'|'||show_personal::text||'|'||show_shared::text||'|'||version::text FROM app_internal.read_calendar_preferences(repeat('a',64));"
+        self.assertEqual(sql(read,self.database),'monday|month|true|true|0')
+        command=str(uuid.uuid4())
+        update=f"SET ROLE {role}; SELECT app_internal.update_calendar_preferences(repeat('a',64),'{command}',0,'sunday','agenda',false,true,false,ARRAY[10,60]);"
+        self.assertEqual(sql(update,self.database),'1')
+        self.assertEqual(sql(update,self.database),'1')
+        self.assertEqual(sql(read,self.database),'sunday|agenda|false|true|1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(update.replace("'agenda'","'day'"),self.database)
+        self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.read_calendar_preferences(repeat('b',64));",self.database),'0')
+
     def test_m05_event_trash_restore_preserves_identity_and_future_reminders(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'

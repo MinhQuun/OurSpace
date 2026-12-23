@@ -54,6 +54,7 @@ describe("M05 canonical Event service", () => {
       null,
       null,
       null,
+      null,
     ]);
   });
 
@@ -76,7 +77,7 @@ describe("M05 canonical Event service", () => {
     expect(values[10]).toBe("2025-11-02T01:30:00");
     expect(values[11]).toBe("2025-11-02T06:30:00.000Z");
     expect(values[12]).toBe(-300);
-    expect(values.slice(13)).toEqual([null, null, null, null]);
+    expect(values.slice(13)).toEqual([null, null, null, null, null]);
   });
 
   it("rejects DST gaps, invalid timing, and extra fields before database access", async () => {

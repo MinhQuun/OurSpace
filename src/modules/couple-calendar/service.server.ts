@@ -1,4 +1,6 @@
 import "server-only";
+import { upcomingEvents, upcomingAnniversaries, addDays } from "./features/upcoming/upcoming";
+import { displayDate } from "./features/display/display";
 import { searchCalendar, validFilters, type SearchContext } from "./features/search/calendar-search";
 import { createHash } from "node:crypto";
 import {
@@ -11,6 +13,8 @@ import { projectTime } from "./features/recurrence/preview";
 import { expandRecurrence, validateRecurrenceRule, type RecurrenceRule } from "./features/recurrence/recurrence";
 
 export type CalendarEvent = {
+  location?: string | null;
+  shared?: boolean;
   id: string;
   title: string;
   category: string;
@@ -235,6 +239,7 @@ export class CoupleCalendarService {
         "commandId",
         "title",
         "category",
+        "location",
         "description",
         "status",
         "timing",
@@ -255,6 +260,7 @@ export class CoupleCalendarService {
       (input.description !== undefined &&
         input.description !== null &&
         typeof input.description !== "string") ||
+      (input.location != null && (typeof input.location !== "string" || input.location.length > 300)) ||
       (input.status !== undefined &&
         !["tentative", "confirmed", "completed", "cancelled"].includes(
           input.status as string,
@@ -367,7 +373,7 @@ export class CoupleCalendarService {
         `SELECT app_internal.register_calendar_event_with_recurrence(
           $1,$2,$3,$4,$5,$6,$7,$8::date,$9::date,$10,
           $11::timestamp without time zone,$12::timestamptz,$13::smallint,
-          $14::timestamp without time zone,$15::timestamptz,$16::smallint,$17::jsonb
+          $14::timestamp without time zone,$15::timestamptz,$16::smallint,$17::jsonb,$18::text
         ) AS id`,
         [
           tokenHash,
@@ -378,6 +384,7 @@ export class CoupleCalendarService {
           input.status ?? "tentative",
           ...parameters,
           input.recurrenceRule ? JSON.stringify(input.recurrenceRule) : null,
+          (input.location as string | null)?.trim() || null,
         ],
       );
       if (!result.rows[0]?.id) throw new AuthProviderError("denied");
@@ -393,7 +400,9 @@ export class CoupleCalendarService {
     if (
       !uuid(eventId) ||
       !object(input) ||
-      !onlyKeys(input, ["commandId", "expectedVersion", "title", "category", "description", "timing"]) ||
+      !onlyKeys(input, ["commandId", "expectedVersion", "title", "category", "description", "timing", "location", "status"]) ||
+      (input.location != null && (typeof input.location !== "string" || input.location.length > 300)) ||
+      (input.status !== undefined && !["tentative", "confirmed", "completed"].includes(input.status as string)) ||
       !uuid(input.commandId) ||
       typeof input.expectedVersion !== "number" ||
       !Number.isSafeInteger(input.expectedVersion) ||
@@ -446,10 +455,10 @@ export class CoupleCalendarService {
         `SELECT app_internal.edit_calendar_event(
           $1,$2,$3,$4,$5,$6,$7,$8,$9::date,$10::date,$11,
           $12::timestamp without time zone,$13::timestamptz,$14::smallint,
-          $15::timestamp without time zone,$16::timestamptz,$17::smallint
+          $15::timestamp without time zone,$16::timestamptz,$17::smallint,$18::jsonb
         ) AS version`,
         [tokenHash, input.commandId, eventId, input.expectedVersion, input.title.trim(), input.category,
-          input.description ?? null, ...parameters],
+          input.description ?? null, ...parameters, JSON.stringify({ location: input.location, status: input.status })],
       );
       if (!result.rows[0]?.version) throw new AuthProviderError("denied");
       return { version: Number(result.rows[0].version) };
@@ -488,6 +497,70 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
       );
       if (!result.rows[0]?.item_id) throw new AuthProviderError("denied");
       return { itemId: result.rows[0].item_id };
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
+  async calendarPreferences(session: string, input?: unknown) {
+    const hash = sessionDigest(session);
+    if (input === undefined) {
+      const result = await this.db.query("SELECT * FROM app_internal.read_calendar_preferences($1)", [hash]);
+      if (!result.rows[0]) throw new AuthProviderError("denied");
+      return result.rows[0];
+    }
+    if (!object(input) || !onlyKeys(input, ["commandId","version","weekStart","defaultView","showPersonal","showShared","showCounter","defaultReminderOffsets"]) ||
+      !uuid(input.commandId) || !Number.isSafeInteger(Number(input.version)) || Number(input.version)<0 ||
+      !["monday","sunday"].includes(String(input.weekStart)) ||
+      !["month","week","day","agenda"].includes(String(input.defaultView)) ||
+      typeof input.showPersonal!=="boolean" || typeof input.showShared!=="boolean" || typeof input.showCounter!=="boolean" ||
+      !Array.isArray(input.defaultReminderOffsets) || input.defaultReminderOffsets.length>4 ||
+      input.defaultReminderOffsets.some((n)=>![0,10,30,60,1440].includes(n))) throw new AuthProviderError("invalid_input");
+    const result=await this.db.query("SELECT app_internal.update_calendar_preferences($1,$2,$3,$4,$5,$6,$7,$8,$9) AS version",
+      [hash,input.commandId,input.version,input.weekStart,input.defaultView,input.showPersonal,input.showShared,input.showCounter,input.defaultReminderOffsets]);
+    return {version: Number(result.rows[0]?.version)};
+  }
+
+  async upcoming(session: string) {
+    const hash = sessionDigest(session);
+    try {
+      return await this.db.transaction(async (client) => {
+        await client.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
+        const snapshot = new CoupleCalendarService({
+          ...this.db, query: (text, values) => client.query(text, values),
+        });
+        const { rows: [preferences] } = await client.query<{ timezone: string; now: Date }>(
+          "SELECT timezone, current_timestamp AS now FROM app_internal.read_personal_preferences($1)", [hash],
+        );
+        if (!preferences) throw new AuthProviderError("denied");
+        const { timezone, now } = preferences;
+        const today = displayDate(now, timezone);
+        const rows = await snapshot.list(session, addDays(today, -2), addDays(today, 31));
+        const events = upcomingEvents(rows, now, timezone);
+        const anniversaries = upcomingAnniversaries(await snapshot.anniversaries(session));
+        const info = await client.query<{ id: string; pending: boolean }>(
+          `SELECT d.id, d.attendees @> '[{"is_self":true,"is_owner":false,"response":"no_response"}]'::jsonb AS pending
+           FROM unnest($2::uuid[]) AS event(id)
+           CROSS JOIN LATERAL app_internal.read_calendar_event_detail($1,event.id) d`,
+          [hash, [...new Set(events.map((event) => event.id))]],
+        );
+        const pending = new Set(info.rows.filter((row) => row.pending).map((row) => row.id));
+        const readable = new Set(info.rows.map((row) => row.id));
+        const active = events.filter((event) => readable.has(event.id));
+        const reminders = await client.query<{ position: number; due: Date }>(
+          `SELECT (item.ordinality - 1)::int AS position, r.due_at AS due
+           FROM unnest($2::uuid[], $3::date[]) WITH ORDINALITY AS item(id, day, ordinality)
+           CROSS JOIN LATERAL app_internal.read_calendar_reminders($1,item.id,item.day) r
+           WHERE r.enabled AND r.state IN ('scheduled','deferred') AND r.due_at >= current_timestamp
+           ORDER BY r.due_at, item.ordinality`,
+          [hash, active.map((event) => event.id), active.map((event) => event.occurrence)],
+        );
+        return {
+          timezone, today, anniversaries,
+          events: active.map((row) => ({ ...row, pending: pending.has(row.id) })),
+          reminders: reminders.rows.map(({ position, due }) => ({ ...active[position], due: due.toISOString() })),
+        };
+      });
     } catch (error) {
       mapCalendarError(error);
     }
@@ -537,8 +610,9 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
         `SELECT id,title,category,description,status,is_all_day,
           start_date::text AS start_date,end_date::text AS end_date,time_zone,
           start_local::text AS start_local,start_at,start_offset_minutes,
-          end_local::text AS end_local,end_at,end_offset_minutes,created_at,updated_at,version
-          FROM app_internal.list_calendar_events($1,$2::date,$3::date)`,
+          end_local::text AS end_local,end_at,end_offset_minutes,created_at,updated_at,version,attr.location,attr.shared
+          FROM app_internal.list_calendar_events($1,$2::date,$3::date) e
+          CROSS JOIN LATERAL app_internal.calendar_event_attributes($1,e.id) attr`,
         [tokenHash, from, through],
       );
       const recurrence = await this.db.query<{
@@ -564,7 +638,7 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
         recurrence_rule: RecurrenceRule;
         exceptions: Record<string, { startDate: string; cancelled?: boolean }>;
       }>(
-        "SELECT event_id,id,title,category,description,status,is_all_day,start_date::text AS start_date,end_date::text AS end_date,time_zone,start_local::text AS start_local,start_at,start_offset_minutes,end_local::text AS end_local,end_at,end_offset_minutes,created_at,updated_at,version,recurrence_rule,exceptions FROM app_internal.list_calendar_event_recurrence($1,$2::date,$3::date)",
+        "SELECT event_id,id,title,category,description,status,is_all_day,start_date::text AS start_date,end_date::text AS end_date,time_zone,start_local::text AS start_local,start_at,start_offset_minutes,end_local::text AS end_local,end_at,end_offset_minutes,created_at,updated_at,version,recurrence_rule,exceptions,attr.location,attr.shared FROM app_internal.list_calendar_event_recurrence($1,$2::date,$3::date) e CROSS JOIN LATERAL app_internal.calendar_event_attributes($1,e.id) attr",
         [tokenHash, from, through],
       );
       const editsResult = await this.db.query<{
@@ -759,8 +833,9 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
           start_date::text AS start_date,end_date::text AS end_date,time_zone,
           start_local::text AS start_local,start_at,start_offset_minutes,
           end_local::text AS end_local,end_at,end_offset_minutes,created_at,updated_at,version,attendees,is_owner,
-          app_internal.can_manage_calendar_event($1,$2) AS can_manage,invitation_options
-          FROM app_internal.read_calendar_event_detail($1,$2)`,
+          app_internal.can_manage_calendar_event($1,$2) AS can_manage,invitation_options,attr.location,attr.shared
+          FROM app_internal.read_calendar_event_detail($1,$2) e
+          CROSS JOIN LATERAL app_internal.calendar_event_attributes($1,e.id) attr`,
         [tokenHash, eventId],
       );
       const event = result.rows[0];

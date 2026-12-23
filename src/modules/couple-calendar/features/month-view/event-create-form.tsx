@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { checkConflicts, ConflictWarning, type Warning } from "../conflicts/conflict-warning";
 import { validateRecurrenceRule } from "../recurrence/recurrence";
@@ -51,7 +52,11 @@ export default function EventCreateForm({
   onCreated,
   onCancel,
 }: Props) {
+  const router = useRouter();
   const [title, setTitle] = useState("");
+  const [location, setLocation] = useState("");
+  const [status, setStatus] = useState("tentative");
+  const [share, setShare] = useState(false);
   const [category, setCategory] = useState<Category>("personal");
   const [description, setDescription] = useState("");
   const [repeatFrequency, setRepeatFrequency] = useState("none");
@@ -248,7 +253,7 @@ export default function EventCreateForm({
     }
     const command = {
       title: cleanTitle,
-      category,
+      category, status, location: location.trim() || null,
       ...(description.trim() ? { description: description.trim() } : {}),
       timing,
       ...(recurrenceRule ? { recurrenceRule } : {}),
@@ -315,7 +320,8 @@ export default function EventCreateForm({
         );
         return;
       }
-      onCreated();
+      if (share) router.push("/calendar/events/" + result.event.id + "#sharing");
+      else onCreated();
     } catch {
       setError(
         "Chưa xác nhận lưu được. Dữ liệu vẫn còn trên form; hãy thử lại.",
@@ -382,6 +388,22 @@ export default function EventCreateForm({
           </select>
         </label>
 
+        <label className={styles.field}>Địa điểm
+          <input value={location} maxLength={300} onChange={(e) => { setLocation(e.target.value); changed(); }} />
+        </label>
+        <label className={styles.field}>Trạng thái
+          <select value={status} onChange={(e) => { setStatus(e.target.value); changed(); }}>
+            <option value="tentative">Dự kiến</option>
+            <option value="confirmed">Đã xác nhận</option>
+          </select>
+        </label>
+        <label className={styles.field}>Lịch lưu sự kiện
+          <select value={share ? "shared" : "mine"} onChange={(e) => setShare(e.target.value === "shared")}>
+            <option value="mine">Lịch cá nhân</option>
+            <option value="shared">Lịch chung</option>
+          </select>
+        </label>
+        {share && <p>Sự kiện được lưu riêng tư trước. Chọn người nhận và xác nhận quyền ở bước tiếp theo để đưa vào lịch chung.</p>}
         <label className={styles.field} htmlFor="calendar-event-description">
           Ghi chú <span className={styles.optional}>(không bắt buộc)</span>
           <textarea
@@ -699,7 +721,7 @@ export default function EventCreateForm({
             disabled={saving}
             aria-busy={saving}
           >
-            {saving ? "Đang xử lý…" : warning ? "Vẫn lưu sự kiện" : "Lưu sự kiện riêng tư"}
+            {saving ? "Đang xử lý…" : warning ? "Vẫn lưu sự kiện" : share ? "Lưu và chọn quyền chia sẻ" : "Lưu sự kiện riêng tư"}
           </button>
           <button
             className={styles.cancelButton}
