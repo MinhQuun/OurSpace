@@ -3,7 +3,9 @@
 **Ngày kiểm kê:** 2026-12-23 (Asia/Saigon)
 **Approved source:** `Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md`, M05 D01–D22, CC-01–CC-17, BR-M05, AC-M05-01–75, and Definition of Done.
 **Baseline:** `5938a8b1d9de3469830846608a1842a0669cf6e6` (before Stage06.8.1).
-[Quality #767](https://github.com/MinhQuun/OurSpace/actions/runs/51304292603) đạt 40/40 trên `c1510db1f2aefd7d528d89bb9bef6be9a7cecaa0` trước khi bổ sung ca kiểm thử 06.28.
+[Quality #768](https://github.com/MinhQuun/OurSpace/actions/runs/51343685922) đang chạy trên `0837ef15e52185cfc1356267d66ade1157436634` của 06.28.
+
+06.29 · M05 D11 · P0-M05-04 · AC-M05-34–39. Bản xem trước dùng ngày gốc cho cả ba phạm vi, chỉ đếm lời nhắc của người xem và liên kết mà họ có quyền đọc. REV-0051 và AC3 của OS-C009W7 còn mở cho đổi giờ, quy tắc và tính lại lời nhắc. Trên nền `0837ef15`, lint, typecheck và build 122 trang đạt. Vitest đạt 345/345, requirements 18/18, PostgreSQL M05 13/13 và Playwright có đăng nhập trên DB mới `ourspace_m05_lifecycle_629d` đạt 28/28 (14 desktop, 14 Pixel 7). Đã sửa bộ chọn thông báo 409 trùng với Next.js và thứ tự khai báo hook trước lượt cuối.
 
 Stage 06 đang thực hiện. Knowns đã đóng 14/18 task. `OS-C009W7` (REV-0051), `OS-4GVD4C` (nhắc lịch), `OS-MJG8JT` (đồng bộ M03/M04) và `OS-0PVXTE` (nội dung liên kết) còn mở. [Hồ sơ ngày 23/12](History/2026-12-23.md).
 **Implemented checkpoints:** `600a627c7aefe59870833b8e023c9be12304a656` (Anniversary source/UI; pushed and exact-source Quality #734 passed), pushed recurrence source `f3fc73a08fb252e8dd44d5c2862820265023fcba` (exact-source Quality #735 passed), and scoped edits `8d9fd937beced325777717b22e918704baadb3d4` ([Quality #736](https://github.com/MinhQuun/OurSpace/actions/runs/50767917442) passed).

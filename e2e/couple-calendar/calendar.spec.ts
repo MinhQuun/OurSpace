@@ -3,6 +3,14 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 
+async function impactFor(context: BrowserContext, path: string, day: string, scope: string) {
+  const response = await context.request.get(path.replace(/\/occurrences$/, "?occurrence=" + day));
+  expect(response.status()).toBe(200);
+  const impact = (await response.json()).event.occurrence_impact[scope];
+  expect(impact).toMatchObject({ scope, originalDate: day });
+  return impact;
+}
+
 type CalendarActors = {
   db: Pool;
   owners: string[];
@@ -398,9 +406,10 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
         "Scoped edit series", "Edited future series", "Edited future series", "Edited future series",
       ]);
     const editScopePath = `http://127.0.0.1:3103/api/calendar/events/${editableSeries.rows[0].id}/occurrences`;
+    const preview = (day: string, scope: string) => impactFor(context, editScopePath, day, scope);
     const editFollowing = await context.request.post(editScopePath, {
       headers: { origin: "http://127.0.0.1:3103" },
-      data: { commandId: randomUUID(), scope: "this_and_following", originalDate: "2028-04-17", changes: { title: "Rest of series" } },
+      data: { impact: await preview("2028-04-17", "this_and_following"), commandId: randomUUID(), scope: "this_and_following", originalDate: "2028-04-17", changes: { title: "Rest of series" } },
     });
     expect(editFollowing.status()).toBe(200);
     const editFollowingList = await context.request.get(
@@ -413,7 +422,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     ]);
     const editEntire = await context.request.post(editScopePath, {
       headers: { origin: "http://127.0.0.1:3103" },
-      data: { commandId: randomUUID(), scope: "entire_series", originalDate: "2028-04-24", changes: { title: "Entire series changed" } },
+      data: { impact: await preview("2028-04-24", "entire_series"), commandId: randomUUID(), scope: "entire_series", originalDate: "2028-04-24", changes: { title: "Entire series changed" } },
     });
     expect(editEntire.status()).toBe(200);
     const editEntireList = await context.request.get(
@@ -424,14 +433,15 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     expect(editEntireEvents.map((event) => event.title)).toEqual([
       "Entire series changed", "Entire series changed", "Entire series changed", "Entire series changed",
     ]);
+    const lastPreview = await preview("2028-04-24", "this_occurrence");
     const cancelOccurrence = await context.request.post(editScopePath, {
       headers: { origin: "http://127.0.0.1:3103" },
-      data: { commandId: randomUUID(), scope: "this_occurrence", originalDate: "2028-04-24", cancelled: true },
+      data: { impact: lastPreview, commandId: randomUUID(), scope: "this_occurrence", originalDate: "2028-04-24", cancelled: true },
     });
     expect(cancelOccurrence.status()).toBe(200);
     const staleMove = await context.request.post(editScopePath, {
       headers: { origin: "http://127.0.0.1:3103" },
-      data: { commandId: randomUUID(), scope: "this_occurrence", originalDate: "2028-04-24", overrideStartDate: "2028-04-25", cancelled: false },
+      data: { impact: lastPreview, commandId: randomUUID(), scope: "this_occurrence", originalDate: "2028-04-24", overrideStartDate: "2028-04-25", cancelled: false },
     });
     expect(staleMove.status()).toBe(409);
     expect((await db.query(
@@ -714,6 +724,7 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
       const headers = { origin: "http://127.0.0.1:3103" };
       const move = await context.request.post(editScopePath, {
         headers, data: {
+          impact: await preview("2028-04-10", "this_occurrence"),
           commandId: randomUUID(), scope: "this_occurrence", originalDate: "2028-04-10",
           overrideStartDate: "2028-04-11", cancelled: false,
         },
@@ -886,10 +897,12 @@ test("M05 recurrence boundaries, whole-series cancellation and revoked editor", 
     const recurrenceScopePath = `http://127.0.0.1:3103/api/calendar/events/${protectedSeries.rows[0].id}/occurrences`;
     const partnerOccurrenceEdit = await secondContext.request.post(recurrenceScopePath, {
       headers: { origin: "http://127.0.0.1:3103" },
-      data: { commandId: randomUUID(), scope: "this_occurrence", originalDate: "2028-03-02", cancelled: true },
+      data: { impact: await impactFor(secondContext, recurrenceScopePath, "2028-03-02", "this_occurrence"),
+        commandId: randomUUID(), scope: "this_occurrence", originalDate: "2028-03-02", cancelled: true },
     });
     expect(partnerOccurrenceEdit.status()).toBe(200);
-    const seriesCancel = { commandId: randomUUID(), scope: "entire_series", originalDate: "2028-03-09", cancelled: true };
+    const seriesCancel = { impact: await impactFor(secondContext, recurrenceScopePath, "2028-03-09", "entire_series"),
+      commandId: randomUUID(), scope: "entire_series", originalDate: "2028-03-09", cancelled: true };
     const cancelAsEditor = () => secondContext.request.post(recurrenceScopePath, {
       headers: { origin: "http://127.0.0.1:3103" }, data: seriesCancel,
     });
@@ -1082,6 +1095,103 @@ test("M05 lifecycle checks access at each role and serializes competing edits an
     await denyRead();
     await expect(guest.getByText("Shared outing")).toHaveCount(0);
     expect(await stored()).toEqual({ title: "Shared outing", date, version: 6 });
+  });
+});
+
+test("M05 occurrence preview respects source and reminder privacy and rejects stale drafts", async ({
+  browser, context, page,
+}) => {
+  await withCalendarActors(browser, context, async ({
+    db, owners, hashes, secondContext, privateEventIds,
+  }) => {
+    const space = await pairAccounts(db, owners);
+    const series = await db.query<{ id: string }>(
+      `SELECT app_internal.register_calendar_event_with_recurrence(
+        $1,$2,'Walk','personal',NULL,'confirmed',true,'2032-05-01'::date,NULL,
+        NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{"frequency":"daily","interval":1,"count":6}'::jsonb) AS id`,
+      [hashes[0], randomUUID()],
+    );
+    const id = series.rows[0].id;
+    privateEventIds.push(id);
+    const source = randomUUID();
+    await db.query(
+      "INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ($1,'M03','date_plan',$2)",
+      [source, owners[0]],
+    );
+    await db.query(
+      "SELECT app_internal.link_calendar_source($1,$2,$3,$4,'calendar','occurrence','2032-05-05',1,1)",
+      [hashes[0], randomUUID(), id, source],
+    );
+    await db.query(
+      "INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",
+      [randomUUID(), id, ...owners, space],
+    );
+    const change = (day: string, moved: string | null) => db.query(
+      "SELECT app_internal.set_calendar_event_occurrence_scope($1,$2,$3,$4,'this_occurrence',$5,$6)",
+      [hashes[0], randomUUID(), id, day, moved, moved === null],
+    );
+    await change("2032-05-01", null);
+    await change("2032-05-04", "2032-04-30");
+    await db.query(
+      `SELECT app_internal.configure_calendar_reminders($1,$2,$3,'2032-05-05',1,
+         (SELECT version FROM couple_calendar.event_series WHERE event_id=$3),NULL,NULL,ARRAY[60],true)`,
+      [hashes[0], randomUUID(), id],
+    );
+    const target = "/calendar/events/" + id + "?occurrence=2032-05-02";
+    await page.goto(target);
+    const impact = page.getByRole("group", { name: "Ảnh hưởng của thay đổi" });
+    await expect(impact).toContainText("0 lần đã dời · 0 lần đã hủy");
+    await expect(impact).toContainText("0 kế hoạch hẹn");
+    await page.getByLabel("Chỉnh sửa tiêu đề và mô tả").check();
+    const scope = page.getByLabel("Phạm vi thay đổi");
+    await scope.selectOption("this_and_following");
+    await expect(impact).toContainText("1 lần đã dời · 0 lần đã hủy");
+    await expect(impact).toContainText("1 kế hoạch hẹn");
+    await expect(impact).toContainText("1 lời nhắc đang chờ");
+    await scope.selectOption("entire_series");
+    await expect(impact).toContainText("1 lần đã dời · 1 lần đã hủy");
+    const other = await secondContext.newPage();
+    await other.goto(target);
+    await other.getByLabel("Chỉnh sửa tiêu đề và mô tả").check();
+    await other.getByLabel("Phạm vi thay đổi").selectOption("entire_series");
+    const restricted = other.getByRole("group", { name: "Ảnh hưởng của thay đổi" });
+    await expect(restricted).toContainText("0 kế hoạch hẹn");
+    await expect(restricted).toContainText("0 lời nhắc đang chờ");
+
+    await page.getByLabel("Tiêu đề", { exact: true }).fill("Old draft");
+    await change("2032-05-06", null);
+    page.once("dialog", dialog => dialog.accept());
+    const rejected = page.waitForResponse(response =>
+      response.request().method() === "POST" && response.url().endsWith("/occurrences"));
+    await page.getByRole("button", { name: "Lưu thay đổi occurrence" }).click();
+    expect((await rejected).status()).toBe(409);
+    await expect(page.getByRole("alert").filter({ hasText: "Lịch hoặc dữ liệu liên quan đã thay đổi" })).toBeVisible();
+    await expect(page.getByLabel("Tiêu đề", { exact: true })).toHaveValue("Old draft");
+    await page.getByRole("button", { name: "Tải lại lịch" }).click();
+    await expect(page.getByRole("heading", { name: "Walk", exact: true })).toBeVisible();
+    await page.getByLabel("Chỉnh sửa tiêu đề và mô tả").check();
+    await scope.selectOption("entire_series");
+    await expect(impact).toContainText("1 lần đã dời · 2 lần đã hủy");
+    const url = "http://127.0.0.1:3103/api/calendar/events/" + id + "/occurrences";
+    const send = (data: object) => context.request.post(url, { headers: { origin: "http://127.0.0.1:3103" }, data });
+    const day = "2032-05-05";
+    const edit = { commandId: randomUUID(), originalDate: day, scope: "this_occurrence", changes: { title: "Walk later" } };
+    expect((await send(edit)).status()).toBe(409);
+    const saved = { ...edit, impact: await impactFor(context, url, day, edit.scope) };
+    expect((await send({ ...saved, changes: { status: "completed" } })).status()).toBe(400);
+    expect((await send(saved)).status()).toBe(200);
+    await page.getByLabel("Tiêu đề", { exact: true }).fill("Local draft");
+    await page.getByRole("button", { name: "Nhắc tôi", exact: true }).click();
+    await page.getByRole("button", { name: "Đúng giờ", exact: true }).click();
+    await page.getByRole("button", { name: "Lưu lời nhắc" }).click();
+    await expect(page.getByRole("button", { name: "Tải lại lịch", exact: true })).toBeVisible();
+    await expect(page.getByLabel("Tiêu đề", { exact: true })).toHaveValue("Local draft");
+    await expect(page.getByRole("button", { name: "Lưu thay đổi occurrence" })).toBeDisabled();
+    const cut = "this_and_following";
+    expect((await send({ commandId: randomUUID(), scope: cut, originalDate: day, cancelled: true,
+      impact: await impactFor(context, url, day, cut) })).status()).toBe(200);
+    expect((await send(saved)).status()).toBe(200);
+    expect((await send({ ...saved, commandId: randomUUID() })).status()).toBe(400);
   });
 });
 

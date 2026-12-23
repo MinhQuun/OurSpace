@@ -4254,6 +4254,27 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_calendar_event_recurrence(repeat('b',64),'2026-06-01'::date,'2026-06-30'::date);",self.database),'0')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT app_internal.set_calendar_event_exception(repeat('b',64),gen_random_uuid(),'{event}','2026-06-20'::date,NULL,true);",self.database)
+        def impact(token):
+            return sql(f"""SET ROLE ourspace_runtime;
+                SELECT app_internal.calendar_occurrence_impact(repeat('{token}',64),'{event}','2026-06-13');""",self.database)
+        self.assertEqual(impact('b'),'')
+        preview=json.loads(impact('a'))
+        self.assertEqual(preview['this_occurrence']['moved'],1)
+        self.assertEqual(preview['this_occurrence']['cancelled'],0)
+        self.assertEqual(preview['this_and_following']['cancelled'],1)
+        self.assertEqual(preview['entire_series']['cancelled'],1)
+        expected=json.dumps(preview['this_occurrence'])
+        edit_id=str(uuid.uuid4())
+        reviewed=f"""SET ROLE ourspace_runtime;
+            SELECT app_internal.apply_calendar_occurrence_change(repeat('a',64),'{edit_id}',
+            '{event}','2026-06-13','this_occurrence','{expected}'::jsonb,
+            jsonb_build_object('title','Reviewed'),NULL,NULL);"""
+        self.assertEqual(sql(reviewed,self.database),'t')
+        self.assertEqual(sql(reviewed,self.database),'t')
+        with self.assertRaises(subprocess.CalledProcessError) as stale:
+            sql(reviewed.replace(edit_id,str(uuid.uuid4())),self.database)
+        self.assertIn('calendar preview changed',stale.exception.stderr)
+        self.assertEqual(json.loads(impact('a'))['this_occurrence']['edited'],1)
         following_command=str(uuid.uuid4())
         following=f"SET ROLE {role}; SELECT app_internal.set_calendar_event_occurrence_scope(repeat('a',64),'{following_command}','{event}','2026-06-20'::date,'this_and_following',NULL,true);"
         self.assertEqual(sql(following,self.database),'t')

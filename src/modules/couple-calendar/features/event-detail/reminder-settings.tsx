@@ -13,7 +13,8 @@ const states: Record<string, string> = {
 };
 type Reminder = { offset_minutes: number; enabled: boolean; state: string; due_at: string };
 
-export default function ReminderSettings({eventId, date, allDay, defaultOffsets = []}: {
+export default function ReminderSettings({eventId, date, allDay, defaultOffsets = [], onChanged}: {
+  onChanged?: () => void;
   eventId: string; date: string; allDay: boolean; defaultOffsets?: number[];
 }) {
   const { formatDateTime, preferences } = usePreferences();
@@ -52,6 +53,7 @@ export default function ReminderSettings({eventId, date, allDay, defaultOffsets 
       const configured = data.reminders.filter((r) => r.enabled).map((r) => r.offset_minutes);
       setOffsets(data.reminders.length ? configured : defaultOffsets);
       retry.current.payload = "";
+      if (save) onChanged?.();
       if (save) setMessage(config.enabled ? "Đã lưu lời nhắc của bạn." : "Đã tắt lời nhắc.");
     } catch {
       setMessage("Mất kết nối. Hãy thử lại.");

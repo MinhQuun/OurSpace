@@ -74,6 +74,19 @@ export type CalendarEventDetail = CalendarEvent & {
   can_manage: boolean;
   invitation_options: Array<{ participant_id: string; is_self: boolean }>;
   recurrence_rule?: RecurrenceRule;
+  occurrence_impact?: Record<"this_occurrence" | "this_and_following" | "entire_series", {
+    scope: string;
+    originalDate: string;
+    eventVersion: string;
+    seriesVersion: string;
+    moved: number;
+    cancelled: number;
+    edited: number;
+    reminders: number;
+    plans: number;
+    activities: number;
+    references: number;
+  }>;
   source_links: CalendarEventSourceLink[];
 };
 
@@ -704,7 +717,14 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
             )
             .sort((left, right) => left.created_at.getTime() - right.created_at.getTime());
           const projectedEvent = applicableEdits.reduce(
-            (current, edit) => ({ ...current, ...edit.changes }),
+            (current, { changes: { title, category, description, status } }) => ({
+              ...current,
+              // Preserve pre-0317 occurrence states without reviving a closed series.
+              ...(status && !["cancelled", "completed"].includes(event.status) && { status }),
+              ...(title !== undefined && { title }),
+              ...(category !== undefined && { category }),
+              ...(description !== undefined && { description }),
+            }),
             event,
           );
           if (event.is_all_day)
@@ -739,50 +759,24 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
 
   async setOccurrenceException(session: string, eventId: string, input: unknown) {
     const tokenHash = sessionDigest(session);
-    if (object(input) && object(input.changes)) {
-      if (
-        !uuid(eventId) ||
-        !onlyKeys(input, ["commandId", "scope", "originalDate", "changes"]) ||
-        !uuid(input.commandId) ||
-        !["this_occurrence", "this_and_following", "entire_series"].includes(String(input.scope)) ||
+    if (!uuid(eventId) || !object(input) || !uuid(input.commandId) ||
+        typeof input.scope !== "string" ||
+        !["this_occurrence", "this_and_following", "entire_series"].includes(input.scope) ||
         !validDate(input.originalDate) ||
-        !onlyKeys(input.changes, ["title", "category", "description", "status"]) ||
+        (input.impact !== undefined && !object(input.impact)))
+      throw new AuthProviderError("invalid_input");
+
+    if (object(input.changes)) {
+      if (
+        !onlyKeys(input, ["commandId", "scope", "originalDate", "changes", "impact"]) ||
+        !onlyKeys(input.changes, ["title", "category", "description"]) ||
         !Object.keys(input.changes).length ||
         (input.changes.title !== undefined && (typeof input.changes.title !== "string" || input.changes.title.trim().length < 1 || input.changes.title.length > 160)) ||
         (input.changes.category !== undefined && !["couple_date", "anniversary", "birthday", "trip", "personal", "appointment", "custom"].includes(String(input.changes.category))) ||
-        (input.changes.description !== undefined && input.changes.description !== null && (typeof input.changes.description !== "string" || input.changes.description.length > 4000)) ||
-        (input.changes.status !== undefined && !["tentative", "confirmed", "completed", "cancelled"].includes(String(input.changes.status)))
+        (input.changes.description !== undefined && input.changes.description !== null && (typeof input.changes.description !== "string" || input.changes.description.length > 4000))
       ) throw new AuthProviderError("invalid_input");
-      const series = await this.db.query<{ start_date: string; recurrence_rule: RecurrenceRule }>(
-        `SELECT start_date::text AS start_date,recurrence_rule
-          FROM app_internal.list_calendar_event_recurrence($1,$2::date-366,$2::date)
-          WHERE event_id=$3`,
-        [tokenHash, input.originalDate, eventId],
-      );
-      const root = series.rows[0];
-      if (!root) throw new AuthProviderError("denied");
-      const isOccurrence = expandRecurrence({
-        seriesId: eventId,
-        startDate: root.start_date,
-        rule: root.recurrence_rule,
-        from: input.originalDate,
-        through: input.originalDate,
-        limit: 1,
-      }).some((occurrence) => occurrence.originalDate === input.originalDate);
-      if (!isOccurrence) throw new AuthProviderError("invalid_input");
-      await this.db.query(
-        "SELECT app_internal.set_calendar_event_occurrence_edit($1,$2,$3,$4::date,$5,$6::jsonb)",
-        [tokenHash, input.commandId, eventId, input.originalDate, input.scope, JSON.stringify(input.changes)],
-      );
-      return { saved: true };
-    }
-    if (
-      !uuid(eventId) ||
-      !object(input) ||
-      !onlyKeys(input, ["commandId", "scope", "originalDate", "overrideStartDate", "cancelled"]) ||
-      !uuid(input.commandId) ||
-      !["this_occurrence", "this_and_following", "entire_series"].includes(String(input.scope)) ||
-      !validDate(input.originalDate) ||
+    } else if (
+      !onlyKeys(input, ["commandId", "scope", "originalDate", "overrideStartDate", "cancelled", "impact"]) ||
       (input.overrideStartDate !== undefined && !validDate(input.overrideStartDate)) ||
       typeof input.cancelled !== "boolean" ||
       (input.cancelled && input.overrideStartDate !== undefined) ||
@@ -811,12 +805,13 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
       }).some((occurrence) => occurrence.originalDate === input.originalDate);
       // Truncation removes the original date. SQL checks the receipt under lock
       // and rejects any new command past the current boundary.
-      const possibleRetry = input.scope === "this_and_following" && input.cancelled &&
-        root.recurrence_rule.endDate !== undefined && input.originalDate > root.recurrence_rule.endDate;
+      const possibleRetry = root.recurrence_rule.endDate !== undefined && input.originalDate > root.recurrence_rule.endDate;
       if (!isOccurrence && !possibleRetry) throw new AuthProviderError("invalid_input");
+      const args = [tokenHash, input.commandId, eventId, input.originalDate, input.scope];
       await this.db.query(
-        "SELECT app_internal.set_calendar_event_occurrence_scope($1,$2,$3,$4::date,$5,$6::date,$7)",
-        [tokenHash, input.commandId, eventId, input.originalDate, input.scope, input.overrideStartDate ?? null, input.cancelled],
+        "SELECT app_internal.apply_calendar_occurrence_change($1,$2,$3,$4::date,$5,$6::jsonb,$7::jsonb,$8::date,$9)",
+        [...args, JSON.stringify(input.impact) ?? null, JSON.stringify(input.changes) ?? null,
+          input.overrideStartDate ?? null, input.cancelled ?? null],
       );
       return { saved: true };
     } catch (error) {
@@ -827,8 +822,9 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
   async occurrenceDetail(session: string, eventId: string, original: string) {
     if (!validDate(original)) throw new AuthProviderError("invalid_input");
     const root = await this.detail(session, eventId);
-    const target = await this.db.query<{ day_key: string }>(
-      "SELECT day_key FROM app_internal.calendar_reminder_target($1,$2,$3)",
+    const target = await this.db.query<{ day_key: string; impact: CalendarEventDetail["occurrence_impact"] }>(
+      `SELECT day_key,app_internal.calendar_occurrence_impact($1,$2,$3) AS impact
+       FROM app_internal.calendar_reminder_target($1,$2,$3)`,
       [sessionDigest(session), eventId, original],
     );
     const day = target.rows[0]?.day_key;
@@ -840,6 +836,7 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
     return {
       ...root,
       ...occurrence,
+      ...(target.rows[0].impact ? { occurrence_impact: target.rows[0].impact } : {}),
       source_links: root.source_links.filter(
         (link) => link.scope !== "occurrence" || link.occurrence_key === original,
       ),

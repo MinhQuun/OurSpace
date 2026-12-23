@@ -274,6 +274,25 @@ describe("M05 canonical Event service", () => {
     ]);
   });
 
+  it.each([
+    ["confirmed", "completed", "completed"],
+    ["confirmed", "cancelled", "cancelled"],
+    ["cancelled", "confirmed", "cancelled"],
+    ["completed", "tentative", "completed"],
+  ])("projects legacy occurrence status for %s / %s as %s", async (status, previous, expected) => {
+    query.mockResolvedValueOnce({ rows: [] });
+    query.mockResolvedValueOnce({ rows: [{
+      id: eventId, event_id: eventId, status, is_all_day: true, start_date: "2026-06-06",
+      recurrence_rule: { frequency: "daily", interval: 1 }, exceptions: {},
+    }] });
+    query.mockResolvedValueOnce({ rows: [{
+      event_id: eventId, scope: "this_occurrence", original_date: "2026-06-06",
+      changes: { status: previous }, created_at: new Date(),
+    }] });
+    const result = await service.list("A".repeat(43), "2026-06-06", "2026-06-07");
+    expect(result.map(row => row.status)).toEqual([expected, status]);
+  });
+
   it("includes a multi-day recurring interval that began before the requested day", async () => {
     query.mockResolvedValueOnce({rows:[]});
     query.mockResolvedValueOnce({rows:[{
@@ -411,17 +430,17 @@ describe("M05 canonical Event service", () => {
       }],
     } as never);
     await expect(service.setOccurrenceException("A".repeat(43), eventId, {
-      commandId,
+      commandId, impact: { seriesVersion: "2" },
       scope: "this_occurrence",
       originalDate: "2026-06-13",
       overrideStartDate: "2026-06-14",
       cancelled: false,
     })).resolves.toEqual({ saved: true });
     expect(query.mock.calls[1]?.[0]).toContain(
-      "set_calendar_event_occurrence_scope",
+      "apply_calendar_occurrence_change",
     );
     expect(query.mock.calls[1]?.[1]).toEqual(
-      [expect.stringMatching(/^[0-9a-f]{64}$/), commandId, eventId, "2026-06-13", "this_occurrence", "2026-06-14", false],
+      [expect.stringMatching(/^[0-9a-f]{64}$/), commandId, eventId, "2026-06-13", "this_occurrence", '{"seriesVersion":"2"}', null, "2026-06-14", false],
     );
     query.mockResolvedValueOnce({
       rows: [{
@@ -430,16 +449,24 @@ describe("M05 canonical Event service", () => {
       }],
     } as never);
     await expect(service.setOccurrenceException("A".repeat(43), eventId, {
-      commandId,
+      commandId, impact: { seriesVersion: "2" },
       scope: "entire_series",
       originalDate: "2026-06-13",
       cancelled: true,
     })).resolves.toEqual({ saved: true });
-    expect(query.mock.calls[3]?.[0]).toContain("set_calendar_event_occurrence_scope");
+    expect(query.mock.calls[3]?.[0]).toContain("apply_calendar_occurrence_change");
     expect(query.mock.calls[3]?.[1]).toEqual(
-      [expect.stringMatching(/^[0-9a-f]{64}$/), commandId, eventId, "2026-06-13", "entire_series", null, true],
+      [expect.stringMatching(/^[0-9a-f]{64}$/), commandId, eventId, "2026-06-13", "entire_series", '{"seriesVersion":"2"}', null, null, true],
     );
     expect(query).toHaveBeenCalledTimes(4);
+  });
+
+  it("reserves lifecycle changes for the dedicated command", async () => {
+    await expect(service.setOccurrenceException("A".repeat(43), eventId, {
+      commandId, scope: "entire_series", originalDate: "2026-06-13",
+      changes: { status: "confirmed" }, impact: {},
+    })).rejects.toBeInstanceOf(AuthProviderError);
+    expect(query).not.toHaveBeenCalled();
   });
 
   it("stores an Anniversary source date and its date-only rules without changing its year", async () => {
