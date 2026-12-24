@@ -1,8 +1,8 @@
 # Our Space — Build Report Index
 
-Updated 2026-12-22 (Asia/Saigon). Product acceptance is tracked separately from implementation evidence.
+**06.42 · Stage 06 DONE** · Final M05 source `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` on `master`. [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed all 40 steps including job completion. Knowns 22/22 tasks done, 89/89 criteria checked. REV-0037–0055 VERIFIED_FIXED. No open implementation or review items.
 
-> Đây là chỉ mục tiến độ chung. Mở báo cáo stage trong bảng để xem lịch sử triển khai và bằng chứng chi tiết.
+Xem [báo cáo Stage 06](BuildReports/Stage-06-Couple-Calendar.md) để tra lệnh, kết quả theo từng mốc và lịch sử Quality. [Audit M05](ReviewFindings/Stage-06-P0-Gap-Audit.md) đối chiếu yêu cầu với test và [hồ sơ review](ReviewFindings/History/2026-12-24.md).
 
 ## Workspace and authority
 
@@ -22,7 +22,7 @@ Updated 2026-12-22 (Asia/Saigon). Product acceptance is tracked separately from 
 | 03 | DONE | Shared-platform/M10 journeys complete: own profile, field sharing, Couple Profile, preferences, notification center/preferences/Quiet Hours, personalized home, Privacy Inspector, Trash Center, export section artifacts, backup/restore center schemas, notification source ACL. Remaining: domain integration in Stage 13; full export/backup/restore artifact workflows depend on domain modules  | [Stage 03](BuildReports/Stage-03-Shared-Platform.md) |
 | 04 | IN_PROGRESS | M02 implementation is recorded complete; formal sign-off remains open for REV-0004/0007/0008 production evidence and reviewer-owned REV-0015 recurring-schedule/monitor/retry evidence. No production schedule/service was configured  | [Stage 04](BuildReports/Stage-04-Media-Library.md) |
 | 05 | DONE | Stage 05 completed all 121 Stage 05 and related M01 tasks. Three independent read-only reviewers accepted the 13 previously open task scopes on source `7234373a227655bb63e678c741c4f323352237fa`. All 17 findings are VERIFIED_FIXED, including REV-0034/0035/0036. Local gates passed lint, typecheck, build, 295 unit tests, 18 requirements, 118 PostgreSQL tests (42 M01), both WebSocket probes, 44 authenticated M01 E2E cases (22 desktop and 22 mobile, with two CI-only probes skipped), and 2/2 isolated recovery checks. Quality #728 passed 38/38 on source `7234373a`. CI-tested source checkpoint `5174a37d9b28b15edc6d68a84380199e0a0cedb1` was verified on local and remote master. Quality #732 passed all 39 steps on that exact SHA, including the new Calendar attendance E2E. See [P0 audit](ReviewFindings/Stage-05-P0-Gap-Audit.md). | [Stage 05](BuildReports/Stage-05-Photobooks-Diary.md) |
-| 06 | IN_PROGRESS | Latest pushed M05 checkpoint `cb75e318d239c7a144f80496d3f797006f73d9bc` is on local and `origin/master`; [Quality #752](https://github.com/MinhQuun/OurSpace/actions/runs/51228878720) runs on that SHA. 06.19 local WIP adds M01 Diary references using the live M01 ACL projection; lint/typecheck, 336 unit tests, 18 requirements, all 11 M05 PostgreSQL tests, 122-route build and authenticated source-links desktop/mobile E2E 6/6 passed on a fresh synthetic DB. Knowns remains 13/18 done; M08 reveal and other M05 review/integration gaps remain open. Exact-source Quality for 06.19 is pending commit/push. See [P0 audit](ReviewFindings/Stage-06-P0-Gap-Audit.md). | [Stage 06](BuildReports/Stage-06-Couple-Calendar.md) |
+| 06 | DONE | M05 Couple Calendar · `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` · [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed. Local PostgreSQL 138/138, authenticated E2E 44/44. Knowns 22/22, findings 19/19 verified. | [Stage 06](BuildReports/Stage-06-Couple-Calendar.md) |
 | 07 | NOT_STARTED | M03  | Tạo file khi bắt đầu |
 | 08 | NOT_STARTED | M04  | Tạo file khi bắt đầu |
 | 09 | NOT_STARTED | M06  | Tạo file khi bắt đầu |
@@ -36,9 +36,9 @@ Updated 2026-12-22 (Asia/Saigon). Product acceptance is tracked separately from 
 ## Trạng thái hiện hành
 
 - Môi trường gần nhất được ghi nhận: Windows PowerShell, Node 20.20.2, Python 3.11.1; Docker local access was granted for the synthetic Stage06.8.1 PostgreSQL run and the disposable DB suite completed successfully.
-- Stage 04 còn chờ bằng chứng sign-off được nêu trong bảng; Stage 05/M01 đang hoàn thiện các nhóm P0 còn thiếu trong gap audit và kiểm tra từng mốc trên source cuối; Stage 06/M05 remains in progress. OP-01–OP-07 vẫn là đề xuất chưa duyệt.
+- Stage 06 đã hoàn tất trên source nêu trong bảng. Các stage khác giữ nguyên trạng thái trong bảng. OP-01–OP-07 vẫn là đề xuất chưa duyệt.
 - Checkpoint đổi tên SQL theo nghiệp vụ và kết quả kiểm kê/nâng cấp cục bộ nằm trong [báo cáo Stage 01](BuildReports/Stage-01-Platform-CI.md); xem [quy tắc SQL](06_OURSPACE_SQL_RULES.md) khi viết migration hoặc truy vấn mới.
-- Current branch is `master`. Continue Stage 06 only. The stage row and linked report track the latest push and test evidence.
+- Nhánh `master`. Mốc 06.42 chỉ cập nhật báo cáo và Knowns. Tra cứu SHA mốc này bằng `git log -1 --format=%H --fixed-strings --grep="Stage: 06.42"`. Đối chiếu với [Quality trên master](https://github.com/MinhQuun/OurSpace/actions/workflows/quality.yml?query=branch%3Amaster).
 
 ## Quy tắc sử dụng chỉ mục và báo cáo stage
 

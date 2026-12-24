@@ -1,6 +1,7 @@
 import { MediaService } from "@/modules/media-library/media/service.server";
 import { PhotobookService } from "@/modules/photobooks/service.server";
 import { CoupleCalendarService } from "@/modules/couple-calendar/service.server";
+import { SpecialMomentsService } from "@/modules/special-moments/service.server";
 import { DiaryService } from "@/modules/photobooks/diary.service.server";
 import { AlbumService } from "@/modules/media-library/albums/service.server";
 import { PermissionService } from "@/modules/account-platform/permissions/service.server";
@@ -40,6 +41,7 @@ let instance:
       photobook: PhotobookService;
       diary: DiaryService;
       calendar: CoupleCalendarService;
+      specialMoments: SpecialMomentsService;
     }
   | undefined;
 export function authRuntime() {
@@ -82,6 +84,7 @@ export function authRuntime() {
     photobook: new PhotobookService(db),
     diary: new DiaryService(db),
     calendar: new CoupleCalendarService(db),
+    specialMoments: new SpecialMomentsService(db),
   };
   return instance;
 }

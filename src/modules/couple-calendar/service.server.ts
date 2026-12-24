@@ -10,7 +10,27 @@ import {
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
 import { InvalidCalendarTimeError, resolveLocalDateTime } from "./time";
 import { projectTime } from "./features/recurrence/preview";
-import { expandRecurrence, validateRecurrenceRule, type RecurrenceRule } from "./features/recurrence/recurrence";
+import { expandRecurrence, validateRecurrenceRule, validReplacement, type RuleSegment, type RecurrenceRule } from "./features/recurrence/recurrence";
+
+type OccurrenceClock = { start: string; end: string | null };
+
+function isClock(value: unknown): value is OccurrenceClock {
+  const clock = (text: unknown) => typeof text === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(text);
+  return object(value) && onlyKeys(value, ["start", "end"]) &&
+    clock(value.start) && (value.end === null || clock(value.end));
+}
+
+function atClock(local: string, time?: string | null) {
+  return time ? local.slice(0, 10) + "T" + time : local;
+}
+
+function originalOffsets(event: CalendarEvent, original: string, clock?: OccurrenceClock | null) {
+  if (original !== event.start_date) return undefined;
+  return {
+    start: !clock || clock.start === event.start_local?.slice(11, 16) ? event.start_offset_minutes : null,
+    end: !clock || clock.end === event.end_local?.slice(11, 16) ? event.end_offset_minutes : null,
+  };
+}
 
 export type CalendarEvent = {
   location?: string | null;
@@ -47,13 +67,52 @@ export type CalendarEventAttendee = {
   is_owner: boolean;
 };
 
+export type CalendarSourceSchedule = {
+  is_all_day: boolean;
+  start_date: string;
+  end_date: string | null;
+  time_zone: string | null;
+  start_local: string | null;
+  start_at: string | null;
+  start_offset_minutes: number | null;
+  end_local: string | null;
+  end_at: string | null;
+  end_offset_minutes: number | null;
+};
+
+export type CalendarSourceReview = {
+  state: "linked" | "pending_sync" | "conflict";
+  link_version: number;
+  event_version: number;
+  source_version: number;
+  last_confirmed_event_version: number | null;
+  last_confirmed_source_version: number | null;
+  proposal: CalendarSourceSchedule | null;
+  proposal_stale: boolean;
+  can_propose: boolean;
+  can_resolve: boolean;
+};
+
 export type CalendarEventSourceLink = {
   link_id: string;
   source_module: "M01" | "M03" | "M04";
   scope: "event" | "series" | "occurrence";
   occurrence_key: string | null;
   state: "linked" | "pending_sync" | "conflict";
+  can_unlink: boolean;
   version: string;
+  review: CalendarSourceReview | null;
+};
+
+export type CalendarHistoryItem = {
+  kind: "event" | "permission" | "series" | "source" | "attendance";
+  revision: number | null;
+  actor_role: "self" | "owner" | "partner";
+  action: string;
+  occurred_at: string;
+  changed_fields: string[];
+  scope: string | null;
+  occurrence_date: string | null;
 };
 
 export type CalendarEventDetail = CalendarEvent & {
@@ -62,6 +121,24 @@ export type CalendarEventDetail = CalendarEvent & {
   can_manage: boolean;
   invitation_options: Array<{ participant_id: string; is_self: boolean }>;
   recurrence_rule?: RecurrenceRule;
+  series_start?: string;
+  series_start_local?: string | null;
+  series_end_local?: string | null;
+  series_offsets?: { start: number | null; end: number | null };
+  rule_segments?: RuleSegment[];
+  occurrence_impact?: Record<"this_occurrence" | "this_and_following" | "entire_series", {
+    scope: string;
+    originalDate: string;
+    eventVersion: string;
+    seriesVersion: string;
+    moved: number;
+    cancelled: number;
+    edited: number;
+    reminders: number;
+    plans: number;
+    activities: number;
+    references: number;
+  }>;
   source_links: CalendarEventSourceLink[];
 };
 
@@ -110,6 +187,79 @@ function onlyKeys(value: Record<string, unknown>, keys: string[]) {
   return Object.keys(value).every((key) => keys.includes(key));
 }
 
+type EventTimingParameters = [
+  boolean, string, string | null, string | null, string | null, string | null,
+  number | null, string | null, string | null, number | null,
+];
+
+function parseEventTiming(timing: unknown): EventTimingParameters {
+  if (!object(timing)) throw new AuthProviderError("invalid_input");
+  if (timing.kind === "all_day") {
+    if (!onlyKeys(timing, ["kind", "startDate", "endDate"]) ||
+      !validDate(timing.startDate) ||
+      (timing.endDate !== undefined && (!validDate(timing.endDate) || timing.endDate < timing.startDate)))
+      throw new AuthProviderError("invalid_input");
+    return [true, timing.startDate, timing.endDate ?? null, null, null, null, null, null, null, null];
+  }
+  if (timing.kind === "timed") {
+    if (!onlyKeys(timing, ["kind", "startLocal", "endLocal", "timeZone", "startOffsetMinutes", "endOffsetMinutes"]) ||
+      typeof timing.startLocal !== "string" || typeof timing.timeZone !== "string" ||
+      (timing.endOffsetMinutes !== undefined && timing.endLocal === undefined) ||
+      (timing.endLocal !== undefined && typeof timing.endLocal !== "string") ||
+      (timing.startOffsetMinutes !== undefined && typeof timing.startOffsetMinutes !== "number") ||
+      (timing.endOffsetMinutes !== undefined && typeof timing.endOffsetMinutes !== "number"))
+      throw new AuthProviderError("invalid_input");
+    try {
+      const start = resolveLocalDateTime(timing.startLocal, timing.timeZone, timing.startOffsetMinutes);
+      const end = timing.endLocal === undefined ? null :
+        resolveLocalDateTime(timing.endLocal, timing.timeZone, timing.endOffsetMinutes);
+      if (end && Date.parse(end.instant) <= Date.parse(start.instant))
+        throw new InvalidCalendarTimeError();
+      return [
+        false, start.local.slice(0, 10), null, timing.timeZone, start.local, start.instant,
+        start.offsetMinutes, end?.local ?? null, end?.instant ?? null, end?.offsetMinutes ?? null,
+      ];
+    } catch {
+      throw new AuthProviderError("invalid_input");
+    }
+  }
+  throw new AuthProviderError("invalid_input");
+}
+
+function decodeSourceProposal(value: unknown): CalendarSourceSchedule | null {
+  if (!Array.isArray(value) || value.length !== 10) return null;
+  const nullableNumber = (item: unknown) => item === null || item === undefined ? null : Number(item);
+  return {
+    is_all_day: Boolean(value[0]),
+    start_date: String(value[1]),
+    end_date: value[2] == null ? null : String(value[2]),
+    time_zone: value[3] == null ? null : String(value[3]),
+    start_local: value[4] == null ? null : String(value[4]),
+    start_at: value[5] == null ? null : String(value[5]),
+    start_offset_minutes: nullableNumber(value[6]),
+    end_local: value[7] == null ? null : String(value[7]),
+    end_at: value[8] == null ? null : String(value[8]),
+    end_offset_minutes: nullableNumber(value[9]),
+  };
+}
+
+function decodeSourceReview(value: unknown): CalendarSourceReview | null {
+  if (!object(value)) return null;
+  const nullableNumber = (item: unknown) => item === null || item === undefined ? null : Number(item);
+  return {
+    state: value.state as CalendarSourceReview["state"],
+    link_version: Number(value.linkVersion),
+    event_version: Number(value.eventVersion),
+    source_version: Number(value.sourceVersion),
+    last_confirmed_event_version: nullableNumber(value.lastConfirmedEventVersion),
+    last_confirmed_source_version: nullableNumber(value.lastConfirmedSourceVersion),
+    proposal: decodeSourceProposal(value.proposal),
+    proposal_stale: value.proposalStale === true,
+    can_propose: value.canPropose === true,
+    can_resolve: value.canResolve === true,
+  };
+}
+
 function mapCalendarError(error: unknown): never {
   if (error instanceof AuthProviderError) throw error;
   if (error instanceof DatabaseUnavailableError)
@@ -131,7 +281,10 @@ export class CoupleCalendarService {
     const result = await this.db.query<Anniversary>(
       `SELECT id,name,anniversary_type,original_date::text,reference_timezone,yearly,
         feb_29_policy,counter_mode,local_today::text,days_elapsed,created_at,updated_at,version
-        FROM app_internal.list_anniversaries($1)`,
+        ,coalesce(m.days_before,'{}'::integer[]) AS reminder_days,
+        coalesce(m.revision,0)::text AS reminder_revision
+        FROM app_internal.list_anniversaries($1) a
+        LEFT JOIN app_internal.my_anniversary_reminders($1) m ON m.anniversary_id=a.id`,
       [sessionDigest(session)],
     );
     return result.rows;
@@ -177,6 +330,12 @@ export class CoupleCalendarService {
 
     try {
       new Intl.DateTimeFormat("en", { timeZone: input.referenceTimezone });
+    } catch (error) {
+      if (error instanceof RangeError) throw new AuthProviderError("invalid_input");
+      throw error;
+    }
+
+    try {
       const result = await this.db.query<{ id: string }>(
         `SELECT app_internal.register_anniversary(
           $1,$2,$3,$4,$5::date,$6,$7,$8,$9
@@ -194,6 +353,26 @@ export class CoupleCalendarService {
         ],
       );
       if (!result.rows[0]?.id) throw new AuthProviderError("unavailable");
+      return result.rows[0];
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
+  async setAnniversaryReminders(session: string, id: string, input: unknown) {
+    if (!uuid(id) || !object(input) || !onlyKeys(input, ["commandId", "revision", "days"]) ||
+        !uuid(input.commandId) || typeof input.revision !== "number" ||
+        !Number.isSafeInteger(input.revision) || input.revision < 0 ||
+        !Array.isArray(input.days) || input.days.length > 3 ||
+        new Set(input.days).size !== input.days.length ||
+        input.days.some((day) => ![0,1,7].includes(day)))
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ saved: boolean }>(
+        "SELECT app_internal.set_anniversary_reminders($1,$2,$3,$4,$5::integer[]) AS saved",
+        [sessionDigest(session), input.commandId, id, input.revision, input.days],
+      );
+      if (!result.rows[0]?.saved) throw new AuthProviderError("denied");
       return result.rows[0];
     } catch (error) {
       mapCalendarError(error);
@@ -243,6 +422,7 @@ export class CoupleCalendarService {
         "description",
         "status",
         "timing",
+        "source",
         "recurrenceRule",
       ]) ||
       !uuid(input.commandId) ||
@@ -368,6 +548,32 @@ export class CoupleCalendarService {
       throw new AuthProviderError("invalid_input");
     }
 
+    const source = input.source;
+    if (source !== undefined) {
+      if (!object(source) || !onlyKeys(source, ["resourceId", "version"]) ||
+        !uuid(source.resourceId) || typeof source.version !== "number" ||
+        !Number.isSafeInteger(source.version) || source.version < 1 ||
+        input.recurrenceRule !== undefined ||
+        (input.status !== undefined && input.status !== "confirmed" && input.status !== "tentative"))
+        throw new AuthProviderError("invalid_input");
+      try {
+        const result = await this.db.query<{ id: string }>(
+          "SELECT app_internal.add_calendar_source_event($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10) AS id",
+          [tokenHash, input.commandId, source.resourceId, source.version, input.title.trim(),
+            input.category, input.description ?? null, input.status ?? "tentative",
+            JSON.stringify(parameters), (input.location as string | null)?.trim() || null],
+        );
+        if (!result.rows[0]?.id) throw new AuthProviderError("denied");
+        return { id: result.rows[0].id };
+      } catch (error) {
+        mapCalendarError(error);
+      }
+    }
+
+    const recurrence = input.recurrenceRule as RecurrenceRule | undefined;
+    if (recurrence?.endDate && recurrence.endDate < parameters[1])
+      throw new AuthProviderError("invalid_input");
+
     try {
       const result = await this.db.query<{ id: string }>(
         `SELECT app_internal.register_calendar_event_with_recurrence(
@@ -414,42 +620,7 @@ export class CoupleCalendarService {
       !object(input.timing)
     ) throw new AuthProviderError("invalid_input");
 
-    const timing = input.timing;
-    let parameters: [
-      boolean, string, string | null, string | null, string | null, string | null,
-      number | null, string | null, string | null, number | null,
-    ];
-    if (timing.kind === "all_day") {
-      if (!onlyKeys(timing, ["kind", "startDate", "endDate"]) ||
-        !validDate(timing.startDate) ||
-        (timing.endDate !== undefined && (!validDate(timing.endDate) || timing.endDate < timing.startDate)))
-        throw new AuthProviderError("invalid_input");
-      parameters = [true, timing.startDate, timing.endDate ?? null, null, null, null, null, null, null, null];
-    } else if (timing.kind === "timed") {
-      if (!onlyKeys(timing, ["kind", "startLocal", "endLocal", "timeZone", "startOffsetMinutes", "endOffsetMinutes"]) ||
-        typeof timing.startLocal !== "string" || typeof timing.timeZone !== "string" ||
-        (timing.endOffsetMinutes !== undefined && timing.endLocal === undefined) ||
-        (timing.endLocal !== undefined && typeof timing.endLocal !== "string") ||
-        (timing.startOffsetMinutes !== undefined && typeof timing.startOffsetMinutes !== "number") ||
-        (timing.endOffsetMinutes !== undefined && typeof timing.endOffsetMinutes !== "number"))
-        throw new AuthProviderError("invalid_input");
-      try {
-        const start = resolveLocalDateTime(timing.startLocal, timing.timeZone, timing.startOffsetMinutes);
-        const end = timing.endLocal === undefined ? null :
-          resolveLocalDateTime(timing.endLocal, timing.timeZone, timing.endOffsetMinutes);
-        if (end && Date.parse(end.instant) <= Date.parse(start.instant))
-          throw new InvalidCalendarTimeError();
-        parameters = [
-          false, start.local.slice(0, 10), null, timing.timeZone, start.local, start.instant,
-          start.offsetMinutes, end?.local ?? null, end?.instant ?? null, end?.offsetMinutes ?? null,
-        ];
-      } catch {
-        throw new AuthProviderError("invalid_input");
-      }
-    } else {
-      throw new AuthProviderError("invalid_input");
-    }
-
+    const parameters = parseEventTiming(input.timing);
     try {
       const result = await this.db.query<{ version: string | number }>(
         `SELECT app_internal.edit_calendar_event(
@@ -584,7 +755,7 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
         const ids = [...new Set([...events, ...dates].map((row) => row.id))];
         const context = await client.query<SearchContext>(
           `SELECT id,is_owner,shared,attendees,links,reminder_dates::text[] AS reminder_dates,
-             recurrence_rule,series_start::text AS series_start,exceptions
+             recurrence_rule,series_start::text AS series_start,exceptions,app_internal.calendar_rule_segments($1,id) AS rule_segments
            FROM app_internal.calendar_search_context($1,$2::uuid[],$3::date,$4::date)`,
           [hash, ids, input.from, input.through],
         );
@@ -636,16 +807,17 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
         updated_at: Date;
         version: string;
         recurrence_rule: RecurrenceRule;
+        rule_segments: RuleSegment[];
         exceptions: Record<string, { startDate: string; cancelled?: boolean }>;
       }>(
-        "SELECT event_id,id,title,category,description,status,is_all_day,start_date::text AS start_date,end_date::text AS end_date,time_zone,start_local::text AS start_local,start_at,start_offset_minutes,end_local::text AS end_local,end_at,end_offset_minutes,created_at,updated_at,version,recurrence_rule,exceptions,attr.location,attr.shared FROM app_internal.list_calendar_event_recurrence($1,$2::date,$3::date) e CROSS JOIN LATERAL app_internal.calendar_event_attributes($1,e.id) attr",
+        "SELECT event_id,id,title,category,description,status,is_all_day,start_date::text AS start_date,end_date::text AS end_date,time_zone,start_local::text AS start_local,start_at,start_offset_minutes,end_local::text AS end_local,end_at,end_offset_minutes,created_at,updated_at,version,recurrence_rule,exceptions,app_internal.calendar_rule_segments($1,e.id) AS rule_segments,attr.location,attr.shared FROM app_internal.list_calendar_event_recurrence($1,$2::date,$3::date) e CROSS JOIN LATERAL app_internal.calendar_event_attributes($1,e.id) attr",
         [tokenHash, from, through],
       );
       const editsResult = await this.db.query<{
         event_id: string;
         scope: "this_occurrence" | "this_and_following" | "entire_series";
         original_date: string;
-        changes: Partial<Pick<CalendarEvent, "title" | "category" | "description" | "status">>;
+        changes: Partial<Pick<CalendarEvent, "title" | "category" | "description" | "status">> & { timing?: OccurrenceClock };
         created_at: Date;
       }>(
         `SELECT series.event_id,edit.scope,edit.original_date::text AS original_date,edit.changes,edit.created_at
@@ -670,7 +842,7 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
         const occurrences = expandRecurrence({
           seriesId: event.id,
           startDate: event.start_date,
-          rule: series.recurrence_rule,
+          rule: series.recurrence_rule, segments: series.rule_segments,
           from: earliest,
           through,
           exceptions: series.exceptions,
@@ -688,14 +860,24 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
             )
             .sort((left, right) => left.created_at.getTime() - right.created_at.getTime());
           const projectedEvent = applicableEdits.reduce(
-            (current, edit) => ({ ...current, ...edit.changes }),
+            (current, { changes: { title, category, description, status } }) => ({
+              ...current,
+              // Preserve pre-0317 occurrence states without reviving a closed series.
+              ...(status && !["cancelled", "completed"].includes(event.status) && { status }),
+              ...(title !== undefined && { title }),
+              ...(category !== undefined && { category }),
+              ...(description !== undefined && { description }),
+            }),
             event,
           );
           if (event.is_all_day)
             return [{ ...projectedEvent, start_date: occurrence.startDate, end_date: endDate, occurrence_id: occurrence.identity, original_start_date: occurrence.originalDate, series_id: event.id }];
           if (!event.start_local || !event.time_zone) return [];
+          const clock = applicableEdits.findLast(edit => edit.changes.timing)?.changes.timing;
           const timing = projectTime(
-            occurrence.startDate, event.start_local, event.end_local, event.time_zone, series.recurrence_rule,
+            occurrence.startDate, atClock(event.start_local, clock?.start),
+            event.end_local && atClock(event.end_local, clock?.end), event.time_zone, series.recurrence_rule,
+            originalOffsets(event, occurrence.originalDate, clock),
           );
           if (!timing) return [];
           const { start, end } = timing;
@@ -721,50 +903,27 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
 
   async setOccurrenceException(session: string, eventId: string, input: unknown) {
     const tokenHash = sessionDigest(session);
-    if (object(input) && object(input.changes)) {
-      if (
-        !uuid(eventId) ||
-        !onlyKeys(input, ["commandId", "scope", "originalDate", "changes"]) ||
-        !uuid(input.commandId) ||
-        !["this_occurrence", "this_and_following", "entire_series"].includes(String(input.scope)) ||
+    if (!uuid(eventId) || !object(input) || !uuid(input.commandId) ||
+        typeof input.scope !== "string" ||
+        !["this_occurrence", "this_and_following", "entire_series"].includes(input.scope) ||
         !validDate(input.originalDate) ||
-        !onlyKeys(input.changes, ["title", "category", "description", "status"]) ||
+        (input.impact !== undefined && !object(input.impact)))
+      throw new AuthProviderError("invalid_input");
+
+    if (object(input.changes)) {
+      if (
+        !onlyKeys(input, ["commandId", "scope", "originalDate", "changes", "impact"]) ||
+        !onlyKeys(input.changes, ["title", "category", "description", "timing", "pattern"]) ||
+        (input.changes.pattern !== undefined && (input.scope === "this_occurrence" ||
+          !validReplacement(input.changes.pattern) || Object.keys(input.changes).length !== 1)) ||
+        (input.changes.timing !== undefined && (!isClock(input.changes.timing) || Object.keys(input.changes).length !== 1)) ||
         !Object.keys(input.changes).length ||
         (input.changes.title !== undefined && (typeof input.changes.title !== "string" || input.changes.title.trim().length < 1 || input.changes.title.length > 160)) ||
         (input.changes.category !== undefined && !["couple_date", "anniversary", "birthday", "trip", "personal", "appointment", "custom"].includes(String(input.changes.category))) ||
-        (input.changes.description !== undefined && input.changes.description !== null && (typeof input.changes.description !== "string" || input.changes.description.length > 4000)) ||
-        (input.changes.status !== undefined && !["tentative", "confirmed", "completed", "cancelled"].includes(String(input.changes.status)))
+        (input.changes.description !== undefined && input.changes.description !== null && (typeof input.changes.description !== "string" || input.changes.description.length > 4000))
       ) throw new AuthProviderError("invalid_input");
-      const series = await this.db.query<{ start_date: string; recurrence_rule: RecurrenceRule }>(
-        `SELECT start_date::text AS start_date,recurrence_rule
-          FROM app_internal.list_calendar_event_recurrence($1,$2::date-366,$2::date)
-          WHERE event_id=$3`,
-        [tokenHash, input.originalDate, eventId],
-      );
-      const root = series.rows[0];
-      if (!root) throw new AuthProviderError("denied");
-      const isOccurrence = expandRecurrence({
-        seriesId: eventId,
-        startDate: root.start_date,
-        rule: root.recurrence_rule,
-        from: input.originalDate,
-        through: input.originalDate,
-        limit: 1,
-      }).some((occurrence) => occurrence.originalDate === input.originalDate);
-      if (!isOccurrence) throw new AuthProviderError("invalid_input");
-      await this.db.query(
-        "SELECT app_internal.set_calendar_event_occurrence_edit($1,$2,$3,$4::date,$5,$6::jsonb)",
-        [tokenHash, input.commandId, eventId, input.originalDate, input.scope, JSON.stringify(input.changes)],
-      );
-      return { saved: true };
-    }
-    if (
-      !uuid(eventId) ||
-      !object(input) ||
-      !onlyKeys(input, ["commandId", "scope", "originalDate", "overrideStartDate", "cancelled"]) ||
-      !uuid(input.commandId) ||
-      !["this_occurrence", "this_and_following", "entire_series"].includes(String(input.scope)) ||
-      !validDate(input.originalDate) ||
+    } else if (
+      !onlyKeys(input, ["commandId", "scope", "originalDate", "overrideStartDate", "cancelled", "impact"]) ||
       (input.overrideStartDate !== undefined && !validDate(input.overrideStartDate)) ||
       typeof input.cancelled !== "boolean" ||
       (input.cancelled && input.overrideStartDate !== undefined) ||
@@ -775,8 +934,9 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
       const series = await this.db.query<{
         start_date: string;
         recurrence_rule: RecurrenceRule;
+        rule_segments: RuleSegment[];
       }>(
-        `SELECT start_date::text AS start_date,recurrence_rule
+        `SELECT start_date::text AS start_date,recurrence_rule,app_internal.calendar_rule_segments($1,event_id) AS rule_segments
           FROM app_internal.list_calendar_event_recurrence($1,$2::date-366,$2::date)
           WHERE event_id=$3`,
         [tokenHash, input.originalDate, eventId],
@@ -786,15 +946,20 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
       const isOccurrence = expandRecurrence({
         seriesId: eventId,
         startDate: root.start_date,
-        rule: root.recurrence_rule,
+        rule: root.recurrence_rule, segments: root.rule_segments,
         from: input.originalDate,
         through: input.originalDate,
         limit: 1,
       }).some((occurrence) => occurrence.originalDate === input.originalDate);
-      if (!isOccurrence) throw new AuthProviderError("invalid_input");
+      // Truncation removes the original date. SQL checks the receipt under lock
+      // and rejects any new command past the current boundary.
+      const possibleRetry = root.recurrence_rule.endDate !== undefined && input.originalDate > root.recurrence_rule.endDate;
+      if (!isOccurrence && !possibleRetry && !root.rule_segments?.length) throw new AuthProviderError("invalid_input");
+      const args = [tokenHash, input.commandId, eventId, input.originalDate, input.scope];
       await this.db.query(
-        "SELECT app_internal.set_calendar_event_occurrence_scope($1,$2,$3,$4::date,$5,$6::date,$7)",
-        [tokenHash, input.commandId, eventId, input.originalDate, input.scope, input.overrideStartDate ?? null, input.cancelled],
+        "SELECT app_internal.apply_calendar_occurrence_change($1,$2,$3,$4::date,$5,$6::jsonb,$7::jsonb,$8::date,$9)",
+        [...args, isOccurrence ? JSON.stringify(input.impact) ?? null : null, JSON.stringify(input.changes) ?? null,
+          input.overrideStartDate ?? null, input.cancelled ?? null],
       );
       return { saved: true };
     } catch (error) {
@@ -805,8 +970,9 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
   async occurrenceDetail(session: string, eventId: string, original: string) {
     if (!validDate(original)) throw new AuthProviderError("invalid_input");
     const root = await this.detail(session, eventId);
-    const target = await this.db.query<{ day_key: string }>(
-      "SELECT day_key FROM app_internal.calendar_reminder_target($1,$2,$3)",
+    const target = await this.db.query<{ day_key: string; impact: CalendarEventDetail["occurrence_impact"] }>(
+      `SELECT day_key,app_internal.calendar_occurrence_impact($1,$2,$3) AS impact
+       FROM app_internal.calendar_reminder_target($1,$2,$3)`,
       [sessionDigest(session), eventId, original],
     );
     const day = target.rows[0]?.day_key;
@@ -818,6 +984,7 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
     return {
       ...root,
       ...occurrence,
+      ...(target.rows[0].impact ? { occurrence_impact: target.rows[0].impact } : {}),
       source_links: root.source_links.filter(
         (link) => link.scope !== "occurrence" || link.occurrence_key === original,
       ),
@@ -841,19 +1008,43 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
       const event = result.rows[0];
       if (!event) throw new AuthProviderError("denied");
       const [recurrence, links] = await Promise.all([
-        this.db.query<{ recurrence_rule: RecurrenceRule }>(
-          "SELECT recurrence_rule FROM app_internal.list_calendar_event_recurrence($1,$2::date,$2::date) WHERE event_id=$3",
+        this.db.query<{ recurrence_rule: RecurrenceRule; rule_segments: RuleSegment[] }>(
+          "SELECT recurrence_rule,app_internal.calendar_rule_segments($1,$3) AS rule_segments FROM app_internal.list_calendar_event_recurrence($1,$2::date,$2::date) WHERE event_id=$3",
           [tokenHash, event.start_date, event.id],
         ),
-        this.db.query<CalendarEventSourceLink>(
-          "SELECT link_id,source_module,scope,occurrence_key::text AS occurrence_key,state,version FROM app_internal.list_calendar_event_sources($1,$2)",
+        this.db.query<{
+          link_id: string;
+          source_module: CalendarEventSourceLink["source_module"];
+          scope: CalendarEventSourceLink["scope"];
+          occurrence_key: string | null;
+          state: CalendarEventSourceLink["state"];
+          version: string;
+          can_unlink: boolean;
+          review: unknown;
+        }>(
+          `SELECT link_id,source_module,scope,occurrence_key::text AS occurrence_key,state,version,
+              app_internal.can_unlink_event_source($1,$2,link_id) AS can_unlink,
+              app_internal.calendar_source_review($1,$2,link_id) AS review
+            FROM app_internal.list_calendar_event_sources($1,$2)`,
           [tokenHash, eventId],
         ),
       ]);
       return {
         ...event,
-        source_links: links.rows,
-        ...(recurrence.rows[0] ? { recurrence_rule: recurrence.rows[0].recurrence_rule } : {}),
+        source_links: links.rows.map((row) => ({
+          link_id: row.link_id,
+          source_module: row.source_module,
+          scope: row.scope,
+          occurrence_key: row.occurrence_key,
+          state: row.state,
+          version: row.version,
+          can_unlink: row.can_unlink,
+          review: decodeSourceReview(row.review),
+        })),
+        ...(recurrence.rows[0] ? { recurrence_rule: recurrence.rows[0].recurrence_rule,
+          series_start: event.start_date, rule_segments: recurrence.rows[0].rule_segments,
+          series_start_local: event.start_local, series_end_local: event.end_local,
+          series_offsets: { start: event.start_offset_minutes, end: event.end_offset_minutes } } : {}),
       };
     } catch (error) {
       mapCalendarError(error);
@@ -959,15 +1150,15 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
     }
   }
 
-  async unlinkSource(session: string, linkId: string, input: unknown): Promise<{ version: number }> {
-    if (!uuid(linkId) || !object(input) || !onlyKeys(input, ["commandId", "expectedVersion"]) ||
+  async unlinkSource(session: string, eventId: string, linkId: string, input: unknown): Promise<{ version: number }> {
+    if (!uuid(eventId) || !uuid(linkId) || !object(input) || !onlyKeys(input, ["commandId", "expectedVersion"]) ||
       !uuid(input.commandId) || typeof input.expectedVersion !== "number" ||
       !Number.isSafeInteger(input.expectedVersion) || input.expectedVersion < 1)
       throw new AuthProviderError("invalid_input");
     try {
       const result = await this.db.query<{ version: string | number }>(
-        "SELECT app_internal.unlink_calendar_source($1,$2,$3,$4) AS version",
-        [sessionDigest(session), input.commandId, linkId, input.expectedVersion],
+        "SELECT app_internal.unlink_calendar_source($1,$2,$3,$4,$5) AS version",
+        [sessionDigest(session), input.commandId, eventId, linkId, input.expectedVersion],
       );
       if (!result.rows[0]?.version) throw new AuthProviderError("denied");
       return { version: Number(result.rows[0].version) };
@@ -976,14 +1167,68 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
     }
   }
 
+  async sourceSchedule(session: string, eventId: string, linkId: string): Promise<{ review: CalendarSourceReview }> {
+    if (!uuid(eventId) || !uuid(linkId)) throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ review: unknown }>(
+        "SELECT app_internal.calendar_source_review($1,$2,$3) AS review",
+        [sessionDigest(session), eventId, linkId],
+      );
+      const review = decodeSourceReview(result.rows[0]?.review);
+      if (!review) throw new AuthProviderError("denied");
+      return { review };
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
+  async syncSourceSchedule(session: string, eventId: string, linkId: string, input: unknown) {
+    if (!uuid(eventId) || !uuid(linkId) || !object(input)) throw new AuthProviderError("invalid_input");
+    const action = input.action;
+    if (typeof action !== "string" || !["propose", "apply", "keep", "confirm"].includes(action))
+      throw new AuthProviderError("invalid_input");
+    const keys = ["commandId", "action", "eventVersion", "linkVersion", "sourceVersion"];
+    if (!onlyKeys(input, action === "propose" ? [...keys, "timing"] : keys) ||
+      !uuid(input.commandId) ||
+      [input.eventVersion, input.linkVersion, input.sourceVersion].some((value) =>
+        typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) ||
+      (action === "propose" ? !("timing" in input) : "timing" in input))
+      throw new AuthProviderError("invalid_input");
+    const schedule = action === "propose" ? parseEventTiming(input.timing) : null;
+    try {
+      const result = await this.db.query<{ result: Record<string, unknown> }>(
+        "SELECT app_internal.sync_calendar_source_time($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) AS result",
+        [sessionDigest(session), input.commandId, eventId, linkId, input.eventVersion, input.linkVersion,
+          input.sourceVersion, action, schedule ? JSON.stringify(schedule) : null],
+      );
+      const row = result.rows[0]?.result;
+      if (!row) throw new AuthProviderError("unavailable");
+      return {
+        state: String(row.state),
+        outcome: String(row.outcome),
+        version: Number(row.version),
+        eventVersion: Number(row.eventVersion),
+      };
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
   async history(session: string, eventId: string) {
     if (!uuid(eventId)) throw new AuthProviderError("invalid_input");
     try {
-      const result = await this.db.query<{ revision: string; actor_id: string; action: string; snapshot: unknown; occurred_at: Date }>(
-        "SELECT revision,actor_id,action,snapshot,occurred_at FROM app_internal.list_calendar_event_revisions($1,$2)",
+      const result = await this.db.query<Omit<CalendarHistoryItem, "revision"> & { revision: string | null }>(
+        `SELECT kind,revision,actor_role,action,occurred_at,changed_fields,scope,
+          occurrence_date::text AS occurrence_date FROM app_internal.calendar_event_history($1,$2)`,
         [sessionDigest(session), eventId],
       );
-      return result.rows.map((entry) => ({ ...entry, revision: Number(entry.revision) }));
+      const items = result.rows.map(row => ({
+        ...row, revision: row.revision === null ? null : Number(row.revision),
+      }));
+      return {
+        revisions: items.filter(item => item.kind === "event"),
+        activities: items.filter(item => item.kind !== "event"),
+      };
     } catch (error) {
       mapCalendarError(error);
     }
@@ -1032,17 +1277,69 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
     if ("move" in input) {
       const move = input.move;
       if (!onlyKeys(input, ["move"]) || !object(move) ||
-          !onlyKeys(move, ["eventId", "originalDate", "startDate"]) ||
+          !onlyKeys(move, ["eventId", "originalDate", "startDate", "timing", "scope", "pattern"]) ||
+          (move.pattern !== undefined && (!validReplacement(move.pattern) || move.timing !== undefined ||
+            (move.scope !== "entire_series" && move.scope !== "this_and_following"))) ||
+          (move.timing !== undefined && (!isClock(move.timing) || !move.timing.end)) ||
+          (move.scope !== undefined && !["this_occurrence", "this_and_following", "entire_series"].includes(String(move.scope))) ||
           !uuid(move.eventId) || !validDate(move.originalDate) || !validDate(move.startDate)) throw invalid();
       const root = await this.detail(session, move.eventId);
       if (!root.can_manage) throw new AuthProviderError("denied");
       if (!root.recurrence_rule || !root.time_zone || !root.start_local || !root.end_local) throw invalid();
-      const timing = projectTime(move.startDate, root.start_local, root.end_local, root.time_zone, root.recurrence_rule);
-      if (!timing?.end) throw invalid();
-      return {
-        excludeId: move.eventId, original: move.originalDate,
-        intervals: [{ start: new Date(timing.start.instant), end: new Date(timing.end.instant) }],
-      };
+      const clock = isClock(move.timing) ? move.timing : undefined;
+      const pattern = validReplacement(move.pattern) ? move.pattern : undefined;
+      const broad = (!!clock || !!pattern) && (move.scope === "entire_series" || move.scope === "this_and_following");
+      const start = pattern && move.scope === "entire_series" ? root.start_date : move.originalDate;
+      const intervals: { start: Date; end: Date }[] = [];
+      const through = Math.min(9999, Number(start.slice(0, 4)) + 12) + "-12-31";
+      const dates = pattern ? expandRecurrence({
+        startDate: start, from: start, seriesId: root.id, rule: pattern, limit: 24,
+        through: root.recurrence_rule.endDate && root.recurrence_rule.endDate < through
+          ? root.recurrence_rule.endDate : through,
+      }).map(item => item.originalDate) : broad ? expandRecurrence({
+        startDate: root.start_date, from: start, through, rule: root.recurrence_rule, segments: root.rule_segments,
+        seriesId: root.id, limit: 24,
+      }).map(item => item.originalDate) : [move.originalDate];
+      if (pattern && move.scope === "entire_series" && expandRecurrence({
+        seriesId: root.id, startDate: start, rule: pattern, from: move.originalDate, through: move.originalDate,
+      }).length) {
+        const index = dates.indexOf(move.originalDate);
+        if (index >= 0) dates.splice(index, 1);
+        dates.unshift(move.originalDate);
+      }
+      if (clock && move.scope === "entire_series" && start > root.start_date) {
+        const before = expandRecurrence({
+          seriesId: root.id, from: root.start_date, through: start, startDate: root.start_date,
+          rule: root.recurrence_rule, segments: root.rule_segments, limit: 12,
+        });
+        dates.push(...before.map(item => item.originalDate).filter(day => day < start));
+      }
+      const targets = await this.db.query<{ original: string; day_key: string; timing: OccurrenceClock | null }>(
+        `SELECT d.day::text AS original,t.day_key,prev.timing
+          FROM unnest($3::date[]) WITH ORDINALITY d(day,priority)
+          CROSS JOIN LATERAL app_internal.calendar_reminder_target($1,$2,d.day) t
+          CROSS JOIN LATERAL app_internal.list_calendar_event_recurrence($1,d.day,d.day) series
+          LEFT JOIN LATERAL (
+            SELECT changes->'timing' AS timing
+            FROM app_internal.list_calendar_event_occurrence_edits($1,$2,t.day_key::date,t.day_key::date)
+            WHERE changes ? 'timing' AND (scope='entire_series' OR original_date=d.day
+              OR (scope='this_and_following' AND original_date<d.day)) ORDER BY created_at DESC LIMIT 1
+          ) prev ON true
+          WHERE series.event_id=$2 AND (series.exceptions->d.day::text->>'cancelled') IS DISTINCT FROM 'true'
+          ORDER BY d.priority LIMIT 12`,
+        [sessionDigest(session), root.id, dates],
+      );
+      for (const { original, day_key, timing: previous } of targets.rows) {
+        const day = broad ? day_key : move.startDate;
+        const saved = clock ?? previous;
+        const timing = projectTime(day, atClock(root.start_local, saved?.start), atClock(root.end_local, saved?.end),
+          root.time_zone, root.recurrence_rule, originalOffsets(root, original, saved));
+        if (timing?.end) intervals.push({ start: new Date(timing.start.instant), end: new Date(timing.end.instant) });
+      }
+      if (!intervals.length) throw invalid();
+      intervals.sort((a, b) => +a.start - +b.start);
+      return { excludeId: move.eventId, original: broad ? undefined : move.originalDate,
+        following: move.scope === "this_and_following" ? move.originalDate : undefined, intervals };
     }
     const repeated = "intervals" in input;
     if (!onlyKeys(input, repeated ? ["intervals"] : ["start", "end", "excludeId"]) ||
@@ -1065,7 +1362,7 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
   async conflicts(session: string, input: unknown) {
     const hash = sessionDigest(session);
     try {
-      const { intervals, excludeId, original } = await this.conflictWindows(session, input);
+      const { intervals, excludeId, original, following } = await this.conflictWindows(session, input);
       type Span = { start: Date; end: Date };
       const visible: (Span & { title: string })[] = [];
       const busy: Span[] = [];
@@ -1103,7 +1400,8 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
             ? { start: new Date(Math.max(+slot.start, +start)), end: new Date(Math.min(+slot.end, +end)) }
             : null;
           for (const event of events) {
-            if (event.id === excludeId && (!original || event.original_start_date === original)) continue;
+            if (event.id === excludeId && (following ? (event.original_start_date ?? "") >= following
+              : !original || event.original_start_date === original)) continue;
             if (event.is_all_day || !event.start_at || !event.end_at ||
                 !["tentative", "confirmed"].includes(event.status)) continue;
             const span = overlap(event.start_at, event.end_at);

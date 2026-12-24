@@ -34,6 +34,38 @@ test("M05 per-account reminders, quiet hours, dedupe and revocation", async ({ b
     const eventId = created.rows[0].id;
     const path = `/api/calendar/events/${eventId}`;
     expect((await partner.request.get(`${origin}${path}`)).status()).toBe(403);
+    const sourceSecrets = [
+      "M01 Secret diary title", "M01 Secret diary body", "M02 Secret media title",
+    ];
+    const planSource = randomUUID(), activitySource = randomUUID();
+    await db.query(
+      "INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ($1,'M03','date_plan',$2),($3,'M04','activity',$2)",
+      [planSource, accounts[0], activitySource],
+    );
+    for (const source of [planSource, activitySource]) {
+      await db.query(
+        "SELECT app_internal.link_calendar_source($1,$2,$3,$4,'calendar','event',NULL,1,1)",
+        [hashes[0], randomUUID(), eventId, source],
+      );
+    }
+    const diary = await db.query<{ id: string }>(
+      "SELECT app_internal.create_diary_entry_with_metadata($1,$2,'2028-02-01'::date,'M01 Secret diary title','M01 Secret diary body',NULL,ARRAY[]::text[]) AS id",
+      [hashes[0], randomUUID()],
+    );
+    const diaryId = diary.rows[0].id;
+    await db.query(
+      "SELECT app_internal.link_calendar_source($1,$2,$3,$4,'calendar','event',NULL,1,1)",
+      [hashes[0], randomUUID(), eventId, diaryId],
+    );
+    const media = await db.query<{ id: string }>(
+      "SELECT app_internal.register_media($1,$2,'M02 Secret media title','image/jpeg','media',$3,3,$4) AS id",
+      [hashes[0], randomUUID(), randomUUID(), "a".repeat(64)],
+    );
+    const mediaId = media.rows[0].id;
+    await db.query(
+      "SELECT app_internal.register_media_usage_link($1,$2,$3,NULL,'M05',$4,$5,'event',true)",
+      [hashes[0], randomUUID(), mediaId, eventId, randomUUID()],
+    );
     const invitation = randomUUID(), space = randomUUID(), grant = randomUUID();
     await db.query("BEGIN");
     await db.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, accounts[0], randomBytes(32).toString("hex")]);
@@ -45,6 +77,40 @@ test("M05 per-account reminders, quiet hours, dedupe and revocation", async ({ b
     await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')", [grant, eventId, ...accounts, space]);
     await db.query("COMMIT");
 
+    const sourcePath = `${origin}${path}/sources`;
+    const diaryPath = `${origin}${path}/diary-references`;
+    const mediaPath = `${origin}${path}/media`;
+    const ownerSources = await (await context.request.get(sourcePath)).json();
+    expect(ownerSources.sourceLinks).toHaveLength(3);
+    for (const secret of sourceSecrets) expect(JSON.stringify(ownerSources)).not.toContain(secret);
+    for (const source of [planSource, activitySource, diaryId, mediaId]) {
+      expect(JSON.stringify(ownerSources)).not.toContain(source);
+    }
+    expect(((await (await partner.request.get(sourcePath)).json()) as { sourceLinks: unknown[] }).sourceLinks).toHaveLength(0);
+    expect(((await (await partner.request.get(diaryPath)).json()) as { links: unknown[] }).links).toHaveLength(0);
+    expect(((await (await partner.request.get(mediaPath)).json()) as { attachments: unknown[] }).attachments).toHaveLength(0);
+    const sourceGrants = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    await db.query("BEGIN");
+    await db.query("UPDATE photobooks.diary_entries SET status='published',published_at=clock_timestamp(),version=version+1 WHERE id=$1", [diaryId]);
+    await db.query("UPDATE account_platform.resources SET version=version+1 WHERE id=$1", [diaryId]);
+    for (const [index, resource] of [planSource, activitySource, diaryId, mediaId].entries()) {
+      await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
+        [sourceGrants[index], resource, ...accounts, space]);
+    }
+    await db.query("COMMIT");
+    expect(((await (await partner.request.get(sourcePath)).json()) as { sourceLinks: unknown[] }).sourceLinks).toHaveLength(3);
+    const partnerDiary = await (await partner.request.get(diaryPath)).json();
+    expect(partnerDiary.links.map((item: { title: string }) => item.title)).toEqual(["M01 Secret diary title"]);
+    expect(JSON.stringify(partnerDiary)).not.toContain("M01 Secret diary body");
+    expect(((await (await partner.request.get(mediaPath)).json()) as { attachments: Array<{ title: string }> }).attachments.map(item => item.title)).toEqual(["M02 Secret media title"]);
+    for (const [index, resource] of [planSource, activitySource, diaryId, mediaId].entries()) {
+      const version = resource === diaryId ? 2 : 1;
+      await db.query("SELECT app_internal.revoke_resource_grant($1,$2,$3,$4,$5,true)",
+        [hashes[0], randomUUID(), resource, sourceGrants[index], version]);
+    }
+    expect(((await (await partner.request.get(sourcePath)).json()) as { sourceLinks: unknown[] }).sourceLinks).toHaveLength(0);
+    expect(((await (await partner.request.get(diaryPath)).json()) as { links: unknown[] }).links).toHaveLength(0);
+    expect(((await (await partner.request.get(mediaPath)).json()) as { attachments: unknown[] }).attachments).toHaveLength(0);
 
     const secondPage = await partner.newPage();
     const date = (await (await context.request.get(path)).json()).event.start_date;
@@ -65,6 +131,7 @@ test("M05 per-account reminders, quiet hours, dedupe and revocation", async ({ b
     await page.getByRole("button",{name:"Lưu lời nhắc"}).click();
     await expect(page.getByText("Đã lưu lời nhắc của bạn.")).toBeVisible();
     expect((await (await context.request.get(endpoint)).json()).reminders.map((r:{offset_minutes:number})=>r.offset_minutes)).toEqual([1440,10080]);
+    for (const secret of sourceSecrets) expect(JSON.stringify(await (await context.request.get(endpoint)).json())).not.toContain(secret);
     expect((await (await partner.request.get(endpoint)).json()).reminders).toEqual([]);
     await secondPage.getByRole("button",{name:"Trước 1 giờ"}).click();
     await secondPage.getByRole("button",{name:"Trước 10 phút"}).click();
@@ -85,6 +152,15 @@ test("M05 per-account reminders, quiet hours, dedupe and revocation", async ({ b
     expect(notices).toHaveLength(1);
     expect(notices[0]).toMatchObject({source_id:eventId,read_at:null,link_href:`/calendar/events/${eventId}`});
     expect(JSON.stringify(notices)).not.toMatch(/Private dinner|Secret surprise/);
+    for (const secret of sourceSecrets) expect(JSON.stringify(notices)).not.toContain(secret);
+    const storedNotices = await db.query<{ title_key: string; body_key: string; dedup_key: string }>(
+      "SELECT title_key,body_key,dedup_key FROM account_platform.notifications WHERE recipient_id=$1 AND source_id=$2",
+      [accounts[1], eventId],
+    );
+    expect(storedNotices.rows).toEqual([{
+      title_key: "calendar.reminder.title", body_key: "calendar.reminder.body",
+      dedup_key: expect.stringMatching(/^m05:/),
+    }]);
     expect((await (await partner.request.get(count)).json()).unread).toBe(1);
     await secondPage.goto("/account/notifications");
     await expect(secondPage.getByText("Nhắc lịch",{exact:true})).toBeVisible();
@@ -104,6 +180,30 @@ test("M05 per-account reminders, quiet hours, dedupe and revocation", async ({ b
     expect((await (await partner.request.get(list)).json()).notifications).toEqual([]);
     await db.query("UPDATE couple_calendar.events SET status='cancelled',version=version+1 WHERE id=$1",[eventId]);
     expect((await (await context.request.get(list)).json()).notifications).toEqual([]);
+
+    const spaceEvent = await db.query<{ id: string }>(
+      `WITH t AS (SELECT date_trunc('minute',now())+interval '30 minutes' AS a)
+        SELECT app_internal.register_calendar_event($1,$2,'Space reminder event','personal',NULL,'confirmed',
+          false,(a AT TIME ZONE 'UTC')::date,NULL,'UTC',a AT TIME ZONE 'UTC',a,0::smallint,
+          (a+interval '1 hour') AT TIME ZONE 'UTC',a+interval '1 hour',0::smallint) AS id FROM t`,
+      [hashes[0], randomUUID()],
+    );
+    const spaceEventId = spaceEvent.rows[0].id;
+    await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
+      [randomUUID(), spaceEventId, ...accounts, space]);
+    const spaceDate = (await db.query<{ day: string }>("SELECT start_date::text AS day FROM couple_calendar.events WHERE id=$1", [spaceEventId])).rows[0].day;
+    const spaceEndpoint = `${origin}/api/calendar/events/${spaceEventId}/reminders?date=${spaceDate}`;
+    expect((await partner.request.post(spaceEndpoint, { headers, data: { commandId: randomUUID(), enabled: true, offsets: [60] } })).status()).toBe(200);
+    await db.query("BEGIN");
+    await db.query("INSERT INTO account_platform.space_disconnects(space_id,initiated_by) VALUES ($1,$2)", [space, accounts[0]]);
+    await db.query("UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id=$1", [space]);
+    await db.query("UPDATE account_platform.couple_spaces SET state='frozen' WHERE id=$1", [space]);
+    await db.query("COMMIT");
+    expect((await db.query<{ state: string }>(
+      "SELECT state FROM couple_calendar.event_reminder_configs WHERE event_id=$1 AND recipient_id=$2",
+      [spaceEventId, accounts[1]],
+    )).rows.map(row => row.state)).toEqual(["cancelled"]);
+    expect((await (await partner.request.get(list)).json()).notifications).toEqual([]);
   } finally {
     await db.query("ROLLBACK");
     await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [sessions]);

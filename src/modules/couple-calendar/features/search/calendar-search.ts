@@ -1,7 +1,7 @@
 import type {
   Anniversary, CalendarEvent, CalendarEventAttendee, CalendarEventSourceLink,
 } from "../../service.server";
-import type { RecurrenceRule } from "../recurrence/recurrence";
+import type { RecurrenceRule, RuleSegment } from "../recurrence/recurrence";
 import { anniversaryOccurrence } from "../anniversary/anniversary-date";
 
 export const choices = {
@@ -44,6 +44,7 @@ export type SearchContext = {
   reminder_dates: string[];
   recurrence_rule: RecurrenceRule | null;
   series_start: string | null;
+  rule_segments?: RuleSegment[];
   exceptions: Record<string, { startDate: string; cancelled: boolean }>;
 };
 
@@ -104,7 +105,8 @@ export function searchCalendar(
   const series = [...new Set(eventResults.filter((e) => e.occurrence_id).map((e) => e.id))]
     .map((id) => {
       const item = metadata.get(id)!;
-      return { id, start_date: item.series_start, rule: item.recurrence_rule, exceptions: item.exceptions };
+      return { id, start_date: item.series_start, rule: item.recurrence_rule, exceptions: item.exceptions,
+        ...(item.rule_segments?.length && { segments: item.rule_segments }) };
     });
   const dates = anniversaries.flatMap((item) => {
     const info = visible(item.id, item.name, item.yearly);

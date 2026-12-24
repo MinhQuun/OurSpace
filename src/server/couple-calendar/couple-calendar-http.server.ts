@@ -76,6 +76,7 @@ export function coupleCalendarHttpHandler(deps: {
     | "anniversaries"
     | "createAnniversary"
     | "anniversaryDetail"
+    | "setAnniversaryReminders"
     | "updateAnniversaryOriginalDate"
     | "setOccurrenceException"
     | "reminders"
@@ -83,6 +84,8 @@ export function coupleCalendarHttpHandler(deps: {
     | "conflicts"
     | "linkSource"
     | "unlinkSource"
+    | "sourceSchedule"
+    | "syncSourceSchedule"
     | "mediaAttachments"
     | "diaryReferences"
   >;
@@ -215,6 +218,16 @@ export function coupleCalendarHttpHandler(deps: {
             anniversaryId,
           ),
         });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async POST_ANNIVERSARY_REMINDERS(request: NextRequest, id: string): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "create");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json(await deps.calendar.setAnniversaryReminders(access.session, id, await body(request)));
       } catch (error) {
         return failure(error);
       }
@@ -383,12 +396,32 @@ export function coupleCalendarHttpHandler(deps: {
         return failure(error);
       }
     },
-    async DELETE_SOURCE_LINK(request: NextRequest, linkId: string): Promise<NextResponse> {
+    async DELETE_SOURCE_LINK(request: NextRequest, eventId: string, linkId: string): Promise<NextResponse> {
       try {
         const access = await authorize(request, "create");
         if ("response" in access) return access.response!;
         if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
-        return json({ link: await deps.calendar.unlinkSource(access.session, linkId, await body(request)) });
+        return json({ link: await deps.calendar.unlinkSource(access.session, eventId, linkId, await body(request)) });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async GET_SOURCE_LINK(request: NextRequest, eventId: string, linkId: string): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "read");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json(await deps.calendar.sourceSchedule(access.session, eventId, linkId));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async PATCH_SOURCE_LINK(request: NextRequest, eventId: string, linkId: string): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "create");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json(await deps.calendar.syncSourceSchedule(access.session, eventId, linkId, await body(request)));
       } catch (error) {
         return failure(error);
       }
@@ -398,7 +431,7 @@ export function coupleCalendarHttpHandler(deps: {
         const access = await authorize(request, "read");
         if ("response" in access) return access.response!;
         if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
-        return json({ revisions: await deps.calendar.history(access.session, eventId) });
+        return json(await deps.calendar.history(access.session, eventId));
       } catch (error) {
         return failure(error);
       }

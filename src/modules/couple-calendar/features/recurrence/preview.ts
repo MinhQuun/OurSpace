@@ -1,7 +1,9 @@
 import { possibleOffsetMinutes, resolveLocalDateTime } from "../../time";
 import { expandRecurrence, type RecurrenceRule } from "./recurrence";
 
-function recurrenceLocalTime(local: string, zone: string, rule: RecurrenceRule) {
+type InitialOffsets = { start?: number | null; end?: number | null };
+
+function recurrenceLocalTime(local: string, zone: string, rule: RecurrenceRule, initial?: number | null) {
   let candidate = local;
   let offsets = possibleOffsetMinutes(candidate, zone);
   if (!offsets.length && rule.dstGapPolicy === "shift_forward") {
@@ -29,25 +31,31 @@ function recurrenceLocalTime(local: string, zone: string, rule: RecurrenceRule) 
     }
   }
   if (!offsets.length) return null;
-  const selected = offsets.length === 1
+  const selected = initial != null && offsets.includes(initial) ? initial : offsets.length === 1
     ? offsets[0]
     : rule.dstFoldPolicy === "later" ? offsets[offsets.length - 1] : offsets[0];
   return resolveLocalDateTime(candidate, zone, selected);
 }
 
-export function projectTime(day: string, startLocal: string, endLocal: string | null, zone: string, rule: RecurrenceRule) {
-  const start = recurrenceLocalTime(day + "T" + startLocal.slice(11, 16), zone, rule);
+export function projectTime(day: string, startLocal: string, endLocal: string | null, zone: string,
+  rule: RecurrenceRule, initial?: InitialOffsets) {
+  const first = day === startLocal.slice(0, 10) ? initial : undefined;
+  const requested = day + "T" + startLocal.slice(11, 16);
+  const start = recurrenceLocalTime(requested, zone, rule, first?.start);
   if (!start) return null;
   if (!endLocal) return { start, end: null };
   const dayOffset = Date.parse(day) - Date.parse(startLocal.slice(0, 10));
-  const lastDay = new Date(Date.parse(endLocal.slice(0, 10)) + dayOffset).toISOString().slice(0, 10);
-  const end = recurrenceLocalTime(lastDay + "T" + endLocal.slice(11, 16), zone, rule);
+  // Shift the entire wall-clock interval when its start falls inside a gap.
+  const gap = Date.parse(start.local + "Z") - Date.parse(requested + ":00Z");
+  const endWallTime = Date.parse(endLocal.slice(0, 10) + "T" + endLocal.slice(11, 16) + ":00Z");
+  const requestedEnd = new Date(endWallTime + dayOffset + gap).toISOString().slice(0, 16);
+  const end = recurrenceLocalTime(requestedEnd, zone, rule, first?.end);
   if (!end || end.instant <= start.instant) return null;
   return { start, end };
 }
 
 // The same short preview bounds the conflict query even for open-ended series.
-export function previewSeries(start: string, end: string, zone: string, rule: RecurrenceRule) {
+export function previewSeries(start: string, end: string, zone: string, rule: RecurrenceRule, initial?: InitialOffsets) {
   const from = start.slice(0, 10);
   const through = Math.min(Number(from.slice(0, 4)) + 12, 9999) + "-12-31";
   const dates = expandRecurrence({
@@ -56,7 +64,7 @@ export function previewSeries(start: string, end: string, zone: string, rule: Re
   return dates.flatMap<{ label: string; interval: { start: string; end: string } | null }>(({ startDate }) => {
     if (start.length === 10) return [{ label: startDate, interval: null }];
     if (!end || !zone) return [];
-    const timing = projectTime(startDate, start, end, zone, rule);
+    const timing = projectTime(startDate, start, end, zone, rule, initial);
     if (!timing?.end) return [];
     return [{
       label: timing.start.local.replace("T", " "),

@@ -10,10 +10,13 @@ import { checkConflicts, ConflictWarning, type Warning } from "../conflicts/conf
 import SharingPanel from "@/modules/account-platform/features/account/permissions/sharing-panel";
 import { choices } from "../search/calendar-search";
 import { useCalendarDisplay } from "../display/use-calendar-display";
+import PatternFields, { previewPattern } from "./pattern-fields";
+import type { RecurrenceRule } from "../recurrence/recurrence";
 import ReminderSettings from "./reminder-settings";
 import BusySettings from "./busy-settings";
 import EventMedia from "./event-media";
 import EventDiaryReferences from "./event-diary-references";
+import EventHistory from "./event-history";
 import styles from "./event-detail.module.css";
 
 const responses = [
@@ -39,7 +42,17 @@ function dateLabel(value: string, timeZone?: string | null) {
   }).format(date);
 }
 
-function timingLabel(event: CalendarEventDetail) {
+type TimingView = {
+  is_all_day: boolean;
+  start_date: string;
+  end_date: string | null;
+  time_zone: string | null;
+  start_at: Date | string | null;
+  end_at: Date | string | null;
+  start_local: string | null;
+};
+
+function timingLabel(event: TimingView) {
   if (event.is_all_day) {
     return event.end_date && event.end_date !== event.start_date
       ? `${dateLabel(event.start_date)} – ${dateLabel(event.end_date)}`
@@ -92,7 +105,9 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
   const [feedback, setFeedback] = useState("");
   const [cancelPending, setCancelPending] = useState(false);
   const [trashPending, setTrashPending] = useState(false);
-  const [editingEvent, setEditingEvent] = useState(false);
+  // Detail refreshes (e.g. after sharing) must not advance an open draft's version.
+  const [editBase, setEditBase] = useState<CalendarEventDetail | null>(null);
+  const [editConflict, setEditConflict] = useState<CalendarEventDetail | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [sharingRevision, setSharingRevision] = useState(0);
   const [editLocation, setEditLocation] = useState("");
@@ -108,10 +123,13 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
   const [editEndOffset, setEditEndOffset] = useState("");
   const [editPending, setEditPending] = useState(false);
   const editCommand = useRef<{ fingerprint: string; commandId: string } | null>(null);
-  const [history, setHistory] = useState<Array<{ revision: number; action: string; occurred_at: string }>>([]);
+  const sourceCommand = useRef<{ fingerprint: string; commandId: string } | null>(null);
+  const [stalePreview, setStalePreview] = useState(false);
   const [occurrenceStartDate, setOccurrenceStartDate] = useState(occurrenceDate ?? "");
   const [cancelThisOccurrence, setCancelThisOccurrence] = useState(false);
   const [editOccurrenceDetails, setEditOccurrenceDetails] = useState(false);
+  const [pattern, setPattern] = useState<RecurrenceRule | null>(null);
+  const [occurrenceClock, setOccurrenceClock] = useState<{ start: string; end: string | null } | null>(null);
   const [occurrenceTitle, setOccurrenceTitle] = useState("");
   const [occurrenceDescription, setOccurrenceDescription] = useState("");
   const [occurrenceScope, setOccurrenceScope] = useState<"this_occurrence" | "this_and_following" | "entire_series">("this_occurrence");
@@ -143,6 +161,9 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
           return;
         }
         setEvent(data.event);
+        setPattern(null);
+        setOccurrenceClock(null);
+        setStalePreview(false);
         setOccurrenceTitle(data.event.title);
         setOccurrenceDescription(data.event.description ?? "");
         if (occurrenceDate) setOccurrenceStartDate(data.event.start_date);
@@ -159,27 +180,116 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
     return () => controller.abort();
   }, [selectedUrl, occurrenceDate, retry]);
 
-  async function refreshDetail(showRoot = false) {
+  async function refreshDetail(showRoot = false, savedOccurrence = false) {
     const result = await fetch(
       showRoot ? detailUrl : selectedUrl,
       { cache: "no-store" },
     );
     if (!result.ok) {
       setEvent(null);
-      setHistory([]);
       setError(requestError(result.status));
       return false;
     }
     const data = (await result.json()) as { event: CalendarEventDetail };
-    setEvent(data.event);
-    const historyResult = await fetch(`/api/calendar/events/${encodeURIComponent(eventId)}/history`, { cache: "no-store" });
-    if (historyResult.ok) {
-      const historyData = (await historyResult.json()) as { revisions: Array<{ revision: number; action: string; occurred_at: string }> };
-      setHistory(historyData.revisions);
-    } else {
-      setHistory([]);
+    const next = data.event;
+    const before = event?.occurrence_impact?.this_occurrence;
+    const after = next.occurrence_impact?.this_occurrence;
+    if (savedOccurrence) {
+      setOccurrenceTitle(next.title);
+      setOccurrenceDescription(next.description ?? "");
+      setOccurrenceStartDate(next.start_date);
+      setPattern(null);
+      setOccurrenceClock(null);
+      occurrenceCommand.current = null;
+    } else if (before && after && (before.eventVersion !== after.eventVersion ||
+        before.seriesVersion !== after.seriesVersion)) {
+      setStalePreview(true);
     }
+    setEvent(next);
     return true;
+  }
+
+  function refreshImpact() {
+    if (occurrenceDate && event?.occurrence_impact)
+      void refreshDetail().catch(() => setStalePreview(true));
+  }
+
+  async function unlinkSource(link: CalendarEventDetail["source_links"][number], label: string) {
+    if (pending || !window.confirm(`Gỡ liên kết với ${label}? Sự kiện và dữ liệu gốc đều được giữ lại.`)) return;
+    setPending(link.link_id);
+    setFeedback("");
+    try {
+      const response = await fetch(`${detailUrl}/sources/${link.link_id}`, {
+        method: "DELETE",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), expectedVersion: Number(link.version) }),
+      });
+      if (await refreshDetail()) {
+        setFeedback(response.ok
+          ? "Đã gỡ liên kết. Sự kiện và dữ liệu gốc vẫn được giữ."
+          : "Không thể gỡ liên kết. Hãy kiểm tra quyền và phiên bản hiện tại.");
+      }
+    } catch {
+      setFeedback("Chưa xác nhận được kết quả. Hãy tải lại để kiểm tra liên kết.");
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function resolveSourceSchedule(
+    link: CalendarEventDetail["source_links"][number],
+    action: "apply" | "keep",
+    label: string,
+  ) {
+    const review = link.review;
+    if (pending || !review) return;
+    const message = action === "apply"
+      ? `Áp dụng giờ đề xuất từ ${label} cho sự kiện? Thời gian nguồn không bị sửa.`
+      : link.state === "pending_sync"
+        ? "Xác nhận giữ thời gian sự kiện hiện tại để đồng bộ lại với nguồn?"
+        : `Giữ giờ sự kiện hiện tại và từ chối đề xuất từ ${label}?`;
+    if (!window.confirm(message)) return;
+    setPending(link.link_id);
+    setFeedback("");
+    const fingerprint = [link.link_id, action, link.version, review.event_version, review.source_version].join("|");
+    if (sourceCommand.current?.fingerprint !== fingerprint)
+      sourceCommand.current = { fingerprint, commandId: crypto.randomUUID() };
+    try {
+      const response = await fetch(`${detailUrl}/sources/${link.link_id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          commandId: sourceCommand.current.commandId,
+          action,
+          eventVersion: review.event_version,
+          linkVersion: Number(link.version),
+          sourceVersion: review.source_version,
+        }),
+      });
+      if (!response.ok) {
+        if ([401, 403, 404, 409].includes(response.status)) await refreshDetail();
+        setFeedback(response.status === 409
+          ? "Trạng thái liên kết đã thay đổi. Hãy kiểm tra đề xuất hiện tại trước khi đồng bộ."
+          : response.status === 403
+            ? "Quyền đồng bộ đã thay đổi. Tải lại để kiểm tra quyền hiện tại."
+            : response.status === 400
+              ? "Không thể áp dụng thời gian này. Kiểm tra lại đề xuất từ nguồn."
+              : "Chưa đồng bộ được với nguồn. Hãy thử lại; lệnh sẽ an toàn khi gửi lại.");
+        return;
+      }
+      if (await refreshDetail()) {
+        sourceCommand.current = null;
+        setFeedback(action === "apply"
+          ? "Đã áp dụng giờ nguồn và xác nhận đồng bộ."
+          : link.state === "pending_sync"
+            ? "Đã xác nhận giữ giờ sự kiện và đồng bộ lại với nguồn."
+            : "Đã giữ giờ sự kiện và từ chối đề xuất của nguồn.");
+      }
+    } catch {
+      setFeedback("Chưa xác nhận được đồng bộ với nguồn. Hãy thử lại; lệnh sẽ an toàn khi gửi lại.");
+    } finally {
+      setPending(null);
+    }
   }
 
   async function invite(participantId: string) {
@@ -246,19 +356,49 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
     }
   }
 
+  const impactScope = cancelThisOccurrence || editOccurrenceDetails || occurrenceClock || pattern ? occurrenceScope : "this_occurrence";
+  const preview = event?.occurrence_impact?.[impactScope];
+  const anchor = impactScope === "entire_series" ? event?.series_start : occurrenceDate;
+  const invalidPattern = !!pattern && (!anchor || !previewPattern(anchor, pattern, event?.recurrence_rule?.endDate).length ||
+    !!(pattern.endDate && event?.recurrence_rule?.endDate && pattern.endDate > event.recurrence_rule.endDate));
+
   async function saveOccurrence() {
     if (!event || !occurrenceDate || pending) return;
-    const scope = cancelThisOccurrence || editOccurrenceDetails ? occurrenceScope : "this_occurrence";
-    const fingerprint = `${occurrenceDate}|${occurrenceStartDate}|${cancelThisOccurrence}|${editOccurrenceDetails}|${occurrenceTitle}|${occurrenceDescription}|${scope}`;
+    const scope = cancelThisOccurrence || editOccurrenceDetails || occurrenceClock || pattern ? occurrenceScope : "this_occurrence";
+    const impact = event.occurrence_impact?.[scope];
+    if (!impact || impact.originalDate !== occurrenceDate || stalePreview) return;
+    const scopeMessages = {
+      this_occurrence: "Chỉ cập nhật lần lặp ngày " + occurrenceDate + ".",
+      this_and_following: "Cập nhật lần lặp ngày " + occurrenceDate + " và mọi lần sau. Những lần trước không đổi.",
+      entire_series: "Cập nhật toàn bộ chuỗi.",
+    };
+    if (cancelThisOccurrence) {
+      const message = {
+        this_occurrence: "Chỉ hủy lần lặp ngày " + occurrenceDate + "?",
+        this_and_following: "Hủy từ ngày " + occurrenceDate + " và mọi lần sau, kể cả những lần đã dời? Các lần trước đó vẫn được giữ.",
+        entire_series: "Hủy toàn bộ chuỗi, kể cả những lần đã chỉnh riêng? Lịch sử và dữ liệu nguồn vẫn được giữ.",
+      };
+      if (!window.confirm(message[scope])) return;
+    } else if (pattern) {
+      if (invalidPattern || scope === "this_occurrence" || !window.confirm(scopeMessages[scope] +
+          " Thay quy tắc lặp từ " + anchor + "? Ngày bị bỏ sẽ ngừng nhắc. Ngoại lệ và liên kết vẫn được lưu theo ngày gốc.")) return;
+    } else if (occurrenceClock) {
+      if (!window.confirm(scopeMessages[scope] + " Thay giờ trong phạm vi này và tính lại lời nhắc đang chờ? Ngày đã dời và các lần đã hủy vẫn được giữ.")) return;
+    } else if (editOccurrenceDetails && scope !== "this_occurrence" && !window.confirm(
+      scopeMessages[scope] + " Thay đổi tiêu đề hoặc mô tả đã lưu trong phạm vi này sẽ bị thay thế. Lần đã dời hoặc hủy vẫn giữ nguyên.",
+    )) return;
+    const fingerprint = `${occurrenceDate}|${occurrenceStartDate}|${cancelThisOccurrence}|${editOccurrenceDetails}|${occurrenceTitle}|${occurrenceDescription}|${scope}|${JSON.stringify([occurrenceClock, pattern])}`;
     if (occurrenceCommand.current?.fingerprint !== fingerprint)
       occurrenceCommand.current = { fingerprint, commandId: window.crypto.randomUUID() };
     setPending("occurrence");
     setFeedback("");
     try {
       if (!cancelThisOccurrence && !editOccurrenceDetails && event.time_zone && event.end_local &&
-          event.start_date !== occurrenceStartDate && moveWarning?.fingerprint !== fingerprint) {
+          (pattern || occurrenceClock || event.start_date !== occurrenceStartDate) && moveWarning?.fingerprint !== fingerprint) {
         const next = await checkConflicts({
-          move: { eventId, originalDate: occurrenceDate, startDate: occurrenceStartDate },
+          move: { eventId, originalDate: occurrenceDate, startDate: occurrenceClock || pattern ? event.start_date : occurrenceStartDate,
+            ...(pattern && { pattern, scope }),
+            ...(occurrenceClock && { timing: occurrenceClock, scope }) },
         }, event.time_zone, fingerprint);
         if (next) {
           setMoveWarning(next);
@@ -272,20 +412,33 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
         body: JSON.stringify({
           commandId: occurrenceCommand.current.commandId,
           scope,
+          impact,
           originalDate: occurrenceDate,
           ...(cancelThisOccurrence
             ? { cancelled: true }
+            : pattern ? { changes: { pattern } }
+            : occurrenceClock ? { changes: { timing: occurrenceClock } }
             : editOccurrenceDetails
               ? { changes: { title: occurrenceTitle.trim(), description: occurrenceDescription.trim() || null } }
               : { cancelled: false, overrideStartDate: occurrenceStartDate }),
         }),
       });
       if (!result.ok) {
+        if (result.status === 409) {
+          setStalePreview(true);
+          return;
+        }
+        if (result.status === 403 || result.status === 401) await refreshDetail();
         setFeedback(result.status === 403
           ? "Quyền sửa occurrence không còn hiệu lực."
           : result.status === 400
-            ? "Ngày occurrence hoặc phạm vi chưa hợp lệ."
+            ? pattern ? "Kiểm tra quy tắc mới. Cần ít nhất một ngày chưa bị hủy." : "Kiểm tra ngày, giờ kết thúc và quy tắc giờ mùa hè của lần lặp."
             : "Chưa lưu được ngoại lệ. Hãy thử lại.");
+        return;
+      }
+      if (pattern && scope === "entire_series" && occurrenceDate !== anchor) {
+        setFeedback("Đã lưu quy tắc lặp mới. Mở lịch để xem các lần còn hiệu lực.");
+        router.replace("/calendar/events/" + eventId);
         return;
       }
       setFeedback(cancelThisOccurrence
@@ -294,6 +447,8 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
           : scope === "this_and_following"
             ? "Đã hủy occurrence này và các lần sau; lịch sử trước đó vẫn được giữ."
             : "Đã hủy cả chuỗi sự kiện."
+        : pattern ? "Đã lưu quy tắc lặp mới."
+        : occurrenceClock ? "Đã cập nhật giờ và tính lại lời nhắc đang chờ."
         : editOccurrenceDetails
           ? scope === "this_occurrence"
             ? "Đã cập nhật occurrence này."
@@ -301,7 +456,7 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
               ? "Đã cập nhật occurrence này và các lần sau."
               : "Đã cập nhật cả chuỗi sự kiện."
           : "Đã lưu ngày mới cho occurrence này.");
-      await refreshDetail(cancelThisOccurrence);
+      await refreshDetail(cancelThisOccurrence, true);
     } catch {
       setFeedback("Chưa xác nhận được thay đổi occurrence. Hãy thử lại.");
     } finally {
@@ -309,8 +464,9 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
     }
   }
 
-  function beginEventEdit() {
-    if (!event) return;
+  function beginEventEdit(event: CalendarEventDetail) {
+    setEditConflict(null);
+    editCommand.current = null;
     setEditTitle(event.title);
     setEditLocation(event.location ?? "");
     setEditCategory(event.category);
@@ -324,12 +480,13 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
     setEditStartOffset(event.start_offset_minutes?.toString() ?? "");
     setEditEndOffset(event.end_offset_minutes?.toString() ?? "");
     setEditWarning(null);
-    setEditingEvent(true);
+    setEditBase(event);
     setFeedback("");
   }
 
   async function saveEventEdit() {
-    if (!event || editPending) return;
+    const event = editBase;
+    if (!event || event.id !== eventId || editPending || editConflict) return;
     const startLocal = `${editStartDate}T${editStartTime}`;
     const endLocal = editEndTime ? `${editEndDate || editStartDate}T${editEndTime}` : undefined;
     const startOffsets = event.is_all_day ? [] : localOffsetChoices(startLocal, editTimeZone);
@@ -391,15 +548,35 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
         }),
       });
       if (!result.ok) {
-        if (result.status === 401 || result.status === 403) await refreshDetail();
-        setFeedback(result.status === 409
-          ? "Sự kiện đã được cập nhật ở nơi khác. Bản nháp của bạn vẫn còn; tải lại trước khi lưu."
-          : result.status === 403
-            ? "Quyền sửa sự kiện đã thay đổi."
-            : "Không lưu được thay đổi sự kiện. Hãy kiểm tra các trường và thử lại.");
+        if ([401, 403, 404].includes(result.status)) {
+          setEditBase(null);
+          await refreshDetail();
+          setFeedback("Quyền sửa sự kiện đã thay đổi.");
+        } else if (result.status === 409) {
+          const latest = await fetch(detailUrl, { cache: "no-store" });
+          if (!latest.ok) {
+            if ([401, 403, 404].includes(latest.status)) {
+              setEditBase(null);
+              setEvent(null);
+              setError(requestError(latest.status));
+              return;
+            }
+            throw new Error("Cannot read the current revision");
+          }
+          const { event: current } = await latest.json() as { event: CalendarEventDetail };
+          setEvent(current);
+          if (!current.can_manage || !["tentative", "confirmed"].includes(current.status)) {
+            setEditBase(null);
+            setFeedback("Sự kiện đã đổi trạng thái hoặc bạn không còn quyền chỉnh sửa. Thay đổi chưa được lưu.");
+          } else {
+            setEditConflict(current);
+          }
+        } else {
+          setFeedback("Không lưu được thay đổi sự kiện. Hãy kiểm tra các trường và thử lại.");
+        }
         return;
       }
-      setEditingEvent(false);
+      setEditBase(null);
       if (await refreshDetail()) setFeedback("Đã cập nhật sự kiện.");
     } catch {
       setFeedback("Chưa xác nhận được thay đổi. Hãy thử lưu lại.");
@@ -434,7 +611,7 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
     if (!event || trashPending) return;
     const scope = event.recurrence_rule ? "series" : "event";
     const label = scope === "series" ? "chuỗi sự kiện" : "sự kiện";
-    if (!window.confirm(`Chuyển ${label} vào Thùng rác? Có thể khôi phục trong 30 ngày.`)) return;
+    if (!window.confirm(`Chuyển ${label} vào Thùng rác? Có thể khôi phục trong 30 ngày. Khi xóa vĩnh viễn, các liên kết sẽ được gỡ và dữ liệu nguồn vẫn được giữ.`)) return;
     setTrashPending(true);
     setFeedback("");
     try {
@@ -536,20 +713,49 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
               </div>
             )}
           </dl>
-          <EventMedia eventId={eventId} canManage={event.can_manage} />
-          <EventDiaryReferences eventId={eventId} eventVersion={Number(event.version)} canManage={event.can_manage} />
-          <section aria-labelledby="event-history-title">
-            <h2 id="event-history-title">Lịch sử sự kiện</h2>
-            {history.length ? (
-              <ol>
-                {history.map((revision) => (
-                  <li key={revision.revision}>
-                    Phiên bản {revision.revision} · {revision.action} · {formatDateTime(revision.occurred_at)}
-                  </li>
-                ))}
-              </ol>
-            ) : <p>Chưa có thay đổi được ghi nhận.</p>}
-          </section>
+          {event.source_links.some(link => link.source_module !== "M01") && (
+            <section aria-labelledby="event-sources-title">
+              <h2 id="event-sources-title">Kế hoạch và hoạt động liên kết</h2>
+              <ul>
+                {event.source_links.map(link => {
+                  if (link.source_module === "M01") return null;
+                  const label = link.source_module === "M03" ? "Kế hoạch hẹn" : "Hoạt động";
+                  const scope = link.scope === "series" ? "cả chuỗi"
+                    : link.occurrence_key ? dateLabel(link.occurrence_key) : "sự kiện";
+                  const review = link.review;
+                  const proposal = review?.proposal;
+                  return (
+                    <li key={link.link_id}>
+                      <span>{label} · {scope}</span>
+                      {link.state === "pending_sync" && <p>Đang chờ đồng bộ với nguồn.</p>}
+                      {link.state === "pending_sync" && <p>Sự kiện đã đổi giờ; nguồn cần xác nhận thời gian mới.</p>}
+                      {link.state === "conflict" && <p>Thời gian chưa đồng bộ. Hãy kiểm tra thay đổi ở nguồn.</p>}
+                      {proposal && <p>Đề xuất giờ từ nguồn: {timingLabel(proposal)}</p>}
+                      {review?.proposal_stale && <p>Nguồn đã thay đổi sau đề xuất. Hãy gửi lại đề xuất trước khi đồng bộ.</p>}
+                      {review?.can_resolve && link.state === "conflict" && proposal && (
+                        <button type="button" disabled={!!pending} onClick={() => void resolveSourceSchedule(link, "apply", label)}>
+                          Áp dụng giờ nguồn
+                        </button>
+                      )}
+                      {review?.can_resolve && (link.state === "conflict" || link.state === "pending_sync") && (
+                        <button type="button" disabled={!!pending} onClick={() => void resolveSourceSchedule(link, "keep", label)}>
+                          {link.state === "pending_sync" ? "Xác nhận giữ giờ sự kiện" : "Giữ giờ sự kiện"}
+                        </button>
+                      )}
+                      {link.can_unlink && (
+                        <button type="button" disabled={!!pending} onClick={() => void unlinkSource(link, label)}>
+                          Gỡ liên kết {label}
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+          <EventMedia onChanged={refreshImpact} eventId={eventId} canManage={event.can_manage} />
+          <EventDiaryReferences onChanged={refreshImpact} eventId={eventId} eventVersion={Number(event.version)} canManage={event.can_manage} />
+          <EventHistory event={event} />
           {event.is_owner && (
             <details id="sharing" className={styles.attendance}
               ref={(panel) => {
@@ -569,7 +775,7 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
             </details>
           )}
           {event.can_manage && ["tentative", "confirmed"].includes(event.status) && !event.recurrence_rule && (
-            editingEvent ? (
+            editBase?.id === eventId ? (
               <section className={styles.attendance} aria-labelledby="event-edit-title" onChangeCapture={() => setEditWarning(null)}>
                 <h2 id="event-edit-title">Chỉnh sửa sự kiện</h2>
                 <label className={styles.responseForm}>
@@ -672,21 +878,33 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
                   </>
                 )}
                 {editWarning && <ConflictWarning warning={editWarning} zone={editTimeZone} />}
-                <button type="button" disabled={editPending} onClick={() => void saveEventEdit()}>
+                {editConflict && (
+                  <div role="alert" className={styles.responseForm}>
+                    <strong>Sự kiện đã thay đổi. Bản nháp của bạn chưa được lưu.</strong>
+                    <p>Bản đã lưu: {editConflict.title} · {timingLabel(editConflict)}</p>
+                    <p>{choices.category[editConflict.category as keyof typeof choices.category]} · {editConflict.status === "confirmed" ? "Đã xác nhận" : "Dự kiến"}</p>
+                    <p>Địa điểm: {editConflict.location || "Chưa có"}</p>
+                    <p>Mô tả: {editConflict.description || "Chưa có"}</p>
+                    <button type="button" onClick={() => beginEventEdit(editConflict)}>
+                      Bỏ bản nháp và sửa từ bản đã lưu
+                    </button>
+                  </div>
+                )}
+                <button type="button" disabled={editPending || Boolean(editConflict)} onClick={() => void saveEventEdit()}>
                   {editPending ? "Đang lưu…" : editWarning ? "Vẫn lưu thay đổi" : "Lưu thay đổi"}
                 </button>
-                <button type="button" disabled={editPending} onClick={() => setEditingEvent(false)}>Bỏ chỉnh sửa</button>
+                <button type="button" disabled={editPending} onClick={() => { setEditBase(null); setEditConflict(null); }}>Bỏ chỉnh sửa</button>
               </section>
             ) : (
-              <button type="button" onClick={beginEventEdit}>Chỉnh sửa sự kiện</button>
+              <button type="button" onClick={() => beginEventEdit(event)}>Chỉnh sửa sự kiện</button>
             )
           )}
-          {event.can_manage && ["tentative", "confirmed"].includes(event.status) && (
+          {!event.recurrence_rule && event.can_manage && ["tentative", "confirmed"].includes(event.status) && (
             <button type="button" disabled={cancelPending} onClick={() => void cancelEvent()}>
               {cancelPending ? "Đang hủy…" : "Hủy sự kiện"}
             </button>
           )}
-          {event.is_owner && event.status !== "completed" && (
+          {event.is_owner && event.can_manage && event.status !== "completed" && (
             <button type="button" disabled={trashPending} onClick={() => void trashEvent()}>
               {trashPending ? "Đang chuyển vào Thùng rác…" : "Chuyển vào Thùng rác"}
             </button>
@@ -695,26 +913,67 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
             <BusySettings key={eventId + (occurrenceDate ?? event.start_date) + feedback}
               eventId={eventId} date={occurrenceDate ?? event.start_date} />}
           {event.status !== "cancelled" && event.status !== "completed" && (event.is_all_day || event.end_at) && (
-            <ReminderSettings key={eventId + (occurrenceDate ?? event.start_date) + calendarPreferences.default_reminder_offsets.join(",")}
+            <ReminderSettings onChanged={refreshImpact}
+              key={eventId + (occurrenceDate ?? event.start_date) + calendarPreferences.default_reminder_offsets.join(",") + (event.occurrence_impact?.this_occurrence.seriesVersion ?? "")}
               eventId={eventId} date={occurrenceDate ?? event.start_date} allDay={event.is_all_day}
               defaultOffsets={calendarPreferences.default_reminder_offsets} />
           )}
-          {occurrenceDate && event.recurrence_rule && event.can_manage && (
+          {!occurrenceDate && event.recurrence_rule && event.can_manage && ["tentative", "confirmed"].includes(event.status) && (
+            <p>Để sửa hoặc hủy lịch lặp, hãy mở một lần lặp trên lịch và chọn phạm vi thay đổi.</p>
+          )}
+          {occurrenceDate && event.occurrence_impact && event.recurrence_rule && event.can_manage && ["tentative", "confirmed"].includes(event.status) && (
             <section className={styles.attendance} aria-labelledby="occurrence-edit-title" onChangeCapture={() => setMoveWarning(null)}>
               <h2 id="occurrence-edit-title">Occurrence của chuỗi lặp</h2>
               <p>Ngày đang chọn: {occurrenceDate}. Khi đổi ngày, thao tác chỉ áp dụng cho occurrence này.</p>
               <label className={styles.responseForm}>
                 Ngày mới cho occurrence
-                <input type="date" value={occurrenceStartDate} disabled={cancelThisOccurrence || pending !== null} onChange={(change) => setOccurrenceStartDate(change.target.value)} />
+                <input type="date" value={occurrenceStartDate} disabled={cancelThisOccurrence || editOccurrenceDetails || !!pattern || !!occurrenceClock || pending !== null} onChange={(change) => setOccurrenceStartDate(change.target.value)} />
               </label>
               <label className={styles.responseForm + " " + styles.occurrenceToggle}>
-                <input type="checkbox" checked={cancelThisOccurrence} disabled={pending !== null} onChange={(change) => setCancelThisOccurrence(change.target.checked)} />
+                <input type="checkbox" checked={cancelThisOccurrence} disabled={pending !== null} onChange={(change) => { setCancelThisOccurrence(change.target.checked); setPattern(null); setEditOccurrenceDetails(false); setOccurrenceClock(null); setOccurrenceScope("this_occurrence"); }} />
                 Hủy recurrence
               </label>
               <label className={styles.responseForm + " " + styles.occurrenceToggle}>
-                <input type="checkbox" checked={editOccurrenceDetails} disabled={pending !== null || cancelThisOccurrence} onChange={(change) => setEditOccurrenceDetails(change.target.checked)} />
+                <input type="checkbox" checked={editOccurrenceDetails} disabled={pending !== null || cancelThisOccurrence || !!pattern || !!occurrenceClock} onChange={(change) => setEditOccurrenceDetails(change.target.checked)} />
                 Chỉnh sửa tiêu đề và mô tả
               </label>
+              {!event.is_all_day && event.start_local && (
+                <label className={styles.responseForm + " " + styles.occurrenceToggle}>
+                  <input type="checkbox" checked={!!occurrenceClock} disabled={pending !== null || cancelThisOccurrence || editOccurrenceDetails || !!pattern}
+                    onChange={change => setOccurrenceClock(change.target.checked
+                      ? { start: event.start_local!.slice(11, 16), end: event.end_local?.slice(11, 16) ?? null }
+                      : null)} />
+                  Đổi giờ lặp
+                </label>
+              )}
+              <label className={styles.responseForm + " " + styles.occurrenceToggle}>
+                <input type="checkbox" checked={!!pattern}
+                  disabled={pending !== null || cancelThisOccurrence || editOccurrenceDetails || !!occurrenceClock}
+                  onChange={change => {
+                    setOccurrenceScope(change.target.checked ? "this_and_following" : "this_occurrence");
+                    setPattern(change.target.checked ? { frequency: "weekly", interval: 1, count: 0 } : null);
+                  }} />
+                Đổi quy tắc lặp
+              </label>
+              {occurrenceClock && (
+                <>
+                  <label className={styles.responseForm}>
+                    Giờ bắt đầu mới
+                    <input type="time" value={occurrenceClock.start} disabled={pending !== null}
+                      onChange={change => setOccurrenceClock({ ...occurrenceClock, start: change.target.value })} />
+                  </label>
+                  {occurrenceClock.end !== null && (
+                    <label className={styles.responseForm}>
+                      Giờ kết thúc mới
+                      <input type="time" value={occurrenceClock.end} disabled={pending !== null}
+                        onChange={change => setOccurrenceClock({ ...occurrenceClock, end: change.target.value })} />
+                    </label>
+                  )}
+                  <p>Giữ múi giờ {event.time_zone} và số đêm. Khi đổi giờ mùa hè, giờ không tồn tại sẽ
+                    {event.recurrence_rule.dstGapPolicy === "shift_forward" ? " dịch về sau theo khoảng chuyển giờ" : " bị bỏ qua"}.
+                    Giờ lặp lại dùng lần {event.recurrence_rule.dstFoldPolicy === "later" ? "sau" : "đầu"}.</p>
+                </>
+              )}
               {editOccurrenceDetails && (
                 <>
                   <label className={styles.responseForm}>
@@ -731,16 +990,58 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
                 Phạm vi thay đổi
                 <select
                   value={occurrenceScope}
-                  disabled={(!cancelThisOccurrence && !editOccurrenceDetails) || pending !== null}
+                  disabled={(!cancelThisOccurrence && !editOccurrenceDetails && !pattern && !occurrenceClock) || pending !== null}
                   onChange={(change) => setOccurrenceScope(change.target.value as typeof occurrenceScope)}
                 >
-                  <option value="this_occurrence">Chỉ occurrence này</option>
+                  <option value="this_occurrence" disabled={!!pattern}>Chỉ occurrence này</option>
                   <option value="this_and_following">Occurrence này và các lần sau</option>
                   <option value="entire_series">Cả chuỗi</option>
                 </select>
               </label>
+              {pattern && anchor && (
+                <PatternFields event={event} pattern={pattern} anchor={anchor} cutoff={event.recurrence_rule.endDate}
+                  onChange={setPattern} disabled={pending !== null} />
+              )}
+              {preview && !stalePreview && (
+                <div aria-live="polite" role="group" aria-label="Ảnh hưởng của thay đổi">
+                  <strong>Ảnh hưởng trong phạm vi đã chọn</strong>
+                  <p>{preview.moved} lần đã dời · {preview.cancelled} lần đã hủy · {preview.edited} lần đã sửa riêng</p>
+                  <p>
+                    Bạn có {preview.reminders} lời nhắc đang chờ trong phạm vi này.{" "}
+                    {cancelThisOccurrence
+                      ? "Các lời nhắc của những lần bị hủy sẽ dừng."
+                      : pattern ? "Giữ lời nhắc cho những ngày gốc vẫn thuộc lịch mới."
+                      : editOccurrenceDetails
+                        ? "Sửa tiêu đề và mô tả không đổi giờ nhắc."
+                        : "Các lời nhắc đang chờ sẽ được tính lại theo lịch mới. Lần đã gửi sẽ không nhắc lại."}
+                  </p>
+                  <p>
+                    Liên kết bạn có thể xem gồm {preview.plans} kế hoạch hẹn, {preview.activities} hoạt động
+                    và {preview.references} mục nhật ký hoặc media. Dữ liệu nguồn và phản hồi tham gia được giữ lại.
+                  </p>
+                </div>
+              )}
+              {stalePreview && (
+                <div role="alert">
+                  Lịch hoặc dữ liệu liên quan đã thay đổi. Hãy tải lại để xem ảnh hưởng trước khi sửa.
+                  <button type="button" onClick={() => window.location.reload()}>Tải lại lịch</button>
+                </div>
+              )}
               {moveWarning && <ConflictWarning warning={moveWarning} zone={event.time_zone ?? "UTC"} />}
-              <button type="button" disabled={pending !== null || (!cancelThisOccurrence && !editOccurrenceDetails && !occurrenceStartDate) || (editOccurrenceDetails && !occurrenceTitle.trim())} onClick={() => void saveOccurrence()}>
+              {occurrenceClock && (
+                <p role="status">Chỉ thay giờ trong phạm vi đã chọn, kể cả giờ đã sửa riêng. Giữ nguyên ngày đã dời,
+                  các lần đã hủy và nội dung. Hệ thống kiểm tra trùng giờ cho tối đa 12 lần lặp.</p>
+              )}
+              {(cancelThisOccurrence || editOccurrenceDetails) && (
+                <p role="status">
+                  {occurrenceScope === "this_occurrence"
+                    ? "Phạm vi là lần lặp đang mở."
+                    : occurrenceScope === "this_and_following"
+                      ? "Phạm vi bắt đầu từ lần đang mở. Các lần trước không đổi; sửa tiêu đề hoặc mô tả trước đó trong phạm vi sẽ bị thay thế. Ngày đã dời hoặc hủy vẫn giữ nguyên."
+                      : "Phạm vi là toàn bộ chuỗi. Thay đổi tiêu đề hoặc mô tả đã lưu cho từng lần sẽ bị thay thế; ngày đã dời hoặc hủy vẫn giữ nguyên."}
+                </p>
+              )}
+              <button type="button" disabled={!preview || stalePreview || invalidPattern || pending !== null || (!!occurrenceClock && (!occurrenceClock.start || occurrenceClock.end === "")) || (!cancelThisOccurrence && !editOccurrenceDetails && !pattern && !occurrenceClock && !occurrenceStartDate) || (editOccurrenceDetails && !occurrenceTitle.trim())} onClick={() => void saveOccurrence()}>
                 {pending === "occurrence" ? "Đang lưu…" : moveWarning ? "Vẫn dời lịch" : "Lưu thay đổi occurrence"}
               </button>
             </section>

@@ -19,10 +19,12 @@ export default function EventDiaryReferences({
   eventId,
   eventVersion,
   canManage,
+  onChanged,
 }: {
   eventId: string;
   eventVersion: number;
   canManage: boolean;
+  onChanged?: () => void;
 }) {
   const [projection, setProjection] = useState<Projection>({ links: [], entries: [] });
   const [busy, setBusy] = useState(false);
@@ -62,6 +64,7 @@ export default function EventDiaryReferences({
         }),
       });
       if (!response.ok) throw new Error();
+      onChanged?.();
       await refresh();
       setStatus("Đã liên kết tham chiếu Nhật ký. Người xem chỉ thấy mục họ được phép đọc.");
     } catch {
@@ -82,6 +85,7 @@ export default function EventDiaryReferences({
         body: JSON.stringify({ commandId: crypto.randomUUID(), expectedVersion: item.linkVersion }),
       });
       if (!response.ok) throw new Error();
+      onChanged?.();
       await refresh();
       setStatus("Đã gỡ tham chiếu khỏi sự kiện. Nhật ký gốc được giữ nguyên.");
     } catch {

@@ -14,7 +14,7 @@ type Attachment = {
 };
 type PickerMedia = { id: string; title: string; mimeType: string };
 
-export default function EventMedia({ eventId, canManage }: { eventId: string; canManage: boolean }) {
+export default function EventMedia({ eventId, canManage, onChanged }: { eventId: string; canManage: boolean; onChanged?: () => void }) {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [photos, setPhotos] = useState<PickerMedia[]>([]);
   const [query, setQuery] = useState("");
@@ -86,6 +86,7 @@ export default function EventMedia({ eventId, canManage }: { eventId: string; ca
         await refresh().catch(() => undefined);
         return;
       }
+      onChanged?.();
       await refresh();
       setOpen(false);
       setStatus("Ảnh được liên kết. Mỗi người chỉ thấy ảnh họ có quyền đọc.");
@@ -106,6 +107,7 @@ export default function EventMedia({ eventId, canManage }: { eventId: string; ca
         body: JSON.stringify({ action: "revoke", commandId: crypto.randomUUID(), usageId, confirmed: true }),
       });
       if (!response.ok) throw new Error();
+      onChanged?.();
       await refresh();
       setStatus("Đã gỡ liên kết ảnh khỏi sự kiện.");
     } catch {

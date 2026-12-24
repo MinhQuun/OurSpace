@@ -4,13 +4,35 @@ import { coupleCalendarHttpHandler } from "@/server/couple-calendar/couple-calen
 
 export const runtime = "nodejs";
 
-export async function DELETE(request: NextRequest, context: { params: Promise<{ linkId: string }> }) {
-  const { linkId } = await context.params;
+export async function GET(request: NextRequest, context: { params: Promise<{ eventId: string; linkId: string }> }) {
+  const { eventId, linkId } = await context.params;
   const auth = authRuntime();
   return coupleCalendarHttpHandler({
     origin: auth.origin,
     sessions: auth.sessions,
     budgets: auth.pairing,
     calendar: auth.calendar,
-  }).DELETE_SOURCE_LINK(request, linkId);
+  }).GET_SOURCE_LINK(request, eventId, linkId);
+}
+
+export async function PATCH(request: NextRequest, context: { params: Promise<{ eventId: string; linkId: string }> }) {
+  const { eventId, linkId } = await context.params;
+  const auth = authRuntime();
+  return coupleCalendarHttpHandler({
+    origin: auth.origin,
+    sessions: auth.sessions,
+    budgets: auth.pairing,
+    calendar: auth.calendar,
+  }).PATCH_SOURCE_LINK(request, eventId, linkId);
+}
+
+export async function DELETE(request: NextRequest, context: { params: Promise<{ eventId: string; linkId: string }> }) {
+  const { eventId, linkId } = await context.params;
+  const auth = authRuntime();
+  return coupleCalendarHttpHandler({
+    origin: auth.origin,
+    sessions: auth.sessions,
+    budgets: auth.pairing,
+    calendar: auth.calendar,
+  }).DELETE_SOURCE_LINK(request, eventId, linkId);
 }

@@ -1,7 +1,7 @@
 ---
 id: OS-W9FQ84
 title: Stage06.12 — M05 Event edit, cancel, restore, history, and unlink
-status: in-progress
+status: done
 priority: high
 labels:
   - stage06
@@ -16,7 +16,8 @@ labels:
   - desktop
   - mobile
 createdAt: '2026-12-21T04:09:17.899Z'
-updatedAt: '2026-12-22T09:57:01.402Z'
+updatedAt: '2026-12-23T13:25:42.390Z'
+completedAt: '2026-12-23T13:25:42.390Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -41,11 +42,11 @@ Complete P0 canonical Event lifecycle and safe integration link handling. Implem
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Authorized owner/editor can version and edit Event details/time with stale-write conflict handling; private defaults and server ACL are enforced.
-- [ ] #2 Cancel, soft-delete, restore and series-level actions require explicit scope/confirmation, retain source-link safety and avoid cascade deletes.
-- [ ] #3 History records actor, version and lifecycle transitions with access filtering; Trash retention and restore comply with shared platform policy.
-- [ ] #4 Unlink from M03/M04 is explicit and preserves both canonical sources; canceling an Event does not mark a Plan/Activity complete or erase origin data.
-- [ ] #5 Desktop/mobile E2E and fresh PostgreSQL checks cover owner/editor/invitee/partner/unrelated/revoked rights, retries, conflicts, restore and unlink races.
+- [x] #1 Authorized owner/editor can version and edit Event details/time with stale-write conflict handling; private defaults and server ACL are enforced.
+- [x] #2 Cancel, soft-delete, restore and series-level actions require explicit scope/confirmation, retain source-link safety and avoid cascade deletes.
+- [x] #3 History records actor, version and lifecycle transitions with access filtering; Trash retention and restore comply with shared platform policy.
+- [x] #4 Unlink from M03/M04 is explicit and preserves both canonical sources; canceling an Event does not mark a Plan/Activity complete or erase origin data.
+- [x] #5 Desktop/mobile E2E and fresh PostgreSQL checks cover owner/editor/invitee/partner/unrelated/revoked rights, retries, conflicts, restore and unlink races.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -104,5 +105,29 @@ Stage 06.15 local source-link contract (worktree based on pushed `1bdcb14e632697
 
 
 Exact-source Quality follow-up for 06.15 source-link checkpoint: commit 6555a3a9b92d7162eeab1b4021822ef9bb042ed0 was pushed to origin/master. Manual Quality #745 passed successfully on exact run head SHA 6555a3a9b92d7162eeab1b4021822ef9bb042ed0: full PostgreSQL integration, recovery artifact drill, Calendar authenticated desktop/mobile E2E, responsive suites, runtime and auth checks. Run: https://github.com/MinhQuun/OurSpace/actions/runs/51023307626. This verifies the source-link checkpoint only; the task remains in-progress with all AC unchecked because source UI/cancel/sync semantics, strict recurrence split mapping, broad ACL/race matrix, complete lifecycle coverage, and independent review remain open. Stage 06 remains IN_PROGRESS.
+
+
+
+
+
+06.20 full authenticated M05 browser regression on 0307 source: `e2e/couple-calendar/` passed 18/18 desktop/mobile, including lifecycle cancel, history, Trash/restore, source links, search/export, attendance, recurrence, reminders, conflicts and preferences. The consolidated lifecycle scenario splits independent owner/editor actions across its two authenticated sessions so the intended 120 Calendar reads per minute per account remains under policy. PostgreSQL M05 passed 11/11. Broader source-driven M03/M04 sync, full concurrency/revoke matrix, independent review and exact-source Quality remain open; task stays in progress.
+
+
+
+06.20 exact-source follow-up: full authenticated Calendar E2E passed 18/18 desktop/mobile after splitting independent lifecycle actions across the existing two authenticated actor sessions; the 120-read/minute policy is unchanged. Latest source 8de44b2ab2a8b988f9ab1f1fbdc0cd89c59f16cb is pushed. Exact-source Quality #755 (run 51236882065) is pending with no jobs started yet. Task ACs remain open: M03/M04 unlink/sync semantics, complete role/race acceptance and independent review are outstanding.
+
+06.21 on 529910a710beda687d3c3dd6140ebbfe288bf894. AC1 reviewed by lifecycle_review. Migration 0308 merges independent fields under row lock and rejects overlapping time edits, stale completion and drafts crossing Trash. Uses immutable revision location at restore. Replay returns the original committed version. UI pins draft version and shows latest values on 409. Fresh PostgreSQL M05 11/11 including restore, editor and stale writes. Authenticated Calendar desktop + Pixel 7 20/20 including 409 and revoked editor denial. Build, lint, typecheck, requirements 18/18 and Vitest 336/336 with 3 workers passed. Initial parallel run timed out in 2 media/storage tests. AC2–5 await REV-0044..0046, explicit M03/M04 unlink and race coverage. Quality #755 passed on prior code and #756 is on the docs base only.
+
+06.22 trên a3e599581b2706586e2dd47abe6f2256d8c2a3ff. Reviewer recurrence_review chấp nhận REV-0044, REV-0047, REV-0048 sau khi đọc lại thay đổi. Migration 0309 chặn hủy chuỗi bằng lệnh Event đơn, dùng phiên bản chuỗi cho outbox, ghi đúng editor và kiểm tra lại quyền khi nhận lệnh cũ. PostgreSQL 1/1, Calendar lifecycle desktop và Pixel 7 2/2, Vitest M05 70/70, lint, typecheck và build đạt. Lệnh hủy từ mốc được gửi lại nguyên vẹn trả 200, thay ngày hoặc mã lệnh trả 400. Sau thu hồi quyền trả 403. AC2–5 còn mở cho REV-0045..0046, liên kết M03/M04 và tranh chấp khi gỡ.
+
+06.24 trên `3de21b9db1014cdb93fb8fbdcfec9b39655e7103`. Reviewer lifecycle_review đã kiểm tra lại REV-0045 và REV-0052. Migration 0311 giữ liên kết qua Trash và Restore, gỡ sau purge thủ công hoặc hết hạn, giải phóng tham chiếu ảnh M02 và giữ nguyên dữ liệu M01 đến M04. Migration 0312 kiểm tra đúng mã sự kiện, mã liên kết và quyền nguồn kể cả khi gửi lại. Migration 0313 khóa trạng thái không gian chung trước khi ghi. Chủ sở hữu và editor còn được đọc trong thời gian đóng băng nhưng không thể hủy hoặc gỡ liên kết. PostgreSQL M05 12/12 trên 314 migration, gồm hai giao dịch chạy đồng thời, một thông báo gỡ cho mỗi liên kết và từ chối lệnh runtime sau Trash. Playwright source-links 6/6 trên desktop và Pixel 7. Đã xác minh AC2 và AC4 của OS-W9FQ84. AC3 và AC5 chờ lịch sử, rà soát và kiểm tra cuối.
+
+
+
+06.25 history acceptance reconciled: AC3 is satisfied by migration 0314’s normalized history projection and role-filtered reads for Event, RSVP, grants, series and M03/M04 links, including legacy Event audit registration and restore location normalization. `Docs/ReviewFindings/History/2026-12-23.md` records lifecycle_review recheck of REV-0046 as VERIFIED_FIXED on `e3f7eb8bcf6a368ca26da36aba250926e502b705`; REV-0045 independently verifies M10 Trash/purge/restore retention safety. AC3 checked; AC5 remains open for the full desktop/mobile role and race matrix.
+
+06.28 trên nền c1510db1f2aefd7d528d89bb9bef6be9a7cecaa0 (Quality #767 đạt 40/40 trước thay đổi). Ca M05 lifecycle checks access at each role trong calendar.spec.ts đạt 2/2 desktop và Pixel 7. Hai phiên đăng nhập kiểm tra quyền trước và sau ghép đôi, lời mời, RSVP, quyền editor, từ chối sau thu hồi kể cả replay, gộp trường độc lập, tranh chấp ngày, gỡ liên kết đồng thời chỉ ghi một outbox, khôi phục lặp và bản nháp cũ. M10 0073 trả 409 như nhau cho mục không thuộc người gọi và mục không tồn tại. Kiểm tra lại version tài nguyên sau Restore trước khi revoke. PostgreSQL M05 mới đạt 13/13. lifecycle_review rà soát mã và chấp nhận AC5 với các kết quả này. Lint, typecheck, build, Vitest 340/340 và requirements 18/18 đạt.
+
+06.28 kiểm tra cuối tại máy trên bản build mới và DB tổng hợp riêng. Cả bộ Calendar có đăng nhập đạt 26/26 (13 desktop Chromium và 13 Pixel 7). Đã đối chiếu 5/5 tiêu chí với review độc lập. Đồng bộ từ nguồn M03/M04 tiếp tục theo OS-MJG8JT. Quality của commit chứa ca mới sẽ chạy sau khi push.
 <!-- SECTION:NOTES:END -->
 

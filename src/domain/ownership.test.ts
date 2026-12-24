@@ -32,4 +32,39 @@ describe("canonical domain boundaries", () => {
       canonicalOwner({ type: "toString", id: "id" } as unknown as ResourceRef),
     ).toThrow();
   });
+  it("keeps M06 goals/tasks, M09 interaction and M10 identity out of M05 ownership", () => {
+    for (const type of ["wish", "goal", "task", "milestone"] as const) {
+      expect(() => assertCanonicalWriter("M06", { type, id: "id" })).not.toThrow();
+      expect(() => assertCanonicalWriter("M05", { type, id: "id" })).toThrow();
+      expect(() => assertCanonicalWriter("M09", { type, id: "id" })).toThrow();
+    }
+    for (const type of ["calendar_event", "anniversary"] as const) {
+      expect(() => assertCanonicalWriter("M05", { type, id: "id" })).not.toThrow();
+      expect(() => assertCanonicalWriter("M06", { type, id: "id" })).toThrow();
+      expect(() => assertCanonicalWriter("M09", { type, id: "id" })).toThrow();
+      expect(() => assertCanonicalWriter("M10", { type, id: "id" })).toThrow();
+    }
+    for (const type of ["comment", "reaction"] as const) {
+      expect(() => assertCanonicalWriter("M09", { type, id: "id" })).not.toThrow();
+      expect(() => assertCanonicalWriter("M05", { type, id: "id" })).toThrow();
+      expect(() => assertCanonicalWriter("M06", { type, id: "id" })).toThrow();
+    }
+    for (const type of ["account", "profile", "space", "permission", "notification"] as const) {
+      expect(() => assertCanonicalWriter("M10", { type, id: "id" })).not.toThrow();
+      expect(() => assertCanonicalWriter("M05", { type, id: "id" })).toThrow();
+      expect(() => assertCanonicalWriter("M06", { type, id: "id" })).toThrow();
+    }
+  });
+  it("keeps M08 Reveal/Opened ownership separate from M05 Anniversary and RSVP", () => {
+    for (const type of ["moment", "letter", "surprise", "capsule"] as const) {
+      expect(canonicalOwner({ type, id: "id" })).toBe("M08");
+      expect(() => assertCanonicalWriter("M08", { type, id: "id" })).not.toThrow();
+      expect(() => assertCanonicalWriter("M05", { type, id: "id" })).toThrow();
+      expect(() => assertCanonicalWriter("M09", { type, id: "id" })).toThrow();
+    }
+    expect(canonicalOwner({ type: "anniversary", id: "id" })).toBe("M05");
+    expect(() =>
+      assertCanonicalWriter("M08", { type: "anniversary", id: "id" }),
+    ).toThrow();
+  });
 });

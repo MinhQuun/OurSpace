@@ -1,5 +1,42 @@
 # OUR SPACE — INDEPENDENT REVIEW FINDINGS
 
+**06.42 · Stage 06 DONE** · Final M05 source `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` on `master`. [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed all 40 steps including job completion. Knowns 22/22 tasks done, 89/89 criteria checked. REV-0037–0055 VERIFIED_FIXED. No open implementation or review items.
+
+## 2026-12-24 — M05 review through 06.41
+
+Independent reviewer `capsule_review` accepted the Capsule and Anniversary reminder corrections, then rechecked Anniversary write authorization (REV-0054) and atomic source linking (REV-0055). All 19 Stage 06 entries in the findings table are VERIFIED_FIXED. See [review history](ReviewFindings/History/2026-12-24.md), [audit](ReviewFindings/Stage-06-P0-Gap-Audit.md) and [test evidence](BuildReports/Stage-06-Couple-Calendar.md).
+
+### Earlier review checkpoints
+
+## 2026-12-24 — Stage 06.37 M05 integration test recheck
+
+On a fresh synthetic database with migrations, seed data and least-privilege runtime-role provisioning, authenticated Calendar E2E passed 38/38 (19 desktop, 19 mobile). Unit tests passed 354/354, requirements 18/18, and selected M05 PostgreSQL integration 18/18 in 274.4s. Typecheck, targeted ESLint, Python compile and diff check passed. Contract DB/E2E assertions now require the actual `special_moments.secret_surprises` table while preserving denial of unrelated schemas and no M08 reminder leakage. Tests cover commit `a37ad25ad3c8290eb25cb71d5e6be6dad564c236`, fast-forward pushed to origin/master. Exact-SHA Quality #773 passed all workflow jobs, including full E2E, full `npm run test:db`, and authenticated Calendar desktop/mobile E2E: https://github.com/MinhQuun/OurSpace/actions/runs/51520241375. `OS-0PVXTE` remains BLOCKED/AC2 open: no real M08 Time Capsule lifecycle exists to test AC-M05-61. No finding status changed; no independent review is claimed.
+
+
+
+## 2026-12-24 — Stage 06.36 M08 Secret Surprise prerequisite evidence
+
+- A bounded Secret Surprise reveal contract is now testable against an M05 Anniversary: private/Secret defaults, trusted PostgreSQL reveal time, idempotent reveal/cancel, no auto Opened state, source-ACL-filtered Anniversary date, and current M08 grant checks. Synthetic PostgreSQL passed 2/2; authenticated desktop/mobile E2E passed 2/2 over direct URL, list, M05 Month/Week/Day/Agenda/Upcoming/Search, reveal and revoke. Typecheck, targeted lint and build passed.
+- Knowns `OS-9FD6BT` is DONE for this limited prerequisite. This is implementation evidence, not an independent security review, and no existing REV finding status changed. `OS-0PVXTE` remains BLOCKED with AC2 open because approved AC-M05-61 requires a Time Capsule before Scheduled Reveal; this slice implements Secret Surprise only. Stage 06 remains IN_PROGRESS.
+- The working tree is based on `82f3406b71997da834d0e43b63b7392b3227cd58`; this source/report checkpoint is not committed and the latest Quality #772 PASS is on an earlier SHA. No Quality PASS is claimed for the new source yet.
+
+## 2026-12-24 — Stage 06.32 M05 reminders, source schedule sync và hợp đồng liên module
+
+- M05 bổ sung migration 0320 và UI/route cho hợp đồng lịch nguồn M03/M04 (propose/apply/keep/confirm, pending/conflict, history); `OS-MJG8JT` AC3 đạt trên kiểm thử hợp đồng PostgreSQL và E2E desktop/mobile. Các module ứng dụng M03/M04 không có trong checkout; kiểm thử dùng resource tổng hợp và xác nhận không tạo Event trùng, giữ nguyên trạng thái/phiên bản nguồn và hiển thị rõ lỗi đồng bộ.
+- `OS-4GVD4C` AC2 đạt: nhắc lịch idempotent theo người nhận/config/occurrence, kiểm tra lại ACL Event/nguồn khi dispatch, payload chung không chứa nội dung nguồn và không có bề mặt M08; thu hồi/đóng băng hủy cấu hình, ẩn thông báo và không replay.
+- `OS-0PVXTE` AC3 đạt: kiểm kê M06/M08/M09/M10 xác nhận không có bảng/hàm M06/M08/M09, M10 bị từ chối, chính sách M05 chỉ viewer/editor, `commenter` bị từ chối, liên kết chéo bị từ chối 42501 không để lại dấu vết, grant/revoke/replay/phiên bản cũ, đóng băng và hết hạn ân hạn hoạt động đúng trên API/UI. AC2 vẫn OPEN: không có M08 app/schema/API reveal hoặc dữ liệu Special Moment để kiểm tra trước/sau reveal và sau thu hồi.
+- Recheck 2026-12-24: exact source/document checkpoint `d1523916688c37936c5e049d66451522826db2ff` is on GitHub `master`. Quality #772 passed on this exact SHA after retrying its failed Photobook E2E job; Calendar authenticated desktop/mobile passed 38/38, full `test:db` passed, and all 40 required verify steps succeeded. Quality #771 passed on previous docs SHA `8dd7fb229588a6060a7aed7a36161e435d7e5240`. REV-0037 through REV-0053 remain VERIFIED_FIXED; no finding status changed in this recheck. `OS-0PVXTE` remains BLOCKED with AC2 open because the actual M08 reveal source contract and synthetic fixture are still absent. Stage 06 remains IN_PROGRESS.
+
+## 2026-12-23 — Rà soát lịch lặp và vòng đời sự kiện
+
+Reviewer `lifecycle_review` chấp nhận cách xử lý AC-M05-66 đến 68 trên Event đơn sau khi sửa trường hợp Restore. PostgreSQL đạt 11/11 và Playwright đạt 20/20. OS-W9FQ84 đạt AC1.
+
+Đã xác minh HEAD và `origin/master` tại `4f4d66cb9917b65220066daa773e2d0ac3ebb344`. [Quality #770](https://github.com/MinhQuun/OurSpace/actions/runs/51348515930) đã được kích hoạt thủ công trên đúng SHA và đang chờ. [Quality #769](https://github.com/MinhQuun/OurSpace/actions/runs/51346396655) đang chạy trên đúng SHA sau khi kích hoạt thủ công.
+
+06.31 · M05 D11 · P0-M05-04 · AC-M05-34–40. `recurrence_review` chấp nhận AC3 sau khi rà soát lại mã và bằng chứng. REV-0051 chuyển sang VERIFIED_FIXED. Thay quy tắc từ ngày gốc hoặc từ một mốc xác định giữ nguyên mã sự kiện, lịch sử trước mốc, các phản hồi, ngoại lệ và liên kết. Ngày bị loại khỏi lịch sẽ dừng nhắc. Ngoại lệ áp dụng lại khi ngày gốc trở lại, lời nhắc đã tắt không tự bật.
+
+Stage 06 đang thực hiện. Knowns đã đóng 15/18 task. Còn `OS-4GVD4C` (quyền khi nhắc lịch), `OS-MJG8JT` (đồng bộ M03/M04) và `OS-0PVXTE` (quyền đọc nội dung liên kết). [Hồ sơ ngày 23/12](ReviewFindings/History/2026-12-23.md).
+
 ## 2026-12-23 — Stage 06.18 M02 media-reference checkpoint
 
 - Local M05 implementation adds a current-ACL Event media projection and Event Detail link/unlink using M02's existing `event` usage contract. Focused PostgreSQL passed 1/1; the complete M05 PostgreSQL selection passed 10/10; authenticated source-links desktop/mobile E2E passed 4/4 on a fresh synthetic database. Lint, typecheck, unit (334/334), requirements (18/18) and build (122 routes) passed.
@@ -8,7 +45,7 @@
 ## 2026-12-23 — Stage 06.19 M01 Diary-reference checkpoint
 
 - Local migration 0306 and Event Detail projection use M01 `browse_diary` for current visibility. The UI shows only title/date, links by reference, and unlinks without deleting Diary/Event. Focused PostgreSQL passed 1/1, all M05 PostgreSQL tests passed 11/11, authenticated source-links desktop/mobile passed 6/6, unit 336/336, requirements 18/18, lint/typecheck and build 122 routes passed.
-- The E2E caught and verified a date-only timezone serialization fix. `OS-0PVXTE` AC1 is checked; M08 reveal AC2 and cross-module audit AC3 remain open. This is local implementation/test evidence, not independent acceptance. No REV status changes. Source is uncommitted and exact-source Quality has not run.
+- The E2E caught and verified a date-only timezone serialization fix. `OS-0PVXTE` AC1 is checked; M08 reveal AC2 and cross-module audit AC3 remain open. Commit `66eab9a292168112101c0764435a80e5a41292f9` is pushed; exact-source Quality #753 is pending (https://github.com/MinhQuun/OurSpace/actions/runs/51231611198). This is local implementation/test evidence, not independent acceptance. No REV status changes.
 
 ## 2026-12-22 — Stage 06 review
 
@@ -146,6 +183,18 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 | REV-0041 | Agenda cannot select seven days | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
 | REV-0042 | Edited and recurring times skip conflict checks | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
 | REV-0043 | Editing a timed Event can lose its end date | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-22.md) |
+| REV-0044 | Hủy ở trang một lần lặp có thể hủy cả chuỗi mà chưa chọn phạm vi | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0045 | Liên kết còn hoạt động sau khi xóa vĩnh viễn Event | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0046 | Mở lại Event không tải lịch sử và thiếu tác nhân | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0047 | Hủy một lần rồi hủy cả chuỗi có thể trùng khóa outbox và ghi sai tác nhân | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0048 | Gửi lại lệnh hủy từ một mốc bị từ chối | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0049 | Ngày kết thúc có thể đứng trước ngày đầu và truy vấn ngắn vẫn duyệt từ đầu chuỗi | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0050 | Chuyển giờ mùa hè có thể làm mất hoặc lệch lần lặp | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0051 | Chỉnh sửa theo phạm vi chưa áp dụng đủ ngày giờ và quy tắc | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0052 | Còn quyền ghi vào sự kiện chung sau khi ngắt kết nối | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0053 | Hàm SQL legacy có thể khôi phục occurrence đã hủy | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0054 | Anniversary editor replay after revoke and write during disconnect | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-24.md) |
+| REV-0055 | Separate create and link requests can leave an orphan Event | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-24.md) |
 
 ## Nhật ký review
 
@@ -174,3 +223,29 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 - Re-read the Photobook dirty-state reporting and refresh/navigation paths. Compared pending-command retry guards for layout, transform, layer state, image crop, text, typography, background, shape style and element creation. REV-0034 is specific to layout; adjacent retry handlers exempt pending state during retry.
 - Cross-checked Calendar Week, Day and Agenda date ranges, overnight event selection and timezone display against the M05 BRD. Traced Event Detail invite/RSVP through authenticated HTTP handlers to attendance SQL. The visible date ranges fit the database query bound, and the RSVP write checks the actor's invitation and current event readability. No additional confirmed issue emerged from this pass.
 - These extra paths received static review. The prior isolated Chromium reproduction and unit/typecheck results are listed in Review History. No full application E2E or database-backed suite was run here.
+
+
+## 2026-12-23 — Stage 06.20 M05 outbox link identity regression
+
+- Search/export E2E exposed `outbox_source_module_source_id_source_revision_event_type_key` collisions when two different linked resources belonged to one Event. Migration 0307 keys each M05 link/unlink outbox row by its reference ID; Event audit resource identity remains unchanged.
+- PostgreSQL M05 passed 11/11 and authenticated desktop/mobile search/source-link E2E passed 8/8. The regression now asserts separate outbox records for two links and two unlinks on one Event. This is local verification; Stage 06 findings and task families remain open pending their actual M03/M04 source-sync contracts, M08 reveal support, independent review, and exact-source Quality.
+
+
+- Push follow-up: `9892f18992755879b4ebb63e76e4f2a0500e3034` is verified on GitHub master. Exact-source Quality #754 is queued behind #753: https://github.com/MinhQuun/OurSpace/actions/runs/51234001376. Stage 06 remains open.
+
+
+## 2026-12-23 — Full M05 browser regression and request-budget fixture
+
+- The complete authenticated Calendar suite initially hit the existing 120 reads/minute per-account budget in one long combined lifecycle test. The test now assigns separate Trash/restore and editor cancel/history work to its existing second authenticated actor. Product rate limits remain unchanged. Full Calendar desktop/mobile E2E passed 18/18; full M05 PostgreSQL passed 11/11; unit 336/336, requirements 18/18, lint, typecheck and production build (122 routes) passed.
+- Quality #754 is still queued on `9892f18992755879b4ebb63e76e4f2a0500e3034`; this small E2E-only adjustment will need a new exact-source run after push. Stage 06 remains open.
+
+## 2026-12-23 — Stage 06 exact-source E2E fixture checkpoint
+
+- Commit `8de44b2ab2a8b988f9ab1f1fbdc0cd89c59f16cb` is pushed and verified on GitHub master. Exact-source Quality #755 is pending on this SHA; GitHub has not started its jobs yet. Quality #753 remains in progress on the earlier `66eab9a…` SHA, and #754 is queued on `9892f189…`.
+- Local authenticated full Calendar E2E passed 18/18 across desktop and Pixel 7 after the fixture split. The `calendar_event_read=120/60s` application policy is unchanged. This is implementation evidence only: no finding status changed, and M08 reveal, M03/M04 sync contracts, independent review, and broader M05 acceptance remain open.
+
+Đã đẩy `a3e599581b2706586e2dd47abe6f2256d8c2a3ff` lên master và xác minh SHA đầy đủ bằng git ls-remote. [Quality #757](https://github.com/MinhQuun/OurSpace/actions/runs/51253202135) đang chờ chạy trên đúng commit.
+
+Đã đẩy `a0cef65a09aabfccc1e6de07ebbc9ecb44368e65` lên master và xác minh SHA bằng git ls-remote. [Quality #758](https://github.com/MinhQuun/OurSpace/actions/runs/51254014575) đang chờ chạy trên commit này. GitHub đã hủy #757 khi có lượt chạy mới cùng nhánh.
+
+Đã đẩy `3de21b9db1014cdb93fb8fbdcfec9b39655e7103` lên master và xác minh SHA bằng git ls-remote. [Quality #759](https://github.com/MinhQuun/OurSpace/actions/runs/51255084244) đang chờ chạy trên commit này. GitHub đã hủy #758 trong khi #756 vẫn chạy.

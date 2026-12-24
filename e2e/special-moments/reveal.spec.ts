@@ -1,0 +1,109 @@
+import { expect, test } from "@playwright/test";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { Pool } from "pg";
+
+test("Secret Surprise stays hidden in M05 views until reveal and follows current grant access", async ({ browser, page, context }) => {
+  const db = new Pool({
+    host: "127.0.0.1", port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 1,
+  });
+  const accounts = [randomUUID(), randomUUID()];
+  const sessions = [randomUUID(), randomUUID()];
+  const tokens = accounts.map(() => randomBytes(32).toString("base64url"));
+  const hashes = tokens.map((token) => createHash("sha256").update(token).digest("hex"));
+  const partner = await browser.newContext({ viewport: page.viewportSize()! });
+  const recipientPage = await partner.newPage();
+  const origin = "http://127.0.0.1:3103";
+  let surpriseId = "";
+  try {
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')", accounts);
+    for (let index = 0; index < 2; index++) {
+      await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')", [sessions[index], accounts[index], hashes[index]]);
+      await [context, partner][index].addCookies([{
+        name: "ourspace_session", value: `${sessions[index]}:${tokens[index]}`, url: origin,
+        httpOnly: true, sameSite: "Lax",
+      }]);
+    }
+    const invitation = randomUUID(), space = randomUUID();
+    await db.query("BEGIN");
+    await db.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, accounts[0], randomBytes(32).toString("hex")]);
+    await db.query("UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1", [invitation, accounts[1]]);
+    await db.query("UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+    await db.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
+    await db.query("INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, ...accounts]);
+    await db.query("COMMIT");
+
+    const anniversary = await db.query<{ id: string }>(
+      "SELECT app_internal.register_anniversary($1,$2,'Shared linked Anniversary','relationship','2028-05-01','Asia/Ho_Chi_Minh',true,'feb_28','elapsed') AS id",
+      [hashes[0], randomUUID()],
+    );
+    await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
+      [randomUUID(), anniversary.rows[0].id, accounts[0], accounts[1], space]);
+
+    const scheduled = await context.request.post(`${origin}/api/special-moments/surprises`, {
+      headers: { origin },
+      data: {
+        commandId: randomUUID(), id: randomUUID(), recipientId: accounts[1],
+        anniversaryId: anniversary.rows[0].id,
+        title: "Private M08 Secret Surprise", content: "M08 protected reveal content",
+        revealAt: "2099-05-01T15:30:00Z", timezone: "America/New_York", mode: "secret",
+      },
+    });
+    expect(scheduled.status(), JSON.stringify(await scheduled.json())).toBe(201);
+    surpriseId = ((await scheduled.json()) as { surprise: { id: string } }).surprise.id;
+    expect((await db.query("SELECT count(*)::text AS count FROM account_platform.resource_grants WHERE resource_id=$1 AND revoked_at IS NULL", [anniversary.rows[0].id])).rows[0].count).toBe("1");
+
+    expect((await partner.request.get(`${origin}/api/special-moments/surprises/${surpriseId}`)).status()).toBe(403);
+    expect(((await (await partner.request.get(`${origin}/api/special-moments/surprises`)).json()) as { surprises: unknown[] }).surprises).toEqual([]);
+    await recipientPage.goto(`/special-moments/surprises/${surpriseId}`);
+    await expect(recipientPage.getByRole("heading", { name: "Khoảnh khắc hiện không khả dụng" })).toBeVisible();
+    await expect(recipientPage.locator("body")).not.toContainText("Private M08 Secret Surprise");
+    await expect(recipientPage.locator("body")).not.toContainText("M08 protected reveal content");
+    for (const path of ["/calendar", "/calendar/week", "/calendar/day", "/calendar/agenda", "/calendar/upcoming"]) {
+      await recipientPage.goto(path);
+      await expect(recipientPage.locator("body")).not.toContainText("Private M08 Secret Surprise");
+      await expect(recipientPage.locator("body")).not.toContainText("M08 protected reveal content");
+      await expect(recipientPage.locator("body")).not.toContainText("2099");
+    }
+    const calendarSearch = await partner.request.post(`${origin}/api/calendar/search`, {
+      headers: { origin },
+      data: { query: "Private M08 Secret Surprise", from: "2099-05-01", through: "2099-05-02" },
+    });
+    expect(calendarSearch.status()).toBe(200);
+    const searchBody = JSON.stringify(await calendarSearch.json());
+    expect(searchBody).not.toContain("Private M08 Secret Surprise");
+    expect(searchBody).not.toContain("2099");
+
+    await db.query("UPDATE special_moments.secret_surprises SET reveal_at=clock_timestamp()-interval '1 second' WHERE id=$1", [surpriseId]);
+    const revealed = await partner.request.get(`${origin}/api/special-moments/surprises/${surpriseId}`);
+    expect(revealed.status()).toBe(200);
+    expect(await revealed.json()).toMatchObject({ surprise: {
+      title: "Private M08 Secret Surprise", content: "M08 protected reveal content", opened: false,
+      anniversary_date: "2028-05-01",
+    } });
+    await recipientPage.goto(`/special-moments/surprises/${surpriseId}`);
+    await expect(recipientPage.getByRole("heading", { name: "Private M08 Secret Surprise" })).toBeVisible();
+    await expect(recipientPage.getByText("M08 protected reveal content", { exact: true })).toBeVisible();
+
+    await db.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=$2 AND revoked_at IS NULL",
+      [anniversary.rows[0].id, accounts[1]]);
+    const sourceRevoked = await partner.request.get(`${origin}/api/special-moments/surprises/${surpriseId}`);
+    expect(sourceRevoked.status()).toBe(200);
+    expect(await sourceRevoked.json()).toMatchObject({ surprise: {
+      title: "Private M08 Secret Surprise", content: "M08 protected reveal content", anniversary_date: null,
+    } });
+
+    await db.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND revoked_at IS NULL", [surpriseId]);
+    const revoked = await partner.request.get(`${origin}/api/special-moments/surprises/${surpriseId}`);
+    expect(revoked.status()).toBe(403);
+    await recipientPage.goto(`/special-moments/surprises/${surpriseId}`);
+    await expect(recipientPage.getByRole("heading", { name: "Khoảnh khắc hiện không khả dụng" })).toBeVisible();
+  } finally {
+    if (surpriseId) await db.query("UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=$1 AND owner_id=$2", [surpriseId, accounts[0]]).catch(() => undefined);
+    await recipientPage.close();
+    await partner.close();
+    await db.end();
+  }
+});

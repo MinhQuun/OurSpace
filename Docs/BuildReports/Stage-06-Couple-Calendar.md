@@ -1,7 +1,115 @@
 # Stage 06 — M05 Couple Calendar
 
+**06.42 · Stage 06 DONE** · Final M05 source `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` on `master`. [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed all 40 steps including job completion. Knowns 22/22 tasks done, 89/89 criteria checked. REV-0037–0055 VERIFIED_FIXED. No open implementation or review items.
+
+## 06.42 — Final verification · 2026-12-24
+
+The [P0 audit](../ReviewFindings/Stage-06-P0-Gap-Audit.md) maps all eight families to AC-M05-01–75. Both Knowns labels returned the same 22 tasks. OS-JCBY15 AC5 closed after the integrated suite. The independent rechecks by `capsule_review` cover the final corrections in the [review history](../ReviewFindings/History/2026-12-24.md). Changes stop at Stage 06.
+
+The [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) checkout log recorded `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183`. The job passed lint, typecheck, 356 unit cases, 18 requirements cases, the artifact and repository audits, build, smoke tests, fresh migrations, seed, 138 database cases, the 91-table M05 recovery drill, 42 authenticated Calendar cases and the remaining shared gates. Local Playwright also included two linked Secret Surprise cases. All data was synthetic.
+
+### CI timing from job logs
+
+| Run | Job total | PostgreSQL | Photobook responsive | Calendar | Auth | Auth HTTP |
+|---|---:|---:|---:|---:|---:|---:|
+| [774](https://github.com/MinhQuun/OurSpace/actions/runs/51533242875/job/159264362148) | 26m38s | 12m39s | 4m26s | 1m48s | 1m55s | 1m59s |
+| [776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055/job/159302409860) | 32m16s | 15m30s | 5m09s | 2m24s | 2m08s | 2m26s |
+
+The failed #775 runner could not bind the local PostgreSQL port. #776 completed that step. Database tests consumed about 48% of #776. A candidate experiment is to shard the full database suite across isolated runners with separate PostgreSQL services and require the union of discovered tests to match the serial manifest. Keep recovery, full browser and auth checks mandatory. Compare repeated runs on the same SHA before adopting a change. These two jobs used different revisions and test counts. No workflow change or measured speedup is claimed.
+
+### Evidence boundary
+
+06.42 records only the reports and Knowns closure after the verified source. Resolve its SHA with `git log -1 --format=%H --fixed-strings --grep="Stage: 06.42"` and match the [branch Quality run](https://github.com/MinhQuun/OurSpace/actions/workflows/quality.yml?query=branch%3Amaster). The local post-push receipt is `.local/stage-06-verification.md`. The tracked evidence uses the source SHA to avoid referring to a commit inside its own content.
+
+Knowns task validation returned zero errors. Of 201 repository warnings, 20 apply to these tasks. Nineteen references point to tracked Markdown files outside the Knowns doc catalog and one task has requirement IDs without a linked spec. Both the [approved spec](../01_OURSPACE_MASTER_SPEC_APPROVED.md) and [M05 BRD](../02_OURSPACE_SOURCE_ARCHIVE/Docs/OUR_SPACE_M05_COUPLE_CALENDAR_BRD_V1.0.md) exist in Git. Generated task Markdown had trailing blank lines on creation. The application, migrations, tests and reports passed whitespace checks.
+
+## 06.41 — Add to Calendar · M05 D19 / P0-M05-07
+
+`POST /api/calendar/events` accepts a versioned `source` with `resourceId` and `version`. Migration 0325 creates a private Event and its Calendar link in one transaction. The active source and purpose identify a single link. An unchanged command returns the original identity after checking access. A competing add or stale source cannot leave a detached Event. Playwright verifies both a Date Plan and Activity using real resource rows, a proposed time change, visibility after revoke, cancellation and an unchanged source. This covers the Calendar side. The originating M03 and M04 applications are outside Stage 06.
+
+- `capsule_review` accepted the final lock ordering, stale-version response and competing-command tests. OS-YA23YE done, REV-0055 VERIFIED_FIXED. No review finding remains open.
+- `npm run lint`, `npm run typecheck`, `npm run build` passed after correcting a possibly undefined mock argument in the new test. `npx vitest run src/modules/couple-calendar/service.test.ts src/server/couple-calendar/couple-calendar-http.test.ts` passed 42/42. `npm test` initially passed 355/356 with a 5s private-storage timeout. `npm test -- --maxWorkers=4` passed 356/356 across 58 files with unchanged timeout and coverage. After the PostgreSQL jobs finished, an unmodified `npm test` on `bb6bb4c4` also passed 356/356 in 3.08s. `npm run test:requirements` passed 18/18.
+- `python scripts/integration_db.py -k test_m05_add_to_calendar` passed 1/1 in 18.411s. `python scripts/integration_db.py -k test_m05` passed 21/21 in 356.711s. `npm run test:db` passed 138/138 in 2055.787s plus realtime probes. Earlier local runs of 137 tests predated this regression.
+- `npx playwright test --config=playwright.media.config.ts e2e/couple-calendar/ e2e/special-moments/reveal.spec.ts --project=desktop --project=mobile` passed 44/44 in 3.6m on fresh migrated, seeded and provisioned `OURSPACE_E2E_DATABASE=ourspace_m05_final_0641_01`. Each project passed 21 Calendar cases and one Secret Surprise case. The focused `calendar.spec.ts -g "adds a Date Plan"` passed 2/2 on `ourspace_m05_0641_source_02`.
+- [Quality #774](https://github.com/MinhQuun/OurSpace/actions/runs/51533242875) passed 40/40 steps including job completion at `ad027f76a0428ee58316dfe701f5352371e6f4d8`. [Quality #775](https://github.com/MinhQuun/OurSpace/actions/runs/51536839212) failed at `a0558aebc0458f22ff45afd184dc56a27495724e` before migrations. Docker could not bind 127.0.0.1:55432 on the runner.
+
+## 06.40 — Anniversary write authorization · historical checkpoint
+
+Source `a0558aebc0458f22ff45afd184dc56a27495724e`. `python scripts/integration_db.py -k test_m05` passed 20/20 in 375.573s. `npx playwright test --config=playwright.media.config.ts e2e/couple-calendar/ e2e/special-moments/reveal.spec.ts --project=desktop --project=mobile` passed 42/42 in 3.6m on fresh `OURSPACE_E2E_DATABASE=ourspace_m05_final_0640_03` (20 Calendar and 1 Secret Surprise per device). Previous run on `_02` passed 41/42 with a mobile search timeout. On `_03` search passed in 25.4s desktop and 28.6s Pixel 7 with unchanged 30s timeout.
+
+Migration 0324 checks the current session and active editor grant before allowing an edit or returning a receipt. A retry returns the original revision. Invalid Anniversary timezones map to HTTP 400. `capsule_review` accepted the active-space and expiry corrections on recheck, subject to regression results. `npx vitest run src/modules/couple-calendar/service.test.ts src/server/couple-calendar/couple-calendar-http.test.ts` passed 41/41 after correcting the test to use AuthProviderError.kind. `npm run lint`, `npm run typecheck`, `npm run build` and `npm run test:requirements` (18/18) passed. `npm test` first passed 353/355 with two 5s timeouts (storage and HEIC during concurrent build), then passed 355/355 in isolation with unchanged settings. The original local DB run started before 0324 and is excluded from acceptance. A fresh `npm run test:db` includes the new authorization tests.
+
+### Historical checkpoints
+
+## 06.39 — Reviewed Calendar integration · final gates pending
+
+06.39 on master base 1848d9f93bcc563467ba06135a3cb2c2ccc6fefd. Independent reviewer capsule_review accepted corrections. Local unit 354/354, requirements 18/18, lint, typecheck, build passed. Selected PostgreSQL M05 20/20 (313.654s), with final post-lock concurrent reminder test rerun 1/1. Fresh ourspace_m05_final_0639_03 authenticated Playwright 42/42 (Calendar 20 per project, Secret Surprise 1 per project). Full test:db and final Quality pending. OS-0PVXTE AC2, OS-BM1H60 and OS-2SETZ2 closed individually. REV-0037–0053 remain VERIFIED_FIXED. Stage 06 IN_PROGRESS. Previous Quality #773 ran on `a37ad25ad3c8290eb25cb71d5e6be6dad564c236`.
+
+`npm run lint`, `npm run typecheck`, `npm test`, `npm run test:requirements`, `npm run build`, `python scripts/integration_db.py -k test_m05` and `npx playwright test --config=playwright.media.config.ts e2e/couple-calendar/ e2e/special-moments/reveal.spec.ts --project=desktop --project=mobile`. The selected DB run started before the final lock-order adjustment. The affected test passed separately on the final code. Migration 0322 provides the single-recipient text Capsule for AC-M05-61. Migration 0323 supports independent day-of, one-day and seven-day reminders. No broader M08 completion is claimed.
+
+## 06.39 — Personal Anniversary reminders · local verification
+
+Worktree based on `1848d9f93bcc563467ba06135a3cb2c2ccc6fefd`. M05 D08/D20, P0-M05-03/05, AC-M05-60/61. `npm run lint`, `npm run typecheck`, `npm run build`, `npm test` (354/354) and `npm run test:requirements` (18/18) passed. The 06.38 Playwright command passed 2/2 on `ourspace_m05_0639_capsule2` with actual generic notification delivery. `python scripts/integration_db.py -k test_m05_anniversary_reminders` passed 1/1 including simultaneous save and revocation after the lock ordering fix. `capsule_review` confirmed the first three corrections and requested that lock fix and clearing stale UI. Final review and gates pending for OS-2SETZ2, OS-BM1H60 and OS-0PVXTE. Stage 06 IN_PROGRESS. Quality #773 is prior evidence only.
+
+## 06.38 — Calendar and sealed Capsules · implementation checkpoint
+
+Base `1848d9f93bcc563467ba06135a3cb2c2ccc6fefd`, local changes pending. Build passed. `python scripts/integration_db.py -k test_m05_cross_module -k test_m05_reminder_dispatch -k test_m05_sealed` passed the first two cases. After fixing a non-hex synthetic session hash the isolated `-k test_m05_sealed` rerun passed 1/1. `npx playwright test --config=playwright.media.config.ts e2e/couple-calendar/capsule.spec.ts --project=desktop --project=mobile` passed 2/2 on `ourspace_m05_0638_capsule1`. Reviewer `capsule_review` requested session fencing, invalid-date validation and a real Anniversary notification. Subsequent changes need revalidation. OS-BM1H60, OS-2SETZ2 and OS-0PVXTE remain open. Stage 06 IN_PROGRESS. [Quality #773](https://github.com/MinhQuun/OurSpace/actions/runs/51520241375) covers prior source only.
+
 **Chỉ mục:** [OurSpace Build Report](../03_OURSPACE_BUILD_REPORT.md)
 **Trạng thái:** Xem bảng trạng thái trong chỉ mục.
+
+## 06.32 — Quyền nhắc lịch, đồng bộ lịch nguồn và hợp đồng liên module
+
+**Recheck 2026-12-24:** Source checkpoint is `e599bf5f631cee0e795474f3e354458a594e06fb`; documentation checkpoint `8dd7fb229588a6060a7aed7a36161e435d7e5240` was pushed and verified on `origin/master`. The 06.32 local test evidence below was recorded on the pre-commit worktree/base `794bae493c274a8533254ebea89e62309a49d192`; it is not an exact-SHA CI result. Quality #771 is queued on exact SHA `8dd7fb229588a6060a7aed7a36161e435d7e5240`: [run 51496370578](https://github.com/MinhQuun/OurSpace/actions/runs/51496370578). `OS-0PVXTE` is BLOCKED with AC2 open: M08 has no domain module, reveal migration/API, or Special Moment fixture in this checkout. No waiver exists, so pre-reveal/post-reveal/post-revoke privacy is not verified and Stage 06 remains IN_PROGRESS.
+
+06.32 · M05 D13–D21 · P0-M05-04 · AC-M05-41–48, 60–65, 72–75 · OS-4GVD4C, OS-MJG8JT, OS-0PVXTE. Migration 0320 bổ sung hợp đồng lịch nguồn do M05 sở hữu (`propose`/`apply`/`keep`/`confirm`), trạng thái pending/conflict, lịch sử và kiểm tra quyền/phiên bản; route `PATCH /api/calendar/events/[eventId]/sources/[linkId]`, Event Detail và lịch sử hiển thị rõ xung đột/đồng bộ và cho phép giải quyết. `test_m05_source_schedule_sync_conflicts_pending_permissions_and_replay` xác nhận replay idempotent, từ chối phiên bản/nguồn cũ, pending/conflict, quyền và không gian đóng băng trong khi dữ liệu nguồn M03/M04 giữ nguyên.
+
+- `test_m05_reminder_dispatch_rechecks_acl_isolates_recipients_and_redacts_linked_sources`: idempotent theo người nhận/config/occurrence, kiểm tra lại ACL Event và nguồn liên kết khi dispatch/đọc, payload chỉ có khóa/đường dẫn/dedupe chung, không chép tiêu đề/nội dung/metadata nguồn M01/M02/M03/M04, ẩn thông báo khi thu hồi quyền mà không replay, hủy cấu hình khi đóng băng/thu hồi và không có bề mặt M08.
+- `test_m05_cross_module_contracts_ownership_roles_and_disconnect` và `e2e/couple-calendar/contracts.spec.ts`: kiểm kê M06/M08/M09/M10 — không có bảng/hàm M06/M08/M09, M10 bị check từ chối, chính sách M05 chỉ có viewer/editor, `commenter` bị từ chối, liên kết chéo module bị từ chối 42501 không để lại link/grant/receipt/audit/outbox, grant/revoke/replay và phiên bản cũ, đóng băng chặn grant/ghi nhưng chủ sở hữu vẫn thu hồi được, thời gian ân hạn đọc khi disconnected còn hiệu lực và hết hạn bị từ chối, runtime role không ghi trực tiếp; API/UI desktop và Pixel 7 không lộ marker module/nguồn giả.
+- Local trên nền `794bae49`: lint, typecheck, Vitest 354/354, requirements 18/18, PostgreSQL M05 chọn lọc 18/18 (227.8 giây), production build 122 route và E2E Calendar có đăng nhập trên DB tổng hợp mới `ourspace_m05_stage6_final` đạt 38/38 (19 desktop, 19 Pixel 7). Quét mẫu bí mật trên file thay đổi: 0 phát hiện. Toàn bộ `test:db` đã dừng theo yêu cầu người dùng vì thời gian chạy dài và không được tính là đạt.
+- Knowns: `OS-4GVD4C` DONE (5/5), `OS-MJG8JT` DONE (4/4), `OS-0PVXTE` in-progress (AC1, AC3 đạt; AC2 còn mở vì checkout chưa có module M08, schema/API reveal hoặc dữ liệu Special Moment để kiểm tra trước/sau reveal và sau thu hồi; chưa có waiver). Stage 06 vẫn `IN_PROGRESS`, 17/18 task đã đóng. Chưa có exact-source Quality cho commit này tại thời điểm ghi mục này.
+
+## 06.31 — Thay quy tắc và giữ lịch sử chuỗi
+
+HEAD và `origin/master` cùng SHA `794bae493c274a8533254ebea89e62309a49d192` sau khi đẩy fast-forward. Đang chờ Quality #770 bắt đầu để kích hoạt Quality cho 06.31 mà không thay thế lượt đang chờ.
+
+06.31 · M05 D11 · P0-M05-04 · AC-M05-34–40. `recurrence_review` chấp nhận AC3 sau khi rà soát lại mã và bằng chứng. REV-0051 chuyển sang VERIFIED_FIXED. Thay quy tắc từ ngày gốc hoặc từ một mốc xác định giữ nguyên mã sự kiện, lịch sử trước mốc, các phản hồi, ngoại lệ và liên kết. Ngày bị loại khỏi lịch sẽ dừng nhắc. Ngoại lệ áp dụng lại khi ngày gốc trở lại, lời nhắc đã tắt không tự bật.
+
+Quy tắc thay thế hỗ trợ khoảng cách theo ngày, tuần, tháng hoặc năm tính từ mốc, giới hạn theo số lần hoặc ngày kết thúc và giữ giới hạn cuối của chuỗi gốc. Thay quy tắc không có lựa chọn lại nhiều thứ trong tuần hoặc thứ tự tuần trong tháng như khi tạo mới. Đổi giờ giữ múi giờ và số đêm. Xem trước nêu chính sách DST và hiển thị ngày bị bỏ hoặc dịch. Cảnh báo trùng ưu tiên lần đang chọn trong tối đa 12 lần. PostgreSQL chặn ghi, bật nhắc ở ngày bị loại, sửa từ phiên bản cũ và quy tắc không còn ngày nào sau hủy hoặc bỏ qua giờ DST.
+
+Trên nền `4f4d66cb`, lint, typecheck và build 122 trang đạt. Vitest 348/348, requirements 18/18, PostgreSQL M05 15/15 và Chromium có đăng nhập trên DB tổng hợp mới `ourspace_m05_lifecycle_631d` đạt 34/34 (17 desktop, 17 Pixel 7). Reviewer đọc mã và đối chiếu kết quả do tác nhân chính chạy. CI cho 0319 chưa chạy ở thời điểm chốt kiểm thử local.
+
+Stage 06 đang thực hiện. Knowns đã đóng 15/18 task. Còn `OS-4GVD4C` (quyền khi nhắc lịch), `OS-MJG8JT` (đồng bộ M03/M04) và `OS-0PVXTE` (quyền đọc nội dung liên kết).
+
+## 06.30 — Đổi giờ theo phạm vi và tính lại lời nhắc
+
+Đã xác minh HEAD và `origin/master` tại `4f4d66cb9917b65220066daa773e2d0ac3ebb344`. [Quality #770](https://github.com/MinhQuun/OurSpace/actions/runs/51348515930) đã được kích hoạt thủ công trên đúng SHA và đang chờ.
+
+06.30 · M05 D11/D13 · P0-M05-04 · AC-M05-34–40. Đã hỗ trợ đổi giờ cho một lần, từ một mốc trở đi hoặc cả chuỗi. Giữ múi giờ, số đêm, ngày đã dời và khóa ngày gốc. Chỉ tính lại lời nhắc đang chờ cho giờ bắt đầu còn ở tương lai. REV-0051 và AC3 của OS-C009W7 còn mở cho đổi quy tắc lặp.
+
+Reviewer `recurrence_review` xác nhận đã xử lý ba lỗi qua đọc mã. Cảnh báo trùng giờ ưu tiên ngày đang sửa, kể cả lần thứ 20 đã dời. Khi chỉ đổi giờ kết thúc vào ngày lặp giờ DST, giờ bắt đầu vẫn giữ độ lệch UTC đã chọn. Xử lý và tính lại lời nhắc dùng cùng thứ tự khóa. Ca PostgreSQL kiểm tra quyền, gửi lại lệnh, giữ mốc 06:30 UTC tại New York ngày 07/11/2032 và không bật lại lời nhắc đã gửi hoặc đã tắt.
+
+Nền `607bcec0`. Lint, typecheck và build 122 trang đạt. Vitest 346/346, requirements 18/18, PostgreSQL M05 14/14 và Playwright có đăng nhập 32/32 trên `ourspace_m05_lifecycle_630c` (16 desktop, 16 Pixel 7). Lượt đầu chờ đọc thân phản hồi quá hạn. Ca sửa giờ hiện kiểm tra mã HTTP, thời gian hiển thị sau tải lại và các mốc UTC trong DB. Đã chạy lại cả bộ sau khi bộ lọc lệnh chạy riêng không được Windows nhận.
+
+## 06.29 — Xem trước tác động khi sửa lịch lặp
+
+Đã xác minh HEAD và `origin/master` cùng là `607bcec0b054daf079ba90e42125e75847c80e0f`. [Quality #769](https://github.com/MinhQuun/OurSpace/actions/runs/51346396655) đang chạy trên đúng SHA sau khi kích hoạt thủ công.
+
+06.29 · M05 D11 · P0-M05-04 · AC-M05-34–39. Bản xem trước dùng ngày gốc cho cả ba phạm vi, chỉ đếm lời nhắc của người xem và liên kết mà họ có quyền đọc. REV-0051 và AC3 của OS-C009W7 còn mở cho đổi giờ, quy tắc và tính lại lời nhắc.
+
+Reviewer `recurrence_review` đã kiểm tra lại năm lỗi và một hồi quy khi nâng cấp từ 0290. Lệnh mới thiếu bản xem trước hoặc có phiên bản cũ bị từ chối. Làm mới chi tiết sau khi lưu lời nhắc, RSVP hoặc đổi liên kết không cho dùng phiên bản mới với bản nháp cũ. Lệnh đã ghi nhận vẫn gửi lại được sau khi cắt chuỗi. Chỉ lệnh vòng đời được đổi trạng thái. Với dữ liệu trước 0317, trạng thái riêng được giữ khi chuỗi còn hoạt động và trạng thái kết thúc của cả chuỗi được ưu tiên.
+
+Trên nền `0837ef15`, lint, typecheck và build 122 trang đạt. Vitest đạt 345/345, requirements 18/18, PostgreSQL M05 13/13 và Playwright có đăng nhập trên DB mới `ourspace_m05_lifecycle_629d` đạt 28/28 (14 desktop, 14 Pixel 7). Đã sửa bộ chọn thông báo 409 trùng với Next.js và thứ tự khai báo hook trước lượt cuối.
+
+## 06.28 — Quyền và thao tác đồng thời trên sự kiện
+
+[Quality #768](https://github.com/MinhQuun/OurSpace/actions/runs/51343685922) đạt 40/40 bước trên `0837ef15e52185cfc1356267d66ade1157436634` của 06.28.
+
+`lifecycle_review` đã rà soát mã và chấp nhận AC5 của `OS-W9FQ84` khi ca mới đạt trên cả hai thiết bị. PostgreSQL M05 đạt 13/13, Calendar có đăng nhập đạt 26/26 (13 desktop Chromium, 13 Pixel 7). Hai phiên đăng nhập kiểm tra quyền trước và sau ghép đôi, lời mời, RSVP, quyền chỉnh sửa và thu hồi. Hai thay đổi độc lập cùng được lưu. Hai lệnh dời sang hai ngày khác nhau hoặc cùng gỡ liên kết cho một kết quả 200 và một 409. Gửi lại lệnh gỡ chỉ tạo tổng cộng một thông báo outbox. Khôi phục hai lần không tăng thêm phiên bản và bản nháp trước khi xóa bị từ chối.
+
+Trên nền `c1510db1`, `npm run lint`, `npm run typecheck`, `npm run build`, `npm test -- --maxWorkers=3` (340/340), `npm run test:requirements` (18/18), `python scripts/integration_db.py -k test_m05` và Playwright với `playwright.media.config.ts e2e/couple-calendar/` đều đạt. Hai lượt đầu của ca mới sai giả định về mã trả về của Thùng rác và phiên bản quyền sau khôi phục. Đã kiểm tra mã 409 giống nhau cho mục không tồn tại và mục thuộc người khác theo 0073, dùng phiên bản thực khi thu hồi quyền. Stage 06 đang thực hiện. Knowns đã đóng 14/18 task. `OS-C009W7` (REV-0051), `OS-4GVD4C` (nhắc lịch), `OS-MJG8JT` (đồng bộ M03/M04) và `OS-0PVXTE` (nội dung liên kết) còn mở.
+
+**06.27** · [Quality #767](https://github.com/MinhQuun/OurSpace/actions/runs/51304292603) chạy thủ công và đạt 40/40 bước trên `c1510db1f2aefd7d528d89bb9bef6be9a7cecaa0`, khớp HEAD và origin/master khi kiểm tra. PostgreSQL, phục hồi M05, Calendar có đăng nhập trên desktop và Pixel 7, cùng auth HTTP đều đạt. Commit tài liệu trung gian `4513205e` không có lần chạy riêng được xác nhận. REV-0051 còn mở.
 
 ---
 
@@ -166,4 +274,100 @@
 - Migration 0306 extends the existing M05 reference contract to M01 Diary. M05 delegates Diary visibility to the current M01 `browse_diary` projection, so private drafts, published/share ACL, Trash and source revocation remain governed by M01. The picker includes only entries the current actor can manage and the current Event editor can attach. Event Detail shows title/date only; it never copies the Diary body, grants source access, or deletes the Diary on unlink.
 - Fresh PostgreSQL `test_m05_diary_reference_rechecks_m01_projection_and_never_copies_source` passed 1/1, proving owner visibility, private partner deny, published/shared allow, revoke hide, and independent Event/Diary retention. The full `python scripts/integration_db.py -k test_m05` suite passed 11/11. Authenticated `source-links.spec.ts` passed 6/6 across desktop and Pixel 7, covering existing M03/M04 links plus M02 media and M01 Diary link/revoke/unlink. Full local unit tests passed 336/336; requirements 18/18, lint, typecheck and 122-route build passed.
 - E2E exposed that PostgreSQL `DATE` values were serialized by the driver as timezone-bearing JavaScript Dates and could show the previous calendar day. The M05 service now selects Diary dates as text; the fresh desktop/mobile rerun passed.
-- Knowns `OS-0PVXTE` is in progress with AC1 checked on this local evidence. AC2 remains open because the approved M08 Scheduled Reveal source API/schema is absent from this checkout; AC3 remains open for M06/M09/M10 contract audit. Stage 06 is IN_PROGRESS. Source is uncommitted and exact-source Quality for 06.19 has not run.
+- Knowns `OS-0PVXTE` is in progress with AC1 checked on this evidence. AC2 remains open because the approved M08 Scheduled Reveal source API/schema is absent from this checkout; AC3 remains open for M06/M09/M10 contract audit. Commit `66eab9a292168112101c0764435a80e5a41292f9` was fast-forward pushed and fetched from GitHub. Manual Quality #753 is pending on this exact SHA: https://github.com/MinhQuun/OurSpace/actions/runs/51231611198. Stage 06 remains IN_PROGRESS.
+
+
+## Stage 06.20 — M05 source-link outbox identity regression — 2026-12-23
+
+- Authenticated search/export E2E on the 06.19 source exposed a uniqueness collision when M04 and M01 links shared one Event: the outbox keyed both link events by Event ID and Event version. Added migration `0307_m05_source_link_outbox_identity.sql`; link and unlink outbox rows now use the unique source-link ID and link version, while audit events retain the canonical Event ID. No historical migration was changed.
+- Expanded the search/export regression to link both M04 and M01 to one Event, check both distinct `calendar.source.linked` outbox records, exercise M01 share/revoke redaction in search/export, unlink both references, and check both distinct `calendar.source.unlinked` records. Fresh PostgreSQL full M05 suite passed 11/11. Authenticated search and source-links suites passed 8/8 across desktop and Pixel 7; focused search rerun passed 2/2 after the unlink assertions. Full unit tests passed 336/336, requirements 18/18, lint, typecheck, and production build (122 routes).
+- This fix does not close M05 integration gaps: actual M03/M04 source-driven sync/retry and full lifecycle/race acceptance remain open. `OS-0PVXTE` stays in progress with AC1 checked; real M08 reveal evidence and M06/M09 integration contracts remain absent.
+
+
+- Full Calendar E2E recheck after the initial run hit the 120-per-minute per-account read ceiling in the long lifecycle test: the test now uses its already-authenticated second actor for independent Trash/restore and editor cancel/history actions. No runtime policy was changed. Fresh synthetic authenticated full Calendar suite passed 18/18 on desktop and Pixel 7; focused lifecycle passed 2/2. The 0307 M05 PostgreSQL suite passed 11/11; lint, typecheck, unit 336/336, requirements 18/18 and 122-route build pass.
+
+## 2026-12-23 — Exact-source Quality status at dispatch
+
+Commit `8de44b2ab2a8b988f9ab1f1fbdc0cd89c59f16cb` is pushed and verified on GitHub master. Manual exact-source Quality #755 (run `51236882065`) is pending on this SHA; GitHub has not started its jobs. Earlier runs #753 and #754 remain in progress/queued on older checkpoints. Local authenticated full Calendar E2E passed 18/18 across desktop and Pixel 7 with the existing 120-read/minute policy unchanged. Stage 06 remains IN_PROGRESS; M08 reveal, M03/M04 source-driven sync, independent review, and remaining M05 contracts are open.
+
+## 06.21 — Chỉnh sửa từ hai phiên trên Event đơn
+
+[Quality #755](https://github.com/MinhQuun/OurSpace/actions/runs/51236882065) đạt trên `8de44b2ab2a8b988f9ab1f1fbdc0cd89c59f16cb`. #753 thất bại và #754 bị hủy. HEAD và master trên GitHub khớp `529910a710beda687d3c3dd6140ebbfe288bf894`. [Quality #756](https://github.com/MinhQuun/OurSpace/actions/runs/51251645549) đang chạy trên commit tài liệu này.
+
+Migration 0308 dùng phiên bản khi mở biểu mẫu để giữ cả hai thay đổi độc lập. Gửi lại lệnh trả về đúng phiên bản đã ghi. Khi hai người cùng sửa giờ, giao diện giữ bản nháp, hiển thị bản đã lưu và cho phép sửa từ bản đó. Một lần đưa vào Trash và khôi phục khiến bản nháp cũ hết hiệu lực. Hai người mở sau khi khôi phục vẫn có thể sửa các trường độc lập.
+
+Reviewer `lifecycle_review` đã kiểm tra lại trường hợp khôi phục. OS-W9FQ84 đạt AC1. AC2–5 còn mở. Stage 06 vẫn IN_PROGRESS, 13/18 task hoàn thành. REV-0044 đến REV-0051 đang mở. M03/M04, M06/M09 và M08 còn thiếu bằng chứng tích hợp.
+
+PostgreSQL M05 đạt 11/11. Playwright trên database tổng hợp mới đạt 20/20, gồm 10 desktop và 10 Pixel 7. Lint, typecheck, build và 18/18 kiểm thử yêu cầu đạt. Hai ca đọc HEIC và lưu trữ quá thời gian khi chạy nhiều lệnh đồng thời. Chạy lại toàn bộ Vitest với ba worker đạt 336/336. CI cho 0308 chưa chạy.
+
+Đã đẩy `a3e599581b2706586e2dd47abe6f2256d8c2a3ff` lên master và xác minh SHA đầy đủ bằng git ls-remote. [Quality #757](https://github.com/MinhQuun/OurSpace/actions/runs/51253202135) đang chờ chạy trên đúng commit.
+
+## 06.22 — Hủy lịch lặp theo phạm vi
+
+06.22 trên a3e599581b2706586e2dd47abe6f2256d8c2a3ff. Reviewer recurrence_review chấp nhận REV-0044, REV-0047, REV-0048 sau khi đọc lại thay đổi. Migration 0309 chặn hủy chuỗi bằng lệnh Event đơn, dùng phiên bản chuỗi cho outbox, ghi đúng editor và kiểm tra lại quyền khi nhận lệnh cũ. PostgreSQL 1/1, Calendar lifecycle desktop và Pixel 7 2/2, Vitest M05 70/70, lint, typecheck và build đạt. Lệnh hủy từ mốc được gửi lại nguyên vẹn trả 200, thay ngày hoặc mã lệnh trả 400. Sau thu hồi quyền trả 403.
+
+REV-0045, REV-0046 và REV-0049 đến REV-0051 còn mở. Stage 06 vẫn IN_PROGRESS với 13/18 task hoàn thành. #756 đang chạy và #757 chờ chạy trên hai commit trước. CI cho 0309 chưa chạy.
+
+Đã đẩy `a0cef65a09aabfccc1e6de07ebbc9ecb44368e65` lên master và xác minh SHA bằng git ls-remote. [Quality #758](https://github.com/MinhQuun/OurSpace/actions/runs/51254014575) đang chờ chạy trên commit này. GitHub đã hủy #757 khi có lượt chạy mới cùng nhánh.
+
+## 06.23 — Giới hạn chuỗi và thời điểm chuyển giờ mùa hè
+
+06.23 trên `a0cef65a09aabfccc1e6de07ebbc9ecb44368e65`. Migration 0310 và API từ chối ngày kết thúc không hợp lệ. Chuỗi mở bắt đầu tính từ khoảng cần xem. Các lần bị dời được kiểm tra bằng ngày gốc. Khi giờ bắt đầu rơi vào khoảng trống DST, tùy chọn dịch giờ giữ nguyên độ dài theo giờ địa phương. Khi hai lần lặp cùng rơi vào 01:30 ngày 01/11/2026 tại New York, lần gốc giữ 06:30 UTC, lần dời về dùng 05:30 UTC theo quy tắc. Reviewer recurrence_review đã kiểm tra lại cả danh sách và cảnh báo trùng giờ. Vitest M05 74/74, PostgreSQL lịch lặp 1/1 và calendar.spec.ts desktop/Pixel 7 2/2 đạt. Lint, typecheck và build đạt. REV-0049 và REV-0050 được xác minh. OS-C009W7 đạt AC1, AC2, AC4 và AC5. AC3 còn mở cho REV-0051.
+
+Còn REV-0045, REV-0046 và REV-0051. Stage 06 vẫn IN_PROGRESS, 13/18 task đã đóng. #756 đang chạy, #758 chờ trên mốc 06.22. Chưa có CI cho 0310.
+
+Đã đẩy `3de21b9db1014cdb93fb8fbdcfec9b39655e7103` lên master và xác minh SHA bằng git ls-remote. [Quality #759](https://github.com/MinhQuun/OurSpace/actions/runs/51255084244) đang chờ chạy trên commit này. GitHub đã hủy #758 trong khi #756 vẫn chạy.
+
+## 06.24 — Gỡ liên kết an toàn và chặn ghi khi đóng băng
+
+06.24 trên `3de21b9db1014cdb93fb8fbdcfec9b39655e7103`. Reviewer lifecycle_review đã kiểm tra lại REV-0045 và REV-0052. Migration 0311 giữ liên kết qua Trash và Restore, gỡ sau purge thủ công hoặc hết hạn, giải phóng tham chiếu ảnh M02 và giữ nguyên dữ liệu M01 đến M04. Migration 0312 kiểm tra đúng mã sự kiện, mã liên kết và quyền nguồn kể cả khi gửi lại. Migration 0313 khóa trạng thái không gian chung trước khi ghi. Chủ sở hữu và editor còn được đọc trong thời gian đóng băng nhưng không thể hủy hoặc gỡ liên kết. PostgreSQL M05 12/12 trên 314 migration, gồm hai giao dịch chạy đồng thời, một thông báo gỡ cho mỗi liên kết và từ chối lệnh runtime sau Trash. Playwright source-links 6/6 trên desktop và Pixel 7. Đã xác minh AC2 và AC4 của OS-W9FQ84. AC3 và AC5 chờ lịch sử, rà soát và kiểm tra cuối.
+
+Cả bộ Playwright đạt 24/24 trên DB tổng hợp mới, gồm 12 desktop và 12 Pixel 7. Lần đầu đạt 18/20 do một tài khoản chạm giới hạn đọc 120 lượt. Sau khi tách ca, 22/24 đạt do thiếu sự kiện ngày nhuận trong dữ liệu của lịch tháng. Đã đưa sự kiện đó về nhóm cũ, giữ nguyên kỳ vọng và giới hạn. Lint, typecheck, build và Vitest M05 74/74 đạt. Quét lịch sử từ mốc 529910a7 kiểm tra 6.417 blob, không có phát hiện tự động. Ba tham chiếu ảnh/video cũ được liệt kê để kiểm tra thủ công.
+
+Còn REV-0046 và REV-0051. Stage 06 vẫn IN_PROGRESS với 13/18 task đã đóng. Quality #756 đạt trên 529910a7. #759 đang chạy trên 3de21b9d. Chưa có kết quả CI cho mốc này.
+
+## 06.25 — Lịch sử Event theo quyền hiện tại
+
+0314 bổ sung API lịch sử không trả snapshot hoặc UUID người dùng. Ghi vai trò tác nhân, nhóm thay đổi của Event, RSVP, cấp/thu hồi quyền, chuỗi và liên kết M03/M04 chỉ khi người xem còn quyền đọc cả hai tài nguyên. Lịch sử được nạp khi mở trang và có thể tải lại sau lỗi. Bản migration giữ Event cũ qua audit register, đồng thời chuẩn hóa trường location khi tính thay đổi sau Restore. PostgreSQL history 1/1 và Calendar E2E desktop/Pixel 7 đạt 6/6. Lint, typecheck và build đạt. Reviewer độc lập đã chỉ ra hai hồi quy được sửa; đang chờ xác nhận lại. REV-0046 chưa VERIFIED_FIXED.
+
+Reviewer lifecycle_review xác nhận REV-0046 VERIFIED_FIXED trên bản hiện tại. Lần kiểm tra cuối sửa thêm so sánh changed fields bằng snapshot đã chuẩn hóa, giữ location từ revision trước gần nhất có khóa.
+
+Đã đẩy `e3f7eb8bcf6a368ca26da36aba250926e502b705` lên master và xác minh SHA từ xa. Quality #761 (https://github.com/MinhQuun/OurSpace/actions/runs/51274072921) đang chờ trên commit này. #760 vẫn chạy trên SHA 06.24.
+
+## 06.26 — Bảo vệ ngoại lệ đã hủy khỏi lệnh sửa cũ
+
+Trên source local bắt đầu từ `e3f7eb8bcf6a368ca26da36aba250926e502b705`, migration 0315 kiểm tra ngoại lệ đã hủy trong cùng giao dịch khóa chuỗi và trả 409 nếu một lệnh sửa ngày cũ đến sau. Toàn bộ PostgreSQL đạt 130/130 cùng hai probe realtime; regression recurrence cụ thể đạt 1/1. `calendar.spec.ts` trên DB synthetic mới đạt desktop Chromium và Pixel 7 2/2; kiểm tra cả lệnh dời cũ sau hủy và cập nhật tiêu đề theo phạm vi. Vitest đạt 340/340, requirements 18/18, lint, typecheck và build (122 routes) đạt. Quét mẫu bí mật trên sáu file thay đổi không phát hiện gì; full-history audit cục bộ mất quá lâu và đã dừng, Quality chính xác sẽ chạy audit đầy đủ. Quality #760 và #761 đều PASS trên các SHA trước đó; #761 kiểm tra `e3f7eb8bcf6a368ca26da36aba250926e502b705`, chưa chứa migration 0315. Commit `c06c83b77e236f30ea4a4bb5336ed3078cc06761` đã push fast-forward và xác minh là origin/master. [Quality #762](https://github.com/MinhQuun/OurSpace/actions/runs/51284535402) đã dispatch thủ công trên đúng SHA này và đang chạy. REV-0051 và AC3 của OS-C009W7 vẫn mở: giao diện chưa hỗ trợ đầy đủ chỉnh ngày giờ/quy tắc theo phạm vi và chưa có preview các lần/nhắc/liên kết bị ảnh hưởng. Chưa có review độc lập hoặc Quality PASS trên source có migration 0315.
+
+## 06.27 — Khóa đường SQL legacy sau khi occurrence bị hủy
+
+Reviewer recurrence_review phát hiện hàm legacy `set_calendar_event_exception` vẫn có thể xóa cờ hủy sau migration 0315. Migration 0316 giữ thứ tự khóa command rồi series như hàm scoped và trả SQLSTATE `40001` khi lệnh mới thử khôi phục occurrence đã hủy; retry receipt cũ vẫn được xử lý trước guard. Regression sửa ngày occurrence sang thứ Bảy hợp lệ 2026-06-20, xác nhận đúng `serialization_failure` từ cả hai entry point, và kiểm tra cờ hủy còn giữ nguyên. PostgreSQL test tổng hợp mới `MigrationIntegrationTests.test_m05_recurrence_series_exception_acl_and_retry` đạt 1/1. Reviewer recurrence_review chấp nhận correction, không còn lỗi trong phạm vi REV-0053; finding VERIFIED_FIXED. REV-0051 và AC3 của OS-C009W7 vẫn OPEN vì sửa ngày/giờ/quy tắc theo phạm vi và preview tác động đầy đủ chưa có. Code commit `554c95e0a6877e13a83abcf9681cb00e7e24cd37` và report checkpoint `b649d781ea6ad5b5b3fef8c854e3c72c36fa2be7` đã push fast-forward, xác minh trên origin/master. [Quality #765](https://github.com/MinhQuun/OurSpace/actions/runs/51288874350) PASS 40/40 trên đúng SHA `b649d781ea6ad5b5b3fef8c854e3c72c36fa2be7`, gồm full PostgreSQL, authenticated Calendar desktop/mobile và auth HTTP. #764/#763 bị hủy khi dispatch run mới. #762 FAIL do Photobook mobile E2E timeout 300000 ms ở SHA cũ `c06c83b…`, run không tới Calendar E2E.
+
+## 06.27 — Xác minh Quality chính xác và kiểm kê điều kiện còn mở
+
+Manual [Quality #766](https://github.com/MinhQuun/OurSpace/actions/runs/51296825191) hoàn tất `success` trên đúng source SHA `e1006244bd301e449b3e57f3380795c7b99ed79f`. Job `verify` hoàn tất toàn bộ 36 bước chính, gồm lint, typecheck, Vitest, requirements, recovery/repository/dependency audit, production build, full shared E2E, PostgreSQL migration/integration, authenticated Calendar desktop và Pixel 7 E2E, cùng auth HTTP; không có bước bắt buộc thất bại hoặc bị bỏ qua. Checkpoint báo cáo/Knows `4513205ef7358600b41d0c5a575250f5f14a3144` được push fast-forward và `origin/master` khớp; commit này chỉ cập nhật bằng chứng, không thay đổi source đã kiểm tra.
+
+Stage 06 vẫn `IN_PROGRESS` với 13/18 task đã DONE. Năm task còn mở: `OS-W9FQ84` (AC5: ma trận lifecycle role/revoke/race desktop/mobile), `OS-C009W7` (AC3/REV-0051: sửa ngày/giờ/quy tắc theo ba scope và preview đầy đủ), `OS-4GVD4C` (AC2: linked-source ACL và M08 reveal), `OS-MJG8JT` (AC3: sync M03/M04 do source điều khiển, lỗi/retry hiển thị) và `OS-0PVXTE` (AC2–3: contract reveal M08, kiểm tra M06/M09/M10). REV-0051 còn OPEN; các finding Stage 06 khác trong lần rà soát gần nhất đã được ghi VERIFIED_FIXED. Không có cơ sở đóng các AC phụ thuộc M08 khi checkout chưa có M08 module/schema/reveal contract. Chưa kết luận Stage 06 DONE.
+
+## 06.35 — Exact-source Quality retry và blocker M08
+
+Local `master`/HEAD is `d1523916688c37936c5e049d66451522826db2ff`; GitHub branch search confirms `master`, and GitHub fetch confirms the same full commit. Quality [#771](https://github.com/MinhQuun/OurSpace/actions/runs/51496370578) passed on the previous docs checkpoint `8dd7fb229588a6060a7aed7a36161e435d7e5240`. Quality [#772](https://github.com/MinhQuun/OurSpace/actions/runs/51496628690) ran on exact source SHA `d1523916688c37936c5e049d66451522826db2ff`: first attempt failed in unrelated Photobook responsive E2E (31 passed, one `page.waitForResponse` timeout at 180 seconds); retry of the failed `verify` job passed all 40 steps. The successful retry log records Vitest 354/354, requirements 18/18, full `npm run test:db` success, and authenticated Couple Calendar Playwright 38/38 with desktop and mobile projects (19 cases per project from the suite configuration). No M05 finding status changed.
+
+Knowns was queried again: 17/18 Stage 06 tasks are DONE. `OS-0PVXTE` remains BLOCKED; AC2 is unchecked because this checkout has no M08 domain module, reveal schema/API, or synthetic Special Moment fixture for pre-reveal, post-reveal and post-revoke authorization. The task is not closed. REV-0037 through REV-0053 are `VERIFIED_FIXED`; there is no Stage 06 finding waiting for review. Stage 06 remains IN_PROGRESS and cannot be marked DONE while this real dependency is absent. The Quality workflow is manual `workflow_dispatch`, so no push-triggered duplicate run was expected.
+
+CI timing was checked from the successful Quality #771 job log: PostgreSQL `test:db` ran ~14m44s, responsive Photobook E2E ~5m10s, auth HTTP ~2m22s, auth ~2m08s, and Calendar desktop/mobile ~1m51s. The verify job ran from 03:00:00Z to 03:30:51Z (~30m51s); the exact-SHA #772 retry job ran 03:58:30Z–04:22:43Z (~24m13s). These runs have different queue/setup conditions, so the total difference is not an optimization measurement. No gate was removed or weakened. A safe optimization proposal is to review independent PostgreSQL suite partitioning and shared CI setup/cache reuse, then compare same-condition exact-SHA runtimes before changing workflow behavior; no before/after optimization data exists yet.
+
+## 06.36 — Secret Surprise prerequisite for M05 Anniversary privacy — 2026-12-24
+
+- Implemented a bounded M08 Secret Surprise contract because `OS-0PVXTE` AC2 could not exercise real pre-reveal/reveal/revoke behavior. This is a dependency slice only; Stage 11 remains NOT_STARTED. New `special_moments.secret_surprises` records are private by default, Secret by default, and retain an explicit recipient, instant and IANA timezone. Teaser mode exposes only its configured teaser string. Reveal uses PostgreSQL time and a row lock, is idempotent, creates the recipient grant only when due and both accounts remain active in the same active Space, and never marks content Opened. Cancellation is idempotent and fences delayed reads. Audit receipts contain no title, body, teaser or schedule payload.
+- An optional M05 Anniversary reference stores only its ID and does not change the Anniversary ACL. M08 returns the date only to a reader with current M05 read permission. E2E verifies grant count is unchanged by linking, the linked date appears after reveal, source revoke hides the date while authorized Surprise content remains readable, and M08 grant revoke denies the content.
+- Fresh synthetic PostgreSQL: `python scripts/m08_reveal_integration.py` passed 2/2, including owner/recipient/unrelated allow-deny, exact create replay, due transition, one grant/audit action, Teaser allowlist, cancel retry/fence, source ACL revoke and content grant revoke. Authenticated `npx playwright test --config=playwright.media.config.ts e2e/special-moments/reveal.spec.ts` passed 2/2: desktop and mobile. It checks direct URL, list, Month, Week, Day, Agenda, Upcoming and M05 Search before reveal, then M08 projection/revoke. `npm run typecheck`, targeted ESLint, `git diff --check`, Python compile and `npm run build` passed.
+- Knowns task `OS-9FD6BT` is DONE for the bounded Secret Surprise contract. `OS-0PVXTE` remains BLOCKED with AC2 open: approved AC-M05-61 specifically requires a real M08 Time Capsule before Scheduled Reveal, but this bounded slice does not implement a Capsule lifecycle. No Stage 06 finding status changed, no independent review is claimed, and Stage 06 is still IN_PROGRESS. Full `npm run test:db` and manual Quality were not run at this feature milestone; the existing Quality #772 result is on prior source `d1523916688c37936c5e049d66451522826db2ff`, not this working tree. The tested implementation is commit `c91e2ca03816cffe653d440389bebc3e5275d7bf`, fast-forward pushed to `origin/master`; a follow-up documentation checkpoint records the result. No exact-SHA Quality run has been dispatched; Quality #772 is prior-source evidence.
+
+## 06.37 — M05 integration recheck — 2026-12-24
+
+- On a fresh synthetic database with migrations, seed data, and least-privilege runtime-role provisioning, authenticated Calendar E2E passed 38/38 (19 desktop, 19 mobile).
+- `npm test` passed 354/354; `npm run test:requirements` passed 18/18; `python scripts/integration_db.py -k test_m05` passed 18/18 in 274.4s.
+- `npm run typecheck`, targeted ESLint, `python -m py_compile scripts/integration_db.py`, and `git diff --check` passed.
+- Contract DB/E2E assertions now require the actual `special_moments.secret_surprises` table while preserving unrelated-schema denial, source authorization checks, and no M08 reminder leakage.
+- Tests cover commit `a37ad25ad3c8290eb25cb71d5e6be6dad564c236`, fast-forward pushed to origin/master; local HEAD and remote ref were verified equal. Exact-SHA Quality #773 passed all jobs, including full E2E, `npm run test:db`, and authenticated Calendar desktop/mobile E2E: https://github.com/MinhQuun/OurSpace/actions/runs/51520241375.
+- `OS-0PVXTE` remains BLOCKED with AC2 unchecked because AC-M05-61 requires a real M08 Time Capsule before Scheduled Reveal. No Stage 06 finding changed; no independent review is claimed. Stage 06 remains IN_PROGRESS.
