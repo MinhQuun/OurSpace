@@ -3,7 +3,7 @@
 **Ngày kiểm kê:** 2026-12-24 (Asia/Saigon)
 **Approved source:** `Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md`, M05 D01–D22, CC-01–CC-17, BR-M05, AC-M05-01–75, and Definition of Done.
 **Baseline:** `5938a8b1d9de3469830846608a1842a0669cf6e6` (before Stage06.8.1).
-Cập nhật kiểm tra 2026-12-24: source checkpoint `e599bf5f631cee0e795474f3e354458a594e06fb`; documentation checkpoint `8dd7fb229588a6060a7aed7a36161e435d7e5240` đã push và xác minh trên `origin/master`. Task `OS-0PVXTE` BLOCKED, AC2 mở vì checkout không có M08 module/schema/API Reveal hoặc Special Moment fixture, chưa có waiver. 06.32 local gates đã ghi trên worktree trước commit/base `794bae493c274a8533254ebea89e62309a49d192`; không phải exact-SHA CI. Quality #771 đang queued trên đúng SHA tài liệu `8dd7fb2` ([run](https://github.com/MinhQuun/OurSpace/actions/runs/51496370578)). `test:db` đầy đủ đã dừng; không tính là đạt.
+Cập nhật kiểm tra 2026-12-24: source/report checkpoint `d1523916688c37936c5e049d66451522826db2ff` đã được GitHub xác nhận trên `master`. Quality #772 PASS trên đúng SHA sau retry failed job; full `test:db` và authenticated Calendar desktop/mobile 38/38 đạt. `OS-0PVXTE` BLOCKED, AC2 mở vì checkout không có M08 module/schema/API Reveal hoặc Special Moment fixture để kiểm tra pre-reveal, post-reveal và post-revoke; không có waiver. Không finding Stage 06 nào chờ review; REV-0037–REV-0053 VERIFIED_FIXED. Stage 06 vẫn IN_PROGRESS.
 
 ## 06.32 — Nhắc lịch, đồng bộ lịch nguồn và hợp đồng liên module (2026-12-24)
 
@@ -71,6 +71,10 @@ Additional exit criteria tracked on 2026-12-21 include isolated recovery (OS-YK2
 ## Stage 06 exit status
 
 Stage 06 is **IN_PROGRESS**. Independent review accepted recovery and verified REV-0037 through REV-0043. Additional P0 implementation remains open. Query Knowns and the findings index for current acceptance status. Final-source Quality and authenticated desktop/mobile verification remain required.
+
+## 06.35 — Exact-source Quality and remaining M08 dependency (2026-12-24)
+
+GitHub Quality #772 passed on `d1523916688c37936c5e049d66451522826db2ff` after the Photobook E2E failure on attempt one timed out and the failed verify job was retried. The successful attempt passed full PostgreSQL and authenticated Calendar desktop/mobile E2E (38 total). Current Knowns state remains 17/18 Stage 06 tasks DONE; `OS-0PVXTE` is BLOCKED with AC2 unchecked. No actual M08 reveal contract or fixture exists in this checkout, so pre-reveal, post-reveal, and revoke privacy cannot be accepted. REV-0037–REV-0053 are VERIFIED_FIXED and no finding awaits review. Stage 06 is not DONE.
 
 
 ## 2026-12-23 — 06.20 source-link outbox regression

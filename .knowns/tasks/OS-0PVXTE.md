@@ -8,7 +8,7 @@ labels:
   - M05
   - P0
 createdAt: '2026-12-21T09:32:36.312Z'
-updatedAt: '2026-12-24T02:57:16.966Z'
+updatedAt: '2026-12-24T04:25:20.683Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -87,5 +87,9 @@ Full M05 verification after the 06.20 outbox fix: authenticated Calendar suite p
 
 
 2026-12-24 Stage 06 re-entry at source HEAD e599bf5f631cee0e795474f3e354458a594e06fb (local branch master and local origin/master both point here): AC1 and AC3 remain checked; AC2 remains open and is now BLOCKED. Re-verified the checkout has no M08 domain module, domain migration, reveal API, or synthetic Special Moment lifecycle to exercise; M05 only has generic ownership/registry and negative contract assertions. Approved AC-M05-60 requires privacy validation before reveal, after reveal, and after revoke; a synthetic M05 marker cannot prove those M08-owned transitions. No waiver exists. M05 local evidence from the current Stage 06.32 report: lint, typecheck, Vitest 354/354, requirements 18/18, targeted PostgreSQL M05 18/18 (227.8 sec), build 122 routes, authenticated Calendar E2E 38/38 (19 desktop, 19 Pixel 7) on a fresh synthetic database. Full npm run test:db was stopped and is not a pass. Workflow quality.yml is workflow_dispatch-only; GitHub reports no workflow_dispatch run for e599bf5f631cee0e795474f3e354458a594e06fb. The connected GitHub tool exposes no workflow dispatch action, gh CLI is unavailable, and live git ls-remote failed because github.com could not resolve in this environment. Resume after a real M08 reveal contract/schema/API and Special Moment test fixture exist, then test pre-reveal/post-reveal/post-revoke without expanding this M05 stage into M08 implementation.
+
+
+
+06.35 exact-source gate recheck (2026-12-24): Quality #772 passed on `d1523916688c37936c5e049d66451522826db2ff` after retry of a failed Photobook E2E job; successful attempt passed all 40 verify steps, full `npm run test:db`, and authenticated Calendar desktop/mobile E2E 38/38. Quality #771 passed on the prior report SHA `8dd7fb229588a6060a7aed7a36161e435d7e5240`. Task remains BLOCKED and AC2 unchecked: M08 reveal source module/schema/API and synthetic Special Moment fixture are absent, so pre-reveal/post-reveal/post-revoke checks cannot be executed. No task closure or finding status change is claimed. Stage 06 remains IN_PROGRESS.
 <!-- SECTION:NOTES:END -->
 
