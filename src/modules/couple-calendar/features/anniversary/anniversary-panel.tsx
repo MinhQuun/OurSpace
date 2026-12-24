@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { anniversaryCounter, anniversaryOccurrence, anniversaryYears } from "./anniversary-date";
 import styles from "./anniversary-panel.module.css";
 
@@ -35,6 +35,7 @@ export default function AnniversaryPanel({ showCounter = true }: { showCounter?:
   const [loaded, setLoaded] = useState(false);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
+  const pending = useRef<{ draft: string; commandId: string } | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -78,13 +79,18 @@ export default function AnniversaryPanel({ showCounter = true }: { showCounter?:
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
+    const draft = JSON.stringify(form);
+    if (pending.current?.draft !== draft) {
+      pending.current = { draft, commandId: crypto.randomUUID() };
+    }
     setSaving(true);
     setError("");
     try {
       const response = await fetch("/api/calendar/anniversaries", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ commandId: crypto.randomUUID(), ...form }),
+        body: JSON.stringify({ commandId: pending.current.commandId, ...form }),
       });
       if (!response.ok) {
         const message = response.status === 401
@@ -94,11 +100,12 @@ export default function AnniversaryPanel({ showCounter = true }: { showCounter?:
             : "Không thể lưu ngày kỷ niệm. Hãy kiểm tra thông tin.";
         throw new Error(message);
       }
+      pending.current = null;
       setForm(emptyForm);
       setOpen(false);
       await load();
     } catch (cause) {
-      setError(cause instanceof Error && cause.message !== "load" ? cause.message : "Không thể tải ngày kỷ niệm. Hãy thử lại.");
+      setError(cause instanceof Error && !(cause instanceof TypeError) ? cause.message : "Chưa nhận được phản hồi. Hãy lưu lại.");
     } finally {
       setSaving(false);
     }

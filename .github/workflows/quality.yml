@@ -36,6 +36,8 @@ jobs:
       - run: npm run db:seed
       - name: All PostgreSQL integration tests
         run: npm run test:db
+      - name: Test Secret Surprise transactions
+        run: python scripts/m08_reveal_integration.py
       - name: Stop isolated PostgreSQL
         if: always()
         run: docker compose stop db || true
@@ -94,8 +96,8 @@ jobs:
         run: npm run test:m01:recovery
       - name: Run Photobook sharing E2E
         run: npx playwright test --config playwright.media.config.ts e2e/photobooks/books/book-sharing.spec.ts
-      - name: Run Couple Calendar authenticated desktop and mobile E2E
-        run: npx playwright test --config playwright.media.config.ts e2e/couple-calendar/ --project=desktop --project=mobile
+      - name: Run Couple Calendar and Secret Surprise authenticated desktop and mobile E2E
+        run: npx playwright test --config playwright.media.config.ts e2e/couple-calendar/ e2e/special-moments/reveal.spec.ts --project=desktop --project=mobile
       - name: Run Food and Places authenticated desktop and mobile E2E
         run: npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile
       - run: npm run test:database

@@ -153,6 +153,8 @@ export type Anniversary = {
   counter_mode: "elapsed" | "ordinal";
   local_today: string;
   days_elapsed: number;
+  reminder_days: number[];
+  reminder_revision: string;
   created_at: Date;
   updated_at: Date;
   version: string;
@@ -674,22 +676,26 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
   }
 
   async calendarPreferences(session: string, input?: unknown) {
-    const hash = sessionDigest(session);
-    if (input === undefined) {
-      const result = await this.db.query("SELECT * FROM app_internal.read_calendar_preferences($1)", [hash]);
-      if (!result.rows[0]) throw new AuthProviderError("denied");
-      return result.rows[0];
+    try {
+      const hash = sessionDigest(session);
+      if (input === undefined) {
+        const result = await this.db.query("SELECT * FROM app_internal.read_calendar_preferences($1)", [hash]);
+        if (!result.rows[0]) throw new AuthProviderError("denied");
+        return result.rows[0];
+      }
+      if (!object(input) || !onlyKeys(input, ["commandId","version","weekStart","defaultView","showPersonal","showShared","showCounter","defaultReminderOffsets"]) ||
+        !uuid(input.commandId) || !Number.isSafeInteger(Number(input.version)) || Number(input.version)<0 ||
+        !["monday","sunday"].includes(String(input.weekStart)) ||
+        !["month","week","day","agenda"].includes(String(input.defaultView)) ||
+        typeof input.showPersonal!=="boolean" || typeof input.showShared!=="boolean" || typeof input.showCounter!=="boolean" ||
+        !Array.isArray(input.defaultReminderOffsets) || input.defaultReminderOffsets.length>4 ||
+        input.defaultReminderOffsets.some((n)=>![0,10,30,60,1440].includes(n))) throw new AuthProviderError("invalid_input");
+      const result=await this.db.query("SELECT app_internal.update_calendar_preferences($1,$2,$3,$4,$5,$6,$7,$8,$9) AS version",
+        [hash,input.commandId,input.version,input.weekStart,input.defaultView,input.showPersonal,input.showShared,input.showCounter,input.defaultReminderOffsets]);
+      return {version: Number(result.rows[0]?.version)};
+    } catch (error) {
+      mapCalendarError(error);
     }
-    if (!object(input) || !onlyKeys(input, ["commandId","version","weekStart","defaultView","showPersonal","showShared","showCounter","defaultReminderOffsets"]) ||
-      !uuid(input.commandId) || !Number.isSafeInteger(Number(input.version)) || Number(input.version)<0 ||
-      !["monday","sunday"].includes(String(input.weekStart)) ||
-      !["month","week","day","agenda"].includes(String(input.defaultView)) ||
-      typeof input.showPersonal!=="boolean" || typeof input.showShared!=="boolean" || typeof input.showCounter!=="boolean" ||
-      !Array.isArray(input.defaultReminderOffsets) || input.defaultReminderOffsets.length>4 ||
-      input.defaultReminderOffsets.some((n)=>![0,10,30,60,1440].includes(n))) throw new AuthProviderError("invalid_input");
-    const result=await this.db.query("SELECT app_internal.update_calendar_preferences($1,$2,$3,$4,$5,$6,$7,$8,$9) AS version",
-      [hash,input.commandId,input.version,input.weekStart,input.defaultView,input.showPersonal,input.showShared,input.showCounter,input.defaultReminderOffsets]);
-    return {version: Number(result.rows[0]?.version)};
   }
 
   async upcoming(session: string) {

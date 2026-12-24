@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { Pool } from "pg";
 
 test("Calendar search and export recheck Event and linked resource permissions", async ({ browser, page, context }) => {
+  // Includes the search/export matrix for three per-account reminder settings.
+  test.setTimeout(60_000);
   const db = new Pool({
     host: "127.0.0.1", port: 55432,
     database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
@@ -46,8 +48,25 @@ test("Calendar search and export recheck Event and linked resource permissions",
       [hashes[0], randomUUID(), eventId, { title: "Chuyến đi đêm" }]);
     await db.query("SELECT app_internal.set_calendar_event_occurrence_scope($1,$2,$3,'2028-03-18','this_occurrence',NULL,true)",
       [hashes[0], randomUUID(), eventId]);
-    await db.query("SELECT app_internal.register_anniversary($1,$2,'Kỷ niệm riêng','relationship','2024-02-29','Asia/Ho_Chi_Minh',true,'feb_28','elapsed')",
+    const created = await db.query("SELECT app_internal.register_anniversary($1,$2,'Kỷ niệm riêng','relationship','2024-02-29','Asia/Ho_Chi_Minh',true,'feb_28','elapsed') AS id",
       [hashes[0], randomUUID()]);
+    const anniversaryId = created.rows[0].id;
+    let revision = 0;
+    for (const days of [[], [0], [1, 7]]) {
+      if (days.length) {
+        const result = await context.request.post(origin + "/api/calendar/anniversaries/" + anniversaryId + "/reminders",
+          { headers, data: { commandId: randomUUID(), revision, days } });
+        expect(result.ok()).toBeTruthy();
+        revision++;
+      }
+      for (const endpoint of ["search", "export"]) {
+        for (const reminder of [undefined, "yes", "no"]) {
+          const response = await context.request.post(origin + "/api/calendar/" + endpoint, { headers, data: { ...filters, reminder } });
+          expect(response.status()).toBe(200);
+          expect((await response.json()).anniversaries).toHaveLength(!reminder || (reminder === "yes") === !!days.length ? 1 : 0);
+        }
+      }
+    }
     await db.query("SELECT app_internal.register_calendar_event($1,$2,'Private partner','personal',NULL,'confirmed',true,'2028-02-29',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL)",
       [hashes[1], randomUUID()]);
     expect((await read(partner, { query: "Chuyến" })).events).toEqual([]);
@@ -55,6 +74,10 @@ test("Calendar search and export recheck Event and linked resource permissions",
     expect((await context.request.post(url, { headers, data: { ...filters, through: "2030-02-01" } })).status()).toBe(400);
     expect((await context.request.post(url, { headers, data: { ...filters, actor: accounts[1] } })).status()).toBe(400);
     await db.query("INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ($1,'M04','activity',$2)", [sourceId, accounts[0]]);
+    for (const day of ["2028-03-05", "2028-03-18", "2028-03-25"]) {
+      await expect(db.query("SELECT app_internal.link_calendar_source($1,$2,$3,$4,'calendar','occurrence',$5,1,1)",
+        [hashes[0],randomUUID(),eventId,sourceId,day])).rejects.toMatchObject({code:"22023"});
+    }
     const sourceLink = await db.query<{ link_id: string }>("SELECT app_internal.link_calendar_source($1,$2,$3,$4,'calendar','occurrence','2028-03-11',1,1) AS link_id",
       [hashes[0],randomUUID(),eventId,sourceId]);
     const planSourceId = randomUUID();

@@ -36,3 +36,9 @@ Chưa nghiệm thu đủ 8 nhóm. Theo dõi kết quả tại [báo cáo Stage 0
 07.01–02 · OS-1GMHVK, OS-JGJEP6. AC01–14 (phần ảnh bìa thuộc OS-R3PBVK), 56, 66–68, 76–77. directory.test.ts kiểm tra các nhóm, URL và tọa độ. places_integration.py kiểm soát grants, optimistic concurrency, retry và denied. places.spec.ts tái hiện mất phản hồi sau commit, lưu nháp xung đột, kiểm tra trình duyệt hai tài khoản và Disconnect. [REV-0056–0059](History/2026-12-24.md) VERIFIED_FIXED. Chưa kết luận cho tính năng phụ thuộc Visit, ảnh hoặc bộ lọc kết hợp.
 
 AC09 · [REV-0060](History/2026-12-24.md) VERIFIED_FIXED. test_m03_concurrent_duplicate_signals dùng hai kết nối đồng bộ và ba trường so trùng ngoài tên.
+
+## Rà lại tại `4217c7a1` · 24/12/2026
+
+AC-M03-09 · [REV-0069](../04_OURSPACE_REVIEW_FINDINGS.md#rev-0069) · **MEDIUM · FIXED_PENDING_REVIEW** · Hai Place khác tên, để trống URL và địa chỉ, có thể bỏ qua cảnh báo trùng khi nhập lần lượt `10.5,106.25` và `10.500, 106.250`. Biểu mẫu gửi hai chuỗi khác nhau dù chức năng chỉ đường cho cùng kết quả. Trong migration 0326, `save_place` so sánh chuỗi gốc. REV-0060 đã xử lý thứ tự ghi đồng thời. Trường hợp này xảy ra cả khi lưu tuần tự.
+
+Migration 0327 so sánh cặp số trên cả dữ liệu đã lưu và dữ liệu mới. `test_m03_concurrent_duplicate_signals` đã qua với `1,2` và `1.00, 2.0`, kể cả bước xác nhận chi nhánh riêng.

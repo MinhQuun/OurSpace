@@ -2,21 +2,62 @@
 
 ## 24/12/2026 · Stage 07 IN_PROGRESS
 
-REV-0056–0059 VERIFIED_FIXED sau review lại bởi directory_review. [Hồ sơ](ReviewFindings/History/2026-12-24.md) · [Kiểm kê M03](ReviewFindings/Stage-07-P0-Gap-Audit.md). Phần còn lại chưa được nghiệm thu.
+**Đã rà 64/64 commit trên `master` sau `bde3aa8e` đến hết `4217c7a1`.** Đã sửa local REV-0061–0070, chờ review độc lập. **70 mục · 56 VERIFIED_FIXED · 14 FIXED_PENDING_REVIEW · 0 OPEN.** [Bảng trạng thái](#hồ-sơ-finding-hiện-hành) · [Đối chiếu từng commit](#đối-chiếu-64-commit).
 
-**06.42 · Stage 06 DONE** · Final M05 source `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` on `master`. [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed all 40 steps including job completion. Knowns 22/22 tasks done, 89/89 criteria checked. REV-0037–0055 VERIFIED_FIXED. No open implementation or review items.
+Stage 07 có REV-0056–0060 VERIFIED_FIXED sau khi `directory_review` kiểm tra lại. [REV-0069](#rev-0069) đã sửa và chờ review với trường hợp hai chuỗi tọa độ có cùng giá trị. [Hồ sơ](ReviewFindings/History/2026-12-24.md) · [Kiểm kê M03](ReviewFindings/Stage-07-P0-Gap-Audit.md).
+
+**Mốc nghiệm thu 06.42 · Stage 06 DONE** · [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) đã qua 40 bước trên `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183`. Tại mốc này Knowns ghi nhận 22/22 task và 89/89 tiêu chí hoàn tất. Cả 19 mục REV-0037–0055 đạt VERIFIED_FIXED. Lượt rà lại sau đó ghi nhận thêm 9 mục thuộc Stage 06, gồm REV-0061–0068 và REV-0070.
 
 ## 2026-12-24 — M05 review through 06.41
 
-Independent reviewer `capsule_review` accepted the Capsule and Anniversary reminder corrections, then rechecked Anniversary write authorization (REV-0054) and atomic source linking (REV-0055). All 19 Stage 06 entries in the findings table are VERIFIED_FIXED. See [review history](ReviewFindings/History/2026-12-24.md), [audit](ReviewFindings/Stage-06-P0-Gap-Audit.md) and [test evidence](BuildReports/Stage-06-Couple-Calendar.md).
+Reviewer `capsule_review` đã kiểm tra các bản sửa Capsule, nhắc ngày kỷ niệm, quyền ghi khi sửa ngày kỷ niệm (REV-0054) và giao dịch tạo Event kèm nguồn (REV-0055). Xem [lịch sử](ReviewFindings/History/2026-12-24.md), [kiểm kê M05](ReviewFindings/Stage-06-P0-Gap-Audit.md) và [kết quả kiểm thử tại mốc đó](BuildReports/Stage-06-Couple-Calendar.md).
 
 ## 2026-12-24 — Review từ checkpoint Stage 05 đến worktree hiện tại
 
-Phạm vi `bde3aa8e..9abb61e6` gồm 63 commit. Sau HEAD còn worktree Stage 07 chưa commit. Đợt rà lại đang tiếp diễn; việc Stage 06 đã nghiệm thu không phải là kết luận review toàn bộ 63 commit hoặc worktree Stage 07. Đã đối chiếu đường ghi Anniversary và tạo Event kèm nguồn trong migrations 0324/0325, cùng Place API/UI và migration 0326. Chưa chạy kiểm thử trong lượt review này.
+Mốc đầu `bde3aa8e` đã nằm trong [lượt trước](#2026-12-21--commit-coverage-audit-from-a35a17a-to-bde3aa8). Lệnh `git rev-list --reverse bde3aa8e..4217c7a1` trả về 64 commit, không có merge. Commit thứ 63 là `9abb61e6`. Commit thứ 64 đưa phần Place và migration 0326 vào lịch sử. Tại lúc đối chiếu, các nhánh và tag có trong bản sao Git đều nằm trong lịch sử của `master`. Bản stash ngày 07/12 nằm ngoài lịch sử nhánh và có trước mốc đầu.
 
-**REV-0060 · MEDIUM · VERIFIED_FIXED — Hai Place trùng có thể được tạo đồng thời mà không hỏi xác nhận.** Trong `food_places.save_place` ở `db/migrations/0326_food_places_directory.sql`, khóa advisory chỉ dựa trên `lower(title)`, trong khi điều kiện cảnh báo trùng còn so URL bản đồ, tọa độ và địa chỉ. Hai transaction cho cùng tài khoản, dùng tên khác nhau nhưng cùng URL/địa chỉ, lấy hai khóa khác nhau. Mỗi transaction có thể đọc trước khi transaction kia commit, đều không thấy Place trùng, rồi cùng insert. Bảng chỉ có index thường trên tên, không có ràng buộc ngăn trường hợp này. Điều kiện tái hiện: gửi song song hai lệnh `op=place` với `distinctBranch` vắng mặt, tên khác nhau và cùng URL bản đồ; cả hai có thể thành công dù từng lệnh riêng lẻ sẽ nhận xung đột nếu chạy sau khi lệnh kia commit. Đây là phân tích tĩnh, chưa có kiểm thử đồng thời.
+- **Cách rà.** Đối chiếu danh sách tệp và số dòng thêm, xóa theo từng SHA với Git. Trong 34 commit có thay đổi `src/` hoặc `db/` và 5 commit về kiểm thử, CI, có 365 lượt thay đổi tệp ngoài Docs và Knowns. Đã kiểm tra các thay đổi trung gian, sau đó đối chiếu theo luồng UI, HTTP, service, SQL và kiểm thử trên mã tích hợp. 25 commit còn lại chỉ đổi Docs hoặc Knowns, được rà theo mốc mã nguồn, trạng thái và bằng chứng ghi trong kho. Không kiểm toán từng dòng nhật ký tự sinh hoặc chạy lại CI cho từng SHA.
+- **Phạm vi tích hợp.** Git ghi nhận 240 tệp thay đổi, gồm 158 tệp ngoài Docs và Knowns, trong đó có đủ 40 migration từ 0287 đến 0326. Các thay đổi chưa commit được tách khỏi số đếm và kết luận tại SHA cuối.
+- **Kiểm thử tại `4217c7a1`.** Vitest đạt 108/108 trong 15 tệp với `node node_modules/vitest/vitest.mjs run --no-cache src/modules/couple-calendar src/server/couple-calendar src/modules/food-places src/domain/ownership.test.ts`. Các thử nghiệm bổ sung gọi hàm trực tiếp hoặc mô phỏng router, React hooks, mạng và lớp DB như ghi tại từng mục.
+- **Giới hạn.** Playwright `--list` xác nhận 42 ca Calendar và 2 ca Secret Surprise riêng trên desktop/mobile. Chưa chạy trình duyệt E2E, PostgreSQL hay Quality trong lượt này. Các kết quả DB và CI được dẫn từ hồ sơ cũ chỉ áp dụng cho mốc ghi trong hồ sơ.
 
-Sau khi ghi nhận, migration 0326 khóa theo người tạo. [Kiểm thử hai giao dịch và review lại](ReviewFindings/History/2026-12-24.md).
+**REV-0060 · MEDIUM · VERIFIED_FIXED** · Trước khi sửa, khóa theo tên cho phép cùng người tạo lưu đồng thời hai Place khác tên, trùng URL, địa chỉ hoặc tọa độ mà không cần xác nhận. Tại `4217c7a1`, `food_places.save_place` trong migration 0326 khóa theo người tạo trước khi so trùng. [Kiểm thử hai giao dịch và review lại](ReviewFindings/History/2026-12-24.md#rev-0060--verified_fixed) ghi nhận chỉ một lệnh thành công trước xác nhận.
+
+### Đối chiếu 64 commit
+
+Các SHA theo thứ tự từ cũ đến mới. Mã REV chỉ ra phát hiện liên quan trong cả luồng, có thể trải qua nhiều commit.
+
+| Commit | Phần đã rà | Nội dung đối chiếu |
+|---|---|---|
+| `a4b17523` · `b3c88180` | Người tham dự M05 và bộ lọc M01 | Đối chiếu tên hiển thị theo quyền, thay đổi quyền RSVP và cách hiển thị bộ lọc thư viện dùng chung. |
+| `5174a37d` · `5938a8b1` | Chốt Stage 05 | Đối chiếu SHA được kiểm thử với bản cập nhật kết quả Quality #732. |
+| `b582b4d4` · `b6ff7a09` · `600a627c` | Ngày kỷ niệm · 0287–0288 | Ngày gốc, múi giờ, quyền riêng tư, phiên bản khi sửa, gửi lại biểu mẫu và hồ sơ CC-09. REV-0064. |
+| `f3fc73a0` · `8d9fd937` | Lịch lặp · 0289–0290 | Sinh lần lặp, xem trước, phạm vi sửa và ngoại lệ của chuỗi. |
+| `97f209a4` · `4d77958b` | Nhắc việc và lịch bận · 0291–0292 | Khóa duy nhất, giờ yên lặng, chia sẻ khoảng bận và hai khoảng thời gian tiếp giáp. REV-0062. |
+| `33053c2f` · `5d394b26` · `66c3b528` | Vòng đời Event · 0293–0300 | Hủy, lịch sử, phiên bản sửa, dời nhắc việc, thời hạn khôi phục và xóa hẳn. REV-0062. |
+| `dc5f9e85` · `3eebb051` · `b4e1c0da` | Hồ sơ khôi phục | Đối chiếu lần chạy Quality #740–742 với các mốc mã nguồn và trạng thái đã ghi. |
+| `4a615d01` · `1bdcb14e` | Diễn tập khôi phục | Kiểm tra cách tách nguồn và đích, dấu nhận dạng dữ liệu, quyền truy cập và chống ghi lặp sau khôi phục. |
+| `6555a3a9` · `e827848d` · `ff5c2541` · `fc03b5af` | Liên kết nguồn · 0301 | Quyền đọc, khóa theo nguồn và mục đích, khôi phục liên kết, ẩn nguồn riêng tư M03/M04 và báo cáo kiểm thử. REV-0066. |
+| `0251dd8b` · `27988511` | Tìm kiếm và xuất lịch · 0302 | Bộ lọc nhắc việc, lần lặp đã dời, kiểm tra xung đột và đổi giờ mùa hè. REV-0063. |
+| `7d200f2c` | Tùy chọn và giao diện · 0303–0304 | Điều hướng, múi giờ, địa điểm, phiên bản khi lưu, giới hạn số mốc nhắc và thay đổi ngày. REV-0062, REV-0067, REV-0068, REV-0070. |
+| `cb75e318` · `66eab9a2` | Tham chiếu Media và Diary · 0305–0306 | Đối chiếu quyền theo tài nguyên, cách hiển thị tham chiếu và việc thu hồi quyền. |
+| `9892f189` · `6a2e8e49` | Thông báo liên kết · 0307 | Khóa outbox riêng cho từng liên kết khi gắn hoặc gỡ nhiều nguồn của một Event, đối chiếu hồ sơ #754. |
+| `8de44b2a` · `529910a7` | Kiểm thử vòng đời | Tài khoản thứ hai trong E2E, giới hạn số yêu cầu và hồ sơ #755. |
+| `a3e59958` · `a0cef65a` · `3de21b9d` | Sửa và hủy chuỗi · 0308–0310 | Gộp sửa độc lập, dời nhắc, phạm vi hủy, biên nhận khi gửi lại, giới hạn lặp và giờ địa phương trùng hoặc thiếu. REV-0062. |
+| `e6baff16` · `e3f7eb8b` · `c06c83b7` · `554c95e0` | Quyền và lịch sử · 0311–0316 | Giải phóng liên kết, quyền ghi chung, lọc lịch sử, ngăn sửa lần đã hủy qua cả đường gọi cũ. |
+| `cd9009a3` · `67ee3d42` · `b649d781` | Hồ sơ 06.27 | Đối chiếu mốc mã nguồn, mốc đẩy lên nhánh và lần chạy Quality tương ứng. |
+| `e1006244` · `4513205e` · `c1510db1` | Đối soát Stage 06 | Đọc kết quả ghi nhận cho #765–766 và các tiêu chí còn mở tại thời điểm đó. |
+| `0837ef15` | Kiểm thử song song | Quyền theo vai trò, hai lần sửa đồng thời, gỡ liên kết, phản hồi 200/409 và gửi lại. |
+| `607bcec0` · `4f4d66cb` · `794bae49` | Sửa lần lặp · 0317–0319 | Từ chối bản xem trước cũ, dời giờ nhắc, các đoạn quy tắc, ngày bị ẩn và lịch sử hủy. |
+| `e599bf5f` | Đồng bộ lịch nguồn · 0320 | Đề xuất, áp dụng, giữ lịch, xác nhận và kiểm tra ngày gốc của lần lặp. REV-0066. |
+| `8dd7fb22` · `d1523916` · `82f3406b` | Phụ thuộc M08 | Đối chiếu trạng thái chức năng mở nội dung và bằng chứng Quality #771–772. |
+| `c91e2ca0` | Secret Surprise · 0321 | Phiên, trạng thái Space, nội dung xem trước, thời điểm mở, hủy và phạm vi kiểm thử. REV-0061, REV-0065. |
+| `014242ac` · `5381cf31` | Hồ sơ 06.36 | Phân biệt SHA mã nguồn được kiểm thử với SHA cập nhật báo cáo. |
+| `a37ad25a` · `57112421` · `1848d9f9` | Kiểm thử liên module | Đối chiếu danh sách schema được phép và thay đổi trạng thái Quality #773. |
+| `ad027f76` | Capsule và lời nhắc · 0322–0323 | Niêm phong, hủy, thu hồi, mở, giờ yên lặng, ngày 29/02 và trạng thái nhắc riêng của người xem. REV-0063. |
+| `a0558aeb` · `bb6bb4c4` | Ghi ngày kỷ niệm và Event · 0324–0325 | Kiểm tra quyền sau khi chờ khóa, biên nhận và giao dịch tạo kèm liên kết nguồn. REV-0064. |
+| `9abb61e6` | Chốt Stage 06 | Đối chiếu mốc 06.42 và Quality #776 với 19 mục REV-0037–0055 đã nghiệm thu. |
+| `4217c7a1` | Danh mục Place và Quality · 0326 | Quyền riêng tư, đóng băng, bộ lọc, chỉ đường, cảnh báo trùng, tách job PostgreSQL và chọn ca E2E. REV-0060, REV-0065, REV-0069. |
 
 ### Earlier review checkpoints
 
@@ -135,6 +176,8 @@ Quality [#718](https://github.com/MinhQuun/OurSpace/actions/runs/50267199371) pa
 
 | Review Session | Base SHA | Reviewed Through SHA | Commit Count | Tasks Reviewed | Status |
 |---|---|---|---:|---|---|
+| 2026-12-24 · Stage 05 → 07.02 | `bde3aa8e3bd4c02ae46132ecfc8cc694453a1a31` | `4217c7a1d9a7bcbc8e45da59c5d440b0ed2410a7` | 64 | [M01, M05, M08, M03 và các tích hợp](#đối-chiếu-64-commit) | Đã rà · 10 OPEN |
+| 2026-12-21 · Stage 05 | `a35a17a5f480b4a9535dc10bf8ab9076eaac1dd5` | `bde3aa8e3bd4c02ae46132ecfc8cc694453a1a31` | 109 | [Rà mã tích hợp và hai commit hồ sơ](#2026-12-21--commit-coverage-audit-from-a35a17a-to-bde3aa8) | Đã rà theo mốc tích hợp |
 | 2026-12-10 incremental review | `1768f4e18ebd7d1946acdf1a61e9840d2e6bf3af` | `a35a17a5f480b4a9535dc10bf8ab9076eaac1dd5` | 91 | OS-PSYPXN, OS-7HRAJG, OS-55GKKR, OS-9Y9J84, OS-CTCTJ8, OS-JRKR4F, OS-68K8M2, OS-0R24VX, OS-TD7CCM, OS-GJ9H88, OS-KWJK9P, OS-R6FW5Z, OS-E4R0M2, OS-VZJ8T8, OS-3W0Y2C, OS-797QGY, OS-3TJ4X5, OS-PGDY0J, OS-NMH3YD, OS-S98Z2H, OS-4C2F6D, OS-SBT0RV, OS-CES984, OS-HE7ZNY, OS-HXBW88, OS-8TFAJE, OS-G99V7D, OS-M7BWAS, OS-T5F9HB, OS-GW3T44, OS-3FTK60, OS-YBH230, OS-KSCG70, OS-860E0F, OS-JJR7JW, OS-F73FKA, OS-R5XMH6, OS-CTFRJY, OS-96YG6Z, OS-59N85E | Complete |
 
 
@@ -148,7 +191,7 @@ Quality [#718](https://github.com/MinhQuun/OurSpace/actions/runs/50267199371) pa
 
 ## Hồ sơ finding hiện hành
 
-Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ, bằng chứng và hướng xử lý được giữ trong hồ sơ stage tương ứng.
+Tại `4217c7a1`, bảng có 70 mục, gồm 56 VERIFIED_FIXED, 4 FIXED_PENDING_REVIEW của Stage 04 và 10 OPEN từ lượt rà này. Xem bằng chứng và hướng xử lý theo liên kết của từng mục.
 
 | ID | Finding | Stage | Mức độ | Trạng thái | Hồ sơ |
 |---|---|---:|---|---|---|
@@ -212,11 +255,22 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 | REV-0058 | Chủ sở hữu còn thấy hoặc thực hiện lệnh sửa Place khi Space bị đóng băng | Stage 07 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-24.md) |
 | REV-0059 | Back làm mất bộ lọc và địa chỉ trống gây xác nhận thừa | Stage 07 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-24.md) |
 | REV-0060 | Tạo đồng thời hai Place cùng URL/địa chỉ có thể bỏ qua xác nhận trùng | Stage 07 | MEDIUM | VERIFIED_FIXED | [Chi tiết](#2026-12-24--review-từ-checkpoint-stage-05-đến-worktree-hiện-tại) |
+| REV-0061 | Tạo Secret Surprise sau khi phiên bị thu hồi hoặc Space bị đóng băng | Stage 06 | MEDIUM | FIXED_PENDING_REVIEW | [Chi tiết](#rev-0061) |
+| REV-0062 | Dời Event về ngày cũ có thể bị chặn vì lời nhắc đã tắt | Stage 06 | MEDIUM | FIXED_PENDING_REVIEW | [Chi tiết](#rev-0062) |
+| REV-0063 | Tìm kiếm và xuất lịch xếp ngày kỷ niệm có nhắc vào nhóm “Không nhắc” | Stage 06 | MEDIUM | FIXED_PENDING_REVIEW | [Chi tiết](#rev-0063) |
+| REV-0064 | Lưu lại sau khi mất phản hồi có thể tạo hai ngày kỷ niệm | Stage 06 | MEDIUM | FIXED_PENDING_REVIEW | [Chi tiết](#rev-0064) |
+| REV-0065 | Quality bỏ sót hai bộ kiểm thử Secret Surprise | Stage 06 | LOW | FIXED_PENDING_REVIEW | [Chi tiết](#rev-0065) |
+| REV-0066 | Liên kết nguồn có thể trỏ tới lần lặp không tồn tại | Stage 06 | MEDIUM | FIXED_PENDING_REVIEW | [Chi tiết](#rev-0066) |
+| REV-0067 | Không mở được Tháng khi đặt Tuần, Ngày hoặc Agenda làm mặc định | Stage 06 | HIGH | FIXED_PENDING_REVIEW | [Chi tiết](#rev-0067) |
+| REV-0068 | Cài đặt lịch trả lỗi 503 khi hai thiết bị cùng sửa | Stage 06 | MEDIUM | FIXED_PENDING_REVIEW | [Chi tiết](#rev-0068) |
+| REV-0069 | Cùng tọa độ nhưng khác cách nhập có thể bỏ qua xác nhận Place trùng | Stage 07 | MEDIUM | FIXED_PENDING_REVIEW | [Chi tiết](#rev-0069) |
+| REV-0070 | Biểu mẫu cho chọn cả năm mốc nhắc mặc định nhưng chỉ lưu được bốn | Stage 06 | LOW | FIXED_PENDING_REVIEW | [Chi tiết](#rev-0070) |
 
 ## Nhật ký review
 
 Đọc nhật ký mới nhất trước khi tiếp tục; mỗi file giữ nguyên checkpoint theo ngày và bằng chứng/commit đã ghi nhận.
 
+- [Review 2026-12-24](ReviewFindings/History/2026-12-24.md)
 - [Review 2026-12-02](ReviewFindings/History/2026-12-02.md)
 - [Review 2026-12-03](ReviewFindings/History/2026-12-03.md)
 - [Review 2026-12-04](ReviewFindings/History/2026-12-04.md)
@@ -266,3 +320,157 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 Đã đẩy `a0cef65a09aabfccc1e6de07ebbc9ecb44368e65` lên master và xác minh SHA bằng git ls-remote. [Quality #758](https://github.com/MinhQuun/OurSpace/actions/runs/51254014575) đang chờ chạy trên commit này. GitHub đã hủy #757 khi có lượt chạy mới cùng nhánh.
 
 Đã đẩy `3de21b9db1014cdb93fb8fbdcfec9b39655e7103` lên master và xác minh SHA bằng git ls-remote. [Quality #759](https://github.com/MinhQuun/OurSpace/actions/runs/51255084244) đang chờ chạy trên commit này. GitHub đã hủy #758 trong khi #756 vẫn chạy.
+
+
+## 2026-12-24 — Review sâu mã các finding mở REV-0060 đến REV-0070
+
+Đối chiếu mã nguồn, migration, hàm SQL, kiểm thử và UI tại `4217c7a1`. Bên dưới là một mục đã xác nhận sửa và mười mục còn mở. Số dòng tham chiếu theo phiên bản này.
+
+### REV-0060 (VERIFIED_FIXED) — Tạo đồng thời hai Place cùng URL/địa chỉ
+- Tại dòng 155 của migration 0326, `save_place` dùng `pg_advisory_xact_lock(hashtextextended('place.create:'||actor::text,0))` để tuần tự hóa hai giao dịch của cùng người tạo trước bước so trùng.
+- Điều kiện cảnh báo trùng ở 0326:156-161 so sánh `lower(title)`, `map`, `coordinates`, `address` thô — REV-0069 còn vấn đề so sánh chuỗi thô, nhưng REV-0060 về thứ tự ghi đồng thời đã được khóa AdvisoryLock theo người tạo.
+- Kết luận: giữ VERIFIED_FIXED. REV-0069 là finding riêng về so sánh giá trị tọa độ.
+
+<a id="rev-0061"></a>
+
+### REV-0061 (FIXED_PENDING_REVIEW) — Tạo Secret Surprise sau khi phiên hoặc Space bị thu hồi đồng thời
+
+**MEDIUM** · `c91e2ca0`
+
+- **File:** `db/migrations/0321_m08_secret_surprise_reveal.sql`, hàm `app_internal.register_secret_surprise` dòng 38-94.
+- **Nguyên nhân**
+  - Dòng 45: đọc `actor:=app_internal.session_actor(p_session_hash)` một lần, không đọc lại trước khi ghi.
+  - Dòng 71-79: kiểm tra `couple_spaces.state='active'` bằng `SELECT m.space_id ... JOIN couple_spaces s ON s.state='active'` — **không có `FOR UPDATE`**, không khóa space.
+  - Khóa tại dòng 60 dựa trên tài khoản và mã lệnh. Giao dịch thu hồi phiên hoặc đóng băng Space có thể hoàn tất sau bước kiểm tra và trước khi tạo tài nguyên.
+  - Không gọi `lock_active_space_write` (xem migration 0038:4-29 dùng ở `set_anniversary_reminders` 0323:48 và `register_time_capsule` 0322 theo findings). Hàm không khóa phiên/Space và không kiểm tra lại trước khi ghi.
+- Sau khi quyền ghi hết hiệu lực, giao dịch đầu vẫn có thể ghi tài nguyên, Secret Surprise, biên nhận và audit. Đã đối chiếu SQL, chưa chạy thử hai giao dịch.
+- **FIXED_PENDING_REVIEW** · 0327 khóa phiên và Space. test_write_fence xác nhận cả hai race không để lại dữ liệu hay biên nhận.
+
+<a id="rev-0062"></a>
+
+### REV-0062 (FIXED_PENDING_REVIEW) — Dời Event về ngày cũ bị chặn vì nhắc đã tắt
+
+**MEDIUM** · `97f209a4`, `5d394b26`, `7d200f2c`, `a3e59958`
+
+- **File 1:** `db/migrations/0291_m05_event_reminders.sql`, hàm `app_internal.configure_calendar_reminders` dòng 35-114.
+  - Dòng 99–101 tắt các cấu hình của người nhận vào ngày `p_day`. Hàng đã xử lý vẫn giữ trạng thái `processed`.
+  - Dòng 102-108: INSERT ON CONFLICT `(event_id,recipient_id,occurrence_date,offset_minutes)` (unique key tại dòng 14).
+- **File 2:** `db/migrations/0308_m05_merge_independent_event_edits.sql`, hàm `app_internal.edit_calendar_event` dòng 149-176.
+  - Dòng 149–151 chỉ lấy cấu hình đang bật và chưa xử lý. Dòng 164–176 cập nhật `occurrence_date` cho những hàng đã chọn.
+- Với Event đơn trong tương lai, bật nhắc trước 10 phút ở ngày A rồi tắt. Dời sang B, bật lại cùng mốc để tạo hàng ở B rồi dời về A. Hàng tắt ở A vẫn chiếm khóa duy nhất. Cập nhật hàng đang bật từ B về A trùng khóa nên cả giao dịch bị hủy.
+- Khi tắt rồi bật cùng ngày, `ON CONFLICT` ở 0291 cập nhật hàng hiện có. Lỗi phát sinh khi `editEvent` gọi phiên bản 18 tham số của `edit_calendar_event` để dời ngày trong 0308. Kết luận từ SQL.
+- **FIXED_PENDING_REVIEW** · 0327 dùng lại hàng đích. test_m05_return_to_previous_reminder_date kiểm tra A → B → A cho cả hàng tắt và đã xử lý.
+
+<a id="rev-0063"></a>
+
+### REV-0063 (FIXED_PENDING_REVIEW) — Tìm kiếm và xuất lịch xếp anniversary có nhắc vào nhóm “Không nhắc”
+
+**MEDIUM** · `0251dd8b`, `ad027f76`
+
+- **File:** `src/modules/couple-calendar/features/search/calendar-search.ts`, hàm `searchCalendar` dòng 55-130.
+  - Dòng 113-114: `!matches("reminder", "no")` — **cứng** `"no"` cho mọi anniversary, không phụ thuộc vào `reminder_days` thực tế.
+  - Dòng 111–112 lấy thông tin hiển thị bằng `visible`. Đường xử lý Event ở dòng 81 có kiểm tra ngày nhắc.
+- **File:** `src/modules/couple-calendar/service.server.ts`, hàm `anniversaries` dòng 280-291.
+  - Dòng 284: `coalesce(m.days_before,'{}'::integer[]) AS reminder_days` — lấy `reminder_days` của người xem từ `my_anniversary_reminders` (migration 0323).
+  - `searchCalendar` nhận các bản ghi kỷ niệm nhưng bỏ qua `reminder_days` khi lọc. Cả tìm và xuất đều qua `SEARCH` trong `src/server/couple-calendar/couple-calendar-http.server.ts` dòng 161–175.
+- Gọi trực tiếp `searchCalendar` với kỷ niệm ngày 10/05, tìm tháng 05/2027. Với `[0]` và `[1,7]`, “Có nhắc” trả 0, “Không nhắc” trả 1, ngược CC-14. Mảng rỗng và trường hợp bỏ lọc cho kết quả đúng.
+- **Test:** `calendar-search.test.ts` dòng 37-44 test anniversary occurrences nhưng **không test lọc reminder** cho anniversary.
+- **FIXED_PENDING_REVIEW** · searchCalendar dùng reminder_days cá nhân. search.spec.ts kiểm tra search và export với [], [0], [1,7] và cả ba chế độ lọc.
+
+<a id="rev-0064"></a>
+
+### REV-0064 (FIXED_PENDING_REVIEW) — Lưu lại sau khi mất phản hồi có thể tạo hai ngày kỷ niệm
+
+**MEDIUM** · `600a627c`, `a0558aeb`
+
+- **File UI:** `src/modules/couple-calendar/features/anniversary/anniversary-panel.tsx`, hàm `submit` dòng 79-105.
+  - Dòng 87: `commandId: crypto.randomUUID()` — sinh **mã mới mỗi lần gửi**.
+  - Không lưu `commandId` vào form draft; nếu PostgreSQL đã ghi nhưng trình duyệt mất phản hồi, biểu mẫu vẫn giữ bản nháp. Bấm lưu lại gửi mã mới.
+- **File SQL:** `db/migrations/0324_m05_anniversary_write_access.sql`, hàm `register_anniversary` dòng 2-74.
+  - Dòng 42-56: tra biên nhận theo `actor_id` và `command_id`; nếu chưa có → cấp UUID mới (dòng 57) và INSERT anniversary mới (dòng 58-64).
+  - Nếu đã có (replay) → RETURN `prior.result_ref` (dòng 55) — idempotent, nhưng chỉ hoạt động nếu `commandId` giống hệt lần đầu.
+- **File SQL:** `db/migrations/0287_m05_anniversaries.sql` dòng 2-19 — bảng `anniversaries` không có unique constraint trên `(name, original_date)`, cho phép hai bản ghi cùng tên và ngày.
+- **Kịch bản tái hiện:** POST đầu ghi PostgreSQL nhưng mất phản hồi → form giữ draft → bấm lưu lại → `commandId` mới → không tìm receipt → tạo anniversary thứ hai. Đã mô phỏng lỗi mạng bằng `fetch` và React hooks giả lập, hai POST cùng dữ liệu mang hai mã khác nhau.
+- **FIXED_PENDING_REVIEW** · AnniversaryPanel giữ commandId theo bản nháp. calendar.spec.ts ngắt phản hồi sau 201 rồi gửi lại, chỉ có một bản ghi.
+
+<a id="rev-0065"></a>
+
+### REV-0065 (FIXED_PENDING_REVIEW) — Quality bỏ sót hai bộ kiểm thử Secret Surprise
+
+**LOW** · `c91e2ca0`, `4217c7a1`
+
+- **File:** `playwright.media.config.ts` dòng 48, 85 — có `special-moments/reveal.spec.ts` (2 ca E2E) trong project `desktop` và `mobile`.
+- **File:** `.github/workflows/quality.yml` dòng 98 — chạy `npx playwright test --config playwright.media.config.ts e2e/couple-calendar/` — **không bao gồm** `special-moments/reveal.spec.ts`.
+- **File:** `npm run test:db` gọi `scripts/integration_db.py`, **không nhập** `scripts/m08_reveal_integration.py` (2 ca DB).
+- **Kết quả `--list`:** đúng hai project, bộ Calendar 42 ca trong 9 tệp, tệp reveal 2 ca riêng. `--list` chỉ xác nhận việc chọn ca, không chạy.
+- **FIXED_PENDING_REVIEW** · Quality chạy m08_reveal_integration.py và reveal.spec.ts. Local đạt 3 ca PostgreSQL và 2 ca Playwright.
+
+<a id="rev-0066"></a>
+
+### REV-0066 (FIXED_PENDING_REVIEW) — Liên kết nguồn có thể trỏ tới lần lặp không tồn tại
+
+**MEDIUM** · `6555a3a9`, `9892f189`, `e599bf5f`
+
+- **File UI/Service:** `src/modules/couple-calendar/service.server.ts`, hàm `linkSource` dòng 1131-1147.
+  - Dòng 1136: `(input.scope === "occurrence" ? !validDate(input.occurrenceKey) : input.occurrenceKey !== undefined)` — chỉ kiểm tra định dạng ngày, **không xác nhận ngày là lần lặp thực sự của sự kiện**.
+- **File SQL:** `db/migrations/0320_m05_source_schedule.sql`, hàm `link_calendar_source` dòng 131-209.
+  - Dòng 175-184: kiểm tra `p_occurrence<e.start_date` và `p_occurrence>(s.recurrence_rule->>'endDate')::date` — chỉ kiểm tra ngày trong khoảng serie, **không sinh/lặp lại theo quy tắc lặp hiện hành**, không kiểm tra `count`, không kiểm tra ngoại lệ hủy.
+- **Kịch bản tái hiện:** chuỗi hàng tuần từ 04/01/2027, `count=2`, `expandRecurrence` chỉ sinh 04/01 và 11/01. Khi giả lập DB, HTTP và service vẫn chuyển cả 05/01 lẫn 18/01 tới SQL. Cả hai qua điều kiện ngày của SQL. Liên kết giữ khóa duy nhất theo nguồn và mục đích (migration 0301), chặn liên kết đúng cho tới khi gỡ.
+- **FIXED_PENDING_REVIEW** · 0327 kiểm tra quy tắc gốc, đoạn hiệu lực và ngoại lệ dưới khóa Event. search.spec.ts từ chối sai thứ, ngày hủy và vượt count. test_m05_link_original_recurrence_keys kiểm tra cả tuần tùy chỉnh, thứ xuất hiện lần thứ năm trong tháng và năm nhuận.
+
+<a id="rev-0067"></a>
+
+### REV-0067 (FIXED_PENDING_REVIEW) — Không mở được Tháng khi đặt Tuần, Ngày hoặc Agenda làm mặc định
+
+**HIGH** · `7d200f2c`
+
+- **File:** `src/modules/couple-calendar/features/month-view/month-view.tsx` dòng 65-72.
+  - Dòng 69-71: `useEffect` khi `calendarPreferencesLoaded && pathname === "/calendar" && calendarPreferences.default_view !== "month"` → `router.replace("/calendar/" + calendarPreferences.default_view)`.
+- **File:** `week-view.tsx:263`, `day-view.tsx:173`, `agenda-view.tsx:235` — nút "Tháng" đều dẫn tới `/calendar`.
+- **Kịch bản:** người dùng đặt Tuần/Ngày/Agenda làm mặc định, bấm nút "Tháng" (dẫn `/calendar`), tải xong `month-view.tsx:69-72` chuyển trang về chế độ mặc định. Mất đường mở giao diện tạo sự kiện và quản lý ngày kỷ niệm trên trang Tháng.
+- Đã gọi `MonthView` với router và hooks giả lập ở `/calendar`. Chỉ `month` ở lại, cả ba giá trị khác đều gọi `replace`. E2E `preferences.spec.ts` dừng sau bước chuyển sang Agenda.
+- Ở bản đang sửa sau `4217c7a1`, `src/app/calendar/month/page.tsx` dùng lại trang lịch tại `/calendar/month`. Đường dẫn này tránh điều kiện `pathname === "/calendar"`. Cần kiểm tra đủ ba nút “Tháng” trỏ tới đường dẫn mới.
+- **FIXED_PENDING_REVIEW** · preferences.spec.ts kiểm tra ba mặc định, bấm Tháng tới /calendar/month rồi tải lại trên desktop và mobile.
+
+<a id="rev-0068"></a>
+
+### REV-0068 (FIXED_PENDING_REVIEW) — Cài đặt lịch trả lỗi 503 khi hai thiết bị cùng sửa
+
+**MEDIUM** · `7d200f2c`
+
+- **File:** `src/modules/couple-calendar/service.server.ts`, hàm `calendarPreferences` dòng 676-693.
+  - Cả truy vấn đọc lẫn ghi, gồm `update_calendar_preferences` ở dòng 690–691, đều nằm ngoài `try/catch`. Lỗi từ DB đi thẳng tới HTTP và bỏ qua `mapCalendarError`.
+- **File:** `src/server/shared/database.server.ts` dòng 81-82 — lỗi PostgreSQL 40001 thành `DatabaseUnavailableError("conflict")` (không phải `AuthProviderError`).
+- **File:** `src/server/couple-calendar/couple-calendar-http.server.ts` hàm `failure` dòng 126-139 — nếu `error` không phải `AuthProviderError`, `reason="unavailable"` → trả **503**.
+- **Luồng lỗi:** hai thiết bị cùng sửa, lần lưu thứ hai bị migration 0304 từ chối bằng 40001 → `database.server.ts` thành `DatabaseUnavailableError("conflict")` → `calendarPreferences` không map → `failure` trả 503 unavailable → biểu mẫu không hiện hướng dẫn tải lại dành cho 409.
+- **Test:** đã gọi `CALENDAR_PREFERENCES` qua service thật, giả lập lần lượt `conflict`, `denied`, `invalid_input` tại lớp DB — cả ba đều trả 503.
+- **FIXED_PENDING_REVIEW** · calendarPreferences dùng mapCalendarError. couple-calendar-http.test.ts kiểm tra 409, 403, 400, 503 và preferences.spec.ts kiểm tra 409 thật.
+
+<a id="rev-0069"></a>
+
+### REV-0069 (FIXED_PENDING_REVIEW) — Cùng tọa độ nhưng khác cách nhập có thể bỏ qua xác nhận Place trùng
+
+**MEDIUM** · `4217c7a1`
+
+- **File SQL:** `db/migrations/0326_food_places_directory.sql`, hàm `save_place` dòng 156-161.
+  - So sánh chuỗi thô: `nullif(info->>'map','')=p.details->>'map'`, `nullif(info->>'coordinates','')=p.details->>'coordinates'`, `lower(nullif(info->>'address',''))=lower(p.details->>'address')`.
+- **File UI:** `src/modules/food-places/directory.ts`, hàm `coordinates` dòng 48-52 — normalize `"10.500, 106.250"` thành `"10.5,106.25"` (Number() rồi concat). Hàm `directions` dòng 73-81 cũng dùng `coordinates`.
+- AC-M03-09 · Đã mô phỏng `FormData` tại `src/modules/food-places/editor.tsx` dòng 36–56 với tên khác nhau và không có URL hay địa chỉ. Hai bản gửi giữ nguyên `10.5,106.25` và `10.500, 106.250` dù `directions` trả cùng đường dẫn. Điều kiện SQL so hai chuỗi gốc, nên có thể bỏ qua cảnh báo ngay cả khi lưu tuần tự.
+- **REV-0060** đã giải quyết thứ tự ghi đồng thời (advisory lock theo người tạo), **không giải quyết** nhập khác chuỗi.
+- **FIXED_PENDING_REVIEW** · 0327 so cặp số qua coordinate_pair. test_m03_concurrent_duplicate_signals kiểm tra 1,2 và 1.00, 2.0 cùng xác nhận chi nhánh riêng.
+
+<a id="rev-0070"></a>
+
+### REV-0070 (FIXED_PENDING_REVIEW) — Biểu mẫu cho chọn cả năm mốc nhắc mặc định nhưng chỉ lưu được bốn
+
+**LOW** · `7d200f2c`
+
+- **File UI:** `src/modules/couple-calendar/features/display/calendar-preferences-form.tsx` dòng 98-109.
+  - Dòng 9-15: `labels` có 5 mốc: 0, 10, 30, 60, 1440. Biểu mẫu cho chọn cả 5, **không báo giới hạn**.
+- **File SQL:** `db/migrations/0304_m05_calendar_preferences.sql` dòng 9-10 — CHECK `cardinality(default_reminder_offsets)<=4` AND subset của `[0,10,30,60,1440]`.
+- **File Service:** `service.server.ts` dòng 688 — `input.defaultReminderOffsets.length>4` → `AuthProviderError("invalid_input")`.
+- Gọi PATCH qua handler và service với DB giả lập. Bốn mốc được chuyển tới DB. Năm mốc trả HTTP 400 trước truy vấn. Biểu mẫu hiện “Không thể lưu cài đặt” và vẫn cho bỏ chọn, nhưng không giải thích giới hạn.
+- **FIXED_PENDING_REVIEW** · Biểu mẫu báo giới hạn bốn mốc. preferences.spec.ts kiểm tra khóa mốc thứ năm, bỏ chọn và lưu lại.
+
+### Tổng kết
+Tại `4217c7a1`, REV-0060 giữ VERIFIED_FIXED. REV-0061 đến REV-0070 còn OPEN. Mỗi bản sửa sau mốc này cần được đối chiếu với điều kiện tái hiện ở trên trước khi cập nhật trạng thái.

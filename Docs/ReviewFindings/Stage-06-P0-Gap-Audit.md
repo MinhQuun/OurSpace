@@ -1,5 +1,25 @@
 # Stage 06 — M05 P0 coverage audit
 
+## Rà lại sau nghiệm thu · 24/12/2026
+
+**Sau sửa · 9 FIXED_PENDING_REVIEW, 0 OPEN.** REV-0061–0068 và REV-0070 đã qua kiểm thử local. [Bằng chứng](History/2026-12-24.md#sửa-rev-00610070).
+
+Tại `4217c7a1`, lượt [rà 64 commit](../04_OURSPACE_REVIEW_FINDINGS.md#đối-chiếu-64-commit) ghi nhận **9 mục OPEN thuộc Stage 06**. Mốc nghiệm thu 06.42 bên dưới áp dụng cho REV-0037–0055. Các liên kết sau dẫn tới mã nguồn liên quan, điều kiện tái hiện và bằng chứng của từng mục.
+
+| Mục | Mức độ | Trường hợp cần kiểm tra lại |
+|---|---|---|
+| [REV-0067](../04_OURSPACE_REVIEW_FINDINGS.md#rev-0067) | HIGH | Từ Tuần, Ngày và Agenda, chọn Tháng khi chế độ mặc định khác Tháng. Trang phải ở lại Tháng. |
+| [REV-0061](../04_OURSPACE_REVIEW_FINDINGS.md#rev-0061) | MEDIUM | Thu hồi phiên hoặc đóng băng Space khi đang tạo Secret Surprise. Kiểm tra quyền trước khi ghi M08. |
+| [REV-0062](../04_OURSPACE_REVIEW_FINDINGS.md#rev-0062) | MEDIUM | Tắt nhắc ở A, dời Event sang B, bật lại cùng mốc và dời về A. Hàng cũ không được làm hủy giao dịch. |
+| [REV-0063](../04_OURSPACE_REVIEW_FINDINGS.md#rev-0063) | MEDIUM | Lọc kỷ niệm theo lời nhắc riêng của người xem trong cả tìm kiếm và xuất lịch. |
+| [REV-0064](../04_OURSPACE_REVIEW_FINDINGS.md#rev-0064) | MEDIUM | Gửi lại cùng bản nháp sau khi mất phản hồi. Chỉ một ngày kỷ niệm được tạo. |
+| [REV-0066](../04_OURSPACE_REVIEW_FINDINGS.md#rev-0066) | MEDIUM | Từ chối liên kết nguồn với ngày ngoài quy tắc hoặc quá số lần lặp. Giữ khóa ngày gốc cho lần đã dời. |
+| [REV-0068](../04_OURSPACE_REVIEW_FINDINGS.md#rev-0068) | MEDIUM | Hai thiết bị cùng sửa cài đặt lịch. Lần lưu xung đột phải trả HTTP 409 để giao diện đề nghị tải lại. |
+| [REV-0065](../04_OURSPACE_REVIEW_FINDINGS.md#rev-0065) | LOW | Kiểm tra Quality thực sự chạy cả hai bộ Secret Surprise của Playwright và PostgreSQL. |
+| [REV-0070](../04_OURSPACE_REVIEW_FINDINGS.md#rev-0070) | LOW | Chọn cả năm mốc nhắc rồi bỏ một mốc. Biểu mẫu cần thông báo giới hạn bốn mốc và cho lưu lại. |
+
+## Mốc nghiệm thu 06.42
+
 **06.42 · Stage 06 DONE** · Final M05 source `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` on `master`. [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed all 40 steps including job completion. Knowns 22/22 tasks done, 89/89 criteria checked. REV-0037–0055 VERIFIED_FIXED. No open implementation or review items.
 
 ## M05 P0 evidence · `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183`

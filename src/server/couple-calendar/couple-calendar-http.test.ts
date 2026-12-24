@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { CoupleCalendarService } from "@/modules/couple-calendar/service.server";
+import { DatabaseUnavailableError } from "@/server/shared/database.server";
 import { coupleCalendarHttpHandler } from "./couple-calendar-http.server";
+
+vi.mock("server-only", () => ({}));
 
 const session = "10000000-0000-4000-8000-000000000001:" + "A".repeat(43);
 const origin = "http://127.0.0.1:3100";
@@ -67,6 +71,22 @@ function request(path: string, method = "GET", body?: unknown) {
 }
 
 describe("M05 calendar HTTP boundary", () => {
+  it.each([
+    ["conflict", 409], ["denied", 403], ["invalid_input", 400], ["unavailable", 503],
+  ] as const)("maps preferences failure %s", async (reason, status) => {
+    const { handler, calendar } = setup();
+    const service = new CoupleCalendarService({
+      query: vi.fn().mockRejectedValue(new DatabaseUnavailableError(reason)),
+    } as never);
+    Object.assign(calendar, { calendarPreferences: service.calendarPreferences.bind(service) });
+    const response = await handler.CALENDAR_PREFERENCES(request("/api/calendar/preferences", "PATCH", {
+      commandId: event.id, version: 1, weekStart: "monday", defaultView: "month",
+      showPersonal: true, showShared: true, showCounter: true, defaultReminderOffsets: [],
+    }));
+    expect(response.status).toBe(status);
+    expect(await response.json()).toMatchObject({ error: reason });
+  });
+
   it("serves Event media only through the authenticated no-store boundary", async () => {
     const { handler, calendar } = setup();
     const response = await handler.GET_MEDIA_ATTACHMENTS(

@@ -100,7 +100,7 @@ class PlacesIntegrationTests(unittest.TestCase):
 
             def create(index):
                 payload = json.dumps(dict(op='place', name=f'{field} {index}',
-                                          categories=['other'], tags=[], details={field: value}))
+                                          categories=['other'], tags=[], details={field: '1.00, 2.0' if field == 'coordinates' and index == 2 else value}))
                 gate.wait(timeout=10)
                 try:
                     # Keep the successful transaction open while the other

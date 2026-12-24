@@ -4625,6 +4625,42 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.unlink_calendar_source(repeat('a',64),'{uuid.uuid4()}','{link}',1);",self.database),'2')
         self.assertEqual(sql(f"SELECT ((EXISTS(SELECT FROM couple_calendar.events WHERE id='{event}') AND EXISTS(SELECT FROM photobooks.diary_entries WHERE id='{entry}'))::int);",self.database),'1')
 
+    def test_m05_link_original_recurrence_keys(self):
+        migrate(database=self.database)
+        for anchor, rule, days in [
+            ('2027-01-04', '{"frequency":"weekly","interval":1,"count":2}', ['2027-01-04', '2027-01-11']),
+            ('2027-01-04', '{"frequency":"custom","unit":"week","weekdays":[0,2],"interval":2,"count":3}',
+             ['2027-01-05', '2027-01-17', '2027-01-19']),
+            ('2027-01-01', '{"frequency":"monthly","interval":1,"weekdays":[1],"weekOfMonth":5,"count":2}',
+             ['2027-03-29', '2027-05-31']),
+            ('2028-02-29', '{"frequency":"yearly","interval":1,"count":2}', ['2028-02-29', '2029-02-28']),
+        ]:
+            self.assertEqual(sql(f"""SELECT d::date FROM generate_series('{anchor}'::date,
+                '{anchor}'::date+800,interval '1 day') d
+                WHERE app_internal.calendar_root_matches('{anchor}','{rule}',d::date);""", self.database).splitlines(), days)
+
+    def test_m05_return_to_previous_reminder_date(self):
+        migrate(database=self.database)
+        seed(self.database)
+        owner = '10000000-0000-4000-8000-000000000001'
+        sql(f"""UPDATE account_platform.accounts SET state='active';
+            INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at)
+            VALUES(gen_random_uuid(),'{owner}',repeat('a',64),now()+interval '1 hour');""", self.database)
+        for processed in [False, True]:
+            event = sql("""SELECT app_internal.register_calendar_event(repeat('a',64),gen_random_uuid(),
+                'Dinner','personal',NULL,'confirmed',true,'2031-04-01',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);""", self.database)
+            for version, day, target in [(1, 1, 2), (2, 2, 1)]:
+                sql(f"""SELECT app_internal.configure_calendar_reminders(repeat('a',64),gen_random_uuid(),
+                    '{event}','2031-04-0{day}',{version},NULL,'2031-04-0{day} 00:00Z','2031-04-0{day+1} 00:00Z',ARRAY[10],true);""", self.database)
+                if version == 1:
+                    status = "state='processed',processed_at=now()" if processed else "state='cancelled'"
+                    sql(f"UPDATE couple_calendar.event_reminder_configs SET enabled=false,{status} WHERE event_id='{event}';", self.database)
+                sql(f"""SELECT app_internal.edit_calendar_event(repeat('a',64),gen_random_uuid(),'{event}',{version},
+                    'Dinner','personal',NULL,true,'2031-04-0{target}',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{{}}'::jsonb);""", self.database)
+            self.assertEqual(sql(f"""SELECT occurrence_date,state,enabled FROM couple_calendar.event_reminder_configs
+                WHERE event_id='{event}' AND (enabled OR processed_at IS NOT NULL);""", self.database),
+                '2031-04-01|processed|f' if processed else '2031-04-01|scheduled|t')
+
     def test_m05_event_edit_is_versioned_and_preserves_reminders(self):
         migrate(database=self.database)
         seed(self.database)
