@@ -3,7 +3,7 @@
 **Ngày kiểm kê:** 2026-12-24 (Asia/Saigon)
 **Approved source:** `Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md`, M05 D01–D22, CC-01–CC-17, BR-M05, AC-M05-01–75, and Definition of Done.
 **Baseline:** `5938a8b1d9de3469830846608a1842a0669cf6e6` (before Stage06.8.1).
-Cập nhật 06.32 trên nền `794bae493c274a8533254ebea89e62309a49d192`: 17/18 task Knowns đã đóng; `OS-0PVXTE` AC2 còn mở vì checkout thiếu M08 app/schema/API reveal và dữ liệu Special Moment (chưa có waiver). Local gates, PostgreSQL M05 18/18 và E2E Calendar desktop/Pixel 7 38/38 trên DB tổng hợp mới đạt; `test:db` đầy đủ dừng theo yêu cầu người dùng. Exact-source Quality cho commit 06.32 sẽ được dispatch sau khi push.
+Cập nhật kiểm tra 2026-12-24: source HEAD/local `master` và local `origin/master` là `e599bf5f631cee0e795474f3e354458a594e06fb`; live remote chưa xác minh được do DNS không phân giải `github.com`. Task `OS-0PVXTE` BLOCKED, AC2 mở vì checkout không có M08 module/schema/API Reveal hoặc Special Moment fixture, chưa có waiver. 06.32 local gates đã ghi trên worktree trước commit/base `794bae493c274a8533254ebea89e62309a49d192`; không phải exact-SHA CI. Workflow chỉ chạy `workflow_dispatch`, không có lượt run cho SHA hiện tại, và môi trường hiện không cung cấp `gh` hay GitHub dispatch action. `test:db` đầy đủ đã dừng; không tính là đạt.
 
 ## 06.32 — Nhắc lịch, đồng bộ lịch nguồn và hợp đồng liên module (2026-12-24)
 

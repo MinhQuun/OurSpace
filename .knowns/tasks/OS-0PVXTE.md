@@ -1,14 +1,14 @@
 ---
 id: OS-0PVXTE
 title: Stage06.15 — M05 linked content and scheduled reveal privacy
-status: in-progress
+status: blocked
 priority: high
 labels:
   - stage06
   - M05
   - P0
 createdAt: '2026-12-21T09:32:36.312Z'
-updatedAt: '2026-12-24T02:06:40.645Z'
+updatedAt: '2026-12-24T02:57:16.966Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -83,5 +83,9 @@ Full M05 verification after the 06.20 outbox fix: authenticated Calendar suite p
 
 
 2026-12-24 local final-source verification on base `794bae493c274a8533254ebea89e62309a49d192`: lint, typecheck, Vitest 354/354, requirements 18/18, targeted PostgreSQL M05 18/18 and production build 122 routes passed. Fresh synthetic `ourspace_m05_stage6_final` ran authenticated Calendar desktop/Pixel 7 E2E 38/38. Full repository `test:db` was stopped by user request due runtime and is not claimed. `test_m05_cross_module_contracts_ownership_roles_and_disconnect` audited M06/M08/M09/M10 contracts: resource registry has zero M06/M08/M09 tables/functions, M10 resource insert is rejected by check, M05 role policies expose only viewer/editor, commenter grant denied, cross-module source links denied 42501 with no links/grants/receipts/audit/outbox, viewer grant/revoke/replay and stale version handled, frozen grant/shared write denied while owner revocation remains available, active-space read grace allowed and expired grace denied, runtime role has no direct writes. Authenticated `contracts.spec.ts` proves those allow/deny paths and absence of synthetic module/source markers in API/UI on desktop and Pixel 7. AC3 checked. AC2 remains OPEN: this checkout has no M08 app module, reveal schema/API or testable Special Moment data, so before/after reveal and post-revoke privacy cannot be exercised; no waiver recorded.
+
+
+
+2026-12-24 Stage 06 re-entry at source HEAD e599bf5f631cee0e795474f3e354458a594e06fb (local branch master and local origin/master both point here): AC1 and AC3 remain checked; AC2 remains open and is now BLOCKED. Re-verified the checkout has no M08 domain module, domain migration, reveal API, or synthetic Special Moment lifecycle to exercise; M05 only has generic ownership/registry and negative contract assertions. Approved AC-M05-60 requires privacy validation before reveal, after reveal, and after revoke; a synthetic M05 marker cannot prove those M08-owned transitions. No waiver exists. M05 local evidence from the current Stage 06.32 report: lint, typecheck, Vitest 354/354, requirements 18/18, targeted PostgreSQL M05 18/18 (227.8 sec), build 122 routes, authenticated Calendar E2E 38/38 (19 desktop, 19 Pixel 7) on a fresh synthetic database. Full npm run test:db was stopped and is not a pass. Workflow quality.yml is workflow_dispatch-only; GitHub reports no workflow_dispatch run for e599bf5f631cee0e795474f3e354458a594e06fb. The connected GitHub tool exposes no workflow dispatch action, gh CLI is unavailable, and live git ls-remote failed because github.com could not resolve in this environment. Resume after a real M08 reveal contract/schema/API and Special Moment test fixture exist, then test pre-reveal/post-reveal/post-revoke without expanding this M05 stage into M08 implementation.
 <!-- SECTION:NOTES:END -->
 
