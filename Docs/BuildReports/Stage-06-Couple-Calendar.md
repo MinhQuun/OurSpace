@@ -1,16 +1,37 @@
 # Stage 06 — M05 Couple Calendar
 
-**06.41 · IN_PROGRESS** · Worktree on `a0558aebc0458f22ff45afd184dc56a27495724e` · Local gates passed. OS-JCBY15 AC5 awaits Quality on the new source. Knowns 21/22 done. REV-0037–0055 verified fixed.
+**06.42 · Stage 06 DONE** · Final M05 source `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` on `master`. [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed all 40 steps including job completion. Knowns 22/22 tasks done, 89/89 criteria checked. REV-0037–0055 VERIFIED_FIXED. No open implementation or review items.
+
+## 06.42 — Final verification · 2026-12-24
+
+The [P0 audit](../ReviewFindings/Stage-06-P0-Gap-Audit.md) maps all eight families to AC-M05-01–75. Both Knowns labels returned the same 22 tasks. OS-JCBY15 AC5 closed after the integrated suite. The independent rechecks by `capsule_review` cover the final corrections in the [review history](../ReviewFindings/History/2026-12-24.md). Changes stop at Stage 06.
+
+The [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) checkout log recorded `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183`. The job passed lint, typecheck, 356 unit cases, 18 requirements cases, the artifact and repository audits, build, smoke tests, fresh migrations, seed, 138 database cases, the 91-table M05 recovery drill, 42 authenticated Calendar cases and the remaining shared gates. Local Playwright also included two linked Secret Surprise cases. All data was synthetic.
+
+### CI timing from job logs
+
+| Run | Job total | PostgreSQL | Photobook responsive | Calendar | Auth | Auth HTTP |
+|---|---:|---:|---:|---:|---:|---:|
+| [774](https://github.com/MinhQuun/OurSpace/actions/runs/51533242875/job/159264362148) | 26m38s | 12m39s | 4m26s | 1m48s | 1m55s | 1m59s |
+| [776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055/job/159302409860) | 32m16s | 15m30s | 5m09s | 2m24s | 2m08s | 2m26s |
+
+The failed #775 runner could not bind the local PostgreSQL port. #776 completed that step. Database tests consumed about 48% of #776. A candidate experiment is to shard the full database suite across isolated runners with separate PostgreSQL services and require the union of discovered tests to match the serial manifest. Keep recovery, full browser and auth checks mandatory. Compare repeated runs on the same SHA before adopting a change. These two jobs used different revisions and test counts. No workflow change or measured speedup is claimed.
+
+### Evidence boundary
+
+06.42 records only the reports and Knowns closure after the verified source. Resolve its SHA with `git log -1 --format=%H --fixed-strings --grep="Stage: 06.42"` and match the [branch Quality run](https://github.com/MinhQuun/OurSpace/actions/workflows/quality.yml?query=branch%3Amaster). The local post-push receipt is `.local/stage-06-verification.md`. The tracked evidence uses the source SHA to avoid referring to a commit inside its own content.
+
+Knowns task validation returned zero errors. Of 201 repository warnings, 20 apply to these tasks. Nineteen references point to tracked Markdown files outside the Knowns doc catalog and one task has requirement IDs without a linked spec. Both the [approved spec](../01_OURSPACE_MASTER_SPEC_APPROVED.md) and [M05 BRD](../02_OURSPACE_SOURCE_ARCHIVE/Docs/OUR_SPACE_M05_COUPLE_CALENDAR_BRD_V1.0.md) exist in Git. Generated task Markdown had trailing blank lines on creation. The application, migrations, tests and reports passed whitespace checks.
 
 ## 06.41 — Add to Calendar · M05 D19 / P0-M05-07
 
 `POST /api/calendar/events` accepts a versioned `source` with `resourceId` and `version`. Migration 0325 creates a private Event and its Calendar link in one transaction. The active source and purpose identify a single link. An unchanged command returns the original identity after checking access. A competing add or stale source cannot leave a detached Event. Playwright verifies both a Date Plan and Activity using real resource rows, a proposed time change, visibility after revoke, cancellation and an unchanged source. This covers the Calendar side. The originating M03 and M04 applications are outside Stage 06.
 
 - `capsule_review` accepted the final lock ordering, stale-version response and competing-command tests. OS-YA23YE done, REV-0055 VERIFIED_FIXED. No review finding remains open.
-- `npm run lint`, `npm run typecheck`, `npm run build` passed after correcting a possibly undefined mock argument in the new test. `npx vitest run src/modules/couple-calendar/service.test.ts src/server/couple-calendar/couple-calendar-http.test.ts` passed 42/42. `npm test` initially passed 355/356 with a 5s private-storage timeout. `npm test -- --maxWorkers=4` passed 356/356 across 58 files with unchanged timeout and coverage. `npm run test:requirements` passed 18/18.
+- `npm run lint`, `npm run typecheck`, `npm run build` passed after correcting a possibly undefined mock argument in the new test. `npx vitest run src/modules/couple-calendar/service.test.ts src/server/couple-calendar/couple-calendar-http.test.ts` passed 42/42. `npm test` initially passed 355/356 with a 5s private-storage timeout. `npm test -- --maxWorkers=4` passed 356/356 across 58 files with unchanged timeout and coverage. After the PostgreSQL jobs finished, an unmodified `npm test` on `bb6bb4c4` also passed 356/356 in 3.08s. `npm run test:requirements` passed 18/18.
 - `python scripts/integration_db.py -k test_m05_add_to_calendar` passed 1/1 in 18.411s. `python scripts/integration_db.py -k test_m05` passed 21/21 in 356.711s. `npm run test:db` passed 138/138 in 2055.787s plus realtime probes. Earlier local runs of 137 tests predated this regression.
 - `npx playwright test --config=playwright.media.config.ts e2e/couple-calendar/ e2e/special-moments/reveal.spec.ts --project=desktop --project=mobile` passed 44/44 in 3.6m on fresh migrated, seeded and provisioned `OURSPACE_E2E_DATABASE=ourspace_m05_final_0641_01`. Each project passed 21 Calendar cases and one Secret Surprise case. The focused `calendar.spec.ts -g "adds a Date Plan"` passed 2/2 on `ourspace_m05_0641_source_02`.
-- [Quality #774](https://github.com/MinhQuun/OurSpace/actions/runs/51533242875) passed 39/39 steps at `ad027f76a0428ee58316dfe701f5352371e6f4d8`. [Quality #775](https://github.com/MinhQuun/OurSpace/actions/runs/51536839212) failed at `a0558aebc0458f22ff45afd184dc56a27495724e` before migrations. Docker could not bind 127.0.0.1:55432 on the runner.
+- [Quality #774](https://github.com/MinhQuun/OurSpace/actions/runs/51533242875) passed 40/40 steps including job completion at `ad027f76a0428ee58316dfe701f5352371e6f4d8`. [Quality #775](https://github.com/MinhQuun/OurSpace/actions/runs/51536839212) failed at `a0558aebc0458f22ff45afd184dc56a27495724e` before migrations. Docker could not bind 127.0.0.1:55432 on the runner.
 
 ## 06.40 — Anniversary write authorization · historical checkpoint
 

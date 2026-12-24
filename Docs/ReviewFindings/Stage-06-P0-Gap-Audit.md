@@ -1,38 +1,27 @@
 # Stage 06 — M05 P0 coverage audit
 
-**06.41 · IN_PROGRESS** · Worktree on `a0558aebc0458f22ff45afd184dc56a27495724e` · Local gates passed. OS-JCBY15 AC5 awaits Quality on the new source. Knowns 21/22 done. REV-0037–0055 verified fixed.
+**06.42 · Stage 06 DONE** · Final M05 source `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` on `master`. [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed all 40 steps including job completion. Knowns 22/22 tasks done, 89/89 criteria checked. REV-0037–0055 VERIFIED_FIXED. No open implementation or review items.
 
-## 06.41 — Add to Calendar · M05 D19 / P0-M05-07
+## M05 P0 evidence · `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183`
 
-`POST /api/calendar/events` accepts a versioned `source` with `resourceId` and `version`. Migration 0325 creates a private Event and its Calendar link in one transaction. The active source and purpose identify a single link. An unchanged command returns the original identity after checking access. A competing add or stale source cannot leave a detached Event. Playwright verifies both a Date Plan and Activity using real resource rows, a proposed time change, visibility after revoke, cancellation and an unchanged source. This covers the Calendar side. The originating M03 and M04 applications are outside Stage 06.
+The [approved M05 specification](../01_OURSPACE_MASTER_SPEC_APPROVED.md) defines D01–D22, the 75 acceptance scenarios and the scope of the linked resources. The numbers below refer to AC-M05. The [stage report](../BuildReports/Stage-06-Couple-Calendar.md) records the commands, databases and results. Playwright cases run with separate authenticated sessions on desktop Chromium and Pixel 7. The PostgreSQL cases are in `scripts/integration_db.py`.
 
-- `capsule_review` accepted the final lock ordering, stale-version response and competing-command tests. OS-YA23YE done, REV-0055 VERIFIED_FIXED. No review finding remains open.
-- `npm run lint`, `npm run typecheck`, `npm run build` passed after correcting a possibly undefined mock argument in the new test. `npx vitest run src/modules/couple-calendar/service.test.ts src/server/couple-calendar/couple-calendar-http.test.ts` passed 42/42. `npm test` initially passed 355/356 with a 5s private-storage timeout. `npm test -- --maxWorkers=4` passed 356/356 across 58 files with unchanged timeout and coverage. `npm run test:requirements` passed 18/18.
-- `python scripts/integration_db.py -k test_m05_add_to_calendar` passed 1/1 in 18.411s. `python scripts/integration_db.py -k test_m05` passed 21/21 in 356.711s. `npm run test:db` passed 138/138 in 2055.787s plus realtime probes. Earlier local runs of 137 tests predated this regression.
-- `npx playwright test --config=playwright.media.config.ts e2e/couple-calendar/ e2e/special-moments/reveal.spec.ts --project=desktop --project=mobile` passed 44/44 in 3.6m on fresh migrated, seeded and provisioned `OURSPACE_E2E_DATABASE=ourspace_m05_final_0641_01`. Each project passed 21 Calendar cases and one Secret Surprise case. The focused `calendar.spec.ts -g "adds a Date Plan"` passed 2/2 on `ourspace_m05_0641_source_02`.
-- [Quality #774](https://github.com/MinhQuun/OurSpace/actions/runs/51533242875) passed 39/39 steps at `ad027f76a0428ee58316dfe701f5352371e6f4d8`. [Quality #775](https://github.com/MinhQuun/OurSpace/actions/runs/51536839212) failed at `a0558aebc0458f22ff45afd184dc56a27495724e` before migrations. Docker could not bind 127.0.0.1:55432 on the runner.
+| P0-M05 | Acceptance scenarios | Evidence and limits | Knowns tasks |
+|---|---|---|---|
+| 01 · Views | 01–05, 14–15, 19–20, 73, 75 | `calendar.spec.ts` exercises Month navigation and selection, Week overlap and overnight boundaries, Day, Agenda ranges, Upcoming and a second device. `preferences.spec.ts` checks saved per-account filters and timezone. | OS-C5ME17, OS-PGDY0J, OS-CTFRJY, OS-96YG6Z, OS-BZ0BXX, OS-R1V96H |
+| 02 · Event and RSVP | 06–13, 16–18, 21–26, 66–68, 74 | `calendar.spec.ts` covers validation, private creation, detail, edits, confirmation loss and retry. `attendance.spec.ts` checks invitation, attendance and revoke. `conflicts.spec.ts` checks independent and competing edits. `contracts.spec.ts` checks editor and viewer restrictions. | OS-9EG960, OS-D7ANC3, OS-59N85E |
+| 03 · Anniversary | 28–31, 60–61 | `anniversary-date.test.ts`, `calendar.spec.ts` and `test_m05_anniversary_source_date_acl_and_date_only_counter` cover reference dates, leap policy, ordinal and elapsed counters, private access, replay, freeze and session revocation. See 0287–0288 and 0324. | OS-JCBY15, OS-JZDZSY, OS-JSZ1W5 |
+| 04 · Recurrence | 32–40, 71 | Calendar E2E, recurrence unit tests and the PostgreSQL recurrence and occurrence-clock cases cover month end, leap years, bounded projection, DST folds and gaps, original occurrence identity, exceptions, edits and cancellation by scope. | OS-C009W7 |
+| 05 · Reminders | 11–12, 18, 41–48, 61, 71 | `reminders.spec.ts`, `capsule.spec.ts` and PostgreSQL dispatch cases cover personal offsets, quiet hours, rescheduling, cancellation, redaction, deduplication and current permission. Delivery uses in-app notifications. | OS-4GVD4C, OS-2SETZ2 |
+| 06 · Conflict and Busy/Free | 11, 27, 49–52, 66–68 | `conflicts.spec.ts` checks overlap, opt-in intervals, hidden private events, save anyway and revoked drafts. | OS-YGK8X2 |
+| 07 · Links | 17, 26, 53–65 | `calendar.spec.ts`, `source-links.spec.ts`, `contracts.spec.ts` and migrations 0320 and 0325 cover M03 Date Plan and M04 Activity at the Calendar API boundary. The fixtures are source resource rows. Calendar accepts confirmed schedule changes only, preserves source-owned data and makes no provider booking update. The tests cover atomic creation, retry, conflict, cancellation and unlink. M01 and M02 references require their own permission. `capsule.spec.ts` and `special-moments/reveal.spec.ts` exercise the protected M08 links. | OS-MJG8JT, OS-YA23YE, OS-0PVXTE, OS-BM1H60 |
+| 08 · History, Trash, recovery and export | 63, 65–75 | `calendar.spec.ts` and `search.spec.ts` cover live ACLs, retained history, Trash, restore, export redaction, timezone, retry and paired device checks. PostgreSQL covers purge and replay. Quality includes isolated `npm run test:m05:recovery`. | OS-W9FQ84, OS-YK2W24 |
 
-## 06.40 — Anniversary write authorization · historical checkpoint
+The 22 tagged tasks are counted once each. The existing M08 Secret Surprise prerequisite OS-9FD6BT is separately tagged and already done. M08 proof here is limited to linked reveal privacy and a single-recipient text Capsule. M03/M04 application screens, booking-provider operations and external calendar sync are outside the Stage 06 API scope. D22 leaves Google and Outlook integration outside P0. See the [review history](History/2026-12-24.md) for REV-0054 and REV-0055.
 
-Source `a0558aebc0458f22ff45afd184dc56a27495724e`. `python scripts/integration_db.py -k test_m05` passed 20/20 in 375.573s. `npx playwright test --config=playwright.media.config.ts e2e/couple-calendar/ e2e/special-moments/reveal.spec.ts --project=desktop --project=mobile` passed 42/42 in 3.6m on fresh `OURSPACE_E2E_DATABASE=ourspace_m05_final_0640_03` (20 Calendar and 1 Secret Surprise per device). Previous run on `_02` passed 41/42 with a mobile search timeout. On `_03` search passed in 25.4s desktop and 28.6s Pixel 7 with unchanged 30s timeout.
+## Historical audit snapshots
 
-Migration 0324 checks the current session and active editor grant before allowing an edit or returning a receipt. A retry returns the original revision. Invalid Anniversary timezones map to HTTP 400. `capsule_review` accepted the active-space and expiry corrections on recheck, subject to regression results. `npx vitest run src/modules/couple-calendar/service.test.ts src/server/couple-calendar/couple-calendar-http.test.ts` passed 41/41 after correcting the test to use AuthProviderError.kind. `npm run lint`, `npm run typecheck`, `npm run build` and `npm run test:requirements` (18/18) passed. `npm test` first passed 353/355 with two 5s timeouts (storage and HEIC during concurrent build), then passed 355/355 in isolation with unchanged settings. The original local DB run started before 0324 and is excluded from acceptance. A fresh `npm run test:db` includes the new authorization tests.
-
-### Historical checkpoints
-
-## 06.39 — Reviewed Calendar integration · final gates pending
-
-06.39 on master base 1848d9f93bcc563467ba06135a3cb2c2ccc6fefd. Independent reviewer capsule_review accepted corrections. Local unit 354/354, requirements 18/18, lint, typecheck, build passed. Selected PostgreSQL M05 20/20 (313.654s), with final post-lock concurrent reminder test rerun 1/1. Fresh ourspace_m05_final_0639_03 authenticated Playwright 42/42 (Calendar 20 per project, Secret Surprise 1 per project). Full test:db and final Quality pending. OS-0PVXTE AC2, OS-BM1H60 and OS-2SETZ2 closed individually. REV-0037–0053 remain VERIFIED_FIXED. Stage 06 IN_PROGRESS. Previous Quality #773 ran on `a37ad25ad3c8290eb25cb71d5e6be6dad564c236`.
-
-`npm run lint`, `npm run typecheck`, `npm test`, `npm run test:requirements`, `npm run build`, `python scripts/integration_db.py -k test_m05` and `npx playwright test --config=playwright.media.config.ts e2e/couple-calendar/ e2e/special-moments/reveal.spec.ts --project=desktop --project=mobile`. The selected DB run started before the final lock-order adjustment. The affected test passed separately on the final code. Migration 0322 provides the single-recipient text Capsule for AC-M05-61. Migration 0323 supports independent day-of, one-day and seven-day reminders. No broader M08 completion is claimed.
-
-## 06.39 — Personal Anniversary reminders · local verification
-
-Worktree based on `1848d9f93bcc563467ba06135a3cb2c2ccc6fefd`. M05 D08/D20, P0-M05-03/05, AC-M05-60/61. `npm run lint`, `npm run typecheck`, `npm run build`, `npm test` (354/354) and `npm run test:requirements` (18/18) passed. The 06.38 Playwright command passed 2/2 on `ourspace_m05_0639_capsule2` with actual generic notification delivery. `python scripts/integration_db.py -k test_m05_anniversary_reminders` passed 1/1 including simultaneous save and revocation after the lock ordering fix. `capsule_review` confirmed the first three corrections and requested that lock fix and clearing stale UI. Final review and gates pending for OS-2SETZ2, OS-BM1H60 and OS-0PVXTE. Stage 06 IN_PROGRESS. Quality #773 is prior evidence only.
-
-## 06.38 — Calendar and sealed Capsules · implementation checkpoint
-
-Base `1848d9f93bcc563467ba06135a3cb2c2ccc6fefd`, local changes pending. Build passed. `python scripts/integration_db.py -k test_m05_cross_module -k test_m05_reminder_dispatch -k test_m05_sealed` passed the first two cases. After fixing a non-hex synthetic session hash the isolated `-k test_m05_sealed` rerun passed 1/1. `npx playwright test --config=playwright.media.config.ts e2e/couple-calendar/capsule.spec.ts --project=desktop --project=mobile` passed 2/2 on `ourspace_m05_0638_capsule1`. Reviewer `capsule_review` requested session fencing, invalid-date validation and a real Anniversary notification. Subsequent changes need revalidation. OS-BM1H60, OS-2SETZ2 and OS-0PVXTE remain open. Stage 06 IN_PROGRESS. [Quality #773](https://github.com/MinhQuun/OurSpace/actions/runs/51520241375) covers prior source only.
+Counts, blockers and CI states below apply to the named earlier revisions.
 
 ## 2026-12-24 — Stage 06.37 integration verification
 
@@ -67,18 +56,9 @@ Stage 06 đang thực hiện. Knowns đã đóng 15/18 task. Còn `OS-4GVD4C` (q
 **Implemented checkpoints:** `600a627c7aefe59870833b8e023c9be12304a656` (Anniversary source/UI; pushed and exact-source Quality #734 passed), pushed recurrence source `f3fc73a08fb252e8dd44d5c2862820265023fcba` (exact-source Quality #735 passed), and scoped edits `8d9fd937beced325777717b22e918704baadb3d4` ([Quality #736](https://github.com/MinhQuun/OurSpace/actions/runs/50767917442) passed).
 **Nature of this file:** implementation coverage/task audit, not an independent acceptance review or a formal defect finding.
 
-## Coverage at source `ad027f76`
+### 06.39–06.40 follow-up
 
-The 20 tasks below were the complete intersection of the stage06 and M05 lists at 06.39. All 20 had status done but OS-JCBY15 still had three unchecked criteria. The 21st task, OS-JSZ1W5, protects Anniversary writes and retries under migration 0324. See REV-0054 in [the review history](History/2026-12-24.md). The gate summary at the top supersedes historical task counts below.
-
-| Approved scope | Evidence on the integrated source | Knowns |
-|---|---|---|
-| Event, private creation, Month, Week, Day, Agenda | `calendar.spec.ts` and PostgreSQL timing, access and replay checks. Account timezone, DST, overnight and multi-day projections. | OS-9EG960, OS-C5ME17, OS-D7ANC3, OS-PGDY0J, OS-CTFRJY, OS-96YG6Z |
-| Detail, invitations and RSVP | `attendance.spec.ts` exercises separate sessions, personal attendance, visibility and revocation. | OS-59N85E |
-| Anniversary dates, counters and reminders | 0287–0288 and 0323. Original date, leap policy, reference zone, personal offsets, quiet hours, deduplication and revocation. See `test_m05_anniversary_source_date_acl_and_date_only_counter` and `test_m05_anniversary_reminders_respect_zone_access_quiet_hours_and_replay`. | OS-JCBY15, OS-JZDZSY, OS-2SETZ2 |
-| Series, exceptions, reminders, conflicts and lifecycle | `calendar.spec.ts`, `reminders.spec.ts`, `conflicts.spec.ts` and PostgreSQL occurrence, move, history, cancel, unlink, purge and restore tests. Scoped edits, DST folds, private Busy/Free and replay. | OS-C009W7, OS-4GVD4C, OS-YGK8X2, OS-W9FQ84 |
-| Search, export, source schedules and protected links | `search.spec.ts`, `source-links.spec.ts`, `contracts.spec.ts`, `capsule.spec.ts` and `special-moments/reveal.spec.ts`. M01/M02 access checks, M03/M04 conflict and retry, M08 eligibility, explicit opening and withdrawal. | OS-MJG8JT, OS-0PVXTE, OS-BM1H60 |
-| Upcoming, preferences and recovery | `preferences.spec.ts`, Calendar responsive tests, private settings and the isolated M05 recovery workflow step. | OS-BZ0BXX, OS-R1V96H, OS-YK2W24 |
+The original 20 tasks showed done at 06.39, but OS-JCBY15 had three unchecked criteria. Review uncovered the replay and authorization defect tracked in OS-JSZ1W5. The subsequent D19 audit found that separate create and link calls could leave an orphan Event. OS-YA23YE added the transactional path and both concurrency regressions.
 
 ## Historical coverage before the final integrations
 
@@ -119,7 +99,7 @@ Additional exit criteria tracked on 2026-12-21 include isolated recovery (OS-YK2
 - Authenticated M05 desktop/mobile E2E passed 2/2 on a fresh synthetic database, covering create, private denial, explicit viewer share, authorized detail and optimistic source-date edit. The E2E database was dropped after the run.
 - No independent reviewer is available; this remains an implementation coverage audit, not formal acceptance. Recurrence, reminders, conflict/Busy-Free, lifecycle/history/unlink, search/export and M03/M04 remain open.
 
-## Stage 06 exit status
+### Historical recurrence work
 
 ## Stage06.9 recurrence cancellation-scope E2E refresh (2026-12-21)
 
@@ -127,9 +107,9 @@ Additional exit criteria tracked on 2026-12-21 include isolated recovery (OS-YK2
 - A fresh migrated/seeded synthetic database `ourspace_m05_scope8` then passed Calendar E2E on desktop Chromium and Pixel 7 mobile (2/2), covering weekly recurrence, monthly day-31 fallback, leap-year fallback, New York DST gap/fold, replay, all cancellation scopes and view counts. The test asserted persisted whole-series cancelled status. The synthetic database was dropped after the run.
 - Latest local checks after the service fix: full Vitest 54 files / 314 tests; requirements 18/18; lint; typecheck; build 114 routes; full PostgreSQL 120/120 and both M01 realtime probes; recurrence-focused Vitest 31/31; authenticated E2E 2/2. This checkpoint does not close recurrence. Edit scopes and revoke E2E remain open; there is no exact-source Quality result for the worktree. No independent acceptance or task closure is claimed.
 
-## Stage 06 exit status
+### Status before 06.35
 
-Stage 06 is **IN_PROGRESS**. Independent review accepted recovery and verified REV-0037 through REV-0043. Additional P0 implementation remains open. Query Knowns and the findings index for current acceptance status. Final-source Quality and authenticated desktop/mobile verification remain required.
+Review had accepted recovery and verified REV-0037 through REV-0043. Further P0 work and the final gates were outstanding at that checkpoint.
 
 ## 06.35 — Exact-source Quality and remaining M08 dependency (2026-12-24)
 
