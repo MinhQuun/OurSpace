@@ -76,6 +76,7 @@ export function coupleCalendarHttpHandler(deps: {
     | "anniversaries"
     | "createAnniversary"
     | "anniversaryDetail"
+    | "setAnniversaryReminders"
     | "updateAnniversaryOriginalDate"
     | "setOccurrenceException"
     | "reminders"
@@ -217,6 +218,16 @@ export function coupleCalendarHttpHandler(deps: {
             anniversaryId,
           ),
         });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async POST_ANNIVERSARY_REMINDERS(request: NextRequest, id: string): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "create");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json(await deps.calendar.setAnniversaryReminders(access.session, id, await body(request)));
       } catch (error) {
         return failure(error);
       }

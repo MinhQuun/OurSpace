@@ -1,5 +1,19 @@
 # Stage 06 — M05 P0 coverage audit
 
+## 06.39 — Reviewed Calendar integration · final gates pending
+
+06.39 on master base 1848d9f93bcc563467ba06135a3cb2c2ccc6fefd. Independent reviewer capsule_review accepted corrections. Local unit 354/354, requirements 18/18, lint, typecheck, build passed. Selected PostgreSQL M05 20/20 (313.654s), with final post-lock concurrent reminder test rerun 1/1. Fresh ourspace_m05_final_0639_03 authenticated Playwright 42/42 (Calendar 20 per project, Secret Surprise 1 per project). Full test:db and final Quality pending. OS-0PVXTE AC2, OS-BM1H60 and OS-2SETZ2 closed individually. REV-0037–0053 remain VERIFIED_FIXED. Stage 06 IN_PROGRESS. Previous Quality #773 ran on `a37ad25ad3c8290eb25cb71d5e6be6dad564c236`.
+
+`npm run lint`, `npm run typecheck`, `npm test`, `npm run test:requirements`, `npm run build`, `python scripts/integration_db.py -k test_m05` and `npx playwright test --config=playwright.media.config.ts e2e/couple-calendar/ e2e/special-moments/reveal.spec.ts --project=desktop --project=mobile`. The selected DB run started before the final lock-order adjustment. The affected test passed separately on the final code. Migration 0322 provides the single-recipient text Capsule for AC-M05-61. Migration 0323 supports independent day-of, one-day and seven-day reminders. No broader M08 completion is claimed.
+
+## 06.39 — Personal Anniversary reminders · local verification
+
+Worktree based on `1848d9f93bcc563467ba06135a3cb2c2ccc6fefd`. M05 D08/D20, P0-M05-03/05, AC-M05-60/61. `npm run lint`, `npm run typecheck`, `npm run build`, `npm test` (354/354) and `npm run test:requirements` (18/18) passed. The 06.38 Playwright command passed 2/2 on `ourspace_m05_0639_capsule2` with actual generic notification delivery. `python scripts/integration_db.py -k test_m05_anniversary_reminders` passed 1/1 including simultaneous save and revocation after the lock ordering fix. `capsule_review` confirmed the first three corrections and requested that lock fix and clearing stale UI. Final review and gates pending for OS-2SETZ2, OS-BM1H60 and OS-0PVXTE. Stage 06 IN_PROGRESS. Quality #773 is prior evidence only.
+
+## 06.38 — Calendar and sealed Capsules · implementation checkpoint
+
+Base `1848d9f93bcc563467ba06135a3cb2c2ccc6fefd`, local changes pending. Build passed. `python scripts/integration_db.py -k test_m05_cross_module -k test_m05_reminder_dispatch -k test_m05_sealed` passed the first two cases. After fixing a non-hex synthetic session hash the isolated `-k test_m05_sealed` rerun passed 1/1. `npx playwright test --config=playwright.media.config.ts e2e/couple-calendar/capsule.spec.ts --project=desktop --project=mobile` passed 2/2 on `ourspace_m05_0638_capsule1`. Reviewer `capsule_review` requested session fencing, invalid-date validation and a real Anniversary notification. Subsequent changes need revalidation. OS-BM1H60, OS-2SETZ2 and OS-0PVXTE remain open. Stage 06 IN_PROGRESS. [Quality #773](https://github.com/MinhQuun/OurSpace/actions/runs/51520241375) covers prior source only.
+
 ## 2026-12-24 — Stage 06.37 integration verification
 
 Unit 354/354, requirements 18/18, selected M05 PostgreSQL 18/18, and authenticated Calendar E2E 38/38 (19 desktop, 19 mobile) passed on local synthetic data. Runtime tests use the bounded M08 Secret Surprise schema, and M05 continues to reject unauthorized linked content and reminders. These tests do not exercise AC-M05-61 Time Capsule before Scheduled Reveal: no real Capsule lifecycle exists in this checkout. `OS-0PVXTE` remains BLOCKED/AC2 open; no finding status changed. Tests cover commit `a37ad25ad3c8290eb25cb71d5e6be6dad564c236`, fast-forward pushed to origin/master. Exact-SHA Quality #773 passed, including full `npm run test:db` and authenticated Calendar desktop/mobile E2E: https://github.com/MinhQuun/OurSpace/actions/runs/51520241375. Stage 06 completion remains blocked by AC-M05-61.

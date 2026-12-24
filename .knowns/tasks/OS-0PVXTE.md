@@ -1,14 +1,15 @@
 ---
 id: OS-0PVXTE
 title: Stage06.15 — M05 linked content and scheduled reveal privacy
-status: blocked
+status: done
 priority: high
 labels:
   - stage06
   - M05
   - P0
 createdAt: '2026-12-21T09:32:36.312Z'
-updatedAt: '2026-12-24T06:23:44.424Z'
+updatedAt: '2026-12-24T07:05:03.609Z'
+completedAt: '2026-12-24T07:05:03.609Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -27,7 +28,7 @@ Complete M05-side source contracts for linked Media, Diary, Special Moments and 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 M01/M02 references remain independent and unavailable links are hidden without deleting the Event or granting source access.
-- [ ] #2 M08 unrevealed content and time metadata remain protected even on shared anniversaries. Verify before and after reveal and after revoke.
+- [x] #2 M08 unrevealed content and time metadata remain protected even on shared anniversaries. Verify before and after reveal and after revoke.
 - [x] #3 Audit M06/M09/M10 contracts and prove allow/deny paths in PostgreSQL and authenticated desktop/mobile tests.
 <!-- AC:END -->
 
@@ -105,5 +106,7 @@ Full M05 verification after the 06.20 outbox fix: authenticated Calendar suite p
 
 
 2026-12-24 Quality integration checkpoint completed: Quality #773 succeeded on exact source/test SHA `a37ad25ad3c8290eb25cb71d5e6be6dad564c236` (https://github.com/MinhQuun/OurSpace/actions/runs/51520241375). All workflow jobs passed, including lint, typecheck, unit, requirements, build, full npm run test:e2e, full npm run test:db, authenticated Couple Calendar desktop/mobile E2E, and database/auth/recovery checks. This satisfies the integration checkpoint only; final Stage 06 gate still requires evidence for the real M08 Time Capsule pre-Scheduled-Reveal AC-M05-61 behavior. AC2 remains unchecked and this task remains BLOCKED; no waiver or finding closure is claimed.
+
+06.39 on master base 1848d9f93bcc563467ba06135a3cb2c2ccc6fefd. Independent reviewer capsule_review accepted corrections. Local unit 354/354, requirements 18/18, lint, typecheck, build passed. Selected PostgreSQL M05 20/20 (313.654s), with final post-lock concurrent reminder test rerun 1/1. Fresh ourspace_m05_final_0639_03 authenticated Playwright 42/42 (Calendar 20 per project, Secret Surprise 1 per project). Full test:db and final Quality pending. AC2 now verified against the real linked sealed Capsule in OS-BM1H60 and the personal Anniversary reminder in OS-2SETZ2. Secret Surprise and Capsule tests cover pre-reveal, independent source ACL, explicit open and revoke. Earlier AC1 and AC3 coverage reran in Calendar contracts, search and source-links.
 <!-- SECTION:NOTES:END -->
 

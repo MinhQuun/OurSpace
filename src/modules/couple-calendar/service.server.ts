@@ -281,7 +281,10 @@ export class CoupleCalendarService {
     const result = await this.db.query<Anniversary>(
       `SELECT id,name,anniversary_type,original_date::text,reference_timezone,yearly,
         feb_29_policy,counter_mode,local_today::text,days_elapsed,created_at,updated_at,version
-        FROM app_internal.list_anniversaries($1)`,
+        ,coalesce(m.days_before,'{}'::integer[]) AS reminder_days,
+        coalesce(m.revision,0)::text AS reminder_revision
+        FROM app_internal.list_anniversaries($1) a
+        LEFT JOIN app_internal.my_anniversary_reminders($1) m ON m.anniversary_id=a.id`,
       [sessionDigest(session)],
     );
     return result.rows;
@@ -344,6 +347,26 @@ export class CoupleCalendarService {
         ],
       );
       if (!result.rows[0]?.id) throw new AuthProviderError("unavailable");
+      return result.rows[0];
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
+  async setAnniversaryReminders(session: string, id: string, input: unknown) {
+    if (!uuid(id) || !object(input) || !onlyKeys(input, ["commandId", "revision", "days"]) ||
+        !uuid(input.commandId) || typeof input.revision !== "number" ||
+        !Number.isSafeInteger(input.revision) || input.revision < 0 ||
+        !Array.isArray(input.days) || input.days.length > 3 ||
+        new Set(input.days).size !== input.days.length ||
+        input.days.some((day) => ![0,1,7].includes(day)))
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ saved: boolean }>(
+        "SELECT app_internal.set_anniversary_reminders($1,$2,$3,$4,$5::integer[]) AS saved",
+        [sessionDigest(session), input.commandId, id, input.revision, input.days],
+      );
+      if (!result.rows[0]?.saved) throw new AuthProviderError("denied");
       return result.rows[0];
     } catch (error) {
       mapCalendarError(error);

@@ -12,6 +12,11 @@ export type SurpriseListItem = {
   revealed_at: Date | null;
 };
 
+export type AvailableCapsule = {
+  id: string;
+  anniversary_id: string | null;
+  opened: boolean;
+};
 export type SurpriseDetail = {
   id: string;
   title: string | null;
@@ -99,6 +104,66 @@ export class SpecialMomentsService {
       );
       if (!result.rows[0]?.id) throw new AuthProviderError("unavailable");
       return result.rows[0];
+    } catch (error) {
+      mapError(error);
+    }
+  }
+
+  async sealCapsule(session: string, input: unknown): Promise<{ id: string }> {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.recipientId) ||
+      (input.anniversaryId != null && !uuid(input.anniversaryId)) ||
+      input.confirmed !== true ||
+      typeof input.title !== "string" || !input.title.trim() || input.title.trim().length > 160 ||
+      typeof input.content !== "string" || !input.content.trim() || input.content.length > 12000 ||
+      typeof input.unlockAt !== "string" ||
+      !/^(?!0000)\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-](?:0\d|1[0-5]):[0-5]\d)$/.test(input.unlockAt) ||
+      !Number.isFinite(Date.parse(input.unlockAt.slice(0,10))) ||
+      new Date(input.unlockAt.slice(0,10)).toISOString().slice(0,10) !== input.unlockAt.slice(0,10) ||
+      !Number.isFinite(Date.parse(input.unlockAt)) || typeof input.timezone !== "string" ||
+      Object.keys(input).some((key) => !["commandId", "recipientId", "anniversaryId", "title", "content", "unlockAt", "timezone", "confirmed"].includes(key)))
+      throw new AuthProviderError("invalid_input");
+    try {
+      new Intl.DateTimeFormat("en", { timeZone: input.timezone });
+    } catch {
+      throw new AuthProviderError("invalid_input");
+    }
+    try {
+      const result = await this.db.query<{ id: string }>(
+        "SELECT app_internal.register_time_capsule($1,$2,$3,$4,$5,$6,$7::timestamptz,$8) AS id",
+        [sessionDigest(session), input.commandId, input.recipientId, input.anniversaryId ?? null,
+          input.title.trim(), input.content, input.unlockAt, input.timezone],
+      );
+      if (!result.rows[0]?.id) throw new AuthProviderError("unavailable");
+      return result.rows[0];
+    } catch (error) {
+      mapError(error);
+    }
+  }
+
+  async availableCapsules(session: string, id?: string) {
+    if (id !== undefined && !uuid(id)) throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<AvailableCapsule>(
+        "SELECT id,anniversary_id,opened FROM app_internal.available_time_capsules($1,$2)",
+        [sessionDigest(session), id ?? null],
+      );
+      return result.rows;
+    } catch (error) {
+      mapError(error);
+    }
+  }
+
+  async capsuleAction(session: string, id: string, input: unknown) {
+    if (!uuid(id) || !record(input) || input.confirmed !== true ||
+      typeof input.action !== "string" || !["open", "cancel", "revoke"].includes(input.action) || Object.keys(input).length !== 2)
+      throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ result: Record<string, unknown> | null }>(
+        "SELECT app_internal.act_on_time_capsule($1,$2,$3) AS result",
+        [sessionDigest(session), id, input.action],
+      );
+      if (!result.rows[0]?.result) throw new AuthProviderError("denied");
+      return result.rows[0].result;
     } catch (error) {
       mapError(error);
     }

@@ -15,6 +15,8 @@ type Anniversary = {
   feb_29_policy: "feb_28" | "mar_1";
   counter_mode: "elapsed" | "ordinal";
   local_today: string;
+  reminder_days: number[];
+  reminder_revision: string;
 };
 
 const emptyForm = {
@@ -29,6 +31,7 @@ const emptyForm = {
 
 export default function AnniversaryPanel({ showCounter = true }: { showCounter?: boolean }) {
   const [anniversaries, setAnniversaries] = useState<Anniversary[]>([]);
+  const [capsules, setCapsules] = useState<{ id: string; anniversary_id: string | null }[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
@@ -51,8 +54,17 @@ export default function AnniversaryPanel({ showCounter = true }: { showCounter?:
       }
       if (!Array.isArray(data.anniversaries)) throw new Error("invalid response");
       setAnniversaries(data.anniversaries);
+      setCapsules([]);
+      const links = await fetch("/api/special-moments/capsules", { cache: "no-store" })
+        .then((response) => response.ok ? response.json() : null)
+        .catch(() => null);
+      if (Array.isArray(links?.capsules)) setCapsules(links.capsules);
       setError("");
     } catch (cause) {
+      setCapsules([]);
+      setAnniversaries([]);
+      setEditingId(null);
+      setEditingDate("");
       setError(cause instanceof Error ? cause.message : "Không thể tải ngày kỷ niệm. Hãy thử lại.");
     } finally {
       setLoaded(true);
@@ -87,6 +99,35 @@ export default function AnniversaryPanel({ showCounter = true }: { showCounter?:
       await load();
     } catch (cause) {
       setError(cause instanceof Error && cause.message !== "load" ? cause.message : "Không thể tải ngày kỷ niệm. Hãy thử lại.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function saveReminders(event: FormEvent<HTMLFormElement>, item: Anniversary) {
+    event.preventDefault();
+    const days = new FormData(event.currentTarget).getAll("days").map(Number);
+    setSaving(true);
+    setError("");
+    try {
+      const response = await fetch(`/api/calendar/anniversaries/${item.id}/reminders`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          commandId: crypto.randomUUID(),
+          revision: Number(item.reminder_revision),
+          days,
+        }),
+      });
+      if (!response.ok) {
+        if (response.status === 403 || response.status === 409) await load();
+        throw new Error(response.status === 409
+          ? "Lời nhắc vừa thay đổi trên thiết bị khác. Hãy kiểm tra lại."
+          : "Không thể lưu lời nhắc. Hãy kiểm tra quyền truy cập.");
+      }
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Không thể lưu lời nhắc.");
     } finally {
       setSaving(false);
     }
@@ -156,7 +197,31 @@ export default function AnniversaryPanel({ showCounter = true }: { showCounter?:
         return <li key={item.id}>
           <div>
             <strong>{item.name}</strong>
+            {capsules.filter((capsule) => capsule.anniversary_id === item.id).map((capsule, index) => (
+              <a key={capsule.id} className={styles.editButton}
+                href={`/special-moments/capsules/${capsule.id}`}>
+                Hộp thời gian {index + 1} đã đến hẹn
+              </a>
+            ))}
             <span>{item.anniversary_type} · Ngày nguồn {item.original_date} · {item.reference_timezone}</span>
+            <details>
+              <summary className={styles.editButton}>
+                Nhắc riêng cho tôi · {item.reminder_days.length || "Tắt"}
+              </summary>
+              <form key={item.reminder_revision} onSubmit={(event) => saveReminders(event, item)}>
+                <fieldset disabled={saving} className="my-2 flex flex-wrap gap-3">
+                  <legend className="mb-2">Thông báo theo giờ {item.reference_timezone}</legend>
+                  {[0, 1, 7].map((days) => (
+                    <label key={days} className="flex min-h-11 items-center gap-2">
+                      <input type="checkbox" name="days" value={days}
+                        defaultChecked={item.reminder_days.includes(days)} />
+                      {days === 0 ? "Đúng ngày" : `Trước ${days} ngày`}
+                    </label>
+                  ))}
+                </fieldset>
+                <button disabled={saving} className={styles.action}>Lưu lời nhắc riêng</button>
+              </form>
+            </details>
             <button className={styles.editButton} type="button" aria-expanded={editingId === item.id} onClick={() => {
               setEditingId((current) => current === item.id ? null : item.id);
               setEditingDate(item.original_date);

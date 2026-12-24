@@ -37,6 +37,7 @@ function setup(options?: { authenticated?: boolean; allowed?: boolean }) {
     anniversaries: vi.fn(async () => []),
     createAnniversary: vi.fn(async () => event),
     anniversaryDetail: vi.fn(async () => event),
+    setAnniversaryReminders: vi.fn(async () => ({ saved: true })),
     updateAnniversaryOriginalDate: vi.fn(async () => ({ version: 2 })),
     setOccurrenceException: vi.fn(async () => ({ saved: true })),
   };

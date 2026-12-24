@@ -84,6 +84,22 @@ export function specialMomentsHttpHandler(deps: {
         return json({ surprise }, 201);
       } catch (error) { return failure(error); }
     },
+    async CAPSULE(request: NextRequest, id?: string) {
+      try {
+        const write = request.method === "POST";
+        const access = await authorize(request, write);
+        if ("response" in access) return access.response;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        if (!write) {
+          const capsules = await deps.service.availableCapsules(access.session, id);
+          if (!id) return json({ capsules });
+          return capsules.length ? json({ capsule: capsules[0] }) : json({ error: "denied" }, 403);
+        }
+        const input = await body(request);
+        if (id) return json(await deps.service.capsuleAction(access.session, id, input));
+        return json({ capsule: await deps.service.sealCapsule(access.session, input) }, 201);
+      } catch (error) { return failure(error); }
+    },
     async GET_DETAIL(request: NextRequest, id: string) {
       try {
         const access = await authorize(request, false);

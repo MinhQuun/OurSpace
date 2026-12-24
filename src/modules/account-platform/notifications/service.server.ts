@@ -59,7 +59,7 @@ export class NotificationService {
     includeRead = true,
   ): Promise<Notification[]> {
     const hash = digest(session);
-    await this.db.query("SELECT app_internal.process_due_calendar_reminders($1)", [hash]);
+    await this.db.query("SELECT app_internal.process_due_calendar_reminders($1), app_internal.process_anniversary_reminders($1)", [hash]);
     const result = await this.db.query<Notification>(
       "SELECT id,notification_type,space_id,source_module,source_id,title_key,body_key,link_href,priority,is_essential,read_at,created_at FROM app_internal.read_notifications($1,$2,$3)",
       [hash, Math.max(1, Math.min(limit, 100)), includeRead],
@@ -69,7 +69,7 @@ export class NotificationService {
 
   async count(session: string): Promise<number> {
     const hash = digest(session);
-    await this.db.query("SELECT app_internal.process_due_calendar_reminders($1)", [hash]);
+    await this.db.query("SELECT app_internal.process_due_calendar_reminders($1), app_internal.process_anniversary_reminders($1)", [hash]);
     const result = await this.db.query<{ unread_notification_count: string }>(
       "SELECT app_internal.unread_notification_count($1) AS unread_notification_count",
       [hash],

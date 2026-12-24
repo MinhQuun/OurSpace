@@ -4164,6 +4164,150 @@ COMMIT;""",self.database)
         self.assertEqual(sql("SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='special_moments';",self.database),'0')
         self.assertEqual(sql("SELECT count(*) FROM account_platform.notifications WHERE row_to_json(notifications)::text ~* 'M08|reveal|capsule';",self.database),'0')
 
+    def test_m05_anniversary_reminders_respect_zone_access_quiet_hours_and_replay(self):
+        migrate(database=self.database)
+        seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        other='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(other,'b')]:
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        command=str(uuid.uuid4())
+        created=sql(f"SELECT app_internal.register_anniversary(repeat('a',64),'{command}','Together','relationship','2024-02-29','Pacific/Kiritimati',true,'mar_1','ordinal');",self.database)
+        invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
+        sql(f"""BEGIN;
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{other}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{other}',2);
+INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{created}','{owner}','{other}','{space}','viewer');
+COMMIT;""",self.database)
+        def run(statement):
+            return sql(statement,self.database)
+
+        for day,policy,expected in [('2027-02-28','feb_28','t'),('2027-03-01','mar_1','t'),
+                                    ('2028-02-28','feb_28','f'),('2028-02-29','mar_1','t'),
+                                    ('2023-03-01','mar_1','f')]:
+            self.assertEqual(run(f"SELECT app_internal.anniversary_matches('2024-02-29',true,'{policy}','{day}');"),expected)
+        run(f"UPDATE couple_calendar.anniversaries SET original_date=(now() AT TIME ZONE reference_timezone)::date+1 WHERE id='{created}';")
+        def configure(token,days):
+            return f"SELECT app_internal.set_anniversary_reminders(repeat('{token}',64),'{uuid.uuid4()}','{created}',0,ARRAY[{days}]);"
+        save=configure('b','0,1')
+        self.assertEqual(run(save),'t')
+        self.assertEqual(run(save),'t')
+        with self.assertRaises(subprocess.CalledProcessError):
+            run(configure('b','7'))
+        self.assertEqual(run(configure('a','0')),'t')
+        process="SELECT app_internal.process_anniversary_reminders(repeat('b',64));"
+        self.assertEqual(run(process.replace("'b'","'a'")),'0')
+        run(f"""INSERT INTO account_platform.notification_preferences(account_id,quiet_hours_enabled,
+            quiet_start_minutes,quiet_end_minutes,type_preferences)
+            SELECT '{other}',true,(m+1430)%1440,(m+10)%1440,'{{"calendar_defer":true}}'::jsonb
+            FROM (SELECT floor(extract(epoch FROM (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::time)/60)::int AS m) t;""")
+        self.assertEqual(run(process),'0')
+        run(f"UPDATE account_platform.notification_preferences SET quiet_hours_enabled=false WHERE account_id='{other}';")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sorted(pool.map(run,[process,process])),['0','1'])
+        notifications="SELECT count(*) FROM app_internal.read_notifications(repeat('b',64));"
+        self.assertEqual(run(notifications),'1')
+        # A revocation holding the owner lock must serialize with the partner save.
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            revoke=pool.submit(run,f"""BEGIN;
+                SELECT id FROM account_platform.accounts WHERE id='{owner}' FOR UPDATE;
+                SELECT pg_sleep(1);
+                SELECT app_internal.revoke_resource_grant(repeat('a',64),gen_random_uuid(),
+                    '{created}','{grant}',1,true);
+                COMMIT;""")
+            time.sleep(0.2)
+            concurrent=pool.submit(run,configure('b','7').replace(",0,ARRAY",",1,ARRAY"))
+            revoke.result()
+            try:
+                self.assertEqual(concurrent.result(),'t')
+            except subprocess.CalledProcessError as error:
+                self.assertIn('denied',error.stderr)
+        self.assertEqual(run(notifications),'0')
+        self.assertEqual(run(process),'0')
+        self.assertEqual(run("SELECT count(*) FROM app_internal.my_anniversary_reminders(repeat('b',64));"),'0')
+        with self.assertRaises(subprocess.CalledProcessError):
+            run(save)
+        self.assertEqual(run("SELECT days_before FROM app_internal.my_anniversary_reminders(repeat('a',64));"),'{0}')
+
+    def test_m05_sealed_capsule_recipient_clock_cancel_revoke_and_replay(self):
+        migrate(database=self.database)
+        seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        other='10000000-0000-4000-8000-000000000002'
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        for actor,token in [(owner,'a'),(other,'b')]:
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');",self.database)
+        command=str(uuid.uuid4())
+        created=sql(f"SELECT app_internal.register_anniversary(repeat('a',64),'{command}','Together','relationship','2024-02-29','Pacific/Kiritimati',true,'mar_1','ordinal');",self.database)
+        invitation,space,grant=[str(uuid.uuid4()) for _ in range(3)]
+        sql(f"""BEGIN;
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('c',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{other}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{other}',2);
+INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant}','{created}','{owner}','{other}','{space}','viewer');
+COMMIT;""",self.database)
+        def run(statement):
+            return sql(statement,self.database)
+
+        outsider=uuid.uuid4()
+        run(f"""INSERT INTO account_platform.accounts(id,state) VALUES ('{outsider}','active');
+          INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at)
+          VALUES (gen_random_uuid(),'{outsider}',repeat('d',64),now()+interval '1 hour');""")
+        def seal(cmd,at,recipient=other,zone='America/New_York'):
+            return f"""SELECT app_internal.register_time_capsule(repeat('a',64),'{cmd}',
+              '{recipient}','{created}','Private title','Sealed body','{at}','{zone}');"""
+
+        def act(key,action,token='b'):
+            return f"SELECT app_internal.act_on_time_capsule(repeat('{token}',64),'{key}','{action}');"
+
+        for invalid in [seal(uuid.uuid4(),'infinity'),seal(uuid.uuid4(),'2000-01-01T00:00Z'),
+                        seal(uuid.uuid4(),'2099-01-01T00:00Z',zone='No/Zone'),
+                        seal(uuid.uuid4(),'2099-01-01T00:00Z',recipient=outsider)]:
+            with self.assertRaises(subprocess.CalledProcessError):
+                run(invalid)
+        self.assertEqual(run("SELECT count(*) FROM special_moments.time_capsules;"),'0')
+        due=run("SELECT clock_timestamp()+interval '6 seconds';")
+        request=seal(uuid.uuid4(),due)
+        key=run(request)
+        cancelled=run(seal(uuid.uuid4(),due))
+        revoked=run(seal(uuid.uuid4(),due))
+        self.assertEqual(run(act(key,'cancel')),'')
+        self.assertEqual(run(act(key,'open')),'')
+        self.assertEqual(run(act(revoked,'revoke','a')),'{"revoked": true}')
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes=list(pool.map(run,[act(cancelled,'cancel','a'),act(cancelled,'open')]))
+        self.assertEqual(outcomes,['{"cancelled": true}',''])
+        with self.assertRaises(subprocess.CalledProcessError):
+            run(f"UPDATE special_moments.time_capsules SET unlock_at=now(),content='edited' WHERE id='{key}';")
+        with self.assertRaises(subprocess.CalledProcessError):
+            run(request.replace('Sealed body','Changed'))
+        run(f"SELECT pg_sleep(greatest(0,extract(epoch FROM '{due}'::timestamptz-clock_timestamp())));")
+        self.assertEqual(run(request),key)
+        self.assertEqual(run(act(cancelled,'open')),'')
+        self.assertEqual(run(act(revoked,'open')),'')
+        self.assertEqual(run(act(key,'open','a')),'')
+        self.assertEqual(run(act(key,'open','d')),'')
+        self.assertEqual(run(act(key,'cancel','a')),'')
+        listing="SELECT anniversary_id||':'||opened::text FROM app_internal.available_time_capsules(repeat('b',64));"
+        self.assertEqual(run(listing),created+':false')
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            for result in pool.map(run,[act(key,'open')]*2):
+                self.assertEqual(json.loads(result),dict(opened=True,title='Private title',content='Sealed body'))
+        self.assertEqual(run(listing),created+':true')
+        self.assertEqual(run(f"SELECT count(*) FROM app_internal.audit_events WHERE action='capsule.open' AND resource_id='{key}';"),'1')
+        self.assertEqual(run(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{key}';"),'0')
+        run(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{grant}';")
+        self.assertEqual(run("SELECT anniversary_id IS NULL FROM app_internal.available_time_capsules(repeat('b',64));"),'t')
+        self.assertEqual(run(act(key,'revoke','a')),'{"revoked": true}')
+        self.assertEqual(run(act(key,'open')),'')
+        self.assertEqual(run(listing),'')
+
     def test_m05_cross_module_contracts_ownership_roles_and_disconnect(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'
@@ -4195,7 +4339,7 @@ COMMIT;""",self.database)
         def run(token,statement):
             return sql(f"SET ROLE {role}; {statement}",self.database)
 
-        self.assertEqual(sql("SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('bucket_list','couple_interaction') OR (table_schema='special_moments' AND table_name<>'secret_surprises');",self.database),'0')
+        self.assertEqual(sql("SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('bucket_list','couple_interaction') OR (table_schema='special_moments' AND table_name NOT IN ('secret_surprises','time_capsules'));",self.database),'0')
         self.assertEqual(sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='special_moments' AND table_name='secret_surprises';",self.database),'1')
         self.assertEqual(sql("SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('bucket_list','special_moments','couple_interaction');",self.database),'0')
         self.assertEqual(sql("SELECT string_agg(role,',' ORDER BY role) FROM app_internal.resource_role_policies WHERE module='M05' AND kind='event';",self.database),'editor,viewer')
@@ -4348,7 +4492,7 @@ COMMIT;""",self.database)
         self.assertEqual(run('b',f"SELECT app_internal.can_read_resource(repeat('b',64),'{event3}')::int;"),'0')
         self.assertEqual(run('b',f"SELECT count(*) FROM app_internal.read_calendar_event_detail(repeat('b',64),'{event3}');"),'0')
         self.assertEqual(sql("SELECT count(*) FROM couple_calendar.event_source_links WHERE source_module NOT IN ('M01','M03','M04');",self.database),'0')
-        self.assertEqual(sql("SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('bucket_list','couple_interaction') OR (table_schema='special_moments' AND table_name<>'secret_surprises');",self.database),'0')
+        self.assertEqual(sql("SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('bucket_list','couple_interaction') OR (table_schema='special_moments' AND table_name NOT IN ('secret_surprises','time_capsules'));",self.database),'0')
         self.assertEqual(sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='special_moments' AND table_name='secret_surprises';",self.database),'1')
 
     def test_m05_event_media_reference_rechecks_media_acl_and_never_copies_source(self):
