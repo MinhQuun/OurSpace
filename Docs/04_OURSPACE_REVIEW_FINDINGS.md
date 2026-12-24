@@ -1,5 +1,11 @@
 # OUR SPACE — INDEPENDENT REVIEW FINDINGS
 
+## 2026-12-24 — Stage 06.36 M08 Secret Surprise prerequisite evidence
+
+- A bounded Secret Surprise reveal contract is now testable against an M05 Anniversary: private/Secret defaults, trusted PostgreSQL reveal time, idempotent reveal/cancel, no auto Opened state, source-ACL-filtered Anniversary date, and current M08 grant checks. Synthetic PostgreSQL passed 2/2; authenticated desktop/mobile E2E passed 2/2 over direct URL, list, M05 Month/Week/Day/Agenda/Upcoming/Search, reveal and revoke. Typecheck, targeted lint and build passed.
+- Knowns `OS-9FD6BT` is DONE for this limited prerequisite. This is implementation evidence, not an independent security review, and no existing REV finding status changed. `OS-0PVXTE` remains BLOCKED with AC2 open because approved AC-M05-61 requires a Time Capsule before Scheduled Reveal; this slice implements Secret Surprise only. Stage 06 remains IN_PROGRESS.
+- The working tree is based on `82f3406b71997da834d0e43b63b7392b3227cd58`; this source/report checkpoint is not committed and the latest Quality #772 PASS is on an earlier SHA. No Quality PASS is claimed for the new source yet.
+
 ## 2026-12-24 — Stage 06.32 M05 reminders, source schedule sync và hợp đồng liên module
 
 - M05 bổ sung migration 0320 và UI/route cho hợp đồng lịch nguồn M03/M04 (propose/apply/keep/confirm, pending/conflict, history); `OS-MJG8JT` AC3 đạt trên kiểm thử hợp đồng PostgreSQL và E2E desktop/mobile. Các module ứng dụng M03/M04 không có trong checkout; kiểm thử dùng resource tổng hợp và xác nhận không tạo Event trùng, giữ nguyên trạng thái/phiên bản nguồn và hiển thị rõ lỗi đồng bộ.
