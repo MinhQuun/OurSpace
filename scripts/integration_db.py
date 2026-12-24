@@ -4160,7 +4160,7 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT state FROM couple_calendar.event_reminder_configs WHERE event_id='{event}' AND recipient_id='{partner}' AND offset_minutes=60;",self.database),'processed')
         self.assertEqual(sql(f"SELECT count(*) FROM app_internal.read_notifications(repeat('a',64)) WHERE source_id='{event}';",self.database),'1')
         self.assertEqual(sql("SELECT count(*) FROM couple_calendar.event_source_links WHERE source_module NOT IN ('M01','M03','M04');",self.database),'0')
-        self.assertEqual(sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='special_moments';",self.database),'0')
+        self.assertEqual(sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='special_moments' AND table_name='secret_surprises';",self.database),'1')
         self.assertEqual(sql("SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='special_moments';",self.database),'0')
         self.assertEqual(sql("SELECT count(*) FROM account_platform.notifications WHERE row_to_json(notifications)::text ~* 'M08|reveal|capsule';",self.database),'0')
 
@@ -4195,7 +4195,8 @@ COMMIT;""",self.database)
         def run(token,statement):
             return sql(f"SET ROLE {role}; {statement}",self.database)
 
-        self.assertEqual(sql("SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('bucket_list','special_moments','couple_interaction');",self.database),'0')
+        self.assertEqual(sql("SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('bucket_list','couple_interaction') OR (table_schema='special_moments' AND table_name<>'secret_surprises');",self.database),'0')
+        self.assertEqual(sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='special_moments' AND table_name='secret_surprises';",self.database),'1')
         self.assertEqual(sql("SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('bucket_list','special_moments','couple_interaction');",self.database),'0')
         self.assertEqual(sql("SELECT string_agg(role,',' ORDER BY role) FROM app_internal.resource_role_policies WHERE module='M05' AND kind='event';",self.database),'editor,viewer')
         self.assertEqual(sql("SELECT string_agg(role,',' ORDER BY role) FROM app_internal.resource_role_policies WHERE module='M05' AND kind='anniversary';",self.database),'editor,viewer')
@@ -4347,7 +4348,8 @@ COMMIT;""",self.database)
         self.assertEqual(run('b',f"SELECT app_internal.can_read_resource(repeat('b',64),'{event3}')::int;"),'0')
         self.assertEqual(run('b',f"SELECT count(*) FROM app_internal.read_calendar_event_detail(repeat('b',64),'{event3}');"),'0')
         self.assertEqual(sql("SELECT count(*) FROM couple_calendar.event_source_links WHERE source_module NOT IN ('M01','M03','M04');",self.database),'0')
-        self.assertEqual(sql("SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('bucket_list','special_moments','couple_interaction');",self.database),'0')
+        self.assertEqual(sql("SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('bucket_list','couple_interaction') OR (table_schema='special_moments' AND table_name<>'secret_surprises');",self.database),'0')
+        self.assertEqual(sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='special_moments' AND table_name='secret_surprises';",self.database),'1')
 
     def test_m05_event_media_reference_rechecks_media_acl_and_never_copies_source(self):
         migrate(database=self.database); seed(self.database)

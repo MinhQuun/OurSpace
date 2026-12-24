@@ -1,5 +1,11 @@
 # OUR SPACE — INDEPENDENT REVIEW FINDINGS
 
+## 2026-12-24 — Stage 06.37 M05 integration test recheck
+
+On a fresh synthetic database with migrations, seed data and least-privilege runtime-role provisioning, authenticated Calendar E2E passed 38/38 (19 desktop, 19 mobile). Unit tests passed 354/354, requirements 18/18, and selected M05 PostgreSQL integration 18/18 in 274.4s. Typecheck, targeted ESLint, Python compile and diff check passed. Contract DB/E2E assertions now require the actual `special_moments.secret_surprises` table while preserving denial of unrelated schemas and no M08 reminder leakage. Tests cover the working tree based on `5381cf319f46b2a4012908f490b2070d24f7b650`; source/test commit and exact-SHA CI are pending. Quality #772 is prior-source evidence. `OS-0PVXTE` remains BLOCKED/AC2 open: no real M08 Time Capsule lifecycle exists to test AC-M05-61. No finding status changed; no independent review is claimed.
+
+
+
 ## 2026-12-24 — Stage 06.36 M08 Secret Surprise prerequisite evidence
 
 - A bounded Secret Surprise reveal contract is now testable against an M05 Anniversary: private/Secret defaults, trusted PostgreSQL reveal time, idempotent reveal/cancel, no auto Opened state, source-ACL-filtered Anniversary date, and current M08 grant checks. Synthetic PostgreSQL passed 2/2; authenticated desktop/mobile E2E passed 2/2 over direct URL, list, M05 Month/Week/Day/Agenda/Upcoming/Search, reveal and revoke. Typecheck, targeted lint and build passed.

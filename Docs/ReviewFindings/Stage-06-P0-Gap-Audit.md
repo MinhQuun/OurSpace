@@ -1,5 +1,11 @@
 # Stage 06 — M05 P0 coverage audit
 
+## 2026-12-24 — Stage 06.37 integration verification
+
+Unit 354/354, requirements 18/18, selected M05 PostgreSQL 18/18, and authenticated Calendar E2E 38/38 (19 desktop, 19 mobile) passed on local synthetic data. Runtime tests use the bounded M08 Secret Surprise schema, and M05 continues to reject unauthorized linked content and reminders. These tests do not exercise AC-M05-61 Time Capsule before Scheduled Reveal: no real Capsule lifecycle exists in this checkout. `OS-0PVXTE` remains BLOCKED/AC2 open; no finding status changed. Exact-SHA Quality and the final `npm run test:db` gate remain outstanding.
+
+
+
 ## 2026-12-24 — M08 Secret Surprise prerequisite recheck
 
 The bounded M08 Secret Surprise source now supports a real M05 Anniversary reference. The link does not grant source access. Fresh PostgreSQL passed 2/2 for private/Secret default, allowlist Teaser, owner/recipient/unrelated access, replay, trusted-time reveal, cancel fencing, current Anniversary ACL, revoke and `opened=false`. Authenticated desktop/mobile E2E passed 2/2; recipient cannot see the Surprise or its reveal year through M05 Month, Week, Day, Agenda, Upcoming or Search before reveal. After reveal M08 shows the linked date only while the M05 grant is current; revoking the M08 grant denies content. Typecheck, targeted lint and build passed.

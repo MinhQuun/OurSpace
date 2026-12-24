@@ -61,8 +61,11 @@ test("M05 cross-module ACL contracts expose only viewer/editor sharing and deny 
       db.query("INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ($1,'M10','account',$2)", [randomUUID(), accounts[0]]),
     ).rejects.toThrow(/resources_module_check/);
     expect(Number((await db.query(
-      "SELECT count(*) AS count FROM information_schema.tables WHERE table_schema IN ('bucket_list','special_moments','couple_interaction')",
+      "SELECT count(*) AS count FROM information_schema.tables WHERE table_schema IN ('bucket_list','couple_interaction') OR (table_schema='special_moments' AND table_name<>'secret_surprises')",
     )).rows[0].count)).toBe(0);
+    expect(Number((await db.query(
+      "SELECT count(*) AS count FROM information_schema.tables WHERE table_schema='special_moments' AND table_name='secret_surprises'",
+    )).rows[0].count)).toBe(1);
     expect((await db.query(
       "SELECT string_agg(DISTINCT role,',' ORDER BY role) AS roles FROM app_internal.resource_role_policies WHERE module='M05' AND kind='event'",
     )).rows[0].roles).toBe("editor,viewer");
