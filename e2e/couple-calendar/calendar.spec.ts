@@ -110,6 +110,66 @@ async function pairAccounts(db: Pool, owners: string[]) {
   return coupleSpaceId;
 }
 
+test("M05 adds a Date Plan or Activity once and respects the independent source grant", async ({ browser, page, context }) => {
+  await withCalendarActors(browser, context, async ({ db, owners, hashes, secondContext, privateEventIds }) => {
+    const space = await pairAccounts(db, owners);
+    const origin = "http://127.0.0.1:3103";
+    const headers = { origin };
+    const events = origin + "/api/calendar/events";
+    for (const [moduleName, kind, label] of [
+      ["M03", "date_plan", "Kế hoạch hẹn"],
+      ["M04", "activity", "Hoạt động"],
+    ] as const) {
+      const resourceId = randomUUID(), grant = randomUUID();
+      await db.query("INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ($1,$2,$3,$4)",
+        [resourceId, moduleName, kind, owners[1]]);
+      const data = {
+        commandId: randomUUID(), title: "Schedule " + moduleName, category: "personal",
+        status: "confirmed", source: { resourceId, version: 1 },
+        timing: { kind: "timed", startLocal: "2028-02-29T19:00", timeZone: "Asia/Ho_Chi_Minh" },
+      };
+      const add = () => context.request.post(events, { headers, data });
+      expect((await add()).status()).toBe(403);
+      await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'editor')",
+        [grant, resourceId, owners[1], owners[0], space]);
+      const stale = await context.request.post(events, {
+        headers, data: { ...data, source: { resourceId, version: 2 } },
+      });
+      expect(stale.status()).toBe(409);
+      const created = await add();
+      expect(created.status()).toBe(201);
+      const { event } = await created.json();
+      privateEventIds.push(event.id);
+      expect(await (await add()).json()).toEqual({ event });
+      const path = events + "/" + event.id;
+      expect((await secondContext.request.get(path)).status()).toBe(403);
+      const links = (await (await context.request.get(path + "/sources")).json()).sourceLinks;
+      expect(links).toMatchObject([{ source_module: moduleName, state: "linked" }]);
+      const proposal = await context.request.patch(path + "/sources/" + links[0].link_id, {
+        headers, data: {
+          commandId: randomUUID(), action: "propose", eventVersion: 1, linkVersion: 1, sourceVersion: 1,
+          timing: { ...data.timing, startLocal: "2028-03-01T20:00" },
+        },
+      });
+      expect(await proposal.json()).toMatchObject({ outcome: "applied", eventVersion: 2 });
+      await page.goto("/calendar/events/" + event.id);
+      await expect(page.getByText(label + " · sự kiện", { exact: true })).toBeVisible();
+      expect(await (await add()).json()).toEqual({ event });
+      await db.query("SELECT app_internal.revoke_resource_grant($1,$2,$3,$4,1,true)",
+        [hashes[1], randomUUID(), resourceId, grant]);
+      expect((await add()).status()).toBe(403);
+      await page.reload();
+      await expect(page.getByRole("heading", { name: data.title })).toBeVisible();
+      await expect(page.getByText(label + " · sự kiện", { exact: true })).toHaveCount(0);
+      const cancel = { headers, data: { commandId: randomUUID(), expectedVersion: 2, scope: "event", confirmed: true } };
+      for (let attempt = 0; attempt < 2; attempt++) {
+        expect((await context.request.post(path + "/cancel", cancel)).status()).toBe(200);
+      }
+      expect((await db.query("SELECT id FROM account_platform.resources WHERE id=$1 AND deleted_at IS NULL", [resourceId])).rowCount).toBe(1);
+    }
+  });
+});
+
 async function createDinner(db: Pool, hashes: string[], privateEventIds: string[]) {
   const timed = await db.query<{ id: string }>(
     "SELECT app_internal.register_calendar_event($1,$2,'Dinner together','couple_date',NULL,'confirmed',false,'2028-02-29'::date,NULL,'Europe/Paris','2028-02-29T18:30'::timestamp,('2028-02-29T18:30'::timestamp AT TIME ZONE 'UTC')-interval '60 minutes',60::smallint,NULL,NULL,NULL) AS id",

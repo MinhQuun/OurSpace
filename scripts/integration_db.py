@@ -3805,6 +3805,57 @@ COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SET ROLE {role}; SELECT * FROM app_internal.calendar_event_history(repeat('b',64),'{event}');",self.database)
 
+    def test_m05_add_to_calendar_atomically_links_each_authorized_source(self):
+        migrate(database=self.database)
+        seed(self.database)
+        def run(statement):
+            return sql(statement,self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        other='10000000-0000-4000-8000-000000000002'
+        run("UPDATE account_platform.accounts SET state='active';")
+        for actor,token in [(owner,'a'),(other,'b')]:
+            run(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES (gen_random_uuid(),'{actor}',repeat('{token}',64),now()+interval '1 hour');")
+        schedule='[false,"2028-02-29",null,"Asia/Ho_Chi_Minh","2028-02-29T19:00","2028-02-29T12:00Z",420,null,null,null]'
+        def add(source,command,token='a',version=1,title='Plan'):
+            return f"SELECT app_internal.add_calendar_source_event(repeat('{token}',64),'{command}','{source}',{version},'{title}','personal',NULL,'confirmed','{schedule}',NULL);"
+        def counts():
+            return run("SELECT (SELECT count(*) FROM couple_calendar.events)||':'||(SELECT count(*) FROM couple_calendar.event_source_links)||':'||(SELECT count(*) FROM app_internal.outbox)||':'||(SELECT count(*) FROM app_internal.command_receipts);")
+        for module,kind in [('M03','date_plan'),('M04','activity')]:
+            source,command=str(uuid.uuid4()),str(uuid.uuid4())
+            run(f"INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ('{source}','{module}','{kind}','{owner}');")
+            before=counts()
+            for denied in [add(source,command,'b'),add(source,command,version=2),
+                           add(source,command).replace('12:00Z','13:00Z')]:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    run(denied)
+            self.assertEqual(counts(),before)
+            statement=add(source,command)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                event,replayed=pool.map(run,[statement,statement])
+            self.assertEqual(event,replayed)
+            link=run(f"SELECT id FROM couple_calendar.event_source_links WHERE event_id='{event}' AND source_resource_id='{source}' AND source_module='{module}' AND purpose='calendar';")
+            self.assertTrue(link)
+            self.assertEqual(run(f"SELECT app_internal.can_read_resource(repeat('b',64),'{event}');"),'f')
+            after=counts()
+            for duplicate in [add(source,str(uuid.uuid4())),add(source,command,title='Changed')]:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    run(duplicate)
+            self.assertEqual(counts(),after)
+            competing=str(uuid.uuid4())
+            run(f"INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ('{competing}','{module}','{kind}','{owner}');")
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                requests=[pool.submit(run,add(competing,str(uuid.uuid4()))) for _ in range(2)]
+            errors=[future.exception() for future in requests if future.exception()]
+            self.assertEqual(len(errors),1)
+            self.assertIsInstance(errors[0],subprocess.CalledProcessError)
+            self.assertIn('already linked',errors[0].stderr)
+            self.assertEqual(run(f"SELECT count(*) FROM couple_calendar.event_source_links WHERE source_resource_id='{competing}';"),'1')
+            self.assertEqual(int(counts().split(':')[0]),int(after.split(':')[0])+1)
+            run(f"SELECT app_internal.unlink_calendar_source(repeat('a',64),gen_random_uuid(),'{event}','{link}',1);")
+            with self.assertRaises(subprocess.CalledProcessError):
+                run(statement)
+            self.assertEqual(run(f"SELECT count(*) FROM account_platform.resources WHERE id='{source}' AND version=1 AND deleted_at IS NULL;"),'1')
+
     def test_m05_source_link_requires_both_acls_is_idempotent_and_unlinks_without_deleting(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'

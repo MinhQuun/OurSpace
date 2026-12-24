@@ -422,6 +422,7 @@ export class CoupleCalendarService {
         "description",
         "status",
         "timing",
+        "source",
         "recurrenceRule",
       ]) ||
       !uuid(input.commandId) ||
@@ -545,6 +546,28 @@ export class CoupleCalendarService {
       }
     } else {
       throw new AuthProviderError("invalid_input");
+    }
+
+    const source = input.source;
+    if (source !== undefined) {
+      if (!object(source) || !onlyKeys(source, ["resourceId", "version"]) ||
+        !uuid(source.resourceId) || typeof source.version !== "number" ||
+        !Number.isSafeInteger(source.version) || source.version < 1 ||
+        input.recurrenceRule !== undefined ||
+        (input.status !== undefined && input.status !== "confirmed" && input.status !== "tentative"))
+        throw new AuthProviderError("invalid_input");
+      try {
+        const result = await this.db.query<{ id: string }>(
+          "SELECT app_internal.add_calendar_source_event($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10) AS id",
+          [tokenHash, input.commandId, source.resourceId, source.version, input.title.trim(),
+            input.category, input.description ?? null, input.status ?? "tentative",
+            JSON.stringify(parameters), (input.location as string | null)?.trim() || null],
+        );
+        if (!result.rows[0]?.id) throw new AuthProviderError("denied");
+        return { id: result.rows[0].id };
+      } catch (error) {
+        mapCalendarError(error);
+      }
     }
 
     const recurrence = input.recurrenceRule as RecurrenceRule | undefined;

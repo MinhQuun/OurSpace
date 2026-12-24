@@ -49,6 +49,7 @@ GRANT EXECUTE ON FUNCTION app_internal.read_calendar_preferences(text),\n    app
     app_internal.register_media_usage_link(text,uuid,uuid,uuid,text,uuid,uuid,text,boolean),
     app_internal.read_media_usage_links(text,uuid),
     app_internal.revoke_media_usage_link(text,uuid,uuid,boolean),
+    app_internal.add_calendar_source_event(text,uuid,uuid,bigint,text,text,text,text,jsonb,text),
     app_internal.link_calendar_source(text,uuid,uuid,uuid,text,text,date,bigint,bigint),
     app_internal.can_unlink_event_source(text,uuid,uuid),
     app_internal.unlink_calendar_source(text,uuid,uuid,uuid,bigint),

@@ -58,6 +58,30 @@ describe("M05 canonical Event service", () => {
     ]);
   });
 
+  it("submits a single private source event with resolved timezone and version", async () => {
+    const input = {
+      commandId, title: "Plan", category: "couple_date",
+      source: { resourceId: eventId, version: 3 },
+      timing: { kind: "timed", startLocal: "2028-02-29T19:00", timeZone: "Asia/Ho_Chi_Minh" },
+    };
+    await expect(service.create("A".repeat(43), input)).resolves.toEqual({ id: eventId });
+    const [sql, args = []] = query.mock.calls[0]!;
+    expect(sql).toContain("app_internal.add_calendar_source_event");
+    expect(args.slice(1, 8)).toEqual([commandId, eventId, 3, "Plan", "couple_date", null, "tentative"]);
+    const timing = JSON.parse(String(args[8]));
+    expect(timing.slice(0, 4)).toEqual([false, "2028-02-29", null, "Asia/Ho_Chi_Minh"]);
+    expect(new Date(timing[5]).toISOString()).toBe("2028-02-29T12:00:00.000Z");
+    for (const extra of [
+      { source: { ...input.source, version: 0 } }, { source: null }, { timing: {} },
+      { source: { ...input.source, role: "editor" } }, { status: "cancelled" },
+      { recurrenceRule: { frequency: "weekly", interval: 1 } },
+    ]) {
+      await expect(service.create("A".repeat(43), { ...input, ...extra }))
+        .rejects.toMatchObject({ kind: "invalid_input" });
+    }
+    expect(query).toHaveBeenCalledOnce();
+  });
+
   it("loads only the M02 media links authorized for the current Event and user", async () => {
     query.mockResolvedValueOnce({ rows: [{
       usage_id: "40000000-0000-4000-8000-000000000001",
