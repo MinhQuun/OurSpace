@@ -330,6 +330,12 @@ export class CoupleCalendarService {
 
     try {
       new Intl.DateTimeFormat("en", { timeZone: input.referenceTimezone });
+    } catch (error) {
+      if (error instanceof RangeError) throw new AuthProviderError("invalid_input");
+      throw error;
+    }
+
+    try {
       const result = await this.db.query<{ id: string }>(
         `SELECT app_internal.register_anniversary(
           $1,$2,$3,$4,$5::date,$6,$7,$8,$9

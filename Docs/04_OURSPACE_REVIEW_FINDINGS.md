@@ -1,5 +1,11 @@
 # OUR SPACE — INDEPENDENT REVIEW FINDINGS
 
+**06.40 · IN_PROGRESS** · Worktree on `ad027f76a0428ee58316dfe701f5352371e6f4d8` · [Quality #774](https://github.com/MinhQuun/OurSpace/actions/runs/51533242875) runs on that base. `capsule_review` accepted the final active-grant and session checks. REV-0054 VERIFIED_FIXED, OS-JSZ1W5 done. OS-JCBY15 AC5 remains open for full DB and Quality. `python scripts/integration_db.py -k test_m05` passed 20/20 in 375.573s. `npx playwright test --config=playwright.media.config.ts e2e/couple-calendar/ e2e/special-moments/reveal.spec.ts --project=desktop --project=mobile` passed 42/42 in 3.6m on fresh `OURSPACE_E2E_DATABASE=ourspace_m05_final_0640_03` (20 Calendar and 1 Secret Surprise per device). Previous run on `_02` passed 41/42 with a mobile search timeout. On `_03` search passed in 25.4s desktop and 28.6s Pixel 7 with unchanged 30s timeout.
+
+Migration 0324 checks the current session and active editor grant before allowing an edit or returning a receipt. A retry returns the original revision. Invalid Anniversary timezones map to HTTP 400. `capsule_review` accepted the active-space and expiry corrections on recheck, subject to regression results. `npx vitest run src/modules/couple-calendar/service.test.ts src/server/couple-calendar/couple-calendar-http.test.ts` passed 41/41 after correcting the test to use AuthProviderError.kind. `npm run lint`, `npm run typecheck`, `npm run build` and `npm run test:requirements` (18/18) passed. `npm test` first passed 353/355 with two 5s timeouts (storage and HEIC during concurrent build), then passed 355/355 in isolation with unchanged settings. The original local DB run started before 0324 and is excluded from acceptance. A fresh `npm run test:db` includes the new authorization tests.
+
+### Historical checkpoints
+
 ## 06.39 — Reviewed Calendar integration · final gates pending
 
 06.39 on master base 1848d9f93bcc563467ba06135a3cb2c2ccc6fefd. Independent reviewer capsule_review accepted corrections. Local unit 354/354, requirements 18/18, lint, typecheck, build passed. Selected PostgreSQL M05 20/20 (313.654s), with final post-lock concurrent reminder test rerun 1/1. Fresh ourspace_m05_final_0639_03 authenticated Playwright 42/42 (Calendar 20 per project, Secret Surprise 1 per project). Full test:db and final Quality pending. OS-0PVXTE AC2, OS-BM1H60 and OS-2SETZ2 closed individually. REV-0037–0053 remain VERIFIED_FIXED. Stage 06 IN_PROGRESS. Previous Quality #773 ran on `a37ad25ad3c8290eb25cb71d5e6be6dad564c236`.
@@ -199,6 +205,7 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 | REV-0051 | Chỉnh sửa theo phạm vi chưa áp dụng đủ ngày giờ và quy tắc | Stage 06 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
 | REV-0052 | Còn quyền ghi vào sự kiện chung sau khi ngắt kết nối | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
 | REV-0053 | Hàm SQL legacy có thể khôi phục occurrence đã hủy | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
+| REV-0054 | Anniversary editor replay after revoke and write during disconnect | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-24.md) |
 
 ## Nhật ký review
 

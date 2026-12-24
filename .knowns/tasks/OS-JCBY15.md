@@ -1,7 +1,7 @@
 ---
 id: OS-JCBY15
 title: Stage06.8.1 — Persist M05 Anniversary source dates and counting rules
-status: done
+status: in-progress
 priority: high
 labels:
   - stage06
@@ -11,8 +11,7 @@ labels:
   - database
   - authorization
 createdAt: '2026-12-21T03:26:53.918Z'
-updatedAt: '2026-12-21T04:09:57.409Z'
-completedAt: '2026-12-21T04:09:57.409Z'
+updatedAt: '2026-12-24T07:15:41.186Z'
 timeSpent: 2545
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -33,8 +32,8 @@ Implement the canonical M05 Anniversary aggregate and authenticated owner-scoped
 <!-- AC:BEGIN -->
 - [x] #1 Anniversary is stored as its own M05 source record with an immutable-by-default original date and no generated fake source date.
 - [x] #2 Owner-scoped authenticated reads and create operations enforce M10 resource ACL and keep private Anniversary fields out of unrelated sessions.
-- [ ] #3 Canonical records persist optional yearly recurrence, Feb 29 policy choice and elapsed/ordinal counter mode without modifying or synthesizing the original date.
-- [ ] #4 Reference IANA timezone is validated and date-only source/counter values are stored and returned without UTC date shifting; SQL clamps elapsed days to zero for future dates.
+- [x] #3 Canonical records persist optional yearly recurrence, Feb 29 policy choice and elapsed/ordinal counter mode without modifying or synthesizing the original date.
+- [x] #4 Reference IANA timezone is validated and date-only source/counter values are stored and returned without UTC date shifting; SQL clamps elapsed days to zero for future dates.
 - [ ] #5 Fresh PostgreSQL migration/integration plus authenticated service/HTTP tests prove private ACL denial, leap-date source preservation, counter stability, invalid values and same-command replay/conflict; all targeted and full regression gates pass.
 <!-- AC:END -->
 
@@ -48,5 +47,7 @@ Implement the canonical M05 Anniversary aggregate and authenticated owner-scoped
 
 <!-- SECTION:NOTES:BEGIN -->
 Stage06.8.1 completed on 2026-12-21. Added additive migration 0287 with canonical M05 Anniversary source date, owner-bound M10 resource identity, RLS, SECURITY DEFINER register/list operations, idempotent command receipt, audit/outbox, reference-timezone date-only counter, Feb 29/counter policy storage and runtime grants. Added authenticated /api/calendar/anniversaries GET/POST and service/HTTP validation. Verification: focused service+HTTP Vitest 2 files/17 tests; full Vitest 52 files/298 tests; requirements 18/18; lint; typecheck; build 114 routes; focused fresh PostgreSQL test 1/1; full PostgreSQL suite 119/119 with M01 WebSocket and realtime probes passed. `git diff --check` clean. Independent Known worker was unavailable; local ACL/migration review and full DB verification completed, second-party review remains outstanding if required before Stage 06 closure. Anniversary UI/occurrence semantics are tracked by OS-JZDZSY.
+
+06.40 review by capsule_review on ad027f76: AC3–4 verified in 0287 and service. Reopened AC5 for replay/version, live editor authorization and invalid timezone response. Recheck after fixes and full regression.
 <!-- SECTION:NOTES:END -->
 

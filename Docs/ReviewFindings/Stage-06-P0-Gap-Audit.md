@@ -1,5 +1,11 @@
 # Stage 06 — M05 P0 coverage audit
 
+**06.40 · IN_PROGRESS** · Worktree on `ad027f76a0428ee58316dfe701f5352371e6f4d8` · [Quality #774](https://github.com/MinhQuun/OurSpace/actions/runs/51533242875) runs on that base. `capsule_review` accepted the final active-grant and session checks. REV-0054 VERIFIED_FIXED, OS-JSZ1W5 done. OS-JCBY15 AC5 remains open for full DB and Quality. `python scripts/integration_db.py -k test_m05` passed 20/20 in 375.573s. `npx playwright test --config=playwright.media.config.ts e2e/couple-calendar/ e2e/special-moments/reveal.spec.ts --project=desktop --project=mobile` passed 42/42 in 3.6m on fresh `OURSPACE_E2E_DATABASE=ourspace_m05_final_0640_03` (20 Calendar and 1 Secret Surprise per device). Previous run on `_02` passed 41/42 with a mobile search timeout. On `_03` search passed in 25.4s desktop and 28.6s Pixel 7 with unchanged 30s timeout.
+
+Migration 0324 checks the current session and active editor grant before allowing an edit or returning a receipt. A retry returns the original revision. Invalid Anniversary timezones map to HTTP 400. `capsule_review` accepted the active-space and expiry corrections on recheck, subject to regression results. `npx vitest run src/modules/couple-calendar/service.test.ts src/server/couple-calendar/couple-calendar-http.test.ts` passed 41/41 after correcting the test to use AuthProviderError.kind. `npm run lint`, `npm run typecheck`, `npm run build` and `npm run test:requirements` (18/18) passed. `npm test` first passed 353/355 with two 5s timeouts (storage and HEIC during concurrent build), then passed 355/355 in isolation with unchanged settings. The original local DB run started before 0324 and is excluded from acceptance. A fresh `npm run test:db` includes the new authorization tests.
+
+### Historical checkpoints
+
 ## 06.39 — Reviewed Calendar integration · final gates pending
 
 06.39 on master base 1848d9f93bcc563467ba06135a3cb2c2ccc6fefd. Independent reviewer capsule_review accepted corrections. Local unit 354/354, requirements 18/18, lint, typecheck, build passed. Selected PostgreSQL M05 20/20 (313.654s), with final post-lock concurrent reminder test rerun 1/1. Fresh ourspace_m05_final_0639_03 authenticated Playwright 42/42 (Calendar 20 per project, Secret Surprise 1 per project). Full test:db and final Quality pending. OS-0PVXTE AC2, OS-BM1H60 and OS-2SETZ2 closed individually. REV-0037–0053 remain VERIFIED_FIXED. Stage 06 IN_PROGRESS. Previous Quality #773 ran on `a37ad25ad3c8290eb25cb71d5e6be6dad564c236`.
@@ -47,7 +53,20 @@ Stage 06 đang thực hiện. Knowns đã đóng 15/18 task. Còn `OS-4GVD4C` (q
 **Implemented checkpoints:** `600a627c7aefe59870833b8e023c9be12304a656` (Anniversary source/UI; pushed and exact-source Quality #734 passed), pushed recurrence source `f3fc73a08fb252e8dd44d5c2862820265023fcba` (exact-source Quality #735 passed), and scoped edits `8d9fd937beced325777717b22e918704baadb3d4` ([Quality #736](https://github.com/MinhQuun/OurSpace/actions/runs/50767917442) passed).
 **Nature of this file:** implementation coverage/task audit, not an independent acceptance review or a formal defect finding.
 
-## Current coverage
+## Coverage at source `ad027f76`
+
+The 20 tasks below were the complete intersection of the stage06 and M05 lists at 06.39. All 20 had status done but OS-JCBY15 still had three unchecked criteria. The 21st task, OS-JSZ1W5, protects Anniversary writes and retries under migration 0324. See REV-0054 in [the review history](History/2026-12-24.md). The gate summary at the top supersedes historical task counts below.
+
+| Approved scope | Evidence on the integrated source | Knowns |
+|---|---|---|
+| Event, private creation, Month, Week, Day, Agenda | `calendar.spec.ts` and PostgreSQL timing, access and replay checks. Account timezone, DST, overnight and multi-day projections. | OS-9EG960, OS-C5ME17, OS-D7ANC3, OS-PGDY0J, OS-CTFRJY, OS-96YG6Z |
+| Detail, invitations and RSVP | `attendance.spec.ts` exercises separate sessions, personal attendance, visibility and revocation. | OS-59N85E |
+| Anniversary dates, counters and reminders | 0287–0288 and 0323. Original date, leap policy, reference zone, personal offsets, quiet hours, deduplication and revocation. See `test_m05_anniversary_source_date_acl_and_date_only_counter` and `test_m05_anniversary_reminders_respect_zone_access_quiet_hours_and_replay`. | OS-JCBY15, OS-JZDZSY, OS-2SETZ2 |
+| Series, exceptions, reminders, conflicts and lifecycle | `calendar.spec.ts`, `reminders.spec.ts`, `conflicts.spec.ts` and PostgreSQL occurrence, move, history, cancel, unlink, purge and restore tests. Scoped edits, DST folds, private Busy/Free and replay. | OS-C009W7, OS-4GVD4C, OS-YGK8X2, OS-W9FQ84 |
+| Search, export, source schedules and protected links | `search.spec.ts`, `source-links.spec.ts`, `contracts.spec.ts`, `capsule.spec.ts` and `special-moments/reveal.spec.ts`. M01/M02 access checks, M03/M04 conflict and retry, M08 eligibility, explicit opening and withdrawal. | OS-MJG8JT, OS-0PVXTE, OS-BM1H60 |
+| Upcoming, preferences and recovery | `preferences.spec.ts`, Calendar responsive tests, private settings and the isolated M05 recovery workflow step. | OS-BZ0BXX, OS-R1V96H, OS-YK2W24 |
+
+## Historical coverage before the final integrations
 
 | Approved P0 area | Current evidence / status | Knowns tracking |
 |---|---|---|

@@ -8017,10 +8017,52 @@ COMMIT;""",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SELECT app_internal.update_anniversary_original_date(repeat('a',64),'{uuid.uuid4()}','{created}',1,'2024-03-02');",self.database)
         self.assertEqual(sql(f"SELECT app_internal.update_anniversary_original_date(repeat('b',64),'{uuid.uuid4()}','{created}',2,'2024-03-02');",self.database),'3')
+        replay=f"SELECT app_internal.update_anniversary_original_date(repeat('b',64),'{edit_command}','{created}',1,'2024-03-01');"
+        self.assertEqual(sql(replay,self.database),'2')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE command_id='{edit_command}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.audit_events WHERE command_id='{edit_command}';",self.database),'1')
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{created}' AND revoked_at IS NULL;",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(replay,self.database)
+        sql(f"""INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+          VALUES (gen_random_uuid(),'{created}','{owner}','{other}','{space}','editor');
+          UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space}';
+          INSERT INTO account_platform.space_disconnects(space_id,initiated_by) VALUES ('{space}','{owner}');""",self.database)
+        for state in ('disconnecting','frozen'):
+            if state=='frozen':
+                sql(f"UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
+            with self.assertRaises(subprocess.CalledProcessError):
+                sql(replay,self.database)
+            with self.assertRaises(subprocess.CalledProcessError):
+                sql(f"SELECT app_internal.update_anniversary_original_date(repeat('b',64),'{uuid.uuid4()}','{created}',3,'2024-03-03');",self.database)
+        self.assertEqual(sql(f"SELECT version FROM couple_calendar.anniversaries WHERE id='{created}';",self.database),'3')
+        future=sql(f"SELECT app_internal.register_anniversary(repeat('a',64),'{uuid.uuid4()}','Later','relationship',current_date+30,'UTC',false,'feb_28','elapsed');",self.database)
+        self.assertEqual(sql(f"SELECT days_elapsed FROM app_internal.list_anniversaries(repeat('a',64)) WHERE id='{future}' AND NOT yearly AND counter_mode='elapsed';",self.database),'0')
+        # Both operations see an initially valid session but must wait for its revocation.
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            holder=pool.submit(sql,"""BEGIN;
+                UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE token_hash=repeat('a',64);
+                SELECT pg_sleep(3); COMMIT;""",self.database)
+            for _ in range(25):
+                if sql("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event='PgSleep';",self.database)=='1':
+                    break
+                time.sleep(0.05)
+            else:
+                self.fail("did not observe the pending session revocation")
+            pending=[
+                pool.submit(sql,f"SELECT app_internal.register_anniversary(repeat('a',64),'{uuid.uuid4()}','Late','relationship',current_date,'UTC',false,'feb_28','elapsed');",self.database),
+                pool.submit(sql,f"SELECT app_internal.update_anniversary_original_date(repeat('a',64),'{uuid.uuid4()}','{created}',3,'2024-03-04');",self.database),
+            ]
+            holder.result()
+            for result in pending:
+                with self.assertRaises(subprocess.CalledProcessError) as denied:
+                    result.result()
+                self.assertIn('denied',denied.exception.stderr)
+        self.assertEqual(sql(f"SELECT version FROM couple_calendar.anniversaries WHERE id='{created}';",self.database),'3')
         with self.assertRaises(subprocess.CalledProcessError):
             sql(f"SELECT app_internal.register_anniversary(repeat('a',64),'{uuid.uuid4()}','Invalid','relationship','2025-02-29','UTC',true,'feb_28','elapsed');",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
-            sql(f"SELECT app_internal.register_anniversary(repeat('a',64),'{uuid.uuid4()}','Invalid','relationship','2024-02-29','Not/A_Timezone',true,'feb_28','elapsed');",self.database)
+            sql(f"SELECT app_internal.register_anniversary(repeat('b',64),'{uuid.uuid4()}','Invalid','relationship','2024-02-29','Not/A_Timezone',true,'feb_28','elapsed');",self.database)
 
 
     def test_m01_yjs_collaboration_websocket_durability_and_revocation(self):

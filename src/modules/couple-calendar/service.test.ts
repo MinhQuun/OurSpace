@@ -549,6 +549,20 @@ describe("M05 canonical Event service", () => {
     expect(query).toHaveBeenCalledOnce();
   });
 
+  it("rejects an invalid Anniversary timezone as client input before SQL", async () => {
+    await expect(service.createAnniversary("A".repeat(43), {
+      commandId,
+      name: "Together",
+      type: "relationship",
+      originalDate: "2024-02-29",
+      referenceTimezone: "Not/A_Timezone",
+      yearly: false,
+      feb29Policy: "mar_1",
+      counterMode: "elapsed",
+    })).rejects.toMatchObject({ kind: "invalid_input" });
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it("updates only a valid original date with an optimistic version", async () => {
     query.mockResolvedValueOnce({ rows: [{ version: "2" }] });
     await expect(service.updateAnniversaryOriginalDate("A".repeat(43), eventId, {
