@@ -314,5 +314,5 @@ CI timing was checked from the successful Quality #771 job log: PostgreSQL `test
 - `npm test` passed 354/354; `npm run test:requirements` passed 18/18; `python scripts/integration_db.py -k test_m05` passed 18/18 in 274.4s.
 - `npm run typecheck`, targeted ESLint, `python -m py_compile scripts/integration_db.py`, and `git diff --check` passed.
 - Contract DB/E2E assertions now require the actual `special_moments.secret_surprises` table while preserving unrelated-schema denial, source authorization checks, and no M08 reminder leakage.
-- Tests cover commit `a37ad25ad3c8290eb25cb71d5e6be6dad564c236`, fast-forward pushed to origin/master; local HEAD and remote ref were verified equal. Exact-SHA Quality #773 is in progress: https://github.com/MinhQuun/OurSpace/actions/runs/51520241375.
+- Tests cover commit `a37ad25ad3c8290eb25cb71d5e6be6dad564c236`, fast-forward pushed to origin/master; local HEAD and remote ref were verified equal. Exact-SHA Quality #773 passed all jobs, including full E2E, `npm run test:db`, and authenticated Calendar desktop/mobile E2E: https://github.com/MinhQuun/OurSpace/actions/runs/51520241375.
 - `OS-0PVXTE` remains BLOCKED with AC2 unchecked because AC-M05-61 requires a real M08 Time Capsule before Scheduled Reveal. No Stage 06 finding changed; no independent review is claimed. Stage 06 remains IN_PROGRESS.

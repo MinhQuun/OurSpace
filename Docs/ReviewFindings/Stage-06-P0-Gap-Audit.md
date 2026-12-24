@@ -2,7 +2,7 @@
 
 ## 2026-12-24 — Stage 06.37 integration verification
 
-Unit 354/354, requirements 18/18, selected M05 PostgreSQL 18/18, and authenticated Calendar E2E 38/38 (19 desktop, 19 mobile) passed on local synthetic data. Runtime tests use the bounded M08 Secret Surprise schema, and M05 continues to reject unauthorized linked content and reminders. These tests do not exercise AC-M05-61 Time Capsule before Scheduled Reveal: no real Capsule lifecycle exists in this checkout. `OS-0PVXTE` remains BLOCKED/AC2 open; no finding status changed. Tests cover commit `a37ad25ad3c8290eb25cb71d5e6be6dad564c236`, fast-forward pushed to origin/master. Exact-SHA Quality #773 is in progress: https://github.com/MinhQuun/OurSpace/actions/runs/51520241375. The final `npm run test:db` gate remains outstanding.
+Unit 354/354, requirements 18/18, selected M05 PostgreSQL 18/18, and authenticated Calendar E2E 38/38 (19 desktop, 19 mobile) passed on local synthetic data. Runtime tests use the bounded M08 Secret Surprise schema, and M05 continues to reject unauthorized linked content and reminders. These tests do not exercise AC-M05-61 Time Capsule before Scheduled Reveal: no real Capsule lifecycle exists in this checkout. `OS-0PVXTE` remains BLOCKED/AC2 open; no finding status changed. Tests cover commit `a37ad25ad3c8290eb25cb71d5e6be6dad564c236`, fast-forward pushed to origin/master. Exact-SHA Quality #773 passed, including full `npm run test:db` and authenticated Calendar desktop/mobile E2E: https://github.com/MinhQuun/OurSpace/actions/runs/51520241375. Stage 06 completion remains blocked by AC-M05-61.
 
 
 
