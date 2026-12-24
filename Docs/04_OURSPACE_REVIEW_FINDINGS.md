@@ -1,10 +1,22 @@
 # OUR SPACE — INDEPENDENT REVIEW FINDINGS
 
+## 24/12/2026 · Stage 07 IN_PROGRESS
+
+REV-0056–0059 VERIFIED_FIXED sau review lại bởi directory_review. [Hồ sơ](ReviewFindings/History/2026-12-24.md) · [Kiểm kê M03](ReviewFindings/Stage-07-P0-Gap-Audit.md). Phần còn lại chưa được nghiệm thu.
+
 **06.42 · Stage 06 DONE** · Final M05 source `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` on `master`. [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed all 40 steps including job completion. Knowns 22/22 tasks done, 89/89 criteria checked. REV-0037–0055 VERIFIED_FIXED. No open implementation or review items.
 
 ## 2026-12-24 — M05 review through 06.41
 
 Independent reviewer `capsule_review` accepted the Capsule and Anniversary reminder corrections, then rechecked Anniversary write authorization (REV-0054) and atomic source linking (REV-0055). All 19 Stage 06 entries in the findings table are VERIFIED_FIXED. See [review history](ReviewFindings/History/2026-12-24.md), [audit](ReviewFindings/Stage-06-P0-Gap-Audit.md) and [test evidence](BuildReports/Stage-06-Couple-Calendar.md).
+
+## 2026-12-24 — Review từ checkpoint Stage 05 đến worktree hiện tại
+
+Phạm vi `bde3aa8e..9abb61e6` gồm 63 commit. Sau HEAD còn worktree Stage 07 chưa commit. Đợt rà lại đang tiếp diễn; việc Stage 06 đã nghiệm thu không phải là kết luận review toàn bộ 63 commit hoặc worktree Stage 07. Đã đối chiếu đường ghi Anniversary và tạo Event kèm nguồn trong migrations 0324/0325, cùng Place API/UI và migration 0326. Chưa chạy kiểm thử trong lượt review này.
+
+**REV-0060 · MEDIUM · VERIFIED_FIXED — Hai Place trùng có thể được tạo đồng thời mà không hỏi xác nhận.** Trong `food_places.save_place` ở `db/migrations/0326_food_places_directory.sql`, khóa advisory chỉ dựa trên `lower(title)`, trong khi điều kiện cảnh báo trùng còn so URL bản đồ, tọa độ và địa chỉ. Hai transaction cho cùng tài khoản, dùng tên khác nhau nhưng cùng URL/địa chỉ, lấy hai khóa khác nhau. Mỗi transaction có thể đọc trước khi transaction kia commit, đều không thấy Place trùng, rồi cùng insert. Bảng chỉ có index thường trên tên, không có ràng buộc ngăn trường hợp này. Điều kiện tái hiện: gửi song song hai lệnh `op=place` với `distinctBranch` vắng mặt, tên khác nhau và cùng URL bản đồ; cả hai có thể thành công dù từng lệnh riêng lẻ sẽ nhận xung đột nếu chạy sau khi lệnh kia commit. Đây là phân tích tĩnh, chưa có kiểm thử đồng thời.
+
+Sau khi ghi nhận, migration 0326 khóa theo người tạo. [Kiểm thử hai giao dịch và review lại](ReviewFindings/History/2026-12-24.md).
 
 ### Earlier review checkpoints
 
@@ -195,6 +207,11 @@ Bảng dưới đây là trạng thái tra cứu nhanh. Nội dung đầy đủ,
 | REV-0053 | Hàm SQL legacy có thể khôi phục occurrence đã hủy | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-23.md) |
 | REV-0054 | Anniversary editor replay after revoke and write during disconnect | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-24.md) |
 | REV-0055 | Separate create and link requests can leave an orphan Event | Stage 06 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-24.md) |
+| REV-0056 | Retry sau xác nhận trùng có thể tạo dư chi nhánh | Stage 07 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-24.md) |
+| REV-0057 | Cần ràng buộc đúng người nhận và Space khi chia sẻ Place | Stage 07 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-24.md) |
+| REV-0058 | Chủ sở hữu còn thấy hoặc thực hiện lệnh sửa Place khi Space bị đóng băng | Stage 07 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-24.md) |
+| REV-0059 | Back làm mất bộ lọc và địa chỉ trống gây xác nhận thừa | Stage 07 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/History/2026-12-24.md) |
+| REV-0060 | Tạo đồng thời hai Place cùng URL/địa chỉ có thể bỏ qua xác nhận trùng | Stage 07 | MEDIUM | VERIFIED_FIXED | [Chi tiết](#2026-12-24--review-từ-checkpoint-stage-05-đến-worktree-hiện-tại) |
 
 ## Nhật ký review
 

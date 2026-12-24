@@ -1,5 +1,7 @@
 # Our Space — Build Report Index
 
+**Stage 07 IN_PROGRESS** · Danh mục Place, 2/13 task đã đóng. REV-0056–0060 đã xác nhận. Còn 11 task, tiếp theo OS-NT8W0E. [Báo cáo và lệnh](BuildReports/Stage-07-Food-Places.md). [Quality baseline](https://github.com/MinhQuun/OurSpace/actions/runs/51550808989) trên `9abb61e6cc8bd9512d7d03742f34868ebca463f1`. Chưa có Quality cho M03.
+
 **06.42 · Stage 06 DONE** · Final M05 source `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` on `master`. [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed all 40 steps including job completion. Knowns 22/22 tasks done, 89/89 criteria checked. REV-0037–0055 VERIFIED_FIXED. No open implementation or review items.
 
 Xem [báo cáo Stage 06](BuildReports/Stage-06-Couple-Calendar.md) để tra lệnh, kết quả theo từng mốc và lịch sử Quality. [Audit M05](ReviewFindings/Stage-06-P0-Gap-Audit.md) đối chiếu yêu cầu với test và [hồ sơ review](ReviewFindings/History/2026-12-24.md).
@@ -23,7 +25,7 @@ Xem [báo cáo Stage 06](BuildReports/Stage-06-Couple-Calendar.md) để tra l�
 | 04 | IN_PROGRESS | M02 implementation is recorded complete; formal sign-off remains open for REV-0004/0007/0008 production evidence and reviewer-owned REV-0015 recurring-schedule/monitor/retry evidence. No production schedule/service was configured  | [Stage 04](BuildReports/Stage-04-Media-Library.md) |
 | 05 | DONE | Stage 05 completed all 121 Stage 05 and related M01 tasks. Three independent read-only reviewers accepted the 13 previously open task scopes on source `7234373a227655bb63e678c741c4f323352237fa`. All 17 findings are VERIFIED_FIXED, including REV-0034/0035/0036. Local gates passed lint, typecheck, build, 295 unit tests, 18 requirements, 118 PostgreSQL tests (42 M01), both WebSocket probes, 44 authenticated M01 E2E cases (22 desktop and 22 mobile, with two CI-only probes skipped), and 2/2 isolated recovery checks. Quality #728 passed 38/38 on source `7234373a`. CI-tested source checkpoint `5174a37d9b28b15edc6d68a84380199e0a0cedb1` was verified on local and remote master. Quality #732 passed all 39 steps on that exact SHA, including the new Calendar attendance E2E. See [P0 audit](ReviewFindings/Stage-05-P0-Gap-Audit.md). | [Stage 05](BuildReports/Stage-05-Photobooks-Diary.md) |
 | 06 | DONE | M05 Couple Calendar · `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` · [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed. Local PostgreSQL 138/138, authenticated E2E 44/44. Knowns 22/22, findings 19/19 verified. | [Stage 06](BuildReports/Stage-06-Couple-Calendar.md) |
-| 07 | NOT_STARTED | M03  | Tạo file khi bắt đầu |
+| 07 | IN_PROGRESS | M03 · 13 task mới · [Kiểm kê P0](ReviewFindings/Stage-07-P0-Gap-Audit.md) | [Stage 07](BuildReports/Stage-07-Food-Places.md) |
 | 08 | NOT_STARTED | M04  | Tạo file khi bắt đầu |
 | 09 | NOT_STARTED | M06  | Tạo file khi bắt đầu |
 | 10 | NOT_STARTED | M07  | Tạo file khi bắt đầu |

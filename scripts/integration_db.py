@@ -19,6 +19,7 @@ from pathlib import Path
 from local_db import ROOT, sql
 from migrate_db import migrate
 from seed_local import seed
+from places_integration import PlacesIntegrationTests  # included in unittest discovery
 
 
 class MigrationIntegrationTests(unittest.TestCase):

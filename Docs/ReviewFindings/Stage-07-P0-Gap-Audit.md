@@ -1,0 +1,38 @@
+# M03 · Food & Places · kiểm kê P0
+
+## Đối chiếu ngày 24/12/2026
+
+Source 03 trong Docs/01 trùng bản BRD ở Docs/02_OURSPACE_SOURCE_ARCHIVE/Docs (SHA-256 `fc8805ed7c082f66d2356edb0c6ed7087762637666909cb8887b837a198bc620`). Kiểm kê trên `9abb61e6cc8bd9512d7d03742f34868ebca463f1` không có nghiệp vụ M03 trong schema food_places, API, giao diện hay test Place. Migration 0325 cung cấp giao dịch M05 với resource tổng hợp. REV-0055 chỉ xác nhận phía M05. D19 là P2, bản đồ nhúng là P1. Các yêu cầu dưới đây vẫn phải có bằng chứng độc lập với ảnh chụp giao diện.
+
+| Task | Phạm vi | P0-M03 | AC-M03 |
+|---|---|---|---|
+| OS-1GMHVK | Place identity, categories and directions | 01 | 01–09,12–13,77 |
+| OS-JGJEP6 | Place detail, search, edit and sharing | 02 | 10–11,14,56,66–68,76 |
+| OS-NT8W0E | Place Wishlist and Collections | 03 | 15–24,79 |
+| OS-HFZW97 | Date Plan and canonical Calendar schedule | 04 | 25–29,34 |
+| OS-JBE1ZV | Plan lifecycle and DEC-05 | 04 | 30–33,78 |
+| OS-RFCENF | Visits and participant attribution | 05 | 35–39,47,51 |
+| OS-V8APHV | Independent Visit reviews | 05 | 42–46,50,61,64 |
+| OS-W7M3R6 | Menu snapshots and personal preferences | 06 | 48–49,52–54 |
+| OS-P2MZTS | Filtered picker and visible insights | 07 | 55–60,62,78–79 |
+| OS-R3PBVK | Media and Diary references | 08 | 40–41,65,69,75 |
+| OS-4X0Z0A | Trip stop and Visit expense references | 08 | 63,70–72 |
+| OS-V5F2EN | Trash, portability and recovery | 08 | 73–76,80 |
+| OS-787P8V | Final audit and integrated gates | 01–08 | 01–80 |
+
+## Thiết kế và kế hoạch kiểm thử
+
+- FP-01–04, 06, 14 dùng /places, form tạo/sửa, chi tiết theo ID, thẻ, lọc, chỉ đường ngoài. D01–04, D06, D14, D17. Owner quản lý quyền, Editor sửa, Viewer đọc. EX01–10, 31, 34, 37–38, 45, 48–50. So sánh cả quyền khi đã mở tab và sau khi mất quyền. 24 kết quả/trang, tên 180 ký tự, HTTPS, đọc gợi ý Google Maps cục bộ là lựa chọn kỹ thuật.
+- FP-05 cho danh sách và Wishlist D05. Kiểm quyền cả danh sách và từng Place trước khi hiển thị thành viên. EX11–14, 44. Thử hai Editor, thao tác thêm đồng thời, xung đột thứ tự và tháo liên kết.
+- FP-07 cho D07 và DEC-05. Idea chưa có Event. M05 sở hữu giờ, lịch lặp, trạng thái Event. Thử retry, hủy theo ba lựa chọn, hoãn, hoàn tất thủ công, gỡ liên kết, đổi lịch hai phía, xung đột và quyền. EX15–20, 46.
+- FP-08–12 cho D08–11, D15–16. Visit có ACL riêng, từng người tự xác nhận và sở hữu Review. Media, Diary, Trip, Expense do nguồn quản lý. Kiểm từng liên kết, thiếu đích, lỗi lưu và không xóa dây chuyền. EX21–30, 32–33, 40–43, 47.
+- FP-13–16 cho D12–14. Chọn trong tập đủ quyền, xác nhận trước khi tạo Plan, phân biệt số địa điểm với số lượt, kiểm mẫu số điểm và tháng theo ngày ghé. EX30, 35–36, 39, 49.
+- D18, D20 áp dụng toàn bộ. Test 30 ngày, quyền bị thu hồi, khôi phục database biệt lập, hai tài khoản tổng hợp, Chromium desktop và Pixel 7. Đối chiếu lại BR01–60, UC01–18 và AC01–80 trước khi kết luận.
+
+## Bằng chứng và review
+
+Chưa nghiệm thu đủ 8 nhóm. Theo dõi kết quả tại [báo cáo Stage 07](../BuildReports/Stage-07-Food-Places.md).
+
+07.01–02 · OS-1GMHVK, OS-JGJEP6. AC01–14 (phần ảnh bìa thuộc OS-R3PBVK), 56, 66–68, 76–77. directory.test.ts kiểm tra các nhóm, URL và tọa độ. places_integration.py kiểm soát grants, optimistic concurrency, retry và denied. places.spec.ts tái hiện mất phản hồi sau commit, lưu nháp xung đột, kiểm tra trình duyệt hai tài khoản và Disconnect. [REV-0056–0059](History/2026-12-24.md) VERIFIED_FIXED. Chưa kết luận cho tính năng phụ thuộc Visit, ảnh hoặc bộ lọc kết hợp.
+
+AC09 · [REV-0060](History/2026-12-24.md) VERIFIED_FIXED. test_m03_concurrent_duplicate_signals dùng hai kết nối đồng bộ và ba trường so trùng ngoài tên.
