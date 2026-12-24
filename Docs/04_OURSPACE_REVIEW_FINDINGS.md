@@ -2,7 +2,7 @@
 
 ## 2026-12-24 — Stage 06.37 M05 integration test recheck
 
-On a fresh synthetic database with migrations, seed data and least-privilege runtime-role provisioning, authenticated Calendar E2E passed 38/38 (19 desktop, 19 mobile). Unit tests passed 354/354, requirements 18/18, and selected M05 PostgreSQL integration 18/18 in 274.4s. Typecheck, targeted ESLint, Python compile and diff check passed. Contract DB/E2E assertions now require the actual `special_moments.secret_surprises` table while preserving denial of unrelated schemas and no M08 reminder leakage. Tests cover the working tree based on `5381cf319f46b2a4012908f490b2070d24f7b650`; source/test commit and exact-SHA CI are pending. Quality #772 is prior-source evidence. `OS-0PVXTE` remains BLOCKED/AC2 open: no real M08 Time Capsule lifecycle exists to test AC-M05-61. No finding status changed; no independent review is claimed.
+On a fresh synthetic database with migrations, seed data and least-privilege runtime-role provisioning, authenticated Calendar E2E passed 38/38 (19 desktop, 19 mobile). Unit tests passed 354/354, requirements 18/18, and selected M05 PostgreSQL integration 18/18 in 274.4s. Typecheck, targeted ESLint, Python compile and diff check passed. Contract DB/E2E assertions now require the actual `special_moments.secret_surprises` table while preserving denial of unrelated schemas and no M08 reminder leakage. Tests cover commit `a37ad25ad3c8290eb25cb71d5e6be6dad564c236`, fast-forward pushed to origin/master. Exact-SHA Quality #773 is in progress: https://github.com/MinhQuun/OurSpace/actions/runs/51520241375. `OS-0PVXTE` remains BLOCKED/AC2 open: no real M08 Time Capsule lifecycle exists to test AC-M05-61. No finding status changed; no independent review is claimed.
 
 
 

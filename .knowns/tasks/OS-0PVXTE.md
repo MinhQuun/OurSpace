@@ -8,7 +8,7 @@ labels:
   - M05
   - P0
 createdAt: '2026-12-21T09:32:36.312Z'
-updatedAt: '2026-12-24T05:39:21.465Z'
+updatedAt: '2026-12-24T05:44:51.979Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -95,5 +95,11 @@ Full M05 verification after the 06.20 outbox fix: authenticated Calendar suite p
 2026-12-24 re-entry: a limited real M08 Secret Surprise backend/API/detail projection is now implemented in OS-9FD6BT. Fresh PostgreSQL tests and authenticated desktop/mobile E2E verify Secret pre-reveal deny, private M05 Anniversary link with no source grant change, authorized post-reveal date/content, `opened=false`, source-Anniversary revoke hiding its date, and M08 grant revoke denying content. M05 Month/Week/Day/Agenda/Upcoming and search show no Surprise title/body/reveal year; M08 does not auto-create a shared Event or Calendar reminder (approved EX-M08-20). AC2 remains OPEN because approved AC-M05-61 specifically names a pre-reveal M08 Time Capsule, and no Capsule entity/scheduler/link fixture exists in this bounded Secret Surprise prerequisite. Do not claim Capsule AC61 or Stage 06 DONE until its real lifecycle can be exercised.
 
 \n\n2026-12-24 Stage 06.37 integration checkpoint on working tree based on pushed `5381cf319f46b2a4012908f490b2070d24f7b650`: `npm test` passed 354/354; `npm run test:requirements` passed 18/18; `python scripts/integration_db.py -k test_m05` passed 18/18 (274.4s) after updating two stale assertions that had expected the `special_moments` schema to be absent. The assertions now require the real `secret_surprises` table, deny unrelated special-moments/cross-module tables, and still verify M05 does not emit M08/reveal/capsule reminders. Authenticated Calendar E2E passed 38/38 (19 desktop, 19 mobile) on a fresh synthetic database after migration, seed and least-privilege runtime provisioning. Targeted ESLint passed for `e2e/couple-calendar/contracts.spec.ts`; `python -m py_compile scripts/integration_db.py` and `git diff --check` passed. Quality is workflow_dispatch-only and was not dispatched at this integration checkpoint because AC-M05-61 remains blocked; Quality #772 is prior-source evidence. AC2 remains unchecked: no real M08 Time Capsule lifecycle exists in this checkout, so the approved pre-Scheduled-Reveal Capsule case cannot be truthfully tested. Do not mark this task DONE.
+
+\n\nStage 06.37 source/test checkpoint commit `a37ad25ad3c8290eb25cb71d5e6be6dad564c236` was fast-forward pushed to origin/master; local HEAD and `git ls-remote` both verify that SHA. The 354 unit, 18 requirements, 18 selected PostgreSQL M05, and 38 authenticated Calendar E2E passes were run against the same file contents before commit. AC2 remains unchecked and task BLOCKED because M05 AC-M05-61 still requires testing a real M08 Time Capsule pre-Scheduled-Reveal lifecycle; this checkout has no such lifecycle. No exact-SHA Quality run is recorded.
+
+
+
+2026-12-24 Stage 06.37 integration Quality checkpoint: manual Quality run #773 was dispatched from master and GitHub API confirms status=in_progress for exact tested/pushed SHA `a37ad25ad3c8290eb25cb71d5e6be6dad564c236` (https://github.com/MinhQuun/OurSpace/actions/runs/51520241375). This is an integration checkpoint, not the final Stage 06 gate. Do not claim Quality PASS until it concludes. AC2 remains unchecked/BLOCKED because AC-M05-61 requires an actual M08 Time Capsule pre-Scheduled-Reveal lifecycle; no such lifecycle exists in this checkout.
 <!-- SECTION:NOTES:END -->
 
