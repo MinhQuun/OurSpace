@@ -567,4 +567,127 @@ describe("M05 canonical Event service", () => {
     })).rejects.toBeInstanceOf(AuthProviderError);
     expect(query).toHaveBeenCalledOnce();
   });
+
+  it("reads and maps the linked-source schedule review with conflict proposals", async () => {
+    const linkId = "40000000-0000-4000-8000-000000000009";
+    query.mockResolvedValueOnce({ rows: [{ review: {
+      state: "conflict",
+      linkVersion: "2",
+      eventVersion: "1",
+      sourceVersion: "1",
+      lastConfirmedEventVersion: "1",
+      lastConfirmedSourceVersion: "1",
+      proposal: [false, "2026-11-01", null, "America/New_York", "2026-11-01T01:30:00",
+        "2026-11-01T05:30:00.000Z", -240, "2026-11-01T02:30:00", "2026-11-01T07:30:00.000Z", -300],
+      proposalStale: false,
+      canPropose: true,
+      canResolve: true,
+    } }] });
+    await expect(service.sourceSchedule("A".repeat(43), eventId, linkId)).resolves.toEqual({
+      review: {
+        state: "conflict",
+        link_version: 2,
+        event_version: 1,
+        source_version: 1,
+        last_confirmed_event_version: 1,
+        last_confirmed_source_version: 1,
+        proposal: {
+          is_all_day: false,
+          start_date: "2026-11-01",
+          end_date: null,
+          time_zone: "America/New_York",
+          start_local: "2026-11-01T01:30:00",
+          start_at: "2026-11-01T05:30:00.000Z",
+          start_offset_minutes: -240,
+          end_local: "2026-11-01T02:30:00",
+          end_at: "2026-11-01T07:30:00.000Z",
+          end_offset_minutes: -300,
+        },
+        proposal_stale: false,
+        can_propose: true,
+        can_resolve: true,
+      },
+    });
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining("app_internal.calendar_source_review"),
+      [expect.stringMatching(/^[0-9a-f]{64}$/), eventId, linkId],
+    );
+    query.mockResolvedValueOnce({ rows: [{ review: null }] });
+    await expect(service.sourceSchedule("A".repeat(43), eventId, linkId))
+      .rejects.toMatchObject({ kind: "denied" });
+    await expect(service.sourceSchedule("A".repeat(43), eventId, "not-a-link"))
+      .rejects.toMatchObject({ kind: "invalid_input" });
+  });
+
+  it("validates source schedule proposals and preserves fold offsets for idempotent sync", async () => {
+    const linkId = "40000000-0000-4000-8000-000000000009";
+    query.mockResolvedValueOnce({ rows: [{ result: {
+      state: "conflict", outcome: "conflict", version: "2", eventVersion: "1",
+    } }] });
+    await expect(service.syncSourceSchedule("A".repeat(43), eventId, linkId, {
+      commandId,
+      action: "propose",
+      eventVersion: 1,
+      linkVersion: 1,
+      sourceVersion: 1,
+      timing: {
+        kind: "timed",
+        startLocal: "2026-11-01T01:30",
+        endLocal: "2026-11-01T02:30",
+        timeZone: "America/New_York",
+        startOffsetMinutes: -240,
+        endOffsetMinutes: -300,
+      },
+    })).resolves.toEqual({ state: "conflict", outcome: "conflict", version: 2, eventVersion: 1 });
+    const [sql, values] = query.mock.calls[0]!;
+    expect(sql).toContain("app_internal.sync_calendar_source_time");
+    expect(values?.slice(0, 8)).toEqual([
+      expect.stringMatching(/^[0-9a-f]{64}$/), commandId, eventId, linkId, 1, 1, 1, "propose",
+    ]);
+    expect(JSON.parse(values?.[8] as string)).toEqual([
+      false, "2026-11-01", null, "America/New_York", "2026-11-01T01:30:00",
+      "2026-11-01T05:30:00.000Z", -240, "2026-11-01T02:30:00",
+      "2026-11-01T07:30:00.000Z", -300,
+    ]);
+
+    query.mockResolvedValueOnce({ rows: [{ result: {
+      state: "linked", outcome: "confirmed", version: "3", eventVersion: "2",
+    } }] });
+    await expect(service.syncSourceSchedule("A".repeat(43), eventId, linkId, {
+      commandId: "30000000-0000-4000-8000-000000000002",
+      action: "confirm",
+      eventVersion: 2,
+      linkVersion: 2,
+      sourceVersion: 1,
+    })).resolves.toEqual({ state: "linked", outcome: "confirmed", version: 3, eventVersion: 2 });
+    expect(query.mock.calls[1]?.[1]?.slice(7)).toEqual(["confirm", null]);
+  });
+
+  it("rejects malformed source sync payloads and ambiguous DST times before querying", async () => {
+    const linkId = "40000000-0000-4000-8000-000000000009";
+    const base = { commandId, action: "apply", eventVersion: 1, linkVersion: 1, sourceVersion: 1 };
+    const invalid = [
+      { ...base, action: "unknown" },
+      { ...base, action: "apply", timing: { kind: "all_day", startDate: "2026-01-01" } },
+      { ...base, eventVersion: 0 },
+      { ...base, linkVersion: 1.5 },
+      { ...base, sourceVersion: "1" },
+      { ...base, commandId: "bad" },
+      { ...base, extra: true },
+      { ...base, action: "propose" },
+      { ...base, action: "propose", timing: { kind: "timed", startLocal: "2026-11-01T01:30",
+        timeZone: "America/New_York" } },
+      { ...base, action: "propose", timing: { kind: "all_day", startDate: "2026-02-30" } },
+      { ...base, action: "propose", timing: { kind: "all_day", startDate: "2026-02-02", endDate: "2026-02-01" } },
+    ];
+    for (const payload of invalid) {
+      await expect(service.syncSourceSchedule("A".repeat(43), eventId, linkId, payload))
+        .rejects.toMatchObject({ kind: "invalid_input" });
+    }
+    expect(query).not.toHaveBeenCalled();
+
+    query.mockRejectedValueOnce(Object.assign(new Error("denied"), { code: "42501" }));
+    await expect(service.syncSourceSchedule("A".repeat(43), eventId, linkId, base))
+      .rejects.toMatchObject({ kind: "denied" });
+  });
 });

@@ -3839,6 +3839,516 @@ COMMIT;""",self.database)
         self.assertEqual(sql(f"SELECT ((EXISTS(SELECT FROM couple_calendar.events WHERE id='{event}') AND EXISTS(SELECT FROM account_platform.resources WHERE id='{source}'))::int);",self.database),'1')
         self.assertEqual(sql(f"SELECT state||'|'||version::text FROM couple_calendar.event_source_links WHERE id='{link_id}';",self.database),'unlinked|2')
         self.assertEqual(sql(f"SET ROLE {role}; SELECT count(*) FROM app_internal.list_calendar_event_sources(repeat('a',64),'{event}');",self.database),'0')
+    def test_m05_source_schedule_sync_conflicts_pending_permissions_and_replay(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        partner='10000000-0000-4000-8000-000000000002'
+        outsider='10000000-0000-4000-8000-000000000003'
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO account_platform.accounts(id,state) VALUES ('{outsider}','active') ON CONFLICT (id) DO NOTHING;",self.database)
+        sql(f"""INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at)
+          VALUES ('{uuid.uuid4()}','{owner}',repeat('a',64),now()+interval '1 hour'),
+                 ('{uuid.uuid4()}','{partner}',repeat('b',64),now()+interval '1 hour'),
+                 ('{uuid.uuid4()}','{outsider}',repeat('c',64),now()+interval '1 hour');""",self.database)
+        role='calendar_schedule_probe_'+uuid.uuid4().hex
+        edit_signature='text,uuid,uuid,bigint,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint,jsonb'
+        sql(f"""CREATE ROLE {role} NOLOGIN;
+          GRANT USAGE ON SCHEMA app_internal TO {role};
+          GRANT EXECUTE ON FUNCTION
+            app_internal.register_calendar_event(text,uuid,text,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint),
+            app_internal.edit_calendar_event({edit_signature}),
+            app_internal.link_calendar_source(text,uuid,uuid,uuid,text,text,date,bigint,bigint),
+            app_internal.unlink_calendar_source(text,uuid,uuid,uuid,bigint),
+            app_internal.list_calendar_event_sources(text,uuid),
+            app_internal.calendar_source_review(text,uuid,uuid),
+            app_internal.sync_calendar_source_time(text,uuid,uuid,uuid,bigint,bigint,bigint,text,jsonb),
+            app_internal.calendar_event_history(text,uuid) TO {role};""",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        def run(token,statement):
+            return sql(f"SET ROLE {role}; {statement}",self.database)
+        event=run('a',f"SELECT app_internal.register_calendar_event(repeat('a',64),'{uuid.uuid4()}','Source schedule Event','personal',NULL,'confirmed',true,'2026-01-10'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);")
+        source=str(uuid.uuid4())
+        sql(f"INSERT INTO account_platform.resources(id,module,kind,owner_id,access_mode) VALUES ('{source}','M03','date_plan','{owner}','standard');",self.database)
+        link_id=run('a',f"SELECT app_internal.link_calendar_source(repeat('a',64),'{uuid.uuid4()}','{event}','{source}','calendar','event',NULL,1,1);")
+        def review(token='a'):
+            raw=sql(f"SELECT app_internal.calendar_source_review(repeat('{token}',64),'{event}','{link_id}');",self.database)
+            return json.loads(raw) if raw else None
+        def sync(token,action,event_version,link_version,source_version,schedule=None,command=None):
+            command=command or uuid.uuid4()
+            payload='NULL' if schedule is None else f"'{json.dumps(schedule)}'::jsonb"
+            raw=sql(f"SET ROLE {role}; SELECT app_internal.sync_calendar_source_time(repeat('{token}',64),'{command}','{event}','{link_id}',{event_version},{link_version},{source_version},'{action}',{payload});",self.database)
+            return json.loads(raw)
+        def link_state():
+            return sql(f"SELECT state||'|'||version||'|'||confirmed_event_version||'|'||confirmed_source_version||'|'||(pending_schedule IS NULL)::text||'|'||coalesce(proposed_source_version::text,'null') FROM couple_calendar.event_source_links WHERE id='{link_id}';",self.database)
+        def event_state():
+            return sql(f"""SELECT version||'|'||is_all_day::text||'|'||start_date::text||'|'||
+              coalesce(time_zone,'-')||'|'||coalesce(to_char(start_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS'),'-')||'|'||
+              coalesce(to_char(end_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS'),'-')
+              FROM couple_calendar.events WHERE id='{event}';""",self.database)
+        def edit_event(expected,title,day,command=None):
+            command=command or uuid.uuid4()
+            return sql(f"""SET ROLE {role}; SELECT app_internal.edit_calendar_event(repeat('a',64),'{command}','{event}',{expected},
+              '{title}','personal',NULL,true,'{day}'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{{}}'::jsonb);""",self.database)
+        def history_count(token,action):
+            return sql(f"SELECT count(*) FROM app_internal.calendar_event_history(repeat('{token}',64),'{event}') WHERE action='{action}';",self.database)
+
+        self.assertEqual(link_state(),'linked|1|1|1|true|null')
+        initial=review()
+        self.assertEqual({key:initial[key] for key in ['state','linkVersion','eventVersion','sourceVersion',
+            'lastConfirmedEventVersion','lastConfirmedSourceVersion','proposal','proposalStale','canPropose','canResolve']},
+            {'state':'linked','linkVersion':1,'eventVersion':1,'sourceVersion':1,
+             'lastConfirmedEventVersion':1,'lastConfirmedSourceVersion':1,'proposal':None,'proposalStale':False,
+             'canPropose':True,'canResolve':False})
+        self.assertIsNone(review('c'))
+
+        invitation,space,event_grant,source_grant=[str(uuid.uuid4()) for _ in range(4)]
+        sql(f"""BEGIN;
+          INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('d',64));
+          UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+          UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+          INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+          INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+          INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES
+            ('{event_grant}','{event}','{owner}','{partner}','{space}','viewer'),
+            ('{source_grant}','{source}','{owner}','{partner}','{space}','editor');
+          COMMIT;""",self.database)
+        partner_view=review('b')
+        self.assertEqual((partner_view['canPropose'],partner_view['canResolve']),(True,False))
+        self.assertIsNotNone(history_count('b','calendar.source.link'))
+
+        invalid_schedules=[
+            '[true,"2026-01-12","2026-01-10",null,null,null,null,null,null,null]',
+            '[false,"2026-11-01",null,"Asia/Ho_Chi_Minh","2026-11-01T01:30:00","2026-11-01T05:30:00+00:00",-240,null,null,null]',
+            '[false,"2026-11-01",null,"Mars/Olympus","2026-11-01T01:30:00","2026-11-01T05:30:00+00:00",-240,null,null,null]',
+            '[true,"2026-01-12"]',
+        ]
+        for invalid in invalid_schedules:
+            with self.assertRaises(subprocess.CalledProcessError):
+                sql(f"SET ROLE {role}; SELECT app_internal.sync_calendar_source_time(repeat('a',64),'{uuid.uuid4()}','{event}','{link_id}',1,1,1,'propose','{invalid}'::jsonb);",self.database)
+        self.assertEqual(link_state(),'linked|1|1|1|true|null')
+
+        fold_schedule=[False,'2026-11-01',None,'America/New_York','2026-11-01T01:30:00',
+            '2026-11-01T05:30:00+00:00',-240,'2026-11-01T02:30:00','2026-11-01T07:30:00+00:00',-300]
+        proposal_command=str(uuid.uuid4())
+        proposed=sync('b','propose',1,1,1,fold_schedule,proposal_command)
+        self.assertEqual(proposed,{'state':'conflict','outcome':'conflict','version':2,'eventVersion':1})
+        self.assertEqual(sync('b','propose',1,1,1,fold_schedule,proposal_command),proposed)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sync('b','propose',1,1,1,fold_schedule[:-1]+[-240],proposal_command)
+        self.assertEqual(link_state(),'conflict|2|1|1|false|1')
+        self.assertEqual(event_state(),'1|true|2026-01-10|-|-|-')
+        conflict=review('a')
+        self.assertEqual((conflict['state'],conflict['proposal'],conflict['proposalStale'],conflict['canResolve']),
+            ('conflict',fold_schedule,False,True))
+        self.assertEqual(review('b')['canResolve'],False)
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE source_id='{link_id}' AND event_type='calendar.source.schedule.conflict';",self.database),'1')
+        self.assertEqual(history_count('a','calendar.source.schedule.conflict'),'1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sync('b','apply',1,2,1)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sync('c','apply',1,2,1)
+
+        applied=sync('a','apply',1,2,1,command=str(uuid.uuid4()))
+        self.assertEqual(applied,{'state':'linked','outcome':'applied','version':3,'eventVersion':2})
+        self.assertEqual(link_state(),'linked|3|2|1|true|null')
+        self.assertEqual(event_state(),'2|false|2026-11-01|America/New_York|2026-11-01T05:30:00|2026-11-01T07:30:00')
+        self.assertEqual(sql(f"SELECT version::text||'|'||(deleted_at IS NULL)::text FROM account_platform.resources WHERE id='{source}';",self.database),'1|true')
+        self.assertEqual(history_count('a','calendar.source.schedule.applied'),'1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sync('a','apply',1,2,1)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sync('a','apply',2,3,1)
+
+        all_day=[True,'2026-01-12',None,None,None,None,None,None,None,None]
+        applied_fast=sync('a','propose',2,3,1,all_day,command=str(uuid.uuid4()))
+        self.assertEqual(applied_fast,{'state':'linked','outcome':'applied','version':4,'eventVersion':3})
+        self.assertEqual(event_state(),'3|true|2026-01-12|-|-|-')
+        self.assertEqual(link_state(),'linked|4|3|1|true|null')
+        self.assertEqual(history_count('a','calendar.source.schedule.applied'),'2')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sync('b','propose',2,3,1,all_day,command=str(uuid.uuid4()))
+
+        self.assertEqual(edit_event(3,'Source schedule Event','2026-01-13'),'4')
+        self.assertEqual(link_state(),'pending_sync|5|3|1|true|null')
+        pending=review('a')
+        self.assertEqual((pending['state'],pending['lastConfirmedEventVersion'],pending['lastConfirmedSourceVersion'],
+            pending['canResolve']),('pending_sync',3,1,True))
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE source_id='{link_id}' AND event_type='calendar.source.schedule.pending';",self.database),'1')
+        self.assertEqual(history_count('a','calendar.source.schedule.pending'),'1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sync('b','keep',4,5,1)
+        confirmed=sync('b','confirm',4,5,1,command=str(uuid.uuid4()))
+        self.assertEqual(confirmed,{'state':'linked','outcome':'confirmed','version':6,'eventVersion':4})
+        self.assertEqual(link_state(),'linked|6|4|1|true|null')
+        self.assertEqual(history_count('a','calendar.source.schedule.confirmed'),'1')
+        self.assertEqual(edit_event(4,'Source schedule Event','2026-01-14'),'5')
+        self.assertEqual(link_state(),'pending_sync|7|4|1|true|null')
+        next_day=[True,'2026-01-15',None,None,None,None,None,None,None,None]
+        conflict_again=sync('b','propose',5,7,1,next_day,command=str(uuid.uuid4()))
+        self.assertEqual(conflict_again,{'state':'conflict','outcome':'conflict','version':8,'eventVersion':5})
+        with self.assertRaises(subprocess.CalledProcessError):
+            sync('b','keep',5,8,1)
+        kept=sync('a','keep',5,8,1,command=str(uuid.uuid4()))
+        self.assertEqual(kept,{'state':'linked','outcome':'kept','version':9,'eventVersion':5})
+        self.assertEqual(link_state(),'linked|9|5|1|true|null')
+        self.assertEqual(event_state(),'5|true|2026-01-14|-|-|-')
+        self.assertEqual(history_count('a','calendar.source.schedule.kept'),'1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sync('a','apply',5,8,1)
+
+        sql(f"UPDATE account_platform.resources SET version=2 WHERE id='{source}';",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            sync('b','propose',5,9,1,next_day,command=str(uuid.uuid4()))
+        stale_ok=sync('b','propose',5,9,2,next_day,command=str(uuid.uuid4()))
+        self.assertEqual(stale_ok,{'state':'conflict','outcome':'conflict','version':10,'eventVersion':5})
+        sql(f"UPDATE account_platform.resources SET version=3 WHERE id='{source}';",self.database)
+        stale=review('a')
+        self.assertEqual((stale['state'],stale['proposal'],stale['proposalStale']),('conflict',None,True))
+        with self.assertRaises(subprocess.CalledProcessError):
+            sync('a','apply',5,10,3)
+        rejected=sync('a','keep',5,10,3,command=str(uuid.uuid4()))
+        self.assertEqual(rejected,{'state':'linked','outcome':'kept','version':11,'eventVersion':5})
+        self.assertEqual(link_state(),'linked|11|5|3|true|null')
+
+        self.assertEqual(edit_event(5,'Source schedule Event','2026-01-18'),'6')
+        substitute=[True,'2026-01-19',None,None,None,None,None,None,None,None]
+        partner_conflict=sync('b','propose',6,12,3,substitute,command=str(uuid.uuid4()))
+        self.assertEqual(partner_conflict,{'state':'conflict','outcome':'conflict','version':13,'eventVersion':6})
+        applied_again=sync('a','apply',6,13,3,command=str(uuid.uuid4()))
+        self.assertEqual(applied_again,{'state':'linked','outcome':'applied','version':14,'eventVersion':7})
+        self.assertEqual(event_state(),'7|true|2026-01-19|-|-|-')
+
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{source_grant}';",self.database)
+        self.assertIsNone(review('b'))
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.calendar_event_history(repeat('b',64),'{event}') WHERE action LIKE 'calendar.source.%';",self.database),'0')
+        self.assertEqual(run('b',f"SELECT count(*) FROM app_internal.list_calendar_event_sources(repeat('b',64),'{event}');"),'0')
+        for token in ['b','c']:
+            with self.assertRaises(subprocess.CalledProcessError):
+                sync(token,'propose',7,14,3,all_day,command=str(uuid.uuid4()))
+            with self.assertRaises(subprocess.CalledProcessError):
+                sync(token,'confirm',7,14,3,command=str(uuid.uuid4()))
+            with self.assertRaises(subprocess.CalledProcessError):
+                sync(token,'apply',7,14,3,command=str(uuid.uuid4()))
+            with self.assertRaises(subprocess.CalledProcessError):
+                sync(token,'keep',7,14,3,command=str(uuid.uuid4()))
+
+        self.assertEqual(edit_event(7,'Source schedule Event','2026-01-20'),'8')
+        self.assertEqual(link_state(),'pending_sync|15|7|3|true|null')
+        late=[True,'2026-01-21',None,None,None,None,None,None,None,None]
+        late_conflict=sync('a','propose',8,15,3,late,command=str(uuid.uuid4()))
+        self.assertEqual(late_conflict,{'state':'conflict','outcome':'conflict','version':16,'eventVersion':8})
+        self.assertEqual(link_state(),'conflict|16|7|3|false|3')
+        unlinked=run('a',f"SELECT app_internal.unlink_calendar_source(repeat('a',64),'{uuid.uuid4()}','{event}','{link_id}',16);")
+        self.assertEqual(unlinked,'17')
+        self.assertEqual(link_state(),'unlinked|17|7|3|true|null')
+        self.assertIsNone(review('a'))
+        with self.assertRaises(subprocess.CalledProcessError):
+            sync('a','apply',8,16,3)
+        self.assertEqual(run('a',f"SELECT count(*) FROM app_internal.list_calendar_event_sources(repeat('a',64),'{event}');"),'0')
+        self.assertEqual(sql(f"SELECT ((EXISTS(SELECT FROM couple_calendar.events WHERE id='{event}') AND EXISTS(SELECT FROM account_platform.resources WHERE id='{source}' AND version=3 AND deleted_at IS NULL))::int);",self.database),'1')
+        self.assertEqual(history_count('a','calendar.source.unlink'),'1')
+        self.assertEqual(history_count('a','calendar.source.schedule.pending'),'4')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE source_id='{link_id}' AND event_type='calendar.source.unlinked' AND source_revision=17;",self.database),'1')
+    def test_m05_reminder_dispatch_rechecks_acl_isolates_recipients_and_redacts_linked_sources(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        partner='10000000-0000-4000-8000-000000000002'
+        outsider='10000000-0000-4000-8000-000000000003'
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO account_platform.accounts(id,state) VALUES ('{outsider}','active') ON CONFLICT (id) DO NOTHING;",self.database)
+        sql(f"""INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES
+            ('{uuid.uuid4()}','{owner}',repeat('a',64),now()+interval '1 hour'),
+            ('{uuid.uuid4()}','{partner}',repeat('b',64),now()+interval '1 hour'),
+            ('{uuid.uuid4()}','{outsider}',repeat('c',64),now()+interval '1 hour');
+          INSERT INTO account_platform.personal_preferences(user_id,timezone) VALUES ('{owner}','UTC'),('{partner}','UTC')
+            ON CONFLICT (user_id) DO UPDATE SET timezone='UTC';""",self.database)
+
+        def register_due_event(title):
+            return sql(f"""WITH t AS (SELECT date_trunc('minute',now())+interval '30 minutes' AS a)
+              SELECT app_internal.register_calendar_event(repeat('a',64),'{uuid.uuid4()}','{title}','couple_date',
+                'Secret surprise','confirmed',false,(a AT TIME ZONE 'UTC')::date,NULL,'UTC',a AT TIME ZONE 'UTC',a,
+                0::smallint,(a+interval '1 hour') AT TIME ZONE 'UTC',a+interval '1 hour',0::smallint) FROM t;""",self.database)
+
+        event=register_due_event('Private dinner')
+        plan,activity=[str(uuid.uuid4()) for _ in range(2)]
+        sql(f"""INSERT INTO account_platform.resources(id,module,kind,owner_id)
+          VALUES ('{plan}','M03','date_plan','{owner}'),('{activity}','M04','activity','{owner}');""",self.database)
+        for source in [plan,activity]:
+            sql(f"SELECT app_internal.link_calendar_source(repeat('a',64),'{uuid.uuid4()}','{event}','{source}','calendar','event',NULL,1,1);",self.database)
+        diary=sql(f"SELECT app_internal.create_diary_entry_with_metadata(repeat('a',64),'{uuid.uuid4()}','2028-02-01'::date,'M01 Secret diary title','M01 Secret diary body',NULL,ARRAY[]::text[]);",self.database)
+        sql(f"SELECT app_internal.link_calendar_source(repeat('a',64),'{uuid.uuid4()}','{event}','{diary}','calendar','event',NULL,1,1);",self.database)
+        media=sql(f"SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','M02 Secret media title','image/jpeg','media','{uuid.uuid4()}',3,repeat('a',64));",self.database)
+        sql(f"SELECT app_internal.register_media_usage_link(repeat('a',64),'{uuid.uuid4()}','{media}',NULL,'M05','{event}','{uuid.uuid4()}','event',true);",self.database)
+
+        invitation,space,event_grant=[str(uuid.uuid4()) for _ in range(3)]
+        sql(f"""BEGIN;
+          INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('d',64));
+          UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+          UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+          INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+          INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+          INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+            VALUES ('{event_grant}','{event}','{owner}','{partner}','{space}','viewer');
+          COMMIT;""",self.database)
+
+        day=sql(f"SELECT start_date::text FROM couple_calendar.events WHERE id='{event}';",self.database)
+        sql(f"SELECT app_internal.configure_calendar_reminders(repeat('a',64),'{uuid.uuid4()}','{event}','{day}',1,NULL,NULL,NULL,ARRAY[60],true);",self.database)
+        sql(f"SELECT app_internal.configure_calendar_reminders(repeat('b',64),'{uuid.uuid4()}','{event}','{day}',1,NULL,NULL,NULL,ARRAY[60],true);",self.database)
+        def process(token):
+            return sql(f"SELECT app_internal.process_due_calendar_reminders(repeat('{token}',64));",self.database)
+        self.assertEqual(process('b'),'1')
+        self.assertEqual(process('b'),'0')
+        self.assertEqual(process('c'),'0')
+        self.assertEqual(process('a'),'1')
+        self.assertEqual(process('a'),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.notifications WHERE notification_type='calendar_reminder' AND source_module='M05' AND source_id='{event}';",self.database),'2')
+        for actor in [owner,partner]:
+            self.assertEqual(sql(f"SELECT count(*) FROM account_platform.notifications WHERE notification_type='calendar_reminder' AND recipient_id='{actor}' AND source_id='{event}' AND title_key='calendar.reminder.title' AND body_key='calendar.reminder.body' AND link_href='/calendar/events/{event}' AND dedup_key LIKE 'm05:%';",self.database),'1')
+        self.assertEqual(sql(f"""SELECT count(*) FROM account_platform.notifications n
+          JOIN couple_calendar.event_reminder_configs c ON n.dedup_key='m05:'||c.id::text AND n.recipient_id=c.recipient_id
+          WHERE n.notification_type='calendar_reminder' AND n.source_id='{event}';""",self.database),'2')
+        secrets=['Private dinner','Secret surprise','M01 Secret diary title','M01 Secret diary body','M02 Secret media title',plan,activity,diary,media]
+        leaked=sql(f"""SELECT count(*) FROM account_platform.notifications n
+          WHERE n.notification_type='calendar_reminder' AND n.source_id='{event}'
+            AND ({' OR '.join(["position('"+s+"' in row_to_json(n)::text)>0" for s in secrets])});""",self.database)
+        self.assertEqual(leaked,'0')
+        partner_feed=sql("SELECT coalesce(json_agg(row_to_json(n)),'[]'::json)::text FROM app_internal.read_notifications(repeat('b',64)) n;",self.database)
+        self.assertEqual(len(json.loads(partner_feed)),1)
+        for secret in secrets:
+            self.assertNotIn(secret,partner_feed)
+        self.assertEqual(sql("SELECT count(*) FROM app_internal.read_notifications(repeat('c',64));",self.database),'0')
+        self.assertEqual(sql(f"SELECT (app_internal.can_read_resource(repeat('b',64),'{event}') AND NOT app_internal.can_read_resource(repeat('b',64),'{plan}'))::int;",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.list_calendar_event_sources(repeat('b',64),'{event}');",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.list_calendar_event_media(repeat('b',64),'{event}');",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.list_calendar_event_diary_links(repeat('b',64),'{event}');",self.database),'0')
+
+        plan_grant=str(uuid.uuid4())
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{plan_grant}','{plan}','{owner}','{partner}','{space}','viewer');",self.database)
+        self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{plan}')::int;",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.list_calendar_event_sources(repeat('b',64),'{event}');",self.database),'1')
+        self.assertEqual(process('b'),'0')
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{plan_grant}';",self.database)
+        self.assertEqual(sql(f"SELECT app_internal.can_read_resource(repeat('b',64),'{plan}')::int;",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.list_calendar_event_sources(repeat('b',64),'{event}');",self.database),'0')
+        self.assertEqual(process('b'),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.read_notifications(repeat('b',64)) WHERE source_id='{event}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.notifications WHERE notification_type='calendar_reminder' AND source_id='{event}';",self.database),'2')
+
+        event2=register_due_event('Second dinner')
+        grant2=str(uuid.uuid4())
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{grant2}','{event2}','{owner}','{partner}','{space}','viewer');",self.database)
+        day2=sql(f"SELECT start_date::text FROM couple_calendar.events WHERE id='{event2}';",self.database)
+        sql(f"SELECT app_internal.configure_calendar_reminders(repeat('b',64),'{uuid.uuid4()}','{event2}','{day2}',1,NULL,NULL,NULL,ARRAY[60],true);",self.database)
+        self.assertEqual(sql(f"SELECT state FROM couple_calendar.event_reminder_configs WHERE event_id='{event2}' AND recipient_id='{partner}' AND offset_minutes=60;",self.database),'scheduled')
+        sql(f"SELECT app_internal.revoke_resource_grant(repeat('a',64),'{uuid.uuid4()}','{event2}','{grant2}',1,true);",self.database)
+        self.assertEqual(sql(f"SELECT state FROM couple_calendar.event_reminder_configs WHERE event_id='{event2}' AND recipient_id='{partner}' AND offset_minutes=60;",self.database),'cancelled')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"SELECT app_internal.configure_calendar_reminders(repeat('b',64),'{uuid.uuid4()}','{event2}','{day2}',1,NULL,NULL,NULL,ARRAY[120],true);",self.database)
+        self.assertEqual(process('b'),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.notifications WHERE recipient_id='{partner}' AND source_id='{event2}';",self.database),'0')
+        sql(f"SELECT app_internal.issue_resource_grant(repeat('a',64),'{uuid.uuid4()}','{event2}','{space}','{partner}','viewer',2,true);",self.database)
+        self.assertEqual(process('b'),'0')
+        self.assertEqual(sql(f"SELECT state FROM couple_calendar.event_reminder_configs WHERE event_id='{event2}' AND recipient_id='{partner}' AND offset_minutes=60;",self.database),'cancelled')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.notifications WHERE recipient_id='{partner}' AND source_id='{event2}';",self.database),'0')
+
+        sql(f"SELECT app_internal.revoke_resource_grant(repeat('a',64),'{uuid.uuid4()}','{event}','{event_grant}',1,true);",self.database)
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.read_notifications(repeat('b',64)) WHERE source_id='{event}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.notifications WHERE recipient_id='{partner}' AND source_id='{event}' AND hidden_at IS NOT NULL;",self.database),'1')
+        sql(f"SELECT app_internal.issue_resource_grant(repeat('a',64),'{uuid.uuid4()}','{event}','{space}','{partner}','viewer',2,true);",self.database)
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.read_notifications(repeat('b',64)) WHERE source_id='{event}';",self.database),'0')
+        self.assertEqual(process('b'),'0')
+        self.assertEqual(sql(f"SELECT state FROM couple_calendar.event_reminder_configs WHERE event_id='{event}' AND recipient_id='{partner}' AND offset_minutes=60;",self.database),'processed')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.read_notifications(repeat('a',64)) WHERE source_id='{event}';",self.database),'1')
+        self.assertEqual(sql("SELECT count(*) FROM couple_calendar.event_source_links WHERE source_module NOT IN ('M01','M03','M04');",self.database),'0')
+        self.assertEqual(sql("SELECT count(*) FROM information_schema.tables WHERE table_schema='special_moments';",self.database),'0')
+        self.assertEqual(sql("SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='special_moments';",self.database),'0')
+        self.assertEqual(sql("SELECT count(*) FROM account_platform.notifications WHERE row_to_json(notifications)::text ~* 'M08|reveal|capsule';",self.database),'0')
+
+    def test_m05_cross_module_contracts_ownership_roles_and_disconnect(self):
+        migrate(database=self.database); seed(self.database)
+        owner='10000000-0000-4000-8000-000000000001'
+        partner='10000000-0000-4000-8000-000000000002'
+        outsider='10000000-0000-4000-8000-000000000003'
+        sql("UPDATE account_platform.accounts SET state='active';",self.database)
+        sql(f"INSERT INTO account_platform.accounts(id,state) VALUES ('{outsider}','active') ON CONFLICT (id) DO NOTHING;",self.database)
+        sql(f"""INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES
+            ('{uuid.uuid4()}','{owner}',repeat('a',64),now()+interval '1 hour'),
+            ('{uuid.uuid4()}','{partner}',repeat('b',64),now()+interval '1 hour'),
+            ('{uuid.uuid4()}','{outsider}',repeat('c',64),now()+interval '1 hour');""",self.database)
+        role='calendar_contract_probe_'+uuid.uuid4().hex
+        sql(f"""CREATE ROLE {role} NOLOGIN;
+          GRANT USAGE ON SCHEMA app_internal TO {role};
+          GRANT EXECUTE ON FUNCTION
+            app_internal.register_calendar_event(text,uuid,text,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint),
+            app_internal.link_calendar_source(text,uuid,uuid,uuid,text,text,date,bigint,bigint),
+            app_internal.unlink_calendar_source(text,uuid,uuid,uuid,bigint),
+            app_internal.list_calendar_event_sources(text,uuid),
+            app_internal.can_read_resource(text,uuid),
+            app_internal.read_calendar_event_detail(text,uuid),
+            app_internal.issue_resource_grant(text,uuid,uuid,uuid,uuid,text,bigint,boolean),
+            app_internal.revoke_resource_grant(text,uuid,uuid,uuid,bigint,boolean),
+            app_internal.resource_sharing_options(text,uuid),
+            app_internal.process_due_calendar_reminders(text),
+            app_internal.configure_calendar_reminders(text,uuid,uuid,date,bigint,bigint,timestamptz,timestamptz,integer[],boolean)
+          TO {role};""",self.database)
+        self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
+        def run(token,statement):
+            return sql(f"SET ROLE {role}; {statement}",self.database)
+
+        self.assertEqual(sql("SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('bucket_list','special_moments','couple_interaction');",self.database),'0')
+        self.assertEqual(sql("SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname IN ('bucket_list','special_moments','couple_interaction');",self.database),'0')
+        self.assertEqual(sql("SELECT string_agg(role,',' ORDER BY role) FROM app_internal.resource_role_policies WHERE module='M05' AND kind='event';",self.database),'editor,viewer')
+        self.assertEqual(sql("SELECT string_agg(role,',' ORDER BY role) FROM app_internal.resource_role_policies WHERE module='M05' AND kind='anniversary';",self.database),'editor,viewer')
+        self.assertEqual(sql("SELECT count(*) FROM app_internal.resource_role_policies WHERE module='M05' AND role NOT IN ('viewer','editor');",self.database),'0')
+        self.assertEqual(sql("SELECT count(*) FROM account_platform.resources WHERE module='M10';",self.database),'0')
+        for table in ['couple_calendar.events','couple_calendar.event_source_links','couple_calendar.event_reminder_configs']:
+            self.assertEqual(sql(f"SELECT (has_table_privilege('ourspace_runtime','{table}','INSERT') OR has_table_privilege('ourspace_runtime','{table}','UPDATE') OR has_table_privilege('ourspace_runtime','{table}','DELETE') OR has_table_privilege('ourspace_runtime','{table}','TRUNCATE'))::text;",self.database),'false')
+
+        event=run('a',f"SELECT app_internal.register_calendar_event(repeat('a',64),'{uuid.uuid4()}','Contract Event','personal',NULL,'confirmed',true,'2028-04-01'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);")
+        resources={key:str(uuid.uuid4()) for key in ['m06','m08','m09','m02','m03wrong']}
+        sql(f"""INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES
+            ('{resources['m06']}','M06','wish','{owner}'),
+            ('{resources['m08']}','M08','capsule','{owner}'),
+            ('{resources['m09']}','M09','comment','{owner}'),
+            ('{resources['m02']}','M02','media','{owner}'),
+            ('{resources['m03wrong']}','M03','wish','{owner}');""",self.database)
+        for key in ['m06','m08','m09','m02','m03wrong']:
+            with self.assertRaises(subprocess.CalledProcessError):
+                run('a',f"SELECT app_internal.link_calendar_source(repeat('a',64),'{uuid.uuid4()}','{event}','{resources[key]}','calendar','event',NULL,1,1);")
+        self.assertEqual(sql("SELECT count(*) FROM couple_calendar.event_source_links;",self.database),'0')
+        self.assertEqual(sql("SELECT count(*) FROM app_internal.command_receipts WHERE action='calendar.source.link';",self.database),'0')
+        self.assertEqual(sql("SELECT count(*) FROM app_internal.audit_events WHERE action='calendar.source.link';",self.database),'0')
+        self.assertEqual(sql("SELECT count(*) FROM app_internal.outbox WHERE event_type LIKE 'calendar.source.%';",self.database),'0')
+        source_ids=','.join(f"'{value}'" for value in resources.values())
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resources WHERE id IN ({source_ids}) AND deleted_at IS NULL AND version=1;",self.database),'5')
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(f"INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ('{uuid.uuid4()}','M10','account','{owner}');",self.database)
+
+        def make_space(invitation,space,token):
+            sql(f"""BEGIN;
+              INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{invitation}','{owner}',repeat('{token}',64));
+              UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{partner}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+              UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id='{invitation}';
+              INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space}','{invitation}');
+              INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space}','{owner}',1),('{space}','{partner}',2);
+              COMMIT;""",self.database)
+        invitation1,space1=[str(uuid.uuid4()) for _ in range(2)]
+        make_space(invitation1,space1,'d')
+        self.assertEqual(run('a',f"SELECT count(*) FROM app_internal.resource_sharing_options(repeat('a',64),'{event}');"),'2')
+        self.assertEqual(run('a',f"SELECT string_agg(DISTINCT role,',' ORDER BY role) FROM app_internal.resource_sharing_options(repeat('a',64),'{event}');"),'editor,viewer')
+        self.assertEqual(run('a',f"SELECT count(*) FROM app_internal.resource_sharing_options(repeat('a',64),'{event}') o WHERE o.recipient_id='{outsider}';"),'0')
+        self.assertEqual(run('a',f"SELECT recipient_name FROM app_internal.resource_sharing_options(repeat('a',64),'{event}') LIMIT 1;"),'Test Account B')
+
+        commenter_command=str(uuid.uuid4())
+        with self.assertRaises(subprocess.CalledProcessError):
+            run('a',f"SELECT app_internal.issue_resource_grant(repeat('a',64),'{commenter_command}','{event}','{space1}','{partner}','commenter',1,true);")
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{event}';",self.database),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{commenter_command}';",self.database),'0')
+        self.assertEqual(sql("SELECT count(*) FROM app_internal.outbox WHERE event_type='permission.granted';",self.database),'0')
+
+        viewer_command=str(uuid.uuid4())
+        grant_viewer=run('a',f"SELECT app_internal.issue_resource_grant(repeat('a',64),'{viewer_command}','{event}','{space1}','{partner}','viewer',1,true);")
+        self.assertEqual(run('a',f"SELECT app_internal.issue_resource_grant(repeat('a',64),'{viewer_command}','{event}','{space1}','{partner}','viewer',1,true);"),grant_viewer)
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{event}' AND role='viewer' AND revoked_at IS NULL;",self.database),'1')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE event_type='permission.granted' AND source_id='{event}';",self.database),'1')
+        self.assertEqual(sql(f"SELECT version FROM account_platform.resources WHERE id='{event}';",self.database),'2')
+        self.assertEqual(run('b',f"SELECT app_internal.can_read_resource(repeat('b',64),'{event}')::int;"),'1')
+        self.assertEqual(run('c',f"SELECT app_internal.can_read_resource(repeat('c',64),'{event}')::int;"),'0')
+        self.assertEqual(run('b',f"SELECT count(*) FROM app_internal.read_calendar_event_detail(repeat('b',64),'{event}');"),'1')
+        self.assertEqual(run('c',f"SELECT count(*) FROM app_internal.read_calendar_event_detail(repeat('c',64),'{event}');"),'0')
+        with self.assertRaises(subprocess.CalledProcessError):
+            run('a',f"SELECT app_internal.issue_resource_grant(repeat('a',64),'{uuid.uuid4()}','{event}','{space1}','{partner}','viewer',1,true);")
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{event}' AND revoked_at IS NULL;",self.database),'1')
+
+        revoke_command=str(uuid.uuid4())
+        self.assertEqual(run('a',f"SELECT app_internal.revoke_resource_grant(repeat('a',64),'{revoke_command}','{event}','{grant_viewer}',2,true);"),grant_viewer)
+        self.assertEqual(run('a',f"SELECT app_internal.revoke_resource_grant(repeat('a',64),'{revoke_command}','{event}','{grant_viewer}',2,true);"),grant_viewer)
+        self.assertEqual(run('b',f"SELECT app_internal.can_read_resource(repeat('b',64),'{event}')::int;"),'0')
+        self.assertEqual(run('b',f"SELECT count(*) FROM app_internal.read_calendar_event_detail(repeat('b',64),'{event}');"),'0')
+        self.assertEqual(sql(f"SELECT version FROM account_platform.resources WHERE id='{event}';",self.database),'3')
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.outbox WHERE event_type='permission.revoked' AND source_id='{event}';",self.database),'1')
+        self.assertEqual(run('a',f"SELECT count(*) FROM app_internal.resource_sharing_options(repeat('a',64),'{event}');"),'2')
+        viewer_grant2=run('a',f"SELECT app_internal.issue_resource_grant(repeat('a',64),'{uuid.uuid4()}','{event}','{space1}','{partner}','viewer',3,true);")
+        self.assertEqual(run('b',f"SELECT app_internal.can_read_resource(repeat('b',64),'{event}')::int;"),'1')
+
+        plan,activity,activity2=[str(uuid.uuid4()) for _ in range(3)]
+        sql(f"""INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES
+            ('{plan}','M03','date_plan','{owner}'),('{activity}','M04','activity','{owner}'),('{activity2}','M04','activity','{owner}');""",self.database)
+        link1=run('a',f"SELECT app_internal.link_calendar_source(repeat('a',64),'{uuid.uuid4()}','{event}','{plan}','calendar','event',NULL,1,1);")
+        self.assertEqual(run('b',f"SELECT count(*) FROM app_internal.list_calendar_event_sources(repeat('b',64),'{event}');"),'0')
+        plan_grant=str(uuid.uuid4())
+        sql(f"INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ('{plan_grant}','{plan}','{owner}','{partner}','{space1}','viewer');",self.database)
+        self.assertEqual(run('b',f"SELECT count(*) FROM app_internal.list_calendar_event_sources(repeat('b',64),'{event}');"),'1')
+        self.assertEqual(run('b',f"SELECT app_internal.can_read_resource(repeat('b',64),'{plan}')::int;"),'1')
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id='{plan_grant}';",self.database)
+        self.assertEqual(run('b',f"SELECT count(*) FROM app_internal.list_calendar_event_sources(repeat('b',64),'{event}');"),'0')
+        self.assertEqual(run('b',f"SELECT app_internal.can_read_resource(repeat('b',64),'{plan}')::int;"),'0')
+        self.assertEqual(run('b',f"SELECT count(*) FROM app_internal.read_calendar_event_detail(repeat('b',64),'{event}');"),'1')
+
+        run('a',f"SELECT app_internal.revoke_resource_grant(repeat('a',64),'{uuid.uuid4()}','{event}','{viewer_grant2}',4,true);")
+        event_editor_grant=run('a',f"SELECT app_internal.issue_resource_grant(repeat('a',64),'{uuid.uuid4()}','{event}','{space1}','{partner}','editor',5,true);")
+        sql(f"""INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES
+            ('{uuid.uuid4()}','{plan}','{owner}','{partner}','{space1}','editor'),
+            ('{uuid.uuid4()}','{activity}','{owner}','{partner}','{space1}','editor'),
+            ('{uuid.uuid4()}','{activity2}','{owner}','{partner}','{space1}','editor');""",self.database)
+        link2=run('b',f"SELECT app_internal.link_calendar_source(repeat('b',64),'{uuid.uuid4()}','{event}','{activity}','calendar','event',NULL,1,1);")
+        self.assertEqual(run('b',f"SELECT count(*) FROM app_internal.list_calendar_event_sources(repeat('b',64),'{event}');"),'2')
+        self.assertEqual(run('b',f"SELECT app_internal.unlink_calendar_source(repeat('b',64),'{uuid.uuid4()}','{event}','{link1}',1);"),'2')
+        self.assertEqual(sql(f"SELECT state||'|'||version FROM couple_calendar.event_source_links WHERE id='{link1}';",self.database),'unlinked|2')
+        sql(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{activity}' AND grantee_id='{partner}' AND role='editor' AND revoked_at IS NULL;",self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            run('b',f"SELECT app_internal.unlink_calendar_source(repeat('b',64),'{uuid.uuid4()}','{event}','{link2}',1);")
+        self.assertEqual(sql(f"SELECT state FROM couple_calendar.event_source_links WHERE id='{link2}';",self.database),'linked')
+        self.assertEqual(run('b',f"SELECT count(*) FROM app_internal.list_calendar_event_sources(repeat('b',64),'{event}');"),'0')
+        run('a',f"SELECT app_internal.revoke_resource_grant(repeat('a',64),'{uuid.uuid4()}','{event}','{event_editor_grant}',6,true);")
+        run('a',f"SELECT app_internal.issue_resource_grant(repeat('a',64),'{uuid.uuid4()}','{event}','{space1}','{partner}','viewer',7,true);")
+        self.assertEqual(run('b',f"SELECT app_internal.can_read_resource(repeat('b',64),'{event}')::int;"),'1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            run('b',f"SELECT app_internal.link_calendar_source(repeat('b',64),'{uuid.uuid4()}','{event}','{activity2}','calendar','event',NULL,1,1);")
+        self.assertEqual(sql(f"SELECT count(*) FROM couple_calendar.event_source_links WHERE event_id='{event}';",self.database),'2')
+
+        def register_due(token,title):
+            return sql(f"""SET ROLE {role}; WITH t AS (SELECT date_trunc('minute',now())+interval '30 minutes' AS a)
+              SELECT app_internal.register_calendar_event(repeat('{token}',64),'{uuid.uuid4()}','{title}','personal',NULL,'confirmed',
+                false,(a AT TIME ZONE 'UTC')::date,NULL,'UTC',a AT TIME ZONE 'UTC',a,0::smallint,
+                (a+interval '1 hour') AT TIME ZONE 'UTC',a+interval '1 hour',0::smallint) FROM t;""",self.database)
+        event2=register_due('a','Frozen reminder')
+        run('a',f"SELECT app_internal.issue_resource_grant(repeat('a',64),'{uuid.uuid4()}','{event2}','{space1}','{partner}','viewer',1,true);")
+        day2=sql(f"SELECT start_date::text FROM couple_calendar.events WHERE id='{event2}';",self.database)
+        run('b',f"SELECT app_internal.configure_calendar_reminders(repeat('b',64),'{uuid.uuid4()}','{event2}','{day2}',1,NULL,NULL,NULL,ARRAY[60],true);")
+        self.assertEqual(sql(f"SELECT state FROM couple_calendar.event_reminder_configs WHERE event_id='{event2}' AND recipient_id='{partner}' AND offset_minutes=60;",self.database),'scheduled')
+        sql(f"""BEGIN;
+          INSERT INTO account_platform.space_disconnects(space_id,initiated_by) VALUES ('{space1}','{owner}');
+          UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space1}';
+          UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{space1}';
+          COMMIT;""",self.database)
+        self.assertEqual(sql(f"SELECT state FROM couple_calendar.event_reminder_configs WHERE event_id='{event2}' AND recipient_id='{partner}' AND offset_minutes=60;",self.database),'cancelled')
+        self.assertEqual(run('b',"SELECT app_internal.process_due_calendar_reminders(repeat('b',64));"),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.notifications WHERE recipient_id='{partner}' AND source_id='{event2}';",self.database),'0')
+        self.assertEqual(run('b',f"SELECT app_internal.can_read_resource(repeat('b',64),'{event2}')::int;"),'1')
+        self.assertEqual(run('b',f"SELECT count(*) FROM app_internal.read_calendar_event_detail(repeat('b',64),'{event2}');"),'1')
+        with self.assertRaises(subprocess.CalledProcessError):
+            run('b',f"SELECT app_internal.configure_calendar_reminders(repeat('b',64),'{uuid.uuid4()}','{event2}','{day2}',1,NULL,NULL,NULL,ARRAY[120],true);")
+        with self.assertRaises(subprocess.CalledProcessError):
+            run('a',f"SELECT app_internal.issue_resource_grant(repeat('a',64),'{uuid.uuid4()}','{event2}','{space1}','{partner}','editor',2,true);")
+        self.assertEqual(run('a',f"SELECT count(*) FROM app_internal.resource_sharing_options(repeat('a',64),'{event2}');"),'0')
+
+        invitation2,space2=[str(uuid.uuid4()) for _ in range(2)]
+        make_space(invitation2,space2,'e')
+        event3=register_due('a','Expired grace reminder')
+        run('a',f"SELECT app_internal.issue_resource_grant(repeat('a',64),'{uuid.uuid4()}','{event3}','{space2}','{partner}','viewer',1,true);")
+        self.assertEqual(run('b',f"SELECT app_internal.can_read_resource(repeat('b',64),'{event3}')::int;"),'1')
+        sql(f"""BEGIN;
+          INSERT INTO account_platform.space_disconnects(space_id,initiated_by,initiated_at)
+            VALUES ('{space2}','{owner}',now()-interval '31 days');
+          UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space2}';
+          UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{space2}';
+          COMMIT;""",self.database)
+        self.assertEqual(run('b',f"SELECT app_internal.can_read_resource(repeat('b',64),'{event3}')::int;"),'0')
+        self.assertEqual(run('b',f"SELECT count(*) FROM app_internal.read_calendar_event_detail(repeat('b',64),'{event3}');"),'0')
+        self.assertEqual(sql("SELECT count(*) FROM couple_calendar.event_source_links WHERE source_module NOT IN ('M01','M03','M04');",self.database),'0')
+        self.assertEqual(sql("SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('bucket_list','special_moments','couple_interaction');",self.database),'0')
+
     def test_m05_event_media_reference_rechecks_media_acl_and_never_copies_source(self):
         migrate(database=self.database); seed(self.database)
         owner='10000000-0000-4000-8000-000000000001'

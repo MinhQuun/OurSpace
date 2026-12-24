@@ -1,5 +1,12 @@
 # OUR SPACE — INDEPENDENT REVIEW FINDINGS
 
+## 2026-12-24 — Stage 06.32 M05 reminders, source schedule sync và hợp đồng liên module
+
+- M05 bổ sung migration 0320 và UI/route cho hợp đồng lịch nguồn M03/M04 (propose/apply/keep/confirm, pending/conflict, history); `OS-MJG8JT` AC3 đạt trên kiểm thử hợp đồng PostgreSQL và E2E desktop/mobile. Các module ứng dụng M03/M04 không có trong checkout; kiểm thử dùng resource tổng hợp và xác nhận không tạo Event trùng, giữ nguyên trạng thái/phiên bản nguồn và hiển thị rõ lỗi đồng bộ.
+- `OS-4GVD4C` AC2 đạt: nhắc lịch idempotent theo người nhận/config/occurrence, kiểm tra lại ACL Event/nguồn khi dispatch, payload chung không chứa nội dung nguồn và không có bề mặt M08; thu hồi/đóng băng hủy cấu hình, ẩn thông báo và không replay.
+- `OS-0PVXTE` AC3 đạt: kiểm kê M06/M08/M09/M10 xác nhận không có bảng/hàm M06/M08/M09, M10 bị từ chối, chính sách M05 chỉ viewer/editor, `commenter` bị từ chối, liên kết chéo bị từ chối 42501 không để lại dấu vết, grant/revoke/replay/phiên bản cũ, đóng băng và hết hạn ân hạn hoạt động đúng trên API/UI. AC2 vẫn OPEN: không có M08 app/schema/API reveal hoặc dữ liệu Special Moment để kiểm tra trước/sau reveal và sau thu hồi.
+- Bằng chứng local trên nền `794bae49`: lint, typecheck, Vitest 354/354, requirements 18/18, PostgreSQL M05 18/18, build 122 route và E2E Calendar desktop/Pixel 7 38/38 trên DB tổng hợp mới `ourspace_m05_stage6_final`. `test:db` đầy đủ dừng theo yêu cầu người dùng, không tính là đạt. Quét mẫu bí mật file thay đổi: 0 phát hiện. Không có thay đổi trạng thái finding hay tuyên bố independent review; Stage 06 vẫn IN_PROGRESS với 17/18 task đã đóng.
+
 ## 2026-12-23 — Rà soát lịch lặp và vòng đời sự kiện
 
 Reviewer `lifecycle_review` chấp nhận cách xử lý AC-M05-66 đến 68 trên Event đơn sau khi sửa trường hợp Restore. PostgreSQL đạt 11/11 và Playwright đạt 20/20. OS-W9FQ84 đạt AC1.

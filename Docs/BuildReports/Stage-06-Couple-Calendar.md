@@ -3,7 +3,18 @@
 **Chỉ mục:** [OurSpace Build Report](../03_OURSPACE_BUILD_REPORT.md)
 **Trạng thái:** Xem bảng trạng thái trong chỉ mục.
 
+## 06.32 — Quyền nhắc lịch, đồng bộ lịch nguồn và hợp đồng liên module
+
+06.32 · M05 D13–D21 · P0-M05-04 · AC-M05-41–48, 60–65, 72–75 · OS-4GVD4C, OS-MJG8JT, OS-0PVXTE. Migration 0320 bổ sung hợp đồng lịch nguồn do M05 sở hữu (`propose`/`apply`/`keep`/`confirm`), trạng thái pending/conflict, lịch sử và kiểm tra quyền/phiên bản; route `PATCH /api/calendar/events/[eventId]/sources/[linkId]`, Event Detail và lịch sử hiển thị rõ xung đột/đồng bộ và cho phép giải quyết. `test_m05_source_schedule_sync_conflicts_pending_permissions_and_replay` xác nhận replay idempotent, từ chối phiên bản/nguồn cũ, pending/conflict, quyền và không gian đóng băng trong khi dữ liệu nguồn M03/M04 giữ nguyên.
+
+- `test_m05_reminder_dispatch_rechecks_acl_isolates_recipients_and_redacts_linked_sources`: idempotent theo người nhận/config/occurrence, kiểm tra lại ACL Event và nguồn liên kết khi dispatch/đọc, payload chỉ có khóa/đường dẫn/dedupe chung, không chép tiêu đề/nội dung/metadata nguồn M01/M02/M03/M04, ẩn thông báo khi thu hồi quyền mà không replay, hủy cấu hình khi đóng băng/thu hồi và không có bề mặt M08.
+- `test_m05_cross_module_contracts_ownership_roles_and_disconnect` và `e2e/couple-calendar/contracts.spec.ts`: kiểm kê M06/M08/M09/M10 — không có bảng/hàm M06/M08/M09, M10 bị check từ chối, chính sách M05 chỉ có viewer/editor, `commenter` bị từ chối, liên kết chéo module bị từ chối 42501 không để lại link/grant/receipt/audit/outbox, grant/revoke/replay và phiên bản cũ, đóng băng chặn grant/ghi nhưng chủ sở hữu vẫn thu hồi được, thời gian ân hạn đọc khi disconnected còn hiệu lực và hết hạn bị từ chối, runtime role không ghi trực tiếp; API/UI desktop và Pixel 7 không lộ marker module/nguồn giả.
+- Local trên nền `794bae49`: lint, typecheck, Vitest 354/354, requirements 18/18, PostgreSQL M05 chọn lọc 18/18 (227.8 giây), production build 122 route và E2E Calendar có đăng nhập trên DB tổng hợp mới `ourspace_m05_stage6_final` đạt 38/38 (19 desktop, 19 Pixel 7). Quét mẫu bí mật trên file thay đổi: 0 phát hiện. Toàn bộ `test:db` đã dừng theo yêu cầu người dùng vì thời gian chạy dài và không được tính là đạt.
+- Knowns: `OS-4GVD4C` DONE (5/5), `OS-MJG8JT` DONE (4/4), `OS-0PVXTE` in-progress (AC1, AC3 đạt; AC2 còn mở vì checkout chưa có module M08, schema/API reveal hoặc dữ liệu Special Moment để kiểm tra trước/sau reveal và sau thu hồi; chưa có waiver). Stage 06 vẫn `IN_PROGRESS`, 17/18 task đã đóng. Chưa có exact-source Quality cho commit này tại thời điểm ghi mục này.
+
 ## 06.31 — Thay quy tắc và giữ lịch sử chuỗi
+
+HEAD và `origin/master` cùng SHA `794bae493c274a8533254ebea89e62309a49d192` sau khi đẩy fast-forward. Đang chờ Quality #770 bắt đầu để kích hoạt Quality cho 06.31 mà không thay thế lượt đang chờ.
 
 06.31 · M05 D11 · P0-M05-04 · AC-M05-34–40. `recurrence_review` chấp nhận AC3 sau khi rà soát lại mã và bằng chứng. REV-0051 chuyển sang VERIFIED_FIXED. Thay quy tắc từ ngày gốc hoặc từ một mốc xác định giữ nguyên mã sự kiện, lịch sử trước mốc, các phản hồi, ngoại lệ và liên kết. Ngày bị loại khỏi lịch sẽ dừng nhắc. Ngoại lệ áp dụng lại khi ngày gốc trở lại, lời nhắc đã tắt không tự bật.
 

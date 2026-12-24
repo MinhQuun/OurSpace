@@ -8,7 +8,7 @@ labels:
   - M05
   - P0
 createdAt: '2026-12-21T09:32:36.312Z'
-updatedAt: '2026-12-23T03:24:26.171Z'
+updatedAt: '2026-12-24T02:06:40.645Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
@@ -28,7 +28,7 @@ Complete M05-side source contracts for linked Media, Diary, Special Moments and 
 <!-- AC:BEGIN -->
 - [x] #1 M01/M02 references remain independent and unavailable links are hidden without deleting the Event or granting source access.
 - [ ] #2 M08 unrevealed content and time metadata remain protected even on shared anniversaries. Verify before and after reveal and after revoke.
-- [ ] #3 Audit M06/M09/M10 contracts and prove allow/deny paths in PostgreSQL and authenticated desktop/mobile tests.
+- [x] #3 Audit M06/M09/M10 contracts and prove allow/deny paths in PostgreSQL and authenticated desktop/mobile tests.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -79,5 +79,9 @@ Full M05 verification after the 06.20 outbox fix: authenticated Calendar suite p
 
 
 06.20 exact-source follow-up: commit 8de44b2ab2a8b988f9ab1f1fbdc0cd89c59f16cb is pushed and verified on GitHub master. Manual Quality #755 (run 51236882065) is pending on this exact SHA; GitHub reports no jobs started yet. Quality #753 is still in progress on older 66eab9a… and #754 is queued on 9892f189…. Local authenticated full Calendar E2E passed 18/18 desktop/mobile with the existing 120-read/minute policy unchanged. AC1 remains checked; AC2 still lacks the M08 reveal source API/schema and AC3 still needs M06/M09/M10 contract proof. No review/finding closure or Stage 06 completion is claimed.
+
+
+
+2026-12-24 local final-source verification on base `794bae493c274a8533254ebea89e62309a49d192`: lint, typecheck, Vitest 354/354, requirements 18/18, targeted PostgreSQL M05 18/18 and production build 122 routes passed. Fresh synthetic `ourspace_m05_stage6_final` ran authenticated Calendar desktop/Pixel 7 E2E 38/38. Full repository `test:db` was stopped by user request due runtime and is not claimed. `test_m05_cross_module_contracts_ownership_roles_and_disconnect` audited M06/M08/M09/M10 contracts: resource registry has zero M06/M08/M09 tables/functions, M10 resource insert is rejected by check, M05 role policies expose only viewer/editor, commenter grant denied, cross-module source links denied 42501 with no links/grants/receipts/audit/outbox, viewer grant/revoke/replay and stale version handled, frozen grant/shared write denied while owner revocation remains available, active-space read grace allowed and expired grace denied, runtime role has no direct writes. Authenticated `contracts.spec.ts` proves those allow/deny paths and absence of synthetic module/source markers in API/UI on desktop and Pixel 7. AC3 checked. AC2 remains OPEN: this checkout has no M08 app module, reveal schema/API or testable Special Moment data, so before/after reveal and post-revoke privacy cannot be exercised; no waiver recorded.
 <!-- SECTION:NOTES:END -->
 

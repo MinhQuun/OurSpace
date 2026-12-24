@@ -42,7 +42,17 @@ function dateLabel(value: string, timeZone?: string | null) {
   }).format(date);
 }
 
-function timingLabel(event: CalendarEventDetail) {
+type TimingView = {
+  is_all_day: boolean;
+  start_date: string;
+  end_date: string | null;
+  time_zone: string | null;
+  start_at: Date | string | null;
+  end_at: Date | string | null;
+  start_local: string | null;
+};
+
+function timingLabel(event: TimingView) {
   if (event.is_all_day) {
     return event.end_date && event.end_date !== event.start_date
       ? `${dateLabel(event.start_date)} – ${dateLabel(event.end_date)}`
@@ -113,6 +123,7 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
   const [editEndOffset, setEditEndOffset] = useState("");
   const [editPending, setEditPending] = useState(false);
   const editCommand = useRef<{ fingerprint: string; commandId: string } | null>(null);
+  const sourceCommand = useRef<{ fingerprint: string; commandId: string } | null>(null);
   const [stalePreview, setStalePreview] = useState(false);
   const [occurrenceStartDate, setOccurrenceStartDate] = useState(occurrenceDate ?? "");
   const [cancelThisOccurrence, setCancelThisOccurrence] = useState(false);
@@ -220,6 +231,62 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
       }
     } catch {
       setFeedback("Chưa xác nhận được kết quả. Hãy tải lại để kiểm tra liên kết.");
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function resolveSourceSchedule(
+    link: CalendarEventDetail["source_links"][number],
+    action: "apply" | "keep",
+    label: string,
+  ) {
+    const review = link.review;
+    if (pending || !review) return;
+    const message = action === "apply"
+      ? `Áp dụng giờ đề xuất từ ${label} cho sự kiện? Thời gian nguồn không bị sửa.`
+      : link.state === "pending_sync"
+        ? "Xác nhận giữ thời gian sự kiện hiện tại để đồng bộ lại với nguồn?"
+        : `Giữ giờ sự kiện hiện tại và từ chối đề xuất từ ${label}?`;
+    if (!window.confirm(message)) return;
+    setPending(link.link_id);
+    setFeedback("");
+    const fingerprint = [link.link_id, action, link.version, review.event_version, review.source_version].join("|");
+    if (sourceCommand.current?.fingerprint !== fingerprint)
+      sourceCommand.current = { fingerprint, commandId: crypto.randomUUID() };
+    try {
+      const response = await fetch(`${detailUrl}/sources/${link.link_id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          commandId: sourceCommand.current.commandId,
+          action,
+          eventVersion: review.event_version,
+          linkVersion: Number(link.version),
+          sourceVersion: review.source_version,
+        }),
+      });
+      if (!response.ok) {
+        if ([401, 403, 404, 409].includes(response.status)) await refreshDetail();
+        setFeedback(response.status === 409
+          ? "Trạng thái liên kết đã thay đổi. Hãy kiểm tra đề xuất hiện tại trước khi đồng bộ."
+          : response.status === 403
+            ? "Quyền đồng bộ đã thay đổi. Tải lại để kiểm tra quyền hiện tại."
+            : response.status === 400
+              ? "Không thể áp dụng thời gian này. Kiểm tra lại đề xuất từ nguồn."
+              : "Chưa đồng bộ được với nguồn. Hãy thử lại; lệnh sẽ an toàn khi gửi lại.");
+        return;
+      }
+      if (await refreshDetail()) {
+        sourceCommand.current = null;
+        setFeedback(action === "apply"
+          ? "Đã áp dụng giờ nguồn và xác nhận đồng bộ."
+          : link.state === "pending_sync"
+            ? "Đã xác nhận giữ giờ sự kiện và đồng bộ lại với nguồn."
+            : "Đã giữ giờ sự kiện và từ chối đề xuất của nguồn.");
+      }
+    } catch {
+      setFeedback("Chưa xác nhận được đồng bộ với nguồn. Hãy thử lại; lệnh sẽ an toàn khi gửi lại.");
     } finally {
       setPending(null);
     }
@@ -655,11 +722,26 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
                   const label = link.source_module === "M03" ? "Kế hoạch hẹn" : "Hoạt động";
                   const scope = link.scope === "series" ? "cả chuỗi"
                     : link.occurrence_key ? dateLabel(link.occurrence_key) : "sự kiện";
+                  const review = link.review;
+                  const proposal = review?.proposal;
                   return (
                     <li key={link.link_id}>
                       <span>{label} · {scope}</span>
                       {link.state === "pending_sync" && <p>Đang chờ đồng bộ với nguồn.</p>}
+                      {link.state === "pending_sync" && <p>Sự kiện đã đổi giờ; nguồn cần xác nhận thời gian mới.</p>}
                       {link.state === "conflict" && <p>Thời gian chưa đồng bộ. Hãy kiểm tra thay đổi ở nguồn.</p>}
+                      {proposal && <p>Đề xuất giờ từ nguồn: {timingLabel(proposal)}</p>}
+                      {review?.proposal_stale && <p>Nguồn đã thay đổi sau đề xuất. Hãy gửi lại đề xuất trước khi đồng bộ.</p>}
+                      {review?.can_resolve && link.state === "conflict" && proposal && (
+                        <button type="button" disabled={!!pending} onClick={() => void resolveSourceSchedule(link, "apply", label)}>
+                          Áp dụng giờ nguồn
+                        </button>
+                      )}
+                      {review?.can_resolve && (link.state === "conflict" || link.state === "pending_sync") && (
+                        <button type="button" disabled={!!pending} onClick={() => void resolveSourceSchedule(link, "keep", label)}>
+                          {link.state === "pending_sync" ? "Xác nhận giữ giờ sự kiện" : "Giữ giờ sự kiện"}
+                        </button>
+                      )}
                       {link.can_unlink && (
                         <button type="button" disabled={!!pending} onClick={() => void unlinkSource(link, label)}>
                           Gỡ liên kết {label}

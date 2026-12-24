@@ -25,6 +25,15 @@ function setup(options?: { authenticated?: boolean; allowed?: boolean }) {
     mediaAttachments: vi.fn(async () => ({ attachments: [] })),
     diaryReferences: vi.fn(async () => ({ links: [], entries: [] })),
     respond: vi.fn(async () => ({ response: "maybe" })),
+    sourceSchedule: vi.fn(async () => ({ review: { state: "linked" } })),
+    syncSourceSchedule: vi.fn(async () => ({
+      state: "conflict",
+      outcome: "conflict",
+      version: 2,
+      eventVersion: 1,
+    })),
+    linkSource: vi.fn(async () => ({ linkId: event.id, version: 1 })),
+    unlinkSource: vi.fn(async () => ({ version: 2 })),
     anniversaries: vi.fn(async () => []),
     createAnniversary: vi.fn(async () => event),
     anniversaryDetail: vi.fn(async () => event),
@@ -299,6 +308,79 @@ describe("M05 calendar HTTP boundary", () => {
     expect(throttled.status).toBe(429);
     expect(throttled.headers.get("retry-after")).toBe("25");
     expect(limited.calendar.respond).not.toHaveBeenCalled();
+  });
+
+  it("serves source schedule reviews and conflict resolution through authenticated no-store routes", async () => {
+    const { handler, calendar, budgets } = setup();
+    const linkId = "40000000-0000-4000-8000-000000000009";
+    const reviewed = await handler.GET_SOURCE_LINK(
+      request(`/api/calendar/events/${event.id}/sources/${linkId}`),
+      event.id,
+      linkId,
+    );
+    expect(reviewed.status).toBe(200);
+    expect(reviewed.headers.get("cache-control")).toBe("no-store");
+    expect(calendar.sourceSchedule).toHaveBeenCalledWith("A".repeat(43), event.id, linkId);
+
+    const payload = {
+      commandId: "30000000-0000-4000-8000-000000000002",
+      action: "apply",
+      eventVersion: 1,
+      linkVersion: 2,
+      sourceVersion: 1,
+    };
+    const synced = await handler.PATCH_SOURCE_LINK(
+      request(`/api/calendar/events/${event.id}/sources/${linkId}`, "PATCH", payload),
+      event.id,
+      linkId,
+    );
+    expect(synced.status).toBe(200);
+    expect(synced.headers.get("cache-control")).toBe("no-store");
+    expect(calendar.syncSourceSchedule).toHaveBeenCalledWith(
+      "A".repeat(43),
+      event.id,
+      linkId,
+      payload,
+    );
+    expect(budgets.consumeRequest).toHaveBeenLastCalledWith("A".repeat(43), "calendar_event_create");
+
+    const denied = setup({ authenticated: false });
+    expect((await denied.handler.GET_SOURCE_LINK(
+      request(`/api/calendar/events/${event.id}/sources/${linkId}`),
+      event.id,
+      linkId,
+    )).status).toBe(401);
+    expect((await denied.handler.PATCH_SOURCE_LINK(
+      request(`/api/calendar/events/${event.id}/sources/${linkId}`, "PATCH", payload),
+      event.id,
+      linkId,
+    )).status).toBe(401);
+    expect(denied.calendar.sourceSchedule).not.toHaveBeenCalled();
+    expect(denied.calendar.syncSourceSchedule).not.toHaveBeenCalled();
+
+    const limited = setup({ allowed: false });
+    const throttled = await limited.handler.PATCH_SOURCE_LINK(
+      request(`/api/calendar/events/${event.id}/sources/${linkId}`, "PATCH", payload),
+      event.id,
+      linkId,
+    );
+    expect(throttled.status).toBe(429);
+    expect(limited.calendar.syncSourceSchedule).not.toHaveBeenCalled();
+
+    const crossSite = await handler.PATCH_SOURCE_LINK(
+      new NextRequest(`${origin}/api/calendar/events/${event.id}/sources/${linkId}`, {
+        method: "PATCH",
+        headers: {
+          origin: "https://outside.example",
+          cookie: `ourspace_session=${session}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      }),
+      event.id,
+      linkId,
+    );
+    expect(crossSite.status).toBe(403);
   });
 
   it("rejects malformed and duplicate range parameters", async () => {

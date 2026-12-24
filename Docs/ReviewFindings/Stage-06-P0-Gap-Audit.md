@@ -1,9 +1,15 @@
 # Stage 06 — M05 P0 coverage audit
 
-**Ngày kiểm kê:** 2026-12-23 (Asia/Saigon)
+**Ngày kiểm kê:** 2026-12-24 (Asia/Saigon)
 **Approved source:** `Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md`, M05 D01–D22, CC-01–CC-17, BR-M05, AC-M05-01–75, and Definition of Done.
 **Baseline:** `5938a8b1d9de3469830846608a1842a0669cf6e6` (before Stage06.8.1).
-Đã xác minh HEAD và `origin/master` tại `4f4d66cb9917b65220066daa773e2d0ac3ebb344`. [Quality #770](https://github.com/MinhQuun/OurSpace/actions/runs/51348515930) đã được kích hoạt thủ công trên đúng SHA và đang chờ. [Quality #769](https://github.com/MinhQuun/OurSpace/actions/runs/51346396655) đang chạy trên đúng SHA sau khi kích hoạt thủ công.
+Cập nhật 06.32 trên nền `794bae493c274a8533254ebea89e62309a49d192`: 17/18 task Knowns đã đóng; `OS-0PVXTE` AC2 còn mở vì checkout thiếu M08 app/schema/API reveal và dữ liệu Special Moment (chưa có waiver). Local gates, PostgreSQL M05 18/18 và E2E Calendar desktop/Pixel 7 38/38 trên DB tổng hợp mới đạt; `test:db` đầy đủ dừng theo yêu cầu người dùng. Exact-source Quality cho commit 06.32 sẽ được dispatch sau khi push.
+
+## 06.32 — Nhắc lịch, đồng bộ lịch nguồn và hợp đồng liên module (2026-12-24)
+
+M05 bổ sung migration 0320 cùng route/UI cho lịch nguồn M03/M04 (`propose`/`apply`/`keep`/`confirm`, pending/conflict, history) và hoàn tất bằng chứng nhắc lịch/liên module. `test_m05_source_schedule_sync_conflicts_pending_permissions_and_replay`, `test_m05_reminder_dispatch_rechecks_acl_isolates_recipients_and_redacts_linked_sources`, `test_m05_cross_module_contracts_ownership_roles_and_disconnect` và E2E `source-links.spec.ts`/`contracts.spec.ts`/`reminders.spec.ts` xác nhận replay idempotent, ACL Event/nguồn, redaction, không bề mặt M08, M06/M08/M09/M10 bị từ chối hoặc không tồn tại, chính sách viewer/editor, `commenter` bị từ chối, grant/revoke/replay, đóng băng và hết hạn ân hạn.
+
+Local trên nền `794bae49`: lint, typecheck, Vitest 354/354, requirements 18/18, PostgreSQL M05 18/18, build 122 route và E2E Calendar desktop/Pixel 7 38/38 trên DB tổng hợp mới `ourspace_m05_stage6_final`. `test:db` đầy đủ dừng theo yêu cầu người dùng vì thời gian chạy dài, không tính là đạt. Knowns: `OS-4GVD4C` DONE (5/5), `OS-MJG8JT` DONE (4/4), `OS-0PVXTE` in-progress (AC1, AC3 đạt; AC2 mở vì thiếu M08 app/schema/API reveal và dữ liệu Special Moment; chưa có waiver). Stage 06 vẫn IN_PROGRESS, 17/18 task đã đóng.
 
 06.31 · M05 D11 · P0-M05-04 · AC-M05-34–40. `recurrence_review` chấp nhận AC3 sau khi rà soát lại mã và bằng chứng. REV-0051 chuyển sang VERIFIED_FIXED. Thay quy tắc từ ngày gốc hoặc từ một mốc xác định giữ nguyên mã sự kiện, lịch sử trước mốc, các phản hồi, ngoại lệ và liên kết. Ngày bị loại khỏi lịch sẽ dừng nhắc. Ngoại lệ áp dụng lại khi ngày gốc trở lại, lời nhắc đã tắt không tự bật. Trên nền `4f4d66cb`, lint, typecheck và build 122 trang đạt. Vitest 348/348, requirements 18/18, PostgreSQL M05 15/15 và Chromium có đăng nhập trên DB tổng hợp mới `ourspace_m05_lifecycle_631d` đạt 34/34 (17 desktop, 17 Pixel 7). Reviewer đọc mã và đối chiếu kết quả do tác nhân chính chạy. CI cho 0319 chưa chạy ở thời điểm chốt kiểm thử local.
 

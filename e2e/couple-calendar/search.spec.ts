@@ -57,6 +57,17 @@ test("Calendar search and export recheck Event and linked resource permissions",
     await db.query("INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ($1,'M04','activity',$2)", [sourceId, accounts[0]]);
     const sourceLink = await db.query<{ link_id: string }>("SELECT app_internal.link_calendar_source($1,$2,$3,$4,'calendar','occurrence','2028-03-11',1,1) AS link_id",
       [hashes[0],randomUUID(),eventId,sourceId]);
+    const planSourceId = randomUUID();
+    await db.query("INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ($1,'M03','date_plan',$2)", [planSourceId, accounts[0]]);
+    const planLink = await db.query<{ link_id: string }>("SELECT app_internal.link_calendar_source($1,$2,$3,$4,'calendar','event',NULL,1,1) AS link_id",
+      [hashes[0], randomUUID(), eventId, planSourceId]);
+    const media = await db.query<{ id: string }>(
+      "SELECT app_internal.register_media($1,$2,'Private media title','image/jpeg','media',$3,3,$4) AS id",
+      [hashes[0], randomUUID(), randomUUID(), "a".repeat(64)],
+    );
+    const mediaId = media.rows[0].id;
+    await db.query("SELECT app_internal.register_media_usage_link($1,$2,$3,NULL,'M05',$4,$5,'event',true)",
+      [hashes[0], randomUUID(), mediaId, eventId, randomUUID()]);
     const diary = await db.query<{ id: string }>(
       "SELECT app_internal.create_diary_entry_with_metadata($1,$2,'2028-03-11'::date,'Linked private Diary title','Private Diary body must not enter export',NULL,ARRAY[]::text[]) AS id",
       [hashes[0], randomUUID()],
@@ -65,10 +76,10 @@ test("Calendar search and export recheck Event and linked resource permissions",
     const diaryLink = await db.query<{ link_id: string }>("SELECT app_internal.link_calendar_source($1,$2,$3,$4,'calendar','event',NULL,1,1) AS link_id",
       [hashes[0], randomUUID(), eventId, diaryId]);
     const linkedOutbox = await db.query<{ count: string }>(
-      "SELECT count(*)::text AS count FROM app_internal.outbox WHERE source_module='M05' AND event_type='calendar.source.linked' AND source_id IN ($1,$2)",
-      [sourceLink.rows[0].link_id, diaryLink.rows[0].link_id],
+      "SELECT count(*)::text AS count FROM app_internal.outbox WHERE source_module='M05' AND event_type='calendar.source.linked' AND source_id IN ($1,$2,$3)",
+      [sourceLink.rows[0].link_id, diaryLink.rows[0].link_id, planLink.rows[0].link_id],
     );
-    expect(linkedOutbox.rows[0].count).toBe("2");
+    expect(linkedOutbox.rows[0].count).toBe("3");
     const invitation = randomUUID(), space = randomUUID(), eventGrant = randomUUID();
     await db.query("BEGIN");
     await db.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)", [invitation, accounts[0], randomBytes(32).toString("hex")]);
@@ -82,9 +93,14 @@ test("Calendar search and export recheck Event and linked resource permissions",
 
     await db.query("SELECT app_internal.invite_calendar_participant($1,$2,$3,true)", [hashes[0],eventId,accounts[1]]);
     const onlyNight = { from: "2028-03-12", through: "2028-03-12", participant: "self", creator: "partner", calendar: "shared" };
+    const mediaPath = `${origin}/api/calendar/events/${eventId}/media`;
+    const mediaTitles = async () => ((await (await partner.request.get(mediaPath)).json()) as {
+      attachments: Array<{ title: string }>;
+    }).attachments.map((item) => item.title);
     const visible = await read(partner, onlyNight);
     expect(visible.events).toHaveLength(1);
     expect(visible.events[0]).toMatchObject({ title: "Chuyến đi đêm", links: [], original_start_date: "2028-03-11" });
+    expect(await mediaTitles()).toEqual([]);
     expect((await read(partner, { module: "M04" })).events).toEqual([]);
     const sourceGrant = randomUUID();
     await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
@@ -92,6 +108,25 @@ test("Calendar search and export recheck Event and linked resource permissions",
     expect((await read(partner, { module: "M04" })).events).toHaveLength(1);
     await db.query("SELECT app_internal.revoke_resource_grant($1,$2,$3,$4,1,true)",[hashes[0],randomUUID(),sourceId,sourceGrant]);
     expect(await read(partner, onlyNight)).toEqual(visible);
+
+    const planGrant = randomUUID();
+    await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
+      [planGrant, planSourceId, ...accounts, space]);
+    const planVisible = await read(partner, onlyNight);
+    expect(planVisible.events[0].links).toEqual([expect.objectContaining({ source_module: "M03" })]);
+    expect(JSON.stringify(planVisible)).not.toContain(planSourceId);
+    await db.query("SELECT app_internal.revoke_resource_grant($1,$2,$3,$4,1,true)",[hashes[0],randomUUID(),planSourceId,planGrant]);
+    expect(await read(partner, onlyNight)).toEqual(visible);
+
+    const mediaGrant = randomUUID();
+    await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
+      [mediaGrant, mediaId, ...accounts, space]);
+    expect(await mediaTitles()).toEqual(["Private media title"]);
+    const mediaVisibleExport = await read(partner, onlyNight);
+    expect(JSON.stringify(mediaVisibleExport)).not.toContain("Private media title");
+    expect(JSON.stringify(mediaVisibleExport)).not.toContain(mediaId);
+    await db.query("SELECT app_internal.revoke_resource_grant($1,$2,$3,$4,1,true)",[hashes[0],randomUUID(),mediaId,mediaGrant]);
+    expect(await mediaTitles()).toEqual([]);
 
     const diaryGrant = randomUUID();
     await db.query("BEGIN");
@@ -130,6 +165,9 @@ test("Calendar search and export recheck Event and linked resource permissions",
     expect(file.events[1]).toMatchObject({ time_zone: "America/New_York", end_at: "2028-03-12T07:30:00.000Z" });
     expect(file.series[0]).toMatchObject({ id: eventId, rule: { count: 3 }, exceptions: { "2028-03-18": { cancelled: true } } });
     expect(JSON.stringify(file)).not.toContain("Private partner");
+    expect(JSON.stringify(file)).not.toContain("Private media title");
+    expect(JSON.stringify(file)).not.toContain("Linked private Diary title");
+    expect(JSON.stringify(file)).not.toContain("Private Diary body must not enter export");
     expect(await read(context, { category: "trip", recurrence: "yes", query: "CHUYẾN" })).toEqual(file);
     await db.query("SELECT app_internal.set_calendar_event_occurrence_scope($1,$2,$3,'2028-03-11','this_occurrence','2028-03-14',false)",
       [hashes[0], randomUUID(), eventId]);
@@ -162,11 +200,12 @@ test("Calendar search and export recheck Event and linked resource permissions",
     expect((await read(context, { from: "2028-03-11", through: "2028-03-12" })).events).toEqual([]);
     await db.query("SELECT app_internal.unlink_calendar_source($1,$2,$3,1)", [hashes[0], randomUUID(), diaryLink.rows[0].link_id]);
     await db.query("SELECT app_internal.unlink_calendar_source($1,$2,$3,1)", [hashes[0], randomUUID(), sourceLink.rows[0].link_id]);
+    await db.query("SELECT app_internal.unlink_calendar_source($1,$2,$3,1)", [hashes[0], randomUUID(), planLink.rows[0].link_id]);
     const unlinkedOutbox = await db.query<{ count: string }>(
-      "SELECT count(*)::text AS count FROM app_internal.outbox WHERE source_module='M05' AND event_type='calendar.source.unlinked' AND source_id IN ($1,$2)",
-      [sourceLink.rows[0].link_id, diaryLink.rows[0].link_id],
+      "SELECT count(*)::text AS count FROM app_internal.outbox WHERE source_module='M05' AND event_type='calendar.source.unlinked' AND source_id IN ($1,$2,$3)",
+      [sourceLink.rows[0].link_id, diaryLink.rows[0].link_id, planLink.rows[0].link_id],
     );
-    expect(unlinkedOutbox.rows[0].count).toBe("2");
+    expect(unlinkedOutbox.rows[0].count).toBe("3");
     await db.query("SELECT app_internal.revoke_resource_grant($1,$2,$3,$4,1,true)",[hashes[0],randomUUID(),eventId,eventGrant]);
     expect((await read(partner, { creator: "partner" })).events).toEqual([]);
     const after = await partner.request.post(origin + "/api/calendar/search", { headers, data: { ...filters, query: "Chuyến" } });

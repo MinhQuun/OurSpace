@@ -4,7 +4,7 @@ Updated 2026-12-23 (Asia/Saigon). Product acceptance is tracked separately from 
 
 > Đây là chỉ mục tiến độ chung. Mở báo cáo stage trong bảng để xem lịch sử triển khai và bằng chứng chi tiết.
 
-**Stage 06.31** · Stage 06 đang thực hiện. Knowns đã đóng 15/18 task. Còn `OS-4GVD4C` (quyền khi nhắc lịch), `OS-MJG8JT` (đồng bộ M03/M04) và `OS-0PVXTE` (quyền đọc nội dung liên kết). Đã xác minh HEAD và `origin/master` tại `4f4d66cb9917b65220066daa773e2d0ac3ebb344`. [Quality #770](https://github.com/MinhQuun/OurSpace/actions/runs/51348515930) đã được kích hoạt thủ công trên đúng SHA và đang chờ. [Quality #769](https://github.com/MinhQuun/OurSpace/actions/runs/51346396655) đang chạy trên đúng SHA sau khi kích hoạt thủ công.
+**Stage 06.32** · Stage 06 đang thực hiện. Knowns đã đóng 17/18 task. Chỉ còn `OS-0PVXTE` với AC2 mở vì chưa có module M08, schema/API reveal hoặc dữ liệu Special Moment để kiểm tra trước/sau reveal và sau thu hồi. Local trên nền `794bae493c274a8533254ebea89e62309a49d192`: lint, typecheck, Vitest 354/354, requirements 18/18, PostgreSQL M05 18/18, build 122 route và E2E Calendar desktop/mobile 38/38 trên DB tổng hợp mới `ourspace_m05_stage6_final`. `test:db` đầy đủ đã dừng theo yêu cầu người dùng vì thời gian chạy dài. Exact-source Quality đang chờ commit/push kế tiếp.
 
 ## Workspace and authority
 

@@ -83,6 +83,8 @@ export function coupleCalendarHttpHandler(deps: {
     | "conflicts"
     | "linkSource"
     | "unlinkSource"
+    | "sourceSchedule"
+    | "syncSourceSchedule"
     | "mediaAttachments"
     | "diaryReferences"
   >;
@@ -389,6 +391,26 @@ export function coupleCalendarHttpHandler(deps: {
         if ("response" in access) return access.response!;
         if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
         return json({ link: await deps.calendar.unlinkSource(access.session, eventId, linkId, await body(request)) });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async GET_SOURCE_LINK(request: NextRequest, eventId: string, linkId: string): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "read");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json(await deps.calendar.sourceSchedule(access.session, eventId, linkId));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async PATCH_SOURCE_LINK(request: NextRequest, eventId: string, linkId: string): Promise<NextResponse> {
+      try {
+        const access = await authorize(request, "create");
+        if ("response" in access) return access.response!;
+        if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
+        return json(await deps.calendar.syncSourceSchedule(access.session, eventId, linkId, await body(request)));
       } catch (error) {
         return failure(error);
       }

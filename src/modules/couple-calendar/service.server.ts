@@ -67,6 +67,32 @@ export type CalendarEventAttendee = {
   is_owner: boolean;
 };
 
+export type CalendarSourceSchedule = {
+  is_all_day: boolean;
+  start_date: string;
+  end_date: string | null;
+  time_zone: string | null;
+  start_local: string | null;
+  start_at: string | null;
+  start_offset_minutes: number | null;
+  end_local: string | null;
+  end_at: string | null;
+  end_offset_minutes: number | null;
+};
+
+export type CalendarSourceReview = {
+  state: "linked" | "pending_sync" | "conflict";
+  link_version: number;
+  event_version: number;
+  source_version: number;
+  last_confirmed_event_version: number | null;
+  last_confirmed_source_version: number | null;
+  proposal: CalendarSourceSchedule | null;
+  proposal_stale: boolean;
+  can_propose: boolean;
+  can_resolve: boolean;
+};
+
 export type CalendarEventSourceLink = {
   link_id: string;
   source_module: "M01" | "M03" | "M04";
@@ -75,6 +101,7 @@ export type CalendarEventSourceLink = {
   state: "linked" | "pending_sync" | "conflict";
   can_unlink: boolean;
   version: string;
+  review: CalendarSourceReview | null;
 };
 
 export type CalendarHistoryItem = {
@@ -158,6 +185,79 @@ function object(value: unknown): value is Record<string, unknown> {
 
 function onlyKeys(value: Record<string, unknown>, keys: string[]) {
   return Object.keys(value).every((key) => keys.includes(key));
+}
+
+type EventTimingParameters = [
+  boolean, string, string | null, string | null, string | null, string | null,
+  number | null, string | null, string | null, number | null,
+];
+
+function parseEventTiming(timing: unknown): EventTimingParameters {
+  if (!object(timing)) throw new AuthProviderError("invalid_input");
+  if (timing.kind === "all_day") {
+    if (!onlyKeys(timing, ["kind", "startDate", "endDate"]) ||
+      !validDate(timing.startDate) ||
+      (timing.endDate !== undefined && (!validDate(timing.endDate) || timing.endDate < timing.startDate)))
+      throw new AuthProviderError("invalid_input");
+    return [true, timing.startDate, timing.endDate ?? null, null, null, null, null, null, null, null];
+  }
+  if (timing.kind === "timed") {
+    if (!onlyKeys(timing, ["kind", "startLocal", "endLocal", "timeZone", "startOffsetMinutes", "endOffsetMinutes"]) ||
+      typeof timing.startLocal !== "string" || typeof timing.timeZone !== "string" ||
+      (timing.endOffsetMinutes !== undefined && timing.endLocal === undefined) ||
+      (timing.endLocal !== undefined && typeof timing.endLocal !== "string") ||
+      (timing.startOffsetMinutes !== undefined && typeof timing.startOffsetMinutes !== "number") ||
+      (timing.endOffsetMinutes !== undefined && typeof timing.endOffsetMinutes !== "number"))
+      throw new AuthProviderError("invalid_input");
+    try {
+      const start = resolveLocalDateTime(timing.startLocal, timing.timeZone, timing.startOffsetMinutes);
+      const end = timing.endLocal === undefined ? null :
+        resolveLocalDateTime(timing.endLocal, timing.timeZone, timing.endOffsetMinutes);
+      if (end && Date.parse(end.instant) <= Date.parse(start.instant))
+        throw new InvalidCalendarTimeError();
+      return [
+        false, start.local.slice(0, 10), null, timing.timeZone, start.local, start.instant,
+        start.offsetMinutes, end?.local ?? null, end?.instant ?? null, end?.offsetMinutes ?? null,
+      ];
+    } catch {
+      throw new AuthProviderError("invalid_input");
+    }
+  }
+  throw new AuthProviderError("invalid_input");
+}
+
+function decodeSourceProposal(value: unknown): CalendarSourceSchedule | null {
+  if (!Array.isArray(value) || value.length !== 10) return null;
+  const nullableNumber = (item: unknown) => item === null || item === undefined ? null : Number(item);
+  return {
+    is_all_day: Boolean(value[0]),
+    start_date: String(value[1]),
+    end_date: value[2] == null ? null : String(value[2]),
+    time_zone: value[3] == null ? null : String(value[3]),
+    start_local: value[4] == null ? null : String(value[4]),
+    start_at: value[5] == null ? null : String(value[5]),
+    start_offset_minutes: nullableNumber(value[6]),
+    end_local: value[7] == null ? null : String(value[7]),
+    end_at: value[8] == null ? null : String(value[8]),
+    end_offset_minutes: nullableNumber(value[9]),
+  };
+}
+
+function decodeSourceReview(value: unknown): CalendarSourceReview | null {
+  if (!object(value)) return null;
+  const nullableNumber = (item: unknown) => item === null || item === undefined ? null : Number(item);
+  return {
+    state: value.state as CalendarSourceReview["state"],
+    link_version: Number(value.linkVersion),
+    event_version: Number(value.eventVersion),
+    source_version: Number(value.sourceVersion),
+    last_confirmed_event_version: nullableNumber(value.lastConfirmedEventVersion),
+    last_confirmed_source_version: nullableNumber(value.lastConfirmedSourceVersion),
+    proposal: decodeSourceProposal(value.proposal),
+    proposal_stale: value.proposalStale === true,
+    can_propose: value.canPropose === true,
+    can_resolve: value.canResolve === true,
+  };
 }
 
 function mapCalendarError(error: unknown): never {
@@ -468,42 +568,7 @@ export class CoupleCalendarService {
       !object(input.timing)
     ) throw new AuthProviderError("invalid_input");
 
-    const timing = input.timing;
-    let parameters: [
-      boolean, string, string | null, string | null, string | null, string | null,
-      number | null, string | null, string | null, number | null,
-    ];
-    if (timing.kind === "all_day") {
-      if (!onlyKeys(timing, ["kind", "startDate", "endDate"]) ||
-        !validDate(timing.startDate) ||
-        (timing.endDate !== undefined && (!validDate(timing.endDate) || timing.endDate < timing.startDate)))
-        throw new AuthProviderError("invalid_input");
-      parameters = [true, timing.startDate, timing.endDate ?? null, null, null, null, null, null, null, null];
-    } else if (timing.kind === "timed") {
-      if (!onlyKeys(timing, ["kind", "startLocal", "endLocal", "timeZone", "startOffsetMinutes", "endOffsetMinutes"]) ||
-        typeof timing.startLocal !== "string" || typeof timing.timeZone !== "string" ||
-        (timing.endOffsetMinutes !== undefined && timing.endLocal === undefined) ||
-        (timing.endLocal !== undefined && typeof timing.endLocal !== "string") ||
-        (timing.startOffsetMinutes !== undefined && typeof timing.startOffsetMinutes !== "number") ||
-        (timing.endOffsetMinutes !== undefined && typeof timing.endOffsetMinutes !== "number"))
-        throw new AuthProviderError("invalid_input");
-      try {
-        const start = resolveLocalDateTime(timing.startLocal, timing.timeZone, timing.startOffsetMinutes);
-        const end = timing.endLocal === undefined ? null :
-          resolveLocalDateTime(timing.endLocal, timing.timeZone, timing.endOffsetMinutes);
-        if (end && Date.parse(end.instant) <= Date.parse(start.instant))
-          throw new InvalidCalendarTimeError();
-        parameters = [
-          false, start.local.slice(0, 10), null, timing.timeZone, start.local, start.instant,
-          start.offsetMinutes, end?.local ?? null, end?.instant ?? null, end?.offsetMinutes ?? null,
-        ];
-      } catch {
-        throw new AuthProviderError("invalid_input");
-      }
-    } else {
-      throw new AuthProviderError("invalid_input");
-    }
-
+    const parameters = parseEventTiming(input.timing);
     try {
       const result = await this.db.query<{ version: string | number }>(
         `SELECT app_internal.edit_calendar_event(
@@ -895,16 +960,35 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
           "SELECT recurrence_rule,app_internal.calendar_rule_segments($1,$3) AS rule_segments FROM app_internal.list_calendar_event_recurrence($1,$2::date,$2::date) WHERE event_id=$3",
           [tokenHash, event.start_date, event.id],
         ),
-        this.db.query<CalendarEventSourceLink>(
+        this.db.query<{
+          link_id: string;
+          source_module: CalendarEventSourceLink["source_module"];
+          scope: CalendarEventSourceLink["scope"];
+          occurrence_key: string | null;
+          state: CalendarEventSourceLink["state"];
+          version: string;
+          can_unlink: boolean;
+          review: unknown;
+        }>(
           `SELECT link_id,source_module,scope,occurrence_key::text AS occurrence_key,state,version,
-              app_internal.can_unlink_event_source($1,$2,link_id) AS can_unlink
+              app_internal.can_unlink_event_source($1,$2,link_id) AS can_unlink,
+              app_internal.calendar_source_review($1,$2,link_id) AS review
             FROM app_internal.list_calendar_event_sources($1,$2)`,
           [tokenHash, eventId],
         ),
       ]);
       return {
         ...event,
-        source_links: links.rows,
+        source_links: links.rows.map((row) => ({
+          link_id: row.link_id,
+          source_module: row.source_module,
+          scope: row.scope,
+          occurrence_key: row.occurrence_key,
+          state: row.state,
+          version: row.version,
+          can_unlink: row.can_unlink,
+          review: decodeSourceReview(row.review),
+        })),
         ...(recurrence.rows[0] ? { recurrence_rule: recurrence.rows[0].recurrence_rule,
           series_start: event.start_date, rule_segments: recurrence.rows[0].rule_segments,
           series_start_local: event.start_local, series_end_local: event.end_local,
@@ -1026,6 +1110,53 @@ async cancelEvent(session: string, eventId: string, input: unknown): Promise<{ v
       );
       if (!result.rows[0]?.version) throw new AuthProviderError("denied");
       return { version: Number(result.rows[0].version) };
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
+  async sourceSchedule(session: string, eventId: string, linkId: string): Promise<{ review: CalendarSourceReview }> {
+    if (!uuid(eventId) || !uuid(linkId)) throw new AuthProviderError("invalid_input");
+    try {
+      const result = await this.db.query<{ review: unknown }>(
+        "SELECT app_internal.calendar_source_review($1,$2,$3) AS review",
+        [sessionDigest(session), eventId, linkId],
+      );
+      const review = decodeSourceReview(result.rows[0]?.review);
+      if (!review) throw new AuthProviderError("denied");
+      return { review };
+    } catch (error) {
+      mapCalendarError(error);
+    }
+  }
+
+  async syncSourceSchedule(session: string, eventId: string, linkId: string, input: unknown) {
+    if (!uuid(eventId) || !uuid(linkId) || !object(input)) throw new AuthProviderError("invalid_input");
+    const action = input.action;
+    if (typeof action !== "string" || !["propose", "apply", "keep", "confirm"].includes(action))
+      throw new AuthProviderError("invalid_input");
+    const keys = ["commandId", "action", "eventVersion", "linkVersion", "sourceVersion"];
+    if (!onlyKeys(input, action === "propose" ? [...keys, "timing"] : keys) ||
+      !uuid(input.commandId) ||
+      [input.eventVersion, input.linkVersion, input.sourceVersion].some((value) =>
+        typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) ||
+      (action === "propose" ? !("timing" in input) : "timing" in input))
+      throw new AuthProviderError("invalid_input");
+    const schedule = action === "propose" ? parseEventTiming(input.timing) : null;
+    try {
+      const result = await this.db.query<{ result: Record<string, unknown> }>(
+        "SELECT app_internal.sync_calendar_source_time($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) AS result",
+        [sessionDigest(session), input.commandId, eventId, linkId, input.eventVersion, input.linkVersion,
+          input.sourceVersion, action, schedule ? JSON.stringify(schedule) : null],
+      );
+      const row = result.rows[0]?.result;
+      if (!row) throw new AuthProviderError("unavailable");
+      return {
+        state: String(row.state),
+        outcome: String(row.outcome),
+        version: Number(row.version),
+        eventVersion: Number(row.eventVersion),
+      };
     } catch (error) {
       mapCalendarError(error);
     }

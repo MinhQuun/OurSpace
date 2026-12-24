@@ -21,6 +21,11 @@ const actions: Record<string, string> = {
   "calendar.event.occurrence_scope": "Dời hoặc hủy lịch lặp",
   "calendar.source.link": "Gắn liên kết nguồn",
   "calendar.source.unlink": "Gỡ liên kết nguồn",
+  "calendar.source.schedule.applied": "Áp dụng giờ đề xuất từ nguồn",
+  "calendar.source.schedule.conflict": "Phát hiện xung đột giờ với nguồn",
+  "calendar.source.schedule.kept": "Giữ giờ sự kiện, từ chối thay đổi nguồn",
+  "calendar.source.schedule.confirmed": "Nguồn xác nhận giờ sự kiện",
+  "calendar.source.schedule.pending": "Sự kiện đổi giờ, chờ nguồn đồng bộ",
 };
 const fields: Record<string, string> = {
   title: "tiêu đề", category: "loại", description: "mô tả", status: "trạng thái",

@@ -52,6 +52,8 @@ GRANT EXECUTE ON FUNCTION app_internal.read_calendar_preferences(text),\n    app
     app_internal.link_calendar_source(text,uuid,uuid,uuid,text,text,date,bigint,bigint),
     app_internal.can_unlink_event_source(text,uuid,uuid),
     app_internal.unlink_calendar_source(text,uuid,uuid,uuid,bigint),
+    app_internal.calendar_source_review(text,uuid,uuid),
+    app_internal.sync_calendar_source_time(text,uuid,uuid,uuid,bigint,bigint,bigint,text,jsonb),
     app_internal.trash_calendar_event(text,uuid,uuid,bigint,text,boolean),
     app_internal.read_calendar_event_detail(text,uuid),
     app_internal.invite_calendar_participant(text,uuid,uuid,boolean),
