@@ -728,6 +728,42 @@ class PlacesIntegrationTests(unittest.TestCase):
         self.assertEqual(self.read()['count'], 6)
         self.assertEqual(self.read('b')['count'], 3)
 
+    def test_m03_media_and_diary_references(self):
+        place=self.place()
+        self.write('grant',id=place,version=1,role='viewer',confirmed=True)
+        visit=self.write('visit',place=place,date='2026-01-01',visibility='shared',
+                         role='viewer',confirmed=True)
+        media=key()
+        self.query(f"""BEGIN;
+          INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ('{media}','M02','media','{self.a}');
+          INSERT INTO media_library.media(id,title,mime_type,uploaded_by)
+            VALUES ('{media}','Garden photo','image/jpeg','{self.a}');
+          COMMIT;""")
+        fields=dict(target=visit,kind='visit',confirmed=True)
+        self.deny(self.write,'media.attach',media=media,**fields)
+        self.query(f"SELECT app_internal.share_media(repeat('a',64),gen_random_uuid(),'{media}','{self.b}','{self.space}','share_existing',1,true)")
+        grant=self.query(f"SELECT id FROM account_platform.resource_grants WHERE resource_id='{media}' AND grantee_id='{self.b}' AND revoked_at IS NULL")
+        place_usage=self.write('media.attach',target=place,kind='place',confirmed=True,media=media)
+        self.write('media.cover',target=place,kind='place',confirmed=True,usage=place_usage)
+        self.assertTrue(self.read(view='references',target=place,kind='place')['media'][0]['cover'])
+        cmd=key()
+        usage=self.write('media.attach',cmd=cmd,media=media,**fields)
+        self.assertEqual(self.write('media.attach',cmd=cmd,media=media,**fields),usage)
+        refs=lambda who='a': self.read(who,view='references',target=visit,kind='visit')
+        self.assertEqual(refs('b')['media'][0]['title'],'Garden photo')
+        self.query(f"SELECT app_internal.revoke_resource_grant(repeat('a',64),gen_random_uuid(),'{media}','{grant}',2,true)")
+        self.assertTrue(refs('b')['media'][0]['unavailable'])
+        diary_cmd=key()
+        diary=self.write('diary.create',cmd=diary_cmd,date='2026-01-01',title='A day',body='Notes',**fields)
+        self.assertEqual(self.write('diary.create',cmd=diary_cmd,date='2026-01-01',title='A day',body='Notes',**fields),diary)
+        self.assertEqual(refs()['diaries'][0]['id'],diary)
+        self.assertEqual(refs('b')['diaries'],[])
+        self.write('media.unlink',usage=usage,**fields)
+        self.write('diary.unlink',diary=diary,**fields)
+        self.assertEqual(refs()['media'],[])
+        self.assertEqual(refs()['diaries'],[])
+        self.assertTrue(self.query(f"SELECT id FROM photobooks.diary_entries WHERE id='{diary}'"))
+
     def test_m03_discovery_and_visible_insights(self):
         place = self.place(name='Garden', categories=['nature'], tags=['quiet'], details={'area':'District 1'})
         hidden = self.place(name='Private B', who='b')

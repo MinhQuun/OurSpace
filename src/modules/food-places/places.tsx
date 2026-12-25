@@ -11,6 +11,7 @@ import {
 } from "./directory";
 import { Editor } from "./editor";
 import { Permissions } from "./permissions";
+import { PlaceReferences } from "./references/references";
 import { Reviews } from "./reviews/reviews";
 import { FoodMenu, FoodPreferences } from "./menu/menu";
 import styles from "./places.module.css";
@@ -247,6 +248,14 @@ export function Places() {
             </button>
           )}
           <Permissions item={place} save={save} />
+          <PlaceReferences
+            key={place.id + "-references"}
+            target={place.id}
+            kind="place"
+            canEdit={
+              !place.frozen && !place.archived && place.role !== "viewer"
+            }
+          />
           <FoodPreferences key={place.id + "-preferences"} place={place.id} />
           <FoodMenu
             key={place.id + "-menu"}

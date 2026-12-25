@@ -474,3 +474,7 @@ Tại `4217c7a1`, bảng có 70 mục, gồm 56 VERIFIED_FIXED, 4 FIXED_PENDING_
 
 ### Tổng kết
 Tại `4217c7a1`, REV-0060 giữ VERIFIED_FIXED. REV-0061 đến REV-0070 còn OPEN. Mỗi bản sửa sau mốc này cần được đối chiếu với điều kiện tái hiện ở trên trước khi cập nhật trạng thái.
+
+## Stage 07 · Kiểm tra mốc 07.10
+
+Liên kết Media/Diary đã qua PostgreSQL và E2E desktop/mobile theo [báo cáo Stage 07](BuildReports/Stage-07-Food-Places.md). Mốc này không thay đổi trạng thái finding đã ghi nhận. Khôi phục Visit khi Media thiếu sẽ được kiểm tra ở 07.12.

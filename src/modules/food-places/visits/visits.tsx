@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { request, PlaceError, type Write } from "../client";
 import type { Access, Place } from "../directory";
 import { Permissions } from "../permissions";
+import { PlaceReferences } from "../references/references";
 import { Reviews } from "../reviews/reviews";
 import { FoodMenu } from "../menu/menu";
 import styles from "../places.module.css";
@@ -187,6 +188,13 @@ function VisitScreen({
               )}
               <p>{visit.notes}</p>
               <p>{visit.activity}</p>
+              <PlaceReferences
+                key={visit.id + "-references"}
+                target={visit.id}
+                kind="visit"
+                date={visit.date}
+                canEdit={!visit.frozen && visit.role !== "viewer"}
+              />
               <Reviews
                 visit={visit.id}
                 categories={

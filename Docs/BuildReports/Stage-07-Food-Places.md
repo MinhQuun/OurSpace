@@ -105,3 +105,14 @@ Source nền `12e412a4908145ecad1823ef65eabbcda6ac9de4` cùng thay đổi mốc 
 - `npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile` 28/28 trên database tổng hợp mới `ourspace_m03_144b9ff8059a4af1907c5cb088a2e32e`.
 - `npx eslint src/modules/food-places src/app/places e2e/food-places --max-warnings 0`, `npm run typecheck`, `npm run build` đạt.
 - OS-P2MZTS đóng qua Knowns. Dispatch Quality trên SHA sau push tại checkpoint chuyển nhóm tích hợp.
+
+07.09 đã push và xác minh local/remote `7775e94e6cd2cb69f2edb18e745d0bde326a43eb`. [Quality #780](https://github.com/MinhQuun/OurSpace/actions/runs/51715186875) thành công trên đúng SHA tại checkpoint chuyển nhóm tích hợp.
+
+## 07.10 · Media và Nhật ký
+
+Quality #780 đã thành công trên `7775e94e6cd2cb69f2edb18e745d0bde326a43eb` ở cả ba job. Migration 0335 dùng liên kết Media M02 và Nhật ký M01, hỗ trợ ảnh bìa Place, gỡ liên kết không xóa nguồn. Nhật ký chỉ được tạo sau xác nhận của người dùng. Khi quyền Media thay đổi, giao diện hiển thị nội dung không khả dụng.
+
+- `python scripts/integration_db.py -k test_m03_media_and_diary_references` đạt 1/1, gồm từ chối nguồn riêng, thu hồi, retry, gỡ liên kết và giữ Nhật ký.
+- `npm run typecheck`, lint phạm vi M03 và `npm run build` đạt.
+- `npx playwright test --config playwright.media.config.ts e2e/food-places/references.spec.ts --project=desktop --project=mobile` đạt 2/2 trên database tổng hợp ` ourspace_m03_1798173999953 `.
+- OS-R3PBVK hoàn tất qua Knowns. SHA sau push ghi tại mốc tiếp theo.
