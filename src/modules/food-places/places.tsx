@@ -12,6 +12,8 @@ import {
 import { Editor } from "./editor";
 import { Permissions } from "./permissions";
 import { PlaceReferences } from "./references/references";
+import { TripExpenseLinks } from "./references/trip-expense";
+import { TrashAction } from "./references/trash-action";
 import { Reviews } from "./reviews/reviews";
 import { FoodMenu, FoodPreferences } from "./menu/menu";
 import styles from "./places.module.css";
@@ -118,8 +120,13 @@ export function Places() {
         { ...fields, commandId: pending.current.id },
       );
       pending.current = null;
-      if (open) history.pushState(null, "", "/places?id=" + result.id);
-      await load(open ? result.id : place?.id);
+      if (fields.op === "place.trash") {
+        history.pushState(null, "", "/places");
+        await load();
+      } else {
+        if (open) history.pushState(null, "", "/places?id=" + result.id);
+        await load(open ? result.id : place?.id);
+      }
       return result.id;
     } catch (e) {
       if (e instanceof PlaceError && [401, 403].includes(e.status)) {
@@ -160,6 +167,7 @@ export function Places() {
               <Link href="/places/plans">Kế hoạch hẹn</Link>
               <Link href="/places/visits">Lần ghé</Link>
               <Link href="/places/discover">Tìm, chọn và thống kê</Link>
+              <Link href="/places/portability">Sao lưu và xuất M03</Link>
             </>
           )}
           {!loading && !editor && !place && (
@@ -247,6 +255,20 @@ export function Places() {
               {place.archived ? "Đưa về danh sách" : "Lưu trữ"}
             </button>
           )}
+          {!place.frozen && place.role === "owner" && (
+            <TrashAction
+              target={place.id}
+              kind="place"
+              onConfirm={() =>
+                save({
+                  op: "place.trash",
+                  id: place.id,
+                  version: place.version,
+                  confirmed: true,
+                })
+              }
+            />
+          )}
           <Permissions item={place} save={save} />
           <PlaceReferences
             key={place.id + "-references"}
@@ -255,6 +277,12 @@ export function Places() {
             canEdit={
               !place.frozen && !place.archived && place.role !== "viewer"
             }
+          />
+          <TripExpenseLinks
+            key={place.id + "-trip"}
+            target={place.id}
+            kind="place"
+            canEdit={!place.archived}
           />
           <FoodPreferences key={place.id + "-preferences"} place={place.id} />
           <FoodMenu

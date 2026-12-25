@@ -116,3 +116,26 @@ Quality #780 đã thành công trên `7775e94e6cd2cb69f2edb18e745d0bde326a43eb` 
 - `npm run typecheck`, lint phạm vi M03 và `npm run build` đạt.
 - `npx playwright test --config playwright.media.config.ts e2e/food-places/references.spec.ts --project=desktop --project=mobile` đạt 2/2 trên database tổng hợp ` ourspace_m03_1798173999953 `.
 - OS-R3PBVK hoàn tất qua Knowns. SHA sau push ghi tại mốc tiếp theo.
+
+07.10 đã push và xác minh local/remote `a3d83e4b9f8ed8d5e7d16a893f82500764610bf9`.
+
+## 07.11 · Trip Stop và chi phí Visit
+
+Migration 0336 thêm hợp đồng tích hợp giới hạn ở Trip Stop M04 và Expense M07. Stop dùng Place ID hiện có và không tạo Visit. M07 giữ Expense, Payment, Allocation và nguồn liên kết. Luồng tạo xác nhận khoản cá nhân do chính người dùng thanh toán; khoản khác cần quy trình xác nhận của M07. Visit chỉ hiển thị khoản confirmed được xem và tổng riêng theo tiền tệ. Gỡ liên kết giữ Expense.
+
+- `python scripts/integration_db.py -k test_m03_trip_and_expense_references` đạt 1/1, gồm lỗi khi ghi Expense, giữ Visit, thử lại và giới hạn hiển thị.
+- Checkpoint chuyển nhóm `npm test` 375/375, `npm run test:requirements` 18/18, `python scripts/integration_db.py -k test_m03 -k test_m05_add_to_calendar -k test_m05_source_link` 19/19.
+- `npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile` 32/32 trên database tổng hợp `ourspace_m03_1798174810220`. Kiểm tra mất phản hồi sau khi M07 lưu rồi thử lại.
+- Lint phạm vi M03, `npm run typecheck` và `npm run build` đạt. OS-4X0Z0A đóng qua Knowns. SHA sau push ghi tại mốc tiếp theo.
+
+07.11 đã push và xác minh local/remote `4939117298bc786585b8f2f74157089ad782a622`.
+
+## 07.12 · Thùng rác và dữ liệu di chuyển
+
+Migration 0337 đưa Place, Visit và Collection vào Thùng rác chung 30 ngày. Xem tác động theo liên kết được phép xem trước khi xác nhận. Khôi phục giữ ID và liên kết còn hợp lệ, giữ nguyên quyền hiện tại. Xóa vĩnh viễn giữ định danh tham chiếu đã vô hiệu hóa và dọn nội dung thuộc M03, không xóa nguồn độc lập.
+
+Migration 0338 thêm bản sao lưu và xuất M03 theo phạm vi cá nhân hoặc chia sẻ vào các bảng job chung M10. Bản tải kiểm tra quyền hiện tại. Phục hồi chỉ bổ sung dữ liệu M03 còn thiếu của người sở hữu, giữ dữ liệu và quyền hiện tại, báo Media thiếu và quyền cũ chưa cấp lại. Nguồn M02/M01/M05/M04/M07 không được tạo bản sao.
+
+- `python scripts/integration_db.py -k test_m03 -k test_m05_add_to_calendar -k test_m05_source_link` đạt 21/21. Kiểm tra `test_m03_portability_isolated_restore` dùng database bản sao biệt lập, phục hồi ID và quan hệ, giữ quyền còn hiệu lực, không cấp lại quyền đã thu hồi, báo Media thiếu. `test_m03_trash_restore_and_missing_media` kiểm tra 30 ngày và xóa không dây chuyền.
+- `npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile` đạt 34/34 trên database tổng hợp mới `ourspace_m03_1798176689702`.
+- Lint phạm vi M03, `npm run typecheck`, `npm run build` đạt. OS-V5F2EN đóng qua Knowns. SHA sau push ghi tại mốc tiếp theo.
