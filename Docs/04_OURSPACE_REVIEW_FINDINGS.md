@@ -4,7 +4,7 @@
 
 **Đã rà 64/64 commit trên `master` sau `bde3aa8e` đến hết `4217c7a1`.** Đã sửa local REV-0061–0070, đã review lại REV-0069. **70 mục · 57 VERIFIED_FIXED · 13 FIXED_PENDING_REVIEW · 0 OPEN.** [Bảng trạng thái](#hồ-sơ-finding-hiện-hành) · [Đối chiếu từng commit](#đối-chiếu-64-commit).
 
-Stage 07 có REV-0056–0060 VERIFIED_FIXED sau khi `directory_review` kiểm tra lại. [REV-0069](#rev-0069) đã được coordinate_review xác nhận với trường hợp hai chuỗi tọa độ có cùng giá trị. 07.04 Date Plan đã đóng OS-HFZW97 với bằng chứng PostgreSQL và Playwright hai thiết bị; chưa phát sinh finding mới. [Hồ sơ](ReviewFindings/History/2026-12-24.md) · [Kiểm kê M03](ReviewFindings/Stage-07-P0-Gap-Audit.md).
+Stage 07 có REV-0056–0060 VERIFIED_FIXED sau khi `directory_review` kiểm tra lại. [REV-0069](#rev-0069) đã được coordinate_review xác nhận với trường hợp hai chuỗi tọa độ có cùng giá trị. 07.04 Date Plan đã đóng OS-HFZW97 với bằng chứng PostgreSQL và Playwright hai thiết bị. 07.05 vòng đời Plan và DEC-05 đã đóng OS-JBE1ZV với bằng chứng PostgreSQL, desktop và Pixel 7; chưa phát sinh finding mới. [Hồ sơ](ReviewFindings/History/2026-12-24.md) · [Kiểm kê M03](ReviewFindings/Stage-07-P0-Gap-Audit.md).
 
 **Mốc nghiệm thu 06.42 · Stage 06 DONE** · [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) đã qua 40 bước trên `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183`. Tại mốc này Knowns ghi nhận 22/22 task và 89/89 tiêu chí hoàn tất. Cả 19 mục REV-0037–0055 đạt VERIFIED_FIXED. Lượt rà lại sau đó ghi nhận thêm 9 mục thuộc Stage 06, gồm REV-0061–0068 và REV-0070.
 

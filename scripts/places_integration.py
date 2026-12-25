@@ -321,6 +321,258 @@ class PlacesIntegrationTests(unittest.TestCase):
             f"SELECT count(*) FROM couple_calendar.event_source_links "
             f"WHERE source_resource_id='{retried}' AND state='linked'"), '1')
 
+    def test_m03_plan_postpone_complete_and_past_time(self):
+        place = self.place(name='Lifecycle place')
+        wishlist = self.write('list.create', name='Lifecycle wishlist', wishlist=True)
+        self.write('list.add', id=wishlist, version=1, places=[place])
+        plan = self.plan(place=place, name='Lifecycle plan', notes='Bring flowers',
+                         budget=300000, collection=wishlist, proposePartner=True)
+        self.write('plan.postpone', id=plan, version=1)
+        postponed = self.plan_detail(target=plan)
+        self.assertEqual(postponed['status'], 'postponed')
+        self.assertEqual(postponed['version'], 2)
+        self.assertEqual(postponed['place']['id'], place)
+        self.assertEqual(postponed['notes'], 'Bring flowers')
+        self.assertEqual(postponed['budget'], 300000)
+        self.assertEqual(postponed['collection']['id'], wishlist)
+        self.assertEqual([(p['role'], p['state']) for p in postponed['participants']],
+                         [('creator', 'confirmed'), ('partner', 'proposed')])
+        self.assertEqual(postponed['lastTransition']['action'], 'postpone')
+        self.assertIsNone(postponed['calendar'])
+
+        first = self.schedule('2027-04-01T19:00')
+        self.write('plan.schedule', id=plan, version=2, schedule=first)
+        scheduled = self.plan_detail(target=plan)
+        event = scheduled['calendar']['id']
+        self.assertEqual((scheduled['status'], scheduled['calendar']['linkState']),
+                         ('scheduled', 'linked'))
+
+        self.write('plan.postpone', id=plan, version=scheduled['version'])
+        kept = self.plan_detail(target=plan)
+        self.assertEqual(kept['status'], 'postponed')
+        self.assertEqual(kept['lastTransition']['eventOutcome'], 'kept')
+        self.assertEqual(kept['calendar']['id'], event)
+        self.assertEqual(kept['calendar']['status'], 'confirmed')
+
+        second = self.schedule('2027-04-03T18:30')
+        self.write('plan.schedule', id=plan, version=kept['version'], schedule=second)
+        moved = self.plan_detail(target=plan)
+        self.assertEqual((moved['status'], moved['calendar']['id']),
+                         ('scheduled', event))
+        self.assertEqual(moved['calendar']['startLocal'], '2027-04-03T18:30:00')
+        self.assertEqual(self.query(
+            f"SELECT count(*) FROM couple_calendar.events WHERE owner_id='{self.a}'"), '1')
+
+        # A past planned time never becomes Completed automatically.
+        self.write('plan.schedule', id=plan, version=moved['version'],
+                   schedule=self.schedule('2020-01-01T19:00'))
+        past = self.plan_detail(target=plan)
+        self.assertEqual(past['status'], 'scheduled')
+        self.assertEqual(past['calendar']['status'], 'confirmed')
+        self.deny(self.write, 'plan.postpone', id=plan, version=past['version'] - 1)
+        self.deny(self.write, 'plan.complete', id=plan, version=past['version'])
+        self.write('plan.complete', id=plan, version=past['version'], confirmed=True)
+        completed = self.plan_detail(target=plan)
+        self.assertEqual(completed['status'], 'completed')
+        self.assertEqual(completed['lastTransition']['action'], 'complete')
+        self.assertFalse(completed['lastTransition']['visitCreated'])
+        self.assertFalse(completed['lastTransition']['reviewCreated'])
+        self.assertEqual(completed['calendar']['id'], event)
+        self.assertEqual(completed['calendar']['status'], 'confirmed')
+        self.deny(self.write, 'plan.schedule', id=plan, version=completed['version'],
+                  schedule=first)
+        self.deny(self.write, 'plan.postpone', id=plan, version=completed['version'])
+        self.deny(self.write, 'plan.complete', id=plan, version=completed['version'],
+                  confirmed=True)
+        self.deny(self.write, 'plan.cancel', id=plan, version=completed['version'],
+                  confirmed=True, choice='cancel_source_keep_event')
+        self.assertEqual(self.plan_detail(target=plan)['place']['id'], place)
+        self.assertEqual(len(self.read(view='collections', collection=wishlist)['entries']), 1)
+        self.assertEqual(self.query(
+            f"SELECT count(*) FROM couple_calendar.events WHERE owner_id='{self.a}'"), '1')
+
+    def test_m03_plan_cancel_dec05_choices(self):
+        place = self.place(name='Cancel place')
+        wishlist = self.write('list.create', name='Cancel wishlist', wishlist=True)
+        self.write('list.add', id=wishlist, version=1, places=[place])
+
+        keep = self.plan(place=place, name='Keep event')
+        self.write('plan.schedule', id=keep, version=1,
+                   schedule=self.schedule('2027-05-01T19:00'))
+        keep_row = self.plan_detail(target=keep)
+        elevated = self.plan_detail(target=keep)
+        self.deny(self.write, 'plan.cancel', id=keep, version=keep_row['version'],
+                  choice='cancel_source_keep_event')
+        self.deny(self.write, 'plan.cancel', id=keep, version=elevated['version'],
+                  confirmed=True)
+        self.deny(self.write, 'plan.cancel', id=keep, version=elevated['version'],
+                  confirmed=True, choice='unknown')
+        self.deny(self.write, 'plan.cancel', id=keep, version=1,
+                  confirmed=True, choice='cancel_source_keep_event')
+        keep_event = elevated['calendar']['id']
+        command = key()
+        self.write('plan.cancel', id=keep, version=elevated['version'], confirmed=True,
+                   choice='cancel_source_keep_event', cmd=command)
+        cancelled = self.plan_detail(target=keep)
+        self.assertEqual(cancelled['status'], 'cancelled')
+        self.assertEqual(cancelled['lastTransition']['choice'], 'cancel_source_keep_event')
+        self.assertEqual(cancelled['lastTransition']['eventOutcome'], 'kept')
+        self.assertEqual(cancelled['lastTransition']['linkOutcome'], 'unlinked')
+        self.assertIsNone(cancelled['calendar'])
+        self.assertEqual(self.query(
+            f"SELECT status FROM couple_calendar.events WHERE id='{keep_event}'"), 'confirmed')
+        self.assertEqual(self.query(
+            f"SELECT state FROM couple_calendar.event_source_links "
+            f"WHERE source_resource_id='{keep}' ORDER BY created_at DESC LIMIT 1"), 'unlinked')
+        self.assertEqual(self.write('plan.cancel', id=keep, version=elevated['version'],
+                                    confirmed=True, choice='cancel_source_keep_event',
+                                    cmd=command), keep)
+        replay = self.plan_detail(target=keep)
+        self.assertEqual(replay['version'], cancelled['version'])
+        self.assertEqual(self.query(
+            f"SELECT count(*) FROM couple_calendar.events WHERE owner_id='{self.a}'"), '1')
+
+        both = self.plan(place=place, name='Cancel both')
+        self.write('plan.schedule', id=both, version=1,
+                   schedule=self.schedule('2027-05-02T19:00'))
+        both_detail = self.plan_detail(target=both)
+        both_event = both_detail['calendar']['id']
+        self.write('plan.cancel', id=both, version=both_detail['version'], confirmed=True,
+                   choice='cancel_source_cancel_event')
+        both_cancelled = self.plan_detail(target=both)
+        self.assertEqual(both_cancelled['status'], 'cancelled')
+        self.assertEqual(both_cancelled['lastTransition']['eventOutcome'], 'cancelled')
+        self.assertEqual(both_cancelled['lastTransition']['linkOutcome'], 'unlinked')
+        self.assertEqual(self.query(
+            f"SELECT status FROM couple_calendar.events WHERE id='{both_event}'"), 'cancelled')
+        self.assertEqual(self.query(
+            f"SELECT state FROM couple_calendar.event_source_links "
+            f"WHERE source_resource_id='{both}' ORDER BY created_at DESC LIMIT 1"), 'unlinked')
+
+        event_only = self.plan(place=place, name='Event only')
+        self.write('plan.schedule', id=event_only, version=1,
+                   schedule=self.schedule('2027-05-03T19:00'))
+        event_only_detail = self.plan_detail(target=event_only)
+        event_only_event = event_only_detail['calendar']['id']
+        self.write('plan.cancel', id=event_only, version=event_only_detail['version'],
+                   confirmed=True, choice='keep_source_cancel_event')
+        kept_source = self.plan_detail(target=event_only)
+        self.assertEqual(kept_source['status'], 'scheduled')
+        self.assertEqual(kept_source['lastTransition']['action'], 'cancel-event')
+        self.assertEqual(kept_source['lastTransition']['eventOutcome'], 'cancelled')
+        self.assertIsNone(kept_source['calendar'])
+        self.assertEqual(self.query(
+            f"SELECT status FROM couple_calendar.events WHERE id='{event_only_event}'"),
+            'cancelled')
+        replacement = self.write('plan.schedule', id=event_only,
+                                 version=kept_source['version'],
+                                 schedule=self.schedule('2027-05-04T19:00'))
+        rescheduled = self.plan_detail(target=replacement)
+        self.assertEqual(rescheduled['status'], 'scheduled')
+        self.assertNotEqual(rescheduled['calendar']['id'], event_only_event)
+        self.assertEqual(rescheduled['calendar']['startLocal'], '2027-05-04T19:00:00')
+
+        idea = self.plan(place=place, name='No event')
+        idea_detail = self.plan_detail(target=idea)
+        self.deny(self.write, 'plan.cancel', id=idea, version=idea_detail['version'],
+                  confirmed=True, choice='keep_source_cancel_event')
+        self.write('plan.cancel', id=idea, version=idea_detail['version'],
+                   confirmed=True, choice='cancel_source_keep_event')
+        idea_cancelled = self.plan_detail(target=idea)
+        self.assertEqual(idea_cancelled['status'], 'cancelled')
+        self.assertEqual(idea_cancelled['lastTransition']['eventOutcome'], 'none')
+        self.assertEqual(len(self.read(view='collections', collection=wishlist)['entries']), 1)
+        self.assertEqual(self.query(
+            f"SELECT count(*) FROM couple_calendar.events WHERE owner_id='{self.a}'"), '4')
+
+    def test_m03_plan_unavailable_lifecycle_acl_and_freeze(self):
+        place = self.place(name='Shared lifecycle place')
+        shared = self.plan(place=place, name='Shared lifecycle', visibility='shared',
+                           role='editor', confirmed=True)
+        b_view = self.plan_detail('b', shared)
+        self.write('plan.schedule', 'b', id=shared, version=b_view['version'],
+                   schedule=self.schedule('2027-06-01T19:00'))
+        a_view = self.plan_detail('a', shared)
+        self.assertEqual(a_view['calendar'], {'unavailable': True})
+        self.deny(self.write, 'plan.schedule', 'a', id=shared,
+                  version=a_view['version'], schedule=self.schedule('2027-06-02T19:00'))
+        self.assertEqual(self.query(
+            f"SELECT count(*) FROM couple_calendar.event_source_links "
+            f"WHERE source_resource_id='{shared}' AND state='linked'"), '1')
+        self.write('plan.cancel', 'a', id=shared, version=a_view['version'],
+                   confirmed=True, choice='cancel_source_cancel_event')
+        cancelled = self.plan_detail('a', shared)
+        self.assertEqual(cancelled['status'], 'cancelled')
+        self.assertEqual(cancelled['lastTransition']['eventOutcome'], 'unavailable')
+        self.assertEqual(cancelled['lastTransition']['linkOutcome'], 'unavailable')
+        self.assertIsNone(cancelled['calendar'])
+        event_row = self.query(
+            f"SELECT e.status,l.state FROM couple_calendar.event_source_links l "
+            f"JOIN couple_calendar.events e ON e.id=l.event_id "
+            f"WHERE l.source_resource_id='{shared}' ORDER BY l.created_at DESC LIMIT 1")
+        self.assertEqual(event_row, 'confirmed|unavailable')
+
+        viewer_shared = self.plan(place=place, name='Viewer event', visibility='shared',
+                                  role='editor', confirmed=True)
+        self.write('plan.schedule', 'b', id=viewer_shared,
+                   version=self.plan_detail('b', viewer_shared)['version'],
+                   schedule=self.schedule('2027-06-03T19:00'))
+        shared_event = self.plan_detail('b', viewer_shared)['calendar']['id']
+        self.query(f"""INSERT INTO account_platform.resource_grants
+          (id,resource_id,granted_by,grantee_id,space_id,role)
+          VALUES ('{key()}','{shared_event}','{self.b}','{self.a}','{self.space}','viewer')""")
+        visible = self.plan_detail('a', viewer_shared)
+        self.assertEqual(visible['calendar']['id'], shared_event)
+        self.assertFalse(visible['calendar']['canCancel'])
+        self.deny(self.write, 'plan.cancel', 'a', id=viewer_shared,
+                  version=visible['version'], confirmed=True,
+                  choice='keep_source_cancel_event')
+        self.write('plan.cancel', 'a', id=viewer_shared, version=visible['version'],
+                   confirmed=True, choice='cancel_source_cancel_event')
+        denied = self.plan_detail('a', viewer_shared)
+        self.assertEqual(denied['status'], 'cancelled')
+        self.assertEqual(denied['lastTransition']['eventOutcome'], 'denied')
+        self.assertEqual(denied['lastTransition']['linkOutcome'], 'unlinked')
+        self.assertEqual(self.query(
+            f"SELECT status FROM couple_calendar.events WHERE id='{shared_event}'"),
+            'confirmed')
+
+        viewer_plan = self.plan(place=place, name='Viewer plan', visibility='shared',
+                                role='viewer', confirmed=True)
+        viewer_plan_detail = self.plan_detail('b', viewer_plan)
+        self.deny(self.write, 'plan.postpone', 'b', id=viewer_plan,
+                  version=viewer_plan_detail['version'])
+        self.deny(self.write, 'plan.cancel', 'b', id=viewer_plan,
+                  version=viewer_plan_detail['version'], confirmed=True,
+                  choice='cancel_source_keep_event')
+
+        frozen_plan = self.plan(place=place, name='Frozen lifecycle',
+                                visibility='shared', role='editor', confirmed=True)
+        frozen_start = self.plan_detail(target=frozen_plan)
+        self.write('plan.schedule', id=frozen_plan, version=frozen_start['version'],
+                   schedule=self.schedule('2027-06-05T19:00'))
+        frozen_detail = self.plan_detail(target=frozen_plan)
+        frozen_event = frozen_detail['calendar']['id']
+        self.query(f"""BEGIN;
+          INSERT INTO account_platform.space_disconnects(space_id,initiated_by)
+            VALUES ('{self.space}','{self.a}');
+          UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{self.space}';
+          UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{self.space}';
+          COMMIT;""")
+        for op, fields in [
+            ('plan.postpone', dict()),
+            ('plan.complete', dict(confirmed=True)),
+            ('plan.cancel', dict(confirmed=True, choice='cancel_source_keep_event')),
+        ]:
+            self.deny(self.write, op, id=frozen_plan, version=frozen_detail['version'], **fields)
+        self.assertEqual(self.query(
+            f"SELECT status FROM food_places.date_plans WHERE id='{frozen_plan}'"), 'scheduled')
+        self.assertEqual(self.query(
+            f"SELECT status FROM couple_calendar.events WHERE id='{frozen_event}'"), 'confirmed')
+        self.assertEqual(self.query(
+            f"SELECT state FROM couple_calendar.event_source_links "
+            f"WHERE source_resource_id='{frozen_plan}' AND state='linked'"), 'linked')
+
     def test_m03_plan_permissions_and_freeze(self):
         place = self.place(name='Frozen place')
         private = self.plan(place=place)

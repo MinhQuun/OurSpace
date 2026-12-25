@@ -1,11 +1,7 @@
 import type { Access } from "../directory";
 
 export type PlanStatus =
-  | "idea"
-  | "scheduled"
-  | "postponed"
-  | "completed"
-  | "cancelled";
+  "idea" | "scheduled" | "postponed" | "completed" | "cancelled";
 
 export type PlanPlace =
   | {
@@ -62,6 +58,17 @@ export type PlanCalendarEvent = {
   linkVersion: number;
   linkState: "linked" | "pending_sync" | "conflict";
   review: PlanCalendarReview | null;
+  canCancel: boolean;
+};
+
+export type PlanTransition = {
+  action?: string;
+  choice?: string;
+  eventOutcome?: string;
+  linkOutcome?: string;
+  visitCreated?: boolean;
+  reviewCreated?: boolean;
+  at?: string;
 };
 
 export type PlanDetail = Access & {
@@ -75,6 +82,7 @@ export type PlanDetail = Access & {
   collection: PlanCollectionRef | null;
   participants: PlanParticipant[];
   calendar: PlanCalendarEvent | { unavailable: true } | null;
+  lastTransition?: PlanTransition | null;
 };
 
 export type PlanSummary = PlanDetail;
@@ -140,7 +148,9 @@ export function formatProposal(proposal: unknown[] | null) {
     return start + end;
   }
   const start = formatLocalDateTime(String(proposal[4]));
-  const end = proposal[7] ? " – " + formatLocalDateTime(String(proposal[7])) : "";
+  const end = proposal[7]
+    ? " – " + formatLocalDateTime(String(proposal[7]))
+    : "";
   return `${start}${end} (${String(proposal[3])})`;
 }
 
@@ -152,3 +162,55 @@ export const planTimeZones = [
   "Asia/Tokyo",
   "Australia/Sydney",
 ];
+
+export const cancelChoices = {
+  cancel_source_keep_event: "Hủy kế hoạch, giữ Lịch M05 (khuyên dùng)",
+  cancel_source_cancel_event: "Hủy kế hoạch và yêu cầu hủy Lịch M05",
+  keep_source_cancel_event: "Giữ kế hoạch, chỉ hủy Lịch M05",
+} as const;
+
+export type CancelChoice = keyof typeof cancelChoices;
+
+export function lifecycleNotice(plan: PlanDetail) {
+  const transition = plan.lastTransition;
+  if (!transition?.action) return "";
+  if (transition.action === "postpone") {
+    return transition.eventOutcome === "unavailable"
+      ? "Đã hoãn kế hoạch. Lịch M05 liên kết không khả dụng với tài khoản này và không bị thay đổi. Bạn có thể đặt lịch mới."
+      : transition.eventOutcome === "kept"
+        ? "Đã hoãn kế hoạch. Thông tin địa điểm, ghi chú và người tham gia được giữ nguyên; Lịch M05 hiện có vẫn được giữ cho đến khi dời lịch hoặc hủy. Bạn có thể đặt lịch mới."
+        : "Đã hoãn kế hoạch. Thông tin địa điểm, ghi chú và người tham gia được giữ nguyên; bạn có thể đặt lịch mới.";
+  }
+  if (transition.action === "complete") {
+    return "Đã đánh dấu kế hoạch hoàn thành. Không có Visit nào được tạo tự động; hãy dùng nút Thêm Visit riêng nếu cần.";
+  }
+  if (transition.action === "cancel-event") {
+    return transition.eventOutcome === "already_cancelled"
+      ? "Lịch M05 đã ở trạng thái hủy trước đó và liên kết đã được gỡ. Kế hoạch vẫn được giữ nguyên."
+      : "Đã hủy Lịch M05 và gỡ liên kết. Kế hoạch vẫn được giữ nguyên.";
+  }
+  if (transition.action === "cancel") {
+    if (transition.choice === "cancel_source_keep_event") {
+      return transition.eventOutcome === "unavailable"
+        ? "Đã hủy kế hoạch. Lịch M05 không khả dụng với tài khoản này; liên kết đã được đánh dấu không khả dụng và Event không bị thay đổi."
+        : transition.eventOutcome === "kept"
+          ? "Đã hủy kế hoạch. Lịch M05 vẫn còn trên Calendar như lịch độc lập và đã được gỡ liên kết khỏi kế hoạch."
+          : "Đã hủy kế hoạch. Không có Lịch M05 nào bị thay đổi.";
+    }
+    if (transition.choice === "cancel_source_cancel_event") {
+      if (
+        transition.eventOutcome === "cancelled" ||
+        transition.eventOutcome === "already_cancelled"
+      ) {
+        return transition.eventOutcome === "already_cancelled"
+          ? "Đã hủy kế hoạch. Lịch M05 vốn đã bị hủy trước đó; liên kết đã được gỡ."
+          : "Đã hủy kế hoạch và hủy Lịch M05 liên kết.";
+      }
+      if (transition.eventOutcome === "none") {
+        return "Đã hủy kế hoạch. Không có Lịch M05 liên kết.";
+      }
+      return "Đã hủy kế hoạch nhưng chưa thể hủy Lịch M05 (không đủ quyền hoặc Lịch không khả dụng). Event vẫn được giữ và liên kết đã được gỡ; không báo cả hai đã thành công.";
+    }
+  }
+  return "";
+}

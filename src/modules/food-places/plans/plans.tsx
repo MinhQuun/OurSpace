@@ -7,12 +7,15 @@ import type { Place } from "../directory";
 import { Permissions } from "../permissions";
 import styles from "../places.module.css";
 import {
+  cancelChoices,
   formatPlanEventTime,
   formatProposal,
   isUnavailableCalendar,
   isUnavailablePlace,
+  lifecycleNotice,
   planStatusLabel,
   planTimeZones,
+  type CancelChoice,
   type CollectionOption,
   type PlanCalendarEvent,
   type PlanDetail,
@@ -122,7 +125,8 @@ function Organizer({
 
   async function send(
     fields: Record<string, unknown>,
-    mode: "create" | "update" | "schedule" | "event" | "permission",
+    mode:
+      "create" | "update" | "schedule" | "event" | "permission" | "lifecycle",
   ) {
     if (locked.current) throw new PlaceError(409);
     const data =
@@ -170,6 +174,8 @@ function Organizer({
         setNotice("Đã đồng bộ lại kế hoạch với Lịch M05.");
       } else if (mode === "permission") {
         setNotice("Đã cập nhật quyền truy cập.");
+      } else if (mode === "lifecycle") {
+        setNotice(lifecycleNotice(fresh) || "Đã cập nhật trạng thái kế hoạch.");
       } else {
         setNotice("Đã lưu thông tin kế hoạch.");
       }
@@ -228,15 +234,12 @@ function Organizer({
       </header>
       {error && (
         <p role="alert">
-          {error}{" "}
-          <button onClick={() => reload((r) => r + 1)}>Tải lại</button>
+          {error} <button onClick={() => reload((r) => r + 1)}>Tải lại</button>
         </p>
       )}
       {notice && <p role="status">{notice}</p>}
       {saving && <p role="status">Đang lưu…</p>}
-      {!error && !plans && !plan && !place && (
-        <p role="status">Đang tải…</p>
-      )}
+      {!error && !plans && !plan && !place && <p role="status">Đang tải…</p>}
 
       {plan && (
         <PlanView
@@ -279,8 +282,7 @@ function Organizer({
         <>
           <p>
             Mở một địa điểm và chọn <strong>Lập kế hoạch hẹn</strong> để bắt
-            đầu. Kế hoạch mới luôn là Riêng tư cho đến khi bạn xác nhận chia
-            sẻ.
+            đầu. Kế hoạch mới luôn là Riêng tư cho đến khi bạn xác nhận chia sẻ.
           </p>
           <Link href="/places">Chọn địa điểm</Link>
           {!plans.length && <p>Chưa có kế hoạch hẹn nào.</p>}
@@ -324,6 +326,9 @@ function PlanCard({ plan }: { plan: PlanSummary }) {
               : "Xung đột"}
         </p>
       )}
+      {isUnavailableCalendar(plan.calendar) && (
+        <p>Liên kết Lịch M05 không khả dụng hoặc Event riêng tư.</p>
+      )}
       <Link href={path + "?id=" + plan.id}>Mở {plan.name}</Link>
     </article>
   );
@@ -347,9 +352,7 @@ function CreatePlanForm({
     collections.some((c) => c.id === initialCollection && !c.archived)
       ? initialCollection
       : "";
-  const [visibility, setVisibility] = useState<"private" | "shared">(
-    "private",
-  );
+  const [visibility, setVisibility] = useState<"private" | "shared">("private");
   const [problem, setProblem] = useState("");
   return (
     <form
@@ -386,12 +389,7 @@ function CreatePlanForm({
       <h3>Kế hoạch mới</h3>
       <label>
         Tên kế hoạch
-        <input
-          name="name"
-          defaultValue={place.name}
-          required
-          maxLength={160}
-        />
+        <input name="name" defaultValue={place.name} required maxLength={160} />
       </label>
       <p>
         Địa điểm chính:{" "}
@@ -433,9 +431,7 @@ function CreatePlanForm({
             name="visibility"
             value={visibility}
             onChange={(e) =>
-              setVisibility(
-                e.target.value === "shared" ? "shared" : "private",
-              )
+              setVisibility(e.target.value === "shared" ? "shared" : "private")
             }
           >
             <option value="private">Riêng tư (mặc định)</option>
@@ -482,7 +478,7 @@ function PlanView({
   saving: boolean;
   send: (
     fields: Record<string, unknown>,
-    mode: "update" | "schedule" | "event" | "permission",
+    mode: "update" | "schedule" | "event" | "permission" | "lifecycle",
   ) => Promise<string>;
   savePermissions: Write;
   resolveCalendar: (
@@ -566,20 +562,16 @@ function PlanView({
               : "đề xuất, chưa xác nhận"}
           </p>
         )}
-        {plan.frozen && (
-          <p>Không gian đã tạm dừng. Kế hoạch chỉ có thể xem.</p>
-        )}
+        {plan.frozen && <p>Không gian đã tạm dừng. Kế hoạch chỉ có thể xem.</p>}
       </article>
 
       <article>
         <h3>Lịch M05</h3>
-        {!calendar && (
-          <p>Chưa có lịch. Kế hoạch đang ở trạng thái Ý tưởng.</p>
-        )}
+        {!calendar && <p>Chưa có lịch. Kế hoạch đang ở trạng thái Ý tưởng.</p>}
         {isUnavailableCalendar(calendar) && (
           <p>
-            Lịch M05 liên kết không khả dụng với tài khoản này do quyền riêng
-            tư của Event.
+            Lịch M05 liên kết không khả dụng với tài khoản này do quyền riêng tư
+            của Event.
           </p>
         )}
         {availableCalendar && (
@@ -595,8 +587,8 @@ function PlanView({
               <div role="alert">
                 <strong>Đang chờ đồng bộ (Pending Sync)</strong>
                 <p>
-                  Event đã được sửa trực tiếp trong M05. Kế hoạch chưa được
-                  xác nhận theo giờ mới.
+                  Event đã được sửa trực tiếp trong M05. Kế hoạch chưa được xác
+                  nhận theo giờ mới.
                 </p>
                 {editable && availableCalendar.review?.canResolve && (
                   <button
@@ -650,10 +642,38 @@ function PlanView({
         )}
       </article>
 
+      {editable && (
+        <LifecycleActions
+          key={"lifecycle-" + plan.version}
+          plan={plan}
+          calendar={availableCalendar}
+          unavailableLink={isUnavailableCalendar(plan.calendar)}
+          saving={saving}
+          send={send}
+        />
+      )}
+
+      {plan.status === "completed" && (
+        <article>
+          <h3>Ghi nhận buổi hẹn</h3>
+          <p>
+            Đánh dấu hoàn thành không tự tạo Visit hoặc Review. Hãy ghi nhận
+            riêng nếu buổi hẹn đã diễn ra.
+          </p>
+          {isUnavailablePlace(plan.place) ? (
+            <p>Cần quyền truy cập địa điểm chính để thêm Visit riêng.</p>
+          ) : (
+            <Link href={"/places?id=" + plan.place.id + "&visit=1#visits"}>
+              Thêm Visit riêng
+            </Link>
+          )}
+        </article>
+      )}
+
       {editable && placeUnavailable && (
         <p>
-          Cần quyền truy cập địa điểm chính để chỉnh sửa kế hoạch. Nội dung
-          địa điểm riêng tư không được chia sẻ qua kế hoạch.
+          Cần quyền truy cập địa điểm chính để chỉnh sửa kế hoạch. Nội dung địa
+          điểm riêng tư không được chia sẻ qua kế hoạch.
         </p>
       )}
 
@@ -811,5 +831,157 @@ function PlanView({
 
       <Permissions item={plan} save={savePermissions} />
     </>
+  );
+}
+
+function LifecycleActions({
+  plan,
+  calendar,
+  unavailableLink,
+  saving,
+  send,
+}: {
+  plan: PlanDetail;
+  calendar: PlanCalendarEvent | undefined;
+  unavailableLink: boolean;
+  saving: boolean;
+  send: (fields: Record<string, unknown>, mode: "lifecycle") => Promise<string>;
+}) {
+  const [choice, setChoice] = useState<CancelChoice>(
+    "cancel_source_keep_event",
+  );
+  const [confirmed, setConfirmed] = useState(false);
+  const canCancelEvent = calendar?.canCancel === true;
+  return (
+    <section>
+      <h3>Trạng thái kế hoạch</h3>
+      <p>
+        Postpone giữ nguyên địa điểm, ghi chú và người tham gia; bạn có thể dời
+        lịch lại. Complete không tự tạo Visit hoặc Review.
+      </p>
+      {(plan.status === "idea" || plan.status === "scheduled") && (
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => {
+            void send({ op: "plan.postpone" }, "lifecycle").catch(() => {});
+          }}
+        >
+          Hoãn kế hoạch
+        </button>
+      )}
+      {plan.status === "scheduled" && (
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => {
+            if (
+              confirm(
+                "Xác nhận buổi hẹn đã diễn ra? Không có Visit hay Review nào được tạo tự động.",
+              )
+            ) {
+              void send(
+                { op: "plan.complete", confirmed: true },
+                "lifecycle",
+              ).catch(() => {});
+            }
+          }}
+        >
+          Đánh dấu hoàn thành
+        </button>
+      )}
+
+      {["idea", "scheduled", "postponed"].includes(plan.status) && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!confirmed) return;
+            const selected =
+              calendar || unavailableLink ? choice : "cancel_source_keep_event";
+            void send(
+              {
+                op: "plan.cancel",
+                confirmed: true,
+                choice: unavailableLink ? "cancel_source_keep_event" : selected,
+              },
+              "lifecycle",
+            ).catch(() => {});
+          }}
+        >
+          <h4>Hủy kế hoạch</h4>
+          {calendar && (
+            <fieldset>
+              <legend>Lựa chọn DEC-05</legend>
+              <label>
+                <input
+                  type="radio"
+                  name="cancelChoice"
+                  value="cancel_source_keep_event"
+                  checked={choice === "cancel_source_keep_event"}
+                  onChange={() => setChoice("cancel_source_keep_event")}
+                />
+                {cancelChoices.cancel_source_keep_event}
+              </label>
+              <p>
+                Event sẽ còn trên Calendar như lịch độc lập; liên kết bị gỡ.
+                Không tự xóa Event hoặc Booking.
+              </p>
+              <label>
+                <input
+                  type="radio"
+                  name="cancelChoice"
+                  value="cancel_source_cancel_event"
+                  checked={choice === "cancel_source_cancel_event"}
+                  onChange={() => setChoice("cancel_source_cancel_event")}
+                />
+                {cancelChoices.cancel_source_cancel_event}
+              </label>
+              <p>
+                Thực hiện từng bước theo quyền và báo trạng thái của cả hai; lỗi
+                một bên không được báo cả hai đã thành công.
+                {!canCancelEvent &&
+                  " Bạn không có quyền hủy Event này; chỉ kế hoạch được hủy và liên kết được gỡ hoặc đánh dấu không khả dụng."}
+              </p>
+              {canCancelEvent && (
+                <>
+                  <label>
+                    <input
+                      type="radio"
+                      name="cancelChoice"
+                      value="keep_source_cancel_event"
+                      checked={choice === "keep_source_cancel_event"}
+                      onChange={() => setChoice("keep_source_cancel_event")}
+                    />
+                    {cancelChoices.keep_source_cancel_event}
+                  </label>
+                  <p>Chỉ hủy Event M05; kế hoạch và Place được giữ nguyên.</p>
+                </>
+              )}
+            </fieldset>
+          )}
+          {unavailableLink && (
+            <p>
+              Lịch M05 liên kết không khả dụng hoặc Event riêng tư với tài khoản
+              này. Chỉ có thể hủy kế hoạch và đánh dấu liên kết không khả dụng;
+              Event không bị thay đổi.
+            </p>
+          )}
+          {!calendar && !unavailableLink && (
+            <p>Kế hoạch chưa có Lịch M05 liên kết.</p>
+          )}
+          <label>
+            <input
+              type="checkbox"
+              checked={confirmed}
+              onChange={(e) => setConfirmed(e.target.checked)}
+            />
+            Tôi xác nhận hủy theo lựa chọn trên
+          </label>
+          <button type="submit" disabled={saving || !confirmed}>
+            Xác nhận hủy kế hoạch
+          </button>
+        </form>
+      )}
+    </section>
   );
 }
