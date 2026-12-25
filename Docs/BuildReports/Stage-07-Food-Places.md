@@ -188,3 +188,17 @@ Từ log #782, các bước lâu nhất là PostgreSQL 1.040 giây, Photobook E2
 ## 07.17 · Xác minh push checkpoint
 
 `git push origin master` fast-forward từ `a1b135e5fff9d2052dafd9e403e0596476096024` tới `d8abca29219997bae850383a235e4c3510966c31`. `git ls-remote origin refs/heads/master` trả đúng `d8abca29219997bae850383a235e4c3510966c31`; working tree sạch sau push. Code source M03 vẫn là `56c3059519edf9dfc444572909e78345f7f3da25`, chứa local full gate 161/161 và E2E 36/36. Quality #782 chỉ áp dụng source trước `75f0c2c40e1292afb726a2264b665793b09948eb`; final Quality trên `d8abca29219997bae850383a235e4c3510966c31` cần dispatch thủ công. Stage 07 vẫn IN_PROGRESS, OS-787P8V còn mở.
+
+## 07.18 · Push báo cáo và chờ Quality
+
+Đã push tiếp report checkpoint `9eab128b1cd001df3629e6d45acee97c90c09b27` fast-forward từ `d8abca29219997bae850383a235e4c3510966c31`; `git rev-parse HEAD` và `git ls-remote origin refs/heads/master` đều trả `9eab128b1cd001df3629e6d45acee97c90c09b27`. Source code được test vẫn `56c3059519edf9dfc444572909e78345f7f3da25`; không có source thay đổi sau full local gates. Quality final sẽ dispatch thủ công trên exact remote checkpoint `9eab128b1cd001df3629e6d45acee97c90c09b27`. Stage 07 IN_PROGRESS, OS-787P8V AC2 mở.
+
+## 07.19 · Quality exact-SHA và nghiệm thu cuối
+
+GitHub Quality [#783](https://github.com/MinhQuun/OurSpace/actions/runs/51762533670) chạy trên `master` tại đúng SHA `9eab128b1cd001df3629e6d45acee97c90c09b27`. Lượt đầu thất bại do mail service không bind được host port `55434` và một probe Presence M01 flake; `application` đã qua unit 375/375, requirements, build và authenticated Places desktop/mobile E2E trước lỗi `auth:start`, còn PostgreSQL chạy 161 test và chỉ báo một lỗi `test_m01_book_presence_tickets_and_private_projection`. Đã rerun riêng các job lỗi trong cùng run. Attempt 2 thành công: `postgres` 21m06s (bước full PostgreSQL integration 20m20s), `application` 21m01s, `verify` 3s. Tất cả step lint, typecheck, unit, requirements, build, E2E và auth đều PASS; lỗi port và probe M01 không lặp lại. SHA trong run summary vẫn là `9eab128b1cd001df3629e6d45acee97c90c09b27`.
+
+Attempt 2 chạy M03 authenticated desktop/mobile E2E thành công trong 1m11s. Local trên source code `56c3059519edf9dfc444572909e78345f7f3da25` đã đạt `npm run lint`, `npm run typecheck`, `npm test` 375/375, `npm run test:requirements` 18/18, standard `npm run build` 131 routes, `npm run test:db` 161/161 và Places E2E 36/36 (desktop 18/18, Pixel 7 mobile 18/18), tất cả trên dữ liệu synthetic.
+
+Quality không tự chạy theo push; workflow dùng `workflow_dispatch`. Quality #782 hoàn tất trong 18m16s; attempt 2 của #783 có hai job chính chạy song song, lần lượt 21m01s và 21m06s. Bước lâu nhất là full PostgreSQL 20m20s; application có Photobook privacy E2E 6m11s, Calendar E2E 3m07s, Auth HTTP 2m42s và Auth 2m18s. Số đo runner khác nhau và #783 chậm hơn #782 nên chưa có bằng chứng tối ưu thời gian; giữ nguyên mọi test và gate bắt buộc.
+
+Knowns query cuối xác nhận 13/13 task Stage 07 DONE, gồm OS-787P8V với AC2 đã đóng. Findings Stage 07 REV-0056–0060, REV-0069, REV-0071 và REV-0072 đều VERIFIED_FIXED; không còn finding OPEN hoặc FIXED_PENDING_REVIEW. Quality #783 attempt 2 PASS cả ba job trên exact source checkpoint `9eab128b1cd001df3629e6d45acee97c90c09b27`. Đủ 8 P0 families, visible-scope insights, retry-safe Date Plan → canonical M05 Event và authenticated desktop/mobile E2E. **Stage 07 DONE. Stage 08 chưa bắt đầu.**
