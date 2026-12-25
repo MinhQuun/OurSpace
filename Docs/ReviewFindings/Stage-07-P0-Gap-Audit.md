@@ -50,3 +50,18 @@ AC-M03-09 · [REV-0069](../04_OURSPACE_REVIEW_FINDINGS.md#rev-0069) · **MEDIUM 
 Migration 0327 so sánh cặp số trên cả dữ liệu đã lưu và dữ liệu mới. `test_m03_concurrent_duplicate_signals` đã qua với `1,2` và `1.00, 2.0`, kể cả bước xác nhận chi nhánh riêng.
 
 07.10–07.12 · OS-R3PBVK, OS-4X0Z0A, OS-V5F2EN. PostgreSQL và E2E kiểm tra M02/M01, M04/M07, Thùng rác và phục hồi bản sao M03. Xem [báo cáo Stage 07](../BuildReports/Stage-07-Food-Places.md) cho lệnh, số lượng và SHA. Phục hồi giữ quyền hiện tại và báo Media thiếu.
+
+## 07.13 · Đối chiếu nghiệm thu tám nhóm
+
+| Nhóm | AC và hành vi | Bằng chứng nguồn và kiểm thử |
+|---|---|---|
+| P0-M03-01 | 01–09, 12–13, 47, 77 · Loại, chi nhánh, nhập URL và nhập tay, chỉ đường | 0326–0327, directory.test.ts, test_m03_private_directory, test_m03_concurrent_duplicate_signals, places.spec.ts |
+| P0-M03-02 | 10–11, 14, 56, 66–68, 76, 79 · ID ổn định, tìm kiếm, thẻ, sửa và lưu trữ theo quyền, xử lý xung đột | 0326–0327, test_m03_live_grants_and_conflict, places.spec.ts, discover.spec.ts |
+| P0-M03-03 | 15–24, 79 · Wishlist và Collection riêng, nhiều membership, quyền Place và danh sách độc lập | 0328, test_m03_collection_acl_and_order, test_m03_visits_history_and_participants, collections.spec.ts |
+| P0-M03-04 | 25–34, 78 · Idea, lịch M05, đổi lịch, hoãn, hoàn tất, hủy và gỡ liên kết | 0329–0330, test_m03_plan_*, plans.spec.ts, lifecycle.spec.ts. Lỗi rollback, retry cùng lệnh và hai lệnh cạnh tranh giữ một Event active |
+| P0-M03-05 | 35–39, 42–47, 50–51, 61, 64, 78 · Visit độc lập, xác nhận riêng, Review theo tác giả và mẫu số được xem | 0331–0332, test_m03_visits_history_and_participants, test_m03_review_attribution_and_visible_averages, visits.spec.ts, reviews.spec.ts |
+| P0-M03-06 | 48–49, 52–54 · Món tùy chọn, giá chụp theo Visit, Favorite và Revisit theo người | 0333, test_m03_menu_snapshots_and_preferences, menu.spec.ts |
+| P0-M03-07 | 55–63, 78–79 · Bộ lọc, Picker cần xác nhận, đếm Place/Visit riêng, tháng theo ngày ghé, chi tiêu M07 theo phạm vi | 0334, 0336, 0339, test_m03_discovery_and_visible_insights, test_m03_discovery_visible_spending, discover.spec.ts. Mỗi Expense chỉ tính một lần theo tiền tệ |
+| P0-M03-08 | 40–41, 65, 69–75, 80 · M02/M01/M04/M05/M07, Trash 30 ngày, phục hồi ID và liên kết theo quyền | 0335–0338, test_m03_media_and_diary_references, test_m03_trip_and_expense_references, test_m03_trash_restore_and_missing_media, test_m03_portability_isolated_restore, references.spec.ts, trip-expense.spec.ts, portability.spec.ts |
+
+Các ca PostgreSQL và E2E được chạy trên dữ liệu tổng hợp. E2E dùng hai tài khoản, desktop và Pixel 7. [REV-0071](../04_OURSPACE_REVIEW_FINDINGS.md#rev-0071) đã được reviewer độc lập kiểm tra lại. Kết quả gate cuối và SHA theo [báo cáo Stage 07](../BuildReports/Stage-07-Food-Places.md).

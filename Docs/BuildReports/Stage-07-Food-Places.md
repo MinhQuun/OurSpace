@@ -139,3 +139,14 @@ Migration 0338 thêm bản sao lưu và xuất M03 theo phạm vi cá nhân ho�
 - `python scripts/integration_db.py -k test_m03 -k test_m05_add_to_calendar -k test_m05_source_link` đạt 21/21. Kiểm tra `test_m03_portability_isolated_restore` dùng database bản sao biệt lập, phục hồi ID và quan hệ, giữ quyền còn hiệu lực, không cấp lại quyền đã thu hồi, báo Media thiếu. `test_m03_trash_restore_and_missing_media` kiểm tra 30 ngày và xóa không dây chuyền.
 - `npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile` đạt 34/34 trên database tổng hợp mới `ourspace_m03_1798176689702`.
 - Lint phạm vi M03, `npm run typecheck`, `npm run build` đạt. OS-V5F2EN đóng qua Knowns. SHA sau push ghi tại mốc tiếp theo.
+
+07.12 đã push và xác minh local/remote `25cd117c1d4c5636a2360f4d93a75fa2500cdeb9`.
+
+## 07.13 · Đối chiếu cuối và chi tiêu theo phạm vi xem
+
+**IN_PROGRESS**. Reviewer độc lập `final_functional_review` đối chiếu tám nhóm P0 và phát hiện FP-16 còn thiếu Spending. Migration 0339 tổng hợp Expense M07 confirmed được xem trong tập Place đã lọc và Visit được xem. Mỗi Expense chỉ tính một lần dù liên kết nhiều Visit, tách theo tiền tệ. UI hiển thị tổng hoặc trạng thái trống. Reviewer đã kiểm tra lại và chấp nhận bản sửa. Xem [REV-0071](../04_OURSPACE_REVIEW_FINDINGS.md#rev-0071).
+
+- `python scripts/integration_db.py -k test_m03 -k test_m05_add_to_calendar -k test_m05_source_link` đạt 22/22 trong 276,756 giây. Ca phục hồi biệt lập kiểm thêm liên kết Diary và Event M05 giữ ID, không nhân bản Event. Ca Spending kiểm tra khoản riêng, quyền được cấp, bộ lọc rỗng, nhiều tiền tệ và liên kết trùng.
+- `npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile` đạt 34/34 trên database tổng hợp mới `ourspace_m03_1798179033034`, gồm 17 desktop và 17 Pixel 7 có xác thực.
+- `npm run lint`, `npm run typecheck`, `npm test` 375/375, `npm run test:requirements` 18/18 và `npm run build` đạt. Full `npm run test:db` đang chạy trên source này. Quality gần nhất [#780](https://github.com/MinhQuun/OurSpace/actions/runs/51715186875) đạt trên `7775e94e6cd2cb69f2edb18e745d0bde326a43eb`. Quality cuối cần xác minh trên đúng SHA đã push trước khi ghi DONE.
+- SHA của bản sửa lấy bằng `git log -1 --format=%H --fixed-strings --grep="Stage: 07.13"`.

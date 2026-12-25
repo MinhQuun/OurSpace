@@ -2,7 +2,7 @@
 
 **Sau `4217c7a1` · REV-0061–0070 FIXED_PENDING_REVIEW** · Đã sửa và kiểm thử local 9 mục Stage 06 và 1 mục Stage 07. [Kết quả](ReviewFindings/History/2026-12-24.md#sửa-rev-00610070). Các mốc nghiệm thu bên dưới ghi nhận trạng thái tại từng commit.
 
-**Stage 07 IN_PROGRESS** · 9/13 task đã đóng, gồm tìm kiếm, Picker và thống kê theo phạm vi. Tiếp theo OS-R3PBVK. REV-0056–0060 và 0069 đã xác nhận. [Báo cáo và lệnh](BuildReports/Stage-07-Food-Places.md). [Quality 51711748809](https://github.com/MinhQuun/OurSpace/actions/runs/51711748809) đạt 58/58 bước trên `761d9725dde301b940d6c207a806e63d161e3114`. Checkpoint mới và gate cuối cần xác minh SHA tương ứng.
+**Stage 07 IN_PROGRESS** · 12/13 task đã đóng. Tám nhóm P0 đã được đối chiếu, bản sửa tổng chi tiêu theo phạm vi được reviewer độc lập chấp nhận. OS-787P8V đang chờ gate cuối và Quality đúng SHA. REV-0056–0060, 0069 và 0071 đã xác nhận. [Báo cáo và lệnh](BuildReports/Stage-07-Food-Places.md). [Quality 51715186875](https://github.com/MinhQuun/OurSpace/actions/runs/51715186875) đạt trên `7775e94e6cd2cb69f2edb18e745d0bde326a43eb`. Gate cuối cần xác minh SHA tương ứng.
 
 **06.42 · Stage 06 DONE** · Final M05 source `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` on `master`. [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed all 40 steps including job completion. Knowns 22/22 tasks done, 89/89 criteria checked. REV-0037–0055 VERIFIED_FIXED. No open implementation or review items.
 
@@ -27,7 +27,7 @@ Xem [báo cáo Stage 06](BuildReports/Stage-06-Couple-Calendar.md) để tra l�
 | 04 | IN_PROGRESS | M02 implementation is recorded complete; formal sign-off remains open for REV-0004/0007/0008 production evidence and reviewer-owned REV-0015 recurring-schedule/monitor/retry evidence. No production schedule/service was configured  | [Stage 04](BuildReports/Stage-04-Media-Library.md) |
 | 05 | DONE | Stage 05 completed all 121 Stage 05 and related M01 tasks. Three independent read-only reviewers accepted the 13 previously open task scopes on source `7234373a227655bb63e678c741c4f323352237fa`. All 17 findings are VERIFIED_FIXED, including REV-0034/0035/0036. Local gates passed lint, typecheck, build, 295 unit tests, 18 requirements, 118 PostgreSQL tests (42 M01), both WebSocket probes, 44 authenticated M01 E2E cases (22 desktop and 22 mobile, with two CI-only probes skipped), and 2/2 isolated recovery checks. Quality #728 passed 38/38 on source `7234373a`. CI-tested source checkpoint `5174a37d9b28b15edc6d68a84380199e0a0cedb1` was verified on local and remote master. Quality #732 passed all 39 steps on that exact SHA, including the new Calendar attendance E2E. See [P0 audit](ReviewFindings/Stage-05-P0-Gap-Audit.md). | [Stage 05](BuildReports/Stage-05-Photobooks-Diary.md) |
 | 06 | DONE | M05 Couple Calendar · `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` · [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed. Local PostgreSQL 138/138, authenticated E2E 44/44. Knowns 22/22, findings 19/19 verified. | [Stage 06](BuildReports/Stage-06-Couple-Calendar.md) |
-| 07 | IN_PROGRESS | M03 · 13 task mới · [Kiểm kê P0](ReviewFindings/Stage-07-P0-Gap-Audit.md) | [Stage 07](BuildReports/Stage-07-Food-Places.md) |
+| 07 | IN_PROGRESS | M03 · 12/13 task · gate cuối đang xác minh · [Kiểm kê P0](ReviewFindings/Stage-07-P0-Gap-Audit.md) | [Stage 07](BuildReports/Stage-07-Food-Places.md) |
 | 08 | NOT_STARTED | M04  | Tạo file khi bắt đầu |
 | 09 | NOT_STARTED | M06  | Tạo file khi bắt đầu |
 | 10 | NOT_STARTED | M07  | Tạo file khi bắt đầu |

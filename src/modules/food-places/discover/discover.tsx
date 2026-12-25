@@ -19,6 +19,7 @@ type Insights = {
   revisited: number;
   favorites: number;
   wishlistEntries: number;
+  spending: { currency: string; amount: string }[];
   months: { month: string; total: number }[];
   categoryMix: { category: string; total: number }[];
   mostVisited: { id: string; name: string; visits: number }[];
@@ -316,6 +317,11 @@ export function Discover() {
                       m.category}{" "}
                     · {m.total}
                   </p>
+                ))}
+                <h3>Chi tiêu thực tế</h3>
+                {result.insights.spending.length === 0 && <p>Chưa có chi phí được xem.</p>}
+                {result.insights.spending.map((s) => (
+                  <p key={s.currency}>{s.amount} {s.currency}</p>
                 ))}
                 <h3>Ghé nhiều nhất</h3>
                 {result.insights.mostVisited.map((p) => (

@@ -742,6 +742,10 @@ class PlacesIntegrationTests(unittest.TestCase):
           INSERT INTO media_library.media(id,title,mime_type,uploaded_by) VALUES ('{media}','Photo','image/jpeg','{self.a}');
           COMMIT;""")
         usage=self.write('media.attach',target=visit,kind='visit',media=media,confirmed=True)
+        plan=self.plan(place=place)
+        self.write('plan.schedule',id=plan,version=1,schedule=self.schedule('2026-12-31T19:00'))
+        event=self.plan_detail(target=plan)['calendar']['id']
+        diary=self.write('diary.create',target=visit,kind='visit',date='2026-12-01',title='A day',body='Notes',confirmed=True)
         hidden=self.place(who='b',name='Hidden garden')
         backup=self.write('portability.backup',scope='personal',confirmed=True)
         export=self.write('portability.export','b',scope='shared',confirmed=True)
@@ -757,8 +761,11 @@ class PlacesIntegrationTests(unittest.TestCase):
           DELETE FROM media_library.media_usage_links WHERE id='{usage}';
           DELETE FROM media_library.media WHERE id='{media}';
           UPDATE account_platform.resources SET deleted_at=now() WHERE id='{media}';
+          DELETE FROM food_places.diary_links WHERE visit_id='{visit}';
           DELETE FROM food_places.visit_participants WHERE visit_id='{visit}';
           DELETE FROM food_places.visits WHERE id='{visit}';
+          DELETE FROM food_places.date_plan_participants WHERE plan_id='{plan}';
+          DELETE FROM food_places.date_plans WHERE id='{plan}';
           DELETE FROM food_places.collection_entries WHERE collection_id='{listing}';
           DELETE FROM food_places.collections WHERE id='{listing}';
           DELETE FROM food_places.places WHERE id='{place}';
@@ -767,6 +774,10 @@ class PlacesIntegrationTests(unittest.TestCase):
         self.assertTrue(restored)
         self.assertEqual(sql(f"SELECT name FROM food_places.places WHERE id='{place}'",clone),'Portable garden')
         self.assertEqual(sql(f"SELECT place_id FROM food_places.visits WHERE id='{visit}'",clone),place)
+        self.assertEqual(sql(f"SELECT diary_id FROM food_places.diary_links WHERE visit_id='{visit}'",clone),diary)
+        self.assertEqual(sql(f"SELECT primary_place_id FROM food_places.date_plans WHERE id='{plan}'",clone),place)
+        self.assertEqual(sql(f"SELECT event_id FROM couple_calendar.event_source_links WHERE source_resource_id='{plan}' AND state='linked'",clone),event)
+        self.assertEqual(sql(f"SELECT count(*) FROM couple_calendar.events WHERE id='{event}'",clone),'1')
         self.assertEqual(sql(f"SELECT place_id FROM food_places.collection_entries WHERE collection_id='{listing}'",clone),place)
         self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{place}' AND revoked_at IS NULL",clone),'0')
         self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{shared}' AND revoked_at IS NULL",clone),'1')
@@ -893,6 +904,29 @@ class PlacesIntegrationTests(unittest.TestCase):
         self.assertEqual(refs()['media'],[])
         self.assertEqual(refs()['diaries'],[])
         self.assertTrue(self.query(f"SELECT id FROM photobooks.diary_entries WHERE id='{diary}'"))
+
+    def test_m03_discovery_visible_spending(self):
+        place=self.place(name='Spending garden')
+        self.write('grant',id=place,version=1,role='viewer',confirmed=True)
+        first=self.write('visit',place=place,date='2026-12-01',visibility='shared',
+                         role='editor',confirmed=True)
+        second=self.write('visit',place=place,date='2026-12-02')
+        other=self.write('visit','b',place=place,date='2026-12-03')
+        fields=dict(title='Lunch',amount='100',currency='VND',date='2026-12-01',
+                    payer='self',confirmed=True)
+        expense=self.write('expense.create',target=first,**fields)
+        self.write('expense.link',target=second,expense=expense,confirmed=True)
+        self.write('expense.create',target=second,**dict(fields,amount='12.50',currency='USD'))
+        self.write('expense.create','b',target=other,**dict(fields,amount='999'))
+        discover=lambda who='a',**q: self.read(who,view='discover',**q)['insights']['spending']
+        self.assertEqual(discover(text='Spending garden'),
+                         [{'amount':'12.50','currency':'USD'},{'amount':'100.00','currency':'VND'}])
+        self.assertEqual(discover('b',text='Spending garden'),
+                         [{'amount':'999.00','currency':'VND'}])
+        self.assertEqual(discover(text='unmatched'),[])
+        self.query(f"SELECT app_internal.issue_resource_grant(repeat('a',64),gen_random_uuid(),'{expense}','{self.space}','{self.b}','viewer',1,true)")
+        self.assertEqual(discover('b',text='Spending garden'),
+                         [{'amount':'1099.00','currency':'VND'}])
 
     def test_m03_discovery_and_visible_insights(self):
         place = self.place(name='Garden', categories=['nature'], tags=['quiet'], details={'area':'District 1'})

@@ -2,7 +2,7 @@
 
 ## 24/12/2026 · Stage 07 IN_PROGRESS
 
-**Đã rà 64/64 commit trên `master` sau `bde3aa8e` đến hết `4217c7a1`.** Đã sửa local REV-0061–0070, đã review lại REV-0069. **70 mục · 57 VERIFIED_FIXED · 13 FIXED_PENDING_REVIEW · 0 OPEN.** [Bảng trạng thái](#hồ-sơ-finding-hiện-hành) · [Đối chiếu từng commit](#đối-chiếu-64-commit).
+**Đã rà 64/64 commit trên `master` sau `bde3aa8e` đến hết `4217c7a1`.** Đã sửa local REV-0061–0070, đã review lại REV-0069. **71 mục · 58 VERIFIED_FIXED · 13 FIXED_PENDING_REVIEW · 0 OPEN.** [Bảng trạng thái](#hồ-sơ-finding-hiện-hành) · [Đối chiếu từng commit](#đối-chiếu-64-commit).
 
 Stage 07 có REV-0056–0060 VERIFIED_FIXED sau khi `directory_review` kiểm tra lại. [REV-0069](#rev-0069) đã được coordinate_review xác nhận với trường hợp hai chuỗi tọa độ có cùng giá trị. 07.04–07.06 đã đóng OS-HFZW97, OS-JBE1ZV và OS-RFCENF với bằng chứng PostgreSQL, desktop và Pixel 7. AC20 được xác minh khi có Visit thật. Chưa ghi nhận finding mới. [Hồ sơ](ReviewFindings/History/2026-12-24.md) · [Kiểm kê M03](ReviewFindings/Stage-07-P0-Gap-Audit.md).
 
@@ -265,10 +265,13 @@ Tại `4217c7a1`, bảng có 70 mục, gồm 56 VERIFIED_FIXED, 4 FIXED_PENDING_
 | REV-0068 | Cài đặt lịch trả lỗi 503 khi hai thiết bị cùng sửa | Stage 06 | MEDIUM | FIXED_PENDING_REVIEW | [Chi tiết](#rev-0068) |
 | REV-0069 | Cùng tọa độ nhưng khác cách nhập có thể bỏ qua xác nhận Place trùng | Stage 07 | MEDIUM | VERIFIED_FIXED | [Chi tiết](#rev-0069) |
 | REV-0070 | Biểu mẫu cho chọn cả năm mốc nhắc mặc định nhưng chỉ lưu được bốn | Stage 06 | LOW | FIXED_PENDING_REVIEW | [Chi tiết](#rev-0070) |
+| REV-0071 | Insights M03 thiếu tổng chi tiêu M07 theo phạm vi được xem | Stage 07 | MEDIUM | VERIFIED_FIXED | [Chi tiết](#rev-0071) |
 
 ## Nhật ký review
 
 Đọc nhật ký mới nhất trước khi tiếp tục; mỗi file giữ nguyên checkpoint theo ngày và bằng chứng/commit đã ghi nhận.
+
+- [Review 2026-12-25](ReviewFindings/History/2026-12-25.md)
 
 - [Review 2026-12-24](ReviewFindings/History/2026-12-24.md)
 - [Review 2026-12-02](ReviewFindings/History/2026-12-02.md)
@@ -482,3 +485,13 @@ Liên kết Media/Diary đã qua PostgreSQL và E2E desktop/mobile theo [báo c�
 Mốc 07.11 kiểm tra Trip Stop và Expense bằng PostgreSQL và E2E desktop/mobile. Chưa thay đổi trạng thái finding.
 
 Mốc 07.12 kiểm tra khôi phục Place/Visit, quyền hiện tại và Media thiếu trên database biệt lập. Xem [bằng chứng Stage 07](BuildReports/Stage-07-Food-Places.md). Chưa thay đổi trạng thái finding.
+
+<a id="rev-0071"></a>
+
+### REV-0071 (VERIFIED_FIXED) — Insights thiếu tổng chi tiêu M07 theo phạm vi được xem
+
+**MEDIUM** · Stage 07 · AC-M03-63, P0-M03-07
+
+Reviewer `final_functional_review` đối chiếu FP-16 và BR-M03-40, phát hiện màn hình chỉ có tổng theo từng Visit. Migration 0339 cộng Expense M07 confirmed duy nhất theo tập Place đã lọc và Visit được xem, tách tiền tệ. UI hiển thị tổng và trạng thái trống.
+
+Reviewer đã kiểm tra lại và chấp nhận. PostgreSQL kiểm tra một Expense liên kết hai Visit, quyền riêng tư, quyền được cấp, bộ lọc rỗng và nhiều tiền tệ. E2E desktop/mobile kiểm tổng và dữ liệu riêng bị loại. Xem [hồ sơ](ReviewFindings/History/2026-12-25.md).
