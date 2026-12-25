@@ -12,6 +12,7 @@ import {
 import { Editor } from "./editor";
 import { Permissions } from "./permissions";
 import { PlaceReferences } from "./references/references";
+import { TripExpenseLinks } from "./references/trip-expense";
 import { Reviews } from "./reviews/reviews";
 import { FoodMenu, FoodPreferences } from "./menu/menu";
 import styles from "./places.module.css";
@@ -255,6 +256,12 @@ export function Places() {
             canEdit={
               !place.frozen && !place.archived && place.role !== "viewer"
             }
+          />
+          <TripExpenseLinks
+            key={place.id + "-trip"}
+            target={place.id}
+            kind="place"
+            canEdit={!place.archived}
           />
           <FoodPreferences key={place.id + "-preferences"} place={place.id} />
           <FoodMenu

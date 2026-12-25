@@ -389,9 +389,9 @@
       "entityType": "task",
       "entityId": "OS-4X0Z0A",
       "path": "tasks/OS-4X0Z0A.md",
-      "hash": "a4a8730e628871ef4ba910de0938382cba5413bd57a74c0ff3fa3fc041ad3ce8",
-      "revision": 2,
-      "headHash": "a4a8730e628871ef4ba910de0938382cba5413bd57a74c0ff3fa3fc041ad3ce8"
+      "hash": "441002207cfb9ad8a24c420d285ddafef60cf3b9d9ae84f51c93b293af5074cd",
+      "revision": 3,
+      "headHash": "441002207cfb9ad8a24c420d285ddafef60cf3b9d9ae84f51c93b293af5074cd"
     },
     "task:OS-4XM8PY": {
       "entityType": "task",

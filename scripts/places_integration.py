@@ -728,6 +728,53 @@ class PlacesIntegrationTests(unittest.TestCase):
         self.assertEqual(self.read()['count'], 6)
         self.assertEqual(self.read('b')['count'], 3)
 
+    def test_m03_trip_and_expense_references(self):
+        place=self.place()
+        visit=self.write('visit',place=place,date='2026-12-01')
+        trip=key()
+        self.query(f"""BEGIN;
+          INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ('{trip}','M04','trip','{self.a}');
+          INSERT INTO travel_planner.trips(id,title) VALUES ('{trip}','Weekend');
+          COMMIT;""")
+        options=self.read(view='trip_options',target=place)['trips']
+        self.assertEqual(options,[{'id':trip,'title':'Weekend'}])
+        self.assertEqual(self.read('b',view='trip_options',target=self.place(who='b'))['trips'],[])
+        cmd=key()
+        stop=self.write('trip.add',target=place,trip=trip,confirmed=True,cmd=cmd)
+        self.assertEqual(self.write('trip.add',target=place,trip=trip,confirmed=True,cmd=cmd),stop)
+        self.assertEqual(self.query(f"SELECT place_id FROM travel_planner.trip_stops WHERE id='{stop}'"),place)
+        self.assertEqual(self.query(f"SELECT count(*) FROM food_places.visits WHERE place_id='{place}'"),'1')
+        other=self.place(who='b',name='Other')
+        self.deny(self.write,'trip.add','b',target=other,trip=trip,confirmed=True)
+        fields=dict(target=visit,title='Lunch',amount='600000',currency='VND',date='2026-12-01',
+                    payer='self',confirmed=True)
+        self.deny(self.write,'expense.create',**dict(fields,amount='-1'))
+        self.query("""CREATE FUNCTION public.fail_expense() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN RAISE EXCEPTION 'expense unavailable' USING ERRCODE='42501'; END $$;
+          CREATE TRIGGER fail_expense BEFORE INSERT ON budget_savings.expenses
+          FOR EACH ROW EXECUTE FUNCTION public.fail_expense();""")
+        failed=key()
+        self.deny(self.write,'expense.create',cmd=failed,**fields)
+        self.assertEqual(self.query(f"SELECT count(*) FROM food_places.visits WHERE id='{visit}'"),'1')
+        self.assertEqual(self.query(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{failed}'"),'0')
+        self.query("DROP TRIGGER fail_expense ON budget_savings.expenses; DROP FUNCTION public.fail_expense()")
+        expense=self.write('expense.create',cmd=failed,**fields)
+        self.assertEqual(self.write('expense.create',cmd=failed,**fields),expense)
+        rows=self.read(view='expenses',target=visit)['expenses']
+        self.assertEqual([(r['id'],r['currency']) for r in rows],[(expense,'VND')])
+        self.assertEqual(self.query(f"SELECT count(*) FROM budget_savings.expense_payments WHERE expense_id='{expense}'"),'1')
+        self.assertEqual(self.query(f"SELECT count(*) FROM budget_savings.expense_allocations WHERE expense_id='{expense}'"),'1')
+        self.write('visit.grant',id=visit,version=1,role='editor',confirmed=True,space=self.space,recipient=self.b)
+        self.assertEqual(self.read('b',view='expenses',target=visit)['expenses'],[])
+        self.deny(self.write,'expense.link','b',target=visit,expense=expense,confirmed=True)
+        self.query(f"SELECT app_internal.issue_resource_grant(repeat('a',64),gen_random_uuid(),'{expense}','{self.space}','{self.b}','viewer',1,true)")
+        self.assertEqual(self.read('b',view='expenses',target=visit)['expenses'][0]['id'],expense)
+        self.write('expense.unlink',target=visit,expense=expense,confirmed=True)
+        self.assertEqual(self.read(view='expenses',target=visit)['expenses'],[])
+        self.assertTrue(self.query(f"SELECT id FROM budget_savings.expenses WHERE id='{expense}'"))
+        self.write('expense.link',target=visit,expense=expense,confirmed=True)
+        self.assertEqual(len(self.read(view='expenses',target=visit)['expenses']),1)
+
     def test_m03_media_and_diary_references(self):
         place=self.place()
         self.write('grant',id=place,version=1,role='viewer',confirmed=True)

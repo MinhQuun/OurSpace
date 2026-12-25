@@ -6,6 +6,7 @@ import { request, PlaceError, type Write } from "../client";
 import type { Access, Place } from "../directory";
 import { Permissions } from "../permissions";
 import { PlaceReferences } from "../references/references";
+import { TripExpenseLinks } from "../references/trip-expense";
 import { Reviews } from "../reviews/reviews";
 import { FoodMenu } from "../menu/menu";
 import styles from "../places.module.css";
@@ -188,6 +189,13 @@ function VisitScreen({
               )}
               <p>{visit.notes}</p>
               <p>{visit.activity}</p>
+              <TripExpenseLinks
+                key={visit.id + "-expenses"}
+                target={visit.id}
+                kind="visit"
+                date={visit.date}
+                canEdit={!visit.frozen && visit.role !== "viewer"}
+              />
               <PlaceReferences
                 key={visit.id + "-references"}
                 target={visit.id}

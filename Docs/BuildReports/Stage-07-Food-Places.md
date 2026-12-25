@@ -116,3 +116,14 @@ Quality #780 đã thành công trên `7775e94e6cd2cb69f2edb18e745d0bde326a43eb` 
 - `npm run typecheck`, lint phạm vi M03 và `npm run build` đạt.
 - `npx playwright test --config playwright.media.config.ts e2e/food-places/references.spec.ts --project=desktop --project=mobile` đạt 2/2 trên database tổng hợp ` ourspace_m03_1798173999953 `.
 - OS-R3PBVK hoàn tất qua Knowns. SHA sau push ghi tại mốc tiếp theo.
+
+07.10 đã push và xác minh local/remote `a3d83e4b9f8ed8d5e7d16a893f82500764610bf9`.
+
+## 07.11 · Trip Stop và chi phí Visit
+
+Migration 0336 thêm hợp đồng tích hợp giới hạn ở Trip Stop M04 và Expense M07. Stop dùng Place ID hiện có và không tạo Visit. M07 giữ Expense, Payment, Allocation và nguồn liên kết. Luồng tạo xác nhận khoản cá nhân do chính người dùng thanh toán; khoản khác cần quy trình xác nhận của M07. Visit chỉ hiển thị khoản confirmed được xem và tổng riêng theo tiền tệ. Gỡ liên kết giữ Expense.
+
+- `python scripts/integration_db.py -k test_m03_trip_and_expense_references` đạt 1/1, gồm lỗi khi ghi Expense, giữ Visit, thử lại và giới hạn hiển thị.
+- Checkpoint chuyển nhóm `npm test` 375/375, `npm run test:requirements` 18/18, `python scripts/integration_db.py -k test_m03 -k test_m05_add_to_calendar -k test_m05_source_link` 19/19.
+- `npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile` 32/32 trên database tổng hợp `ourspace_m03_1798174810220`. Kiểm tra mất phản hồi sau khi M07 lưu rồi thử lại.
+- Lint phạm vi M03, `npm run typecheck` và `npm run build` đạt. OS-4X0Z0A đóng qua Knowns. SHA sau push ghi tại mốc tiếp theo.

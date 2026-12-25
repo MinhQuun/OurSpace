@@ -39,7 +39,7 @@ Xem [báo cáo Stage 06](BuildReports/Stage-06-Couple-Calendar.md) để tra l�
 
 ## Trạng thái hiện hành
 
-Stage 07 đang thực hiện. Mốc 07.10 đã kiểm tra liên kết M02/M01 trên PostgreSQL và E2E desktop/mobile. Theo dõi SHA và các mốc tiếp theo tại [Stage 07](BuildReports/Stage-07-Food-Places.md).
+Stage 07 đang thực hiện. Mốc 07.11 đã kiểm tra liên kết M04/M07 và checkpoint M03/M05, gồm E2E desktop/mobile. Theo dõi SHA và các mốc tiếp theo tại [Stage 07](BuildReports/Stage-07-Food-Places.md).
 
 - Môi trường gần nhất được ghi nhận: Windows PowerShell, Node 20.20.2, Python 3.11.1; Docker local access was granted for the synthetic Stage06.8.1 PostgreSQL run and the disposable DB suite completed successfully.
 - Stage 06 đã hoàn tất trên source nêu trong bảng. Các stage khác giữ nguyên trạng thái trong bảng. OP-01–OP-07 vẫn là đề xuất chưa duyệt.
