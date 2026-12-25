@@ -1,12 +1,12 @@
 ---
 id: OS-RB5MSZ
 title: Stage08.03 — M04 Protected Trip Documents and PDF private storage ACL
-status: todo
+status: in-review
 priority: high
 labels:
   - stage08,M04,p0
 createdAt: '2026-12-25T14:49:44.111Z'
-updatedAt: '2026-12-25T14:49:44.111Z'
+updatedAt: '2026-12-25T15:25:06.095Z'
 timeSpent: 0
 assignee: antigravity
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -23,7 +23,19 @@ P0-M04-03, P0-M04-06. D13. AC-M04-32..33,60,70. TP-11.
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Upload validated PDF/image/text documents into private trip-documents bucket separate from M02 media with per-document Private-by-default ACL.
+- [x] #1 Upload validated PDF/image/text documents into private trip-documents bucket separate from M02 media with per-document Private-by-default ACL.
 - [ ] #2 Server re-authorizes preview, download, direct URL, metadata, search, recap and export; shared Trip never leaks restricted Booking documents or codes.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+08.03 · D08,D11–13. AC 25–34,60,70. Lưu nhiều chặng, nơi ở, đặt chỗ và liên kết bằng ID. Tách mã vé và tệp có ACL, kiểm tra quyền ở cả metadata, xem trước và tải trực tiếp. PostgreSQL, unit, browser A/B trên desktop và mobile.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+08.03 · Xác minh Storage trip-documents, reservation và replay, kiểm tra loại file, URL preview/download, quyền riêng theo grant, metadata và search bằng DB 2/2 và Travel desktop/mobile 8/8. AC2 chờ kiểm tra thêm Recap và export tại 08.05.
+<!-- SECTION:NOTES:END -->
 

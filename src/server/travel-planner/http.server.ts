@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { serveDocument } from "./documents.server";
 import { InvalidCalendarTimeError } from "@/domain/calendar-time";
 import { tripDraftProblem } from "@/modules/travel-planner/model";
 import { authRuntime } from "@/server/account-platform/auth-runtime.server";
@@ -25,7 +26,10 @@ const respond = (value: unknown, status = 200) =>
 const fail = (error: string, status: number) => respond({ error }, status);
 
 async function parseBody(req: NextRequest) {
-  if (req.headers.get("content-type")?.split(";")[0]?.trim() !== "application/json") {
+  if (
+    req.headers.get("content-type")?.split(";")[0]?.trim() !==
+    "application/json"
+  ) {
     return undefined;
   }
   const reader = req.body?.getReader();
@@ -57,7 +61,14 @@ async function parseBody(req: NextRequest) {
   return undefined;
 }
 
-export async function tripsRequest(req: NextRequest) {
+export function tripsRequest(req: NextRequest) {
+  return handleRequest(req, false);
+}
+export function documentsRequest(req: NextRequest) {
+  return handleRequest(req, true);
+}
+
+async function handleRequest(req: NextRequest, document: boolean) {
   try {
     const auth = authRuntime();
     const isWrite = req.method === "POST";
@@ -76,12 +87,20 @@ export async function tripsRequest(req: NextRequest) {
     }
     const budget = await auth.pairing.consumeRequest(
       token,
-      isWrite ? "trips_write" : "trips_read",
+      document
+        ? isWrite
+          ? "trip_documents_upload"
+          : "binary_download"
+        : isWrite
+          ? "trips_write"
+          : "trips_read",
     );
     if (!budget.allowed) {
       return fail("limit", 429);
     }
 
+    if (document)
+      return await serveDocument(req, auth.trips, token, tripResponseHeaders());
     if (!isWrite) {
       const params = Object.fromEntries(req.nextUrl.searchParams);
       if (params.view === "export_download" && params.job) {
