@@ -85,6 +85,9 @@ export function TripsHomeLibrary() {
   const [statusFilter, setStatusFilter] = useState("");
   const [yearFilter, setYearFilter] = useState("");
   const [byFilter, setByFilter] = useState("");
+  const [participant, setParticipant] = useState("");
+  const [memories, setMemories] = useState(false);
+  const [goal, setGoal] = useState(false);
   const [sort, setSort] = useState("updated");
 
   const [reloadTick, setReloadTick] = useState(0);
@@ -107,6 +110,9 @@ export function TripsHomeLibrary() {
       if (text.trim()) query.text = text.trim();
       if (statusFilter) query.status = statusFilter;
       if (yearFilter) query.year = yearFilter;
+      if (participant) query.participant = participant;
+      if (memories) query.memories = "true";
+      if (goal) query.goal = "true";
       if (byFilter) query.by = byFilter;
     }
     Promise.resolve()
@@ -138,7 +144,18 @@ export function TripsHomeLibrary() {
     return () => {
       active = false;
     };
-  }, [tab, text, statusFilter, yearFilter, byFilter, sort, reloadTick]);
+  }, [
+    tab,
+    text,
+    statusFilter,
+    yearFilter,
+    byFilter,
+    participant,
+    memories,
+    goal,
+    sort,
+    reloadTick,
+  ]);
 
   async function handleDuplicate(trip: TripCard) {
     setError(null);
@@ -155,11 +172,15 @@ export function TripsHomeLibrary() {
           copyNotes: true,
         },
       );
-      setNotice("Đã nhân bản chuyến đi (không sao chép chi phí/booking/tài liệu riêng).");
+      setNotice(
+        "Đã nhân bản chuyến đi (không sao chép chi phí/booking/tài liệu riêng).",
+      );
       router.push(`/trips/${res.id}`);
     } catch (err) {
       setError(
-        err instanceof TripApiError ? err.message : "Không thể nhân bản chuyến đi.",
+        err instanceof TripApiError
+          ? err.message
+          : "Không thể nhân bản chuyến đi.",
       );
     }
   }
@@ -247,7 +268,10 @@ export function TripsHomeLibrary() {
               {home.nextTrip ? (
                 <section className={styles.card}>
                   <h2>Chuyến đi sắp tới</h2>
-                  <TripTile trip={home.nextTrip} onDuplicate={handleDuplicate} />
+                  <TripTile
+                    trip={home.nextTrip}
+                    onDuplicate={handleDuplicate}
+                  />
                 </section>
               ) : (
                 <section className={styles.card}>
@@ -279,7 +303,9 @@ export function TripsHomeLibrary() {
               <section>
                 <h2>Đang lên kế hoạch ({home.planning.length})</h2>
                 {home.planning.length === 0 ? (
-                  <p className={styles.muted}>Chưa có chuyến đi đang lập lịch.</p>
+                  <p className={styles.muted}>
+                    Chưa có chuyến đi đang lập lịch.
+                  </p>
                 ) : (
                   <div className={styles.grid}>
                     {home.planning.map((t) => (
@@ -367,6 +393,18 @@ export function TripsHomeLibrary() {
                 >
                   <option value="">Tất cả được phép xem</option>
                   <option value="me">Của tôi</option>
+                  <option value="other">Người đồng hành</option>
+                </select>
+              </label>
+              <label className={styles.field}>
+                <span>Người tham gia</span>
+                <select
+                  value={participant}
+                  onChange={(e) => setParticipant(e.target.value)}
+                >
+                  <option value="">Tất cả</option>
+                  <option value="both">Cả hai</option>
+                  <option value="solo">Chủ sở hữu</option>
                 </select>
               </label>
               <label className={styles.field}>
@@ -377,6 +415,22 @@ export function TripsHomeLibrary() {
                   <option value="created">Mới tạo</option>
                   <option value="title">Tên A–Z</option>
                 </select>
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={memories}
+                  onChange={(e) => setMemories(e.target.checked)}
+                />{" "}
+                Có kỷ niệm
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={goal}
+                  onChange={(e) => setGoal(e.target.checked)}
+                />{" "}
+                Có mục tiêu liên kết
               </label>
             </div>
             <div className={styles.actions}>
@@ -394,6 +448,9 @@ export function TripsHomeLibrary() {
                   setStatusFilter("");
                   setYearFilter("");
                   setByFilter("");
+                  setParticipant("");
+                  setGoal(false);
+                  setMemories(false);
                   setSort("updated");
                 }}
               >
@@ -405,7 +462,9 @@ export function TripsHomeLibrary() {
           {loading && <p role="status">Đang tải…</p>}
           {!loading && library && (
             <>
-              <p className={styles.muted}>Tìm thấy {library.count} chuyến đi.</p>
+              <p className={styles.muted}>
+                Tìm thấy {library.count} chuyến đi.
+              </p>
               {library.trips.length === 0 ? (
                 <p className={styles.muted}>Không có chuyến đi phù hợp.</p>
               ) : (

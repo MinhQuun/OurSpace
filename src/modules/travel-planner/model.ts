@@ -154,6 +154,7 @@ export type TripCard = {
 };
 
 export type TripDetail = TripCard & {
+  missingAfterRestore?: boolean;
   days: TripDay[];
   history: TripHistoryItem[];
 };
@@ -246,7 +247,11 @@ export function tripDraftProblem(
   const dateCertainty =
     typeof input.dateCertainty === "string" ? input.dateCertainty : "unknown";
   const isCreate = input.op === "trip.create";
-  if (isCreate || input.startDate !== undefined || input.endDate !== undefined) {
+  if (
+    isCreate ||
+    input.startDate !== undefined ||
+    input.endDate !== undefined
+  ) {
     const dateErr = tripDateProblem({
       dateCertainty,
       startDate:
@@ -274,10 +279,12 @@ export function tripDraftProblem(
   return null;
 }
 
-export function formatTripDateLabel(trip: Pick<
-  TripCard,
-  "dateCertainty" | "tentativePeriod" | "startDate" | "endDate"
->): string {
+export function formatTripDateLabel(
+  trip: Pick<
+    TripCard,
+    "dateCertainty" | "tentativePeriod" | "startDate" | "endDate"
+  >,
+): string {
   if (trip.startDate && trip.endDate) {
     if (trip.startDate === trip.endDate) {
       return `${trip.startDate} (Trong ngày)`;
@@ -367,7 +374,11 @@ export function formatDurationMinutes(
   if (!startInstant || !endInstant) return null;
   const startMs = Date.parse(startInstant);
   const endMs = Date.parse(endInstant);
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+  if (
+    !Number.isFinite(startMs) ||
+    !Number.isFinite(endMs) ||
+    endMs <= startMs
+  ) {
     return null;
   }
   const totalMinutes = Math.round((endMs - startMs) / 60_000);
