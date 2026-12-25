@@ -141,6 +141,19 @@ export function Places() {
           <button disabled={busy} onClick={() => navigate()}>
             Tất cả địa điểm
           </button>
+          {!editor && (
+            <Link
+              href={
+                place
+                  ? "/places/collections?place=" + place.id
+                  : "/places/collections"
+              }
+            >
+              {place
+                ? "Thêm vào Wishlist hoặc bộ sưu tập"
+                : "Wishlist và bộ sưu tập"}
+            </Link>
+          )}
           {!loading && !editor && !place && (
             <button
               onClick={() => {

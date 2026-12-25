@@ -73,6 +73,76 @@ class PlacesIntegrationTests(unittest.TestCase):
     def place(self, **changes):
         return self.write('place', **dict(dict(name='Café', categories=['cafe'], tags=['Gần'], details={}), **changes))
 
+    def test_m03_collection_acl_and_order(self):
+        hidden = self.place(name='Hidden')
+        first = self.place(name='Public A')
+        second = self.place(name='Public B')
+        personal = self.write('list.create', name='Personal', wishlist=True)
+        shared = self.write('list.create', name='Weekend', wishlist=False)
+        self.deny(self.read, 'b', view='collections', collection=shared)
+        self.assertEqual(self.read('b', view='collections')['lists'], [])
+        for p in (first, second):
+            self.write('grant', id=p, version=1, role='editor', confirmed=True)
+        self.write('list.add', id=personal, version=1, places=[first, second])
+        self.write('list.add', id=shared, version=1, places=[hidden])
+        self.write('list.grant', id=shared, version=1, role='editor',
+                   confirmed=True, space=self.space, recipient=self.b)
+
+        def detail(who='b', target=shared):
+            return self.read(who, view='collections', collection=target)
+
+        self.assertEqual(detail()['entries'], [])
+        self.deny(self.write, 'list.add', 'b', id=shared, version=2, places=[hidden])
+        self.deny(self.write, 'list.trash', 'b', id=shared, version=2, confirmed=True)
+        cmd = key()
+
+        def add(who):
+            return self.write('list.add', who, id=shared, version=2,
+                              places=[first if who == 'a' else second], cmd=cmd)
+
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(list(pool.map(add, ['a', 'b'])), [shared, shared])
+        self.assertEqual(add('b'), shared)
+        left, right = detail()['entries']
+        self.assertEqual({left['place'], right['place']}, {first, second})
+        self.assertNotIn('position', left)
+        personal_order = [e['place'] for e in detail('a', personal)['entries']]
+        move = dict(id=shared, version=2, place=left['place'], revision=left['revision'],
+                    peer=right['place'], peerRevision=right['revision'])
+        self.write('list.move', 'b', **move)
+        self.deny(self.write, 'list.move', 'a', **move)
+        entries = detail()['entries']
+        self.assertEqual([e['place'] for e in entries], [right['place'], left['place']])
+        self.assertEqual([e['place'] for e in detail('a', personal)['entries']], personal_order)
+        self.assertEqual(self.read('b', list=shared)['count'], 2)
+        self.assertEqual(self.read('b', list=personal)['count'], 0)
+        self.write('list.note', 'b', id=shared, version=2, place=right['place'],
+                   revision=entries[0]['revision'], note='Lunch', priority=2)
+        edited = detail()['entries'][0]
+        self.assertEqual((edited['priority'], edited['note']), (2, 'Lunch'))
+        self.write('list.remove', 'b', id=shared, version=2, place=right['place'],
+                   revision=edited['revision'])
+        self.assertEqual(len(detail()['entries']), 1)
+        self.assertEqual([e['place'] for e in detail('a', personal)['entries']], personal_order)
+        empty = self.write('list.create', name='Empty', wishlist=False)
+        self.assertEqual(detail('a', empty)['entries'], [])
+        self.assertEqual(self.read('a', list=shared)['count'], 2)
+        self.assertEqual(self.read('b', list=shared)['count'], 1)
+        self.assertEqual(self.read('a', list=personal)['count'], 2)
+        self.assertEqual(self.read('a')['count'], 3)
+        self.write('list.revoke', id=shared, grant=detail('a')['grant']['id'], version=2, confirmed=True)
+        self.deny(add, 'b')
+        self.deny(detail)
+        self.write('list.archive', id=shared, version=3, confirmed=True)
+        self.deny(self.write, 'list.add', id=shared, version=4, places=[first])
+        self.write('list.unarchive', id=shared, version=4, confirmed=True)
+        self.write('list.trash', id=shared, version=5, confirmed=True)
+        self.deny(detail, 'a')
+        self.assertEqual(self.read()['count'], 3)
+        self.write('list.restore', id=shared, version=6, confirmed=True)
+        self.assertEqual(len(detail('a')['entries']), 2)
+        self.deny(detail)
+
     def test_m03_private_directory(self):
         self.deny(self.query, f'SET ROLE {self.role}; SELECT * FROM food_places.places')
         self.deny(self.place, name='  ')

@@ -2,7 +2,7 @@
 
 **Sau `4217c7a1` · REV-0061–0070 FIXED_PENDING_REVIEW** · Đã sửa và kiểm thử local 9 mục Stage 06 và 1 mục Stage 07. [Kết quả](ReviewFindings/History/2026-12-24.md#sửa-rev-00610070). Các mốc nghiệm thu bên dưới ghi nhận trạng thái tại từng commit.
 
-**Stage 07 IN_PROGRESS** · Danh mục Place, 2/13 task đã đóng. REV-0056–0060 đã xác nhận. Còn 11 task, tiếp theo OS-NT8W0E. [Báo cáo và lệnh](BuildReports/Stage-07-Food-Places.md). [Quality baseline](https://github.com/MinhQuun/OurSpace/actions/runs/51550808989) trên `9abb61e6cc8bd9512d7d03742f34868ebca463f1`. Chưa có Quality cho M03. Source 07.02 `4217c7a1d9a7bcbc8e45da59c5d440b0ed2410a7` đã xác minh trên origin/master.
+**Stage 07 IN_PROGRESS** · Danh mục Place, 2/13 task đã đóng. REV-0056–0060 và 0069 đã xác nhận. Còn 11 task, tiếp theo OS-NT8W0E. [Báo cáo và lệnh](BuildReports/Stage-07-Food-Places.md). [Quality 51594195300](https://github.com/MinhQuun/OurSpace/actions/runs/51594195300) đạt 58/58 bước trên `90c6df315f8bd11b66668286d714d1b4094db809`, khớp master local và remote. PostgreSQL 143/143, Places 8/8 (4 desktop, 4 mobile).
 
 **06.42 · Stage 06 DONE** · Final M05 source `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` on `master`. [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed all 40 steps including job completion. Knowns 22/22 tasks done, 89/89 criteria checked. REV-0037–0055 VERIFIED_FIXED. No open implementation or review items.
 

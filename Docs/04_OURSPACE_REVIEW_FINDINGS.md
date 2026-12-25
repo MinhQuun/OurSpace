@@ -2,9 +2,9 @@
 
 ## 24/12/2026 · Stage 07 IN_PROGRESS
 
-**Đã rà 64/64 commit trên `master` sau `bde3aa8e` đến hết `4217c7a1`.** Đã sửa local REV-0061–0070, chờ review độc lập. **70 mục · 56 VERIFIED_FIXED · 14 FIXED_PENDING_REVIEW · 0 OPEN.** [Bảng trạng thái](#hồ-sơ-finding-hiện-hành) · [Đối chiếu từng commit](#đối-chiếu-64-commit).
+**Đã rà 64/64 commit trên `master` sau `bde3aa8e` đến hết `4217c7a1`.** Đã sửa local REV-0061–0070, đã review lại REV-0069. **70 mục · 57 VERIFIED_FIXED · 13 FIXED_PENDING_REVIEW · 0 OPEN.** [Bảng trạng thái](#hồ-sơ-finding-hiện-hành) · [Đối chiếu từng commit](#đối-chiếu-64-commit).
 
-Stage 07 có REV-0056–0060 VERIFIED_FIXED sau khi `directory_review` kiểm tra lại. [REV-0069](#rev-0069) đã sửa và chờ review với trường hợp hai chuỗi tọa độ có cùng giá trị. [Hồ sơ](ReviewFindings/History/2026-12-24.md) · [Kiểm kê M03](ReviewFindings/Stage-07-P0-Gap-Audit.md).
+Stage 07 có REV-0056–0060 VERIFIED_FIXED sau khi `directory_review` kiểm tra lại. [REV-0069](#rev-0069) đã được coordinate_review xác nhận với trường hợp hai chuỗi tọa độ có cùng giá trị. [Hồ sơ](ReviewFindings/History/2026-12-24.md) · [Kiểm kê M03](ReviewFindings/Stage-07-P0-Gap-Audit.md).
 
 **Mốc nghiệm thu 06.42 · Stage 06 DONE** · [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) đã qua 40 bước trên `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183`. Tại mốc này Knowns ghi nhận 22/22 task và 89/89 tiêu chí hoàn tất. Cả 19 mục REV-0037–0055 đạt VERIFIED_FIXED. Lượt rà lại sau đó ghi nhận thêm 9 mục thuộc Stage 06, gồm REV-0061–0068 và REV-0070.
 
@@ -263,7 +263,7 @@ Tại `4217c7a1`, bảng có 70 mục, gồm 56 VERIFIED_FIXED, 4 FIXED_PENDING_
 | REV-0066 | Liên kết nguồn có thể trỏ tới lần lặp không tồn tại | Stage 06 | MEDIUM | FIXED_PENDING_REVIEW | [Chi tiết](#rev-0066) |
 | REV-0067 | Không mở được Tháng khi đặt Tuần, Ngày hoặc Agenda làm mặc định | Stage 06 | HIGH | FIXED_PENDING_REVIEW | [Chi tiết](#rev-0067) |
 | REV-0068 | Cài đặt lịch trả lỗi 503 khi hai thiết bị cùng sửa | Stage 06 | MEDIUM | FIXED_PENDING_REVIEW | [Chi tiết](#rev-0068) |
-| REV-0069 | Cùng tọa độ nhưng khác cách nhập có thể bỏ qua xác nhận Place trùng | Stage 07 | MEDIUM | FIXED_PENDING_REVIEW | [Chi tiết](#rev-0069) |
+| REV-0069 | Cùng tọa độ nhưng khác cách nhập có thể bỏ qua xác nhận Place trùng | Stage 07 | MEDIUM | VERIFIED_FIXED | [Chi tiết](#rev-0069) |
 | REV-0070 | Biểu mẫu cho chọn cả năm mốc nhắc mặc định nhưng chỉ lưu được bốn | Stage 06 | LOW | FIXED_PENDING_REVIEW | [Chi tiết](#rev-0070) |
 
 ## Nhật ký review
@@ -448,7 +448,7 @@ Tại `4217c7a1`, bảng có 70 mục, gồm 56 VERIFIED_FIXED, 4 FIXED_PENDING_
 
 <a id="rev-0069"></a>
 
-### REV-0069 (FIXED_PENDING_REVIEW) — Cùng tọa độ nhưng khác cách nhập có thể bỏ qua xác nhận Place trùng
+### REV-0069 (VERIFIED_FIXED) — Cùng tọa độ nhưng khác cách nhập có thể bỏ qua xác nhận Place trùng
 
 **MEDIUM** · `4217c7a1`
 
@@ -457,7 +457,7 @@ Tại `4217c7a1`, bảng có 70 mục, gồm 56 VERIFIED_FIXED, 4 FIXED_PENDING_
 - **File UI:** `src/modules/food-places/directory.ts`, hàm `coordinates` dòng 48-52 — normalize `"10.500, 106.250"` thành `"10.5,106.25"` (Number() rồi concat). Hàm `directions` dòng 73-81 cũng dùng `coordinates`.
 - AC-M03-09 · Đã mô phỏng `FormData` tại `src/modules/food-places/editor.tsx` dòng 36–56 với tên khác nhau và không có URL hay địa chỉ. Hai bản gửi giữ nguyên `10.5,106.25` và `10.500, 106.250` dù `directions` trả cùng đường dẫn. Điều kiện SQL so hai chuỗi gốc, nên có thể bỏ qua cảnh báo ngay cả khi lưu tuần tự.
 - **REV-0060** đã giải quyết thứ tự ghi đồng thời (advisory lock theo người tạo), **không giải quyết** nhập khác chuỗi.
-- **FIXED_PENDING_REVIEW** · 0327 so cặp số qua coordinate_pair. test_m03_concurrent_duplicate_signals kiểm tra 1,2 và 1.00, 2.0 cùng xác nhận chi nhánh riêng.
+- **VERIFIED_FIXED** · 0327 so cặp số qua coordinate_pair. test_m03_concurrent_duplicate_signals kiểm tra 1,2 và 1.00, 2.0 cùng xác nhận chi nhánh riêng.
 
 <a id="rev-0070"></a>
 

@@ -26,3 +26,18 @@ Reviewer directory_review xác nhận lại REV-0056–0059. Đã tách PostgreS
 Trước commit, REV-0060 bổ sung trường hợp hai lệnh cùng người tạo, khác tên nhưng trùng URL, địa chỉ hoặc tọa độ. Đã sửa và được directory_review chấp nhận. Cùng lệnh PostgreSQL chọn lọc đạt 5/5 trong 66,214 giây. Ca bổ sung Barrier chạy riêng 1/1. E2E chạy lại trên database mới 8/8 trong 22,2 giây. Secret scan theo danh sách staged không phát hiện bí mật. Git báo dòng trống cuối 13 file task do Knowns sinh, giữ nguyên theo quy định không sửa tay.
 
 Source 07.02 `4217c7a1d9a7bcbc8e45da59c5d440b0ed2410a7` · đã push fast-forward, HEAD, origin/master và ls-remote cùng SHA. Không dispatch ở mốc thường.
+
+## Kiểm tra lại AC09 sau migration 0327
+
+REV-0069 VERIFIED_FIXED · `coordinate_review` đã kiểm tra độc lập migration 0327 trên `90c6df315f8bd11b66668286d714d1b4094db809`. `python scripts/integration_db.py -k test_m03_concurrent_duplicate_signals` đạt 1/1 trong 10,884 giây. Cặp số tương đương vẫn yêu cầu xác nhận chi nhánh.
+
+[Quality 51594195300](https://github.com/MinhQuun/OurSpace/actions/runs/51594195300) đạt 58/58 bước trên `90c6df315f8bd11b66668286d714d1b4094db809`, khớp master local và remote. PostgreSQL 143/143, Places 8/8 (4 desktop, 4 mobile). Hai job bắt đầu cùng lúc. application mất 19 phút 57 giây, postgres mất 13 phút 48 giây. Suite database mất 791 giây so với khoảng 931 giây ở #776. Khác nguồn và runner nên chưa thể quy toàn bộ chênh lệch cho việc tách job. Stage 07 còn 11 task.
+
+## 07.03 · Wishlist, bộ sưu tập và quyền độc lập · 24/12/2026
+
+**IN_PROGRESS**. Migration 0328, `/places/collections`, API view `collections`, liên kết từ Place Detail. Danh sách là resource M03 riêng với ACL riêng; quyền thành viên giao với quyền Place. Ghi chú, ưu tiên, sắp xếp dùng revision; thêm đồng thời khóa resource; xóa mềm 30 ngày không đụng Place hay thành viên ẩn. Không ghi M06.
+
+- `npx eslint src/modules/food-places src/server/food-places src/app/api/places src/app/places src/server/account-platform/auth-runtime.server.ts src/app/page.tsx e2e/food-places playwright.media.config.ts --max-warnings 0` đạt 0 cảnh báo. `npm run typecheck`, `npm run build` đạt.
+- `npx vitest run src/modules/food-places` 15/15. `python scripts/integration_db.py -k test_m03_collection_acl_and_order` đạt 1/1: ACL riêng, ẩn thành viên khi thiếu quyền Place, hai editor thêm đồng thời, retry, xung đột revision khi đổi thứ tự, ghi chú/ưu tiên, gỡ không đụng danh sách khác, lưu trữ, thùng rác/khôi phục không hồi sinh chia sẻ, danh sách rỗng.
+- `npx playwright test --config playwright.media.config.ts e2e/food-places/collections.spec.ts --project=desktop --project=mobile` đạt 2/2 trên database tổng hợp mới: tạo danh sách riêng, empty state, thêm Place, viewer không thấy Place riêng tư, cấp/thu hồi quyền, editor thêm/đổi thứ tự/ghi chú, xóa/khôi phục và quyền bị thu hồi không trở lại.
+- AC-M03-15–19,21–24 và phần Collections của AC79 có bằng chứng PostgreSQL/UI hai thiết bị. AC-M03-20 chờ Visit thật từ 07.06 rồi kiểm lại Place đã ghé vẫn thêm được vào Wishlist mà Visit không đổi. OS-NT8W0E giữ in-progress đến khi đóng AC20.
