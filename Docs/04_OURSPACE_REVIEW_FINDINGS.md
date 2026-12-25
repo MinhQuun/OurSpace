@@ -1,6 +1,8 @@
 # OUR SPACE — INDEPENDENT REVIEW FINDINGS
 
-## 25/12/2026 · Stage 08 IN_PROGRESS
+## 26/12/2026 · Stage 08 IN_PROGRESS
+
+REV-0074 · HIGH · FIXED_PENDING_REVIEW · Số Event riêng qua preview và lịch sử dời ngày. [Hồ sơ](ReviewFindings/History/2026-12-26.md#rev-0074).
 
 REV-0073 · HIGH · FIXED_PENDING_REVIEW · Tên Place Private xuất hiện trong tiêu đề Activity khi thêm từ M03 hoặc chọn trong M04. [Hồ sơ](ReviewFindings/History/2026-12-25.md#rev-0073) · [Kiểm kê M04](ReviewFindings/Stage-08-P0-Gap-Audit.md).
 

@@ -7,6 +7,7 @@ import {
   formatLocalDateTime,
   type TripDetail,
 } from "../model";
+import { SourceLinks } from "./source-links";
 import { ActivityEditor } from "./activity-editor";
 import {
   ACTIVITY_STATUSES,
@@ -21,11 +22,17 @@ import styles from "../travel.module.css";
 
 type Props = {
   trip: TripDetail;
+  calendarOnly?: boolean;
   editable: boolean;
   onTripChanged: () => void;
 };
 
-export function ItineraryPlanner({ trip, editable, onTripChanged }: Props) {
+export function ItineraryPlanner({
+  trip,
+  editable,
+  onTripChanged,
+  calendarOnly,
+}: Props) {
   const [data, setData] = useState<ItineraryData | null>(null);
   const [mode, setMode] = useState<"planning" | "timeline">("planning");
   const [loading, setLoading] = useState(true);
@@ -192,12 +199,14 @@ export function ItineraryPlanner({ trip, editable, onTripChanged }: Props) {
           </p>
         )}
         {act.notes && <p>{act.notes}</p>}
-        {act.status === "completed" && isReadablePlace(place) && (
-          <p className={styles.muted}>
-            Hoạt động đã hoàn thành không tự tạo Visit M03. Hãy xác nhận riêng ở
-            mục Lịch sử Visit nếu bạn thực sự đã ghé địa điểm này.
-          </p>
-        )}
+        <SourceLinks
+          act={act}
+          editable={editable}
+          changed={() => {
+            reload();
+            onTripChanged();
+          }}
+        />
 
         {editable && (
           <div className={styles.actions}>
@@ -271,7 +280,10 @@ export function ItineraryPlanner({ trip, editable, onTripChanged }: Props) {
                 )
               }
             >
-              {ACTIVITY_STATUSES.map((s) => (
+              {ACTIVITY_STATUSES.filter(
+                (s) =>
+                  !act.calendarLink || s !== "cancelled" || act.status === s,
+              ).map((s) => (
                 <option key={s} value={s}>
                   {ACTIVITY_STATUS_LABELS[s]}
                 </option>
@@ -324,6 +336,49 @@ export function ItineraryPlanner({ trip, editable, onTripChanged }: Props) {
     );
   }
 
+  if (calendarOnly) {
+    const rows = [...(data?.activities ?? [])].sort((a, b) =>
+      (a.startAt ?? "~").localeCompare(b.startAt ?? "~"),
+    );
+    return (
+      <section className={styles.card}>
+        <div className={styles.topbar}>
+          <h2>Lịch chuyến đi</h2>
+          <button type="button" className={styles.btn} onClick={reload}>
+            Làm mới Lịch
+          </button>
+        </div>
+        <p>
+          Giờ địa phương của từng hoạt động. Chỉ các sự kiện bạn có quyền xem
+          mới xuất hiện ở đây.
+        </p>
+        {error && <p role="alert">{error}</p>}
+        {loading && <p role="status">Đang tải…</p>}
+        {data && !rows.length && (
+          <p>Thêm hoạt động trong Lịch trình để bắt đầu.</p>
+        )}
+        {rows.map((a) => (
+          <article key={a.id} className={styles.listItem}>
+            <h3>{a.title}</h3>
+            <p>
+              {a.startLocal
+                ? formatLocalDateTime(a.startLocal, a.timeZone)
+                : "Chưa có giờ"}{" "}
+              · {ACTIVITY_STATUS_LABELS[a.status]}
+            </p>
+            <SourceLinks
+              act={a}
+              editable={editable}
+              changed={() => {
+                reload();
+                onTripChanged();
+              }}
+            />
+          </article>
+        ))}
+      </section>
+    );
+  }
   const unscheduled = data?.activities.filter((a) => a.dayId === null) ?? [];
 
   return (

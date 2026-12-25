@@ -19,6 +19,7 @@ export function RescheduleDialog({ trip, onApplied, onClose }: Props) {
   );
   const [preview, setPreview] = useState<ReschedulePreview | null>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const [syncCalendar, setSyncCalendar] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cmdRef = useRef(newCommandId());
@@ -41,7 +42,9 @@ export function RescheduleDialog({ trip, onApplied, onClose }: Props) {
       setConfirmed(false);
     } catch (err) {
       setError(
-        err instanceof TripApiError ? err.message : "Không thể xem trước tác động.",
+        err instanceof TripApiError
+          ? err.message
+          : "Không thể xem trước tác động.",
       );
     } finally {
       setBusy(false);
@@ -63,6 +66,10 @@ export function RescheduleDialog({ trip, onApplied, onClose }: Props) {
           startDate,
           endDate,
           mode,
+          syncCalendar:
+            syncCalendar &&
+            mode === "shift_by_offset" &&
+            preview.calendarLinksCount > 0,
           confirmed: true,
         },
       );
@@ -70,7 +77,9 @@ export function RescheduleDialog({ trip, onApplied, onClose }: Props) {
       onApplied();
     } catch (err) {
       setError(
-        err instanceof TripApiError ? err.message : "Không thể dời ngày chuyến đi.",
+        err instanceof TripApiError
+          ? err.message
+          : "Không thể dời ngày chuyến đi.",
       );
     } finally {
       setBusy(false);
@@ -164,9 +173,7 @@ export function RescheduleDialog({ trip, onApplied, onClose }: Props) {
               <select
                 value={mode}
                 onChange={(e) =>
-                  setMode(
-                    e.target.value as "shift_by_offset" | "keep_existing",
-                  )
+                  setMode(e.target.value as "shift_by_offset" | "keep_existing")
                 }
               >
                 <option value="shift_by_offset">
@@ -177,6 +184,17 @@ export function RescheduleDialog({ trip, onApplied, onClose }: Props) {
                 </option>
               </select>
             </label>
+            {preview.calendarLinksCount > 0 && mode === "shift_by_offset" && (
+              <label className={styles.checkboxLabel}>
+                <input
+                  type="checkbox"
+                  checked={syncCalendar}
+                  onChange={(e) => setSyncCalendar(e.target.checked)}
+                />
+                Dời giờ các sự kiện có quyền sửa. Nếu có xung đột, xem lại trong
+                Lịch trình.
+              </label>
+            )}
             <label className={styles.checkboxLabel}>
               <input
                 type="checkbox"

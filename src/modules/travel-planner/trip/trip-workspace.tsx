@@ -16,6 +16,7 @@ import {
   type TripDetail,
   type TripStatus,
 } from "../model";
+import { RecapPanel } from "../memories/recap-panel";
 import { PreparationPanel } from "../preparation/preparation-panel";
 import { LogisticsPanel } from "../logistics/logistics-panel";
 import { ItineraryPlanner } from "../itinerary/itinerary-planner";
@@ -32,6 +33,7 @@ type Props = {
 type TabKey =
   | "overview"
   | "itinerary"
+  | "calendar"
   | "places"
   | "transport"
   | "stay"
@@ -146,6 +148,53 @@ export function TripWorkspace({ tripId }: Props) {
     );
   }
 
+  async function manageData(op: "trip.trash" | "trip.export") {
+    if (!trip) return;
+    const remove = op === "trip.trash";
+    if (
+      !window.confirm(
+        remove
+          ? "Chuyển vào Thùng rác 30 ngày và thu hồi chia sẻ? Khi khôi phục, chuyến đi sẽ ở chế độ riêng tư. Xóa vĩnh viễn sẽ gỡ liên kết và tài liệu của chuyến đi. Ảnh, nhật ký, địa điểm, lượt ghé, sự kiện và chi tiêu gốc vẫn được giữ."
+          : "Xuất JSON theo quyền hiện tại? Bản xuất gồm lịch trình, dịch vụ, danh sách, ngân sách và liên kết được phép xem. Không gồm tệp gốc, tài liệu và mã đặt chỗ.",
+      )
+    )
+      return;
+    setError(null);
+    setNotice(null);
+    try {
+      const { id } = await tripsRequest<{ id: string }>(
+        {},
+        {
+          commandId: newCommandId(),
+          op,
+          tripId: trip.id,
+          version: trip.version,
+          confirmed: true,
+        },
+      );
+      if (remove) {
+        router.replace("/account/trash");
+        return;
+      }
+      const response = await fetch(
+        "/api/trips?view=export_download&job=" + id,
+        { cache: "no-store" },
+      );
+      if (!response.ok) throw new Error();
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(await response.blob());
+      link.download = "trip-" + trip.id + ".json";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch (err) {
+      setError(
+        err instanceof TripApiError
+          ? err.message
+          : "Không thể hoàn tất. Kiểm tra kết nối và quyền truy cập.",
+      );
+    }
+  }
+
   async function handleDuplicate() {
     if (!trip) return;
     setError(null);
@@ -249,6 +298,22 @@ export function TripWorkspace({ tripId }: Props) {
           >
             Nhân bản
           </button>
+          <button
+            type="button"
+            className={styles.btn}
+            onClick={() => manageData("trip.export")}
+          >
+            Xuất JSON
+          </button>
+          {ownerEditable && (
+            <button
+              type="button"
+              className={styles.btn}
+              onClick={() => manageData("trip.trash")}
+            >
+              Chuyển vào Thùng rác
+            </button>
+          )}
           {ownerEditable && (
             <button
               type="button"
@@ -261,6 +326,12 @@ export function TripWorkspace({ tripId }: Props) {
         </div>
       </header>
 
+      {trip.missingAfterRestore && (
+        <p className={styles.badgeWarn} role="status">
+          Một số liên kết khi khôi phục không còn khả dụng hoặc đã thay đổi
+          quyền. Kiểm tra lại lịch trình, kỷ niệm và ngân sách.
+        </p>
+      )}
       {error && (
         <div role="alert" className={styles.alert}>
           {error}
@@ -290,7 +361,9 @@ export function TripWorkspace({ tripId }: Props) {
           trip={trip}
           onApplied={() => {
             setShowReschedule(false);
-            setNotice("Đã dời ngày chuyến đi và ghi lịch sử.");
+            setNotice(
+              "Đã dời ngày chuyến đi và ghi lịch sử. Xem trạng thái đồng bộ từng sự kiện trong Lịch trình.",
+            );
             loadTrip();
           }}
           onClose={() => setShowReschedule(false)}
@@ -302,6 +375,7 @@ export function TripWorkspace({ tripId }: Props) {
           [
             ["overview", "Tổng quan"],
             ["itinerary", "Lịch trình"],
+            ["calendar", "Lịch chuyến đi"],
             ["places", "Địa điểm & chỉ đường"],
             ["transport", "Di chuyển"],
             ["stay", "Chỗ ở"],
@@ -510,10 +584,12 @@ export function TripWorkspace({ tripId }: Props) {
         </div>
       )}
 
-      {tab === "itinerary" && (
+      {(tab === "itinerary" || tab === "calendar") && (
         <ItineraryPlanner
+          key={tab}
+          calendarOnly={tab === "calendar"}
           trip={trip}
-          editable={editable}
+          editable={editable && !trip.isArchived && trip.status !== "cancelled"}
           onTripChanged={loadTrip}
         />
       )}
@@ -563,22 +639,12 @@ export function TripWorkspace({ tripId }: Props) {
         </div>
       )}
 
-      {tab !== "overview" &&
-        tab !== "itinerary" &&
-        tab !== "places" &&
-        tab !== "transport" &&
-        tab !== "stay" &&
-        tab !== "bookings" &&
-        tab !== "checklist" &&
-        tab !== "budget" &&
-        tab !== "settings" && (
-          <section className={styles.card}>
-            <h2>Khu vực đang được hoàn thiện ở mốc kế tiếp</h2>
-            <p className={styles.muted}>
-              Phần này sẽ được bổ sung đầy đủ trong các milestone 08.02–08.05.
-            </p>
-          </section>
-        )}
+      {tab === "memories" && (
+        <RecapPanel
+          trip={trip}
+          editable={editable && !trip.isArchived && trip.status !== "cancelled"}
+        />
+      )}
     </main>
   );
 }

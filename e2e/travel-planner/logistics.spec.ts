@@ -118,7 +118,39 @@ test("International legs, stays and booking documents enforce live grants on bot
   const download = docs + "?op=download&id=" + id;
   expect((await page.request.get(preview)).status()).toBe(200);
   const b = pair.other;
+  const cost = await postTrip(page, {
+    op: "expense.create",
+    tripId,
+    source: tripId,
+    title: "Solo ferry",
+    amount: "373.91",
+    currency: "USD",
+    date: "2027-05-10",
+    payer: "self",
+    confirmed: true,
+  });
+  expect(cost.status()).toBe(200);
+  const expense = (await cost.json()).id;
+  const job = await postTrip(b, { op: "trip.export", tripId, confirmed: true });
+  expect(job.status()).toBe(200);
+  const exportUrl =
+    origin + "/api/trips?view=export_download&job=" + (await job.json()).id;
+  expect((await page.request.get(exportUrl)).status()).toBe(403);
   const denied = async () => {
+    for (const url of [
+      exportUrl,
+      ...["recap", "preparation", "detail"].map(
+        (view) => origin + "/api/trips?view=" + view + "&id=" + tripId,
+      ),
+    ]) {
+      const response = await b.request.get(url);
+      expect(response.status()).toBe(200);
+      const data = await response.text();
+      expect(data).not.toMatch(/private-tour|hidden-code|Solo ferry|373\.91/);
+      expect(data).not.toContain(expense);
+      expect(data).not.toContain(id);
+      if (url === exportUrl) expect(data).toContain("Pacific flight");
+    }
     for (const url of [preview, download])
       expect((await b.request.get(url)).status()).toBe(403);
     const summary = await b.request.get(
@@ -129,7 +161,7 @@ test("International legs, stays and booking documents enforce live grants on bot
     expect(await summary.text()).not.toContain(id);
   };
   await denied();
-  for (const text of ["private-tour", "hidden-code"]) {
+  for (const text of ["private-tour", "hidden-code", "Solo ferry"]) {
     const search = await b.request.get(
       origin + "/api/trips?view=library&text=" + text,
     );
@@ -185,6 +217,7 @@ test("International legs, stays and booking documents enforce live grants on bot
     ).status(),
   ).toBe(200);
   expect((await b.request.get(preview)).status()).toBe(403);
+  expect((await b.request.get(exportUrl)).status()).toBe(403);
   await grant();
   await denied();
   expect(

@@ -84,6 +84,7 @@ export type ActivityCalendarLink = {
           sourceVersion: number;
           canResolve: boolean;
           canPropose: boolean;
+          proposal: unknown[] | null;
         } | null;
       }
     | { unavailable: true };
@@ -116,6 +117,9 @@ export type ActivityItem = {
   updatedAt: string;
   place: ActivityPlaceSummary;
   calendarLink: ActivityCalendarLink;
+  needsSync: boolean;
+  syncFailed: boolean;
+  visits: { id: string; date: string; mine: boolean }[];
 };
 
 export type ItineraryData = {

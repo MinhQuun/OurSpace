@@ -6,7 +6,7 @@ priority: high
 labels:
   - stage08,M04,p0
 createdAt: '2026-12-25T14:49:44.111Z'
-updatedAt: '2026-12-25T15:25:06.095Z'
+updatedAt: '2026-12-25T23:57:33.646Z'
 timeSpent: 0
 assignee: antigravity
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -37,5 +37,7 @@ P0-M04-03, P0-M04-06. D13. AC-M04-32..33,60,70. TP-11.
 
 <!-- SECTION:NOTES:BEGIN -->
 08.03 · Xác minh Storage trip-documents, reservation và replay, kiểm tra loại file, URL preview/download, quyền riêng theo grant, metadata và search bằng DB 2/2 và Travel desktop/mobile 8/8. AC2 chờ kiểm tra thêm Recap và export tại 08.05.
+
+Chờ review và Quality. Bằng chứng local 08.05b logistics.spec.ts và recovery.spec.ts qua 4/4 desktop/mobile, kiểm tra chặn PDF, mã đặt chỗ, chi tiêu cá nhân qua search, recap, export và URL khi bị thu hồi.
 <!-- SECTION:NOTES:END -->
 

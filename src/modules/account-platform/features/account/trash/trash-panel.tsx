@@ -316,6 +316,15 @@ export default function TrashPanel() {
                   >
                     <div>
                       <strong>{item.title_key}</strong>
+                      {item.source_module === "M04" &&
+                        item.source_type === "trip" && (
+                          <p>
+                            Khôi phục ở chế độ riêng tư. Xóa vĩnh viễn sẽ xóa
+                            tài liệu chuyến đi và gỡ liên kết. Ảnh, nhật ký, địa
+                            điểm, lượt ghé, sự kiện và chi tiêu gốc vẫn được
+                            giữ.
+                          </p>
+                        )}
                       <span style={{ opacity: 0.7, marginLeft: "0.5rem" }}>
                         {moduleLabel(item)}
                       </span>

@@ -69,7 +69,7 @@ function Entry({
             <select name="related" defaultValue={item?.related_id ?? ""}>
               <option value="">Không có</option>
               {data.targets
-                .filter((t) => t.id !== tripId)
+                .filter((t) => t.id !== tripId && !t.visit)
                 .map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.title}
