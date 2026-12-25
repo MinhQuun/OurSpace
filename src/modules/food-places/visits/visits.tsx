@@ -7,6 +7,7 @@ import type { Access, Place } from "../directory";
 import { Permissions } from "../permissions";
 import { PlaceReferences } from "../references/references";
 import { TripExpenseLinks } from "../references/trip-expense";
+import { TrashAction } from "../references/trash-action";
 import { Reviews } from "../reviews/reviews";
 import { FoodMenu } from "../menu/menu";
 import styles from "../places.module.css";
@@ -244,21 +245,13 @@ function VisitScreen({
                 <button onClick={() => setEditing(true)}>Sửa lần ghé</button>
               )}
               {!visit.frozen && visit.role === "owner" && (
-                <button
-                  disabled={busy}
-                  onClick={() => {
-                    if (
-                      confirm(
-                        "Xóa lần ghé? Địa điểm và nội dung liên kết được giữ nguyên.",
-                      )
-                    )
-                      void save({ op: "visit.delete", confirmed: true }).catch(
-                        () => {},
-                      );
-                  }}
-                >
-                  Xóa lần ghé
-                </button>
+                <TrashAction
+                  target={visit.id}
+                  kind="visit"
+                  onConfirm={() =>
+                    save({ op: "visit.delete", confirmed: true })
+                  }
+                />
               )}
             </article>
           )

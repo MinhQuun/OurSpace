@@ -480,3 +480,5 @@ Tại `4217c7a1`, REV-0060 giữ VERIFIED_FIXED. REV-0061 đến REV-0070 còn O
 Liên kết Media/Diary đã qua PostgreSQL và E2E desktop/mobile theo [báo cáo Stage 07](BuildReports/Stage-07-Food-Places.md). Mốc này không thay đổi trạng thái finding đã ghi nhận. Khôi phục Visit khi Media thiếu sẽ được kiểm tra ở 07.12.
 
 Mốc 07.11 kiểm tra Trip Stop và Expense bằng PostgreSQL và E2E desktop/mobile. Chưa thay đổi trạng thái finding.
+
+Mốc 07.12 kiểm tra khôi phục Place/Visit, quyền hiện tại và Media thiếu trên database biệt lập. Xem [bằng chứng Stage 07](BuildReports/Stage-07-Food-Places.md). Chưa thay đổi trạng thái finding.

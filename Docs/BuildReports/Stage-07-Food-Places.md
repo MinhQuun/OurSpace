@@ -127,3 +127,15 @@ Migration 0336 thêm hợp đồng tích hợp giới hạn ở Trip Stop M04 v�
 - Checkpoint chuyển nhóm `npm test` 375/375, `npm run test:requirements` 18/18, `python scripts/integration_db.py -k test_m03 -k test_m05_add_to_calendar -k test_m05_source_link` 19/19.
 - `npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile` 32/32 trên database tổng hợp `ourspace_m03_1798174810220`. Kiểm tra mất phản hồi sau khi M07 lưu rồi thử lại.
 - Lint phạm vi M03, `npm run typecheck` và `npm run build` đạt. OS-4X0Z0A đóng qua Knowns. SHA sau push ghi tại mốc tiếp theo.
+
+07.11 đã push và xác minh local/remote `4939117298bc786585b8f2f74157089ad782a622`.
+
+## 07.12 · Thùng rác và dữ liệu di chuyển
+
+Migration 0337 đưa Place, Visit và Collection vào Thùng rác chung 30 ngày. Xem tác động theo liên kết được phép xem trước khi xác nhận. Khôi phục giữ ID và liên kết còn hợp lệ, giữ nguyên quyền hiện tại. Xóa vĩnh viễn giữ định danh tham chiếu đã vô hiệu hóa và dọn nội dung thuộc M03, không xóa nguồn độc lập.
+
+Migration 0338 thêm bản sao lưu và xuất M03 theo phạm vi cá nhân hoặc chia sẻ vào các bảng job chung M10. Bản tải kiểm tra quyền hiện tại. Phục hồi chỉ bổ sung dữ liệu M03 còn thiếu của người sở hữu, giữ dữ liệu và quyền hiện tại, báo Media thiếu và quyền cũ chưa cấp lại. Nguồn M02/M01/M05/M04/M07 không được tạo bản sao.
+
+- `python scripts/integration_db.py -k test_m03 -k test_m05_add_to_calendar -k test_m05_source_link` đạt 21/21. Kiểm tra `test_m03_portability_isolated_restore` dùng database bản sao biệt lập, phục hồi ID và quan hệ, giữ quyền còn hiệu lực, không cấp lại quyền đã thu hồi, báo Media thiếu. `test_m03_trash_restore_and_missing_media` kiểm tra 30 ngày và xóa không dây chuyền.
+- `npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile` đạt 34/34 trên database tổng hợp mới `ourspace_m03_1798176689702`.
+- Lint phạm vi M03, `npm run typecheck`, `npm run build` đạt. OS-V5F2EN đóng qua Knowns. SHA sau push ghi tại mốc tiếp theo.

@@ -728,6 +728,89 @@ class PlacesIntegrationTests(unittest.TestCase):
         self.assertEqual(self.read()['count'], 6)
         self.assertEqual(self.read('b')['count'], 3)
 
+    def test_m03_portability_isolated_restore(self):
+        place=self.place(name='Portable garden')
+        self.write('grant',id=place,version=1,role='viewer',confirmed=True)
+        visit=self.write('visit',place=place,date='2026-12-01')
+        listing=self.write('list.create',name='Portable list',wishlist=True)
+        self.write('list.add',id=listing,version=1,places=[place])
+        shared=self.place(name='Still shared')
+        self.write('grant',id=shared,version=1,role='viewer',confirmed=True)
+        media=key()
+        self.query(f"""BEGIN;
+          INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ('{media}','M02','media','{self.a}');
+          INSERT INTO media_library.media(id,title,mime_type,uploaded_by) VALUES ('{media}','Photo','image/jpeg','{self.a}');
+          COMMIT;""")
+        usage=self.write('media.attach',target=visit,kind='visit',media=media,confirmed=True)
+        hidden=self.place(who='b',name='Hidden garden')
+        backup=self.write('portability.backup',scope='personal',confirmed=True)
+        export=self.write('portability.export','b',scope='shared',confirmed=True)
+        visible=self.read('b',view='export',job=export)
+        self.assertIn(place,json.dumps(visible))
+        self.assertNotIn(hidden,json.dumps(visible))
+        self.write('revoke',id=place,grant=self.read(id=place)['grant']['id'],version=2,confirmed=True)
+        self.assertNotIn(place,json.dumps(self.read('b',view='export',job=export)))
+        clone='ourspace_restore_'+uuid.uuid4().hex
+        sql(f'CREATE DATABASE {clone} TEMPLATE {self.db}')
+        self.addCleanup(lambda: sql(f'DROP DATABASE {clone}'))
+        sql(f"""BEGIN;
+          DELETE FROM media_library.media_usage_links WHERE id='{usage}';
+          DELETE FROM media_library.media WHERE id='{media}';
+          UPDATE account_platform.resources SET deleted_at=now() WHERE id='{media}';
+          DELETE FROM food_places.visit_participants WHERE visit_id='{visit}';
+          DELETE FROM food_places.visits WHERE id='{visit}';
+          DELETE FROM food_places.collection_entries WHERE collection_id='{listing}';
+          DELETE FROM food_places.collections WHERE id='{listing}';
+          DELETE FROM food_places.places WHERE id='{place}';
+          COMMIT;""",clone)
+        restored=sql(f"SELECT app_internal.write_food_places(repeat('a',64),gen_random_uuid(),jsonb_build_object('op','portability.restore','scope','personal','confirmed',true,'source','{backup}'))",clone)
+        self.assertTrue(restored)
+        self.assertEqual(sql(f"SELECT name FROM food_places.places WHERE id='{place}'",clone),'Portable garden')
+        self.assertEqual(sql(f"SELECT place_id FROM food_places.visits WHERE id='{visit}'",clone),place)
+        self.assertEqual(sql(f"SELECT place_id FROM food_places.collection_entries WHERE collection_id='{listing}'",clone),place)
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{place}' AND revoked_at IS NULL",clone),'0')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{shared}' AND revoked_at IS NULL",clone),'1')
+        refs=json.loads(sql(f"SELECT app_internal.read_food_places(repeat('a',64),jsonb_build_object('view','references','target','{visit}','kind','visit'))",clone))
+        self.assertTrue(refs['media'][0]['unavailable'])
+        self.assertEqual(sql(f"SELECT count(*) FROM food_places.places WHERE id='{hidden}'",clone),'1')
+
+    def test_m03_trash_restore_and_missing_media(self):
+        place=self.place(name='Restore garden')
+        self.write('grant',id=place,version=1,role='viewer',confirmed=True)
+        visit=self.write('visit',place=place,date='2026-12-01')
+        media=key()
+        self.query(f"""BEGIN;
+          INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ('{media}','M02','media','{self.a}');
+          INSERT INTO media_library.media(id,title,mime_type,uploaded_by) VALUES ('{media}','Photo','image/jpeg','{self.a}');
+          COMMIT;""")
+        self.write('media.attach',target=visit,kind='visit',media=media,confirmed=True)
+        impact=self.read(view='trash_impact',target=place,kind='place')
+        self.assertEqual(impact['visits'],1)
+        self.deny(self.write,'place.trash','b',id=place,version=2,confirmed=True)
+        cmd=key()
+        self.write('place.trash',id=place,version=2,confirmed=True,cmd=cmd)
+        self.assertEqual(self.write('place.trash',id=place,version=2,confirmed=True,cmd=cmd),place)
+        self.deny(self.read,id=place)
+        self.deny(self.read,'b',id=place)
+        item=self.query(f"SELECT id FROM account_platform.trashed_items WHERE source_id='{place}' AND state='trashed'")
+        self.query(f"SELECT app_internal.restore_trashed_item(repeat('a',64),gen_random_uuid(),'{item}')")
+        self.assertEqual(self.read(id=place)['id'],place)
+        self.deny(self.read,'b',id=place)
+        self.write('visit.delete',id=visit,version=1,confirmed=True)
+        item=self.query(f"SELECT id FROM account_platform.trashed_items WHERE source_id='{visit}' AND state='trashed'")
+        self.query(f"UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id='{media}'")
+        self.query(f"SELECT app_internal.restore_trashed_item(repeat('a',64),gen_random_uuid(),'{item}')")
+        self.assertTrue(self.read(view='references',target=visit,kind='visit')['media'][0]['unavailable'])
+        self.assertEqual(self.read(view='visits',visit=visit)['id'],visit)
+        self.write('place.trash',id=place,version=self.read(id=place)['version'],confirmed=True)
+        item=self.query(f"SELECT id FROM account_platform.trashed_items WHERE source_id='{place}' AND state='trashed'")
+        self.query(f"UPDATE account_platform.trashed_items SET expires_at=now()-interval '1 second' WHERE id='{item}'")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.query(f"SELECT app_internal.restore_trashed_item(repeat('a',64),gen_random_uuid(),'{item}')")
+        self.query(f"SELECT app_internal.purge_trashed_item(repeat('a',64),gen_random_uuid(),'{item}')")
+        self.assertEqual(self.query(f"SELECT name FROM food_places.places WHERE id='{place}'"),'Đã xóa')
+        self.assertEqual(self.read(view='visits',visit=visit)['id'],visit)
+
     def test_m03_trip_and_expense_references(self):
         place=self.place()
         visit=self.write('visit',place=place,date='2026-12-01')

@@ -48,3 +48,5 @@ AC09 · [REV-0060](History/2026-12-24.md) VERIFIED_FIXED. test_m03_concurrent_du
 AC-M03-09 · [REV-0069](../04_OURSPACE_REVIEW_FINDINGS.md#rev-0069) · **MEDIUM · VERIFIED_FIXED** · Hai Place khác tên, để trống URL và địa chỉ, có thể bỏ qua cảnh báo trùng khi nhập lần lượt `10.5,106.25` và `10.500, 106.250`. Biểu mẫu gửi hai chuỗi khác nhau dù chức năng chỉ đường cho cùng kết quả. Trong migration 0326, `save_place` so sánh chuỗi gốc. REV-0060 đã xử lý thứ tự ghi đồng thời. Trường hợp này xảy ra cả khi lưu tuần tự.
 
 Migration 0327 so sánh cặp số trên cả dữ liệu đã lưu và dữ liệu mới. `test_m03_concurrent_duplicate_signals` đã qua với `1,2` và `1.00, 2.0`, kể cả bước xác nhận chi nhánh riêng.
+
+07.10–07.12 · OS-R3PBVK, OS-4X0Z0A, OS-V5F2EN. PostgreSQL và E2E kiểm tra M02/M01, M04/M07, Thùng rác và phục hồi bản sao M03. Xem [báo cáo Stage 07](../BuildReports/Stage-07-Food-Places.md) cho lệnh, số lượng và SHA. Phục hồi giữ quyền hiện tại và báo Media thiếu.
