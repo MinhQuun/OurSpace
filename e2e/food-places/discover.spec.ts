@@ -28,7 +28,11 @@ test("Discovery combines filters, picks from the visible pool and counts visible
   });
   await write(page, { op: "list.add", id: list, version: 1, places: [place] });
   await write(page, { op: "preference", place, favorite: true, revisit: true });
-  await write(page, { op: "visit", place, date: "2025-12-01" });
+  const visit = await write(page, { op: "visit", place, date: "2025-12-01" });
+  await write(page, {
+    op: "expense.create", target: visit, title: "Lunch", amount: "100",
+    currency: "VND", date: "2025-12-01", payer: "self", confirmed: true,
+  });
   await write(page, { op: "visit", place, date: "2026-01-01" });
   await write(other, { op: "visit", place, date: "2026-02-01" });
   await page.goto("/places/discover");
@@ -43,6 +47,7 @@ test("Discovery combines filters, picks from the visible pool and counts visible
     page.getByText("Đã lưu 1 · Địa điểm đã ghé 1 · Tổng lần ghé 2"),
   ).toBeVisible();
   await expect(page.getByText("2026-02")).toHaveCount(0);
+  await expect(page.getByText("100.00 VND")).toBeVisible();
   await button(page, "Chọn ngẫu nhiên").click();
   await expect(
     page.getByRole("heading", { name: "Đã chọn · Vườn yên" }),

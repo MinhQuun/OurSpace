@@ -139,3 +139,66 @@ Migration 0338 thêm bản sao lưu và xuất M03 theo phạm vi cá nhân ho�
 - `python scripts/integration_db.py -k test_m03 -k test_m05_add_to_calendar -k test_m05_source_link` đạt 21/21. Kiểm tra `test_m03_portability_isolated_restore` dùng database bản sao biệt lập, phục hồi ID và quan hệ, giữ quyền còn hiệu lực, không cấp lại quyền đã thu hồi, báo Media thiếu. `test_m03_trash_restore_and_missing_media` kiểm tra 30 ngày và xóa không dây chuyền.
 - `npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile` đạt 34/34 trên database tổng hợp mới `ourspace_m03_1798176689702`.
 - Lint phạm vi M03, `npm run typecheck`, `npm run build` đạt. OS-V5F2EN đóng qua Knowns. SHA sau push ghi tại mốc tiếp theo.
+
+07.12 đã push và xác minh local/remote `25cd117c1d4c5636a2360f4d93a75fa2500cdeb9`.
+
+## 07.13 · Đối chiếu cuối và chi tiêu theo phạm vi xem
+
+**IN_PROGRESS**. Reviewer độc lập `final_functional_review` đối chiếu tám nhóm P0 và phát hiện FP-16 còn thiếu Spending. Migration 0339 tổng hợp Expense M07 confirmed được xem trong tập Place đã lọc và Visit được xem. Mỗi Expense chỉ tính một lần dù liên kết nhiều Visit, tách theo tiền tệ. UI hiển thị tổng hoặc trạng thái trống. Reviewer đã kiểm tra lại và chấp nhận bản sửa. Xem [REV-0071](../04_OURSPACE_REVIEW_FINDINGS.md#rev-0071).
+
+- `python scripts/integration_db.py -k test_m03 -k test_m05_add_to_calendar -k test_m05_source_link` đạt 22/22 trong 276,756 giây. Ca phục hồi biệt lập kiểm thêm liên kết Diary và Event M05 giữ ID, không nhân bản Event. Ca Spending kiểm tra khoản riêng, quyền được cấp, bộ lọc rỗng, nhiều tiền tệ và liên kết trùng.
+- `npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile` đạt 34/34 trên database tổng hợp mới `ourspace_m03_1798179033034`, gồm 17 desktop và 17 Pixel 7 có xác thực.
+- `npm run lint`, `npm run typecheck`, `npm test` 375/375, `npm run test:requirements` 18/18 và `npm run build` đạt. Full `npm run test:db` đang chạy trên source này. Quality gần nhất [#780](https://github.com/MinhQuun/OurSpace/actions/runs/51715186875) đạt trên `7775e94e6cd2cb69f2edb18e745d0bde326a43eb`. Quality cuối cần xác minh trên đúng SHA đã push trước khi ghi DONE.
+- SHA của bản sửa lấy bằng `git log -1 --format=%H --fixed-strings --grep="Stage: 07.13"`.
+
+07.13 đã push và xác minh local/remote `b3bfe3f458af555979c84a115c9befd2157122f9`. [Quality #781](https://github.com/MinhQuun/OurSpace/actions/runs/51738112241) thành công cả ba job trên đúng SHA này. PostgreSQL 160/160 trong 1.025,6 giây, M03 desktop/mobile 34/34. Hai job application và postgres chạy song song, từ khoảng 06:16:30 đến 06:34:16 UTC. Thời gian PostgreSQL #776 khoảng 931 giây, #780 khoảng 791 giây, #781 khoảng 1.026 giây. Runner và source khác nhau nên chưa thể quy chênh lệch cho tối ưu.
+
+## 07.14 · Tổng quan FP-01 và gate tích hợp cuối
+
+HEAD `c5b909e0eea8553ae4feb0d3a087093e9f932f03` tách bộ kiểm thử PostgreSQL theo miền nghiệp vụ. So sánh AST với `b3bfe3f4` xác nhận 160/160 tên và thân test giữ nguyên, cả 160 được unittest khám phá.
+
+Migration 0340 bổ sung `food_places.overview(h)` và giao diện `PlacesOverview` cho FP-01 (Kế hoạch sắp tới từ Event M05 chuẩn, Muốn đến từ Wishlist được xem, Lần ghé gần đây, Địa điểm chung), chỉ hiển thị dữ liệu trong phạm vi ACL hiện hành.
+
+- `npm run lint`, `npm run typecheck`, `npm test` (375/375), `npm run test:requirements` (18/18) và `npm run build` (131 routes) đạt.
+- `python scripts/integration_db.py -k test_m03 -k test_m05_add_to_calendar -k test_m05_source_link` đạt 23/23 trong 269,504 giây (gồm ca mới `test_m03_overview_visible_previews`).
+- `npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile` đạt 36/36 trong 1,1 phút trên database tổng hợp mới `ourspace_m03_20261225141828` (18 desktop và 18 Pixel 7, gồm `overview.spec.ts`).
+- Đã commit và push fast-forward lên `origin/master` tại `75f0c2c40e1292afb726a2264b665793b09948eb`.
+- [Quality #782](https://github.com/MinhQuun/OurSpace/actions/runs/51751070536) thành công cả ba job trên đúng `75f0c2c40e1292afb726a2264b665793b09948eb`: `application` (07:55:55Z–08:11:40Z), `postgres` (07:55:55Z–08:14:00Z), `verify` (08:14:03Z–08:14:06Z).
+
+## 07.15 · Kết luận Stage 07 — DONE
+
+- **Stage 07 DONE** trên source cuối `75f0c2c40e1292afb726a2264b665793b09948eb`.
+- Knowns: 13/13 task Stage 07 (`OS-1GMHVK`, `OS-JGJEP6`, `OS-NT8W0E`, `OS-HFZW97`, `OS-JBE1ZV`, `OS-RFCENF`, `OS-V8APHV`, `OS-W7M3R6`, `OS-P2MZTS`, `OS-R3PBVK`, `OS-4X0Z0A`, `OS-V5F2EN`, `OS-787P8V`) đã đóng `done`.
+- Findings Stage 07: `REV-0056–0060`, `REV-0069`, `REV-0071` đều `VERIFIED_FIXED`; không còn finding `OPEN` hoặc `FIXED_PENDING_REVIEW` của Stage 07.
+- Đủ 8 nhóm `P0-M03-01..08`, visible-scope analytics/insights, và Date Plan → canonical M05 Event retry-safe.
+
+## 07.16 · Hoàn chỉnh lối mở Favorites
+
+**IN_PROGRESS**. Rà lại FP-01 sau `a1b135e5fff9d2052dafd9e403e0596476096024` phát hiện thiếu shortcut Favorites. Reviewer `final_functional_review` xác nhận các preview FP-01 đúng phạm vi và thời gian M05. Bản sửa thêm link mở Discover với `favorite=mine`, khởi tạo bộ lọc từ URL và xóa tham số khi chọn Xóa bộ lọc. Reviewer đã chấp nhận sau khi bổ sung kiểm tra reload. OS-787P8V mở lại tiêu chí gate cuối.
+
+- Lệnh tĩnh sau sửa: `npm run lint`, `npm run typecheck`, `npm test` 375/375, `npm run test:requirements` 18/18; build chuẩn `npm run build` đạt 131 route. `npm run build -- --webpack` không dùng làm gate vì Webpack gặp selector CSS global có sẵn ngoài M03; standard Next/Turbopack build đã đạt khi chạy riêng.
+- E2E tập trung `npx playwright test --config playwright.media.config.ts e2e/food-places/overview.spec.ts --project=desktop --project=mobile` đạt 2/2 trên synthetic `ourspace_m03_1798187251942`, gồm deep-link Favorite, clear, reload và visibility hai tài khoản.
+- Full `npm run test:db` đạt 161/161 trong 2.046,964 giây trên local synthetic PostgreSQL. Full authenticated Places E2E đạt 36/36 trong 76 giây trên `ourspace_m03_1798187251942`: desktop 18/18 và Pixel 7 mobile 18/18.
+- Review REV-0072 chuyển `VERIFIED_FIXED` theo xác nhận độc lập và regression 2/2. Các local gate đạt trên commit `56c3059519edf9dfc444572909e78345f7f3da25`. Report checkpoint `d8abca29219997bae850383a235e4c3510966c31` đã fast-forward push và khớp `origin/master`; Quality #782 là checkpoint trước trên `75f0c2c40e1292afb726a2264b665793b09948eb`. Final Quality dispatch trên SHA remote mới còn chờ. OS-787P8V chưa đóng.
+
+Quality #782 đã chạy đầy đủ `npm run test:db` 161/161 trong 1.040,041 giây. Các lượt cục bộ bị dừng khi source thay đổi chỉ là kết quả chưa hoàn tất. PostgreSQL chọn lọc trên source FP-01 đạt 23/23. Bản sửa shortcut chỉ thay UI và không đổi schema, truy vấn hoặc hợp đồng dữ liệu.
+
+Từ log #782, các bước lâu nhất là PostgreSQL 1.040 giây, Photobook E2E 273 giây, Calendar E2E 134 giây, Auth HTTP 126 giây và Auth 119 giây. Hai job vẫn chạy song song, gate verify yêu cầu cả hai thành công. Giữ nguyên toàn bộ bộ kiểm thử. Có thể tách Auth thành job riêng tại một mốc tối ưu sau khi đo thêm thời gian cài dịch vụ.
+
+## 07.17 · Xác minh push checkpoint
+
+`git push origin master` fast-forward từ `a1b135e5fff9d2052dafd9e403e0596476096024` tới `d8abca29219997bae850383a235e4c3510966c31`. `git ls-remote origin refs/heads/master` trả đúng `d8abca29219997bae850383a235e4c3510966c31`; working tree sạch sau push. Code source M03 vẫn là `56c3059519edf9dfc444572909e78345f7f3da25`, chứa local full gate 161/161 và E2E 36/36. Quality #782 chỉ áp dụng source trước `75f0c2c40e1292afb726a2264b665793b09948eb`; final Quality trên `d8abca29219997bae850383a235e4c3510966c31` cần dispatch thủ công. Stage 07 vẫn IN_PROGRESS, OS-787P8V còn mở.
+
+## 07.18 · Push báo cáo và chờ Quality
+
+Đã push tiếp report checkpoint `9eab128b1cd001df3629e6d45acee97c90c09b27` fast-forward từ `d8abca29219997bae850383a235e4c3510966c31`; `git rev-parse HEAD` và `git ls-remote origin refs/heads/master` đều trả `9eab128b1cd001df3629e6d45acee97c90c09b27`. Source code được test vẫn `56c3059519edf9dfc444572909e78345f7f3da25`; không có source thay đổi sau full local gates. Quality final sẽ dispatch thủ công trên exact remote checkpoint `9eab128b1cd001df3629e6d45acee97c90c09b27`. Stage 07 IN_PROGRESS, OS-787P8V AC2 mở.
+
+## 07.19 · Quality exact-SHA và nghiệm thu cuối
+
+GitHub Quality [#783](https://github.com/MinhQuun/OurSpace/actions/runs/51762533670) chạy trên `master` tại đúng SHA `9eab128b1cd001df3629e6d45acee97c90c09b27`. Lượt đầu thất bại do mail service không bind được host port `55434` và một probe Presence M01 flake; `application` đã qua unit 375/375, requirements, build và authenticated Places desktop/mobile E2E trước lỗi `auth:start`, còn PostgreSQL chạy 161 test và chỉ báo một lỗi `test_m01_book_presence_tickets_and_private_projection`. Đã rerun riêng các job lỗi trong cùng run. Attempt 2 thành công: `postgres` 21m06s (bước full PostgreSQL integration 20m20s), `application` 21m01s, `verify` 3s. Tất cả step lint, typecheck, unit, requirements, build, E2E và auth đều PASS; lỗi port và probe M01 không lặp lại. SHA trong run summary vẫn là `9eab128b1cd001df3629e6d45acee97c90c09b27`.
+
+Attempt 2 chạy M03 authenticated desktop/mobile E2E thành công trong 1m11s. Local trên source code `56c3059519edf9dfc444572909e78345f7f3da25` đã đạt `npm run lint`, `npm run typecheck`, `npm test` 375/375, `npm run test:requirements` 18/18, standard `npm run build` 131 routes, `npm run test:db` 161/161 và Places E2E 36/36 (desktop 18/18, Pixel 7 mobile 18/18), tất cả trên dữ liệu synthetic.
+
+Quality không tự chạy theo push; workflow dùng `workflow_dispatch`. Quality #782 hoàn tất trong 18m16s; attempt 2 của #783 có hai job chính chạy song song, lần lượt 21m01s và 21m06s. Bước lâu nhất là full PostgreSQL 20m20s; application có Photobook privacy E2E 6m11s, Calendar E2E 3m07s, Auth HTTP 2m42s và Auth 2m18s. Số đo runner khác nhau và #783 chậm hơn #782 nên chưa có bằng chứng tối ưu thời gian; giữ nguyên mọi test và gate bắt buộc.
+
+Knowns query cuối xác nhận 13/13 task Stage 07 DONE, gồm OS-787P8V với AC2 đã đóng. Findings Stage 07 REV-0056–0060, REV-0069, REV-0071 và REV-0072 đều VERIFIED_FIXED; không còn finding OPEN hoặc FIXED_PENDING_REVIEW. Quality #783 attempt 2 PASS cả ba job trên exact source checkpoint `9eab128b1cd001df3629e6d45acee97c90c09b27`. Đủ 8 P0 families, visible-scope insights, retry-safe Date Plan → canonical M05 Event và authenticated desktop/mobile E2E. **Stage 07 DONE. Stage 08 chưa bắt đầu.**

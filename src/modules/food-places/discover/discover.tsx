@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { request } from "../client";
 import { categories, type Place } from "../directory";
@@ -19,6 +19,7 @@ type Insights = {
   revisited: number;
   favorites: number;
   wishlistEntries: number;
+  spending: { currency: string; amount: string }[];
   months: { month: string; total: number }[];
   categoryMix: { category: string; total: number }[];
   mostVisited: { id: string; name: string; visits: number }[];
@@ -32,8 +33,16 @@ type Result = {
 };
 type List = { id: string; name: string };
 export function Discover() {
+  const params = useSearchParams();
+  const value = params.get("favorite");
+  const favorite = value === "mine" || value === "both" ? value : "";
+  return <DiscoverScreen key={favorite} initialFavorite={favorite} />;
+}
+function DiscoverScreen({ initialFavorite }: { initialFavorite: string }) {
   const router = useRouter();
-  const [filters, setFilters] = useState<Record<string, string>>({});
+  const [filters, setFilters] = useState<Record<string, string>>(
+    initialFavorite ? { favorite: initialFavorite } : {},
+  );
   const [offset, setOffset] = useState(0);
   const [formKey, setFormKey] = useState(0);
   const [result, setResult] = useState<Result>();
@@ -83,6 +92,7 @@ export function Discover() {
     setOffset(0);
     setPicked(undefined);
     setFormKey((n) => n + 1);
+    router.replace("/places/discover");
   }
   async function pick() {
     const current = generation.current;
@@ -174,7 +184,7 @@ export function Discover() {
           </label>
           <label>
             Yêu thích
-            <select name="favorite">
+            <select name="favorite" defaultValue={filters.favorite ?? ""}>
               <option value="">Tất cả</option>
               <option value="mine">Của tôi</option>
               <option value="both">Cả hai cùng thích</option>
@@ -316,6 +326,11 @@ export function Discover() {
                       m.category}{" "}
                     · {m.total}
                   </p>
+                ))}
+                <h3>Chi tiêu thực tế</h3>
+                {result.insights.spending.length === 0 && <p>Chưa có chi phí được xem.</p>}
+                {result.insights.spending.map((s) => (
+                  <p key={s.currency}>{s.amount} {s.currency}</p>
                 ))}
                 <h3>Ghé nhiều nhất</h3>
                 {result.insights.mostVisited.map((p) => (
