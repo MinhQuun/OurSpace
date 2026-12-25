@@ -232,7 +232,7 @@ export default function AgendaView() {
           </select>
         </div>
         <nav className={styles.viewSwitch} aria-label="Chế độ xem lịch">
-          <Link href="/calendar">Tháng</Link>
+          <Link href="/calendar/month">Tháng</Link>
           <Link href="/calendar/week">Tuần</Link>
           <Link href="/calendar/day">Ngày</Link>
           <Link href="/calendar/agenda" aria-current="page">

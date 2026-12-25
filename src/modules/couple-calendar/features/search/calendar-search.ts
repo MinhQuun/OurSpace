@@ -111,7 +111,7 @@ export function searchCalendar(
   const dates = anniversaries.flatMap((item) => {
     const info = visible(item.id, item.name, item.yearly);
     if (location || !info || !matches("kind", "anniversary") || !matches("category", "anniversary") ||
-        filters.module || filters.status || filters.participant || !matches("reminder", "no")) return [];
+        filters.module || filters.status || filters.participant || !matches("reminder", item.reminder_days?.length ? "yes" : "no")) return [];
     const occurrences = new Set<string>();
     for (let year = Number(filters.from.slice(0,4)); year <= Number(filters.through.slice(0,4)); year++) {
       const day = anniversaryOccurrence({ ...item, local_today: String(year).padStart(4,"0") + "-01-01" });

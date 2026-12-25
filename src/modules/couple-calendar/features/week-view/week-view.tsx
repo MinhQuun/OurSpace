@@ -260,7 +260,7 @@ export default function WeekView() {
           />
         </div>
         <nav className={styles.viewSwitch} aria-label="Chế độ xem lịch">
-          <Link href="/calendar">Tháng</Link>
+          <Link href="/calendar/month">Tháng</Link>
           <Link href="/calendar/week" aria-current="page">
             Tuần
           </Link>

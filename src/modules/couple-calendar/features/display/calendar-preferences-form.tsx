@@ -95,10 +95,12 @@ export default function CalendarPreferencesForm() {
     </fieldset>
     <fieldset disabled={loading || saving}>
       <legend>Nhắc mặc định cho Event mới</legend>
+      <p>Chọn tối đa 4 mốc nhắc. Bỏ chọn một mốc để đổi sang mốc khác.</p>
       {Object.entries(labels).map(([raw, label]) => {
         const offset = Number(raw);
         return <label key={raw}>
           <input type="checkbox" checked={value.default_reminder_offsets.includes(offset)}
+            disabled={value.default_reminder_offsets.length >= 4 && !value.default_reminder_offsets.includes(offset)}
             onChange={(e) => update({ default_reminder_offsets: e.target.checked
               ? [...value.default_reminder_offsets, offset].sort((a,b) => a-b)
               : value.default_reminder_offsets.filter((item) => item !== offset) })} />

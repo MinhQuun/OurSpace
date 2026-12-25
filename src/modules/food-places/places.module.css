@@ -1,0 +1,139 @@
+.shell {
+  max-width: 1180px;
+  margin: auto;
+  padding: clamp(14px, 4vw, 48px);
+  font:
+    1rem/1.5 system-ui,
+    sans-serif;
+  color: #213a39;
+  overflow-wrap: anywhere;
+}
+.shell h1 {
+  font:
+    600 clamp(2rem, 4vw, 3.25rem)/1.15 Georgia,
+    serif;
+  margin: 14px 0;
+}
+.shell h2,
+.shell h3,
+.shell p {
+  margin: 0.65rem 0;
+}
+.shell header {
+  padding: 1rem 0 1.5rem;
+}
+.shell a,
+.shell summary {
+  color: #13675c;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.shell article,
+.shell form,
+.shell aside {
+  background: #fffdf9;
+  border: 1px solid #d2ded6;
+  border-radius: 18px;
+  padding: clamp(14px, 2vw, 26px);
+  margin-bottom: 12px;
+  min-width: 0;
+}
+.shell form {
+  max-width: 820px;
+}
+.shell article section,
+.shell details {
+  border-top: 1px solid #d2ded6;
+  margin-top: 1rem;
+  padding: 12px 0;
+}
+.shell fieldset,
+.shell [data-fields],
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr));
+  gap: 10px;
+}
+.shell fieldset {
+  padding: 12px;
+  border: 1px solid #b0c4bd;
+  min-width: 0;
+}
+.shell label {
+  display: block;
+  margin: 6px 0;
+  min-width: 0;
+}
+.shell input:not([type="checkbox"]),
+.shell textarea,
+.shell select {
+  width: 100%;
+  display: block;
+  min-width: 0;
+  background: white;
+  color: inherit;
+  padding: 10px;
+  border-radius: 9px;
+  border: 1px solid #78968c;
+  font: inherit;
+}
+.shell input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  margin: 0 10px 0 0;
+  vertical-align: middle;
+  accent-color: #205c50;
+}
+.shell button {
+  border: 1px solid #285f56;
+  border-radius: 22px;
+  min-height: 44px;
+  padding: 8px 15px;
+  color: #1b5045;
+  background: white;
+  font: inherit;
+  cursor: pointer;
+  margin: 5px 5px 5px 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.shell button:hover,
+.shell button[type="submit"],
+.shell header button:last-child {
+  background: #20594f;
+  color: white;
+}
+.shell button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+.shell [role="alert"] {
+  color: #932724;
+}
+.shell small,
+.shell span {
+  color: #55675b;
+}
+.shell nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.layout {
+  display: grid;
+  gap: 20px;
+  align-items: start;
+  grid-template-columns: 280px minmax(0, 1fr);
+}
+@media (max-width: 740px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .shell fieldset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

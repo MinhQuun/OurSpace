@@ -23,6 +23,10 @@ test("M05 calendar display preferences persist per account on each device", asyn
     await page.getByLabel("Hiện Lịch chung").uncheck();
     await page.getByLabel("Hiện bộ đếm ngày kỷ niệm").uncheck();
     await page.getByLabel("Trước 1 giờ").check();
+    for (const name of ["Đúng giờ", "Trước 10 phút", "Trước 30 phút"]) await page.getByLabel(name).check();
+    await expect(page.getByLabel("Trước 1 ngày")).toBeDisabled();
+    for (const name of ["Đúng giờ", "Trước 10 phút", "Trước 30 phút"]) await page.getByLabel(name).uncheck();
+    await expect(page.getByLabel("Trước 1 ngày")).toBeEnabled();
     const saveResponse = page.waitForResponse((response) => response.url().endsWith("/api/calendar/preferences") && response.request().method() === "PATCH");
     await page.getByRole("button",{name:"Lưu cài đặt"}).click();
     const saved = await saveResponse;
@@ -47,9 +51,25 @@ test("M05 calendar display preferences persist per account on each device", asyn
     await expect(page.getByText("Đã tắt lời nhắc.")).toBeVisible();
     await page.getByRole("button",{name:"Tải lại lời nhắc"}).click();
     await expect(page.getByRole("button",{name:"Trước 1 giờ"})).toHaveAttribute("aria-pressed","false");
-    await page.goto("/calendar");
-    await expect(page).toHaveURL(/\/calendar\/agenda$/);
-    await expect(page.getByRole("heading",{name:"Lịch"})).toBeVisible();
+    const patch = (defaultView: string, version: number) => page.request.patch(origin + "/api/calendar/preferences", {
+      headers: { Origin: origin },
+      data: { ...saved.request().postDataJSON(), commandId: randomUUID(), version, defaultView },
+    });
+    expect((await patch("day", Number(stored.version) - 1)).status()).toBe(409);
+    let version = Number(stored.version);
+    for (const view of ["agenda", "week", "day"]) {
+      if (view !== "agenda") {
+        const changed = await patch(view, version);
+        expect(changed.ok()).toBeTruthy();
+        version = Number((await changed.json()).version);
+      }
+      await page.goto("/calendar");
+      await expect(page).toHaveURL(origin + "/calendar/" + view);
+      await page.getByRole("link", { name: "Tháng", exact: true }).click();
+      await expect(page).toHaveURL(origin + "/calendar/month");
+      await page.reload();
+      await expect(page.getByRole("button", { name: "Thêm ngày kỷ niệm" })).toBeVisible();
+    }
   } finally {
     await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",[session]);
     await db.end();

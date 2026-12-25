@@ -210,14 +210,23 @@ test("M05 Month View shows only authorized Events on desktop and mobile", async 
     await page.getByLabel("Loại kỷ niệm").fill("relationship");
     await page.getByLabel("Ngày nguồn").fill("2024-02-29");
     await page.getByLabel("Múi giờ tham chiếu").fill("Asia/Ho_Chi_Minh");
+    let firstCommand: string | undefined;
+    await page.route("**/api/calendar/anniversaries", async (route) => {
+      firstCommand = route.request().postDataJSON().commandId;
+      expect((await route.fetch()).status()).toBe(201);
+      await route.abort("failed");
+    }, { times: 1 });
+    await page.getByRole("button", { name: "Lưu ngày kỷ niệm" }).click();
+    await expect(page.getByText("Chưa nhận được phản hồi. Hãy lưu lại.")).toBeVisible();
     const anniversaryCreate = page.waitForResponse((response) =>
       response.url().endsWith("/api/calendar/anniversaries") && response.request().method() === "POST",
     );
     await page.getByRole("button", { name: "Lưu ngày kỷ niệm" }).click();
     const anniversaryResponse = await anniversaryCreate;
     expect(anniversaryResponse.status()).toBe(201);
+    expect(anniversaryResponse.request().postDataJSON().commandId).toBe(firstCommand);
     const anniversaryRecord = await db.query<{ id: string }>(
-      "SELECT id FROM couple_calendar.anniversaries WHERE owner_id=$1 AND name=$2 ORDER BY created_at DESC LIMIT 1",
+      "SELECT id FROM couple_calendar.anniversaries WHERE owner_id=$1 AND name=$2",
       [owners[0], "Kỷ niệm kiểm thử giao diện"],
     );
     expect(anniversaryRecord.rows).toHaveLength(1);

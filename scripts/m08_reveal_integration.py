@@ -1,4 +1,7 @@
 """Synthetic PostgreSQL checks for M08 Secret Surprise reveal authorization."""
+from concurrent.futures import ThreadPoolExecutor
+from subprocess import CalledProcessError
+import time
 import unittest
 import uuid
 
@@ -44,6 +47,44 @@ COMMIT;""", cls.database)
     @classmethod
     def tearDownClass(cls):
         compose('exec', '-T', 'db', 'dropdb', '-U', 'ourspace_owner', '--if-exists', cls.database)
+
+    def test_write_fence(self):
+        for revoke in [True, False]:
+            command, target = uuid.uuid4(), uuid.uuid4()
+            token = 'd' if revoke else 'e'
+            sql(f"""INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at)
+                VALUES(gen_random_uuid(),'{self.owner}',repeat('{token}',64),now()+interval '1 hour');""", self.database)
+            change = (f"UPDATE account_platform.sessions SET revoked_at=now() WHERE token_hash=repeat('{token}',64);"
+                      if revoke else f"""UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{self.space}';
+                      UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{self.space}';""")
+            gate = f"""BEGIN; {change}
+                SELECT pg_advisory_xact_lock(71061);
+                DO $$ BEGIN
+                  FOR i IN 1..300 LOOP
+                    PERFORM pg_stat_clear_snapshot();
+                    IF EXISTS (SELECT FROM pg_stat_activity WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid))
+                      AND query LIKE '%{command}%') THEN RETURN; END IF;
+                    PERFORM pg_sleep(0.05);
+                  END LOOP;
+                  RAISE EXCEPTION 'writer did not wait for authorization';
+                END $$; COMMIT;"""
+            with ThreadPoolExecutor(1) as pool:
+                blocker = pool.submit(sql, gate, self.database)
+                for _ in range(30):
+                    if sql("SELECT NOT pg_try_advisory_lock(71061)", self.database) == 't':
+                        break
+                    time.sleep(.05)
+                else:
+                    self.fail("lock not acquired")
+                with self.assertRaises(CalledProcessError):
+                    sql(f"""SELECT app_internal.register_secret_surprise(repeat('{token}',64),'{command}','{target}',
+                        '{self.recipient}',NULL,'Title','Body',now()+interval '1 day','UTC','secret',NULL);""", self.database)
+                blocker.result()
+            self.assertEqual(sql(f"""SELECT count(*) FROM (
+                SELECT FROM account_platform.resources WHERE id='{target}'
+                UNION ALL SELECT FROM special_moments.secret_surprises WHERE id='{target}'
+                UNION ALL SELECT FROM app_internal.command_receipts WHERE command_id='{command}'
+                UNION ALL SELECT FROM app_internal.audit_events WHERE command_id='{command}') residue;""", self.database), '0')
 
     def test_secret_schedule_reveals_once_and_revoke_removes_access(self):
         surprise = str(uuid.uuid4())

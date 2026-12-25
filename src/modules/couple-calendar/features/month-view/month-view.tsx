@@ -219,7 +219,7 @@ export default function MonthView() {
         aria-busy={loading}
       >
         <nav className={styles.viewSwitch} aria-label="Chế độ xem lịch">
-          <Link href="/calendar" aria-current="page">
+          <Link href="/calendar/month" aria-current="page">
             Tháng
           </Link>
           <Link href="/calendar/week">Tuần</Link>

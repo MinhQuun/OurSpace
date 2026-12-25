@@ -170,7 +170,7 @@ export default function DayView() {
           />
         </div>
         <nav className={styles.viewSwitch} aria-label="Chế độ xem lịch">
-          <Link href="/calendar">Tháng</Link>
+          <Link href="/calendar/month">Tháng</Link>
           <Link href="/calendar/week">Tuần</Link>
           <Link href="/calendar/day" aria-current="page">
             Ngày
