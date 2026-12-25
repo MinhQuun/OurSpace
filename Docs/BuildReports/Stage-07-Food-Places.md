@@ -80,3 +80,14 @@ Source nền `761d9725dde301b940d6c207a806e63d161e3114` và thay đổi mốc 07
 - `npx eslint src/modules/food-places src/app/places e2e/food-places --max-warnings 0`, `npm run typecheck`, `npm run build` đạt.
 - `npx playwright test --config playwright.media.config.ts e2e/food-places/reviews.spec.ts --project=desktop --project=mobile` đạt 2/2 trên database tổng hợp mới `ourspace_m03_99439581f73f44b1bf0cac5f8fe6eab7`.
 - OS-V8APHV đóng qua Knowns. SHA sau push sẽ ghi ở mốc tiếp theo.
+
+07.07 đã push và xác minh local/remote `deb17c4181c0b4abf3adff5bd5ba677af6740327`.
+
+## 07.08 · Thực đơn và tùy chọn
+
+Source nền `deb17c4181c0b4abf3adff5bd5ba677af6740327` cùng thay đổi mốc 07.08. Migration 0333 lưu món tùy chọn, ý định muốn thử và Favorite món theo từng người, tên và giá quan sát theo từng Visit. Favorite Place và Revisit được lưu độc lập theo tài khoản, riêng tư khi tạo và có thể chia sẻ rõ ràng. Đánh giá món thuộc người đã xác nhận tham gia. Giá món không được tính thành chi phí M07.
+
+- `python scripts/integration_db.py -k test_m03_menu_snapshots_and_preferences` đạt 1/1, gồm hai lần ghé có giá khác nhau, sửa và lưu trữ món, quyền riêng từng người.
+- `npx eslint src/modules/food-places src/app/places e2e/food-places --max-warnings 0`, `npm run typecheck`, `npm run build` đạt.
+- `npx playwright test --config playwright.media.config.ts e2e/food-places/menu.spec.ts --project=desktop --project=mobile` đạt 2/2 trên database tổng hợp mới `ourspace_m03_ef1954bde1be4489b48bd795c5c3e1cb`.
+- OS-W7M3R6 đóng qua Knowns. SHA sau push sẽ ghi ở mốc tiếp theo.

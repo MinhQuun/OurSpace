@@ -12,6 +12,7 @@ import {
 import { Editor } from "./editor";
 import { Permissions } from "./permissions";
 import { Reviews } from "./reviews/reviews";
+import { FoodMenu, FoodPreferences } from "./menu/menu";
 import styles from "./places.module.css";
 
 function Facts({ place: p }: { place: Place }) {
@@ -245,6 +246,15 @@ export function Places() {
             </button>
           )}
           <Permissions item={place} save={save} />
+          <FoodPreferences key={place.id + "-preferences"} place={place.id} />
+          <FoodMenu
+            key={place.id + "-menu"}
+            place={place.id}
+            categories={place.categories}
+            canEdit={
+              !place.frozen && !place.archived && place.role !== "viewer"
+            }
+          />
           <Reviews
             key={place.id}
             place={place.id}

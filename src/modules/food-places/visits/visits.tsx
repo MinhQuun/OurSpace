@@ -6,6 +6,7 @@ import { request, PlaceError, type Write } from "../client";
 import type { Access, Place } from "../directory";
 import { Permissions } from "../permissions";
 import { Reviews } from "../reviews/reviews";
+import { FoodMenu } from "../menu/menu";
 import styles from "../places.module.css";
 
 type Ref =
@@ -195,6 +196,21 @@ function VisitScreen({
                     : []
                 }
               />
+              {"id" in visit.place && (
+                <FoodMenu
+                  place={visit.place.id}
+                  visit={visit.id}
+                  categories={
+                    ("categories" in visit.place
+                      ? visit.place.categories
+                      : []) as import("../directory").Category[]
+                  }
+                  canEdit={!visit.frozen && visit.role !== "viewer"}
+                  canReview={visit.participants.some(
+                    (p) => p.me && p.state === "confirmed",
+                  )}
+                />
+              )}
               <h3>Người tham gia</h3>
               {visit.participants.map((p) => (
                 <Participant

@@ -728,6 +728,37 @@ class PlacesIntegrationTests(unittest.TestCase):
         self.assertEqual(self.read()['count'], 6)
         self.assertEqual(self.read('b')['count'], 3)
 
+    def test_m03_menu_snapshots_and_preferences(self):
+        place = self.place(categories=['cafe'])
+        self.write('grant', id=place, version=1, role='editor', confirmed=True)
+        dish = self.write('dish', place=place, name='Matcha', kind='drink', price=30, currency='VND')
+        self.write('dish.preference', place=place, dish=dish, want=True, favorite=True)
+        menu = lambda who='a', **kw: self.read(who, view='menu', place=place, **kw)
+        self.assertTrue(menu()['dishes'][0]['want'])
+        self.assertFalse(menu('b')['dishes'][0]['want'])
+        first = self.write('visit', place=place, date='2026-12-01', visibility='shared',
+                           role='editor', confirmed=True, proposePartner=True)
+        self.write('visit.respond', 'b', id=first, version=2, state='confirmed')
+        second = self.write('visit', place=place, date='2026-12-02')
+        item = self.write('item', visit=first, dish=dish, label='Matcha', quantity=2, price=28, currency='VND')
+        self.write('dish', id=dish, version=1, place=place, name='Matcha mới', kind='drink', price=35, currency='VND')
+        self.write('item', visit=second, dish=dish, label='Matcha mới', price=35, currency='VND')
+        self.assertEqual(menu(visit=first)['items'][0]['observed_price'], 28)
+        self.assertEqual(menu(visit=first)['items'][0]['label'], 'Matcha')
+        self.assertEqual(menu(visit=second)['items'][0]['observed_price'], 35)
+        self.write('item.review', 'b', id=item, visit=first, rating=4.5, notes='Good')
+        self.assertEqual(menu('b', visit=first)['items'][0]['myReview']['rating'], 4.5)
+        self.assertIsNone(menu(visit=first)['items'][0]['myReview'])
+        pref = self.write('preference', place=place, favorite=True, revisit=False, note='Later')
+        self.assertEqual(menu('b')['preferences'], [])
+        self.write('preference', 'b', place=place, favorite=False, revisit=True)
+        self.write('preference.grant', place=place, id=pref, version=1, confirmed=True,
+                   space=self.space, recipient=self.b)
+        self.assertEqual(len(menu('b')['preferences']), 2)
+        self.write('dish.archive', place=place, id=dish, version=2, confirmed=True)
+        self.assertEqual(menu()['dishes'], [])
+        self.assertEqual(menu(visit=first)['items'][0]['dish_id'], dish)
+
     def test_m03_review_attribution_and_visible_averages(self):
         place = self.place()
         self.write('grant', id=place, version=1, role='viewer', confirmed=True)
