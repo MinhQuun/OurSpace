@@ -71,6 +71,7 @@ def provision_private_bucket(bucket_id):
 def provision_media_bucket():
     provision_private_bucket('media')
     provision_private_bucket('media-exports')
+    provision_private_bucket('trip-documents')
 
 
 def provision():

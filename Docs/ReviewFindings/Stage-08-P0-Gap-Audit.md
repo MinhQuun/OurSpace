@@ -30,8 +30,8 @@
 | `OS-N482QJ` | 08.01 | P0-M04-01 | AC-M04-06, 31 | DONE local |
 | `OS-JJ5NRF` | 08.02 | P0-M04-02 | AC-M04-11..20, 48..49 | DONE local |
 | `OS-EB59PT` | 08.02 | P0-M04-06 | AC-M04-23..24, 58, 61, 67 | DONE local |
-| `OS-TCXDJ6` | 08.03 | P0-M04-03 | AC-M04-25..31, 34 | TODO |
-| `OS-RB5MSZ` | 08.03 | P0-M04-03, P0-M04-06 | AC-M04-32..33, 60, 70 | TODO |
+| `OS-TCXDJ6` | 08.03 | P0-M04-03 | AC-M04-25..31, 34 | DONE local |
+| `OS-RB5MSZ` | 08.03 | P0-M04-03, P0-M04-06 | AC-M04-32..33, 60, 70 | IN_REVIEW |
 | `OS-Q8XNFN` | 08.04 | P0-M04-04 | AC-M04-35..40 | TODO |
 | `OS-CCJYST` | 08.04 | P0-M04-05 | AC-M04-21..22, 45..47 | TODO |
 | `OS-VZGE7G` | 08.04 | P0-M04-05 | AC-M04-41..44 | TODO |
@@ -53,9 +53,9 @@
 | D08 — Đổi ngày Trip có impact preview | P0 | `OS-N482QJ` | 0341 / `reschedule-dialog.tsx` | NOT_RUN |
 | D09 — Place Picker M03 trực tiếp | P0 | `OS-JJ5NRF` | 0342 / `place-picker.tsx` | LOCAL |
 | D10 — Chỉ đường ngoài (P0), bản đồ nhúng (P1) | P0/P1 | `OS-JJ5NRF` | `route-stops.tsx`, không bịa tọa độ/ETA | LOCAL |
-| D11 — Transport Legs đa phương tiện & TZ | P0 | `OS-TCXDJ6` | 0343 `transport_legs` / `transport-panel.tsx` | NOT_RUN |
-| D12 — Nhiều Accommodation Stays | P0 | `OS-TCXDJ6` | 0343 `accommodation_stays` / `accommodation-panel.tsx` | NOT_RUN |
-| D13 — Bookings & Trip Documents ACL riêng | P0 | `OS-TCXDJ6`, `OS-RB5MSZ` | 0343 + bucket `trip-documents` / `/api/trips/documents/*` | NOT_RUN |
+| D11 — Transport Legs đa phương tiện & TZ | P0 | `OS-TCXDJ6` | 0343 `transport_legs` / `transport-panel.tsx` | LOCAL |
+| D12 — Nhiều Accommodation Stays | P0 | `OS-TCXDJ6` | 0343 `accommodation_stays` / `accommodation-panel.tsx` | LOCAL |
+| D13 — Bookings & Trip Documents ACL riêng | P0 | `OS-TCXDJ6`, `OS-RB5MSZ` | 0343 + bucket `trip-documents` / `/api/trips/documents/*` | LOCAL |
 | D14 — Packing & Preparation Checklists | P0 | `OS-Q8XNFN` | 0344 / `checklists-panel.tsx` | NOT_RUN |
 | D15 — Trip Budget liên kết M07, không sổ riêng | P0 | `OS-VZGE7G` | 0344 + `budget_savings.*` / `budget-panel.tsx` | NOT_RUN |
 | D16 — Đa tiền tệ, không cộng sai thiếu FX | P0 | `OS-VZGE7G` | 0344 / tổng riêng từng `currency` | NOT_RUN |
@@ -72,7 +72,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | P0-M04-01 — Trip lifecycle | TP-01..04, TP-18 | UC-01..03, UC-09 | BR-01..05, 07..11, 49 | AC-01..10, 31, 69 | `OS-W9TM7P`, `OS-N482QJ` | IN_PROGRESS |
 | P0-M04-02 — Itinerary Activities | TP-05..08, TP-15 | UC-05..08, UC-15 | BR-12..20, 50..52 | AC-11..20, 48..49 | `OS-JJ5NRF` | LOCAL |
-| P0-M04-03 — Transport/Stay/Booking/Docs | TP-09..11 | UC-10..12 | BR-21..29, 53, 55, 58 | AC-25..34, 60 | `OS-TCXDJ6`, `OS-RB5MSZ` | NOT_STARTED |
+| P0-M04-03 — Transport/Stay/Booking/Docs | TP-09..11 | UC-10..12 | BR-21..29, 53, 55, 58 | AC-25..34, 60 | `OS-TCXDJ6`, `OS-RB5MSZ` | LOCAL |
 | P0-M04-04 — Packing & Preparation | TP-12 | UC-13 | BR-30..35, 54 | AC-35..40 | `OS-Q8XNFN` | NOT_STARTED |
 | P0-M04-05 — Cross-source links | TP-08, 13, 14, 17 | UC-14, 16..18 | BR-06, 36..48, 52, 56..57 | AC-21..22, 41..47, 50..54 | `OS-CCJYST`, `OS-VZGE7G`, `OS-CGM4VH` | NOT_STARTED |
 | P0-M04-06 — Privacy & collaboration | TP-16 + toàn bộ | UC-04, UC-20 | BR-30..31, 41, 46, 58 | AC-23..24, 33, 56..61, 67, 70 | `OS-W9TM7P`, `OS-EB59PT`, `OS-RB5MSZ` | IN_PROGRESS |
@@ -91,9 +91,9 @@
 | TP-06 | Day Detail | Tab `itinerary` — `itinerary/itinerary-planner.tsx` | `OS-JJ5NRF` | LOCAL |
 | TP-07 | Activity/Stop Editor | Modal/panel — `itinerary/activity-editor.tsx` | `OS-JJ5NRF` | LOCAL |
 | TP-08 | Place Picker (M03) | Modal/panel — `itinerary/place-picker.tsx` | `OS-JJ5NRF` | LOCAL |
-| TP-09 | Transport Planner | Tab `transport` — `logistics/transport-panel.tsx` | `OS-TCXDJ6` | NOT_STARTED |
-| TP-10 | Accommodation Manager | Tab `stay` — `logistics/accommodation-panel.tsx` | `OS-TCXDJ6` | NOT_STARTED |
-| TP-11 | Bookings & Documents | Tab `bookings` — `logistics/bookings-documents-panel.tsx` | `OS-TCXDJ6`, `OS-RB5MSZ` | NOT_STARTED |
+| TP-09 | Transport Planner | Tab `transport` — `logistics/logistics-panel.tsx` | `OS-TCXDJ6` | LOCAL |
+| TP-10 | Accommodation Manager | Tab `stay` — `logistics/logistics-panel.tsx` | `OS-TCXDJ6` | LOCAL |
+| TP-11 | Bookings & Documents | Tab `bookings` — `logistics/logistics-panel.tsx` | `OS-TCXDJ6`, `OS-RB5MSZ` | LOCAL |
 | TP-12 | Packing & Checklists | Tab `checklist` — `preparation/checklists-panel.tsx` | `OS-Q8XNFN` | NOT_STARTED |
 | TP-13 | Trip Budget (M07) | Tab `budget` — `preparation/budget-panel.tsx` | `OS-VZGE7G` | NOT_STARTED |
 | TP-14 | Trip Calendar (M05) | Tab `calendar` — `preparation/calendar-sync-panel.tsx` | `OS-CCJYST` | NOT_STARTED |
@@ -123,7 +123,7 @@ Mã tra cứu dưới đây nối mỗi AC với UC, task, migration và UI ở 
 | --- | --- | --- |
 | A | OS-W9TM7P, OS-N482QJ | 0341, trip.*, TP-01–04/16/18, travel_planner_trips.py, trips-lifecycle.spec.ts. Còn thiếu Dream → Full, nhiều điểm, preview với dữ liệu liên kết. |
 | B | OS-JJ5NRF, OS-EB59PT | 0342, itinerary, place_options, activity.*, TP-05–08/15/16, travel_planner_itinerary.py, itinerary-collaboration.spec.ts. Kiểm tra lại AC20 với Media và Booking khi có. |
-| C | OS-TCXDJ6, OS-RB5MSZ | 0343 dự kiến, TP-09–11, kiểm thử dịch vụ, ACL và tài liệu còn thiếu |
+| C | OS-TCXDJ6, OS-RB5MSZ | 0343, TP-09–11, logistics, service.save, document.access, GET/POST /api/trips/documents, travel_planner_services.py, logistics.spec.ts. Cần kiểm tra tiếp Recap và export với tài liệu Private. |
 | D | OS-Q8XNFN | TP-12, checklist, tick đồng thời và copy còn thiếu |
 | E | OS-CCJYST | TP-07/14, M03 Visit, M05 0320/0325, thiếu E2E hai chiều |
 | F | OS-VZGE7G | TP-13, M07 0336, thiếu kiểm tra tổng hợp theo nguồn |
@@ -157,16 +157,16 @@ Mã tra cứu dưới đây nối mỗi AC với UC, task, migration và UI ở 
 | AC-M04-22 | Link Visit có sẵn | 16 | E | Chờ kiểm chứng |
 | AC-M04-23 | Hai người thêm Activity cùng lúc | 20 | B | Local 08.02 |
 | AC-M04-24 | Hai người sửa xung đột cùng field | 20 | B | Local 08.02 |
-| AC-M04-25 | Add Transport Leg | 10 | C | Chờ kiểm chứng |
-| AC-M04-26 | Transport qua timezone | 10 | C | Chờ kiểm chứng |
-| AC-M04-27 | Add Accommodation | 11 | C | Chờ kiểm chứng |
-| AC-M04-28 | Check-out trước check-in | 11 | C | Chờ kiểm chứng |
-| AC-M04-29 | Trip nhiều stays | 11 | C | Chờ kiểm chứng |
-| AC-M04-30 | Add Booking | 12 | C | Chờ kiểm chứng |
-| AC-M04-31 | Đổi ngày Trip có Booking | 09,12 | C | Chờ kiểm chứng |
-| AC-M04-32 | Attach Trip Document | 12 | C | Chờ kiểm chứng |
-| AC-M04-33 | Viewer thiếu quyền tài liệu | 12 | C | Chờ kiểm chứng |
-| AC-M04-34 | Cancel Booking | 12 | C | Chờ kiểm chứng |
+| AC-M04-25 | Add Transport Leg | 10 | C | Local 08.03 |
+| AC-M04-26 | Transport qua timezone | 10 | C | Local 08.03 |
+| AC-M04-27 | Add Accommodation | 11 | C | Local 08.03 |
+| AC-M04-28 | Check-out trước check-in | 11 | C | Local 08.03 |
+| AC-M04-29 | Trip nhiều stays | 11 | C | Local 08.03 |
+| AC-M04-30 | Add Booking | 12 | C | Local 08.03 |
+| AC-M04-31 | Đổi ngày Trip có Booking | 09,12 | C | Local 08.03 |
+| AC-M04-32 | Attach Trip Document | 12 | C | Local 08.03 |
+| AC-M04-33 | Viewer thiếu quyền tài liệu | 12 | C | Local 08.03 |
+| AC-M04-34 | Cancel Booking | 12 | C | Local 08.03 |
 | AC-M04-35 | Tạo Packing List | 13 | D | Chờ kiểm chứng |
 | AC-M04-36 | Add/Edit Checklist Item | 13 | D | Chờ kiểm chứng |
 | AC-M04-37 | Hai người tick item khác nhau | 13 | D | Chờ kiểm chứng |
@@ -192,7 +192,7 @@ Mã tra cứu dưới đây nối mỗi AC với UC, task, migration và UI ở 
 | AC-M04-57 | Share Trip | 04 | A | Local 08.01 |
 | AC-M04-58 | Revoke Editor | 04,20 | B | Local 08.02 |
 | AC-M04-59 | Open Private Trip URL trái quyền | 04 | A | Local 08.01 |
-| AC-M04-60 | Shared Trip có private document | 04,12 | C | Chờ kiểm chứng |
+| AC-M04-60 | Shared Trip có private document | 04,12 | C | Local 08.03 |
 | AC-M04-61 | A/B cùng sửa | 20 | B | Local 08.02 |
 | AC-M04-62 | Delete Trip | 19 | H | Chờ kiểm chứng |
 | AC-M04-63 | Restore Trip trong 30 ngày | 19 | H | Chờ kiểm chứng |

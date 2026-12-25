@@ -4,10 +4,27 @@ import {
   InvalidCalendarTimeError,
   scheduleFromTiming,
 } from "@/domain/calendar-time";
+import type { BinaryLocation } from "@/server/shared/private-storage.server";
 import type { createDatabase } from "@/server/shared/database.server";
 
 export class TravelPlannerService {
   constructor(private readonly db: ReturnType<typeof createDatabase>) {}
+
+  async document(
+    session: string,
+    payload: Record<string, unknown>,
+    commandId?: string,
+  ) {
+    const hash = createHash("sha256").update(session).digest("hex");
+    const result = await this.db.query<{
+      value: BinaryLocation & { id: string; mime: string; ready: boolean };
+    }>("SELECT app_internal.trip_document($1,$2,$3) AS value", [
+      hash,
+      commandId ?? null,
+      payload,
+    ]);
+    return result.rows[0].value;
+  }
 
   async execute(
     session: string,

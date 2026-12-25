@@ -16,6 +16,7 @@ import {
   type TripDetail,
   type TripStatus,
 } from "../model";
+import { LogisticsPanel } from "../logistics/logistics-panel";
 import { ItineraryPlanner } from "../itinerary/itinerary-planner";
 import { RouteStopsPanel } from "../itinerary/route-stops";
 import { PermissionsPanel } from "./permissions-panel";
@@ -240,7 +241,11 @@ export function TripWorkspace({ tripId }: Props) {
               </button>
             </>
           )}
-          <button type="button" className={styles.btn} onClick={handleDuplicate}>
+          <button
+            type="button"
+            className={styles.btn}
+            onClick={handleDuplicate}
+          >
             Nhân bản
           </button>
           {ownerEditable && (
@@ -344,7 +349,9 @@ export function TripWorkspace({ tripId }: Props) {
             </div>
             {editable && (
               <label className={styles.field}>
-                <span>Chuyển trạng thái (thủ công, không tự đổi theo ngày)</span>
+                <span>
+                  Chuyển trạng thái (thủ công, không tự đổi theo ngày)
+                </span>
                 <select
                   value={trip.status}
                   onChange={(e) =>
@@ -448,7 +455,9 @@ export function TripWorkspace({ tripId }: Props) {
                 {trip.days.map((d) => (
                   <li key={d.id}>
                     <strong>Ngày {d.dayIndex}</strong>
-                    {d.calendarDate ? ` · ${d.calendarDate}` : " · Chưa gắn ngày"}
+                    {d.calendarDate
+                      ? ` · ${d.calendarDate}`
+                      : " · Chưa gắn ngày"}
                     {d.title ? ` — ${d.title}` : ""}
                   </li>
                 ))}
@@ -510,6 +519,16 @@ export function TripWorkspace({ tripId }: Props) {
 
       {tab === "places" && <RouteStopsPanel trip={trip} />}
 
+      {(tab === "transport" || tab === "stay" || tab === "bookings") && (
+        <LogisticsPanel
+          key={tab}
+          kind={tab === "bookings" ? "booking" : tab}
+          trip={trip}
+          editable={editable && !trip.isArchived && trip.status !== "cancelled"}
+          changed={loadTrip}
+        />
+      )}
+
       {tab === "settings" && (
         <div className={styles.twoCol}>
           <PermissionsPanel trip={trip} onChanged={loadTrip} />
@@ -537,14 +556,17 @@ export function TripWorkspace({ tripId }: Props) {
       {tab !== "overview" &&
         tab !== "itinerary" &&
         tab !== "places" &&
+        tab !== "transport" &&
+        tab !== "stay" &&
+        tab !== "bookings" &&
         tab !== "settings" && (
-        <section className={styles.card}>
-          <h2>Khu vực đang được hoàn thiện ở mốc kế tiếp</h2>
-          <p className={styles.muted}>
-            Phần này sẽ được bổ sung đầy đủ trong các milestone 08.02–08.05.
-          </p>
-        </section>
-      )}
+          <section className={styles.card}>
+            <h2>Khu vực đang được hoàn thiện ở mốc kế tiếp</h2>
+            <p className={styles.muted}>
+              Phần này sẽ được bổ sung đầy đủ trong các milestone 08.02–08.05.
+            </p>
+          </section>
+        )}
     </main>
   );
 }
