@@ -2,7 +2,7 @@
 
 **Sau `4217c7a1` · REV-0061–0070 FIXED_PENDING_REVIEW** · Đã sửa và kiểm thử local 9 mục Stage 06 và 1 mục Stage 07. [Kết quả](ReviewFindings/History/2026-12-24.md#sửa-rev-00610070). Các mốc nghiệm thu bên dưới ghi nhận trạng thái tại từng commit.
 
-**Stage 07 IN_PROGRESS** · 12/13 task đã đóng. Tám nhóm P0 đã được đối chiếu, bổ sung FP-01 `PlacesOverview` (migration 0340) đã qua kiểm thử cục bộ (`lint`, `typecheck`, unit 375/375, requirements 18/18, PostgreSQL M03/M05 23/23, build 131 routes, E2E M03 36/36 desktop/mobile). `OS-787P8V` đang chờ Quality CI trên SHA cuối. REV-0056–0060, 0069 và 0071 đã xác nhận. [Báo cáo và lệnh](BuildReports/Stage-07-Food-Places.md). [Quality #781](https://github.com/MinhQuun/OurSpace/actions/runs/51738112241) thành công trên `b3bfe3f458af555979c84a115c9befd2157122f9`.
+**Stage 07 DONE** · Final M03 source `75f0c2c40e1292afb726a2264b665793b09948eb` on `master`. [Quality #782](https://github.com/MinhQuun/OurSpace/actions/runs/51751070536) passed all 3 jobs (`application`, `postgres`, `verify`) on that exact SHA. Local checks passed `lint`, `typecheck`, `vitest` 375/375, `test:requirements` 18/18, M03/M05 PostgreSQL 23/23, `build` 131 routes, and M03 desktop/mobile E2E 36/36 (18 desktop, 18 Pixel 7). Knowns 13/13 tasks `done`. REV-0056–0060, 0069 and 0071 `VERIFIED_FIXED`. [Báo cáo và lệnh](BuildReports/Stage-07-Food-Places.md).
 
 **06.42 · Stage 06 DONE** · Final M05 source `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` on `master`. [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed all 40 steps including job completion. Knowns 22/22 tasks done, 89/89 criteria checked. REV-0037–0055 VERIFIED_FIXED. No open implementation or review items.
 
@@ -27,7 +27,7 @@ Xem [báo cáo Stage 06](BuildReports/Stage-06-Couple-Calendar.md) để tra l�
 | 04 | IN_PROGRESS | M02 implementation is recorded complete; formal sign-off remains open for REV-0004/0007/0008 production evidence and reviewer-owned REV-0015 recurring-schedule/monitor/retry evidence. No production schedule/service was configured  | [Stage 04](BuildReports/Stage-04-Media-Library.md) |
 | 05 | DONE | Stage 05 completed all 121 Stage 05 and related M01 tasks. Three independent read-only reviewers accepted the 13 previously open task scopes on source `7234373a227655bb63e678c741c4f323352237fa`. All 17 findings are VERIFIED_FIXED, including REV-0034/0035/0036. Local gates passed lint, typecheck, build, 295 unit tests, 18 requirements, 118 PostgreSQL tests (42 M01), both WebSocket probes, 44 authenticated M01 E2E cases (22 desktop and 22 mobile, with two CI-only probes skipped), and 2/2 isolated recovery checks. Quality #728 passed 38/38 on source `7234373a`. CI-tested source checkpoint `5174a37d9b28b15edc6d68a84380199e0a0cedb1` was verified on local and remote master. Quality #732 passed all 39 steps on that exact SHA, including the new Calendar attendance E2E. See [P0 audit](ReviewFindings/Stage-05-P0-Gap-Audit.md). | [Stage 05](BuildReports/Stage-05-Photobooks-Diary.md) |
 | 06 | DONE | M05 Couple Calendar · `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` · [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed. Local PostgreSQL 138/138, authenticated E2E 44/44. Knowns 22/22, findings 19/19 verified. | [Stage 06](BuildReports/Stage-06-Couple-Calendar.md) |
-| 07 | IN_PROGRESS | M03 · 12/13 task · gate cuối đang xác minh · [Kiểm kê P0](ReviewFindings/Stage-07-P0-Gap-Audit.md) | [Stage 07](BuildReports/Stage-07-Food-Places.md) |
+| 07 | DONE | M03 Food & Places · `75f0c2c40e1292afb726a2264b665793b09948eb` · [Quality #782](https://github.com/MinhQuun/OurSpace/actions/runs/51751070536) passed. Local M03/M05 PostgreSQL 23/23, authenticated E2E 36/36 (18 desktop, 18 Pixel 7). Knowns 13/13, Stage 07 findings 7/7 verified. [Kiểm kê P0](ReviewFindings/Stage-07-P0-Gap-Audit.md) | [Stage 07](BuildReports/Stage-07-Food-Places.md) |
 | 08 | NOT_STARTED | M04  | Tạo file khi bắt đầu |
 | 09 | NOT_STARTED | M06  | Tạo file khi bắt đầu |
 | 10 | NOT_STARTED | M07  | Tạo file khi bắt đầu |
@@ -39,7 +39,7 @@ Xem [báo cáo Stage 06](BuildReports/Stage-06-Couple-Calendar.md) để tra l�
 
 ## Trạng thái hiện hành
 
-Stage 07 đang thực hiện. Mốc 07.12 đã kiểm tra Thùng rác, bản xuất và phục hồi M03 trên database biệt lập cùng E2E desktop/mobile. Theo dõi SHA và các mốc tiếp theo tại [Stage 07](BuildReports/Stage-07-Food-Places.md).
+Stage 07 đã hoàn tất trên `75f0c2c40e1292afb726a2264b665793b09948eb` ([Quality #782](https://github.com/MinhQuun/OurSpace/actions/runs/51751070536) passed). Theo dõi SHA và các mốc tại [Stage 07](BuildReports/Stage-07-Food-Places.md). Bước tiếp theo là Stage 08 (M04 Travel & Trip Planner) khi được yêu cầu.
 
 - Môi trường gần nhất được ghi nhận: Windows PowerShell, Node 20.20.2, Python 3.11.1; Docker local access was granted for the synthetic Stage06.8.1 PostgreSQL run and the disposable DB suite completed successfully.
 - Stage 06 đã hoàn tất trên source nêu trong bảng. Các stage khác giữ nguyên trạng thái trong bảng. OP-01–OP-07 vẫn là đề xuất chưa duyệt.

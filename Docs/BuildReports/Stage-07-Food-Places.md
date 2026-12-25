@@ -162,4 +162,12 @@ Migration 0340 bổ sung `food_places.overview(h)` và giao diện `PlacesOvervi
 - `npm run lint`, `npm run typecheck`, `npm test` (375/375), `npm run test:requirements` (18/18) và `npm run build` (131 routes) đạt.
 - `python scripts/integration_db.py -k test_m03 -k test_m05_add_to_calendar -k test_m05_source_link` đạt 23/23 trong 269,504 giây (gồm ca mới `test_m03_overview_visible_previews`).
 - `npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile` đạt 36/36 trong 1,1 phút trên database tổng hợp mới `ourspace_m03_20261225141828` (18 desktop và 18 Pixel 7, gồm `overview.spec.ts`).
-- Chuẩn bị push lên `origin/master` và kích hoạt Quality CI trên đúng SHA cuối để hoàn tất `OS-787P8V`.
+- Đã commit và push fast-forward lên `origin/master` tại `75f0c2c40e1292afb726a2264b665793b09948eb`.
+- [Quality #782](https://github.com/MinhQuun/OurSpace/actions/runs/51751070536) thành công cả ba job trên đúng `75f0c2c40e1292afb726a2264b665793b09948eb`: `application` (07:55:55Z–08:11:40Z), `postgres` (07:55:55Z–08:14:00Z), `verify` (08:14:03Z–08:14:06Z).
+
+## 07.15 · Kết luận Stage 07 — DONE
+
+- **Stage 07 DONE** trên source cuối `75f0c2c40e1292afb726a2264b665793b09948eb`.
+- Knowns: 13/13 task Stage 07 (`OS-1GMHVK`, `OS-JGJEP6`, `OS-NT8W0E`, `OS-HFZW97`, `OS-JBE1ZV`, `OS-RFCENF`, `OS-V8APHV`, `OS-W7M3R6`, `OS-P2MZTS`, `OS-R3PBVK`, `OS-4X0Z0A`, `OS-V5F2EN`, `OS-787P8V`) đã đóng `done`.
+- Findings Stage 07: `REV-0056–0060`, `REV-0069`, `REV-0071` đều `VERIFIED_FIXED`; không còn finding `OPEN` hoặc `FIXED_PENDING_REVIEW` của Stage 07.
+- Đủ 8 nhóm `P0-M03-01..08`, visible-scope analytics/insights, và Date Plan → canonical M05 Event retry-safe.
