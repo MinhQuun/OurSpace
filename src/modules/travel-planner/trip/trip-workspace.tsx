@@ -16,6 +16,7 @@ import {
   type TripDetail,
   type TripStatus,
 } from "../model";
+import { PreparationPanel } from "../preparation/preparation-panel";
 import { LogisticsPanel } from "../logistics/logistics-panel";
 import { ItineraryPlanner } from "../itinerary/itinerary-planner";
 import { RouteStopsPanel } from "../itinerary/route-stops";
@@ -529,6 +530,15 @@ export function TripWorkspace({ tripId }: Props) {
         />
       )}
 
+      {(tab === "checklist" || tab === "budget") && (
+        <PreparationPanel
+          key={tab}
+          budget={tab === "budget"}
+          tripId={trip.id}
+          editable={editable && !trip.isArchived && trip.status !== "cancelled"}
+          changed={loadTrip}
+        />
+      )}
       {tab === "settings" && (
         <div className={styles.twoCol}>
           <PermissionsPanel trip={trip} onChanged={loadTrip} />
@@ -559,6 +569,8 @@ export function TripWorkspace({ tripId }: Props) {
         tab !== "transport" &&
         tab !== "stay" &&
         tab !== "bookings" &&
+        tab !== "checklist" &&
+        tab !== "budget" &&
         tab !== "settings" && (
           <section className={styles.card}>
             <h2>Khu vực đang được hoàn thiện ở mốc kế tiếp</h2>

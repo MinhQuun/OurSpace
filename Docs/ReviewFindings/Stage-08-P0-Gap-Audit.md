@@ -32,9 +32,9 @@
 | `OS-EB59PT` | 08.02 | P0-M04-06 | AC-M04-23..24, 58, 61, 67 | DONE local |
 | `OS-TCXDJ6` | 08.03 | P0-M04-03 | AC-M04-25..31, 34 | DONE local |
 | `OS-RB5MSZ` | 08.03 | P0-M04-03, P0-M04-06 | AC-M04-32..33, 60, 70 | IN_REVIEW |
-| `OS-Q8XNFN` | 08.04 | P0-M04-04 | AC-M04-35..40 | TODO |
+| `OS-Q8XNFN` | 08.04 | P0-M04-04 | AC-M04-35..40 | DONE |
 | `OS-CCJYST` | 08.04 | P0-M04-05 | AC-M04-21..22, 45..47 | TODO |
-| `OS-VZGE7G` | 08.04 | P0-M04-05 | AC-M04-41..44 | TODO |
+| `OS-VZGE7G` | 08.04 | P0-M04-05 | AC-M04-41..44 | IN_REVIEW |
 | `OS-CGM4VH` | 08.05 | P0-M04-05, P0-M04-07 | AC-M04-50..54 | TODO |
 | `OS-C8DPNT` | 08.05 | P0-M04-07, P0-M04-08 | AC-M04-09, 55, 62..64, 68 | TODO |
 | `OS-PNGPKG` | 08.06 | P0-M04-01..08 | AC-M04-01..70, 65..66, 8 E2E §17.1 | TODO |
@@ -56,12 +56,12 @@
 | D11 — Transport Legs đa phương tiện & TZ | P0 | `OS-TCXDJ6` | 0343 `transport_legs` / `transport-panel.tsx` | LOCAL |
 | D12 — Nhiều Accommodation Stays | P0 | `OS-TCXDJ6` | 0343 `accommodation_stays` / `accommodation-panel.tsx` | LOCAL |
 | D13 — Bookings & Trip Documents ACL riêng | P0 | `OS-TCXDJ6`, `OS-RB5MSZ` | 0343 + bucket `trip-documents` / `/api/trips/documents/*` | LOCAL |
-| D14 — Packing & Preparation Checklists | P0 | `OS-Q8XNFN` | 0344 / `checklists-panel.tsx` | NOT_RUN |
-| D15 — Trip Budget liên kết M07, không sổ riêng | P0 | `OS-VZGE7G` | 0344 + `budget_savings.*` / `budget-panel.tsx` | NOT_RUN |
-| D16 — Đa tiền tệ, không cộng sai thiếu FX | P0 | `OS-VZGE7G` | 0344 / tổng riêng từng `currency` | NOT_RUN |
-| D17 — Liên kết/đồng bộ M05 Calendar Event | P0 | `OS-CCJYST` | 0344 + M05 `0320`/`0325` / `calendar-sync-panel.tsx` | NOT_RUN |
+| D14 — Packing & Preparation Checklists | P0 | `OS-Q8XNFN` | 0344 / `checklists.tsx` | LOCAL · 0344 |
+| D15 — Trip Budget liên kết M07, không sổ riêng | P0 | `OS-VZGE7G` | 0344 + `budget_savings.*` / `budget.tsx` | LOCAL · 0344 |
+| D16 — Đa tiền tệ, không cộng sai thiếu FX | P0 | `OS-VZGE7G` | 0344 / tổng riêng từng `currency` | LOCAL · 0344 |
+| D17 — Liên kết/đồng bộ M05 Calendar Event | P0 | `OS-CCJYST` | 0345 + M05 `0320`/`0325` / `calendar-sync-panel.tsx` | NOT_RUN |
 | D18 — Hai người cùng quản lý, chống xung đột | P0 | `OS-EB59PT` | 0341–0344 / merge field + 409 UI | LOCAL |
-| D19 — Completed Activity không tự tạo Visit | P0 | `OS-CCJYST` | 0344 `activity_visit_links` / opt-in modal | NOT_RUN |
+| D19 — Completed Activity không tự tạo Visit | P0 | `OS-CCJYST` | 0345 `activity_visit_links` / opt-in modal | NOT_RUN |
 | D20 — Recap cơ bản & Travel Photobook M01 | P0 | `OS-CGM4VH` | 0345 / `recap-memories-panel.tsx` | NOT_RUN |
 | D21 — Cảnh báo mạng/giữ nháp (P0), offline (P1) | P0/P1 | `OS-EB59PT` | `client.ts` giữ `commandId` & draft | LOCAL |
 | D22 — Basic Export JSON (P0), PDF đẹp (P1) | P0/P1 | `OS-C8DPNT` | 0345 `portable_section` / `portability-trash-panel.tsx` | NOT_RUN |
@@ -73,8 +73,8 @@
 | P0-M04-01 — Trip lifecycle | TP-01..04, TP-18 | UC-01..03, UC-09 | BR-01..05, 07..11, 49 | AC-01..10, 31, 69 | `OS-W9TM7P`, `OS-N482QJ` | IN_PROGRESS |
 | P0-M04-02 — Itinerary Activities | TP-05..08, TP-15 | UC-05..08, UC-15 | BR-12..20, 50..52 | AC-11..20, 48..49 | `OS-JJ5NRF` | LOCAL |
 | P0-M04-03 — Transport/Stay/Booking/Docs | TP-09..11 | UC-10..12 | BR-21..29, 53, 55, 58 | AC-25..34, 60 | `OS-TCXDJ6`, `OS-RB5MSZ` | LOCAL |
-| P0-M04-04 — Packing & Preparation | TP-12 | UC-13 | BR-30..35, 54 | AC-35..40 | `OS-Q8XNFN` | NOT_STARTED |
-| P0-M04-05 — Cross-source links | TP-08, 13, 14, 17 | UC-14, 16..18 | BR-06, 36..48, 52, 56..57 | AC-21..22, 41..47, 50..54 | `OS-CCJYST`, `OS-VZGE7G`, `OS-CGM4VH` | NOT_STARTED |
+| P0-M04-04 — Packing & Preparation | TP-12 | UC-13 | BR-30..35, 54 | AC-35..40 | `OS-Q8XNFN` | LOCAL · 0344 |
+| P0-M04-05 — Cross-source links | TP-08, 13, 14, 17 | UC-14, 16..18 | BR-06, 36..48, 52, 56..57 | AC-21..22, 41..47, 50..54 | `OS-CCJYST`, `OS-VZGE7G`, `OS-CGM4VH` | IN_PROGRESS |
 | P0-M04-06 — Privacy & collaboration | TP-16 + toàn bộ | UC-04, UC-20 | BR-30..31, 41, 46, 58 | AC-23..24, 33, 56..61, 67, 70 | `OS-W9TM7P`, `OS-EB59PT`, `OS-RB5MSZ` | IN_PROGRESS |
 | P0-M04-07 — Trip Recap & Export | TP-17, TP-18 | UC-17..18 | BR-42..48 | AC-50..54, 68 | `OS-CGM4VH`, `OS-C8DPNT` | NOT_STARTED |
 | P0-M04-08 — Archive, Trash & Restore | TP-02, TP-18 | UC-19 | BR-03, 07, 48 | AC-07, 09, 55, 62..64 | `OS-C8DPNT` | NOT_STARTED |
@@ -94,8 +94,8 @@
 | TP-09 | Transport Planner | Tab `transport` — `logistics/logistics-panel.tsx` | `OS-TCXDJ6` | LOCAL |
 | TP-10 | Accommodation Manager | Tab `stay` — `logistics/logistics-panel.tsx` | `OS-TCXDJ6` | LOCAL |
 | TP-11 | Bookings & Documents | Tab `bookings` — `logistics/logistics-panel.tsx` | `OS-TCXDJ6`, `OS-RB5MSZ` | LOCAL |
-| TP-12 | Packing & Checklists | Tab `checklist` — `preparation/checklists-panel.tsx` | `OS-Q8XNFN` | NOT_STARTED |
-| TP-13 | Trip Budget (M07) | Tab `budget` — `preparation/budget-panel.tsx` | `OS-VZGE7G` | NOT_STARTED |
+| TP-12 | Packing & Checklists | Tab `checklist` — `preparation/checklists.tsx` | `OS-Q8XNFN` | LOCAL · 0344 |
+| TP-13 | Trip Budget (M07) | Tab `budget` — `preparation/budget.tsx` | `OS-VZGE7G` | LOCAL · 0344 |
 | TP-14 | Trip Calendar (M05) | Tab `calendar` — `preparation/calendar-sync-panel.tsx` | `OS-CCJYST` | NOT_STARTED |
 | TP-15 | Trip Map & Route (external P0) | Tab `places` — `itinerary/route-stops.tsx` | `OS-JJ5NRF` | LOCAL |
 | TP-16 | Collaboration & Permissions | Tab `settings` — `trip/permissions-panel.tsx` | `OS-W9TM7P`, `OS-EB59PT` | IN_PROGRESS |
@@ -110,7 +110,7 @@ Mọi quy tắc `BR-M04-01..58` và ngoại lệ `EX-M04-01..45` được gán t
 - **Cộng tác, xung đột, thu hồi & mạng yếu (`BR-30..31`; `EX-13..14, 23, 32, 35, 38`):** `OS-EB59PT` (0341–0344).
 - **Transport, Accommodation, Booking & Trip Documents (`BR-21..29, 53, 55, 58`; `EX-11, 19..22, 31, 40, 43`):** `OS-TCXDJ6`, `OS-RB5MSZ` (0343 + bucket `trip-documents`).
 - **Checklists (`BR-30..35, 54`; `EX-23..24`):** `OS-Q8XNFN` (0344).
-- **M03 Visit opt-in & M05 Calendar sync (`BR-06`; `EX-17..18, 27`):** `OS-CCJYST` (0344 + M05 0320/0325).
+- **M03 Visit opt-in & M05 Calendar sync (`BR-06`; `EX-17..18, 27`):** `OS-CCJYST` (0345 + M05 0320/0325).
 - **Budget & M07 Expenses (`BR-36..41, 57`; `EX-25..26`):** `OS-VZGE7G` (0344 + M07 0336).
 - **Recap, Media M02, Diary & Travel Photobook M01 (`BR-42..48, 56`; `EX-28..30`):** `OS-CGM4VH` (0345).
 - **Archive, Trash 30 ngày, Restore & Basic Export (`BR-03, 07, 48`; `EX-33..34, 45`):** `OS-C8DPNT` (0345).
@@ -124,9 +124,9 @@ Mã tra cứu dưới đây nối mỗi AC với UC, task, migration và UI ở 
 | A | OS-W9TM7P, OS-N482QJ | 0341, trip.*, TP-01–04/16/18, travel_planner_trips.py, trips-lifecycle.spec.ts. Còn thiếu Dream → Full, nhiều điểm, preview với dữ liệu liên kết. |
 | B | OS-JJ5NRF, OS-EB59PT | 0342, itinerary, place_options, activity.*, TP-05–08/15/16, travel_planner_itinerary.py, itinerary-collaboration.spec.ts. Kiểm tra lại AC20 với Media và Booking khi có. |
 | C | OS-TCXDJ6, OS-RB5MSZ | 0343, TP-09–11, logistics, service.save, document.access, GET/POST /api/trips/documents, travel_planner_services.py, logistics.spec.ts. Cần kiểm tra tiếp Recap và export với tài liệu Private. |
-| D | OS-Q8XNFN | TP-12, checklist, tick đồng thời và copy còn thiếu |
+| D | OS-Q8XNFN | 0344 · preparation, PostgreSQL và Playwright preparation.spec.ts |
 | E | OS-CCJYST | TP-07/14, M03 Visit, M05 0320/0325, thiếu E2E hai chiều |
-| F | OS-VZGE7G | TP-13, M07 0336, thiếu kiểm tra tổng hợp theo nguồn |
+| F | OS-VZGE7G | TP-13, M07 0336, 0344 · trip_budget và preparation.spec.ts, chờ thêm Visit |
 | G | OS-CGM4VH | TP-17, M01/M02, thiếu kiểm tra quyền và bản nháp |
 | H | OS-C8DPNT | TP-18, export, phục hồi, thiếu drill |
 | I | OS-PNGPKG | Còn 8 kịch bản §17.1, review độc lập, full Quality |
@@ -167,16 +167,16 @@ Mã tra cứu dưới đây nối mỗi AC với UC, task, migration và UI ở 
 | AC-M04-32 | Attach Trip Document | 12 | C | Local 08.03 |
 | AC-M04-33 | Viewer thiếu quyền tài liệu | 12 | C | Local 08.03 |
 | AC-M04-34 | Cancel Booking | 12 | C | Local 08.03 |
-| AC-M04-35 | Tạo Packing List | 13 | D | Chờ kiểm chứng |
-| AC-M04-36 | Add/Edit Checklist Item | 13 | D | Chờ kiểm chứng |
-| AC-M04-37 | Hai người tick item khác nhau | 13 | D | Chờ kiểm chứng |
-| AC-M04-38 | Assign checklist item | 13 | D | Chờ kiểm chứng |
-| AC-M04-39 | All checklist Completed | 13 | D | Chờ kiểm chứng |
-| AC-M04-40 | Copy checklist từ Trip cũ | 13 | D | Chờ kiểm chứng |
-| AC-M04-41 | Add actual Expense qua Trip | 14 | F | Chờ kiểm chứng |
-| AC-M04-42 | Expense nhiều refs trong cùng Trip | 14 | F | Chờ kiểm chứng |
-| AC-M04-43 | Planned vs actual budget | 14 | F | Chờ kiểm chứng |
-| AC-M04-44 | Expenses nhiều currency | 14 | F | Chờ kiểm chứng |
+| AC-M04-35 | Tạo Packing List | 13 | D | LOCAL · 0344 |
+| AC-M04-36 | Add/Edit Checklist Item | 13 | D | LOCAL · 0344 |
+| AC-M04-37 | Hai người tick item khác nhau | 13 | D | LOCAL · 0344 |
+| AC-M04-38 | Assign checklist item | 13 | D | LOCAL · 0344 |
+| AC-M04-39 | All checklist Completed | 13 | D | LOCAL · 0344 |
+| AC-M04-40 | Copy checklist từ Trip cũ | 13 | D | LOCAL · 0344 |
+| AC-M04-41 | Add actual Expense qua Trip | 14 | F | LOCAL · 0344 |
+| AC-M04-42 | Expense nhiều refs trong cùng Trip | 14 | F | LOCAL · 0344 |
+| AC-M04-43 | Planned vs actual budget | 14 | F | LOCAL · 0344 |
+| AC-M04-44 | Expenses nhiều currency | 14 | F | LOCAL · 0344 |
 | AC-M04-45 | Link Activity với M05 | 08–09,15 | E | Chờ kiểm chứng |
 | AC-M04-46 | Sửa giờ ở Activity đã link Event | 08–09,15 | E | Chờ kiểm chứng |
 | AC-M04-47 | Sync Calendar lỗi | 08–09,15 | E | Chờ kiểm chứng |
