@@ -1,4 +1,5 @@
 import { PlacesService } from "@/modules/food-places/service.server";
+import { TravelPlannerService } from "@/modules/travel-planner/service.server";
 import { MediaService } from "@/modules/media-library/media/service.server";
 import { PhotobookService } from "@/modules/photobooks/service.server";
 import { CoupleCalendarService } from "@/modules/couple-calendar/service.server";
@@ -42,6 +43,7 @@ let instance:
       photobook: PhotobookService;
       diary: DiaryService;
       places: PlacesService;
+      trips: TravelPlannerService;
       calendar: CoupleCalendarService;
       specialMoments: SpecialMomentsService;
     }
@@ -86,6 +88,7 @@ export function authRuntime() {
     photobook: new PhotobookService(db),
     diary: new DiaryService(db),
     places: new PlacesService(db),
+    trips: new TravelPlannerService(db),
     calendar: new CoupleCalendarService(db),
     specialMoments: new SpecialMomentsService(db),
   };

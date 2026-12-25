@@ -17,6 +17,7 @@ from integration_cases.photobooks_canvas import PhotobooksCanvasCases
 from integration_cases.photobooks_diary import PhotobooksDiaryCases
 from integration_cases.platform import PlatformCases
 from places_integration import PlacesIntegrationTests
+from travel_integration import TravelIntegrationTests
 
 
 class MigrationIntegrationTests(

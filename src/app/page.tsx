@@ -79,6 +79,7 @@ function SignedInHome({
           <Link href="/photobooks">Photobook</Link>
           <Link href="/diary">Nhật ký</Link>
           <Link href="/places">Địa điểm và hẹn hò</Link>
+          <Link href="/trips">Du lịch và hành trình</Link>
           <Link href="/calendar">Lịch của chúng mình</Link>
         </div>
       </section>
