@@ -91,3 +91,17 @@ Source nền `deb17c4181c0b4abf3adff5bd5ba677af6740327` cùng thay đổi mốc 
 - `npx eslint src/modules/food-places src/app/places e2e/food-places --max-warnings 0`, `npm run typecheck`, `npm run build` đạt.
 - `npx playwright test --config playwright.media.config.ts e2e/food-places/menu.spec.ts --project=desktop --project=mobile` đạt 2/2 trên database tổng hợp mới `ourspace_m03_ef1954bde1be4489b48bd795c5c3e1cb`.
 - OS-W7M3R6 đóng qua Knowns. SHA sau push sẽ ghi ở mốc tiếp theo.
+
+07.08 đã push và xác minh local/remote `12e412a4908145ecad1823ef65eabbcda6ac9de4`.
+
+Quality #779 [51711748809](https://github.com/MinhQuun/OurSpace/actions/runs/51711748809) hoàn tất thành công trên đúng `761d9725dde301b940d6c207a806e63d161e3114`, 58/58 bước gồm application 40, PostgreSQL 15, verify 3. Log theo khoảng giữa các nhóm bước cho thấy test:db khoảng 773 giây, Photobook E2E 323 giây, Calendar E2E 164 giây, Auth HTTP 150 giây, Auth 132 giây. Baseline #776 ghi test:db khoảng 931 giây, Photobook 309 giây, Auth HTTP 147 giây, Calendar 144 giây. PostgreSQL đã chạy song song trong #779. Số liệu hai lượt chạy khác source nên chưa thể quy toàn bộ chênh lệch cho thay đổi workflow. Gate cuối sẽ dispatch trên SHA cuối.
+
+## 07.09 · Tìm kiếm, Picker và thống kê
+
+Source nền `12e412a4908145ecad1823ef65eabbcda6ac9de4` cùng thay đổi mốc 07.09. Migration 0334 lọc theo giao tập Place được phép xem, danh sách, nhóm, khu vực, thẻ, người thêm, giá, trạng thái ghé và kế hoạch, điểm và tùy chọn. Bộ lọc cả hai yêu thích chỉ dùng dấu đã chia sẻ hợp lệ. Picker chọn trong tập được tính lại; mở form Plan cần xác nhận. Thống kê đếm Place duy nhất và Visit riêng, theo ngày thực tế; điểm và lượt ghé riêng không tham gia số liệu người không có quyền.
+
+- `python scripts/integration_db.py -k test_m03_discovery_and_visible_insights` đạt 1/1.
+- Checkpoint tích hợp `npm test` 375/375, `npm run test:requirements` 18/18, `python scripts/integration_db.py -k test_m03 -k test_m05_add_to_calendar -k test_m05_source_link` 17/17.
+- `npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile` 28/28 trên database tổng hợp mới `ourspace_m03_144b9ff8059a4af1907c5cb088a2e32e`.
+- `npx eslint src/modules/food-places src/app/places e2e/food-places --max-warnings 0`, `npm run typecheck`, `npm run build` đạt.
+- OS-P2MZTS đóng qua Knowns. Dispatch Quality trên SHA sau push tại checkpoint chuyển nhóm tích hợp.

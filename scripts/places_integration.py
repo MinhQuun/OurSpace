@@ -728,6 +728,37 @@ class PlacesIntegrationTests(unittest.TestCase):
         self.assertEqual(self.read()['count'], 6)
         self.assertEqual(self.read('b')['count'], 3)
 
+    def test_m03_discovery_and_visible_insights(self):
+        place = self.place(name='Garden', categories=['nature'], tags=['quiet'], details={'area':'District 1'})
+        hidden = self.place(name='Private B', who='b')
+        self.write('grant', id=place, version=1, role='viewer', confirmed=True)
+        visits = [self.write('visit', place=place, date=d, visibility='shared',
+                             role='viewer', confirmed=True)
+                  for d in ('2025-12-01','2026-01-02')]
+        self.write('visit', place=place, date='2026-01-03')
+        self.write('preference', place=place, favorite=True, revisit=True)
+        b_pref=self.write('preference', 'b', place=place, favorite=True, revisit=False)
+        self.write('review', 'b', visit=visits[0], overall=5)
+        discover = lambda who='a', **q: self.read(who, view='discover', **q)
+        a=discover(category='nature',area='District',tags='quiet',favorite='mine',seed='one')
+        self.assertEqual(a['count'], 1)
+        self.assertEqual(a['picked']['id'], place)
+        self.assertEqual((a['insights']['distinctVisited'],a['insights']['totalVisits'],
+                          a['insights']['revisited']), (1,3,1))
+        b=discover('b',text='Garden',seed='two')
+        self.assertEqual(b['insights']['totalVisits'], 2)
+        self.assertEqual(b['places'][0]['rating'], 5)
+        self.assertIsNone(a['places'][0]['rating'])
+        self.assertEqual(discover(favorite='both')['count'], 0)
+        self.write('preference.grant', 'b', place=place, id=b_pref, version=1, confirmed=True,
+                   space=self.space, recipient=self.a)
+        self.assertEqual(discover(favorite='both')['count'], 1)
+        self.assertEqual(discover(text='Private B',seed='x')['picked'], None)
+        self.assertEqual(discover('b',text='Private B')['places'][0]['id'], hidden)
+        self.assertEqual(discover(tags='quiet,missing',seed='x')['count'], 0)
+        self.assertEqual([m['month'] for m in a['insights']['months']], ['2025-12','2026-01'])
+        self.assertEqual(discover(since='2026-01-01')['count'], 1)
+
     def test_m03_menu_snapshots_and_preferences(self):
         place = self.place(categories=['cafe'])
         self.write('grant', id=place, version=1, role='editor', confirmed=True)
