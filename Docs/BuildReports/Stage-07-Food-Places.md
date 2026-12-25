@@ -59,3 +59,13 @@ REV-0069 VERIFIED_FIXED · `coordinate_review` đã kiểm tra độc lập migr
 - `npx vitest run src/modules/food-places src/modules/couple-calendar/time.test.ts` 20/20. `python scripts/integration_db.py -k test_m03_plan` đạt 7/7 trong 77,628 giây, thêm 3 ca vòng đời: postpone giữ trường và Event rồi dời lịch cùng Event; quá hạn không tự Completed, complete cần xác nhận, không tạo Visit/Review, chặn sửa sau complete; ba lựa chọn DEC-05, giữ Event khi hủy nguồn, hủy cả hai, chỉ hủy Event rồi lập lịch Event mới, replay idempotent; Event riêng tư không lộ/không đổi, thiếu quyền hủy Event báo denied nhưng vẫn gỡ liên kết, viewer/frozen bị chặn.
 - `npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile` đạt 20/20 trên database tổng hợp mới `ourspace_e2e_7e288dfcf7`: 10 ca nhân hai thiết bị, gồm 3 ca vòng đời mới `lifecycle.spec.ts` kiểm Postpone/Complete/CTA Visit riêng, ba lựa chọn DEC-05 và đặt lịch lại sau khi chỉ hủy Event, Event riêng tư không lộ hoặc bị thay đổi khi hủy nguồn.
 - AC-M03-30–33 đạt trên PostgreSQL, desktop và Pixel 7. Phần tạo Plan và thao tác vòng đời bằng cảm ứng của AC-M03-78 đã kiểm trên Pixel 7; phần Visit/Review thuộc 07.06 và Random Picker thuộc 07.09, sẽ đối chiếu đủ ở 07.13. Chưa chạy full Quality ở mốc này.
+
+## 07.06 · Visit và người tham gia
+
+Source nền `19aa702755b0f4aa0f1504b5cdab50c1175036d0` cùng thay đổi mốc 07.06 trong working tree. Migration 0331 lưu từng Visit độc lập, trạng thái người tham gia, liên kết Place/Plan và phạm vi chia sẻ riêng. Giao diện hỗ trợ tạo, sửa, xóa, xác nhận, gợi ý lần ghé cùng ngày, lọc và phân trang lịch sử. AC20 được kiểm tra với Place đã có Visit khi thêm vào Wishlist.
+
+- `python scripts/integration_db.py -k test_m03_visits_history_and_participants` đạt 1/1 trên migration mới.
+- `npx eslint src/modules/food-places src/app/places e2e/food-places --max-warnings 0`, `npm run typecheck`, `npm run build` đạt.
+- Checkpoint tích hợp `npm test` 375/375, `npm run test:requirements` 18/18, `python scripts/integration_db.py -k test_m03 -k test_m05_add_to_calendar -k test_m05_source_link` 14/14.
+- `npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile` 22/22 trên database tổng hợp `ourspace_m03_6aaf98bc9cad4d48843257a1e6826a71`.
+- OS-RFCENF và OS-NT8W0E đã đóng qua Knowns. SHA sau push và Quality của checkpoint được ghi khi xác minh.

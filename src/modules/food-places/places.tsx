@@ -155,6 +155,7 @@ export function Places() {
                   : "Wishlist và bộ sưu tập"}
               </Link>
               <Link href="/places/plans">Kế hoạch hẹn</Link>
+              <Link href="/places/visits">Lần ghé</Link>
             </>
           )}
           {!loading && !editor && !place && (
@@ -222,6 +223,7 @@ export function Places() {
           )}
           {!place.frozen && !place.archived && (
             <p>
+              <Link href={"/places/visits?place=" + place.id}>Ghi lần ghé</Link>
               <Link href={"/places/plans?place=" + place.id}>
                 Lập kế hoạch hẹn
               </Link>
