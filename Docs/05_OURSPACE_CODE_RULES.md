@@ -22,6 +22,13 @@ Tài liệu này quy định cách trình bày code, đặt tên thư mục theo
 
 ## 2. Đặt tên thư mục theo nghiệp vụ
 
+### Tổ chức script Python
+
+- Khi một script chứa nhiều nhóm nghiệp vụ, chia phần triển khai vào package có tên mô tả trách nhiệm. Giữ script đầu vào ổn định cho các lệnh npm và CI đang sử dụng.
+- Với kiểm thử `unittest`, nhóm phương thức theo feature trong các lớp dùng chung, rồi tập hợp vào lớp kiểm thử hiện tại. Giữ tên lớp và phương thức để có thể chọn từng ca như trước.
+- Đặt thiết lập và hàm hỗ trợ ở module dùng chung của nhóm. Rà các phương thức trùng tên và thứ tự kế thừa khi di chuyển để giữ hành vi hiện có.
+- Chỉ chia khi có ranh giới trách nhiệm rõ. Script ngắn có một nhiệm vụ có thể giữ nguyên.
+
 Các mã `M01`–`M10` là mã truy vết phân hệ trong BRD, yêu cầu, task và database. Mã này hữu ích khi đối chiếu tài liệu nhưng không mô tả trách nhiệm của thư mục source. Tên thư mục phải nói rõ nghiệp vụ để người đọc hiểu được đường dẫn mà không cần tra bảng mã.
 
 | Mã | Phân hệ theo Master Spec | Trách nhiệm chính | Thư mục source quy ước |
