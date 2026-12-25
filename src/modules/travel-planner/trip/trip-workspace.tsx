@@ -32,6 +32,7 @@ type Props = {
 type TabKey =
   | "overview"
   | "itinerary"
+  | "calendar"
   | "places"
   | "transport"
   | "stay"
@@ -290,7 +291,9 @@ export function TripWorkspace({ tripId }: Props) {
           trip={trip}
           onApplied={() => {
             setShowReschedule(false);
-            setNotice("Đã dời ngày chuyến đi và ghi lịch sử.");
+            setNotice(
+              "Đã dời ngày chuyến đi và ghi lịch sử. Xem trạng thái đồng bộ từng sự kiện trong Lịch trình.",
+            );
             loadTrip();
           }}
           onClose={() => setShowReschedule(false)}
@@ -302,6 +305,7 @@ export function TripWorkspace({ tripId }: Props) {
           [
             ["overview", "Tổng quan"],
             ["itinerary", "Lịch trình"],
+            ["calendar", "Lịch chuyến đi"],
             ["places", "Địa điểm & chỉ đường"],
             ["transport", "Di chuyển"],
             ["stay", "Chỗ ở"],
@@ -510,10 +514,12 @@ export function TripWorkspace({ tripId }: Props) {
         </div>
       )}
 
-      {tab === "itinerary" && (
+      {(tab === "itinerary" || tab === "calendar") && (
         <ItineraryPlanner
+          key={tab}
+          calendarOnly={tab === "calendar"}
           trip={trip}
-          editable={editable}
+          editable={editable && !trip.isArchived && trip.status !== "cancelled"}
           onTripChanged={loadTrip}
         />
       )}
@@ -565,6 +571,7 @@ export function TripWorkspace({ tripId }: Props) {
 
       {tab !== "overview" &&
         tab !== "itinerary" &&
+        tab !== "calendar" &&
         tab !== "places" &&
         tab !== "transport" &&
         tab !== "stay" &&

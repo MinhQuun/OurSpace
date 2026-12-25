@@ -5,7 +5,7 @@ import styles from "../travel.module.css";
 import { Checklists } from "./checklists";
 import { Budget } from "./budget";
 
-type Option = { id: string; title: string };
+type Option = { id: string; title: string; visit?: boolean };
 export type Item = Option & {
   quantity: number;
   notes: string;
