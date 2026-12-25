@@ -6,6 +6,7 @@ test("Home previews use current visibility and canonical plan time", async ({
 }) => {
   const shared = await create(page, "Vườn chung");
   const privatePlace = await create(page, "Vườn riêng");
+  await write(page, { op: "preference", place: shared, favorite: true, revisit: false });
   const details = await (
     await page.request.get("/api/places?id=" + shared)
   ).json();
@@ -51,6 +52,17 @@ test("Home previews use current visibility and canonical plan time", async ({
   await expect(
     home.getByRole("link", { name: "Mở lần ghé · Vườn chung" }),
   ).toBeVisible();
+  await page.getByRole("link", { name: "Địa điểm yêu thích", exact: true }).click();
+  await expect(page).toHaveURL(/favorite=mine/);
+  await expect(page.getByRole("heading", { name: "1 địa điểm phù hợp" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Yêu thích" })).toHaveValue("mine");
+  await page.getByRole("button", { name: "Xóa bộ lọc", exact: true }).click();
+  await expect(page.getByRole("combobox", { name: "Yêu thích" })).toHaveValue("");
+  await expect(page.getByRole("heading", { name: "2 địa điểm phù hợp" })).toBeVisible();
+  await expect(page).toHaveURL(/\/places\/discover$/);
+  await page.reload();
+  await expect(page.getByRole("combobox", { name: "Yêu thích" })).toHaveValue("");
+  await expect(page.getByText("2 địa điểm phù hợp")).toBeVisible();
   await other.goto("/places");
   const otherHome = other.getByRole("region", { name: "Tổng quan địa điểm" });
   await expect(

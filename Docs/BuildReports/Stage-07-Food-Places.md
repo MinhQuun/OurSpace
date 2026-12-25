@@ -171,3 +171,16 @@ Migration 0340 bổ sung `food_places.overview(h)` và giao diện `PlacesOvervi
 - Knowns: 13/13 task Stage 07 (`OS-1GMHVK`, `OS-JGJEP6`, `OS-NT8W0E`, `OS-HFZW97`, `OS-JBE1ZV`, `OS-RFCENF`, `OS-V8APHV`, `OS-W7M3R6`, `OS-P2MZTS`, `OS-R3PBVK`, `OS-4X0Z0A`, `OS-V5F2EN`, `OS-787P8V`) đã đóng `done`.
 - Findings Stage 07: `REV-0056–0060`, `REV-0069`, `REV-0071` đều `VERIFIED_FIXED`; không còn finding `OPEN` hoặc `FIXED_PENDING_REVIEW` của Stage 07.
 - Đủ 8 nhóm `P0-M03-01..08`, visible-scope analytics/insights, và Date Plan → canonical M05 Event retry-safe.
+
+## 07.16 · Hoàn chỉnh lối mở Favorites
+
+**IN_PROGRESS**. Rà lại FP-01 sau `a1b135e5fff9d2052dafd9e403e0596476096024` phát hiện thiếu shortcut Favorites. Reviewer `final_functional_review` xác nhận các preview FP-01 đúng phạm vi và thời gian M05. Bản sửa thêm link mở Discover với `favorite=mine`, khởi tạo bộ lọc từ URL và xóa tham số khi chọn Xóa bộ lọc. Reviewer đã chấp nhận sau khi bổ sung kiểm tra reload. OS-787P8V mở lại tiêu chí gate cuối.
+
+- Lệnh tĩnh sau sửa: `npm run lint`, `npm run typecheck`, `npm test` 375/375, `npm run test:requirements` 18/18; build chuẩn `npm run build` đạt 131 route. `npm run build -- --webpack` không dùng làm gate vì Webpack gặp selector CSS global có sẵn ngoài M03; standard Next/Turbopack build đã đạt khi chạy riêng.
+- E2E tập trung `npx playwright test --config playwright.media.config.ts e2e/food-places/overview.spec.ts --project=desktop --project=mobile` đạt 2/2 trên synthetic `ourspace_m03_1798187251942`, gồm deep-link Favorite, clear, reload và visibility hai tài khoản.
+- Full `npm run test:db` đạt 161/161 trong 2.046,964 giây trên local synthetic PostgreSQL. Full authenticated Places E2E đạt 36/36 trong 76 giây trên `ourspace_m03_1798187251942`: desktop 18/18 và Pixel 7 mobile 18/18.
+- Review REV-0072 chuyển `VERIFIED_FIXED` theo xác nhận độc lập và regression 2/2. Các local gate đã đạt trên worktree dựa `a1b135e5fff9d2052dafd9e403e0596476096024` cùng lát cắt Favorites. Exact committed SHA và final Quality dispatch còn chờ; OS-787P8V chưa đóng.
+
+Quality #782 đã chạy đầy đủ `npm run test:db` 161/161 trong 1.040,041 giây. Các lượt cục bộ bị dừng khi source thay đổi chỉ là kết quả chưa hoàn tất. PostgreSQL chọn lọc trên source FP-01 đạt 23/23. Bản sửa shortcut chỉ thay UI và không đổi schema, truy vấn hoặc hợp đồng dữ liệu.
+
+Từ log #782, các bước lâu nhất là PostgreSQL 1.040 giây, Photobook E2E 273 giây, Calendar E2E 134 giây, Auth HTTP 126 giây và Auth 119 giây. Hai job vẫn chạy song song, gate verify yêu cầu cả hai thành công. Giữ nguyên toàn bộ bộ kiểm thử. Có thể tách Auth thành job riêng tại một mốc tối ưu sau khi đo thêm thời gian cài dịch vụ.

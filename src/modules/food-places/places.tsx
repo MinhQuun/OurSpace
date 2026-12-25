@@ -168,6 +168,7 @@ export function Places() {
               <Link href="/places/plans">Kế hoạch hẹn</Link>
               <Link href="/places/visits">Lần ghé</Link>
               <Link href="/places/discover">Tìm, chọn và thống kê</Link>
+              <Link href="/places/discover?favorite=mine">Địa điểm yêu thích</Link>
               <Link href="/places/portability">Sao lưu và xuất M03</Link>
             </>
           )}
