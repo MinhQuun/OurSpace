@@ -11,6 +11,7 @@ import {
 } from "./directory";
 import { Editor } from "./editor";
 import { Permissions } from "./permissions";
+import { PlacesOverview } from "./overview";
 import { PlaceReferences } from "./references/references";
 import { TripExpenseLinks } from "./references/trip-expense";
 import { TrashAction } from "./references/trash-action";
@@ -199,6 +200,9 @@ export function Places() {
         </p>
       )}
       {busy && <p role="status">Đang lưu…</p>}
+      {directory && !loading && !editor && !place && Object.keys(query).length === 0 && (
+        <PlacesOverview />
+      )}
       {loading ? (
         <p role="status">Đang tải…</p>
       ) : editor ? (

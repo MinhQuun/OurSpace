@@ -2,7 +2,7 @@
 
 **Sau `4217c7a1` · REV-0061–0070 FIXED_PENDING_REVIEW** · Đã sửa và kiểm thử local 9 mục Stage 06 và 1 mục Stage 07. [Kết quả](ReviewFindings/History/2026-12-24.md#sửa-rev-00610070). Các mốc nghiệm thu bên dưới ghi nhận trạng thái tại từng commit.
 
-**Stage 07 IN_PROGRESS** · 12/13 task đã đóng. Tám nhóm P0 đã được đối chiếu, bản sửa tổng chi tiêu theo phạm vi được reviewer độc lập chấp nhận. OS-787P8V đang chờ gate cuối và Quality đúng SHA. REV-0056–0060, 0069 và 0071 đã xác nhận. [Báo cáo và lệnh](BuildReports/Stage-07-Food-Places.md). [Quality 51715186875](https://github.com/MinhQuun/OurSpace/actions/runs/51715186875) đạt trên `7775e94e6cd2cb69f2edb18e745d0bde326a43eb`. Gate cuối cần xác minh SHA tương ứng.
+**Stage 07 IN_PROGRESS** · 12/13 task đã đóng. Tám nhóm P0 đã được đối chiếu, bổ sung FP-01 `PlacesOverview` (migration 0340) đã qua kiểm thử cục bộ (`lint`, `typecheck`, unit 375/375, requirements 18/18, PostgreSQL M03/M05 23/23, build 131 routes, E2E M03 36/36 desktop/mobile). `OS-787P8V` đang chờ Quality CI trên SHA cuối. REV-0056–0060, 0069 và 0071 đã xác nhận. [Báo cáo và lệnh](BuildReports/Stage-07-Food-Places.md). [Quality #781](https://github.com/MinhQuun/OurSpace/actions/runs/51738112241) thành công trên `b3bfe3f458af555979c84a115c9befd2157122f9`.
 
 **06.42 · Stage 06 DONE** · Final M05 source `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` on `master`. [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed all 40 steps including job completion. Knowns 22/22 tasks done, 89/89 criteria checked. REV-0037–0055 VERIFIED_FIXED. No open implementation or review items.
 

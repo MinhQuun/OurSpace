@@ -150,3 +150,16 @@ Migration 0338 thêm bản sao lưu và xuất M03 theo phạm vi cá nhân ho�
 - `npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile` đạt 34/34 trên database tổng hợp mới `ourspace_m03_1798179033034`, gồm 17 desktop và 17 Pixel 7 có xác thực.
 - `npm run lint`, `npm run typecheck`, `npm test` 375/375, `npm run test:requirements` 18/18 và `npm run build` đạt. Full `npm run test:db` đang chạy trên source này. Quality gần nhất [#780](https://github.com/MinhQuun/OurSpace/actions/runs/51715186875) đạt trên `7775e94e6cd2cb69f2edb18e745d0bde326a43eb`. Quality cuối cần xác minh trên đúng SHA đã push trước khi ghi DONE.
 - SHA của bản sửa lấy bằng `git log -1 --format=%H --fixed-strings --grep="Stage: 07.13"`.
+
+07.13 đã push và xác minh local/remote `b3bfe3f458af555979c84a115c9befd2157122f9`. [Quality #781](https://github.com/MinhQuun/OurSpace/actions/runs/51738112241) thành công cả ba job trên đúng SHA này. PostgreSQL 160/160 trong 1.025,6 giây, M03 desktop/mobile 34/34. Hai job application và postgres chạy song song, từ khoảng 06:16:30 đến 06:34:16 UTC. Thời gian PostgreSQL #776 khoảng 931 giây, #780 khoảng 791 giây, #781 khoảng 1.026 giây. Runner và source khác nhau nên chưa thể quy chênh lệch cho tối ưu.
+
+## 07.14 · Tổng quan FP-01 và gate tích hợp cuối
+
+HEAD `c5b909e0eea8553ae4feb0d3a087093e9f932f03` tách bộ kiểm thử PostgreSQL theo miền nghiệp vụ. So sánh AST với `b3bfe3f4` xác nhận 160/160 tên và thân test giữ nguyên, cả 160 được unittest khám phá.
+
+Migration 0340 bổ sung `food_places.overview(h)` và giao diện `PlacesOverview` cho FP-01 (Kế hoạch sắp tới từ Event M05 chuẩn, Muốn đến từ Wishlist được xem, Lần ghé gần đây, Địa điểm chung), chỉ hiển thị dữ liệu trong phạm vi ACL hiện hành.
+
+- `npm run lint`, `npm run typecheck`, `npm test` (375/375), `npm run test:requirements` (18/18) và `npm run build` (131 routes) đạt.
+- `python scripts/integration_db.py -k test_m03 -k test_m05_add_to_calendar -k test_m05_source_link` đạt 23/23 trong 269,504 giây (gồm ca mới `test_m03_overview_visible_previews`).
+- `npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile` đạt 36/36 trong 1,1 phút trên database tổng hợp mới `ourspace_m03_20261225141828` (18 desktop và 18 Pixel 7, gồm `overview.spec.ts`).
+- Chuẩn bị push lên `origin/master` và kích hoạt Quality CI trên đúng SHA cuối để hoàn tất `OS-787P8V`.

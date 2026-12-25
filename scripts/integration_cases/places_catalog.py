@@ -1,3 +1,5 @@
+from datetime import datetime, timedelta, timezone
+
 from .places_common import (
     Barrier,
     ThreadPoolExecutor,
@@ -256,6 +258,31 @@ class PlacesCatalogCases:
         self.assertEqual(refs()['media'],[])
         self.assertEqual(refs()['diaries'],[])
         self.assertTrue(self.query(f"SELECT id FROM photobooks.diary_entries WHERE id='{diary}'"))
+
+    def test_m03_overview_visible_previews(self):
+        place=self.place(name='Shared garden')
+        private=self.place(name='Private garden')
+        self.write('grant',id=place,version=1,role='viewer',confirmed=True)
+        listing=self.write('list.create',name='Private wishlist',wishlist=True)
+        self.write('list.add',id=listing,version=1,places=[place,private])
+        visit=self.write('visit',place=place,date='2026-12-01')
+        plan=self.plan(place=place)
+        start=(datetime.now(timezone.utc)+timedelta(days=7)).strftime('%Y-%m-%dT%H:%M')
+        self.write('plan.schedule',id=plan,version=1,schedule=self.schedule(start))
+        home=lambda who='a': self.read(who,view='overview')
+        own=home()
+        self.assertEqual([p['id'] for p in own['upcoming']],[plan])
+        self.assertEqual([v['id'] for v in own['recent']],[visit])
+        self.assertEqual({p['id'] for p in own['wishlist']},{place,private})
+        self.assertEqual([p['id'] for p in own['shared']],[place])
+        other=home('b')
+        self.assertEqual(other['upcoming'],[])
+        self.assertEqual(other['recent'],[])
+        self.assertEqual(other['wishlist'],[])
+        self.assertEqual([p['id'] for p in other['shared']],[place])
+        self.write('visit.grant',id=visit,version=1,role='viewer',confirmed=True,
+                   space=self.space,recipient=self.b)
+        self.assertEqual([v['id'] for v in home('b')['recent']],[visit])
 
     def test_m03_discovery_visible_spending(self):
         place=self.place(name='Spending garden')

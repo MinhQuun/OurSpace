@@ -55,7 +55,7 @@ Migration 0327 so sánh cặp số trên cả dữ liệu đã lưu và dữ li�
 
 | Nhóm | AC và hành vi | Bằng chứng nguồn và kiểm thử |
 |---|---|---|
-| P0-M03-01 | 01–09, 12–13, 47, 77 · Loại, chi nhánh, nhập URL và nhập tay, chỉ đường | 0326–0327, directory.test.ts, test_m03_private_directory, test_m03_concurrent_duplicate_signals, places.spec.ts |
+| P0-M03-01 | 01–09, 12–13, 47, 77 · Loại, chi nhánh, nhập URL và nhập tay, chỉ đường, tổng quan FP-01 | 0326–0327, 0340, directory.test.ts, test_m03_private_directory, test_m03_concurrent_duplicate_signals, test_m03_overview_visible_previews, places.spec.ts, overview.spec.ts |
 | P0-M03-02 | 10–11, 14, 56, 66–68, 76, 79 · ID ổn định, tìm kiếm, thẻ, sửa và lưu trữ theo quyền, xử lý xung đột | 0326–0327, test_m03_live_grants_and_conflict, places.spec.ts, discover.spec.ts |
 | P0-M03-03 | 15–24, 79 · Wishlist và Collection riêng, nhiều membership, quyền Place và danh sách độc lập | 0328, test_m03_collection_acl_and_order, test_m03_visits_history_and_participants, collections.spec.ts |
 | P0-M03-04 | 25–34, 78 · Idea, lịch M05, đổi lịch, hoãn, hoàn tất, hủy và gỡ liên kết | 0329–0330, test_m03_plan_*, plans.spec.ts, lifecycle.spec.ts. Lỗi rollback, retry cùng lệnh và hai lệnh cạnh tranh giữ một Event active |
