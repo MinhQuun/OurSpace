@@ -16,6 +16,7 @@ import {
   type TripDetail,
   type TripStatus,
 } from "../model";
+import { RecapPanel } from "../memories/recap-panel";
 import { PreparationPanel } from "../preparation/preparation-panel";
 import { LogisticsPanel } from "../logistics/logistics-panel";
 import { ItineraryPlanner } from "../itinerary/itinerary-planner";
@@ -569,23 +570,12 @@ export function TripWorkspace({ tripId }: Props) {
         </div>
       )}
 
-      {tab !== "overview" &&
-        tab !== "itinerary" &&
-        tab !== "calendar" &&
-        tab !== "places" &&
-        tab !== "transport" &&
-        tab !== "stay" &&
-        tab !== "bookings" &&
-        tab !== "checklist" &&
-        tab !== "budget" &&
-        tab !== "settings" && (
-          <section className={styles.card}>
-            <h2>Khu vực đang được hoàn thiện ở mốc kế tiếp</h2>
-            <p className={styles.muted}>
-              Phần này sẽ được bổ sung đầy đủ trong các milestone 08.02–08.05.
-            </p>
-          </section>
-        )}
+      {tab === "memories" && (
+        <RecapPanel
+          trip={trip}
+          editable={editable && !trip.isArchived && trip.status !== "cancelled"}
+        />
+      )}
     </main>
   );
 }
