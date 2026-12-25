@@ -2,7 +2,7 @@
 
 **Sau `4217c7a1` · REV-0061–0070 FIXED_PENDING_REVIEW** · Đã sửa và kiểm thử local 9 mục Stage 06 và 1 mục Stage 07. [Kết quả](ReviewFindings/History/2026-12-24.md#sửa-rev-00610070). Các mốc nghiệm thu bên dưới ghi nhận trạng thái tại từng commit.
 
-**Stage 07 IN_PROGRESS** · FP-01 Favorites shortcut đã được reviewer chấp nhận. Local final gate đạt lint, typecheck, unit 375/375, requirements 18/18, build 131 routes, PostgreSQL 161/161 (2.046,964 giây) và M03 desktop/mobile 36/36. OS-787P8V chờ push và Quality trên exact source SHA mới. [Quality #782](https://github.com/MinhQuun/OurSpace/actions/runs/51751070536) đạt trên checkpoint trước `75f0c2c40e1292afb726a2264b665793b09948eb`. [Báo cáo và lệnh](BuildReports/Stage-07-Food-Places.md).
+**Stage 07 IN_PROGRESS** · FP-01 Favorites shortcut đã được reviewer chấp nhận. Local final gate đạt lint, typecheck, unit 375/375, requirements 18/18, build 131 routes, PostgreSQL 161/161 (2.046,964 giây) và M03 desktop/mobile 36/36. M03 source checkpoint `56c3059519edf9dfc444572909e78345f7f3da25` chờ push và Quality dispatch; OS-787P8V vẫn mở. [Quality #782](https://github.com/MinhQuun/OurSpace/actions/runs/51751070536) đạt trên source trước `75f0c2c40e1292afb726a2264b665793b09948eb`. [Báo cáo và lệnh](BuildReports/Stage-07-Food-Places.md).
 
 **06.42 · Stage 06 DONE** · Final M05 source `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` on `master`. [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed all 40 steps including job completion. Knowns 22/22 tasks done, 89/89 criteria checked. REV-0037–0055 VERIFIED_FIXED. No open implementation or review items.
 
