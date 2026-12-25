@@ -142,17 +142,20 @@ export function Places() {
             Tất cả địa điểm
           </button>
           {!editor && (
-            <Link
-              href={
-                place
-                  ? "/places/collections?place=" + place.id
-                  : "/places/collections"
-              }
-            >
-              {place
-                ? "Thêm vào Wishlist hoặc bộ sưu tập"
-                : "Wishlist và bộ sưu tập"}
-            </Link>
+            <>
+              <Link
+                href={
+                  place
+                    ? "/places/collections?place=" + place.id
+                    : "/places/collections"
+                }
+              >
+                {place
+                  ? "Thêm vào Wishlist hoặc bộ sưu tập"
+                  : "Wishlist và bộ sưu tập"}
+              </Link>
+              <Link href="/places/plans">Kế hoạch hẹn</Link>
+            </>
           )}
           {!loading && !editor && !place && (
             <button
@@ -216,6 +219,13 @@ export function Places() {
           )}
           {!place.frozen && !place.archived && place.role !== "viewer" && (
             <button onClick={() => setEditor(true)}>Sửa địa điểm</button>
+          )}
+          {!place.frozen && !place.archived && (
+            <p>
+              <Link href={"/places/plans?place=" + place.id}>
+                Lập kế hoạch hẹn
+              </Link>
+            </p>
           )}
           {!place.frozen && place.role === "owner" && (
             <button

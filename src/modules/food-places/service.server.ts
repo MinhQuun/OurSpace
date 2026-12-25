@@ -1,14 +1,25 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import {
+  InvalidCalendarTimeError,
+  scheduleFromTiming,
+} from "@/domain/calendar-time";
 import type { createDatabase } from "@/server/shared/database.server";
 
 export class PlacesService {
   constructor(private readonly db: ReturnType<typeof createDatabase>) {}
   async execute(
     session: string,
-    payload: Record<string, unknown>,
+    rawPayload: Record<string, unknown>,
     commandId?: string,
   ) {
+    let payload = rawPayload;
+    if (commandId && payload.op === "plan.schedule") {
+      if (!("timing" in payload))
+        throw new InvalidCalendarTimeError();
+      const { timing: rawTiming, ...rest } = payload;
+      payload = { ...rest, schedule: scheduleFromTiming(rawTiming) };
+    }
     const hash = createHash("sha256").update(session).digest("hex");
     const result = await this.db.query<{ value: unknown }>(
       commandId

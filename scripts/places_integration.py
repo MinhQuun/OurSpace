@@ -4,6 +4,7 @@ import subprocess
 import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from threading import Barrier
 
 from local_db import sql
@@ -68,10 +69,295 @@ class PlacesIntegrationTests(unittest.TestCase):
     def deny(self, fn, *args, **kwargs):
         with self.assertRaises(subprocess.CalledProcessError) as caught:
             fn(*args, **kwargs)
-        self.assertRegex(caught.exception.stderr, 'forbidden|invalid|conflict|denied|different command|possible duplicate|stale version|inactive')
+        self.assertRegex(caught.exception.stderr, 'forbidden|invalid|conflict|denied|different command|possible duplicate|stale version|inactive|unavailable|confirmation required')
 
     def place(self, **changes):
         return self.write('place', **dict(dict(name='Café', categories=['cafe'], tags=['Gần'], details={}), **changes))
+
+    def schedule(self, start, zone='Asia/Ho_Chi_Minh', end=None):
+        fixed = {'Asia/Ho_Chi_Minh': 420, 'America/New_York': -300}
+
+        def parts(value):
+            naive = datetime.strptime(value, '%Y-%m-%dT%H:%M')
+            offset = fixed[zone]
+            aware = naive.replace(tzinfo=timezone(timedelta(minutes=offset)))
+            return (naive.strftime('%Y-%m-%d'),
+                    naive.strftime('%Y-%m-%dT%H:%M:%S'),
+                    aware.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%S+00:00'),
+                    offset)
+        start_date, start_local, start_at, start_offset = parts(start)
+        if end is None:
+            end_local = end_at = end_offset = None
+        else:
+            _, end_local, end_at, end_offset = parts(end)
+        return [False, start_date, None, zone, start_local, start_at, start_offset,
+                end_local, end_at, end_offset]
+
+    def time_schedule(self, start_date='2026-12-31', zone='Asia/Ho_Chi_Minh'):
+        return [True, start_date, None, None, None, None, None, None, None, None]
+
+    def plan(self, who='a', place=None, **changes):
+        if place is None:
+            place = self.place()
+        return self.write('plan', who, **dict(dict(
+            place=place, name='Date night'), **changes))
+
+    def plan_detail(self, who='a', target=None):
+        return self.read(who, view='plans', plan=target)
+
+    def test_m03_plan_idea_visibility_and_consent(self):
+        place = self.place(name='Plan Place')
+        idea = self.plan(place=place, notes='Bring flowers', budget=250000,
+                         proposePartner=True)
+        detail = self.plan_detail(target=idea)
+        self.assertEqual(detail['status'], 'idea')
+        self.assertEqual(detail['role'], 'owner')
+        self.assertEqual(detail['notes'], 'Bring flowers')
+        self.assertEqual(detail['budget'], 250000)
+        self.assertEqual(detail['place']['id'], place)
+        self.assertEqual(detail['place']['name'], 'Plan Place')
+        self.assertIsNone(detail['calendar'])
+        self.assertEqual([(p['role'], p['state']) for p in detail['participants']],
+                         [('creator', 'confirmed'), ('partner', 'proposed')])
+        self.assertEqual(self.query(
+            f"SELECT count(*) FROM food_places.places WHERE id='{place}'"), '1')
+        self.assertEqual(self.query(
+            f"SELECT count(*) FROM couple_calendar.events WHERE owner_id='{self.a}'"), '0')
+        self.assertEqual(self.read('a', view='plans')['plans'][0]['id'], idea)
+        self.assertEqual(self.read('b', view='plans')['plans'], [])
+        self.deny(self.plan_detail, 'b', idea)
+        self.deny(self.write, 'plan', 'a', place=place, name='Weekend', visibility='shared')
+        shared = self.plan(place=place, name='Shared plan', visibility='shared',
+                           role='editor', confirmed=True)
+        b_view = self.plan_detail('b', shared)
+        self.assertEqual(b_view['role'], 'editor')
+        self.assertEqual(b_view['place'], {'unavailable': True})
+        self.deny(self.plan, 'b', id=shared, version=b_view['version'],
+                  place=place, name='No place access')
+        self.write('grant', id=place, version=1, role='viewer', confirmed=True)
+        self.assertEqual(self.plan_detail('b', shared)['place']['id'], place)
+        self.write('plan', 'b', id=shared, version=b_view['version'], place=place,
+                   name='Edited by partner', visibility='shared')
+        edited = self.plan_detail('a', shared)
+        self.assertEqual(edited['name'], 'Edited by partner')
+        self.deny(self.plan, 'a', id=shared, version=b_view['version'], place=place, name='Stale')
+        self.deny(self.plan, 'a', place=place, name='Negative budget', budget=-1)
+        self.write('plan.revoke', id=shared, grant=edited['grant']['id'],
+                   version=edited['version'], confirmed=True)
+        self.deny(self.plan_detail, 'b', shared)
+        self.deny(self.plan, 'b', id=shared, version=edited['version'] + 1,
+                  place=place, name='Revoked')
+        viewer_plan = self.plan(place=place, name='Viewer plan', visibility='shared',
+                                role='viewer', confirmed=True)
+        viewer_view = self.plan_detail('b', viewer_plan)
+        self.assertEqual(viewer_view['role'], 'viewer')
+        self.deny(self.plan, 'b', id=viewer_plan, version=viewer_view['version'],
+                  place=place, name='Denied')
+        self.write('list.create', name='Plan list', wishlist=True)
+        self.deny(self.plan, 'a', place=place, name='Bad collection', collection=key())
+
+    def test_m03_plan_schedule_reschedule_and_direct_m05(self):
+        place = self.place(name='Reservation')
+        plan = self.plan(place=place, notes='Window seat')
+        first = self.schedule('2026-12-31T19:00')
+        self.assertEqual(self.write('plan.schedule', id=plan, version=1, schedule=first), plan)
+        detail = self.plan_detail(target=plan)
+        self.assertEqual((detail['status'], detail['version']), ('scheduled', 2))
+        calendar = detail['calendar']
+        self.assertEqual(calendar['title'], 'Date night')
+        self.assertEqual(calendar['status'], 'confirmed')
+        self.assertEqual(calendar['startLocal'], '2026-12-31T19:00:00')
+        self.assertEqual(calendar['timeZone'], 'Asia/Ho_Chi_Minh')
+        self.assertEqual(calendar['linkState'], 'linked')
+        self.assertEqual(calendar['review']['state'], 'linked')
+        self.assertEqual(calendar['review']['sourceVersion'], 2)
+        event = calendar['id']
+        self.assertEqual(self.query(
+            f"SELECT count(*) FROM couple_calendar.events WHERE owner_id='{self.a}'"), '1')
+        self.assertEqual(self.query(
+            f"SELECT count(*) FROM couple_calendar.event_source_links "
+            f"WHERE source_resource_id='{plan}' AND state='linked'"), '1')
+
+        second = self.schedule('2027-01-02T18:30')
+        self.write('plan.schedule', id=plan, version=2, schedule=second)
+        moved = self.plan_detail(target=plan)['calendar']
+        self.assertEqual(moved['id'], event)
+        self.assertEqual(moved['startLocal'], '2027-01-02T18:30:00')
+        self.assertEqual(moved['version'], 2)
+        self.assertEqual(moved['review']['lastConfirmedEventVersion'], 2)
+        self.assertEqual(self.query(
+            f"SELECT count(*) FROM couple_calendar.event_source_links "
+            f"WHERE source_resource_id='{plan}'"), '1')
+
+        self.query(f"GRANT EXECUTE ON FUNCTION app_internal.edit_calendar_event("
+                   f"text,uuid,uuid,bigint,text,text,text,boolean,date,date,text,"
+                   f"timestamp without time zone,timestamptz,smallint,"
+                   f"timestamp without time zone,timestamptz,smallint,jsonb) TO {self.role}")
+
+        def m05_edit(start_local, start_at, start_date, version, command):
+            return self.query(f"""SET ROLE {self.role}; SELECT app_internal.edit_calendar_event(
+              repeat('a',64)::text,'{command}'::uuid,'{event}'::uuid,{version}::bigint,
+              'Date night'::text,'couple_date'::text,'Window seat'::text,false::boolean,
+              '{start_date}'::date,NULL::date,'Asia/Ho_Chi_Minh'::text,
+              '{start_local}'::timestamp,'{start_at}'::timestamptz,420::smallint,
+              NULL::timestamp,NULL::timestamptz,NULL::smallint,'{{}}'::jsonb)""")
+
+        edited_version = m05_edit('2027-01-05T20:00', '2027-01-05T13:00:00+00:00',
+                                  '2027-01-05', 2, key())
+        self.assertEqual(edited_version, '3')
+        direct = self.plan_detail(target=plan)['calendar']
+        self.assertEqual(direct['startLocal'], '2027-01-05T20:00:00')
+        self.assertEqual((direct['linkState'], direct['review']['state']),
+                         ('pending_sync', 'pending_sync'))
+
+        third = self.schedule('2027-01-06T19:30')
+        self.write('plan.schedule', id=plan, version=2, schedule=third)
+        conflict = self.plan_detail(target=plan)['calendar']
+        self.assertEqual(conflict['linkState'], 'conflict')
+        self.assertEqual(conflict['review']['state'], 'conflict')
+        self.assertEqual(conflict['review']['proposal'], third)
+        self.assertTrue(conflict['review']['canResolve'])
+        self.assertEqual(conflict['startLocal'], '2027-01-05T20:00:00')
+        self.write('plan.event', id=plan, version=2, event=event,
+                   link=conflict['link'], action='apply',
+                   eventVersion=conflict['version'], linkVersion=conflict['linkVersion'],
+                   sourceVersion=conflict['review']['sourceVersion'])
+        applied = self.plan_detail(target=plan)['calendar']
+        self.assertEqual((applied['linkState'], applied['review']['state']), ('linked', 'linked'))
+        self.assertEqual(applied['startLocal'], '2027-01-06T19:30:00')
+
+        confirm_version = m05_edit('2027-01-07T20:00', '2027-01-07T13:00:00+00:00',
+                                   '2027-01-07', int(applied['version']), key())
+        pending = self.plan_detail(target=plan)['calendar']
+        self.assertEqual(pending['linkState'], 'pending_sync')
+        self.write('plan.event', id=plan, version=2, event=event,
+                   link=pending['link'], action='confirm',
+                   eventVersion=pending['version'], linkVersion=pending['linkVersion'],
+                   sourceVersion=pending['review']['sourceVersion'])
+        confirmed = self.plan_detail(target=plan)['calendar']
+        self.assertEqual((confirmed['linkState'], confirmed['startLocal']),
+                         ('linked', '2027-01-07T20:00:00'))
+        self.assertEqual(int(confirmed['version']), int(confirm_version))
+
+        m05_edit('2027-01-08T20:00', '2027-01-08T13:00:00+00:00',
+                 '2027-01-08', int(confirmed['version']), key())
+        pending = self.plan_detail(target=plan)['calendar']
+        self.write('plan.event', id=plan, version=2, event=event,
+                   link=pending['link'], action='keep',
+                   eventVersion=pending['version'], linkVersion=pending['linkVersion'],
+                   sourceVersion=pending['review']['sourceVersion'])
+        kept = self.plan_detail(target=plan)['calendar']
+        self.assertEqual((kept['linkState'], kept['startLocal']),
+                         ('linked', '2027-01-08T20:00:00'))
+        self.assertEqual(self.query(
+            f"SELECT count(*) FROM couple_calendar.events WHERE owner_id='{self.a}'"), '1')
+
+    def test_m03_plan_m05_failure_and_retry(self):
+        place = self.place(name='Retry place')
+        plan = self.plan(place=place)
+        schedule = self.schedule('2027-02-01T19:00')
+        self.query("ALTER FUNCTION app_internal.add_calendar_source_event("
+                   "text,uuid,uuid,bigint,text,text,text,text,jsonb,text) "
+                   "RENAME TO add_calendar_source_event_offline")
+        try:
+            command = key()
+            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                self.write('plan.schedule', id=plan, version=1, schedule=schedule, cmd=command)
+            self.assertRegex(caught.exception.stderr, 'does not exist')
+        finally:
+            self.query("ALTER FUNCTION app_internal.add_calendar_source_event_offline("
+                       "text,uuid,uuid,bigint,text,text,text,text,jsonb,text) "
+                       "RENAME TO add_calendar_source_event")
+        after_failure = self.plan_detail(target=plan)
+        self.assertEqual((after_failure['status'], after_failure['calendar']), ('idea', None))
+        self.assertEqual(self.query(
+            f"SELECT count(*) FROM couple_calendar.event_source_links "
+            f"WHERE source_resource_id='{plan}'"), '0')
+        self.assertEqual(self.query(
+            f"SELECT count(*) FROM couple_calendar.events WHERE owner_id='{self.a}'"), '0')
+        self.assertEqual(self.write('plan.schedule', id=plan, version=1,
+                                    schedule=schedule, cmd=command), plan)
+        self.assertEqual(self.write('plan.schedule', id=plan, version=1,
+                                    schedule=schedule, cmd=command), plan)
+        self.deny(self.write, 'plan.schedule', id=plan, version=1, schedule=schedule)
+        self.assertEqual(self.plan_detail(target=plan)['status'], 'scheduled')
+        self.assertEqual(self.query(
+            f"SELECT count(*) FROM couple_calendar.event_source_links "
+            f"WHERE source_resource_id='{plan}'"), '1')
+        self.assertEqual(self.query(
+            f"SELECT count(*) FROM couple_calendar.events WHERE owner_id='{self.a}'"), '1')
+
+        competing = self.plan(place=place, name='Competing')
+        barrier = Barrier(2)
+
+        def competing_schedule(_):
+            command_id = key()
+            barrier.wait(timeout=10)
+            try:
+                return self.write('plan.schedule', id=competing, version=1,
+                                  schedule=schedule, cmd=command_id)
+            except subprocess.CalledProcessError as error:
+                self.assertRegex(error.stderr, 'stale version|conflict')
+                return None
+        with ThreadPoolExecutor(2) as pool:
+            outcomes = list(pool.map(competing_schedule, range(2)))
+        self.assertEqual(outcomes.count(None), 1)
+        self.assertEqual(outcomes.count(competing), 1)
+        self.assertEqual(self.query(
+            f"SELECT count(*) FROM couple_calendar.event_source_links "
+            f"WHERE source_resource_id='{competing}' AND state='linked'"), '1')
+
+        retried = self.plan(place=place, name='Retried')
+        shared_command = key()
+        barrier = Barrier(2)
+
+        def same_command(_):
+            barrier.wait(timeout=10)
+            return self.write('plan.schedule', id=retried, version=1,
+                              schedule=schedule, cmd=shared_command)
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(list(pool.map(same_command, range(2))), [retried, retried])
+        self.assertEqual(self.query(
+            f"SELECT count(*) FROM couple_calendar.event_source_links "
+            f"WHERE source_resource_id='{retried}' AND state='linked'"), '1')
+
+    def test_m03_plan_permissions_and_freeze(self):
+        place = self.place(name='Frozen place')
+        private = self.plan(place=place)
+        self.deny(self.plan_detail, 'b', private)
+        self.deny(self.write, 'plan', 'b', id=private, version=1, place=place, name='No')
+        self.deny(self.write, 'plan.schedule', 'b', id=private, version=1,
+                  schedule=self.schedule('2027-03-01T19:00'))
+        self.write('grant', id=place, version=1, role='viewer', confirmed=True)
+        viewer = self.plan(place=place, name='Viewer', visibility='shared',
+                           role='viewer', confirmed=True)
+        viewer_version = self.plan_detail('a', viewer)['version']
+        self.deny(self.write, 'plan.schedule', 'b', id=viewer, version=viewer_version,
+                  schedule=self.schedule('2027-03-01T19:00'))
+        editor = self.plan(place=place, name='Editor', visibility='shared',
+                           role='editor', confirmed=True)
+        editor_version = self.plan_detail('a', editor)['version']
+        editor_schedule = self.schedule('2027-03-02T19:00', zone='America/New_York')
+        self.write('plan.schedule', 'b', id=editor, version=editor_version,
+                   schedule=editor_schedule)
+        b_detail = self.plan_detail('b', editor)
+        self.assertEqual(b_detail['calendar']['startLocal'], '2027-03-02T19:00:00')
+        a_detail = self.plan_detail('a', editor)
+        self.assertEqual(a_detail['status'], 'scheduled')
+        self.assertEqual(a_detail['calendar'], {'unavailable': True})
+        self.query(f"""BEGIN;
+          INSERT INTO account_platform.space_disconnects(space_id,initiated_by)
+            VALUES ('{self.space}','{self.a}');
+          UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{self.space}';
+          UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{self.space}';
+          COMMIT;""")
+        frozen_version = a_detail['version']
+        for who in ('a', 'b'):
+            self.assertTrue(self.plan_detail(who, editor)['frozen'])
+            self.deny(self.plan, who, id=editor, version=frozen_version,
+                      place=place, name='Frozen')
+            self.deny(self.write, 'plan.schedule', who, id=editor,
+                      version=frozen_version, schedule=self.schedule('2027-03-03T19:00'))
 
     def test_m03_collection_acl_and_order(self):
         hidden = self.place(name='Hidden')

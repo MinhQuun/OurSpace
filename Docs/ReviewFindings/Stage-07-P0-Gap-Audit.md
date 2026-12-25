@@ -37,6 +37,10 @@ Chưa nghiệm thu đủ 8 nhóm. Theo dõi kết quả tại [báo cáo Stage 0
 
 AC09 · [REV-0060](History/2026-12-24.md) VERIFIED_FIXED. test_m03_concurrent_duplicate_signals dùng hai kết nối đồng bộ và ba trường so trùng ngoài tên.
 
+07.03 · OS-NT8W0E (in-progress, chờ AC20). AC15–19,21–24 và phần Collections của AC79 có bằng chứng tại migration 0328, places_integration.py và collections.spec.ts hai thiết bị.
+
+07.04 · OS-HFZW97. AC-M03-25–29,34. migration 0329 tạo date_plans/participants cùng ACL resource M03; nguồn thời gian duy nhất là Event M05 qua link nguồn. `places_integration.py` kiểm Idea không tạo Event, schedule/reschedule cập nhật cùng Event, sửa trực tiếp M05 hiển thị mới và pending sync, apply/keep/confirm xử lý xung đột, lỗi M05 rollback không để lại receipt/link/Event và retry cùng command không nhân bản, hai lệnh cạnh tranh chỉ một Event, grant/revoke/frozen. `plans.spec.ts` kiểm luồng Place Detail → Plan Date, Idea, schedule, reschedule, lỗi tạm thời rồi retry, sửa M05 rồi xác nhận sync, Private mặc định, consent chia sẻ rõ ràng và ẩn Place riêng. AC-M03-25–29,34 đạt trên PostgreSQL và desktop/Pixel 7.
+
 ## Rà lại tại `4217c7a1` · 24/12/2026
 
 AC-M03-09 · [REV-0069](../04_OURSPACE_REVIEW_FINDINGS.md#rev-0069) · **MEDIUM · VERIFIED_FIXED** · Hai Place khác tên, để trống URL và địa chỉ, có thể bỏ qua cảnh báo trùng khi nhập lần lượt `10.5,106.25` và `10.500, 106.250`. Biểu mẫu gửi hai chuỗi khác nhau dù chức năng chỉ đường cho cùng kết quả. Trong migration 0326, `save_place` so sánh chuỗi gốc. REV-0060 đã xử lý thứ tự ghi đồng thời. Trường hợp này xảy ra cả khi lưu tuần tự.
