@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { InvalidCalendarTimeError } from "@/domain/calendar-time";
 import { authRuntime } from "@/server/account-platform/auth-runtime.server";
 import { DatabaseUnavailableError } from "@/server/shared/database.server";
 import { placeProblem } from "@/modules/food-places/directory";
@@ -87,7 +88,11 @@ export async function placesRequest(req: NextRequest) {
     return respond({ id: await auth.places.execute(token, q, commandId) });
   } catch (error) {
     const reason =
-      error instanceof DatabaseUnavailableError ? error.reason : "unavailable";
+      error instanceof InvalidCalendarTimeError
+        ? "invalid_input"
+        : error instanceof DatabaseUnavailableError
+          ? error.reason
+          : "unavailable";
     return fail(
       reason,
       { conflict: 409, invalid_input: 400, denied: 403, unavailable: 503 }[

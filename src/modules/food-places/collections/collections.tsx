@@ -369,6 +369,18 @@ function Organizer({
                       }
                     </small>
                     <p>{entry.note}</p>
+                    {!list.archived && !list.frozen && (
+                      <Link
+                        href={
+                          "/places/plans?place=" +
+                          entry.place +
+                          "&collection=" +
+                          list.id
+                        }
+                      >
+                        Lập kế hoạch hẹn cho {entry.name}
+                      </Link>
+                    )}
                     {editable && (
                       <>
                         <details>
