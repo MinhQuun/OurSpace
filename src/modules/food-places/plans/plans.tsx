@@ -126,7 +126,12 @@ function Organizer({
   async function send(
     fields: Record<string, unknown>,
     mode:
-      "create" | "update" | "schedule" | "event" | "permission" | "lifecycle",
+      | "create"
+      | "update"
+      | "schedule"
+      | "event"
+      | "permission"
+      | "lifecycle",
   ) {
     if (locked.current) throw new PlaceError(409);
     const data =
@@ -663,7 +668,11 @@ function PlanView({
           {isUnavailablePlace(plan.place) ? (
             <p>Cần quyền truy cập địa điểm chính để thêm Visit riêng.</p>
           ) : (
-            <Link href={"/places?id=" + plan.place.id + "&visit=1#visits"}>
+            <Link
+              href={
+                "/places/visits?place=" + plan.place.id + "&plan=" + plan.id
+              }
+            >
               Thêm Visit riêng
             </Link>
           )}

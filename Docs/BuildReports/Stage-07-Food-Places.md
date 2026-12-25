@@ -59,3 +59,35 @@ REV-0069 VERIFIED_FIXED · `coordinate_review` đã kiểm tra độc lập migr
 - `npx vitest run src/modules/food-places src/modules/couple-calendar/time.test.ts` 20/20. `python scripts/integration_db.py -k test_m03_plan` đạt 7/7 trong 77,628 giây, thêm 3 ca vòng đời: postpone giữ trường và Event rồi dời lịch cùng Event; quá hạn không tự Completed, complete cần xác nhận, không tạo Visit/Review, chặn sửa sau complete; ba lựa chọn DEC-05, giữ Event khi hủy nguồn, hủy cả hai, chỉ hủy Event rồi lập lịch Event mới, replay idempotent; Event riêng tư không lộ/không đổi, thiếu quyền hủy Event báo denied nhưng vẫn gỡ liên kết, viewer/frozen bị chặn.
 - `npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile` đạt 20/20 trên database tổng hợp mới `ourspace_e2e_7e288dfcf7`: 10 ca nhân hai thiết bị, gồm 3 ca vòng đời mới `lifecycle.spec.ts` kiểm Postpone/Complete/CTA Visit riêng, ba lựa chọn DEC-05 và đặt lịch lại sau khi chỉ hủy Event, Event riêng tư không lộ hoặc bị thay đổi khi hủy nguồn.
 - AC-M03-30–33 đạt trên PostgreSQL, desktop và Pixel 7. Phần tạo Plan và thao tác vòng đời bằng cảm ứng của AC-M03-78 đã kiểm trên Pixel 7; phần Visit/Review thuộc 07.06 và Random Picker thuộc 07.09, sẽ đối chiếu đủ ở 07.13. Chưa chạy full Quality ở mốc này.
+
+## 07.06 · Visit và người tham gia
+
+Source nền `19aa702755b0f4aa0f1504b5cdab50c1175036d0` cùng thay đổi mốc 07.06 trong working tree. Migration 0331 lưu từng Visit độc lập, trạng thái người tham gia, liên kết Place/Plan và phạm vi chia sẻ riêng. Giao diện hỗ trợ tạo, sửa, xóa, xác nhận, gợi ý lần ghé cùng ngày, lọc và phân trang lịch sử. AC20 được kiểm tra với Place đã có Visit khi thêm vào Wishlist.
+
+- `python scripts/integration_db.py -k test_m03_visits_history_and_participants` đạt 1/1 trên migration mới.
+- `npx eslint src/modules/food-places src/app/places e2e/food-places --max-warnings 0`, `npm run typecheck`, `npm run build` đạt.
+- Checkpoint tích hợp `npm test` 375/375, `npm run test:requirements` 18/18, `python scripts/integration_db.py -k test_m03 -k test_m05_add_to_calendar -k test_m05_source_link` 14/14.
+- `npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile` 22/22 trên database tổng hợp `ourspace_m03_6aaf98bc9cad4d48843257a1e6826a71`.
+- OS-RFCENF và OS-NT8W0E đã đóng qua Knowns. SHA sau push và Quality của checkpoint được ghi khi xác minh.
+
+07.06 đã push và xác minh local/remote `761d9725dde301b940d6c207a806e63d161e3114`. [Quality 51711748809](https://github.com/MinhQuun/OurSpace/actions/runs/51711748809) được dispatch trên đúng SHA, đang chạy tại thời điểm ghi nhận.
+
+## 07.07 · Đánh giá riêng theo người
+
+Source nền `761d9725dde301b940d6c207a806e63d161e3114` và thay đổi mốc 07.07. Migration 0332 lưu một Review hiện hành cho mỗi người và Visit, lưu lịch sử sửa, điểm 1–5 bước 0,5 và tiêu chí tùy chọn. Review riêng chỉ hiển thị theo quyền của cả Visit và Review. Điểm trung bình cùng số mẫu được tính từ tập Review được xem. Trang Visit hỗ trợ viết, sửa, chia sẻ, thu hồi và xem lịch sử của mình. Trang Place hiển thị tổng hợp theo phạm vi được xem.
+
+- `python scripts/integration_db.py -k test_m03_review_attribution_and_visible_averages` đạt 1/1, gồm điểm sai, hai tác giả, quyền sửa, lịch sử, thu hồi và xóa Visit không tính Review.
+- `npx eslint src/modules/food-places src/app/places e2e/food-places --max-warnings 0`, `npm run typecheck`, `npm run build` đạt.
+- `npx playwright test --config playwright.media.config.ts e2e/food-places/reviews.spec.ts --project=desktop --project=mobile` đạt 2/2 trên database tổng hợp mới `ourspace_m03_99439581f73f44b1bf0cac5f8fe6eab7`.
+- OS-V8APHV đóng qua Knowns. SHA sau push sẽ ghi ở mốc tiếp theo.
+
+07.07 đã push và xác minh local/remote `deb17c4181c0b4abf3adff5bd5ba677af6740327`.
+
+## 07.08 · Thực đơn và tùy chọn
+
+Source nền `deb17c4181c0b4abf3adff5bd5ba677af6740327` cùng thay đổi mốc 07.08. Migration 0333 lưu món tùy chọn, ý định muốn thử và Favorite món theo từng người, tên và giá quan sát theo từng Visit. Favorite Place và Revisit được lưu độc lập theo tài khoản, riêng tư khi tạo và có thể chia sẻ rõ ràng. Đánh giá món thuộc người đã xác nhận tham gia. Giá món không được tính thành chi phí M07.
+
+- `python scripts/integration_db.py -k test_m03_menu_snapshots_and_preferences` đạt 1/1, gồm hai lần ghé có giá khác nhau, sửa và lưu trữ món, quyền riêng từng người.
+- `npx eslint src/modules/food-places src/app/places e2e/food-places --max-warnings 0`, `npm run typecheck`, `npm run build` đạt.
+- `npx playwright test --config playwright.media.config.ts e2e/food-places/menu.spec.ts --project=desktop --project=mobile` đạt 2/2 trên database tổng hợp mới `ourspace_m03_ef1954bde1be4489b48bd795c5c3e1cb`.
+- OS-W7M3R6 đóng qua Knowns. SHA sau push sẽ ghi ở mốc tiếp theo.

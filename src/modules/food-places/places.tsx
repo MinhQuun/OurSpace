@@ -11,6 +11,8 @@ import {
 } from "./directory";
 import { Editor } from "./editor";
 import { Permissions } from "./permissions";
+import { Reviews } from "./reviews/reviews";
+import { FoodMenu, FoodPreferences } from "./menu/menu";
 import styles from "./places.module.css";
 
 function Facts({ place: p }: { place: Place }) {
@@ -155,6 +157,7 @@ export function Places() {
                   : "Wishlist và bộ sưu tập"}
               </Link>
               <Link href="/places/plans">Kế hoạch hẹn</Link>
+              <Link href="/places/visits">Lần ghé</Link>
             </>
           )}
           {!loading && !editor && !place && (
@@ -222,6 +225,7 @@ export function Places() {
           )}
           {!place.frozen && !place.archived && (
             <p>
+              <Link href={"/places/visits?place=" + place.id}>Ghi lần ghé</Link>
               <Link href={"/places/plans?place=" + place.id}>
                 Lập kế hoạch hẹn
               </Link>
@@ -242,6 +246,20 @@ export function Places() {
             </button>
           )}
           <Permissions item={place} save={save} />
+          <FoodPreferences key={place.id + "-preferences"} place={place.id} />
+          <FoodMenu
+            key={place.id + "-menu"}
+            place={place.id}
+            categories={place.categories}
+            canEdit={
+              !place.frozen && !place.archived && place.role !== "viewer"
+            }
+          />
+          <Reviews
+            key={place.id}
+            place={place.id}
+            categories={place.categories}
+          />
         </article>
       ) : (
         directory && (
