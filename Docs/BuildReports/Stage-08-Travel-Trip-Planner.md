@@ -3,7 +3,7 @@
 **Trạng thái:** `IN_PROGRESS`
 **Mốc nền:** `eb15b8f2b1926f9862d4847e7ce89b800aa726ce` (`docs(m03): close Stage 07 Food & Places`), đã xác minh `HEAD == origin/master`.
 **Stage 07 bàn giao:** DONE (13/13 Knowns tasks done, 8/8 Stage 07 findings `VERIFIED_FIXED`, Quality #783 attempt 2 PASS trên `9eab128b1cd001df3629e6d45acee97c90c09b27`).
-**Môi trường cục bộ:** Docker containers `db` (`55432`), `storage` (`55435`), `auth` (`55433`), `mail` (`55434`), `media-export-worker` đều `healthy`.
+**Môi trường bàn giao 08.01:** Docker containers `db` (`55432`), `storage` (`55435`), `auth` (`55433`), `mail` (`55434`), `media-export-worker` đều `healthy`.
 
 ## Kiểm kê ban đầu & Knowns tasks
 
@@ -31,4 +31,14 @@
   - `npm run build`: PASS (`133` routes).
   - `npx playwright test --config playwright.media.config.ts e2e/travel-planner/trips-lifecycle.spec.ts --project=desktop --project=mobile` trên DB synthetic mới `ourspace_m04_e2e_0801` (migrate chạy lặp 2 lần): PASS `2/2` (`desktop 1.5s`, `mobile 1.1s`, tổng `5.8s`).
 - **Knowns:** `OS-W9TM7P` DONE, `OS-N482QJ` DONE (chờ Quality CI & review cuối ở 08.06).
-- **Trạng thái Git:** Đang commit & push mốc `08.01`.
+- **Commit & Push đã xác minh:** `c795db1b2a84f5c01fe8c9be9cec092d268d1bac` (`feat(m04): add trip lifecycle, permissions and reschedule impact`, `Stage: 08.01`) đã push fast-forward lên `origin/master`; `git rev-parse HEAD == git ls-remote --heads origin master == c795db1b2a84f5c01fe8c9be9cec092d268d1bac`. Chưa dispatch full Quality ở mốc thường (sẽ chạy ở checkpoint lớn / 08.06).
+
+### 08.02 · Itinerary Planner, Place Picker M03, TZ/DST, Directions & Collaboration (`OS-JJ5NRF`, `OS-EB59PT`)
+
+- Đã kiểm tra migration `0342_travel_planner_itinerary_collaboration.sql`, giao diện TP-05 (Timeline/Planning/Unscheduled), TP-06 (Day Detail), TP-07 (Activity Editor), TP-08 (M03 Place Picker), TP-15 (Directions ngoài), và kiểm thử cộng tác 2 phiên A/B.
+
+- Mốc 08.02 · D05–07, D09–10, D18, D21 · AC 11–20, 23–24, 48–49, 58, 61, 67. `GET /api/trips?view=itinerary|place_options`, `POST /api/trips` với các lệnh `activity.*`. Xử lý ID grant còn thiếu của luồng M03, tách tên Place khỏi tiêu đề Activity, so sánh theo trường và thứ tự, chặn ghi sau revoke, freeze và cancel. Không tự dời dịch vụ. Đồng bộ Event và dời giờ Activity theo Trip được nghiệm thu riêng cùng OS-CCJYST.
+- Kiểm thử tại máy Windows · `npm run lint`, `npm run typecheck`, ESLint tập trung sau sửa test và `npm run build` PASS (133 routes, 9,47 s ngoài sandbox do junction bị chặn). `npm test` 382/382 trong 3,81 s, `npm run test:requirements` 18/18 trong 0,912 s.
+- `python scripts/integration_db.py -k test_m04_ -k test_m03_trip_and_expense_references -k test_m05_add_to_calendar_atomically_links_each_authorized_source` đạt 5/5 trong 63,141 s. Mở rộng kiểm tra Place trong Trash và Space frozen, chạy `-k test_m04_activity -k test_m04_itinerary_frozen` đạt 2/2 trong 13,861 s, gồm một ca chạy lại. Lỗi từ chối dự kiến được assert trong unittest.
+- Database synthetic mới `ourspace_m04_0802a` chạy migrate hai lượt (343 bản ghi), seed và provision. Sửa locator alert trùng bộ thông báo Next.js ở cả hai thiết bị, chạy lại DST 2/2. `npx playwright test --config playwright.media.config.ts e2e/travel-planner/ e2e/food-places/trip-expense.spec.ts --project=desktop --project=mobile` đạt 8/8 trong 16,3 s, M04 3+3 và M03 1+1, không skip.
+- Tự rà soát · REV-0073 chờ review độc lập. 4/12 task Knowns hoàn thành theo phạm vi mốc. Chưa chạy Quality M04. Mốc kế tiếp 08.03 xử lý OS-TCXDJ6, OS-RB5MSZ, AC 25–34, 60, 70. Không dùng kết quả 08.01 để xác nhận Booking hoặc Calendar khi chưa có tích hợp thật.

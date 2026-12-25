@@ -1,6 +1,10 @@
 # OUR SPACE — INDEPENDENT REVIEW FINDINGS
 
-## 25/12/2026 · Stage 07 IN_PROGRESS
+## 25/12/2026 · Stage 08 IN_PROGRESS
+
+REV-0073 · HIGH · FIXED_PENDING_REVIEW · Tên Place Private xuất hiện trong tiêu đề Activity khi thêm từ M03 hoặc chọn trong M04. [Hồ sơ](ReviewFindings/History/2026-12-25.md#rev-0073) · [Kiểm kê M04](ReviewFindings/Stage-08-P0-Gap-Audit.md).
+
+## 25/12/2026 · Stage 07 DONE
 
 **Đã rà 64/64 commit trên `master` sau `bde3aa8e` đến hết `4217c7a1`.** Đã sửa local REV-0061–0070, đã review lại REV-0069. Mốc M03 bổ sung REV-0071 và REV-0072, cả hai đã được reviewer chấp nhận sau kiểm tra lại. **72 mục · 59 VERIFIED_FIXED · 13 FIXED_PENDING_REVIEW · 0 OPEN.** [Bảng trạng thái](#hồ-sơ-finding-hiện-hành) · [Đối chiếu 64 commit](#đối-chiếu-64-commit).
 

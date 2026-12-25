@@ -16,6 +16,8 @@ import {
   type TripDetail,
   type TripStatus,
 } from "../model";
+import { ItineraryPlanner } from "../itinerary/itinerary-planner";
+import { RouteStopsPanel } from "../itinerary/route-stops";
 import { PermissionsPanel } from "./permissions-panel";
 import { RescheduleDialog } from "./reschedule-dialog";
 import { TripEditor } from "./trip-editor";
@@ -498,6 +500,16 @@ export function TripWorkspace({ tripId }: Props) {
         </div>
       )}
 
+      {tab === "itinerary" && (
+        <ItineraryPlanner
+          trip={trip}
+          editable={editable}
+          onTripChanged={loadTrip}
+        />
+      )}
+
+      {tab === "places" && <RouteStopsPanel trip={trip} />}
+
       {tab === "settings" && (
         <div className={styles.twoCol}>
           <PermissionsPanel trip={trip} onChanged={loadTrip} />
@@ -522,7 +534,10 @@ export function TripWorkspace({ tripId }: Props) {
         </div>
       )}
 
-      {tab !== "overview" && tab !== "settings" && (
+      {tab !== "overview" &&
+        tab !== "itinerary" &&
+        tab !== "places" &&
+        tab !== "settings" && (
         <section className={styles.card}>
           <h2>Khu vực đang được hoàn thiện ở mốc kế tiếp</h2>
           <p className={styles.muted}>
