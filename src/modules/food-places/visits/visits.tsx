@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { request, PlaceError, type Write } from "../client";
 import type { Access, Place } from "../directory";
 import { Permissions } from "../permissions";
+import { Reviews } from "../reviews/reviews";
 import styles from "../places.module.css";
 
 type Ref =
@@ -185,6 +186,15 @@ function VisitScreen({
               )}
               <p>{visit.notes}</p>
               <p>{visit.activity}</p>
+              <Reviews
+                visit={visit.id}
+                categories={
+                  "categories" in visit.place
+                    ? (visit.place
+                        .categories as import("../directory").Category[])
+                    : []
+                }
+              />
               <h3>Người tham gia</h3>
               {visit.participants.map((p) => (
                 <Participant

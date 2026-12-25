@@ -11,6 +11,7 @@ import {
 } from "./directory";
 import { Editor } from "./editor";
 import { Permissions } from "./permissions";
+import { Reviews } from "./reviews/reviews";
 import styles from "./places.module.css";
 
 function Facts({ place: p }: { place: Place }) {
@@ -244,6 +245,11 @@ export function Places() {
             </button>
           )}
           <Permissions item={place} save={save} />
+          <Reviews
+            key={place.id}
+            place={place.id}
+            categories={place.categories}
+          />
         </article>
       ) : (
         directory && (

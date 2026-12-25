@@ -69,3 +69,14 @@ Source nền `19aa702755b0f4aa0f1504b5cdab50c1175036d0` cùng thay đổi mốc 
 - Checkpoint tích hợp `npm test` 375/375, `npm run test:requirements` 18/18, `python scripts/integration_db.py -k test_m03 -k test_m05_add_to_calendar -k test_m05_source_link` 14/14.
 - `npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile` 22/22 trên database tổng hợp `ourspace_m03_6aaf98bc9cad4d48843257a1e6826a71`.
 - OS-RFCENF và OS-NT8W0E đã đóng qua Knowns. SHA sau push và Quality của checkpoint được ghi khi xác minh.
+
+07.06 đã push và xác minh local/remote `761d9725dde301b940d6c207a806e63d161e3114`. [Quality 51711748809](https://github.com/MinhQuun/OurSpace/actions/runs/51711748809) được dispatch trên đúng SHA, đang chạy tại thời điểm ghi nhận.
+
+## 07.07 · Đánh giá riêng theo người
+
+Source nền `761d9725dde301b940d6c207a806e63d161e3114` và thay đổi mốc 07.07. Migration 0332 lưu một Review hiện hành cho mỗi người và Visit, lưu lịch sử sửa, điểm 1–5 bước 0,5 và tiêu chí tùy chọn. Review riêng chỉ hiển thị theo quyền của cả Visit và Review. Điểm trung bình cùng số mẫu được tính từ tập Review được xem. Trang Visit hỗ trợ viết, sửa, chia sẻ, thu hồi và xem lịch sử của mình. Trang Place hiển thị tổng hợp theo phạm vi được xem.
+
+- `python scripts/integration_db.py -k test_m03_review_attribution_and_visible_averages` đạt 1/1, gồm điểm sai, hai tác giả, quyền sửa, lịch sử, thu hồi và xóa Visit không tính Review.
+- `npx eslint src/modules/food-places src/app/places e2e/food-places --max-warnings 0`, `npm run typecheck`, `npm run build` đạt.
+- `npx playwright test --config playwright.media.config.ts e2e/food-places/reviews.spec.ts --project=desktop --project=mobile` đạt 2/2 trên database tổng hợp mới `ourspace_m03_99439581f73f44b1bf0cac5f8fe6eab7`.
+- OS-V8APHV đóng qua Knowns. SHA sau push sẽ ghi ở mốc tiếp theo.
