@@ -25,7 +25,9 @@ END $$;""")
     sql(f"ALTER ROLE ourspace_runtime PASSWORD '{password}';")
     sql(f'GRANT CONNECT ON DATABASE {database} TO ourspace_runtime;')
     sql('''GRANT USAGE ON SCHEMA app_internal TO ourspace_runtime;
-GRANT EXECUTE ON FUNCTION app_internal.read_food_places(text,jsonb),
+GRANT EXECUTE ON FUNCTION app_internal.read_bucket_list(text,jsonb),
+    app_internal.write_bucket_list(text,uuid,jsonb),
+    app_internal.read_food_places(text,jsonb),
     app_internal.write_food_places(text,uuid,jsonb),
     app_internal.read_calendar_preferences(text),\n    app_internal.update_calendar_preferences(text,uuid,bigint,text,text,boolean,boolean,boolean,integer[]),\n    app_internal.session_actor(text),
     app_internal.register_calendar_event(text,uuid,text,text,text,text,boolean,date,date,text,timestamp without time zone,timestamptz,smallint,timestamp without time zone,timestamptz,smallint),

@@ -102,6 +102,8 @@ jobs:
         run: npx playwright test --config playwright.media.config.ts e2e/food-places/ --project=desktop --project=mobile
       - name: Run Travel and Trip Planner authenticated desktop and mobile E2E
         run: npx playwright test --config playwright.media.config.ts e2e/travel-planner/ --project=desktop --project=mobile
+      - name: Run Bucket List and Goals authenticated desktop and mobile E2E
+        run: npx playwright test --config playwright.media.config.ts e2e/bucket-list/ --project=desktop --project=mobile
       - run: npm run test:database
       - run: npm run auth:start
       - run: npm run test:auth-env

@@ -1,5 +1,9 @@
 # OUR SPACE — INDEPENDENT REVIEW FINDINGS
 
+## 26/12/2026 · Stage 09 đang triển khai
+
+[Kiểm kê M06](ReviewFindings/Stage-09-P0-Gap-Audit.md) · Chưa review độc lập. OS-6B1VD9 chờ nguồn Savings M07 cho S04 và S08. Chưa có kết luận nghiệm thu Stage 09.
+
 ## 26/12/2026 · Stage 08 REVIEW ACCEPTED · Quality PASS
 
 [Quality #786](https://github.com/MinhQuun/OurSpace/actions/runs/51899962509) trên `937c402c` đạt cả 3 job. Travel qua 24/24, PostgreSQL qua 174/174. Không còn finding Stage 08 cần xác minh.

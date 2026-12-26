@@ -1,0 +1,104 @@
+export const statuses = {
+  wishlisted: "Muốn thực hiện",
+  considering: "Đang cân nhắc",
+  planned: "Đã lên kế hoạch",
+  fulfilled: "Đã thực hiện",
+  dropped: "Không theo đuổi",
+};
+export const kinds = { wish: "Ước muốn", collection: "Bộ sưu tập" };
+export const roles = {
+  owner: "Chủ sở hữu",
+  editor: "Được chỉnh sửa",
+  viewer: "Chỉ xem",
+  contributor: "Cộng tác viên",
+};
+export type Item = {
+  id: string;
+  version: number;
+  title: string;
+  description: string;
+  category: string;
+  tags: string[];
+  priority: string;
+  timeframe: string;
+  kind: keyof typeof kinds;
+  status: keyof typeof statuses | null;
+  fulfilledDate: string | null;
+  fulfillmentNote: string;
+  archived: boolean;
+  deleted?: string;
+  expires?: string;
+  members: string[] | null;
+  role: keyof typeof roles;
+  frozen: boolean;
+  isShared: boolean;
+  partner?: { space: string; recipient: string; name: string } | null;
+  grant?: {
+    id: string;
+    role: keyof typeof roles;
+    recipientName: string;
+  } | null;
+  history?: {
+    time: string;
+    action: string;
+    by: string;
+    details: Record<string, unknown>;
+  }[];
+};
+export type Save = (
+  fields: Record<string, unknown>,
+  close?: boolean,
+) => Promise<boolean>;
+export type Filter = {
+  query: string;
+  scope: string;
+  state: string;
+  kind: string;
+  section: string;
+};
+export const initialFilter: Filter = {
+  query: "",
+  scope: "",
+  state: "",
+  kind: "",
+  section: "active",
+};
+export const normalize = (s: string) =>
+  s.trim().toLocaleLowerCase("vi").normalize("NFC");
+export function matches(
+  item: Item,
+  { query, scope, state, kind, section }: Filter,
+) {
+  const location = item.deleted
+    ? "trash"
+    : item.archived
+      ? "archive"
+      : "active";
+  const haystack = normalize(
+    [
+      item.title,
+      item.description,
+      item.category,
+      ...item.tags,
+      item.priority,
+      item.timeframe,
+    ].join(" "),
+  );
+  return (
+    section === location &&
+    (!kind || item.kind === kind) &&
+    (!scope || item.isShared === (scope === "shared")) &&
+    (!state || item.status === state) &&
+    normalize(query)
+      .split(/\s+/)
+      .every((word) => haystack.includes(word))
+  );
+}
+export function canEdit(item: Item) {
+  return (
+    !item.frozen &&
+    !item.deleted &&
+    !item.archived &&
+    ["editor", "owner"].includes(item.role)
+  );
+}

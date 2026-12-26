@@ -18,6 +18,7 @@ from integration_cases.photobooks_diary import PhotobooksDiaryCases
 from integration_cases.platform import PlatformCases
 from places_integration import PlacesIntegrationTests
 from travel_integration import TravelIntegrationTests
+from integration_cases.bucket_list import BucketListTests
 
 
 class MigrationIntegrationTests(
