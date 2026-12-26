@@ -7,8 +7,8 @@ P1 ngoài nghiệm thu gồm provider FX, rollover, PDF, import, báo cáo nhi�
 | P0 | Knowns | Phạm vi | Migration / implementation | API / UI | Kiểm thử | Kết quả |
 |---|---|---|---|---|---|---|
 | P0-M07-01 | OS-38GJQH | Money Spaces, ACL và revoke | 0358 (spaces ACL, revoke); còn Expense/Receipt/OP-03 | `space.*`, `workspace.tsx` | `test_m07_money_spaces_acl_does_not_leak_private_funds`, `savings.spec.ts` | Đang làm (10.01) |
-| P0-M07-02 | OS-08NKQK | Expense Ledger, payers và nguồn M03/M04 | 0336, 0344–45 nguồn M03/M04 | Visit, Trip | places_plans, travel_planner_preparation | Chưa đạt |
-| P0-M07-03 | OS-31WKBD | Split và approval từng phiên bản | — | — | — | Chưa đạt |
+| P0-M07-02 | OS-08NKQK | Expense Ledger, payers và nguồn M03/M04 | 0336, 0344–45, 0359 (`categories`, `expenses` mở rộng, M02 receipt) | `expense.*`, `expenses-panel.tsx` | `budget_savings.py`, `expenses-splits.spec.ts`, M02/M03/M04 hồi quy | Đạt local 10.02 (chờ review & CI) |
+| P0-M07-03 | OS-31WKBD | Split và approval từng phiên bản | 0359 (`compute_split`, `expense_approvals`) | `split.ts`, `expenses-panel.tsx` | `split.test.ts` 4/4, `budget_savings.py`, `expenses-splits.spec.ts` | Đạt local 10.02 (OP-04 fail-closed) |
 | P0-M07-04 | OS-RKVTQ4 | Settlement từng phần và net balance | — | — | — | Chưa đạt |
 | P0-M07-05 | OS-DZWA3B | Refund, adjustment và void | — | — | — | Chưa đạt |
 | P0-M07-06 | OS-PMFGKG | Budget và cảnh báo | — | — | — | Chưa đạt |
@@ -110,18 +110,18 @@ Review và Quality · OS-QGNCJR. M06 · OS-6B1VD9. OP-03 chỉ chặn quyền v�
 
 | Mã | Yêu cầu | P0 | Kết quả |
 |---|---|---|---|
-| GS-01 | Equal split | 03 | Chưa xác minh |
-| GS-02 | Multiple payer | 02 | Chưa xác minh |
+| GS-01 | Equal split | 03 | Đạt local 10.02 (PG + E2E desktop/mobile) |
+| GS-02 | Multiple payer | 02 | Đạt local 10.02 (PG) |
 | GS-03 | Offset two directions | 04 | Chưa xác minh |
 | GS-04 | Partial settle | 04 | Chưa xác minh |
 | GS-05 | Refund after settle | 05 | Chưa xác minh |
 | GS-06 | Save + spend | 07 | Đạt local 10.01 (PG `test_m07_gs06_withdrawal_linked_to_expense_no_double_spend`; chờ reload/recovery 10.05) |
-| GS-07 | Rounding | 03 | Chưa xác minh |
+| GS-07 | Rounding | 03 | Đạt local 10.02 (101001 VND -> 50501+50500, OP-04 chọn tường minh) |
 | GS-08 | FX absent | 09 | Chưa xác minh |
 | GS-09 | Multi-budget | 06 | Chưa xác minh |
 | GS-10 | Retry | 10 | Chưa xác minh |
-| GS-11 | Privacy | 01 | Chưa xác minh |
-| GS-12 | Unconfirmed split | 03 | Chưa xác minh |
+| GS-11 | Privacy | 01 | Đạt local 10.02 (PG + E2E desktop/mobile) |
+| GS-12 | Unconfirmed split | 03 | Đạt local 10.02 (PG + E2E desktop/mobile) |
 
 ## EX
 

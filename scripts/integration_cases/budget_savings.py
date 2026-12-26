@@ -194,3 +194,121 @@ class BudgetSavingsTests(TravelCase):
         for who in ('a', 'b'):
             self.deny(self.money, 'fund.propose', who, id=f, version=revision+1,
                       kind='withdrawal', currency='VND', amount='1')
+
+    def test_m07_expenses_payers_splits_approvals_and_receipt_acl(self):
+        # GS-01: A pays 600,000 VND equal split; B only owes after B approves (never forged by A).
+        exp1 = self.money(
+            'expense.create', title='Bữa tối', amount='600000', currency='VND',
+            spentOn='2026-12-26', splitMethod='equal',
+            payments=[dict(accountId=self.a, amount='600000')],
+            participants=[dict(accountId=self.a), dict(accountId=self.b)],
+        )
+        # B cannot see until explicitly shared (BR-M07-01, GS-11).
+        self.assertEqual(self.view('b', view='expenses'), [])
+        self.deny(self.view, 'b', view='expenses', id=exp1)
+        # A creates a private expense 400,000 VND; B must never see it (GS-11).
+        priv = self.money(
+            'expense.create', title='Chi riêng tư', amount='400000', currency='VND',
+            spentOn='2026-12-26', splitMethod='equal',
+            payments=[dict(accountId=self.a, amount='400000')],
+            participants=[dict(accountId=self.a)],
+        )
+        # Share only exp1 with B as viewer.
+        e1 = self.view('a', view='expenses', id=exp1)[0]
+        self.assertEqual(e1['status'], 'pending')
+        # A CANNOT approve on behalf of B (AC-M07-75).
+        self.deny(self.money, 'expense.approve', 'a', id=exp1, version=e1['version'])
+        self.money('expense.grant', id=exp1, version=e1['version'],
+                   space=self.space, recipient=self.b, role='viewer')
+        # B sees only exp1, NEVER priv.
+        b_list = self.view('b', view='expenses')
+        self.assertEqual([item['id'] for item in b_list], [exp1])
+        self.deny(self.view, 'b', view='expenses', id=priv)
+        # GS-12: While B hasn't approved, status stays 'pending'.
+        self.assertEqual(b_list[0]['status'], 'pending')
+        self.assertTrue(b_list[0]['myPendingApproval'])
+        # B approves exact version -> confirmed.
+        self.money('expense.approve', 'b', id=exp1, version=b_list[0]['version'])
+        e1_after = self.view('a', view='expenses', id=exp1)[0]
+        self.assertEqual(e1_after['status'], 'confirmed')
+
+        # GS-02: Multi-payer (A pays 700,000, B pays 300,000; each owes 500,000).
+        exp2 = self.money(
+            'expense.create', title='Khách sạn', amount='1000000', currency='VND',
+            spentOn='2026-12-26', splitMethod='equal',
+            payments=[dict(accountId=self.a, amount='700000'), dict(accountId=self.b, amount='300000')],
+            participants=[dict(accountId=self.a), dict(accountId=self.b)],
+        )
+        e2 = self.view('a', view='expenses', id=exp2)[0]
+        self.assertEqual(len(e2['payments']), 2)
+        self.assertEqual(len(e2['allocations']), 2)
+
+        # Reject mismatched payment or allocation sums.
+        self.deny(
+            self.money, 'expense.create', title='Bad pay', amount='100000', currency='VND',
+            spentOn='2026-12-26', splitMethod='equal',
+            payments=[dict(accountId=self.a, amount='90000')],
+            participants=[dict(accountId=self.a)],
+        )
+        self.deny(
+            self.money, 'expense.create', title='Bad fixed', amount='100000', currency='VND',
+            spentOn='2026-12-26', splitMethod='fixed',
+            payments=[dict(accountId=self.a, amount='100000')],
+            participants=[dict(accountId=self.a, value='60000'), dict(accountId=self.b, value='30000')],
+        )
+        # Percentage & Weighted valid.
+        self.money(
+            'expense.create', title='Pct', amount='1000000', currency='VND',
+            spentOn='2026-12-26', splitMethod='percentage',
+            payments=[dict(accountId=self.a, amount='1000000')],
+            participants=[dict(accountId=self.a, value='70'), dict(accountId=self.b, value='30')],
+        )
+        self.money(
+            'expense.create', title='Weight', amount='1000000', currency='VND',
+            spentOn='2026-12-26', splitMethod='weighted',
+            payments=[dict(accountId=self.a, amount='1000000')],
+            participants=[dict(accountId=self.a, value='7'), dict(accountId=self.b, value='3')],
+        )
+
+        # GS-07 / OP-04: 101,001 VND / 2 MUST require explicit remainderAssignee.
+        prev = self.view('a', view='split_preview', amount='101001', currency='VND',
+                         splitMethod='equal', participants=[dict(accountId=self.a), dict(accountId=self.b)])
+        self.assertTrue(prev['needsRemainderChoice'])
+        self.assertEqual(prev['remainder'], '1')
+        self.deny(
+            self.money, 'expense.create', title='No rem', amount='101001', currency='VND',
+            spentOn='2026-12-26', splitMethod='equal',
+            payments=[dict(accountId=self.a, amount='101001')],
+            participants=[dict(accountId=self.a), dict(accountId=self.b)],
+        )
+        exp_rem = self.money(
+            'expense.create', title='With rem', amount='101001', currency='VND',
+            spentOn='2026-12-26', splitMethod='equal', remainderAssignee=self.a,
+            payments=[dict(accountId=self.a, amount='101001')],
+            participants=[dict(accountId=self.a), dict(accountId=self.b)],
+        )
+        allocs = {al['accountId']: al['amount'] for al in self.view('a', view='expenses', id=exp_rem)[0]['allocations']}
+        self.assertEqual(allocs, {self.a: '50501', self.b: '50500'})
+
+        # M02 Private Receipt in Shared Expense stays hidden from B (AC-M07-72, EX-M07-44).
+        media_id = self.query(
+            f"SELECT app_internal.register_media(repeat('a',64),'{key()}','hoa-don-rieng.jpg','image/jpeg','media','{key()}',123,repeat('1',64));"
+        )
+        e1_cur = self.view('a', view='expenses', id=exp1)[0]
+        self.money('expense.receipt.link', id=exp1, version=e1_cur['version'], mediaId=media_id)
+        self.assertEqual(self.view('a', view='expenses', id=exp1)[0]['receipt'], {'id': media_id, 'accessible': True})
+        self.assertEqual(self.view('b', view='expenses', id=exp1)[0]['receipt'], {'accessible': False})
+
+        # Editing confirmed expense bumps version and resets B's approval to pending (AC-M07-13, AC-M07-74).
+        e1_now = self.view('a', view='expenses', id=exp1)[0]
+        stale_ver = e1_now['version']
+        self.money('expense.edit', id=exp1, version=stale_ver, amount='620000',
+                   payments=[dict(accountId=self.a, amount='620000')],
+                   participants=[dict(accountId=self.a), dict(accountId=self.b)])
+        self.deny(self.money, 'expense.approve', 'b', id=exp1, version=stale_ver)
+        e1_edited = self.view('b', view='expenses', id=exp1)[0]
+        self.assertEqual(e1_edited['status'], 'pending')
+        self.assertTrue(e1_edited['myPendingApproval'])
+        # B rejects -> status rejected (no confirmed debt).
+        self.money('expense.reject', 'b', id=exp1, version=e1_edited['version'], reason='Sai số tiền')
+        self.assertEqual(self.view('a', view='expenses', id=exp1)[0]['status'], 'rejected')
