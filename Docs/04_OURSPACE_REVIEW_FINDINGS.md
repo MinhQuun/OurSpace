@@ -2,7 +2,7 @@
 
 ## 26/12/2026 · Stage 09 đang triển khai
 
-[Kiểm kê M06](ReviewFindings/Stage-09-P0-Gap-Audit.md) · Chưa review độc lập. OS-6B1VD9 chờ nguồn Savings M07 cho S04 và S08. Chưa có kết luận nghiệm thu Stage 09.
+[Kiểm kê M06](ReviewFindings/Stage-09-P0-Gap-Audit.md) · Chưa review độc lập. 09.01 và 09.02 chỉ có kiểm thử local (E2E 16/16, PostgreSQL M06 5/5), chưa dispatch Quality. OS-6B1VD9 chờ nguồn Savings M07 cho S04 và S08. Chưa có kết luận nghiệm thu Stage 09.
 
 ## 26/12/2026 · Stage 08 REVIEW ACCEPTED · Quality PASS
 
