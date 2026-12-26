@@ -71,5 +71,16 @@
   - `npm run lint`: **PASS**; `npm run typecheck`: **PASS**; `npm test`: **397/397**; `npm run build`: **PASS** (138 routes).
   - PostgreSQL: `test_m07_gs03_gs04_gs05_settlements_refunds_race_and_op03` **PASS** (12,006 s; gồm `GS-03`, `GS-04`, idempotency `GS-10`, race double-confirm chỉ 1 thắng, void guard, reversal, `GS-05` `netExpense=500000` & `A→B 50000`, Frozen 30d legacy vs >30d `policy_blocked: OP-03`, unsettled void).
   - Playwright desktop + mobile `e2e/budget-savings/settlements-refunds.spec.ts`: **2/2 PASS** (14,0 s).
-- **Trạng thái commit/push**: chuẩn bị commit & push `10.03`.
+- **Trạng thái commit/push**: Commit `dd3c3a46a3c4fb8531c36571829b26c152a518d4` (`feat(m07): add shared balances, partial settlements, refunds and adjustments`, `Stage: 10.03`). **PUSHED** — `HEAD == origin/master`.
 - **Bước tiếp theo**: Mốc 10.04 — Budgets & Alerts, Recurring Candidates, Multi-currency & FX Snapshots (`OS-PMFGKG`, `OS-TZXJPF`, `OS-2K2ND7`).
+
+## 10.04 · Ngân sách, kỳ dự kiến và tỷ giá thủ công · 27/12/2026
+
+Mốc này gắn với OS-PMFGKG, OS-TZXJPF và OS-2K2ND7. Cả ba đang chờ review. Migration `0361_budget_savings_budgets_recurring_fx.sql` bổ sung bốn phạm vi ngân sách, chốt kỳ, ngưỡng tùy chỉnh, quy tắc và kỳ dự kiến, tỷ giá nhập tay và đối soát khác tiền tệ. API `/api/budget-savings?view=workspace` đọc cùng một snapshot PostgreSQL cho các tab. Các màn hình nằm ở `planning/planning-panel.tsx` và `settlements/settlements-panel.tsx`.
+
+- Tách số liệu theo currency, chỉ cộng phần chuyển đổi khớp chính xác. Nếu cần làm tròn thì hiển thị phần dư và giữ tổng quy đổi chưa hoàn chỉnh. Với đối soát khác tiền tệ, phạm vi đã thử là trả theo đồng tiền nợ, nhận bằng ngoại tệ khác và hai người đồng ý số nhận, phí, tỷ giá. OP-04 chưa duyệt quy ước làm tròn và độ chính xác FX chung. OP-03 chưa duyệt quy trình sau Closed/Delete.
+- Đã sửa test thiếu phiên xác thực, lỗi trùng tên SQL khi kiểm tra người tham gia và cảnh báo sai sát 100%. Lượt lỗi HTTP 503 đạt 18/20. Sau sửa, `npx playwright test --config playwright.media.config.ts e2e/budget-savings/ e2e/bucket-list/recovery.spec.ts e2e/food-places/trip-expense.spec.ts --project=desktop --project=mobile --reporter=list` trên `ourspace_m07_1004e` đạt 20/20 (10 desktop + 10 mobile, 54,8 s, không bỏ qua).
+- Migration mới chạy hai lần, 362 mục trong history. Kiểm tra nâng cấp từ 0360 trên DB synthetic riêng giữ 2 ID tài khoản (361 → 362, 9,984 s). PostgreSQL chuyên biệt `-k test_m07_gs08 -k test_m07_planning -k test_m07_fx_agreement` đạt 3/3 trong 39,379 s, gồm GS-08, GS-09, cạnh tranh cùng kỳ, lịch tháng nhuận, ranh giới ngày tại Pacific/Kiritimati, phiên bản cũ, xác nhận FX hai bên và retry. Hồi quy chọn lọc 14/14 trong 234,389 s.
+- `npm run lint` và `npm run typecheck` đạt. `npm test` 397/397 (66 tệp, 5,89 s), `npm run test:requirements` 18/18 (2,179 s), `npm run build` đạt (17,36 s).
+- Tự kiểm tra tại local. Chưa có review độc lập hay Quality cho M07. Chưa tính đủ 12 GS trước khi chạy lại với đúng dữ liệu và đối chiếu phục hồi. OS-6B1VD9 giữ in-review.
+- Tiếp theo 10.05 · OS-ZTMY8Q, OS-QGNCJR. Kiểm tra tìm kiếm, báo cáo theo kỳ, xuất theo quyền, Trash/Restore, phục hồi dữ liệu mẫu, truy vết và các khoảng trống còn lại.

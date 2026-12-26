@@ -49,6 +49,9 @@ export type SettlementItem = {
   receivedCurrency?: string | null;
   fxRate?: string | null;
   fxFee?: string | null;
+  fxRemainder?: string | null;
+  fxSource?: string | null;
+  fxEffectiveDate?: string | null;
 };
 
 export type RefundItem = {
@@ -102,11 +105,14 @@ export function SettlementsPanel({
   busy: boolean;
   save: (fields: Record<string, unknown>) => Promise<boolean>;
 }) {
+  const [cross, setCross] = useState(false);
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState("VND");
   const [note, setNote] = useState("");
   const [expenseRef, setExpenseRef] = useState("");
-  const [reverseReasons, setReverseReasons] = useState<Record<string, string>>({});
+  const [reverseReasons, setReverseReasons] = useState<Record<string, string>>(
+    {},
+  );
   const [refundExp, setRefundExp] = useState("");
   const [refundAmt, setRefundAmt] = useState("");
   const [refundReason, setRefundReason] = useState("");
@@ -180,13 +186,21 @@ export function SettlementsPanel({
               e.preventDefault();
               if (
                 await save({
-                  op: "settlement.create",
+                  op: cross
+                    ? "settlement.create_cross_currency"
+                    : "settlement.create",
+                  ...(cross
+                    ? {
+                        ...Object.fromEntries(new FormData(e.currentTarget)),
+                        acceptFx: true,
+                      }
+                    : {}),
                   receiverId: partner.id,
                   amount,
                   currency,
                   settledOn: new Date().toISOString().slice(0, 10),
                   note,
-                  expenseId: expenseRef || undefined,
+                  expenseId: cross ? undefined : expenseRef || undefined,
                 })
               ) {
                 setAmount("");
@@ -216,19 +230,77 @@ export function SettlementsPanel({
               </select>
             </label>
             <label>
-              Gắn khoản chi (tùy chọn)
-              <select
-                value={expenseRef}
-                onChange={(e) => setExpenseRef(e.target.value)}
-              >
-                <option value="">Đối soát chung</option>
-                {confirmedExpenses.map((ex) => (
-                  <option key={ex.id} value={ex.id}>
-                    {ex.title} ({displayAmount(ex.amount)} {ex.currency})
-                  </option>
-                ))}
-              </select>
+              <input
+                type="checkbox"
+                checked={cross}
+                onChange={(e) => setCross(e.target.checked)}
+              />
+              Người nhận nhận ngoại tệ khác
             </label>
+            {cross ? (
+              <fieldset>
+                <legend>Đối soát khác tiền tệ</legend>
+                <p>
+                  Thực trả theo đồng tiền nợ · {amount} {currency}. Số tiền nhận
+                  cộng phí phải bằng số tiền trả nhân tỷ giá. Không làm tròn tự
+                  động.
+                </p>
+                <label>
+                  Tiền nhận
+                  <select name="receivedCurrency">
+                    {["VND", "JPY", "USD", "EUR"]
+                      .filter((c) => c !== currency)
+                      .map((c) => (
+                        <option key={c}>{c}</option>
+                      ))}
+                  </select>
+                </label>
+                <label>
+                  Thực nhận
+                  <input name="receivedAmount" inputMode="decimal" />
+                </label>
+                <label>
+                  Tỷ giá đã thống nhất
+                  <input name="fxRate" inputMode="decimal" />
+                </label>
+                <label>
+                  Ngày tỷ giá
+                  <input name="fxEffectiveDate" type="date" />
+                </label>
+                <label>
+                  Nguồn tỷ giá
+                  <input name="fxSource" />
+                </label>
+                <label>
+                  Phí theo tiền nhận
+                  <input name="fxFee" inputMode="decimal" />
+                </label>
+                <label>
+                  Phần dư theo tiền nhận
+                  <input name="fxRemainder" inputMode="decimal" />
+                </label>
+                <label>
+                  <input type="checkbox" required />
+                  Tôi đồng ý với thông tin trên. Thiếu dữ liệu hoặc còn phần dư
+                  sẽ giữ trạng thái chờ.
+                </label>
+              </fieldset>
+            ) : (
+              <label>
+                Gắn khoản chi (tùy chọn)
+                <select
+                  value={expenseRef}
+                  onChange={(e) => setExpenseRef(e.target.value)}
+                >
+                  <option value="">Đối soát chung</option>
+                  {confirmedExpenses.map((ex) => (
+                    <option key={ex.id} value={ex.id}>
+                      {ex.title} ({displayAmount(ex.amount)} {ex.currency})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label>
               Ghi chú
               <input
@@ -250,8 +322,8 @@ export function SettlementsPanel({
         <article key={s.id}>
           <header>
             <strong>
-              {s.senderMine ? "Bạn" : partner?.name ?? "Partner"} →{" "}
-              {s.receiverMine ? "Bạn" : partner?.name ?? "Partner"} ·{" "}
+              {s.senderMine ? "Bạn" : (partner?.name ?? "Partner")} →{" "}
+              {s.receiverMine ? "Bạn" : (partner?.name ?? "Partner")} ·{" "}
               {displayAmount(s.amount)} {s.currency}
             </strong>
             <span>{settlementStatusLabels[s.status] ?? s.status}</span>
@@ -259,6 +331,16 @@ export function SettlementsPanel({
           <p>
             Ngày {s.settledOn} · {s.method} {s.note ? `· ${s.note}` : ""}
           </p>
+          {s.method === "cross_currency" && (
+            <p>
+              Nghĩa vụ đề nghị thanh toán và thực trả {s.amount} {s.currency} ·
+              Thực nhận {s.receivedAmount ?? "chưa rõ"} {s.receivedCurrency} ·
+              Tỷ giá {s.fxRate ?? "chưa có"} ({s.fxSource ?? "chưa rõ nguồn"},{" "}
+              {s.fxEffectiveDate ?? "chưa có ngày"}) · Phí{" "}
+              {s.fxFee ?? "chưa rõ"} {s.receivedCurrency} · Dư{" "}
+              {s.fxRemainder ?? "chưa rõ"} {s.receivedCurrency}
+            </p>
+          )}
           {s.status === "pending" && s.receiverMine && (
             <div>
               <button
@@ -268,12 +350,15 @@ export function SettlementsPanel({
                 onClick={() =>
                   void save({
                     op: "settlement.confirm",
+                    acceptFx: s.method === "cross_currency",
                     id: s.id,
                     version: s.version,
                   })
                 }
               >
-                Xác nhận đã nhận
+                {s.method === "cross_currency"
+                  ? "Đồng ý tỷ giá, phí và xác nhận đã nhận"
+                  : "Xác nhận đã nhận"}
               </button>
               <button
                 type="button"
@@ -367,13 +452,13 @@ export function SettlementsPanel({
             onSubmit={async (e) => {
               e.preventDefault();
               const allocs = [];
-              if (Number(refundMyShare || "0") > 0) {
+              if (!/^0+([.]0+)?$/.test(refundMyShare.trim() || "0")) {
                 allocs.push({
                   accountId: context.actorId,
                   amount: refundMyShare,
                 });
               }
-              if (Number(refundPartnerShare || "0") > 0) {
+              if (!/^0+([.]0+)?$/.test(refundPartnerShare.trim() || "0")) {
                 allocs.push({
                   accountId: partner.id,
                   amount: refundPartnerShare,

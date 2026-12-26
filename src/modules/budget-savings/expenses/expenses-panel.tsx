@@ -163,8 +163,14 @@ export function ExpensesPanel({
 
   async function submitExpense(draft: boolean) {
     const effectiveMyPaid = myPaid.trim() || amount.trim();
-    const payments = [{ accountId: context.actorId, amount: effectiveMyPaid }];
-    if (includePartner && partner && Number(partnerPaid || "0") > 0) {
+    const payments = /^0+([.]0+)?$/.test(effectiveMyPaid)
+      ? []
+      : [{ accountId: context.actorId, amount: effectiveMyPaid }];
+    if (
+      includePartner &&
+      partner &&
+      !/^0+([.]0+)?$/.test(partnerPaid.trim() || "0")
+    ) {
       payments.push({ accountId: partner.id, amount: partnerPaid.trim() });
     }
     const ok = await save({
@@ -364,7 +370,11 @@ export function ExpensesPanel({
             </>
           )}
           {splitPreview && includePartner && (
-            <div className={styles.panel} role="region" aria-label="Xem trước chia tiền">
+            <div
+              className={styles.panel}
+              role="region"
+              aria-label="Xem trước chia tiền"
+            >
               {splitPreview.error ? (
                 <p role="alert">{splitPreview.error}</p>
               ) : (
@@ -413,7 +423,8 @@ export function ExpensesPanel({
               disabled={
                 busy ||
                 (includePartner &&
-                  (!!splitPreview?.error || !!splitPreview?.needsRemainderChoice))
+                  (!!splitPreview?.error ||
+                    !!splitPreview?.needsRemainderChoice))
               }
             >
               {includePartner ? "Tạo & chờ xác nhận" : "Xác nhận khoản chi"}
@@ -445,9 +456,7 @@ export function ExpensesPanel({
             Tạo danh mục
           </button>
         </form>
-        <p>
-          {activeCategories.map((c) => c.label).join(" · ")}
-        </p>
+        <p>{activeCategories.map((c) => c.label).join(" · ")}</p>
       </details>
 
       <div className={styles.filters}>
@@ -479,9 +488,7 @@ export function ExpensesPanel({
         </label>
       </div>
 
-      {filtered.length === 0 && (
-        <p>Chưa có khoản chi nào trong phạm vi này.</p>
-      )}
+      {filtered.length === 0 && <p>Chưa có khoản chi nào trong phạm vi này.</p>}
       {filtered.map((e) => (
         <article key={e.id}>
           <header>

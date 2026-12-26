@@ -24,48 +24,44 @@ import {
   type RefundItem,
   type SettlementItem,
 } from "./settlements/settlements-panel";
+import {
+  PlanningPanel,
+  type BudgetItem,
+  type FxSnapshotItem,
+  type MultiCurrencySummary,
+  type RecurringRuleItem,
+} from "./planning/planning-panel";
 import { ProgressSummary } from "./progress";
 import styles from "./workspace.module.css";
 
 export function MoneyWorkspace() {
-  const load = useCallback(async () => {
-    const [
-      funds,
-      spaces,
-      context,
-      categories,
-      expenses,
-      balances,
-      settlements,
-      refunds,
-      adjustments,
-    ] = await Promise.all([
-      readMoney<Fund[]>(""),
-      readMoney<MoneySpace[]>("?view=spaces"),
-      readMoney<MoneyContext>("?view=context"),
-      readMoney<MoneyCategory[]>("?view=categories"),
-      readMoney<ExpenseItem[]>("?view=expenses"),
-      readMoney<CurrencyBalance[]>("?view=balances"),
-      readMoney<SettlementItem[]>("?view=settlements"),
-      readMoney<RefundItem[]>("?view=refunds"),
-      readMoney<AdjustmentItem[]>("?view=adjustments"),
-    ]);
-    return {
-      funds,
-      spaces,
-      context,
-      categories,
-      expenses,
-      balances,
-      settlements,
-      refunds,
-      adjustments,
-    };
-  }, []);
-  const { data, save, saved, busy, error, refresh } = useMoney(load);
-  const [tab, setTab] = useState<"savings" | "expenses" | "settlements">(
-    "savings",
+  const [targetCurrency, setTargetCurrency] = useState("VND");
+  const load = useCallback(
+    () =>
+      readMoney<{
+        funds: Fund[];
+        spaces: MoneySpace[];
+        context: MoneyContext;
+        categories: MoneyCategory[];
+        expenses: ExpenseItem[];
+        balances: CurrencyBalance[];
+        settlements: SettlementItem[];
+        refunds: RefundItem[];
+        adjustments: AdjustmentItem[];
+        budgets: BudgetItem[];
+        recurring: RecurringRuleItem[];
+        fxSnapshots: FxSnapshotItem[];
+        multiSummary: MultiCurrencySummary;
+        trips: { id: string; title: string }[];
+      }>(
+        "?view=workspace&targetCurrency=" + encodeURIComponent(targetCurrency),
+      ),
+    [targetCurrency],
   );
+  const { data, save, saved, busy, error, refresh } = useMoney(load);
+  const [tab, setTab] = useState<
+    "savings" | "expenses" | "settlements" | "planning"
+  >("savings");
   const [filter, setFilter] = useState("");
   const [scope, setScope] = useState("");
   const [spaceFilter, setSpaceFilter] = useState("");
@@ -75,7 +71,8 @@ export function MoneyWorkspace() {
       (!scope || (f.shared ? "shared" : "private") === scope) &&
       (!spaceFilter || f.spaceId === spaceFilter),
   );
-  const ownSpaces = data?.spaces.filter((s) => s.owner && s.state === "active") ?? [];
+  const ownSpaces =
+    data?.spaces.filter((s) => s.owner && s.state === "active") ?? [];
   return (
     <main className={styles.workspace}>
       <Link href="/">← Our Space</Link>
@@ -110,6 +107,13 @@ export function MoneyWorkspace() {
         >
           Đối soát &amp; Hoàn tiền
         </button>
+        <button
+          type="button"
+          className={tab === "planning" ? styles.primary : undefined}
+          onClick={() => setTab("planning")}
+        >
+          Ngân sách, Định kỳ &amp; FX
+        </button>
       </nav>
       <p>
         Tiền do bạn khai báo, không phải số dư ngân hàng. Mỗi lần góp, rút hoặc
@@ -118,6 +122,21 @@ export function MoneyWorkspace() {
       {error && <p role="alert">{error}</p>}
       {saved && <p role="status">Đã lưu</p>}
       <fieldset disabled={busy || !data}>
+        {tab === "planning" && data && (
+          <PlanningPanel
+            categories={data.categories}
+            budgets={data.budgets}
+            recurring={data.recurring}
+            fxSnapshots={data.fxSnapshots}
+            multiSummary={data.multiSummary}
+            targetCurrency={targetCurrency}
+            setTargetCurrency={setTargetCurrency}
+            trips={data.trips}
+            context={data.context}
+            busy={busy}
+            save={save}
+          />
+        )}
         {tab === "settlements" && data && (
           <SettlementsPanel
             context={data.context}
@@ -142,203 +161,211 @@ export function MoneyWorkspace() {
         )}
         {tab === "savings" && (
           <>
-        <section className={styles.panel} aria-label="Không gian tiền">
-          <details>
-            <summary>Không gian tiền ({data?.spaces.length ?? 0})</summary>
-            <p>
-              Chia sẻ không gian tiền không tự chia sẻ quỹ hoặc khoản chi riêng
-              bên trong.
-            </p>
-            <form
-              onSubmit={async (event) => {
-                event.preventDefault();
-                const form = event.currentTarget;
-                if (
-                  await save({
-                    op: "space.create",
-                    ...Object.fromEntries(new FormData(form)),
-                  })
-                ) {
-                  form.reset();
-                }
-              }}
-            >
+            <section className={styles.panel} aria-label="Không gian tiền">
+              <details>
+                <summary>Không gian tiền ({data?.spaces.length ?? 0})</summary>
+                <p>
+                  Chia sẻ không gian tiền không tự chia sẻ quỹ hoặc khoản chi
+                  riêng bên trong.
+                </p>
+                <form
+                  onSubmit={async (event) => {
+                    event.preventDefault();
+                    const form = event.currentTarget;
+                    if (
+                      await save({
+                        op: "space.create",
+                        ...Object.fromEntries(new FormData(form)),
+                      })
+                    ) {
+                      form.reset();
+                    }
+                  }}
+                >
+                  <label>
+                    Tên không gian
+                    <input name="title" required maxLength={160} />
+                  </label>
+                  <label>
+                    Tiền tệ mặc định
+                    <select name="defaultCurrency" defaultValue="VND">
+                      {["VND", "JPY", "USD", "EUR"].map((c) => (
+                        <option key={c}>{c}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button className={styles.primary}>
+                    Tạo không gian riêng
+                  </button>
+                </form>
+                {data?.spaces.map((s) => (
+                  <div key={s.id} className={styles.spaceRow}>
+                    <strong>{s.title}</strong> ·{" "}
+                    {s.shared ? "Đã chia sẻ" : "Riêng tư"} · {s.defaultCurrency}
+                    {s.owner && s.partner && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void save({
+                            op: "space.grant",
+                            id: s.id,
+                            version: s.version,
+                            recipient: s.partner?.recipient,
+                            space: s.partner?.space,
+                            role: "viewer",
+                          })
+                        }
+                      >
+                        Chia sẻ không gian với {s.partner.name}
+                      </button>
+                    )}
+                    {s.owner && s.grantId && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void save({
+                            op: "space.revoke",
+                            id: s.id,
+                            version: s.version,
+                            grant: s.grantId,
+                          })
+                        }
+                      >
+                        Thu hồi không gian
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </details>
+            </section>
+            <details className={styles.create}>
+              <summary>Tạo quỹ tiết kiệm</summary>
+              <form
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  const form = event.currentTarget;
+                  const raw = Object.fromEntries(new FormData(form));
+                  if (
+                    await save({
+                      op: "fund.create",
+                      ...raw,
+                      spaceId: raw.spaceId || undefined,
+                    })
+                  ) {
+                    form.reset();
+                    form.closest("details")?.removeAttribute("open");
+                    setFilter("");
+                    setScope("");
+                    setSpaceFilter("");
+                  }
+                }}
+              >
+                <label>
+                  Tên quỹ
+                  <input name="title" required maxLength={160} />
+                </label>
+                <label>
+                  Mục tiêu
+                  <input name="target" inputMode="decimal" required />
+                </label>
+                <label>
+                  Số dư ban đầu
+                  <input
+                    name="opening"
+                    defaultValue="0"
+                    inputMode="decimal"
+                    required
+                  />
+                </label>
+                <label>
+                  Tiền tệ
+                  <select name="currency">
+                    {["VND", "JPY", "USD", "EUR"].map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Không gian tiền
+                  <select name="spaceId" defaultValue="">
+                    <option value="">Mặc định (Riêng tư)</option>
+                    {ownSpaces.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Hạn dự kiến
+                  <input type="date" name="deadline" />
+                </label>
+                <label>
+                  Trạng thái
+                  <select name="state">
+                    <option value="active">Đang tích lũy</option>
+                    <option value="draft">Bản nháp</option>
+                  </select>
+                </label>
+                <button className={styles.primary}>Tạo quỹ riêng tư</button>
+              </form>
+            </details>
+            <div className={styles.filters}>
               <label>
-                Tên không gian
-                <input name="title" required maxLength={160} />
+                Không gian
+                <select
+                  value={scope}
+                  onChange={(e) => setScope(e.target.value)}
+                >
+                  <option value="">Tất cả</option>
+                  <option value="private">Riêng tư</option>
+                  <option value="shared">Chia sẻ</option>
+                </select>
               </label>
               <label>
-                Tiền tệ mặc định
-                <select name="defaultCurrency" defaultValue="VND">
-                  {["VND", "JPY", "USD", "EUR"].map((c) => (
-                    <option key={c}>{c}</option>
+                Lọc theo trạng thái
+                <select
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                >
+                  <option value="">Tất cả</option>
+                  {[
+                    "draft",
+                    "active",
+                    "reached",
+                    "paused",
+                    "completed",
+                    "cancelled",
+                    "archived",
+                  ].map((s) => (
+                    <option key={s} value={s}>
+                      {states[s]}
+                    </option>
                   ))}
                 </select>
               </label>
-              <button className={styles.primary}>Tạo không gian riêng</button>
-            </form>
-            {data?.spaces.map((s) => (
-              <div key={s.id} className={styles.spaceRow}>
-                <strong>{s.title}</strong> ·{" "}
-                {s.shared ? "Đã chia sẻ" : "Riêng tư"} · {s.defaultCurrency}
-                {s.owner && s.partner && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void save({
-                        op: "space.grant",
-                        id: s.id,
-                        version: s.version,
-                        recipient: s.partner?.recipient,
-                        space: s.partner?.space,
-                        role: "viewer",
-                      })
-                    }
+              {data?.spaces.length ? (
+                <label>
+                  Nhóm không gian
+                  <select
+                    value={spaceFilter}
+                    onChange={(e) => setSpaceFilter(e.target.value)}
                   >
-                    Chia sẻ không gian với {s.partner.name}
-                  </button>
-                )}
-                {s.owner && s.grantId && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void save({
-                        op: "space.revoke",
-                        id: s.id,
-                        version: s.version,
-                        grant: s.grantId,
-                      })
-                    }
-                  >
-                    Thu hồi không gian
-                  </button>
-                )}
-              </div>
+                    <option value="">Tất cả</option>
+                    {data.spaces.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+            </div>
+            {!funds && !error && <p>Đang kiểm tra quyền truy cập…</p>}
+            {funds?.length === 0 && <p>Chưa có quỹ trong phạm vi này.</p>}
+            {funds?.map((f) => (
+              <FundCard key={f.id} fund={f} save={save} />
             ))}
-          </details>
-        </section>
-        <details className={styles.create}>
-          <summary>Tạo quỹ tiết kiệm</summary>
-          <form
-            onSubmit={async (event) => {
-              event.preventDefault();
-              const form = event.currentTarget;
-              const raw = Object.fromEntries(new FormData(form));
-              if (
-                await save({
-                  op: "fund.create",
-                  ...raw,
-                  spaceId: raw.spaceId || undefined,
-                })
-              ) {
-                form.reset();
-                form.closest("details")?.removeAttribute("open");
-                setFilter("");
-                setScope("");
-                setSpaceFilter("");
-              }
-            }}
-          >
-            <label>
-              Tên quỹ
-              <input name="title" required maxLength={160} />
-            </label>
-            <label>
-              Mục tiêu
-              <input name="target" inputMode="decimal" required />
-            </label>
-            <label>
-              Số dư ban đầu
-              <input
-                name="opening"
-                defaultValue="0"
-                inputMode="decimal"
-                required
-              />
-            </label>
-            <label>
-              Tiền tệ
-              <select name="currency">
-                {["VND", "JPY", "USD", "EUR"].map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Không gian tiền
-              <select name="spaceId" defaultValue="">
-                <option value="">Mặc định (Riêng tư)</option>
-                {ownSpaces.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Hạn dự kiến
-              <input type="date" name="deadline" />
-            </label>
-            <label>
-              Trạng thái
-              <select name="state">
-                <option value="active">Đang tích lũy</option>
-                <option value="draft">Bản nháp</option>
-              </select>
-            </label>
-            <button className={styles.primary}>Tạo quỹ riêng tư</button>
-          </form>
-        </details>
-        <div className={styles.filters}>
-          <label>
-            Không gian
-            <select value={scope} onChange={(e) => setScope(e.target.value)}>
-              <option value="">Tất cả</option>
-              <option value="private">Riêng tư</option>
-              <option value="shared">Chia sẻ</option>
-            </select>
-          </label>
-          <label>
-            Lọc theo trạng thái
-            <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-              <option value="">Tất cả</option>
-              {[
-                "draft",
-                "active",
-                "reached",
-                "paused",
-                "completed",
-                "cancelled",
-                "archived",
-              ].map((s) => (
-                <option key={s} value={s}>
-                  {states[s]}
-                </option>
-              ))}
-            </select>
-          </label>
-          {data?.spaces.length ? (
-            <label>
-              Nhóm không gian
-              <select
-                value={spaceFilter}
-                onChange={(e) => setSpaceFilter(e.target.value)}
-              >
-                <option value="">Tất cả</option>
-                {data.spaces.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : null}
-        </div>
-        {!funds && !error && <p>Đang kiểm tra quyền truy cập…</p>}
-        {funds?.length === 0 && <p>Chưa có quỹ trong phạm vi này.</p>}
-        {funds?.map((f) => (
-          <FundCard key={f.id} fund={f} save={save} />
-        ))}
           </>
         )}
       </fieldset>
@@ -580,10 +607,7 @@ function FundCard({
                     </button>
                   </form>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => setCorrectingId(m.id)}
-                  >
+                  <button type="button" onClick={() => setCorrectingId(m.id)}>
                     Điều chỉnh đảo
                   </button>
                 )}
@@ -598,9 +622,7 @@ function FundCard({
             {new Date(h.at).toLocaleString("vi-VN")} ·{" "}
             {h.mine ? "Bạn" : "Người đồng hành"} ·{" "}
             {states[h.action] ?? h.action}{" "}
-            {h.before && h.before !== h.after
-              ? `${h.before} → ${h.after}`
-              : ""}
+            {h.before && h.before !== h.after ? `${h.before} → ${h.after}` : ""}
           </p>
         ))}
       </details>

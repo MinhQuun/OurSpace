@@ -1,6 +1,6 @@
 # Our Space — Build Report Index
 
-**Stage 10 IN_PROGRESS** · M07 Budget & Savings · [Báo cáo](BuildReports/Stage-10-Budget-Savings.md) · [Ma trận M07](ReviewFindings/Stage-10-P0-Gap-Audit.md). Mốc 10.01 hoàn tất local: Money Spaces, Savings Goals, đảo biến động và hợp đồng đọc M06/M04 (`0358`), PostgreSQL 17/17, Playwright desktop/mobile 52/52. Chờ commit/push 10.01.
+**Stage 10 IN_PROGRESS** · M07 Budget & Savings · [Báo cáo](BuildReports/Stage-10-Budget-Savings.md) · [Ma trận M07](ReviewFindings/Stage-10-P0-Gap-Audit.md). Đã đẩy 10.01–10.03 đến `dd3c3a46`. Đang kiểm chứng 10.04 (ngân sách, định kỳ, FX). OP-03/04 còn mở.
 
 **Stage 09 IN_PROGRESS (`OS-6B1VD9` đã có bằng chứng local M07 Savings 10.01; chờ review độc lập & Quality CI để chuyển DONE)** · [Bucket List & Goals](BuildReports/Stage-09-Bucket-List-Goals.md) · [Ma trận M06](ReviewFindings/Stage-09-P0-Gap-Audit.md). 7/8 P0 đạt đầy đủ, 14/15 task hoàn tất. `OS-6B1VD9` đã pass local S04/S08 trên `0358`. [Quality #790](https://github.com/MinhQuun/OurSpace/actions/runs/51967212895) đạt cả ba job trên `e9aae0e4`.
 
@@ -36,7 +36,7 @@ Xem [báo cáo Stage 06](BuildReports/Stage-06-Couple-Calendar.md) để tra l�
 | 07 | DONE | M03 · 13/13 Knowns tasks done; all 8 P0 families accepted. Quality #783 attempt 2 passed all 3 jobs on exact `master` SHA `9eab128b1cd001df3629e6d45acee97c90c09b27`; no Stage 07 finding remains open or pending review. [Kiểm kê P0](ReviewFindings/Stage-07-P0-Gap-Audit.md) | [Stage 07](BuildReports/Stage-07-Food-Places.md) |
 | 08 | DONE | M04 Travel & Trip Planner · 08.07 đã push `937c402c`, 34/34 E2E. [Quality #786](https://github.com/MinhQuun/OurSpace/actions/runs/51899962509) PASS cả 3 job. 12/12 task done. [Kiểm kê P0](ReviewFindings/Stage-08-P0-Gap-Audit.md) | [Stage 08](BuildReports/Stage-08-Travel-Trip-Planner.md) |
 | 09 | IN_PROGRESS | M06 · `OS-6B1VD9` đã có hợp đồng Savings M07 và đạt local S04/S08 (10.01); chờ review độc lập & Quality CI | [Stage 09](BuildReports/Stage-09-Bucket-List-Goals.md) |
-| 10 | IN_PROGRESS | M07 · 10.01 hoàn tất local (Money Spaces, Savings, M06/M04); tiếp theo 10.02 | [Stage 10](BuildReports/Stage-10-Budget-Savings.md) |
+| 10 | IN_PROGRESS | M07 · 10.01–10.03 đã đẩy, 10.04 đang kiểm chứng. Tiếp theo 10.05 báo cáo và phục hồi | [Stage 10](BuildReports/Stage-10-Budget-Savings.md) |
 | 11 | NOT_STARTED | M08  | Tạo file khi bắt đầu |
 | 12 | NOT_STARTED | M09  | Tạo file khi bắt đầu |
 | 13 | NOT_STARTED | Cross-module M10  | Tạo file khi bắt đầu |
