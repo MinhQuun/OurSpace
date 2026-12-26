@@ -1,6 +1,10 @@
 # Stage 08 · Travel & Trip Planner
 
-**Trạng thái:** `IN_PROGRESS`
+**Stage 08 DONE** · 26/12/2026 · 8/8 nhóm P0, 20/20 UC, 70/70 AC và 8/8 kịch bản §17.1 trên hai thiết bị. Knowns 12/12 task, 24/24 tiêu chí. Không còn lỗi chặn P0 hay finding M04 chờ xác minh.
+
+**Source và SHA kiểm tra** · `937c402cb4f5780cbe0893ca0084665c2ff9b180` · [Quality #786 PASS](https://github.com/MinhQuun/OurSpace/actions/runs/51899962509). Mốc tổng kết 08.08 chỉ cập nhật hồ sơ và Knowns. Dùng `git log -1 --format=%H -- Docs/BuildReports/Stage-08-Travel-Trip-Planner.md` để xem commit báo cáo, không gán kết quả CI cho commit này.
+
+
 **Mốc nền:** `eb15b8f2b1926f9862d4847e7ce89b800aa726ce` (`docs(m03): close Stage 07 Food & Places`), đã xác minh `HEAD == origin/master`.
 **Stage 07 bàn giao:** DONE (13/13 Knowns tasks done, 8/8 Stage 07 findings `VERIFIED_FIXED`, Quality #783 attempt 2 PASS trên `9eab128b1cd001df3629e6d45acee97c90c09b27`).
 **Môi trường bàn giao 08.01:** Docker containers `db` (`55432`), `storage` (`55435`), `auth` (`55433`), `mail` (`55434`), `media-export-worker` đều `healthy`.
@@ -71,7 +75,7 @@
 - Synthetic `ourspace_m04_0804c`, migrate 2 lượt, 346 bản ghi, seed và provision. Đã sửa fixture thiếu base và chọn nút hủy đúng thẻ Osaka. Playwright source-links.spec.ts 4/4 (11,4 s), `npx playwright test --config playwright.media.config.ts e2e/travel-planner/ --project=desktop --project=mobile` 16/16 (31,4 s), không skip. Quality chờ push. Tiếp theo OS-CGM4VH, OS-RB5MSZ AC2 và OS-C8DPNT, sau đó OS-PNGPKG.
 - Trước commit, mở rộng lọc lịch sử cho cả truy vấn không truyền view và view cũ. Chạy lại `python scripts/integration_db.py -k test_m04_sources -k test_m04_trip_lifecycle` 4/4 (42,659 s), migrate hai lượt trên `ourspace_m04_0804d`, Playwright source-links.spec.ts 4/4 (11,3 s).
 - Source `94f6120e9102635b1115892f5e5d5350f1869568` đã đối chiếu format D.1.2 và kiểm tra 21 file staged, không phát hiện secret.
-- Đã push fast-forward và xác minh HEAD = origin/master `94f6120e9102635b1115892f5e5d5350f1869568`. [Quality #784](https://github.com/MinhQuun/OurSpace/actions/runs/51865446204) attempt 1, workflow_dispatch master qua ego-browser. Đã đối chiếu link commit đủ SHA. application và postgres đang chạy, verify chờ.
+- Đã push fast-forward và xác minh HEAD = origin/master `94f6120e9102635b1115892f5e5d5350f1869568`. [Quality #784](https://github.com/MinhQuun/OurSpace/actions/runs/51865446204) attempt 1, workflow_dispatch master qua ego-browser. Đã đối chiếu link commit đủ SHA. Kết quả ghi ở 08.05b.
 
 ### 08.05a · Kỷ niệm và Recap
 
@@ -124,3 +128,27 @@
 - `npx playwright test --config playwright.media.config.ts e2e/travel-planner/itinerary-collaboration.spec.ts e2e/travel-planner/trips-lifecycle.spec.ts --project=mobile --grep="Itinerary supports|Quick Dream|Destination and day forms" --repeat-each=4 --max-failures=1` 12/12 (40,1 s). Đối chiếu created_at trên DB thử `ourspace_m04_0807a` gồm cả lượt đầu chạy riêng, ghi nhận một Trip có Walk 1 trước Walk 0 và bốn Trip theo thứ tự ngược lại.
 - Tạo mới `ourspace_m04_0807final`, migrate hai lượt (349 bản ghi), seed và provision runtime. `npx playwright test --config playwright.media.config.ts e2e/travel-planner/ e2e/food-places/trip-expense.spec.ts e2e/couple-calendar/source-links.spec.ts --project=desktop --project=mobile` đạt 34/34 (1,3 phút), 0 fail, 0 skip. Mỗi thiết bị chạy 12 M04, 1 M03 và 4 M05. Tự rà soát diff 08.07 và kiểm tra lại lưu ý 5 của review độc lập 08.06. OS-PNGPKG AC2 chờ Quality.
 - `python scripts/integration_db.py -k test_m04_ -k test_m03_trip_and_expense_references -k test_m05_source_schedule_sync -k test_m05_add_to_calendar` 16/16 (255,236 s), 0 fail và 0 skip.
+- Source `937c402cb4f5780cbe0893ca0084665c2ff9b180` đã đối chiếu format D.1.2 và kiểm tra 11 file staged, không phát hiện secret.
+- Đã push fast-forward và xác minh HEAD = origin/master `937c402cb4f5780cbe0893ca0084665c2ff9b180`. Tại thời điểm push chưa chạy Quality.
+- [Quality #786 attempt 1](https://github.com/MinhQuun/OurSpace/actions/runs/51899962509/attempts/1) đã dispatch thủ công bằng ego-browser trên master. SHA `937c402cb4f5780cbe0893ca0084665c2ff9b180` khớp cả liên kết commit của run và truy vấn workflow_dispatch theo SHA. Kết quả bên dưới.
+
+### Gate cuối 08.07
+
+[Quality #786](https://github.com/MinhQuun/OurSpace/actions/runs/51899962509) lần 1 **PASS**, 16 phút 7 giây, `master` tại `937c402cb4f5780cbe0893ca0084665c2ff9b180`. Đã đối chiếu SHA trong log checkout của cả application và postgres. Không sử dụng kết quả trên #784 hoặc #785 để xác nhận bản sửa.
+
+| Job | Kết quả | Bằng chứng |
+| --- | --- | --- |
+| [application](https://github.com/MinhQuun/OurSpace/actions/runs/51899962509/job/160460917058) | PASS 41/41 bước · 15 phút 56 giây | Lint, typecheck, 383 unit, 18 requirements, audit, build 134 route. Bước 29 chạy `npx playwright test --config playwright.media.config.ts e2e/travel-planner/ --project=desktop --project=mobile`, 24/24 (44,5 s), 0 fail và 0 skip. |
+| [postgres](https://github.com/MinhQuun/OurSpace/actions/runs/51899962509/job/160460917331) | PASS 15/15 bước · 14 phút 59 giây | Migrate và seed. `npm run test:db` 174/174 trong 850,671 s, trong đó 13 ca M04. Thêm 3/3 giao dịch Secret Surprise (4,811 s). Không chạy trùng toàn bộ test:db local theo chỉ dẫn tối ưu thời gian, đã kiểm tra riêng 16 ca liên quan local. |
+| [verify](https://github.com/MinhQuun/OurSpace/actions/runs/51899962509/job/160466358265) | PASS 3/3 bước | Hai điều kiện kiểm tra application và postgres đều trả success. |
+
+- M01 Photobook 32 pass, 2 skip là hai bản desktop và mobile của bài thử truyền mã lỗi. Bước riêng chạy có chủ đích, xác nhận runner trả mã khác 0. Không bỏ bài Travel.
+- `python scripts/audit_repository.py` local 7.243 blob trước commit, 0 phát hiện. Quét theo lô cả lịch sử và index trước commit 7.254 blob, 0 phát hiện. Ba mục nhị phân cần xem thủ công đều là tài liệu tham chiếu lịch sử không thay đổi ở mốc này. CI quét lịch sử checkout, 0 phát hiện.
+- Cảnh báo phụ thuộc ngoài phạm vi sửa M04. Log npm ci trên toàn bộ cây phụ thuộc báo 1 low, 1 moderate, 1 critical. `npm audit --omit=dev --audit-level=high` đạt ngưỡng của workflow và báo 1 moderate ở semver. Không thay dependency hay hạ ngưỡng kiểm tra.
+- Review độc lập ACCEPT ở `6157f636`, REV-0073 và REV-0074 VERIFIED_FIXED. Phần thay đổi 08.07 đã tự rà soát và kiểm thử lại. Xem [hồ sơ](../ReviewFindings/History/2026-12-26.md) và [đối chiếu 20 UC, 70 AC, 8 kịch bản](../ReviewFindings/Stage-08-P0-Gap-Audit.md).
+
+### 08.08 · Tổng kết
+
+- Đối chiếu lại 12 task Stage08 qua Knowns, bao gồm lịch sử. OS-PNGPKG đã đóng sau khi kiểm tra từng job. Tổng 24/24 tiêu chí, không còn task Stage 08 mở. Không tạo thêm task trùng hai ca mobile.
+- [Ma trận nghiệm thu](../ReviewFindings/Stage-08-P0-Gap-Audit.md) ghi kết quả 20 UC và 70 AC, 22 quyết định, 18 màn hình, phạm vi BR/EX và bằng chứng 8 kịch bản. Không có phụ thuộc chặn P0. M07 dùng giao dịch thực trong DB synthetic, đa tiền tệ tách theo đơn vị. Không giả lập Goal M06 hoặc nội dung M08.
+- Dừng tại Stage 08. Không triển khai production.

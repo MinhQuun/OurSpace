@@ -1,6 +1,8 @@
 # OUR SPACE — INDEPENDENT REVIEW FINDINGS
 
-## 26/12/2026 · Stage 08 REVIEW ACCEPTED (Chờ Quality CI exact-SHA)
+## 26/12/2026 · Stage 08 REVIEW ACCEPTED · Quality PASS
+
+[Quality #786](https://github.com/MinhQuun/OurSpace/actions/runs/51899962509) trên `937c402c` đạt cả 3 job. Travel qua 24/24, PostgreSQL qua 174/174. Không còn finding Stage 08 cần xác minh.
 
 08.07 đã xử lý lưu ý 5 và hai lỗi mobile của #785. [Kết quả hồi quy](ReviewFindings/History/2026-12-26.md#kiểm-tra-lại-sau-quality-785). Kết luận độc lập dưới đây áp dụng cho mốc 08.06.
 
@@ -10,7 +12,7 @@ REV-0074 · HIGH · **VERIFIED_FIXED** · Số Event riêng và trạng thái bo
 
 REV-0073 · HIGH · **VERIFIED_FIXED** · Tên/ID/địa chỉ/tọa độ Place Private không còn lộ qua tiêu đề Activity, `add_place_stop`, `ActivityEditor`, `duplicate_trip`, `recap`, `export_trip` hay tìm kiếm thư viện. [Hồ sơ](ReviewFindings/History/2026-12-25.md#rev-0073) · [Kiểm kê M04](ReviewFindings/Stage-08-P0-Gap-Audit.md).
 
-Ghi nhận thêm 2 lưu ý hardening mức `MEDIUM` và 5 lưu ý `LOW` không chặn gate Stage 08 để xử lý ở đợt bảo trì kế tiếp (không còn finding Stage 08 nào `OPEN` hoặc `FIXED_PENDING_REVIEW`). Chi tiết tại [Hồ sơ ngày 26/12](ReviewFindings/History/2026-12-26.md).
+Sau khi xử lý lưu ý 5, còn 2 đề xuất bảo trì mức `MEDIUM` và 4 mức `LOW` không chặn gate. Chi tiết tại [Hồ sơ ngày 26/12](ReviewFindings/History/2026-12-26.md).
 
 ## 25/12/2026 · Stage 07 DONE
 
