@@ -119,6 +119,57 @@ export function BucketWorkspace() {
       window.removeEventListener("beforeunload", warn);
     };
   }, []);
+  // Only refresh the read-only projection. Never adopt a newer version under
+  // an open form: its next write must still detect concurrent edits.
+  const linked = items.some((row) => row.goal?.method === "linked");
+  useEffect(() => {
+    if (!linked) return;
+    let sequence = 0;
+    const refresh = async () => {
+      const ticket = ++sequence;
+      if (saving.current) return;
+      const redact = (row: Item) =>
+        row.goal?.method === "linked"
+          ? { ...row, goal: { ...row.goal, linked: null, ready: false } }
+          : row;
+      setItems((rows) => rows.map(redact));
+      setSelected((row) => row && redact(row));
+      if (!navigator.onLine || document.hidden) return;
+      try {
+        const rows = new Map((await read()).map((row) => [row.id, row]));
+        if (ticket !== sequence || saving.current) return;
+        function project(row: Item) {
+          const fresh = rows.get(row.id);
+          if (
+            row.goal?.method !== "linked" ||
+            !fresh?.goal ||
+            fresh.version !== row.version
+          )
+            return row;
+          return {
+            ...row,
+            goal: {
+              ...row.goal,
+              linked: fresh.goal.linked,
+              ready: fresh.goal.ready,
+            },
+          };
+        }
+        setItems((current) => current.map(project));
+        setSelected((row) => row && project(row));
+      } catch {
+        // The unavailable state replaces the previous value until the next read.
+      }
+    };
+    const events = ["online", "offline", "focus", "pageshow"];
+    for (const event of events) window.addEventListener(event, refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      sequence++;
+      for (const event of events) window.removeEventListener(event, refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [linked]);
   function leave() {
     if (dirty.current && !confirm("Bỏ thay đổi chưa lưu?")) return false;
     dirty.current = false;
@@ -184,7 +235,12 @@ export function BucketWorkspace() {
       pending.current = { json: "", commandId: "" };
       setItems(all);
       show(item);
-      setNotice("Đã lưu");
+      const unsynced = Object.values(item?.calendar ?? {}).some(
+        (link) => link.state !== "synced",
+      );
+      setNotice(
+        unsynced ? "Đã lưu mục tiêu. Kiểm tra liên kết lịch." : "Đã lưu",
+      );
       return true;
     } catch (reason) {
       setError(

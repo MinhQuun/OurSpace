@@ -30,6 +30,7 @@ export type Item = {
   timeframe: string;
   kind: keyof typeof kinds;
   goal?: Goal;
+  calendar?: Record<string, import("./goals/calendar").CalendarLink>;
   sourceIds?: string[];
   achievements?: Achievement[];
   status: keyof typeof statuses | null;

@@ -384,3 +384,93 @@ class BucketListTests(TravelCase):
         self.action('achievement.create', goal, achievedOn='2026-03-05', title='Lần hai')
         self.action('trash', goal)
         self.assertEqual(self.item(wish)['status'], 'fulfilled')
+
+    def test_m06_linked_place_visits_and_trip(self):
+        places = [self.place_write('place', name=name, categories=['cafe'], tags=[], details={})
+                  for name in ('P1', 'P2')]
+        visits = [self.place_write('visit', place=p, date='2026-12-01') for p in places + places[:1]]
+        self.place_write('visit', place=places[1], date='2025-12-01')
+        fields = dict(title='Nguồn', method='linked', target=3, activate=True)
+        period = {'from': '2026-01-01', 'until': '2026-12-31'}
+        distinct, total = [self.change('goal.create', **fields, **period, metric=metric)
+                           for metric in ('places', 'visits')]
+        def value(target):
+            return self.item(target)['goal']['linked']['value']
+        self.assertEqual((value(distinct), value(total)), (2, 3))
+        self.place_write('visit.delete', id=visits[2], version=1, confirmed=True)
+        self.assertEqual((value(distinct), value(total)), (2, 2))
+        self.deny(self.action, 'goal.confirm', total)
+        self.action('goal.edit', total, **fields, metric='visits', participant='owner',
+                    sourceId=places[0], acceptChange=True)
+        self.assertEqual(value(total), 1)
+        self.share(total)
+        self.assertTrue(self.item(total, 'b')['goal']['linked']['unavailable'])
+        self.assertNotIn(places[0], json.dumps(self.item(total, 'b')))
+        self.assertEqual(self.items('b', view='sources', kind='place'), [])
+        self.deny(self.change, 'goal.create', 'b', **fields, metric='places', sourceId=places[0])
+        self.place_write('place.trash', id=places[0], version=1, confirmed=True)
+        self.assertNotIn('value', self.item(total)['goal']['linked'])
+        self.assertEqual(value(distinct), 1)
+
+        trip = self.write('trip.create', title='Hidden journey', status='planning',
+                          dateCertainty='confirmed', startDate='2026-01-01', endDate='2026-01-02')
+        self.deny(self.change, 'goal.create', **fields, metric='trip')
+        self.deny(self.change, 'goal.create', **fields, metric='trip', sourceId=places[1])
+        goal = self.change('goal.create', **fields, metric='trip', sourceId=trip)
+        self.assertEqual(value(goal), 0)
+        self.write('trip.status', id=trip, version=1, status='completed', confirmed=True)
+        self.assertEqual(value(goal), 1)
+        self.assertEqual(self.item(goal)['goal']['state'], 'active')
+        self.share(goal)
+        unavailable = self.item(goal, 'b')
+        self.assertFalse(unavailable['goal']['ready'])
+        self.assertNotIn(trip, json.dumps(unavailable))
+        self.assertNotIn('Hidden journey', json.dumps(unavailable))
+        self.deny(self.action, 'goal.confirm', goal, 'b')
+        self.action('goal.confirm', goal)
+        self.assertEqual(self.item(goal)['goal']['state'], 'completed')
+
+    def test_m06_calendar_deadline_sync_and_unlink(self):
+        fields = dict(method='outcome', title='Private target', criteria='Ready',
+                      activate=True, deadline='2027-01-01')
+        goal = self.change('goal.create', **fields)
+        cmd = key()
+        def link():
+            return self.item(goal)['calendar'][goal]
+        def edit(day):
+            self.action('goal.edit', goal, **{**fields, 'deadline': day})
+        for _ in range(2):
+            self.change('calendar.add', cmd=cmd, id=goal, version=1)
+        event = link()['id']
+        self.deny(self.action, 'calendar.add', goal)
+        for day in ['2027-01-02', '2027-01-03']:
+            edit(day)
+            self.assertEqual((link()['id'], link()['date'], link()['state']), (event, day, 'synced'))
+        self.assertEqual(self.query(f"SELECT count(*) FROM couple_calendar.events WHERE owner_id='{self.a}'"), '1')
+        self.share(goal)
+        self.assertNotIn(event, json.dumps(self.item(goal, 'b')))
+        self.deny(self.action, 'calendar.unlink', goal, 'b')
+        self.query(f"""SELECT app_internal.edit_calendar_event(repeat('a',64),'{key()}','{event}',3,
+          'Renamed','personal',NULL,true,'2027-02-01'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'{{}}'::jsonb)""")
+        self.assertEqual(link()['state'], 'conflict')
+        edit('2027-01-04')
+        self.assertEqual(link()['state'], 'pending')
+        self.assertEqual(link()['date'], '2027-02-01')
+        self.deny(self.action, 'calendar.retry', goal, eventVersion=3)
+        self.action('calendar.retry', goal, eventVersion=4)
+        self.assertEqual(link()['date'], '2027-01-04')
+        self.assertEqual(self.query(f"SELECT title FROM couple_calendar.events WHERE id='{event}'"), 'Renamed')
+        self.action('milestone.create', goal, title='Mốc', due='2027-01-01')
+        mid = self.item(goal)['goal']['milestones'][0]['id']
+        self.action('calendar.add', goal, milestone=mid)
+        self.action('milestone.edit', goal, milestone=mid, title='Mốc', due='2027-01-02')
+        self.assertEqual(self.item(goal)['calendar'][mid]['date'], '2027-01-02')
+        self.action('calendar.unlink', goal, milestone=mid)
+        self.assertEqual(self.query(f"SELECT count(*) FROM couple_calendar.events WHERE owner_id='{self.a}'"), '2')
+        self.query(f"SELECT app_internal.trash_calendar_event(repeat('a',64),'{key()}','{event}',5,'event',true)")
+        self.assertEqual(link(), {'state':'unavailable'})
+        self.assertEqual(self.item(goal)['goal']['deadline_date'], '2027-01-04')
+        self.action('calendar.unlink', goal)
+        self.assertEqual(self.item(goal)['calendar'], {})
+        edit(None)
+        self.deny(self.action, 'calendar.add', goal)
