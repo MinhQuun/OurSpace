@@ -154,13 +154,62 @@ test("M07 real expense stays private and separate from the trip budget", async (
       p.on("dialog", (d) => d.accept());
       await expense.getByRole("button").click();
       await expect(p.getByText(/Còn lại 32.75/)).toBeVisible();
+
+      // Link same USD expense to an activity -> single-count stays 12.25; add JPY expense -> separate currency totals
+      const actRes = await postTrip(p, {
+        op: "activity.save",
+        tripId: id,
+        title: "Ga tàu trung tâm",
+      });
+      expect(actRes.status()).toBe(200);
+      const actId = ((await actRes.json()) as { id: string }).id;
+      const prepData = await (
+        await p.request.get(`${origin}/api/trips?view=preparation&id=${id}`)
+      ).json();
+      const usdExpenseId = prepData.budget.actual[0].id as string;
+      expect(
+        (
+          await postTrip(p, {
+            op: "expense.link",
+            tripId: id,
+            source: actId,
+            expense: usdExpenseId,
+            confirmed: true,
+          })
+        ).status(),
+      ).toBe(200);
+      expect(
+        (
+          await postTrip(p, {
+            op: "expense.create",
+            tripId: id,
+            source: id,
+            title: "Suica JPY",
+            amount: "1500",
+            currency: "JPY",
+            date: "2026-10-10",
+            payer: "self",
+            confirmed: true,
+          })
+        ).status(),
+      ).toBe(200);
+      await p.getByRole("button", { name: "Làm mới", exact: true }).click();
+      await expect(p.getByText(/USD · Dự kiến 45\.00 · Đã chi 12\.25 · Còn lại 32\.75/)).toBeVisible();
+      await expect(p.getByText(/JPY · Dự kiến 0 · Đã chi 1500\.00 · Còn lại -1500\.00/)).toBeVisible();
     } else {
       await expect(p.getByText(/Còn lại 45/)).toBeVisible();
       await expect(p.locator("body")).not.toContainText("Vé bí mật");
+      await expect(p.locator("body")).not.toContainText("Suica JPY");
     }
   }
-  await page.getByRole("button", { name: "Gỡ liên kết" }).click();
+  const usdCard = page.locator("article").filter({ hasText: "Vé bí mật" });
+  await expect(usdCard.getByRole("button", { name: "Gỡ liên kết" })).toHaveCount(2);
+  await usdCard.getByRole("button", { name: "Gỡ liên kết" }).first().click();
+  await expect(usdCard.getByRole("button", { name: "Gỡ liên kết" })).toHaveCount(1);
+  await expect(page.getByText(/Còn lại 32\.75/)).toBeVisible();
+  await usdCard.getByRole("button", { name: "Gỡ liên kết" }).first().click();
   await expect(page.getByText(/Còn lại 45/)).toBeVisible();
+  await page.getByLabel("Khoản chi đã có").selectOption({ label: "Vé bí mật · 12.25 USD" });
   await page.getByRole("button", { name: "Liên kết khoản chi" }).click();
-  await expect(page.getByText(/Còn lại 32.75/)).toBeVisible();
+  await expect(page.getByText(/Còn lại 32\.75/)).toBeVisible();
 });

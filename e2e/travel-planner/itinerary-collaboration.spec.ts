@@ -179,12 +179,41 @@ test("Itinerary supports Place Picker, TZ display, reorder, A/B collaboration, c
   ).toMatchObject({ dayId: detail.days[1].id, notes: "Notes 0" });
 
   // B has a stale draft. A commits a change while B is offline.
+  // First verify independent field merge on Walk 1: A edits title, B edits notes from same base.
+  const mergeBase = (await read()).activities.find(
+    (x: { title: string }) => x.title === "Walk 1",
+  );
+  const mergeSaves = await Promise.all([
+    postTrip(page, {
+      op: "activity.save",
+      tripId,
+      id: mergeBase.id,
+      base: mergeBase,
+      title: "Walk 1 renamed",
+      notes: mergeBase.notes,
+    }),
+    postTrip(pair.other, {
+      op: "activity.save",
+      tripId,
+      id: mergeBase.id,
+      base: mergeBase,
+      title: mergeBase.title,
+      notes: "Notes merged by B",
+    }),
+  ]);
+  for (const res of mergeSaves) expect(res.status()).toBe(200);
+  const afterMerge = (await read()).activities.find(
+    (x: { id: string }) => x.id === mergeBase.id,
+  );
+  expect(afterMerge.title).toBe("Walk 1 renamed");
+  expect(afterMerge.notes).toBe("Notes merged by B");
+
   await pair.other.getByRole("button", { name: "Tải lại lịch trình" }).click();
-  const walk = pair.other.locator("article").filter({ hasText: "Walk 1" });
+  const walk = pair.other.locator("article").filter({ hasText: "Walk 1 renamed" });
   await walk.getByRole("button", { name: "Sửa", exact: true }).click();
   await pair.other.getByLabel("Ghi chú hoạt động").fill("B offline");
   const current = (await read()).activities.find(
-    (x: { title: string }) => x.title === "Walk 1",
+    (x: { title: string }) => x.title === "Walk 1 renamed",
   );
   await pair.other.context().setOffline(true);
   await pair.other.getByRole("button", { name: "Lưu hoạt động" }).click();

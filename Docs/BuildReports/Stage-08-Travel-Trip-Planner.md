@@ -90,3 +90,24 @@
 - `python scripts/integration_db.py -k test_m04_recovery -k test_m04_trip_document -k test_m04_trip_lifecycle -k test_m05_event_trash_restore -k test_m03_trip_and_expense_references` 5/5 (74,133 s). Sau sửa fixture Completed và cú pháp hàm lọc, DR dùng pg_dump -Fc và pg_restore --exit-on-error vào DB synthetic trống. Đối chiếu trực tiếp JSON hai tài khoản, version, khóa đối tượng và hash tài liệu, các ID nguồn, giữ riêng tư và thử mất Place. Dump DB không chứa bytes Storage.
 - `ourspace_m04_0805f` mới, migrate hai lượt 348 bản ghi, seed và provision. `npm run lint`, `npm run typecheck`, `npm test` 383/383 (3,70 s), `npm run test:requirements` 18/18 (1,349 s), `npm run build` 134 routes (13,93 s). Playwright logistics và recovery desktop/mobile 4/4 (14,8 s) kiểm tra cả byte tệp thật trước/sau khôi phục, cleanup trên loopback, quyền URL và giới hạn dữ liệu JSON. `npx playwright test --config playwright.media.config.ts e2e/travel-planner/ --project=desktop --project=mobile` 20/20 (42,2 s), không skip.
 - Tự rà soát, 9/12 done. OS-C8DPNT, OS-RB5MSZ in-review chờ Quality và review độc lập. REV-0073/74 chờ xác minh. Tiếp theo OS-PNGPKG, bổ sung chứng cứ Dream → Full, nhiều điểm đến, nhân bản và mất kết nối.
+- Source `865cdc4f699f6829cc9f01ea929fcac3740e6b36` đã đối chiếu format D.1.2 và kiểm tra 18 file staged, không phát hiện secret.
+- Đã xác minh push fast-forward `HEAD == origin/master == 865cdc4f699f6829cc9f01ea929fcac3740e6b36`.
+
+### 08.06 · Nhân bản Trip đầy đủ, sắp xếp điểm đến, chặn ghi sau hủy/lưu trữ và 8 kịch bản §17.1
+
+- **Migration:** `db/migrations/0348_travel_planner_duplicate_and_lifecycle_guards.sql` (không sửa `0341..0347`):
+  - `travel_planner.duplicate_trip`: hỗ trợ tùy chọn `copyDestinations`, `copyItinerary` (tương thích ngược `copyDays`), `copyChecklists` (reset `is_done=false`, `assignee_id=NULL`, `due_date=NULL`, `related_id=NULL`, bỏ qua mục đã xóa mềm), `copyNotes`. Luôn khởi tạo bản sao `Private`, `planning`, `unknown` date, `status='planned'`, bỏ toàn bộ giờ/liên kết ngoài/participants trên Activity, loại trừ `services`, `documents`, `private_reference`, `activity_visit_links`, `event_source_links`, `expense_sources`, `media_usage_links` và `memory_links`, lọc `place_id` theo quyền hiện tại.
+  - `travel_planner.reorder_destinations`: kiểm tra `version`, chặn khi `cancelled`/`is_archived`, kiểm tra danh sách UUID khác rỗng/phân biệt thuộc Trip, đánh lại `position` liên tục và nối tiếp phần còn lại.
+  - Chặn `trip.save`, `trip.reschedule`, `destination.save`, `destination.delete`, `destination.reorder`, `day.save` với `40001` khi Trip `cancelled` hoặc `is_archived`; chặn `trip.status` khi `is_archived` (giữ idempotent replay cho lệnh đã ghi receipt).
+- **UI:** thêm `src/modules/travel-planner/trip/duplicate-dialog.tsx`; nối vào `TripsHomeLibrary` và `TripWorkspace`; thêm nút sắp xếp `"Lên"`/`"Xuống"` điểm đến (`<ol>`), khóa nút/form sửa khi `cancelled` hoặc `is_archived` (vẫn cho mở lại Trip đã `cancelled` khi chưa lưu trữ).
+- **Kiểm thử trước commit `08.06`:**
+  - `npm run lint`: PASS (0 lỗi, 0 cảnh báo); ESLint tập trung sau sửa test: PASS.
+  - `npm run typecheck`: PASS.
+  - `npm test`: PASS `62/62` tệp, `383/383` ca (`5,40s`).
+  - `npm run test:requirements`: PASS `18/18` (`1,172s`).
+  - `python scripts/audit_repository.py`: PASS (`7.218` blobs lịch sử, `0` findings).
+  - `npm run build`: PASS (`134/134` routes, `20s`).
+  - `python scripts/integration_db.py -k test_m04_ -k test_m03_trip_and_expense_references -k test_m05_source_schedule_sync -k test_m05_add_to_calendar`: PASS `16/16` (`255,209s`).
+  - DB synthetic mới `ourspace_m04_0806b`: migrate 2 lượt (`349` bản ghi), seed, provision runtime, Storage `trip-documents`.
+  - Sau khi bổ sung `pg_advisory_xact_lock` trước bước kiểm tra `command_receipts` ở guard `0348`: `python scripts/integration_db.py -k test_m04_trip_lifecycle -k test_m04_dream_to_full_plan` PASS `2/2`; lượt chạy liền mạch Playwright E2E `e2e/travel-planner/ e2e/food-places/trip-expense.spec.ts e2e/couple-calendar/source-links.spec.ts --project=desktop --project=mobile`: PASS **`32/32` (`1,3m`)**, `0` fail, `0` skip (gồm `22` ca M04 + `2` ca M03 + `8` ca M05 trên Desktop Chrome & Pixel 7).
+- **Bước tiếp theo:** review độc lập (`research` subagent) toàn bộ `08.01..08.06` gồm `REV-0073`, `REV-0074`, chạy gate cuối local (gồm full `npm run test:db`), đồng bộ 70 AC trong `Stage-08-P0-Gap-Audit.md`, kích hoạt và xác minh `Quality gates` PASS trên exact SHA.

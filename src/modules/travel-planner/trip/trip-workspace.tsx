@@ -21,6 +21,7 @@ import { PreparationPanel } from "../preparation/preparation-panel";
 import { LogisticsPanel } from "../logistics/logistics-panel";
 import { ItineraryPlanner } from "../itinerary/itinerary-planner";
 import { RouteStopsPanel } from "../itinerary/route-stops";
+import { DuplicateTripDialog } from "./duplicate-dialog";
 import { PermissionsPanel } from "./permissions-panel";
 import { RescheduleDialog } from "./reschedule-dialog";
 import { TripEditor } from "./trip-editor";
@@ -52,6 +53,7 @@ export function TripWorkspace({ tripId }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [showReschedule, setShowReschedule] = useState(false);
+  const [showDuplicate, setShowDuplicate] = useState(false);
 
   const [destName, setDestName] = useState("");
   const [destCountry, setDestCountry] = useState("");
@@ -195,27 +197,22 @@ export function TripWorkspace({ tripId }: Props) {
     }
   }
 
-  async function handleDuplicate() {
+  async function moveDestination(index: number, delta: -1 | 1) {
     if (!trip) return;
-    setError(null);
-    try {
-      const res = await tripsRequest<{ id: string }>(
-        {},
-        {
-          commandId: newCommandId(),
-          op: "trip.duplicate",
-          id: trip.id,
-          copyDestinations: true,
-          copyDays: true,
-          copyNotes: true,
-        },
-      );
-      router.push(`/trips/${res.id}`);
-    } catch (err) {
-      setError(
-        err instanceof TripApiError ? err.message : "Không thể nhân bản.",
-      );
-    }
+    const targetIndex = index + delta;
+    if (targetIndex < 0 || targetIndex >= trip.destinations.length) return;
+    const next = [...trip.destinations];
+    const [moved] = next.splice(index, 1);
+    next.splice(targetIndex, 0, moved);
+    await runAction(
+      {
+        op: "destination.reorder",
+        id: trip.id,
+        version: trip.version,
+        ids: next.map((d) => d.id),
+      },
+      "Đã cập nhật thứ tự điểm đến.",
+    );
   }
 
   if (loading && !trip) {
@@ -240,6 +237,8 @@ export function TripWorkspace({ tripId }: Props) {
   }
 
   const editable = canEditTrip(trip);
+  const activeEditable =
+    editable && !trip.isArchived && trip.status !== "cancelled";
   const ownerEditable = canManageTripOwner(trip);
 
   return (
@@ -273,7 +272,7 @@ export function TripWorkspace({ tripId }: Props) {
           </div>
         </div>
         <div className={styles.actions}>
-          {editable && (
+          {activeEditable && (
             <>
               <button
                 type="button"
@@ -294,7 +293,7 @@ export function TripWorkspace({ tripId }: Props) {
           <button
             type="button"
             className={styles.btn}
-            onClick={handleDuplicate}
+            onClick={() => setShowDuplicate(true)}
           >
             Nhân bản
           </button>
@@ -343,7 +342,7 @@ export function TripWorkspace({ tripId }: Props) {
         </div>
       )}
 
-      {editing && editable && (
+      {editing && activeEditable && (
         <TripEditor
           mode="edit"
           initial={trip}
@@ -356,7 +355,7 @@ export function TripWorkspace({ tripId }: Props) {
         />
       )}
 
-      {showReschedule && editable && (
+      {showReschedule && activeEditable && (
         <RescheduleDialog
           trip={trip}
           onApplied={() => {
@@ -367,6 +366,18 @@ export function TripWorkspace({ tripId }: Props) {
             loadTrip();
           }}
           onClose={() => setShowReschedule(false)}
+        />
+      )}
+
+      {showDuplicate && (
+        <DuplicateTripDialog
+          tripId={trip.id}
+          tripTitle={trip.title}
+          onDuplicated={(newId) => {
+            setShowDuplicate(false);
+            router.push(`/trips/${newId}`);
+          }}
+          onClose={() => setShowDuplicate(false)}
         />
       )}
 
@@ -422,7 +433,7 @@ export function TripWorkspace({ tripId }: Props) {
                 </div>
               </div>
             </div>
-            {editable && (
+            {editable && !trip.isArchived && (
               <label className={styles.field}>
                 <span>
                   Chuyển trạng thái (thủ công, không tự đổi theo ngày)
@@ -441,6 +452,12 @@ export function TripWorkspace({ tripId }: Props) {
                 </select>
               </label>
             )}
+            {editable && trip.isArchived && (
+              <p className={styles.muted}>
+                Chuyến đi đang lưu trữ. Bỏ lưu trữ để chỉnh sửa hoặc đổi trạng
+                thái.
+              </p>
+            )}
           </section>
 
           <section className={styles.card}>
@@ -448,35 +465,59 @@ export function TripWorkspace({ tripId }: Props) {
             {trip.destinations.length === 0 ? (
               <p className={styles.muted}>Chưa thêm điểm đến.</p>
             ) : (
-              <ul>
-                {trip.destinations.map((d) => (
-                  <li key={d.id}>
-                    <strong>{d.name}</strong>
-                    {d.country ? `, ${d.country}` : ""}
-                    {editable && (
-                      <button
-                        type="button"
-                        className={styles.btn}
-                        onClick={() =>
-                          runAction(
-                            {
-                              op: "destination.delete",
-                              id: trip.id,
-                              version: trip.version,
-                              destinationId: d.id,
-                            },
-                            "Đã gỡ điểm đến.",
-                          )
-                        }
-                      >
-                        Gỡ
-                      </button>
-                    )}
+              <ol>
+                {trip.destinations.map((d, idx) => (
+                  <li key={d.id} className={styles.listItem}>
+                    <div className={styles.actions}>
+                      <span>
+                        <strong>{d.name}</strong>
+                        {d.country ? `, ${d.country}` : ""}
+                      </span>
+                      {activeEditable && (
+                        <>
+                          <button
+                            type="button"
+                            className={styles.btn}
+                            aria-label={`Chuyển ${d.name} lên`}
+                            disabled={idx === 0}
+                            onClick={() => moveDestination(idx, -1)}
+                          >
+                            Lên
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.btn}
+                            aria-label={`Chuyển ${d.name} xuống`}
+                            disabled={idx === trip.destinations.length - 1}
+                            onClick={() => moveDestination(idx, 1)}
+                          >
+                            Xuống
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.btn}
+                            onClick={() =>
+                              runAction(
+                                {
+                                  op: "destination.delete",
+                                  id: trip.id,
+                                  version: trip.version,
+                                  destinationId: d.id,
+                                },
+                                "Đã gỡ điểm đến.",
+                              )
+                            }
+                          >
+                            Gỡ
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </li>
                 ))}
-              </ul>
+              </ol>
             )}
-            {editable && (
+            {activeEditable && (
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -538,7 +579,7 @@ export function TripWorkspace({ tripId }: Props) {
                 ))}
               </ul>
             )}
-            {editable && (
+            {activeEditable && (
               <form
                 onSubmit={(e) => {
                   e.preventDefault();

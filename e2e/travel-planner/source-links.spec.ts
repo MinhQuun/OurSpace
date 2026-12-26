@@ -95,6 +95,10 @@ test("Trip dates, booking, partial calendar conflict and retry keep the original
   await page.getByLabel(/Tôi hiểu thay đổi này/).check();
   await page.getByRole("button", { name: "Xác nhận dời ngày" }).click();
   await expect(page.getByText("2027-04-03 → 2027-04-04")).toBeVisible();
+  await page.getByRole("tab", { name: "Đặt chỗ & tài liệu" }).click();
+  await expect(
+    page.getByText("Cần kiểm tra lại với nhà cung cấp"),
+  ).toBeVisible();
   await page.getByRole("tab", { name: "Lịch chuyến đi" }).click();
   await expect(page.getByText(/Giờ trên Lịch đã đổi/)).toBeVisible();
   expect((await events()).map((e) => e.start)).toEqual([
