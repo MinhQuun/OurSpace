@@ -1,6 +1,6 @@
 # Stage 09 · M06 Bucket List & Goals
 
-**IN_PROGRESS** · [Ma trận nghiệm thu](../ReviewFindings/Stage-09-P0-Gap-Audit.md) · 6/8 nhóm P0 có bằng chứng local, 9/12 task hoàn tất, chưa review độc lập. Chỉ dùng dữ liệu synthetic. Không chuyển stage.
+**IN_PROGRESS** · [Ma trận nghiệm thu](../ReviewFindings/Stage-09-P0-Gap-Audit.md) · 7/8 nhóm P0 có bằng chứng local (P0-M06-06 còn chờ Savings M07), 10/12 task hoàn tất, tiếp theo 09.07 review độc lập & Quality CI. Chỉ dùng dữ liệu synthetic. Không chuyển stage.
 
 ## 09.00 · Bàn giao và phạm vi
 
@@ -65,3 +65,17 @@ OS-3601EV · D16 · P0-M06-07 · AC-M06-51–54,60 · S01.
 - `python -X utf8 scripts/integration_db.py -k test_m06 -k test_m05_cross_module_contracts -k test_m02_media_usage_links` đạt 11/11 (187,807 s), gồm 9 ca M06 (có `test_m06_board_acl_evidence_and_reveal`), M02 usage links và M05 contracts. Không bỏ qua ca nào.
 - `npx playwright test --config playwright.media.config.ts e2e/bucket-list/ e2e/couple-calendar/contracts.spec.ts --project=desktop --project=mobile --reporter=list` trên `ourspace_m06_0905a` đạt 40/40 (64,3 s; 20 desktop + 20 mobile, 0 fail, 0 skip), gồm S01, phím tắt, M01/M08 reveal/revoke và 2 ca `contracts.spec.ts`.
 - Tự rà soát. Đóng `OS-3601EV` (9/12 task done). Còn 3 task: `OS-W8E6A7` (09.06), `OS-6B1VD9` (blocked bởi M07), `OS-A6VQPF` (09.07 review & Quality). Tiếp theo là Search, Insights, Export và Trash/Restore 30 ngày.
+- Commit `17403254b4959713645fb31509f06d6c9356e00e` · đã đối chiếu log, D.1.2 và 18 file staged (0 findings secret). PUSHED · `git rev-parse HEAD` và `git ls-remote --heads origin master` trùng SHA trên. Chưa dispatch Quality ở mốc thường (sẽ chạy full Quality ở gate cuối 09.07).
+
+## 09.06 · Search, Insights, Export, Trash 30 ngày, Restore và DR
+
+OS-W8E6A7 · D20, D22, D24 · P0-M06-08 · AC-M06-24,68–72 · BG-13 (trung thực chờ M07), BG-16, BG-17, BG-18 · S08 (trừ Savings M07).
+
+- `0355_bucket_list_search_insights_recovery.sql` thêm `bucket_list.export_requests` và `bucket_list.trash_contents` (RLS/FORCE RLS, `REVOKE ALL FROM PUBLIC`, không đặt `SECURITY DEFINER` trong `bucket_list`). Tích hợp `account_platform.trashed_items` qua trigger `app_internal.apply_bucket_trash_transition()` (lưu 30 ngày, restore về Private không hồi sinh grant cũ, purge chỉ xóa dữ liệu M06 và revoke `media_usage_links` mà không xóa dây chuyền M01/M02/M03/M04/M05/M08 hay Wish/Goal khác). Đã sửa lỗi trùng tên tham số `target` với cột `goals.target` trong `has_linked_module`, `visible_refs` và `purge_item`.
+- Tìm kiếm đa điều kiện phía server (`view=search`) lọc ACL trước khi đếm/gợi ý `categories`, hỗ trợ Milestone/Task/Achievement, `overdue`, `linkedModule` và phân trang. Insights (`view=insights`) trung tính, tách rõ `missingMetricGoals` không quy đổi thành 0%. Export job (`op=export.create` + `view=export_read`) kiểm tra lại quyền lúc giao file, bỏ trường nội bộ và đánh dấu `referenceOnly: true`. UI thêm `recovery/insights.tsx`, `recovery/export-panel.tsx`, cập nhật `workspace.tsx` (đổi thông báo `missingAfterRestore` sang `role="note"` để không xung đột live region) và thông báo BG-13 trung thực chờ M07 trong `goals/goals.tsx`.
+- Đồng bộ whitelist 16 bảng `bucket_list` (thêm `export_requests`, `trash_contents`) ở cả `scripts/integration_cases/calendar_sources.py` và `e2e/couple-calendar/contracts.spec.ts`.
+- DB mới `ourspace_m06_0906b` migrate 2 lượt, seed và provision (356 migration, 3,81 s). Nâng cấp từ `0354` đã seed qua 2 lượt giữ nguyên ID tài khoản (5,76 s).
+- `npm run lint` đạt (40,41 s; ESLint tập trung đạt sau sửa `role="note"`), `npm run typecheck` đạt (8,85 s và chạy lại đạt sau sửa cuối), `npm test` 391/391 (6,91 s), `npm run test:requirements` 18/18 (2,56 s), `npm run test:recovery:artifact` 4/4 (0,95 s), `npm run build` đạt 136 routes (12 s).
+- PostgreSQL chọn lọc: `task-230` đạt 16/16 (M06 cũ 9/9 + hồi quy M02/M03/M04/M05 7/7); sau khi bỏ qua `linked.checked` động và đổi `target` → `item_key` ở `purge_item`/`visible_refs`, `test_m06_recovery_search_insights_export_and_restore` đạt 1/1 (24,241 s), gồm `pg_dump -Fc` → `pg_restore --exit-on-error` và S08 đầy đủ. Tổng 17/17 PASS.
+- `npx playwright test --config playwright.media.config.ts e2e/bucket-list/ e2e/couple-calendar/contracts.spec.ts --project=desktop --project=mobile --reporter=list` trên `ourspace_m06_0906a` đạt 44/44 (98,34 s; 22 desktop + 22 mobile, 0 fail, 0 skip).
+- Tự rà soát. Đóng `OS-W8E6A7` (10/12 task done). Còn `OS-6B1VD9` (`BLOCKED_BY_DEPENDENCY` bởi M07 Savings) và `OS-A6VQPF` (09.07 review độc lập & full Quality CI).

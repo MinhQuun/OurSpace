@@ -2,7 +2,7 @@
 
 ## 26/12/2026 · Stage 09 đang triển khai
 
-[Kiểm kê M06](ReviewFindings/Stage-09-P0-Gap-Audit.md) · Tự rà soát đến 09.05 (9/12 task done, 6/8 P0 đạt local). PostgreSQL chọn lọc 11/11, E2E 40/40 (gồm S01 và sửa whitelist `contracts.spec.ts` từ Quality #787). Chưa review độc lập. OS-6B1VD9 chờ nguồn Savings M07 cho S04 và S08. Chưa nghiệm thu Stage 09.
+[Kiểm kê M06](ReviewFindings/Stage-09-P0-Gap-Audit.md) · Tự rà soát đến 09.06 (10/12 task done, 7/8 P0 đạt local trừ phần Savings M07). PostgreSQL chọn lọc 17/17 (gồm `pg_dump`/`pg_restore`), E2E 44/44 desktop/mobile. Tiếp theo 09.07 review độc lập & full Quality CI. OS-6B1VD9 chờ nguồn Savings M07 cho S04 và phần Savings của S08.
 
 ## 26/12/2026 · Stage 08 REVIEW ACCEPTED · Quality PASS
 

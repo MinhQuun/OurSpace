@@ -40,6 +40,8 @@ export type Item = {
   archived: boolean;
   deleted?: string;
   expires?: string;
+  trashId?: string;
+  missingAfterRestore?: boolean;
   members: string[] | null;
   role: keyof typeof roles;
   frozen: boolean;
@@ -68,6 +70,12 @@ export type Filter = {
   state: string;
   kind: string;
   section: string;
+  owner: string;
+  category: string;
+  year: string;
+  linkedModule: string;
+  progress: string;
+  sort: "updated" | "title" | "deadline";
 };
 export const initialFilter: Filter = {
   query: "",
@@ -75,6 +83,41 @@ export const initialFilter: Filter = {
   state: "",
   kind: "",
   section: "active",
+  owner: "",
+  category: "",
+  year: "",
+  linkedModule: "",
+  progress: "",
+  sort: "updated",
+};
+export type SearchResult = {
+  count: number;
+  limit: number;
+  offset: number;
+  categories: string[];
+  items: Item[];
+};
+export type Insights = {
+  scope: "all" | "personal" | "shared";
+  wishesTotal: number;
+  wishesFulfilled: number;
+  goalsDraft: number;
+  goalsActive: number;
+  goalsPaused: number;
+  goalsCompleted: number;
+  goalsCancelled: number;
+  goalsOverdue: number;
+  milestonesUpcoming: number;
+  achievementsTotal: number;
+  archivedTotal: number;
+  missingMetricGoals: number;
+  categories: { name: string; count: number }[];
+};
+export type ExportJob = {
+  id: string;
+  scope: "all" | "personal" | "shared" | "item";
+  itemId: string | null;
+  createdAt: string;
 };
 export const normalize = (s: string) =>
   s.trim().toLocaleLowerCase("vi").normalize("NFC");

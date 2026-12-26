@@ -16,7 +16,7 @@ Mỗi dòng tra theo task chính bên dưới để tìm mốc, nhóm P0, phần
 | P0-M06-06 | OS-9JZWTC | 09.04 · Đồng bộ deadline và mốc với Calendar M05 | goals/calendar.tsx | calendar.spec.ts | 09.04 · test_m06_calendar_deadline_sync_and_unlink, E2E 2/2 |
 | P0-M06-06 | OS-6B1VD9 | 09.04 · Hợp đồng đọc Savings M07 | savings | savings.spec.ts | BLOCKED_BY_DEPENDENCY |
 | P0-M06-07 | OS-3601EV | 09.05 · Inspiration Board và minh chứng M01 M02 M08 | inspiration | inspiration.spec.ts | 09.05 · test_m06_board_acl_evidence_and_reveal, E2E 6/6 |
-| P0-M06-08 | OS-W8E6A7 | 09.06 · Search, Insights, Export và khôi phục | recovery | recovery.spec.ts | Chưa chạy |
+| P0-M06-08 | OS-W8E6A7 | 09.06 · Search, Insights, Export và khôi phục | recovery | recovery.spec.ts | 09.06 · test_m06_recovery_search_insights_export_and_restore (pg_dump/pg_restore + S08), E2E 4/4 |
 | P0-M06-01–08 | OS-A6VQPF | 09.07 · Review, đối chiếu BRD và gate Quality | Toàn module | Toàn bộ + Quality | Chưa chạy |
 
 D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thuộc P1. AI và gamification nâng cao thuộc P2. M06 không sở hữu sổ giao dịch hay lịch nhắc.
@@ -318,4 +318,4 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | S05 | Reopen có lịch sử | OS-RQG9W4 | P0 · đạt desktop/mobile 09.03 |
 | S06 | M05 calendar | OS-9JZWTC | P0 · đạt desktop/mobile 09.04 |
 | S07 | Hai người cùng chỉnh | OS-GRPSDV | P0 · đạt desktop/mobile 09.03 |
-| S08 | Trash/Restore có liên kết | OS-W8E6A7 | P0 |
+| S08 | Trash/Restore có liên kết | OS-W8E6A7 | P0 · đạt M02/M03/M04/M05/M06 desktop/mobile 09.06; phần Savings chờ OS-6B1VD9 |
