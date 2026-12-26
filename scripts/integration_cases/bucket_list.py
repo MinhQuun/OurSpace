@@ -474,3 +474,77 @@ class BucketListTests(TravelCase):
         self.assertEqual(self.item(goal)['calendar'], {})
         edit(None)
         self.deny(self.action, 'calendar.add', goal)
+
+    def test_m06_board_acl_evidence_and_reveal(self):
+        wish = self.change('create', kind='wish', title='Garden')
+        media = self.query(f"""SELECT app_internal.register_media(repeat('a',64),'{key()}',
+            'Tea set','image/png','media','{key()}',68,repeat('e',64))""")
+        diary = self.query(f"""SELECT app_internal.create_diary_entry(repeat('a',64),'{key()}',
+            '2026-09-12','Garden diary','Secret text')""")
+        book = self.query(f"""SELECT app_internal.register_photobook(repeat('a',64),'{key()}',
+            'Garden book',NULL,'portrait')""")
+        def pins(who='a'):
+            return self.item(wish, who)['pins']
+        def pin(op, row, **fields):
+            return self.action('pin.'+op, wish, pin=row['id'], revision=row['revision'], **fields)
+        for kind, source in [('media',media),('diary',diary),('book',book)]:
+            self.action('pin.add', wish, kind=kind, source=source)
+        self.assertEqual([p['source'] for p in pins()], [media,diary,book])
+        self.assertNotIn('Secret text', json.dumps(pins()))
+        pin('cover', pins()[0])
+        self.assertTrue(pins()[0]['cover'])
+        self.share(wish)
+        self.assertEqual(pins('b'), [])
+        self.assertEqual(self.items('b',view='boardSources',kind='book'), [])
+        self.assertEqual(self.items('b',view='boardSources',kind='diary'), [])
+        self.assertEqual(self.items(view='boardSources',kind='book')[0]['source'], book)
+        self.assertEqual(self.items(view='boardSources',kind='diary')[0]['source'], diary)
+        self.assertIsNone(self.items('b',view='boardMedia',id=wish,pin=pins()[0]['id']))
+        self.deny(self.action,'pin.add',wish,'b',kind='media',source=media)
+        self.deny(self.action,'pin.add',wish,kind='url',url='javascript:alert(1)')
+        self.action('pin.add',wish,kind='url',url='https://example.org/garden',description='Tư liệu')
+        self.action('pin.add',wish,'b',kind='note',description='Ghi chú')
+        url, note = pins('b')
+        pin('move',note,other=url['id'],otherRevision=url['revision'])
+        self.assertEqual([p['kind'] for p in pins('b')], ['note','url'])
+        self.deny(pin,'edit',note,description='Stale edit')
+        self.assertEqual(self.query(f"SELECT count(*) FROM media_library.media WHERE id='{media}'"), '1')
+        self.query(f"UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id='{media}'")
+        self.assertTrue(pins()[0]['unavailable'])
+        self.assertNotIn(media, json.dumps(self.item(wish)))
+        self.assertEqual(len(pins('b')),2)
+        self.query(f"UPDATE account_platform.resources SET deleted_at=NULL WHERE id='{media}'")
+        pin('remove', pins()[0])
+        self.assertEqual(self.query(f"SELECT count(*) FROM media_library.media_usage_links WHERE media_id='{media}' AND revoked_at IS NULL"), '0')
+        goal = self.change('goal.create', title='Photo',method='outcome',criteria='Done',activate=True)
+        self.action('goal.progress',goal,met=True)
+        self.action('goal.confirm',goal)
+        self.action('achievement.create',goal,achievedOn='2026-10-11')
+        achievement = self.item(goal)['achievements'][0]['id']
+        self.deny(self.action,'pin.add',wish,evidence=achievement,kind='media',source=media)
+        self.action('pin.add',goal,evidence=achievement,kind='media',source=media)
+        self.assertEqual(self.item(goal)['pins'][0]['evidence'], achievement)
+        surprise = key()
+        self.query(f"""SELECT app_internal.register_secret_surprise(repeat('a',64),'{key()}','{surprise}',
+            '{self.b}',NULL,'Secret tea','Sealed message',now()+interval '1 hour','UTC','secret',NULL)""")
+        self.deny(self.action,'pin.add',goal,evidence=achievement,kind='surprise',source=surprise)
+        self.assertEqual(self.items('b',view='boardSources',kind='surprise'), [])
+        self.query(f"""UPDATE special_moments.secret_surprises SET reveal_at=now()-interval '1 second' WHERE id='{surprise}';
+            SELECT app_internal.read_secret_surprise(repeat('b',64),'{surprise}')""")
+        self.action('pin.add',goal,evidence=achievement,kind='surprise',source=surprise)
+        self.share(goal)
+        self.assertEqual(self.item(goal,'b')['pins'][0]['title'], 'Secret tea')
+        self.query(f"UPDATE account_platform.resource_grants SET revoked_at=now() WHERE resource_id='{surprise}'")
+        self.assertEqual(self.item(goal,'b')['pins'], [])
+        capsule=self.query(f"""SELECT app_internal.register_time_capsule(repeat('a',64),'{key()}','{self.b}',
+            NULL,'Letter','Sealed',clock_timestamp()+interval '3 seconds','UTC')""")
+        self.deny(self.action,'pin.add',goal,'b',kind='capsule',source=capsule)
+        self.query(f"""SELECT pg_sleep(3);
+          SELECT app_internal.act_on_time_capsule(repeat('b',64),'{capsule}','open')""")
+        self.action('pin.add',goal,'b',kind='capsule',source=capsule)
+        self.assertEqual(self.item(goal,'b')['pins'][0]['source'],capsule)
+        self.query(f"SELECT app_internal.act_on_time_capsule(repeat('a',64),'{capsule}','revoke')")
+        self.assertNotIn(capsule,json.dumps(self.item(goal,'b')))
+        self.action('achievement.delete',goal,achievement=achievement)
+        self.assertEqual(self.query(f"SELECT count(*) FROM media_library.media_usage_links WHERE media_id='{media}' AND revoked_at IS NULL"), '0')
+        self.assertEqual(self.query(f"SELECT count(*) FROM media_library.media WHERE id='{media}'"), '1')

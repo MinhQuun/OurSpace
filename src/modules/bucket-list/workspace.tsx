@@ -1,5 +1,7 @@
 "use client";
 
+import { InspirationBoard, Cover } from "./inspiration/board";
+
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Members } from "./collections/members";
@@ -121,17 +123,22 @@ export function BucketWorkspace() {
   }, []);
   // Only refresh the read-only projection. Never adopt a newer version under
   // an open form: its next write must still detect concurrent edits.
-  const linked = items.some((row) => row.goal?.method === "linked");
+  const hasItems = items.length > 0;
   useEffect(() => {
-    if (!linked) return;
+    if (!hasItems) return;
     let sequence = 0;
     const refresh = async () => {
       const ticket = ++sequence;
       if (saving.current) return;
       const redact = (row: Item) =>
         row.goal?.method === "linked"
-          ? { ...row, goal: { ...row.goal, linked: null, ready: false } }
-          : row;
+          ? {
+              ...row,
+              pins: [],
+              calendar: {},
+              goal: { ...row.goal, linked: null, ready: false },
+            }
+          : { ...row, pins: [], calendar: {} };
       setItems((rows) => rows.map(redact));
       setSelected((row) => row && redact(row));
       if (!navigator.onLine || document.hidden) return;
@@ -140,14 +147,13 @@ export function BucketWorkspace() {
         if (ticket !== sequence || saving.current) return;
         function project(row: Item) {
           const fresh = rows.get(row.id);
-          if (
-            row.goal?.method !== "linked" ||
-            !fresh?.goal ||
-            fresh.version !== row.version
-          )
-            return row;
+          if (!fresh || fresh.version !== row.version) return row;
+          if (row.goal?.method !== "linked" || !fresh.goal)
+            return { ...row, pins: fresh.pins, calendar: fresh.calendar };
           return {
             ...row,
+            pins: fresh.pins,
+            calendar: fresh.calendar,
             goal: {
               ...row.goal,
               linked: fresh.goal.linked,
@@ -169,7 +175,7 @@ export function BucketWorkspace() {
       for (const event of events) window.removeEventListener(event, refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [linked]);
+  }, [hasItems]);
   function leave() {
     if (dirty.current && !confirm("Bỏ thay đổi chưa lưu?")) return false;
     dirty.current = false;
@@ -333,6 +339,9 @@ export function BucketWorkspace() {
                 + Tạo bộ sưu tập
               </button>
               <button onClick={() => open()}>Làm mới</button>
+              <a href="/api/bucket-list?view=export" download>
+                Xuất JSON theo quyền
+              </a>
             </div>
             <p>
               Ý tưởng và trải nghiệm bạn muốn thực hiện. Lưu riêng địa điểm ở{" "}
@@ -432,6 +441,7 @@ export function BucketWorkspace() {
                     {kinds[item.kind]} ·{" "}
                     {item.isShared ? "Chia sẻ" : "Riêng tư"}
                   </span>
+                  <Cover item={item} />
                   <strong>{item.title}</strong>
                   {item.goal && (
                     <span>
@@ -490,6 +500,7 @@ function Detail({
         {kinds[item.kind]} · {item.isShared ? "Chia sẻ" : "Riêng tư"} ·{" "}
         {roles[item.role]} · v{item.version}
       </p>
+      <Cover item={item} />
       <h2>{item.title}</h2>
       {item.archived && <p>Đã lưu trữ</p>}
       {item.frozen && <p>Đã ngắt kết nối. Chỉnh sửa chung bị khóa.</p>}
@@ -531,6 +542,7 @@ function Detail({
               </button>
             )}
           </div>
+          <InspirationBoard item={item} save={save} />
           {item.goal ? (
             <GoalPanel {...{ item, save, items, open }} goal={item.goal} />
           ) : item.kind === "collection" ? (

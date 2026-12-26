@@ -61,7 +61,7 @@ test("M05 cross-module ACL contracts expose only viewer/editor sharing and deny 
       db.query("INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES ($1,'M10','account',$2)", [randomUUID(), accounts[0]]),
     ).rejects.toThrow(/resources_module_check/);
     expect(Number((await db.query(
-      "SELECT count(*) AS count FROM information_schema.tables WHERE table_schema IN ('bucket_list','couple_interaction') OR (table_schema='special_moments' AND table_name NOT IN ('secret_surprises','time_capsules'))",
+      "SELECT count(*) AS count FROM information_schema.tables WHERE (table_schema='bucket_list' AND table_name NOT IN ('items','memberships','history','goals','goal_wishes','contributor_scopes','milestones','tasks','task_assignees','goal_confirmations','achievements','goal_sources','calendar_links','pins')) OR table_schema='couple_interaction' OR (table_schema='special_moments' AND table_name NOT IN ('secret_surprises','time_capsules'))",
     )).rows[0].count)).toBe(0);
     expect(Number((await db.query(
       "SELECT count(*) AS count FROM information_schema.tables WHERE table_schema='special_moments' AND table_name='secret_surprises'",

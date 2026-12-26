@@ -1,6 +1,6 @@
 # Stage 09 · M06 Bucket List & Goals
 
-**IN_PROGRESS** · [Ma trận nghiệm thu](../ReviewFindings/Stage-09-P0-Gap-Audit.md) · 5/8 nhóm P0 có bằng chứng local, 8/12 task hoàn tất, chưa review độc lập. Chỉ dùng dữ liệu synthetic. Không chuyển stage.
+**IN_PROGRESS** · [Ma trận nghiệm thu](../ReviewFindings/Stage-09-P0-Gap-Audit.md) · 6/8 nhóm P0 có bằng chứng local, 9/12 task hoàn tất, chưa review độc lập. Chỉ dùng dữ liệu synthetic. Không chuyển stage.
 
 ## 09.00 · Bàn giao và phạm vi
 
@@ -50,3 +50,18 @@ OS-MRA3T7 và OS-9JZWTC · D17, D19 · P0-M06-06 một phần · AC-M06-19,39–
 - `python -X utf8 scripts/integration_db.py -k test_m06 -k test_m03_visits_history -k test_m04_trip_lifecycle -k test_m05_cross_module_contracts -k test_m05_source_schedule_sync -k test_m05_add_to_calendar` đạt 13/13 (315,838 s), gồm 8 ca M06 và 5 ca hồi quy M03–05. Không có ca bỏ qua.
 - `npx playwright test --config playwright.media.config.ts e2e/bucket-list/ --project=desktop --project=mobile --reporter=list` lần đầu 31 đạt, 1 lỗi timeout (93,17 s). Phiên B đợi mở Goal ở linked.spec.ts trước khi thu hồi Trip, dừng tại Đang tải. Chưa xác định nguyên nhân. Giữ nguyên timeout và xác nhận, chạy `linked.spec.ts --grep M04 --repeat-each=3 --trace retain-on-failure` đạt 6/6 (21,9 s), chạy lại cả thư mục với `--trace retain-on-failure` đạt 32/32 (16 desktop + 16 mobile, 92,32 s cả khởi động, không bỏ qua). Theo dõi tại Quality.
 - Tự rà soát. Đóng riêng OS-MRA3T7 và OS-9JZWTC. Còn 4 task, gồm Savings bị chặn và review OS-A6VQPF. Chưa chạy Quality tại thời điểm kiểm tra local. Tiếp theo là Inspiration Board.
+- Commit `f636ff81a74f0c3c338211dd9ce04e7e6ac75c7c` · đã đối chiếu log và D.1.2, đúng 21 file. Diff sạch, kiểm tra 7.376 blob trong lịch sử và index không phát hiện secret, ba file tham chiếu nhị phân cũ không đổi. PUSHED · git rev-parse HEAD và git ls-remote --heads origin master trùng SHA trên.
+- [Quality #787](https://github.com/MinhQuun/OurSpace/actions/runs/51933569793) · dispatch thủ công bằng ego-browser, attempt 1, `head_sha=f636ff81a74f0c3c338211dd9ce04e7e6ac75c7c` (10:17:45 UTC). `postgres` PASS (21m 50s). `application` FAIL (13m 58s) ở bước 27 `Run Couple Calendar and Secret Surprise authenticated desktop and mobile E2E`: 2 ca `e2e/couple-calendar/contracts.spec.ts` (desktop + mobile) lỗi `Expected: 0, Received: 13` do assertion whitelist bảng `bucket_list` chưa cập nhật. Các bước M03/M04/M06/database/auth bị skipped. `verify` FAIL. Đã sửa `e2e/couple-calendar/contracts.spec.ts` trong 09.05.
+
+## 09.05 · Inspiration Board và minh chứng M01, M02, M08
+
+OS-3601EV · D16 · P0-M06-07 · AC-M06-51–54,60 · S01.
+
+- `0354_bucket_list_inspiration.sql` mở rộng `media_library.media_usage_links` với `consumer_module='M06'`, `usage_type='inspiration'` và tạo bảng `bucket_list.pins` (RLS/FORCE RLS, `REVOKE ALL FROM PUBLIC`, revision riêng theo ghim để không lộ số lượng ghim riêng qua version/history chung). M01 chỉ chiếu Diary/Photobook được phép đọc; M08 chỉ chiếu Secret Surprise đã `revealed` và Time Capsule đã `opened` qua `available_time_capsules`. Không sao chép tệp gốc M02.
+- `src/server/bucket-list/http.server.ts` kiểm tra lại quyền M06 sau khi M02 render preview/video (`boardMedia`) và xuất JSON với `Cache-Control: private, no-store`. `src/modules/bucket-list/inspiration/board.tsx` hỗ trợ Asset Picker M02, chọn ảnh bìa, ghi chú/URL ngoài an toàn, sắp xếp và gỡ ghim bằng bàn phím.
+- Sửa `e2e/couple-calendar/contracts.spec.ts` và `scripts/integration_cases/calendar_sources.py` đồng bộ whitelist 14 bảng `bucket_list` (gồm `pins`) để khắc phục lỗi Quality #787.
+- DB mới `ourspace_m06_0905a` migrate 2 lượt, seed và provision (355 migration, 3,94 s). Nâng cấp từ 0353 đã seed qua 2 lượt giữ nguyên ID tài khoản (7,44 s).
+- `npm run lint` đạt (25,99 s), `npm run typecheck` đạt (4,98 s), `npm test` 390/390 (5,03 s), `npm run test:requirements` 18/18 (1,67 s), `npm run build` đạt 136 routes (11,31 s).
+- `python -X utf8 scripts/integration_db.py -k test_m06 -k test_m05_cross_module_contracts -k test_m02_media_usage_links` đạt 11/11 (187,807 s), gồm 9 ca M06 (có `test_m06_board_acl_evidence_and_reveal`), M02 usage links và M05 contracts. Không bỏ qua ca nào.
+- `npx playwright test --config playwright.media.config.ts e2e/bucket-list/ e2e/couple-calendar/contracts.spec.ts --project=desktop --project=mobile --reporter=list` trên `ourspace_m06_0905a` đạt 40/40 (64,3 s; 20 desktop + 20 mobile, 0 fail, 0 skip), gồm S01, phím tắt, M01/M08 reveal/revoke và 2 ca `contracts.spec.ts`.
+- Tự rà soát. Đóng `OS-3601EV` (9/12 task done). Còn 3 task: `OS-W8E6A7` (09.06), `OS-6B1VD9` (blocked bởi M07), `OS-A6VQPF` (09.07 review & Quality). Tiếp theo là Search, Insights, Export và Trash/Restore 30 ngày.

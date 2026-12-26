@@ -1,3 +1,7 @@
+import {
+  previewRuntime,
+  mediaVideoRuntime,
+} from "@/server/media-library/delivery/media-preview-runtime.server";
 import { type NextRequest, NextResponse } from "next/server";
 import { authRuntime } from "@/server/account-platform/auth-runtime.server";
 import { DatabaseUnavailableError } from "@/server/shared/database.server";
@@ -79,12 +83,53 @@ export async function bucketRequest(req: NextRequest) {
     );
     if (!budget.allowed) return fail("limit", 429);
     if (!write) {
-      return respond(
-        await auth.bucketList.execute(
+      const query = Object.fromEntries(req.nextUrl.searchParams);
+      if (query.view === "boardMedia") {
+        if (!UUID_RE.test(query.id ?? "") || !UUID_RE.test(query.pin ?? ""))
+          return fail("not_found", 404);
+        const media = await auth.bucketList.execute(token, query);
+        if (typeof media !== "string" || !UUID_RE.test(media))
+          return fail("not_found", 404);
+        const incoming = new Request(
+          auth.origin + "/api/media/preview/" + media,
+          { headers: req.headers, signal: req.signal },
+        );
+        const response =
+          query.size === "video"
+            ? await mediaVideoRuntime()(incoming, media)
+            : await previewRuntime(
+                query.size === "viewer" ? "viewer" : "thumbnail",
+              )(incoming, media);
+        // Permission may have changed while M02 was reading or rendering the asset.
+        if (
+          response.ok &&
+          (await auth.bucketList.execute(token, query)) !== media
+        ) {
+          await response.body?.cancel();
+          return fail("not_found", 404);
+        }
+        return response;
+      }
+      if (query.view === "export") {
+        const items = await auth.bucketList.execute(
           token,
-          Object.fromEntries(req.nextUrl.searchParams),
-        ),
-      );
+          query.id ? { id: query.id } : {},
+        );
+        return NextResponse.json(
+          {
+            schema: "ourspace.m06.v1",
+            exportedAt: new Date().toISOString(),
+            items,
+          },
+          {
+            headers: {
+              ...bucketHeaders(),
+              "Content-Disposition": 'attachment; filename="ourspace-m06.json"',
+            },
+          },
+        );
+      }
+      return respond(await auth.bucketList.execute(token, query));
     }
     const body = await parseBody(req);
     if (!body) return fail("invalid_input", 400);
