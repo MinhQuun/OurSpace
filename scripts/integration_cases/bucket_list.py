@@ -299,12 +299,56 @@ class BucketListTests(TravelCase):
             self.deny(self.change, 'task.create', who, id=viewer_goal, title='Frozen')
         self.deny(self.change, 'task.create', 'a', id=key(), title='Không có')
 
+    def test_m06_assignment_notifications_acl_and_preferences(self):
+        goal = self.change('goal.create', title='Private goal', method='checklist',
+                           criteria='Ready', activate=True)
+
+        def notices(expected):
+            rows = self.query("""SELECT coalesce(jsonb_agg(n),'[]')
+                FROM app_internal.read_notifications(repeat('b',64)) n WHERE source_module='M06'""")
+            self.assertEqual(len(json.loads(rows)), expected)
+            self.assertEqual(self.query("SELECT app_internal.unread_notification_count(repeat('b',64))"),
+                             str(baseline + expected))
+            self.assertNotIn('Private', rows)
+            return json.loads(rows)
+
+        baseline = int(self.query("SELECT app_internal.unread_notification_count(repeat('b',64))"))
+        self.share(goal, 'viewer')
+        self.deny(self.action, 'task.create', goal, title='Private task', assignees=[self.b])
+        notices(0)
+        self.action('revoke', goal, grant=self.item(goal)['grant']['id'])
+        self.share(goal, 'contributor')
+        self.action('task.create', goal, title='Private task', assignees=[self.a, self.b])
+        task = self._task_by_title(goal, 'Private task')['id']
+        notice = notices(1)[0]
+        self.assertEqual((notice['source_id'], notice['link_href']), (goal, '/bucket-list'))
+        self.assertEqual(self.query("""SELECT count(*) FROM app_internal.read_notifications(repeat('a',64))
+            WHERE source_module='M06'"""), '0')
+        self.action('task.edit', goal, task=task, assignees=[self.b])
+        self.assertEqual(notices(1)[0]['id'], notice['id'])
+        self.action('task.edit', goal, task=task, assignees=[])
+        notices(0)
+        self.action('task.edit', goal, task=task, assignees=[self.b])
+        notices(1)
+        self.action('revoke', goal, grant=self.item(goal)['grant']['id'])
+        notices(0)
+        self.share(goal, 'editor')
+        notices(0)
+        self.query(f"""INSERT INTO account_platform.notification_preferences(account_id,enabled)
+            VALUES('{self.b}',false) ON CONFLICT(account_id) DO UPDATE SET enabled=false""")
+        self.action('task.create', goal, title='Private muted', assignees=[self.b])
+        notices(0)
+        self.query(f"""UPDATE account_platform.notification_preferences
+            SET enabled=true,type_preferences='{{"space":false}}' WHERE account_id='{self.b}'""")
+        self.action('task.create', goal, title='Private muted type', assignees=[self.b])
+        notices(0)
+
     def test_m06_confirmation_achievement_reopen(self):
         goal = self.change(
             'goal.create', title='Chạy bộ', method='checklist', criteria='Hoàn thành',
             confirmationMode='owner', activate=True)
         self.share(goal, 'editor')
-        self.action('task.create', goal, title='Một')
+        self.action('task.create', goal, title='Một', assignees=[self.b])
         self.action('task.create', goal, title='Hai')
         self.assertFalse(self.item(goal)['goal']['ready'])
         for task in self._goal_tasks(goal):
@@ -331,6 +375,13 @@ class BucketListTests(TravelCase):
                          ('Chạy xong', '2026-03-02', 1, 'checklist'))
         self.assertEqual(ach['condition']['definition'], 1)
         self.assertEqual(len(ach['condition']['confirmations']), 1)
+        job = self.change('export.create', scope='all', confirmed=True)
+        for exported in (self.items(view='export_direct', id=goal), self.items(view='export_read', job=job)):
+            encoded = json.dumps(exported)
+            for identifier in (self.a, self.b):
+                self.assertNotIn(identifier, encoded)
+            self.assertIn(ach['id'], encoded)
+            self.assertIn(done['goal']['tasks'][0]['id'], encoded)
         # Reopen preserves old achievement and confirmations with new definition.
         self.deny(self.action, 'goal.reopen', goal, 'b', target=5)
         self.action('goal.reopen', goal, criteria='Hoàn thành lần hai', reason='Mở lại')
@@ -426,6 +477,12 @@ class BucketListTests(TravelCase):
         self.assertFalse(unavailable['goal']['ready'])
         self.assertNotIn(trip, json.dumps(unavailable))
         self.assertNotIn('Hidden journey', json.dumps(unavailable))
+        edit = dict(title='New title', method='linked', metric='trip')
+        self.deny(self.action, 'goal.edit', goal, 'b', **edit, sourceId=trip)
+        self.deny(self.action, 'goal.edit', goal, 'b', **edit, criteria='New', acceptChange=True)
+        self.action('goal.edit', goal, 'b', **edit)
+        self.assertNotIn(trip, json.dumps(self.item(goal, 'b')))
+        self.assertEqual(self.item(goal)['goal']['linked']['id'], trip)
         self.deny(self.action, 'goal.confirm', goal, 'b')
         self.action('goal.confirm', goal)
         self.assertEqual(self.item(goal)['goal']['state'], 'completed')
@@ -648,6 +705,10 @@ class BucketListTests(TravelCase):
         self.assertEqual(self.query(f"""SELECT expires_at-trashed_at=interval '30 days'
             FROM account_platform.trashed_items WHERE source_id='{shared_goal}' AND source_module='M06'"""), 't')
         trash_id = self.item(shared_goal)['trashId']
+        self.assertFalse(self.item(shared_goal)['canPurge'])
+        self.deny(self.action, 'purge', shared_goal, confirmed=True)
+        self.deny(self.query, f"SELECT app_internal.purge_trashed_item(repeat('a',64),'{key()}','{trash_id}')")
+        self.assertEqual(self.item(shared_goal)['trashId'], trash_id)
         self.deny(self.item, shared_goal, 'b')
         self.assertEqual(self.items('b', view='export_read', job=job_b)['items'], [])
         for tbl, ref in [('food_places.places', place), ('travel_planner.trips', trip),
@@ -674,7 +735,10 @@ class BucketListTests(TravelCase):
 
         self.action('trash', shared_goal)
         self.query(f"""UPDATE account_platform.trashed_items
-            SET expires_at=now()-interval '1 day' WHERE source_id='{shared_goal}' AND source_module='M06'""")
+            SET expires_at=now()-interval '1 day', trashed_at=now()-interval '31 days'
+            WHERE source_id='{shared_goal}' AND source_module='M06'""")
+        self.assertTrue(self.item(shared_goal)['canPurge'])
+        self.deny(self.query, f"SELECT app_internal.purge_trashed_item(repeat('a',64),'{key()}','{trash_id}')")
         self.assertEqual(self.query("SELECT app_internal.purge_expired_trashed_items(repeat('a',64))"), '1')
         self.assertEqual(self.query(f"SELECT count(*) FROM bucket_list.items WHERE id='{shared_goal}'"), '0')
         self.assertEqual(self.query(f"SELECT count(*) FROM media_library.media_usage_links WHERE consumer_resource_id='{shared_goal}' AND revoked_at IS NULL"), '0')

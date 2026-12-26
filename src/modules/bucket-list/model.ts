@@ -41,6 +41,7 @@ export type Item = {
   deleted?: string;
   expires?: string;
   trashId?: string;
+  canPurge?: boolean;
   missingAfterRestore?: boolean;
   members: string[] | null;
   role: keyof typeof roles;

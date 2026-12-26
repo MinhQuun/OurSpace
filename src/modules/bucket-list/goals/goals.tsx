@@ -113,7 +113,16 @@ export function GoalForm({
         }
         const data = new FormData(event.currentTarget);
         const text = (name: string) => String(data.get(name) ?? "").trim();
-        if (text("sourcePending") || text("sourceId") === "missing") {
+        const preserveSource =
+          !creating &&
+          goal?.method === "linked" &&
+          method === "linked" &&
+          text("metric") === goal.metric &&
+          (text("sourceId") === "missing" || !!text("sourcePending"));
+        if (
+          !preserveSource &&
+          (text("sourcePending") || text("sourceId") === "missing")
+        ) {
           setInvalid("Hãy kiểm tra nguồn liên kết trước khi lưu.");
           return;
         }
@@ -134,7 +143,11 @@ export function GoalForm({
           target,
           unit: method === "numeric" ? text("unit") : null,
           current,
-          sourceId: method === "linked" ? text("sourceId") || null : null,
+          ...(preserveSource
+            ? {}
+            : {
+                sourceId: method === "linked" ? text("sourceId") || null : null,
+              }),
           metric: method === "linked" ? text("metric") || null : null,
           from: method === "linked" ? text("from") || null : null,
           until: method === "linked" ? text("until") || null : null,
@@ -347,7 +360,16 @@ export function GoalPanel({
       (a.milestoneId ?? "").localeCompare(b.milestoneId ?? "") ||
       a.position - b.position,
   );
-  const direct = tasks.filter((task) => !task.milestoneId);
+  const [milestoneLimit, setMilestoneLimit] = useState(20);
+  const [taskLimits, setTaskLimits] = useState<Record<string, number>>({});
+  const grouped = new Map<string, Task[]>();
+  for (const task of tasks) {
+    const key = task.milestoneId ?? "direct";
+    const group = grouped.get(key) ?? [];
+    group.push(task);
+    grouped.set(key, group);
+  }
+  const direct = grouped.get("direct") ?? [];
   const choices = assigneeChoices(item);
   const ready = !!goal.ready && goal.state === "active";
   const confirmable = canConfirmGoal(item, goal);
@@ -371,6 +393,28 @@ export function GoalPanel({
       milestone: group[0]?.milestoneId ?? null,
       ids: next,
     });
+  }
+  function renderGroup(key: string, group: Task[]) {
+    const limit = taskLimits[key] ?? 20;
+    return (
+      <>
+        <ul className={styles.stack}>
+          {group
+            .slice(0, limit)
+            .map((task, index) => renderTask(task, group, index))}
+        </ul>
+        {group.length > limit && (
+          <button
+            type="button"
+            onClick={() =>
+              setTaskLimits((limits) => ({ ...limits, [key]: limit + 20 }))
+            }
+          >
+            Xem thêm công việc ({limit}/{group.length})
+          </button>
+        )}
+      </>
+    );
   }
   function renderTask(task: Task, group: Task[], index: number) {
     return (
@@ -837,10 +881,8 @@ export function GoalPanel({
       <section>
         <h3>Mốc và công việc</h3>
         {!milestones.length && <p>Chưa có mốc nào.</p>}
-        {milestones.map((milestone, index) => {
-          const group = tasks.filter(
-            (task) => task.milestoneId === milestone.id,
-          );
+        {milestones.slice(0, milestoneLimit).map((milestone, index) => {
+          const group = grouped.get(milestone.id) ?? [];
           return (
             <div key={milestone.id} className={styles.panel}>
               <h4>
@@ -1034,17 +1076,21 @@ export function GoalPanel({
                 </form>
               )}
               {group.length ? (
-                <ul className={styles.stack}>
-                  {group.map((task, taskIndex) =>
-                    renderTask(task, group, taskIndex),
-                  )}
-                </ul>
+                renderGroup(milestone.id, group)
               ) : (
                 <p>Mốc chưa có công việc.</p>
               )}
             </div>
           );
         })}
+        {milestones.length > milestoneLimit && (
+          <button
+            type="button"
+            onClick={() => setMilestoneLimit(milestoneLimit + 20)}
+          >
+            Xem thêm mốc
+          </button>
+        )}
         {editable && (
           <div className={styles.grid}>
             <form
@@ -1081,9 +1127,7 @@ export function GoalPanel({
         )}
         <h4>Công việc trực tiếp</h4>
         {direct.length ? (
-          <ul className={styles.stack}>
-            {direct.map((task, index) => renderTask(task, direct, index))}
-          </ul>
+          renderGroup("direct", direct)
         ) : (
           <p>Chưa có công việc trực tiếp.</p>
         )}

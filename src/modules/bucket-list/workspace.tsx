@@ -27,6 +27,7 @@ import {
 import { WishForm } from "./wishes/wish-form";
 import styles from "./workspace.module.css";
 
+const pageSize = 12;
 const api = "/api/bucket-list";
 async function read(id?: string): Promise<Item[]> {
   const response = await fetch(
@@ -91,7 +92,7 @@ export function BucketWorkspace() {
   const [searchResult, setSearchResult] = useState<SearchResult>();
   const [searchError, setSearchError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
-  const [limit, setLimit] = useState(12);
+  const [offset, setOffset] = useState(0);
   const [list, setList] = useState(false);
   const [showInsights, setShowInsights] = useState(false);
   const [showExport, setShowExport] = useState(false);
@@ -130,6 +131,8 @@ export function BucketWorkspace() {
   // Only refresh the read-only projection. Never adopt a newer version under
   // an open form: its next write must still detect concurrent edits.
   const hasItems = items.length > 0;
+  const selectedId = selected?.id;
+  const [checkingAccess, setCheckingAccess] = useState(false);
   useEffect(() => {
     if (!hasItems) return;
     let sequence = 0;
@@ -145,33 +148,39 @@ export function BucketWorkspace() {
               goal: { ...row.goal, linked: null, ready: false },
             }
           : { ...row, pins: [], calendar: {} };
+      setSearchResult(undefined);
+      setCheckingAccess(true);
       setItems((rows) => rows.map(redact));
       setSelected((row) => row && redact(row));
       if (!navigator.onLine || document.hidden) return;
       try {
         const rows = new Map((await read()).map((row) => [row.id, row]));
         if (ticket !== sequence || saving.current) return;
-        function project(row: Item) {
-          const fresh = rows.get(row.id);
-          if (!fresh || fresh.version !== row.version) return row;
-          if (row.goal?.method !== "linked" || !fresh.goal)
-            return { ...row, pins: fresh.pins, calendar: fresh.calendar };
-          return {
-            ...row,
-            pins: fresh.pins,
-            calendar: fresh.calendar,
-            goal: {
-              ...row.goal,
-              linked: fresh.goal.linked,
-              ready: fresh.goal.ready,
-            },
-          };
+        setItems(Array.from(rows.values()));
+        if (selectedId && !rows.has(selectedId)) {
+          setNotice("");
+          setError(message(new Error("403")));
+          // Leave an unsaved edit in the form so the user can recover their input.
+          // Its original version and the server ACL still protect the next write.
+          if (!form || !dirty.current) {
+            setForm(undefined);
+            setSelected(undefined);
+            window.history.replaceState(null, "", "/bucket-list");
+          }
+        } else {
+          setSelected((row) => {
+            if (!row) return row;
+            const fresh = rows.get(row.id);
+            if (!fresh || fresh.version !== row.version) return row;
+            return { ...fresh, history: row.history };
+          });
         }
-        setItems((current) => current.map(project));
-        setSelected((row) => row && project(row));
         setRefreshKey((value) => value + 1);
-      } catch {
-        // The unavailable state replaces the previous value until the next read.
+      } catch (reason) {
+        if (ticket === sequence && !saving.current)
+          setSearchError(message(reason));
+      } finally {
+        if (ticket === sequence) setCheckingAccess(false);
       }
     };
     const events = ["online", "offline", "focus", "pageshow"];
@@ -182,16 +191,16 @@ export function BucketWorkspace() {
       for (const event of events) window.removeEventListener(event, refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [hasItems]);
+  }, [hasItems, selectedId, form]);
   useEffect(() => {
-    if (selected || form) return;
+    if (selected || form || checkingAccess) return;
     const controller = new AbortController();
     const params = new URLSearchParams({
       view: "search",
       section: filter.section,
       sort: filter.sort,
-      limit: String(limit),
-      offset: "0",
+      limit: String(pageSize),
+      offset: String(offset),
       today: localDate(),
     });
     if (filter.query.trim()) params.set("query", filter.query.trim());
@@ -211,6 +220,12 @@ export function BucketWorkspace() {
         if (!response.ok) throw new Error(String(response.status));
         const data: SearchResult = await response.json();
         if (!controller.signal.aborted) {
+          if (offset && data.count <= offset) {
+            setOffset(
+              Math.max(0, Math.ceil(data.count / pageSize) - 1) * pageSize,
+            );
+            return;
+          }
           setSearchResult(data);
           setSearchError("");
         }
@@ -222,8 +237,13 @@ export function BucketWorkspace() {
         }
       });
     return () => controller.abort();
-  }, [filter, limit, refreshKey, selected, form]);
+  }, [filter, offset, refreshKey, selected, form, checkingAccess]);
   function leave() {
+    if (form && selected && !items.some((row) => row.id === selected.id)) {
+      if (dirty.current && !confirm("Bỏ thay đổi chưa lưu?")) return false;
+      dirty.current = false;
+      show();
+    }
     if (dirty.current && !confirm("Bỏ thay đổi chưa lưu?")) return false;
     dirty.current = false;
     pending.current = { json: "", commandId: "" };
@@ -232,6 +252,7 @@ export function BucketWorkspace() {
     return true;
   }
   function show(item?: Item) {
+    setCheckingAccess(false);
     setSelected(item);
     setForm(undefined);
     window.history.replaceState(
@@ -313,7 +334,11 @@ export function BucketWorkspace() {
   const visibleCategories = searchResult?.categories ?? [];
   const change = (patch: Partial<typeof filter>) => {
     setFilter({ ...filter, ...patch });
-    setLimit(12);
+    setOffset(0);
+  };
+  const turnPage = (next: number) => {
+    setSearchResult(undefined);
+    setOffset(next);
   };
   const create = (kind: keyof typeof kinds) => {
     if (leave()) {
@@ -402,13 +427,15 @@ export function BucketWorkspace() {
                 Xuất JSON theo quyền
               </button>
             </div>
-            {showInsights && (
+            {showInsights && !checkingAccess && (
               <InsightsPanel
                 refreshKey={refreshKey}
                 onFilter={(patch) => change({ ...initialFilter, ...patch })}
               />
             )}
-            {showExport && <ExportPanel refreshKey={refreshKey} />}
+            {showExport && !checkingAccess && (
+              <ExportPanel refreshKey={refreshKey} />
+            )}
             <p>
               Ý tưởng và trải nghiệm bạn muốn thực hiện. Lưu riêng địa điểm ở{" "}
               <Link href="/places">Địa điểm</Link>.
@@ -614,8 +641,24 @@ export function BucketWorkspace() {
                 </button>
               ))}
             </div>
-            {totalCount > results.length && (
-              <button onClick={() => setLimit(limit + 12)}>Xem thêm</button>
+            {totalCount > pageSize && (
+              <nav aria-label="Trang kết quả" className={styles.row}>
+                <button
+                  disabled={!offset}
+                  onClick={() => turnPage(offset - pageSize)}
+                >
+                  Trang trước
+                </button>
+                <span aria-live="polite">
+                  {offset + 1}–{offset + results.length} / {totalCount}
+                </span>
+                <button
+                  disabled={offset + results.length >= totalCount}
+                  onClick={() => turnPage(offset + pageSize)}
+                >
+                  Trang sau
+                </button>
+              </nav>
             )}
           </>
         )}
@@ -641,6 +684,7 @@ function Detail({
 }) {
   const owner = item.role === "owner";
   const { partner, grant } = item;
+  const [historyLimit, setHistoryLimit] = useState(20);
   const linkedGoals = items.filter(
     (candidate) =>
       !candidate.deleted &&
@@ -676,18 +720,22 @@ function Detail({
       </p>
       {item.deleted ? (
         <>
-          <p>
-            Đã xóa ngày {new Date(item.deleted).toLocaleDateString("vi")}. Giữ
-            ít nhất 30 ngày.
+          <p role="note">
+            Đã xóa ngày {new Date(item.deleted).toLocaleDateString("vi")}.{" "}
+            {item.canPurge
+              ? "Đã hết hạn khôi phục."
+              : "Giữ ít nhất 30 ngày. Khôi phục ở chế độ riêng tư."}
           </p>
           <div className={styles.row}>
-            <button onClick={() => save({ op: "restore" })}>Khôi phục</button>
-            {owner && (
+            {!item.canPurge && (
+              <button onClick={() => save({ op: "restore" })}>Khôi phục</button>
+            )}
+            {owner && item.canPurge && (
               <button
                 onClick={() => {
                   if (
                     confirm(
-                      "Xóa vĩnh viễn mục này? Các nguồn liên kết ngoài phân hệ vẫn được giữ nguyên.",
+                      "Xóa vĩnh viễn mục này, lịch sử và thành tích đi kèm? Các nguồn liên kết ngoài phân hệ vẫn được giữ nguyên.",
                     )
                   )
                     void save({ op: "purge", confirmed: true }, true);
@@ -850,12 +898,17 @@ function Detail({
       )}
       <details>
         <summary>Lịch sử</summary>
-        {item.history?.map((entry, index) => (
+        {item.history?.slice(0, historyLimit).map((entry, index) => (
           <p key={index}>
             {new Date(entry.time).toLocaleString("vi")} · {entry.by} ·{" "}
             {entry.action} {historyText(entry.details)}
           </p>
         ))}
+        {item.history && historyLimit < item.history.length && (
+          <button onClick={() => setHistoryLimit(historyLimit + 20)}>
+            Xem thêm lịch sử
+          </button>
+        )}
       </details>
     </article>
   );

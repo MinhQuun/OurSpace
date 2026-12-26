@@ -108,17 +108,23 @@ test("S08 · Lưu trữ, thùng rác 30 ngày và khôi phục cảnh báo ngu�
   page.once("dialog", (dialog) => dialog.accept());
   await commit(page, "Đưa vào thùng rác");
   await page.getByRole("button", { name: "Thùng rác" }).click();
-  await page.getByRole("button", { name: /Mục tiêu liên kết|Mục tiêu/ }).first().click();
-  await expect(page.getByText(/Giữ ít nhất 30 ngày/)).toBeVisible();
+  await page
+    .getByRole("button", { name: /Mục tiêu liên kết|Mục tiêu/ })
+    .first()
+    .click();
+  await expect(
+    page.getByRole("note").filter({ hasText: /Giữ ít nhất 30 ngày/ }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Xóa vĩnh viễn" })).toHaveCount(
+    0,
+  );
   expect(
-    (
-      await db.query("SELECT id FROM travel_planner.trips WHERE id=$1", [trip])
-    ).rows,
+    (await db.query("SELECT id FROM travel_planner.trips WHERE id=$1", [trip]))
+      .rows,
   ).toEqual([{ id: trip }]);
   expect(
-    (
-      await db.query("SELECT id FROM media_library.media WHERE id=$1", [media])
-    ).rows,
+    (await db.query("SELECT id FROM media_library.media WHERE id=$1", [media]))
+      .rows,
   ).toEqual([{ id: media }]);
 
   await db.query(
@@ -127,7 +133,9 @@ test("S08 · Lưu trữ, thùng rác 30 ngày và khôi phục cảnh báo ngu�
   );
   await commit(page, "Khôi phục");
   await expect(
-    page.getByText(/Một số liên kết nguồn không còn khả dụng sau khi khôi phục/),
+    page.getByText(
+      /Một số liên kết nguồn không còn khả dụng sau khi khôi phục/,
+    ),
   ).toBeVisible();
   const restored = await getItem(page, id);
   expect(restored.pins?.some((p) => p.unavailable)).toBe(true);

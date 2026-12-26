@@ -1,6 +1,6 @@
 # Stage 09 · M06 Bucket List & Goals
 
-**IN_PROGRESS (`BLOCKED_BY_DEPENDENCY`: `OS-6B1VD9` / M07 Savings)** · [Ma trận nghiệm thu](../ReviewFindings/Stage-09-P0-Gap-Audit.md) · **7/8 nhóm P0 đạt đầy đủ** (phần Savings M07 của `P0-M06-06` bị chặn phụ thuộc Stage 10), **11/12 task `done`**, **1/12 task `blocked`**, Review độc lập **`ACCEPT`** (`REV-0075`/`0076` `VERIFIED_FIXED`), **[Quality #789](https://github.com/MinhQuun/OurSpace/actions/runs/51958408711) PASS** trên `6e4a6b5ce8442d19a0720460b140d9b1e5c7f524` (source M06 cuối `a896a451f9932b8cfdecb50cccae625ec6ba74b6`). Chưa đánh dấu `DONE` vì `OS-6B1VD9`. Chỉ dùng dữ liệu synthetic. Dừng tại Stage 09.
+**IN_PROGRESS · BLOCKED_BY_DEPENDENCY** · [Ma trận nghiệm thu](../ReviewFindings/Stage-09-P0-Gap-Audit.md) · 7/8 nhóm P0, 14/15 task hoàn tất. `OS-6B1VD9` chờ M07 Savings. Gate local 09.08 đạt, chờ Quality trên SHA mới. Chỉ dùng dữ liệu synthetic, dừng tại Stage 09.
 
 ## 09.00 · Bàn giao và phạm vi
 
@@ -76,7 +76,7 @@ OS-W8E6A7 · D20, D22, D24 · P0-M06-08 · AC-M06-24,68–72 · BG-13 (trung th�
 - Đồng bộ whitelist 16 bảng `bucket_list` (thêm `export_requests`, `trash_contents`) ở cả `scripts/integration_cases/calendar_sources.py` và `e2e/couple-calendar/contracts.spec.ts`.
 - DB mới `ourspace_m06_0906b` migrate 2 lượt, seed và provision (356 migration, 3,81 s). Nâng cấp từ `0354` đã seed qua 2 lượt giữ nguyên ID tài khoản (5,76 s).
 - `npm run lint` đạt (40,41 s; ESLint tập trung đạt sau sửa `role="note"`), `npm run typecheck` đạt (8,85 s và chạy lại đạt sau sửa cuối), `npm test` 391/391 (6,91 s), `npm run test:requirements` 18/18 (2,56 s), `npm run test:recovery:artifact` 4/4 (0,95 s), `npm run build` đạt 136 routes (12 s).
-- PostgreSQL chọn lọc: `task-230` đạt 16/16 (M06 cũ 9/9 + hồi quy M02/M03/M04/M05 7/7); sau khi bỏ qua `linked.checked` động và đổi `target` → `item_key` ở `purge_item`/`visible_refs`, `test_m06_recovery_search_insights_export_and_restore` đạt 1/1 (24,241 s), gồm `pg_dump -Fc` → `pg_restore --exit-on-error` và S08 đầy đủ. Tổng 17/17 PASS.
+- PostgreSQL chọn lọc: `task-230` đạt 16/16 (M06 cũ 9/9 + hồi quy M02/M03/M04/M05 7/7); sau khi bỏ qua `linked.checked` động và đổi `target` → `item_key` ở `purge_item`/`visible_refs`, `test_m06_recovery_search_insights_export_and_restore` đạt 1/1 (24,241 s), gồm `pg_dump -Fc` → `pg_restore --exit-on-error` và S08 với các nguồn đã có, ngoại trừ Savings. Tổng 17/17 PASS.
 - `npx playwright test --config playwright.media.config.ts e2e/bucket-list/ e2e/couple-calendar/contracts.spec.ts --project=desktop --project=mobile --reporter=list` trên `ourspace_m06_0906a` đạt 44/44 (98,34 s; 22 desktop + 22 mobile, 0 fail, 0 skip).
 - Tự rà soát. Đóng `OS-W8E6A7` (10/12 task done). Còn `OS-6B1VD9` (`BLOCKED_BY_DEPENDENCY` bởi M07 Savings) và `OS-A6VQPF` (09.07 review độc lập & full Quality CI).
 - Commit `f3e19d7a2e95c9b8f72ebcfd87883aebc6d0a256` · đã đối chiếu log, D.1.2 và 19 file staged (0 findings secret). PUSHED · `git rev-parse HEAD` và `git ls-remote --heads origin master` trùng SHA trên.
@@ -99,4 +99,17 @@ OS-A6VQPF · D01–24, BG-01–18, BR-01–74, UC-01–20, EX-01–45, AC-01–7
   - `postgres`: **PASS** (23m 27s) — `All PostgreSQL integration tests` 22m 43s, `Test Secret Surprise transactions` 8s.
   - `application`: **PASS** (16m 58s) — Vitest unit **391/391** (64/64 tệp), database **8/8**, auth **17/17**, `Couple Calendar and Secret Surprise` 2m 4s, `Food and Places` 46s, `Travel and Trip Planner` 46s, **`Bucket List and Goals` desktop + mobile 1m 6s**, `test:auth-http` 1m 52s.
   - `verify`: **PASS** (4s).
-- **Trạng thái cuối tại Stage 09:** **`IN_PROGRESS` (`BLOCKED_BY_DEPENDENCY`: `OS-6B1VD9` — M07 Savings Goal)**. Không đánh dấu Stage 09 `DONE` và không chuyển sang Stage 10. Commit tổng kết tài liệu chỉ cập nhật hồ sơ/Knowns; tra SHA qua `git log -1 --format=%H -- Docs/BuildReports/Stage-09-Bucket-List-Goals.md`. Không gán PASS CI của `6e4a6b5` cho commit tài liệu.
+- **Trạng thái sau 09.07:** **`IN_PROGRESS` (`BLOCKED_BY_DEPENDENCY`: `OS-6B1VD9` — M07 Savings Goal)**. Không đánh dấu Stage 09 `DONE` và không chuyển sang Stage 10. Commit tổng kết tài liệu chỉ cập nhật hồ sơ/Knowns; tra SHA qua `git log -1 --format=%H -- Docs/BuildReports/Stage-09-Bucket-List-Goals.md`. Không gán PASS CI của `6e4a6b5` cho commit tài liệu.
+
+## 09.08 · Bảo vệ dữ liệu khi thay đổi quyền và khôi phục
+
+Mốc bổ sung sau khi kiểm tra lại `6dbbe78e`. D10, D16, D19–D22, D24 · P0-M06-04, 06–08 · AC-M06-24,28,39,68–72 · EX-M06-40,42,45. Dùng dữ liệu synthetic. Tự rà soát thay đổi 09.08 và đối chiếu với đánh giá độc lập 09.07. Không mở rộng kết luận ACCEPT cũ sang mã mới.
+
+- `OS-KB62S7` · Tái hiện trên 0356 với Goal mới đưa vào thùng rác, thời hạn 30 ngày nhưng lệnh purge đã xóa ngay. 0357 từ chối cả hai đường M06/M10 trước thời hạn hoặc dùng lại phiếu đã khôi phục. Máy chủ quyết định khi nào UI cho phép xóa vĩnh viễn. Sau khi khôi phục, giữ ID, thu hồi quyền cũ và kiểm tra lại nguồn.
+- `OS-BTPBN7` · Cho phép đổi tên khi giữ liên kết ẩn. Vẫn chặn gửi ID trái quyền hoặc đổi điều kiện khi mất quyền. Lọc nguồn trước khi lấy chi tiết, loại mã tài khoản lồng nhau khỏi cả hai đường xuất. Ẩn dữ liệu đã mất quyền khi quay lại trang, giữ bản nhập dở và kiểm tra lại khi lưu. Thông báo giao việc trong ứng dụng qua M10 kiểm tra quyền, thiết lập và giờ yên lặng, không kèm tên hay nội dung, không gửi ra ngoài.
+- `OS-SVWS2M` · Chuyển tìm kiếm sang trang 12 mục bằng limit và offset để truy cập được sau mục thứ 100. Trong chi tiết, hiển thị dần theo nhóm 20 dòng cho công việc, mốc và lịch sử. Vẫn nạp các ID của cả nhóm để sắp xếp không mất phần ngoài trang.
+- DB mới `ourspace_m06_0908a`, chạy migrate hai lượt, seed và provision runtime (358 migration, 4,35 s). Nâng từ 0356 lên 0357 hai lượt giữ nguyên ID tài khoản (7,47 s).
+- `python -X utf8 scripts/integration_db.py -k test_m06_ -k test_notification_list_and_count -k test_m05_cross_module_contracts` đạt 13/13 trong 280,157 s (11 M06, 1 M05, 1 M10). Bao gồm `pg_dump -Fc`, `pg_restore --exit-on-error`, so sánh bản xuất theo hai tài khoản sau khôi phục và kiểm tra lại nguồn mất quyền.
+- `npm run lint` đạt (39,79 s), `npm run typecheck` đạt (8,04 s), `npm test` 391/391 (3,22 s), `npm run test:requirements` 18/18 (1,35 s), `npm run test:recovery:artifact` 4/4 (0,57 s), `npm run build` đạt (11,51 s).
+- `npx playwright test --config playwright.media.config.ts e2e/bucket-list/ e2e/couple-calendar/contracts.spec.ts --project=desktop --project=mobile --reporter=list --trace retain-on-failure` trên DB mới đạt 46/46 (102,87 s), mỗi thiết bị 22 M06 + 1 M05, hai phiên A/B, 0 lỗi và 0 bỏ qua.
+- [Hồ sơ 09.08](../ReviewFindings/History/2026-12-26.md) ghi REV-0077–0079 và L1/L2 đã xác minh. Còn `OS-6B1VD9`. Tiếp theo chạy Quality trên commit 09.08.

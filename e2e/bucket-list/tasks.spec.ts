@@ -114,3 +114,54 @@ test("Mốc, phân công Contributor, Undo và chuyển lên Goal giữ ID", asy
     ),
   ).toBe(true);
 });
+
+test("EX45 · sắp xếp qua trang giữ đủ mã và tìm được mục thứ 101", async ({
+  page,
+  pair,
+}) => {
+  const id = await addGoal(page);
+  await pair.db.query(
+    `INSERT INTO bucket_list.tasks(goal_id,title,position)
+    SELECT $1, 'Việc '||n, n FROM generate_series(1,21) n`,
+    [id],
+  );
+  await pair.db.query(
+    `INSERT INTO bucket_list.milestones(goal_id,title,position)
+    SELECT $1, 'Mốc '||n, n FROM generate_series(1,21) n`,
+    [id],
+  );
+  const before = (await getItem(page, id)).goal!.tasks!.map((t) => t.id);
+  await viewGoal(page, id);
+  await expect(btn(page, "Xuống Việc 21")).toHaveCount(0);
+  await commit(page, "Xuống Việc 20");
+  await btn(page, "Xem thêm công việc (20/21)").click();
+  await expect(btn(page, "Lên Việc 20")).toBeVisible();
+  expect((await getItem(page, id)).goal!.tasks!.map((t) => t.id)).toEqual([
+    ...before.slice(0, 19),
+    before[20],
+    before[19],
+  ]);
+  await btn(page, "Xem thêm mốc").click();
+  await expect(btn(page, "Xóa mốc Mốc 21")).toBeVisible();
+  await pair.db.query(
+    `WITH created AS (
+    INSERT INTO account_platform.resources(id,module,kind,owner_id)
+    SELECT gen_random_uuid(),'M06','wish',$1 FROM generate_series(1,101)
+    RETURNING id)
+    INSERT INTO bucket_list.items(id,title,status)
+    SELECT id,'Danh sách dài '||row_number() OVER (), 'wishlisted' FROM created`,
+    [pair.accounts[0]],
+  );
+  await page.goto("/bucket-list");
+  await page.getByLabel("Tìm kiếm").fill("Danh sách dài");
+  await expect(page.getByText("101 kết quả", { exact: true })).toBeVisible();
+  for (let offset = 12; offset <= 96; offset += 12) {
+    await btn(page, "Trang sau").click();
+    await expect(
+      page.getByText(`${offset + 1}–${Math.min(101, offset + 12)} / 101`),
+    ).toBeVisible();
+  }
+  await expect(btn(page, "Trang sau")).toBeDisabled();
+  await btn(page, "Trang trước").click();
+  await expect(page.getByText("85–96 / 101")).toBeVisible();
+});

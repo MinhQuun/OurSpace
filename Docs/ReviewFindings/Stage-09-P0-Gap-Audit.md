@@ -2,22 +2,27 @@
 
 [BRD M06 §§2–20](../01_OURSPACE_MASTER_SPEC_APPROVED.md) · [Nhật ký và bằng chứng](../BuildReports/Stage-09-Bucket-List-Goals.md)
 
-Mỗi dòng tra theo task chính bên dưới để tìm mốc, nhóm P0, phần triển khai và bài kiểm thử. Tên file là kế hoạch đến khi có kết quả tại mốc tương ứng. Chưa chạy không tính là đạt. S08 còn phụ thuộc OS-6B1VD9. S01 cần cả OS-3BBTDH và OS-3601EV.
+Mỗi mã bên dưới tra theo task để tìm phần triển khai và bài kiểm thử. Các bài PostgreSQL M06 nằm trong `scripts/integration_cases/bucket_list.py`. S01 kết hợp OS-3BBTDH và OS-3601EV. S04 và phần Savings của S08 đang chờ OS-6B1VD9.
 
-| Nhóm | Task | Mốc và phạm vi | Triển khai dự kiến trong src/modules/bucket-list | Test dự kiến trong e2e/bucket-list | Bằng chứng |
+| Nhóm | Task | Mốc và phạm vi | Triển khai trong src/modules/bucket-list | Test trong e2e/bucket-list | Bằng chứng |
 |---|---|---|---|---|---|
 | P0-M06-01 | OS-3BBTDH | 09.01 · Wish cá nhân và chia sẻ | wishes | wishes.spec.ts | 09.01 · test_m06_wish_roles_replay_and_frozen, E2E 4/4 |
 | P0-M06-01 | OS-YGK8QN | 09.01 · Collections và quyền thành viên | collections | collections.spec.ts | 09.01 · test_m06_collection_visibility_order_and_concurrency, E2E 2/2 |
-| P0-M06-02 | OS-AD6H59 | 09.02 · Chuyển Wish thành Goal độc lập | conversion | conversion.spec.ts | 09.02 · test_m06_conversion_atomic_access, E2E 4/4 |
+| P0-M06-02 | OS-AD6H59 | 09.02 · Chuyển Wish thành Goal độc lập | goals/goals.tsx, workspace.tsx | conversion.spec.ts | 09.02 · test_m06_conversion_atomic_access, E2E 4/4 |
 | P0-M06-03 | OS-VKYNFP | 09.02 · Vòng đời và bốn phương pháp đo Goal | goals | goals.spec.ts | 09.02 · test_m06_goal_lifecycle_and_progress, E2E 6/6 |
 | P0-M06-04 | OS-GRPSDV | 09.03 · Task, Milestone và cộng tác | goals/goals.tsx | tasks.spec.ts | 09.03 · test_m06_work_milestones_tasks_concurrency_acl, E2E 4/4 |
 | P0-M06-05 | OS-RQG9W4 | 09.03 · Confirmation và Achievement theo phiên bản | goals/goals.tsx | confirmation.spec.ts | 09.03 · test_m06_confirmation_achievement_reopen, E2E 6/6 |
 | P0-M06-06 | OS-MRA3T7 | 09.04 · Linked metrics M03 và Trip M04 | goals/linked.tsx | linked.spec.ts | 09.04 · test_m06_linked_place_visits_and_trip, E2E 4/4 |
 | P0-M06-06 | OS-9JZWTC | 09.04 · Đồng bộ deadline và mốc với Calendar M05 | goals/calendar.tsx | calendar.spec.ts | 09.04 · test_m06_calendar_deadline_sync_and_unlink, E2E 2/2 |
-| P0-M06-06 | OS-6B1VD9 | 09.04 · Hợp đồng đọc Savings M07 | savings | savings.spec.ts | BLOCKED_BY_DEPENDENCY (chưa có bảng/balance/RPC Savings Goal M07 trong `db/migrations/`) |
+| P0-M06-06 | OS-6B1VD9 | 09.04 · Hợp đồng đọc Savings M07 | goals/goals.tsx chỉ thông báo chưa liên kết | Chưa có kịch bản tích hợp thực | BLOCKED_BY_DEPENDENCY (chưa có bảng/balance/RPC Savings Goal M07 trong `db/migrations/`) |
 | P0-M06-07 | OS-3601EV | 09.05 · Inspiration Board và minh chứng M01 M02 M08 | inspiration | inspiration.spec.ts | 09.05 · test_m06_board_acl_evidence_and_reveal, E2E 6/6 |
-| P0-M06-08 | OS-W8E6A7 | 09.06 · Search, Insights, Export và khôi phục | recovery | recovery.spec.ts | 09.06 · test_m06_recovery_search_insights_export_and_restore (pg_dump/pg_restore + S08), E2E 4/4 |
+| P0-M06-08 | OS-W8E6A7 | 09.06 · Search, Insights, Export và khôi phục | recovery | recovery.spec.ts | 09.06 · test_m06_recovery_search_insights_export_and_restore (pg_dump/pg_restore + S08 trừ Savings), E2E 4/4 |
 | P0-M06-01–08 | OS-A6VQPF | 09.07 · Review, đối chiếu BRD và gate Quality | Toàn module | Toàn bộ + Quality | 09.07 · Review `ACCEPT` (`REV-0075`/`0076` `VERIFIED_FIXED`), E2E 44/44, [Quality #789](https://github.com/MinhQuun/OurSpace/actions/runs/51958408711) PASS (`6e4a6b5`); trừ `OS-6B1VD9` |
+| P0-M06-08 | OS-KB62S7 | 09.08 · AC24,70–71 | workspace.tsx, migration 0357 | recovery.spec.ts | S08 hai thiết bị, test_m06_recovery_search_insights_export_and_restore, REV-0077 |
+| P0-M06-04,06–08 | OS-BTPBN7 | 09.08 · AC28,39,68–69,72 | goals, workspace.tsx, migration 0357 | linked.spec.ts, inspiration.spec.ts, recovery.spec.ts | test_m06_assignment_notifications_acl_and_preferences, test_m06_confirmation_achievement_reopen, REV-0078, L1/L2 |
+| P0-M06-04,08 | OS-SVWS2M | 09.08 · BG-02, EX45 | workspace.tsx, goals/goals.tsx | tasks.spec.ts | 101 kết quả, 21 mốc, 21 Task, so đủ ID trên hai thiết bị, REV-0079 |
+
+Kiểm đếm 09.08 gồm 24 D, 8 nhóm P0, 18 BG, 74 BR, 20 UC, 45 EX, 75 AC và 8 kịch bản. Các dòng cùng task dùng bằng chứng theo nhóm, không đồng nghĩa từng dòng có một bài tự động riêng. S01–03, S05–07 đạt. S04 bị chặn, S08 đạt một phần. PostgreSQL chọn lọc 13/13, desktop/mobile 46/46. Chờ Quality trên mã mới.
 
 D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thuộc P1. AI và gamification nâng cao thuộc P2. M06 không sở hữu sổ giao dịch hay lịch nhắc.
 
@@ -42,7 +47,7 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | D15 | Achievement | OS-RQG9W4 | P0 |
 | D16 | Inspiration | OS-3601EV | P0 |
 | D17 | Goal Calendar | OS-9JZWTC | P0 |
-| D18 | Savings Goal | OS-6B1VD9 | P0 |
+| D18 | Savings Goal | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY |
 | D19 | Linked Goal | OS-MRA3T7 | P0 |
 | D20 | Search & Insights | OS-W8E6A7 | P0 |
 | D21 | Collaboration | OS-GRPSDV | P0 |
@@ -66,7 +71,7 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | BG-10 | Progress Tracker | OS-GRPSDV | P0 |
 | BG-11 | Personal & Shared | OS-GRPSDV | P0 |
 | BG-12 | Goal Calendar | OS-9JZWTC | P0 |
-| BG-13 | Goal Budget | OS-6B1VD9 | P0 |
+| BG-13 | Goal Budget | OS-6B1VD9 | P0 · thông báo chưa liên kết, chờ M07 |
 | BG-14 | Inspiration Board | OS-3601EV | P0 |
 | BG-15 | Achievements & Memories | OS-RQG9W4 | P0 |
 | BG-16 | Search & Filters | OS-W8E6A7 | P0 |
@@ -122,10 +127,10 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | BR-M06-43 | Xóa Event không xóa Goal. | OS-9JZWTC | P0 |
 | BR-M06-44 | Event/Goal có quyền riêng, không tự grant lẫn nhau. | OS-9JZWTC | P0 |
 | BR-M06-45 | Active quá hạn hiển thị Overdue, không auto Failed. | OS-VKYNFP | P0 |
-| BR-M06-46 | M06 không ghi giao dịch tài chính chính thức. | OS-6B1VD9 | P0 |
-| BR-M06-47 | Savings Goal liên kết mà không tạo balance thứ hai. | OS-6B1VD9 | P0 |
-| BR-M06-48 | Không có dữ liệu M07 thì báo chưa liên kết/chưa có dữ liệu. | OS-6B1VD9 | P0 |
-| BR-M06-49 | Một Savings Goal liên kết nhiều nơi không làm nhân đôi tiền. | OS-6B1VD9 | P0 |
+| BR-M06-46 | M06 không ghi giao dịch tài chính chính thức. | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY |
+| BR-M06-47 | Savings Goal liên kết mà không tạo balance thứ hai. | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY |
+| BR-M06-48 | Không có dữ liệu M07 thì báo chưa liên kết/chưa có dữ liệu. | OS-6B1VD9 | P0 · BG-13 có thông báo chưa liên kết |
+| BR-M06-49 | Một Savings Goal liên kết nhiều nơi không làm nhân đôi tiền. | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY |
 | BR-M06-50 | Board tham chiếu M02, không tạo original duplicate. | OS-3601EV | P0 |
 | BR-M06-51 | Một ảnh có thể ở nhiều Wish/Goal theo quyền. | OS-3601EV | P0 |
 | BR-M06-52 | Xóa Wish/Goal không xóa original Media. | OS-3601EV | P0 |
@@ -137,7 +142,7 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | BR-M06-58 | Reopen Goal phải giữ lịch sử đạt trước. | OS-RQG9W4 | P0 |
 | BR-M06-59 | Evidence tuân thủ ACL của Diary/Trip/Media. | OS-3601EV | P0 |
 | BR-M06-60 | Có thể liên kết Special Moment nhưng không auto public. | OS-3601EV | P0 |
-| BR-M06-61 | Xóa Goal không xóa Trip/Event/Place/Savings/Media. | OS-W8E6A7 | P0 |
+| BR-M06-61 | Xóa Goal không xóa Trip/Event/Place/Savings/Media. | OS-W8E6A7, OS-6B1VD9 | P0 · thiếu phần Savings |
 | BR-M06-62 | Xóa Wish không xóa Goal độc lập tạo từ Wish. | OS-W8E6A7 | P0 |
 | BR-M06-63 | Restore không tự tạo lại link đã xóa vĩnh viễn. | OS-W8E6A7 | P0 |
 | BR-M06-64 | Số tổng hợp chỉ chứa nội dung viewer có quyền. | OS-W8E6A7 | P0 |
@@ -169,7 +174,7 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | UC-M06-11 | Pause / Resume Goal | OS-VKYNFP | P0 |
 | UC-M06-12 | Link M03 Places | OS-MRA3T7 | P0 |
 | UC-M06-13 | Link M04 Trip | OS-MRA3T7 | P0 |
-| UC-M06-14 | Link M07 Savings Goal | OS-6B1VD9 | P0 |
+| UC-M06-14 | Link M07 Savings Goal | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY |
 | UC-M06-15 | Add Goal Deadline to M05 | OS-9JZWTC | P0 |
 | UC-M06-16 | Confirm Goal Completion | OS-RQG9W4 | P0 |
 | UC-M06-17 | Create Achievement | OS-RQG9W4 | P0 |
@@ -211,8 +216,8 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | EX-M06-28 | Một Visit bị xóa | OS-MRA3T7 | P0 |
 | EX-M06-29 | Trip Cancelled | OS-MRA3T7 | P0 |
 | EX-M06-30 | Trip Completed nhưng Goal có criteria khác | OS-MRA3T7 | P0 |
-| EX-M06-31 | Không có quyền đọc Savings Goal | OS-6B1VD9 | P0 |
-| EX-M06-32 | Một giao dịch liên quan nhiều Goals | OS-6B1VD9 | P0 |
+| EX-M06-31 | Không có quyền đọc Savings Goal | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY |
+| EX-M06-32 | Một giao dịch liên quan nhiều Goals | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY |
 | EX-M06-33 | Nguồn Linked Goal stale/unavailable | OS-MRA3T7 | P0 |
 | EX-M06-34 | Event deadline bị xóa ở M05 | OS-9JZWTC | P0 |
 | EX-M06-35 | Đổi deadline nhưng M05 sync lỗi | OS-9JZWTC | P0 |
@@ -225,7 +230,7 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | EX-M06-42 | Restore Goal với nguồn đã xóa vĩnh viễn | OS-W8E6A7 | P0 |
 | EX-M06-43 | Export có link private | OS-W8E6A7 | P0 |
 | EX-M06-44 | Mất mạng khi cập nhật progress | OS-VKYNFP | P0 |
-| EX-M06-45 | Quá nhiều Task/Milestone | OS-GRPSDV | P0 |
+| EX-M06-45 | Quá nhiều Task/Milestone | OS-GRPSDV, OS-SVWS2M | P0 |
 
 ## AC · 75
 
@@ -275,9 +280,9 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | AC-M06-42 | Đếm số Visit | OS-MRA3T7 | P0 |
 | AC-M06-43 | Link Trip M04 | OS-MRA3T7 | P0 |
 | AC-M06-44 | Trip Completed | OS-MRA3T7 | P0 |
-| AC-M06-45 | Link Savings Goal M07 | OS-6B1VD9 | P0 |
-| AC-M06-46 | M07 thay đổi số tiết kiệm | OS-6B1VD9 | P0 |
-| AC-M06-47 | M07 có giao dịch Private | OS-6B1VD9 | P0 |
+| AC-M06-45 | Link Savings Goal M07 | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY |
+| AC-M06-46 | M07 thay đổi số tiết kiệm | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY |
+| AC-M06-47 | M07 có giao dịch Private | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY |
 | AC-M06-48 | Link deadline M05 | OS-9JZWTC | P0 |
 | AC-M06-49 | Đổi deadline đã link | OS-9JZWTC | P0 |
 | AC-M06-50 | Xóa Calendar Event | OS-9JZWTC | P0 |
@@ -318,4 +323,4 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | S05 | Reopen có lịch sử | OS-RQG9W4 | P0 · đạt desktop/mobile 09.03 |
 | S06 | M05 calendar | OS-9JZWTC | P0 · đạt desktop/mobile 09.04 |
 | S07 | Hai người cùng chỉnh | OS-GRPSDV | P0 · đạt desktop/mobile 09.03 |
-| S08 | Trash/Restore có liên kết | OS-W8E6A7 | P0 · đạt M02/M03/M04/M05/M06 desktop/mobile 09.06; phần Savings chờ OS-6B1VD9 |
+| S08 | Trash/Restore có liên kết | OS-W8E6A7, OS-KB62S7, OS-6B1VD9 | P0 · một phần. Playwright kiểm tra Trip và Media, PostgreSQL kiểm tra thêm Place và Event. Chưa có Savings. |
