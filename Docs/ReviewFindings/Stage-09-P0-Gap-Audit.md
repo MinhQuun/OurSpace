@@ -22,7 +22,7 @@ Mỗi mã bên dưới tra theo task để tìm phần triển khai và bài ki�
 | P0-M06-04,06–08 | OS-BTPBN7 | 09.08 · AC28,39,68–69,72 | goals, workspace.tsx, migration 0357 | linked.spec.ts, inspiration.spec.ts, recovery.spec.ts | test_m06_assignment_notifications_acl_and_preferences, test_m06_confirmation_achievement_reopen, REV-0078, L1/L2 |
 | P0-M06-04,08 | OS-SVWS2M | 09.08 · BG-02, EX45 | workspace.tsx, goals/goals.tsx | tasks.spec.ts | 101 kết quả, 21 mốc, 21 Task, so đủ ID trên hai thiết bị, REV-0079 |
 
-Kiểm đếm 09.08 gồm 24 D, 8 nhóm P0, 18 BG, 74 BR, 20 UC, 45 EX, 75 AC và 8 kịch bản. Các dòng cùng task dùng bằng chứng theo nhóm, không đồng nghĩa từng dòng có một bài tự động riêng. S01–03, S05–07 đạt. S04 bị chặn, S08 đạt một phần. PostgreSQL chọn lọc 13/13, desktop/mobile 46/46. Chờ Quality trên mã mới.
+Kiểm đếm 09.08 gồm 24 D, 8 nhóm P0, 18 BG, 74 BR, 20 UC, 45 EX, 75 AC và 8 kịch bản. Các dòng cùng task dùng bằng chứng theo nhóm, không đồng nghĩa từng dòng có một bài tự động riêng. S01–03, S05–07 đạt. S04 bị chặn, S08 đạt một phần. PostgreSQL chọn lọc 13/13, desktop/mobile 46/46. [Quality #790](https://github.com/MinhQuun/OurSpace/actions/runs/51967212895) đạt trên `e9aae0e4433c3dfc93111376e8ca6f1fdb3a5278`, 185/185 bài tích hợp PostgreSQL và 44/44 bài M06 desktop/mobile.
 
 D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thuộc P1. AI và gamification nâng cao thuộc P2. M06 không sở hữu sổ giao dịch hay lịch nhắc.
 
@@ -60,7 +60,7 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | Mã | Yêu cầu | Task | Phạm vi |
 |---|---|---|---|
 | BG-01 | Dreams & Goals Home | OS-VKYNFP | P0 |
-| BG-02 | Bucket List | OS-3BBTDH | P0 |
+| BG-02 | Bucket List | OS-3BBTDH, OS-SVWS2M | P0 |
 | BG-03 | Add/Edit Wish | OS-3BBTDH | P0 |
 | BG-04 | Wish Detail | OS-3BBTDH | P0 |
 | BG-05 | Wish Collections | OS-YGK8QN | P0 |
@@ -68,7 +68,7 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | BG-07 | Create/Edit Goal | OS-VKYNFP | P0 |
 | BG-08 | Goal Detail | OS-VKYNFP | P0 |
 | BG-09 | Milestones & Tasks | OS-GRPSDV | P0 |
-| BG-10 | Progress Tracker | OS-GRPSDV | P0 |
+| BG-10 | Progress Tracker | OS-VKYNFP, OS-GRPSDV | P0 |
 | BG-11 | Personal & Shared | OS-GRPSDV | P0 |
 | BG-12 | Goal Calendar | OS-9JZWTC | P0 |
 | BG-13 | Goal Budget | OS-6B1VD9 | P0 · thông báo chưa liên kết, chờ M07 |
@@ -151,7 +151,7 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | BR-M06-67 | Một Wish có thể liên quan nhiều Goals theo chủ đích. | OS-AD6H59 | P0 |
 | BR-M06-68 | Goal có nhiều Milestones/Tasks độc lập. | OS-GRPSDV | P0 |
 | BR-M06-69 | Milestone không bắt buộc có Task. | OS-GRPSDV | P0 |
-| BR-M06-70 | Progress Record phải ghi nguồn thay đổi. | OS-GRPSDV | P0 |
+| BR-M06-70 | Progress Record phải ghi nguồn thay đổi. | OS-VKYNFP, OS-GRPSDV | P0 |
 | BR-M06-71 | Goal không thay chủ sở hữu dữ liệu liên kết. | OS-MRA3T7 | P0 |
 | BR-M06-72 | Confirmation gắn người được phép và version định nghĩa. | OS-RQG9W4 | P0 |
 | BR-M06-73 | Achievement có nhiều evidence nhưng evidence vẫn có ACL riêng. | OS-3601EV | P0 |
@@ -170,7 +170,7 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | UC-M06-07 | Create Shared Goal | OS-GRPSDV | P0 |
 | UC-M06-08 | Add Milestones & Tasks | OS-GRPSDV | P0 |
 | UC-M06-09 | Assign Task | OS-GRPSDV | P0 |
-| UC-M06-10 | Update Progress | OS-GRPSDV | P0 |
+| UC-M06-10 | Update Progress | OS-VKYNFP, OS-GRPSDV | P0 |
 | UC-M06-11 | Pause / Resume Goal | OS-VKYNFP | P0 |
 | UC-M06-12 | Link M03 Places | OS-MRA3T7 | P0 |
 | UC-M06-13 | Link M04 Trip | OS-MRA3T7 | P0 |
@@ -259,11 +259,11 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | AC-M06-21 | Active Goal quá hạn | OS-VKYNFP | P0 |
 | AC-M06-22 | Pause Goal | OS-VKYNFP | P0 |
 | AC-M06-23 | Đổi target | OS-VKYNFP | P0 |
-| AC-M06-24 | Xóa Goal | OS-W8E6A7 | P0 |
+| AC-M06-24 | Xóa Goal | OS-W8E6A7, OS-KB62S7 | P0 |
 | AC-M06-25 | Thêm Milestone | OS-GRPSDV | P0 |
 | AC-M06-26 | Thêm Task trực tiếp | OS-GRPSDV | P0 |
 | AC-M06-27 | Thêm Task vào Milestone | OS-GRPSDV | P0 |
-| AC-M06-28 | Gán Task cho B | OS-GRPSDV | P0 |
+| AC-M06-28 | Gán Task cho B | OS-GRPSDV, OS-BTPBN7 | P0 |
 | AC-M06-29 | B hoàn thành Task được phép | OS-GRPSDV | P0 |
 | AC-M06-30 | A/B thêm Task cùng lúc | OS-GRPSDV | P0 |
 | AC-M06-31 | Sắp xếp Task | OS-GRPSDV | P0 |
@@ -271,10 +271,10 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | AC-M06-33 | Cancelled Task | OS-GRPSDV | P0 |
 | AC-M06-34 | Skipped Task | OS-GRPSDV | P0 |
 | AC-M06-35 | Current > Target | OS-VKYNFP | P0 |
-| AC-M06-36 | Cập nhật Progress | OS-GRPSDV | P0 |
-| AC-M06-37 | Giảm Progress hợp lệ | OS-GRPSDV | P0 |
+| AC-M06-36 | Cập nhật Progress | OS-VKYNFP, OS-GRPSDV | P0 |
+| AC-M06-37 | Giảm Progress hợp lệ | OS-VKYNFP, OS-GRPSDV | P0 |
 | AC-M06-38 | Outcome all Tasks Done | OS-VKYNFP | P0 |
-| AC-M06-39 | Nguồn Linked Goal inaccessible | OS-MRA3T7 | P0 |
+| AC-M06-39 | Nguồn Linked Goal inaccessible | OS-MRA3T7, OS-BTPBN7 | P0 |
 | AC-M06-40 | Link Place M03 | OS-MRA3T7 | P0 |
 | AC-M06-41 | Đếm số Place duy nhất | OS-MRA3T7 | P0 |
 | AC-M06-42 | Đếm số Visit | OS-MRA3T7 | P0 |
@@ -305,9 +305,9 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | AC-M06-67 | Thu hồi quyền khi đang chỉnh | OS-GRPSDV | P0 |
 | AC-M06-68 | Search Private content | OS-W8E6A7 | P0 |
 | AC-M06-69 | Insight Private content | OS-W8E6A7 | P0 |
-| AC-M06-70 | Delete Goal | OS-W8E6A7 | P0 |
-| AC-M06-71 | Restore trong 30 ngày | OS-W8E6A7 | P0 |
-| AC-M06-72 | Export Goal/Wish | OS-W8E6A7 | P0 |
+| AC-M06-70 | Delete Goal | OS-W8E6A7, OS-KB62S7 | P0 |
+| AC-M06-71 | Restore trong 30 ngày | OS-W8E6A7, OS-KB62S7 | P0 |
+| AC-M06-72 | Export Goal/Wish | OS-W8E6A7, OS-BTPBN7 | P0 |
 | AC-M06-73 | Tạo và sửa Wish trên mobile | OS-3BBTDH | P0 |
 | AC-M06-74 | Quản lý Goal trên desktop | OS-VKYNFP | P0 |
 | AC-M06-75 | Mất mạng lúc cập nhật | OS-VKYNFP | P0 |
@@ -324,3 +324,14 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | S06 | M05 calendar | OS-9JZWTC | P0 · đạt desktop/mobile 09.04 |
 | S07 | Hai người cùng chỉnh | OS-GRPSDV | P0 · đạt desktop/mobile 09.03 |
 | S08 | Trash/Restore có liên kết | OS-W8E6A7, OS-KB62S7, OS-6B1VD9 | P0 · một phần. Playwright kiểm tra Trip và Media, PostgreSQL kiểm tra thêm Place và Event. Chưa có Savings. |
+
+## Phần chưa thể nghiệm thu · OS-6B1VD9
+
+Đối chiếu `information_schema.tables` và `pg_proc` sau 0357 (358 migration) với M07 §9.6, UC-M07-17. Bốn bảng chi phí hiện hữu không cung cấp quỹ tiết kiệm hay số dư được phép xem. Không dùng Expense của M04 làm dữ liệu thay thế. Các ca bên dưới **chưa chạy được**.
+
+| Điều kiện | Kiểm chứng còn thiếu trên cả desktop và mobile |
+|---|---|
+| D18, BG-13, UC-M06-14, AC45–46, S04 | Liên kết quỹ M07 2/5 triệu, xác nhận nạp 500.000 ở M07, kiểm tra 2,5/5 triệu hoặc đang đồng bộ kèm thời điểm nguồn. Rút tiền ở M07 và kiểm tra lại. Không lưu balance trong M06. |
+| AC47, EX31 | B xem Goal nhưng thiếu quyền quỹ hoặc giao dịch. Kiểm tra lúc mở, khi thu hồi, khi ngoại tuyến, tìm kiếm, Insights, thông báo và xuất JSON. Không hiện số cũ hoặc suy ra giao dịch riêng. |
+| BR46–49, EX32 | Liên kết cùng quỹ vào hai Goal và thử lại thao tác. Đối chiếu giao dịch tại M07 để loại trừ ghi trùng hoặc cộng số dư hai lần. |
+| BR61, AC24, AC70–71, S08 | Trash và Restore Goal kèm Trip, Media, Event và Savings. Kiểm tra các nguồn còn nguyên, giữ ID, chỉ nối lại nguồn hợp lệ và hiển thị không khả dụng khi quỹ biến mất. |

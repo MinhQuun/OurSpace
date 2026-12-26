@@ -1,6 +1,6 @@
 # Stage 09 · M06 Bucket List & Goals
 
-**IN_PROGRESS · BLOCKED_BY_DEPENDENCY** · [Ma trận nghiệm thu](../ReviewFindings/Stage-09-P0-Gap-Audit.md) · 7/8 nhóm P0, 14/15 task hoàn tất. `OS-6B1VD9` chờ M07 Savings. Gate local 09.08 đạt, chờ Quality trên SHA mới. Chỉ dùng dữ liệu synthetic, dừng tại Stage 09.
+**IN_PROGRESS · BLOCKED_BY_DEPENDENCY** · [Ma trận nghiệm thu](../ReviewFindings/Stage-09-P0-Gap-Audit.md) · 7/8 nhóm P0, 14/15 task hoàn tất. `OS-6B1VD9` chờ M07 Savings. Gate local và [Quality #790](https://github.com/MinhQuun/OurSpace/actions/runs/51967212895) đạt trên `e9aae0e4433c3dfc93111376e8ca6f1fdb3a5278` (09.08). Chỉ dùng dữ liệu synthetic, dừng tại Stage 09.
 
 ## 09.00 · Bàn giao và phạm vi
 
@@ -113,3 +113,10 @@ Mốc bổ sung sau khi kiểm tra lại `6dbbe78e`. D10, D16, D19–D22, D24 ·
 - `npm run lint` đạt (39,79 s), `npm run typecheck` đạt (8,04 s), `npm test` 391/391 (3,22 s), `npm run test:requirements` 18/18 (1,35 s), `npm run test:recovery:artifact` 4/4 (0,57 s), `npm run build` đạt (11,51 s).
 - `npx playwright test --config playwright.media.config.ts e2e/bucket-list/ e2e/couple-calendar/contracts.spec.ts --project=desktop --project=mobile --reporter=list --trace retain-on-failure` trên DB mới đạt 46/46 (102,87 s), mỗi thiết bị 22 M06 + 1 M05, hai phiên A/B, 0 lỗi và 0 bỏ qua.
 - [Hồ sơ 09.08](../ReviewFindings/History/2026-12-26.md) ghi REV-0077–0079 và L1/L2 đã xác minh. Còn `OS-6B1VD9`. Tiếp theo chạy Quality trên commit 09.08.
+- Commit `e9aae0e4433c3dfc93111376e8ca6f1fdb3a5278` · đã đối chiếu log, D.1.2, 23 tệp và quét 7.456 blob, không phát hiện secret. `git diff --cached --check` chỉ báo dòng trống cuối 3 tệp task do Knowns sinh, giữ nguyên định dạng do MCP quản lý. PUSHED · git rev-parse HEAD và git ls-remote --heads origin master trùng SHA trên.
+- [Quality #790](https://github.com/MinhQuun/OurSpace/actions/runs/51967212895) · `workflow_dispatch`, `master`, attempt 1, `head_sha = e9aae0e4433c3dfc93111376e8ca6f1fdb3a5278`. **PASS** 21 phút 51 giây, 15:19:47–15:41:38 UTC ngày 26/12/2026.
+  - [postgres](https://github.com/MinhQuun/OurSpace/actions/runs/51967212895/job/160673640371) đạt trong 19 phút 29 giây. `npm run test:db` 185/185 (1.126,945 s), đủ 11 bài M06, gồm khôi phục qua pg_dump/pg_restore. Thêm 3/3 bài M08 (5,880 s). Không chạy lặp full DB trên local.
+  - [application](https://github.com/MinhQuun/OurSpace/actions/runs/51967212895/job/160673640604) đạt trong 21 phút 40 giây. Lint, typecheck, build, unit 391/391, requirements 18/18, recovery artifact 4/4. Bước 30 chạy M06 đăng nhập desktop/mobile 44/44 trong 141 s. M05/M08 44/44, M03 36/36, M04 24/24, database 8/8, auth-env 3/3, auth 17/17, auth-http 48/48. Bước 22 cố ý tạo một lỗi Photobook để kiểm tra mã thoát khác 0. Bước 23 bỏ qua chính phép thử này ở hai thiết bị và đạt 32 bài nghiệp vụ. M06 không lỗi và không bỏ qua.
+  - [verify](https://github.com/MinhQuun/OurSpace/actions/runs/51967212895/job/160681757075) đạt trong 3 giây, yêu cầu cả hai job trên thành công.
+- **Chưa DONE**. Hoàn tất 14/15 task. `OS-6B1VD9` đang `BLOCKED_BY_DEPENDENCY`. DB sau 0357 trong schema `budget_savings` chỉ có `expenses`, `expense_payments`, `expense_allocations`, `expense_sources`. Thiếu Savings Goal, giao dịch nạp/rút, target, confirmed balance, currency, trạng thái và thời điểm cập nhật theo ACL của M07 §9.6, UC-M07-17. BG-13 báo chưa liên kết. S04 và phần Savings của S08 chưa kiểm chứng. Không tạo số dư thứ hai hoặc bắt đầu Stage 10.
+- Commit tổng kết sau 09.08 chỉ cập nhật báo cáo và Knowns. Xem SHA bằng `git log -1 --format=%H -- Docs/BuildReports/Stage-09-Bucket-List-Goals.md`. Kết quả CI trên chỉ áp dụng cho mã đã kiểm tra.

@@ -565,9 +565,9 @@
       "entityType": "task",
       "entityId": "OS-6B1VD9",
       "path": "tasks/OS-6B1VD9.md",
-      "hash": "8fa4e007f8981405246cf44ad1b534fe7b7df6ee5202c2198a01e6ac203ddd81",
-      "revision": 2,
-      "headHash": "8fa4e007f8981405246cf44ad1b534fe7b7df6ee5202c2198a01e6ac203ddd81"
+      "hash": "512e2a7f55390b01cfc56892726b77f85f9e492b204537dd440f095b33570b5f",
+      "revision": 3,
+      "headHash": "512e2a7f55390b01cfc56892726b77f85f9e492b204537dd440f095b33570b5f"
     },
     "task:OS-6G0Z63": {
       "entityType": "task",
