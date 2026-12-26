@@ -2,6 +2,8 @@
 
 ## 26/12/2026 · Stage 08 REVIEW ACCEPTED (Chờ Quality CI exact-SHA)
 
+08.07 đã xử lý lưu ý 5 và hai lỗi mobile của #785. [Kết quả hồi quy](ReviewFindings/History/2026-12-26.md#kiểm-tra-lại-sau-quality-785). Kết luận độc lập dưới đây áp dụng cho mốc 08.06.
+
 Reviewer độc lập chỉ đọc (`M04 Independent Reviewer`, `research` subagent) đã rà toàn bộ Stage 08 (`eb15b8f2..6157f63694415b4c0cc0189e484c99ca1da737e9`), kết luận **`ACCEPT`** (0 `CRITICAL`, 0 `HIGH`, 0 lỗi P0 chặn nghiệm thu). Cả hai mục trước đó đều được xác minh đóng:
 
 REV-0074 · HIGH · **VERIFIED_FIXED** · Số Event riêng và trạng thái booking riêng không còn lộ qua preview, history (mọi view), recap hay export. [Hồ sơ](ReviewFindings/History/2026-12-26.md#rev-0074).

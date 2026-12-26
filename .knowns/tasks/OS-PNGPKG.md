@@ -6,7 +6,7 @@ priority: high
 labels:
   - stage08,M04,p0
 createdAt: '2026-12-25T14:49:49.694Z'
-updatedAt: '2026-12-26T04:09:44.914Z'
+updatedAt: '2026-12-26T04:56:29.733Z'
 timeSpent: 0
 assignee: antigravity
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
@@ -31,5 +31,7 @@ P0-M04-01..08. AC-M04-01..70. BRD §17.1 8 E2E scenarios desktop and Pixel 7 mob
 
 <!-- SECTION:NOTES:BEGIN -->
 26/12: 08.06 source 6157f636 pushed; lint/typecheck/unit 383/req 18/audit 0/build 134/PG 16/E2E 32 desktop+mobile PASS; independent review ACCEPT (REV-0073/0074 VERIFIED_FIXED). Cho exact-SHA Quality gates (AC2).
+
+08.07 · Quality #785 attempt 1 trên 5fa04b68 PostgreSQL 174 pass, application Travel mobile 2 fail, verify fail. Đã sửa test reorder A/B theo ID và khóa ghi tới khi detail trả version mới. Thêm regression có GET chậm, xung đột thật, offline/reconnect. 3 ca mobile x4 qua 12/12 (40,1s), lint/typecheck/unit 383/requirements 18/build 134 đạt. AC2 chờ Quality trên SHA sửa.
 <!-- SECTION:NOTES:END -->
 

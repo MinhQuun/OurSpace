@@ -37,7 +37,7 @@
 | `OS-VZGE7G` | 08.04 | P0-M04-05 | AC-M04-41..44 | DONE (chờ CI) |
 | `OS-CGM4VH` | 08.05 | P0-M04-05, P0-M04-07 | AC-M04-50..54 | DONE (chờ CI) |
 | `OS-C8DPNT` | 08.05b | P0-M04-07, P0-M04-08 | AC-M04-09, 55, 62..64, 68 | DONE (chờ CI) |
-| `OS-PNGPKG` | 08.06 | P0-M04-01..08 | AC-M04-01..70, 65..66, 8 E2E §17.1 | IN_PROGRESS (chờ CI) |
+| `OS-PNGPKG` | 08.06–08.07 | P0-M04-01..08 | AC-M04-01..70, 65..66, 8 E2E §17.1 | IN_PROGRESS (chờ CI) |
 
 ## Đối chiếu D01–D22
 
@@ -63,7 +63,7 @@
 | D18 — Hai người cùng quản lý, chống xung đột | P0 | `OS-EB59PT` | 0341–0344 / merge field + 409 UI | LOCAL |
 | D19 — Completed Activity không tự tạo Visit | P0 | `OS-CCJYST` | 0345 `activity_visit_links` / xác nhận riêng | LOCAL · 0345 |
 | D20 — Recap cơ bản & Travel Photobook M01 | P0 | `OS-CGM4VH` | 0346 / `recap-panel.tsx` | LOCAL · 0346 |
-| D21 — Cảnh báo mạng/giữ nháp (P0), offline (P1) | P0/P1 | `OS-EB59PT` | `client.ts` giữ `commandId` & draft | LOCAL |
+| D21 — Cảnh báo mạng/giữ nháp (P0), offline (P1) | P0/P1 | `OS-EB59PT` | `ActivityEditor` giữ commandId và bản nhập, `TripWorkspace` giữ bản nhập điểm đến và ngày khi ghi lỗi | LOCAL |
 | D22 — Basic Export JSON (P0), PDF đẹp (P1) | P0/P1 | `OS-C8DPNT` | 0347 `export_trip` / `trip-workspace.tsx` | LOCAL |
 
 ## Đối chiếu P0-M04-01..08
@@ -117,7 +117,7 @@ Mọi quy tắc `BR-M04-01..58` và ngoại lệ `EX-M04-01..45` được gán t
 
 ## Đối chiếu UC-M04-01..20 & AC-M04-01..70 (Cập nhật kết quả sau từng mốc)
 
-Mã tra cứu dưới đây nối mỗi AC với UC, task, migration và UI ở bảng trên. Local chỉ ghi bằng chứng trong phạm vi ca đã chạy, còn chờ review và Quality. Mốc tương lai là kế hoạch. Tất cả AC thuộc P0. API chính là GET/POST `/api/trips`.
+Mã tra cứu dưới đây nối mỗi AC với UC, task, migration và UI ở bảng trên. Kết quả local chỉ áp dụng cho mốc được ghi. Sau lỗi mobile #785, kiểm tra 08.07 đối chiếu cặp ID và tên bất kể thứ tự commit của A/B, kiểm tra GET chậm, 409 và giữ bản nhập khi mất mạng trong hai tệp E2E A và B. Tất cả AC thuộc P0. API chính là GET/POST `/api/trips`.
 
 | Mã | Task | SQL, API, màn hình và test |
 | --- | --- | --- |

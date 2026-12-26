@@ -328,3 +328,88 @@ test("Quick Dream to Full Plan preserves notes, ordered destinations, rejects st
   await page.getByRole("tab", { name: "Ngân sách" }).click();
   await expect(page.getByText("Chi phí đã trả")).toHaveCount(0);
 });
+
+test("Destination and day forms wait for the new revision and retain rejected input", async ({
+  page,
+  pair,
+}) => {
+  await page.goto("/trips");
+  await page
+    .getByRole("button", { name: "Tạo chuyến đi", exact: true })
+    .click();
+  await page.getByLabel("Tên chuyến đi *").fill("Slow connection");
+  await page
+    .getByRole("button", { name: "Lưu chuyến đi", exact: true })
+    .click();
+  const destination = page.getByLabel("Tên điểm đến");
+  const submit = page.getByRole("button", {
+    name: "Thêm điểm đến",
+    exact: true,
+  });
+  const day = page.getByRole("button", { name: "Thêm ngày", exact: true });
+  await destination.fill("Osaka");
+  const tripId = page.url().split("/").pop()!;
+  const detailUrl = origin + "/api/trips?view=detail&id=" + tripId;
+  // Hold the real read after the commit. The previous version must not be usable.
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    detailUrl,
+    async (route) => {
+      await gate;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const refresh = page.waitForRequest(detailUrl);
+  await submit.click();
+  await refresh;
+  try {
+    expect(await submit.isDisabled()).toBe(true);
+    expect(await day.isDisabled()).toBe(true);
+  } finally {
+    release();
+  }
+  await expect(page.locator("ol li strong")).toHaveText(["Osaka"]);
+  await expect(submit).toBeEnabled();
+
+  // An independent confirmed write must still cause a real conflict.
+  const version = (await (await page.request.get(detailUrl)).json()).version;
+  const concurrent = await postTrip(page, {
+    op: "destination.save",
+    id: tripId,
+    version,
+    name: "Nara",
+  });
+  expect(concurrent.status()).toBe(200);
+  await destination.fill("Tokyo");
+  await page.getByLabel("Quốc gia / Vùng").fill("Nhật Bản");
+  const response = page.waitForResponse(
+    (r) => r.request().method() === "POST" && r.url() === origin + "/api/trips",
+  );
+  await submit.click();
+  expect((await response).status()).toBe(409);
+  await expect(page.locator("main").getByRole("alert")).toContainText("xung đột");
+  await expect(destination).toHaveValue("Tokyo");
+  await expect(page.getByLabel("Quốc gia / Vùng")).toHaveValue("Nhật Bản");
+  expect((await pair.other.request.get(detailUrl)).status()).toBe(403);
+  await page.reload();
+  await expect(page.locator("ol li strong")).toHaveText(["Osaka", "Nara"]);
+  const title = page.getByLabel("Tiêu đề ngày (tùy chọn)");
+  await title.fill("Đi dạo");
+  await page.context().setOffline(true);
+  try {
+    await day.click();
+    await expect(page.locator("main").getByRole("alert")).toContainText(
+      "Chưa nhận được xác nhận",
+    );
+    await expect(title).toHaveValue("Đi dạo");
+  } finally {
+    await page.context().setOffline(false);
+  }
+  await day.click();
+  await expect(page.getByText(/Ngày 1.*Đi dạo/)).toHaveCount(1);
+  await expect(title).toHaveValue("");
+});

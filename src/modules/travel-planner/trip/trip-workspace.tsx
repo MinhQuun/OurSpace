@@ -63,6 +63,7 @@ export function TripWorkspace({ tripId }: Props) {
   const [reloadTick, setReloadTick] = useState(0);
 
   const loadTrip = useCallback(() => {
+    setLoading(true);
     setReloadTick((v) => v + 1);
   }, []);
 
@@ -102,14 +103,21 @@ export function TripWorkspace({ tripId }: Props) {
   async function runAction(
     fields: Record<string, unknown>,
     successText: string,
+    onCommitted?: () => void,
   ) {
+    // The mutation returns an ID. Only the subsequent detail read supplies
+    // the new version for the next write, including writes from other forms.
+    if (loading) return;
+    setLoading(true);
     setError(null);
     setNotice(null);
     try {
       await tripsRequest({}, { commandId: newCommandId(), ...fields });
+      onCommitted?.();
       setNotice(successText);
-      await loadTrip();
+      loadTrip();
     } catch (err) {
+      setLoading(false);
       setError(
         err instanceof TripApiError ? err.message : "Thao tác thất bại.",
       );
@@ -277,6 +285,7 @@ export function TripWorkspace({ tripId }: Props) {
               <button
                 type="button"
                 className={styles.btn}
+                disabled={loading}
                 onClick={() => setEditing((v) => !v)}
               >
                 {editing ? "Đóng chỉnh sửa" : "Sửa thông tin"}
@@ -284,6 +293,7 @@ export function TripWorkspace({ tripId }: Props) {
               <button
                 type="button"
                 className={styles.btn}
+                disabled={loading}
                 onClick={() => setShowReschedule(true)}
               >
                 Dời ngày chuyến đi
@@ -308,6 +318,7 @@ export function TripWorkspace({ tripId }: Props) {
             <button
               type="button"
               className={styles.btn}
+              disabled={loading}
               onClick={() => manageData("trip.trash")}
             >
               Chuyển vào Thùng rác
@@ -317,6 +328,7 @@ export function TripWorkspace({ tripId }: Props) {
             <button
               type="button"
               className={styles.btn}
+              disabled={loading}
               onClick={handleArchiveToggle}
             >
               {trip.isArchived ? "Bỏ lưu trữ" : "Lưu trữ"}
@@ -439,6 +451,7 @@ export function TripWorkspace({ tripId }: Props) {
                   Chuyển trạng thái (thủ công, không tự đổi theo ngày)
                 </span>
                 <select
+                  disabled={loading}
                   value={trip.status}
                   onChange={(e) =>
                     handleStatusChange(e.target.value as TripStatus)
@@ -479,7 +492,7 @@ export function TripWorkspace({ tripId }: Props) {
                             type="button"
                             className={styles.btn}
                             aria-label={`Chuyển ${d.name} lên`}
-                            disabled={idx === 0}
+                            disabled={loading || idx === 0}
                             onClick={() => moveDestination(idx, -1)}
                           >
                             Lên
@@ -488,7 +501,9 @@ export function TripWorkspace({ tripId }: Props) {
                             type="button"
                             className={styles.btn}
                             aria-label={`Chuyển ${d.name} xuống`}
-                            disabled={idx === trip.destinations.length - 1}
+                            disabled={
+                              loading || idx === trip.destinations.length - 1
+                            }
                             onClick={() => moveDestination(idx, 1)}
                           >
                             Xuống
@@ -496,6 +511,7 @@ export function TripWorkspace({ tripId }: Props) {
                           <button
                             type="button"
                             className={styles.btn}
+                            disabled={loading}
                             onClick={() =>
                               runAction(
                                 {
@@ -531,16 +547,18 @@ export function TripWorkspace({ tripId }: Props) {
                       country: destCountry.trim(),
                     },
                     "Đã thêm điểm đến.",
-                  ).then(() => {
-                    setDestName("");
-                    setDestCountry("");
-                  });
+                    () => {
+                      setDestName("");
+                      setDestCountry("");
+                    },
+                  );
                 }}
               >
                 <div className={styles.formGrid}>
                   <label className={styles.field}>
                     <span>Tên điểm đến</span>
                     <input
+                      disabled={loading}
                       value={destName}
                       onChange={(e) => setDestName(e.target.value)}
                       placeholder="Ví dụ: Kyoto"
@@ -549,13 +567,14 @@ export function TripWorkspace({ tripId }: Props) {
                   <label className={styles.field}>
                     <span>Quốc gia / Vùng</span>
                     <input
+                      disabled={loading}
                       value={destCountry}
                       onChange={(e) => setDestCountry(e.target.value)}
                       placeholder="Nhật Bản"
                     />
                   </label>
                 </div>
-                <button type="submit" className={styles.btn}>
+                <button type="submit" disabled={loading} className={styles.btn}>
                   Thêm điểm đến
                 </button>
               </form>
@@ -592,16 +611,18 @@ export function TripWorkspace({ tripId }: Props) {
                       calendarDate: dayDate || null,
                     },
                     "Đã thêm ngày lịch trình.",
-                  ).then(() => {
-                    setDayTitle("");
-                    setDayDate("");
-                  });
+                    () => {
+                      setDayTitle("");
+                      setDayDate("");
+                    },
+                  );
                 }}
               >
                 <div className={styles.formGrid}>
                   <label className={styles.field}>
                     <span>Tiêu đề ngày (tùy chọn)</span>
                     <input
+                      disabled={loading}
                       value={dayTitle}
                       onChange={(e) => setDayTitle(e.target.value)}
                       placeholder="Khám phá trung tâm"
@@ -610,13 +631,14 @@ export function TripWorkspace({ tripId }: Props) {
                   <label className={styles.field}>
                     <span>Ngày lịch (tùy chọn)</span>
                     <input
+                      disabled={loading}
                       type="date"
                       value={dayDate}
                       onChange={(e) => setDayDate(e.target.value)}
                     />
                   </label>
                 </div>
-                <button type="submit" className={styles.btn}>
+                <button type="submit" disabled={loading} className={styles.btn}>
                   Thêm ngày
                 </button>
               </form>
