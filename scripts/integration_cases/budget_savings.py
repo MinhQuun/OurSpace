@@ -312,3 +312,125 @@ class BudgetSavingsTests(TravelCase):
         # B rejects -> status rejected (no confirmed debt).
         self.money('expense.reject', 'b', id=exp1, version=e1_edited['version'], reason='Sai số tiền')
         self.assertEqual(self.view('a', view='expenses', id=exp1)[0]['status'], 'rejected')
+
+    def test_m07_gs03_gs04_gs05_settlements_refunds_race_and_op03(self):
+        def make_shared_confirmed(title, amount, payer_a, payer_b, share_a, share_b, curr='VND'):
+            payments = []
+            if payer_a: payments.append(dict(accountId=self.a, amount=payer_a))
+            if payer_b: payments.append(dict(accountId=self.b, amount=payer_b))
+            exp = self.money(
+                'expense.create', title=title, amount=amount, currency=curr,
+                spentOn='2026-12-26', splitMethod='fixed', payments=payments,
+                participants=[dict(accountId=self.a, value=share_a), dict(accountId=self.b, value=share_b)],
+            )
+            e = self.view('a', view='expenses', id=exp)[0]
+            self.money('expense.grant', id=exp, version=e['version'],
+                       space=self.space, recipient=self.b, role='viewer')
+            e_b = self.view('b', view='expenses', id=exp)[0]
+            self.money('expense.approve', 'b', id=exp, version=e_b['version'])
+            return exp
+
+        # GS-03: B owes A 300,000 and A owes B 100,000 in VND -> net B->A 200,000, BOTH lines kept.
+        e_b_owes = make_shared_confirmed('Bữa trưa', '600000', '600000', None, '300000', '300000')
+        make_shared_confirmed('Cà phê', '200000', None, '200000', '100000', '100000')
+        bal_a = {b['currency']: b for b in self.view('a', view='balances')}
+        self.assertEqual(bal_a['VND']['net'], '200000')
+        self.assertEqual(bal_a['VND']['direction'], 'partner_owes_me')
+        self.assertEqual(len(bal_a['VND']['lines']), 2)
+
+        # GS-04: Partial settlement 200,000 pending does NOT reduce net; sender CANNOT confirm own!
+        s_cmd = key()
+        st = self.money('settlement.create', 'b', cmd=s_cmd, receiverId=self.a,
+                        amount='200000', currency='VND', settledOn='2026-12-26', expenseId=e_b_owes)
+        # Idempotent retry (GS-10)
+        self.assertEqual(
+            self.money('settlement.create', 'b', cmd=s_cmd, receiverId=self.a,
+                       amount='200000', currency='VND', settledOn='2026-12-26', expenseId=e_b_owes),
+            st,
+        )
+        self.assertEqual(self.view('a', view='balances')[0]['net'], '200000')
+        self.assertEqual(self.view('a', view='balances')[0]['settlementsPendingIn'], '200000')
+        self.deny(self.money, 'settlement.confirm', 'b', id=st, version=1)
+        # Concurrent double-confirm race: only ONE succeeds.
+        with ThreadPoolExecutor(2) as pool:
+            jobs = [pool.submit(self.money, 'settlement.confirm', 'a', id=st, version=1) for _ in range(2)]
+        errs = [j.exception() for j in jobs if j.exception()]
+        self.assertEqual(len(errs), 1)
+        self.assertEqual(self.view('a', view='balances')[0]['net'], '0')
+        # AC-M07-78: Cannot void an expense with a confirmed settlement!
+        e_ver = self.view('a', view='expenses', id=e_b_owes)[0]['version']
+        with self.assertRaises(subprocess.CalledProcessError) as err_void:
+            self.money('expense.void', 'a', id=e_b_owes, version=e_ver, reason='Try void')
+        self.assertIn('settled debt cannot be voided', err_void.exception.stderr)
+
+        # Reverse confirmed settlement keeps history & restores net 200,000.
+        st_cur = self.view('a', view='settlements')[0]
+        self.money('settlement.reverse', 'a', id=st, version=st_cur['version'], reason='Nhập nhầm')
+        self.assertEqual(self.view('a', view='balances')[0]['net'], '200000')
+
+        # GS-05: 600,000 shared 50/50, B settles 300,000, vendor refunds 100,000 to A -> net expense 500,000, A owes B 50,000!
+        self.query(f"DELETE FROM budget_savings.settlements; DELETE FROM budget_savings.expense_approvals; DELETE FROM budget_savings.expense_payments; DELETE FROM budget_savings.expense_allocations; DELETE FROM budget_savings.expenses;")
+        e_gs5 = make_shared_confirmed('Nhà hàng GS05', '600000', '600000', None, '300000', '300000')
+        st_gs5 = self.money('settlement.create', 'b', receiverId=self.a,
+                            amount='300000', currency='VND', settledOn='2026-12-26', expenseId=e_gs5)
+        self.money('settlement.confirm', 'a', id=st_gs5, version=1)
+        self.assertEqual(self.view('a', view='balances')[0]['net'], '0')
+        rf = self.money(
+            'refund.create', 'a', expenseId=e_gs5, amount='100000', refundedTo=self.a,
+            reason='Hoàn tiền món',
+            allocations=[dict(accountId=self.a, amount='50000'), dict(accountId=self.b, amount='50000')],
+        )
+        # Before B approves refund, net is still 0.
+        self.assertEqual(self.view('a', view='balances')[0]['net'], '0')
+        # A cannot approve B's refund allocation.
+        self.deny(self.money, 'refund.approve', 'a', id=rf)
+        self.money('refund.approve', 'b', id=rf)
+        bal_gs5 = self.view('a', view='balances')[0]
+        self.assertEqual(bal_gs5['net'], '-50000')
+        self.assertEqual(bal_gs5['direction'], 'i_owe_partner')
+        self.assertEqual(bal_gs5['lines'][0]['netExpense'], '500000')
+        # Original settlement 300,000 is preserved intact!
+        self.assertEqual(self.query("SELECT count(*) FROM budget_savings.settlements WHERE status='confirmed'"), '1')
+
+        # OP-03 fail-closed: Frozen within 30 days allows legacy settlement, >30 days blocks!
+        self.query(f"""BEGIN;
+          INSERT INTO account_platform.space_disconnects(space_id,initiated_by,initiated_at)
+            VALUES ('{self.space}','{self.a}',clock_timestamp()-interval '5 days');
+          UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{self.space}';
+          UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{self.space}';
+          COMMIT;""")
+        # Legacy confirmed debt settlement allowed within 30d window (DEC-03.A1).
+        st_legacy = self.money('settlement.create', 'a', receiverId=self.b,
+                               amount='50000', currency='VND', settledOn='2026-12-26', expenseId=e_gs5)
+        self.assertIsNotNone(st_legacy)
+        # After 30 days expired -> OP-03 fail-closed! (Use a fresh closed/expired space without bypassing immutable trigger)
+        inv2, space2 = key(), key()
+        self.query(f"""BEGIN;
+          INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ('{inv2}','{self.a}',repeat('d',64));
+          UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{self.b}',accepted_at=now() WHERE id='{inv2}';
+          UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=now(),ended_at=now() WHERE id='{inv2}';
+          INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{space2}','{inv2}');
+          INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ('{space2}','{self.a}',1),('{space2}','{self.b}',2);
+          INSERT INTO account_platform.space_disconnects(space_id,initiated_by,initiated_at)
+            VALUES ('{space2}','{self.a}',clock_timestamp()-interval '31 days');
+          UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space2}';
+          UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{space2}';
+          UPDATE budget_savings.settlements SET space_id='{space2}' WHERE id='{st_legacy}';
+          COMMIT;""")
+        with self.assertRaises(subprocess.CalledProcessError) as err_op03:
+            self.money('settlement.confirm', 'b', id=st_legacy, version=1)
+        self.assertIn('policy_blocked: OP-03', err_op03.exception.stderr)
+
+        # Verify unsettled expense can be voided cleanly and refundStatus stays 'partial' on GS-05.
+        e_gs5_detail = self.view('a', view='expenses', id=e_gs5)[0]
+        self.assertEqual(e_gs5_detail['netAmount'], '500000')
+        self.assertEqual(e_gs5_detail['refundStatus'], 'partial')
+        e_void = self.money(
+            'expense.create', title='Sai sót cá nhân', amount='50000', currency='VND',
+            spentOn='2026-12-26', splitMethod='equal',
+            payments=[dict(accountId=self.a, amount='50000')],
+            participants=[dict(accountId=self.a)],
+        )
+        e_void_ver = self.view('a', view='expenses', id=e_void)[0]['version']
+        self.money('expense.void', 'a', id=e_void, version=e_void_ver, reason='Ghi nhầm')
+        self.assertEqual(self.view('a', view='expenses', id=e_void)[0]['status'], 'void')
