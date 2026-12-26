@@ -434,3 +434,167 @@ class BudgetSavingsTests(TravelCase):
         e_void_ver = self.view('a', view='expenses', id=e_void)[0]['version']
         self.money('expense.void', 'a', id=e_void, version=e_void_ver, reason='Ghi nhầm')
         self.assertEqual(self.view('a', view='expenses', id=e_void)[0]['status'], 'void')
+
+    def test_m07_gs08_gs09_budgets_recurring_and_fx(self):
+        # GS-09: One Expense 600,000 linked to Trip AND Food category budget counts ONCE inside Trip budget.
+        trip = self.write('trip.save', title='Đà Lạt GS09', planningMode='quick', timeZone='Asia/Ho_Chi_Minh')
+        food_cat = '20000000-0000-4000-8000-000000000001'
+        exp = self.money(
+            'expense.create', title='Lẩu Đà Lạt', amount='600000', currency='VND',
+            spentOn='2026-12-26', categoryId=food_cat, splitMethod='equal',
+            payments=[dict(accountId=self.a, amount='600000')],
+            participants=[dict(accountId=self.a)],
+        )
+        e_ver = self.view('a', view='expenses', id=exp)[0]['version']
+        self.money('expense.source.link', id=exp, version=e_ver, sourceId=trip)
+        # Create Trip budget 500,000 (expense 600,000 exceeds 100% -> alert over_100, does NOT block expense!).
+        b_trip = self.money(
+            'budget.create', title='Trip Đà Lạt', scope='trip', currency='VND',
+            limitAmount='500000', periodStart='2026-12-01', periodEnd='2026-12-31', tripId=trip,
+        )
+        # Create Food category budget 700,000 (600,000 = 85.71% -> warning_80).
+        b_food = self.money(
+            'budget.create', title='Ăn uống tháng 12', scope='category', currency='VND',
+            limitAmount='700000', periodStart='2026-12-01', periodEnd='2026-12-31', categoryId=food_cat,
+        )
+        budgets = {b['id']: b for b in self.view('a', view='budgets')}
+        self.assertEqual(budgets[b_trip]['actualNet'], '600000')
+        self.assertEqual(budgets[b_trip]['expenseCount'], 1)
+        self.assertEqual(budgets[b_trip]['alertState'], 'over_100')
+        self.assertEqual(budgets[b_food]['actualNet'], '600000')
+        self.assertEqual(budgets[b_food]['alertState'], 'warning_80')
+        self.assertFalse(budgets[b_food]['rolloverEnabled'])
+        # Close budget keeps immutable snapshot.
+        self.money('budget.close', id=b_trip, version=budgets[b_trip]['version'])
+        closed = next(b for b in self.view('a', view='budgets') if b['id'] == b_trip)
+        self.assertEqual(closed['status'], 'closed')
+        self.assertIsNotNone(closed['closedSnapshot'])
+
+        # Recurring rule day 31 clamps cleanly to Feb 28/29 and concurrent generate yields ONE candidate.
+        rr = self.money(
+            'recurring.create', title='Phí dịch vụ', amount='200000', currency='VND',
+            cadence='monthly', anchorDate='2026-02-01', dayOfMonth=31,
+        )
+        with ThreadPoolExecutor(2) as pool:
+            jobs = [pool.submit(self.money, 'recurring.generate', id=rr, periodDate='2026-02-01') for _ in range(2)]
+        ids = {j.result() for j in jobs}
+        self.assertEqual(len(ids), 1)
+        cands = self.view('a', view='recurring')[0]['candidates']
+        self.assertEqual(len(cands), 1)
+        self.assertEqual(cands[0]['dueDate'], '2026-02-28')
+        self.assertEqual(cands[0]['status'], 'pending')
+        # Confirming candidate creates an actual confirmed expense.
+        self.money('recurring.confirm', id=cands[0]['id'])
+        self.assertEqual(self.view('a', view='recurring')[0]['candidates'][0]['status'], 'confirmed')
+        # Pause blocks future generation.
+        self.money('recurring.pause', id=rr, version=1)
+        self.deny(self.money, 'recurring.generate', id=rr, periodDate='2026-03-01')
+
+        # GS-08: 1,000,000 VND + 10,000 JPY without FX MUST NOT produce a fake sum!
+        self.money(
+            'expense.create', title='Vé tàu', amount='400000', currency='VND',
+            spentOn='2026-12-26', splitMethod='equal',
+            payments=[dict(accountId=self.a, amount='400000')],
+            participants=[dict(accountId=self.a)],
+        )
+        self.money(
+            'expense.create', title='Ramen Tokyo', amount='10000', currency='JPY',
+            spentOn='2026-12-26', splitMethod='equal',
+            payments=[dict(accountId=self.a, amount='10000')],
+            participants=[dict(accountId=self.a)],
+        )
+        mc_no_fx = self.view('a', view='multi_currency_summary', targetCurrency='VND')
+        self.assertTrue(mc_no_fx['fxIncomplete'])
+        self.assertEqual(mc_no_fx['missingCurrencies'], ['JPY'])
+        self.assertIsNone(mc_no_fx['convertedTotal'])
+        # Save manual FX snapshot -> converted total now complete (10000 JPY * 170 = 1,700,000 VND).
+        self.money('fx.save', baseCurrency='JPY', quoteCurrency='VND', rate='170', sourceLabel='Manual entry')
+        mc_fx = self.view('a', view='multi_currency_summary', targetCurrency='VND')
+        self.assertFalse(mc_fx['fxIncomplete'])
+        self.assertEqual(mc_fx['convertedTotal'], '2900000')  # 600k + 200k + 400k + 1.7M
+
+        # Cross-currency settlement without FX rate cannot be confirmed (DEC-04.A3, AC-M07-65).
+        cs = self.money('settlement.create_cross_currency', 'b', receiverId=self.a,
+                        amount='10000', currency='JPY', receivedCurrency='VND')
+        self.deny(self.money, 'settlement.confirm', 'a', id=cs, version=1)
+        cs_row = next(s for s in self.view('a', view='settlements') if s['id'] == cs)
+        self.assertEqual(cs_row['status'], 'pending')
+
+    def test_m07_planning_limits_acl_calendar_and_fx_precision(self):
+        expense = dict(title='Boundary', amount='999999', currency='VND', spentOn='2028-02-29',
+                       payments=[dict(accountId=self.a, amount='999999')], participants=[dict(accountId=self.a)])
+        self.money('expense.create', **expense)
+        config = dict(title='Leap', scope='monthly', limitAmount='1000000', currency='VND',
+                      periodStart='2028-02-01', periodEnd='2028-02-29', alertThresholds=[90,70])
+        budget = self.money('budget.create', **config)
+        self.assertEqual(self.view(view='budgets')[0]['alertState'], 'warning_90')
+        self.assertEqual(self.view('b', view='budgets'), [])
+        self.deny(self.money, 'budget.close', 'b', id=budget, version=1)
+        self.deny(self.money, 'budget.create', **dict(config,periodEnd='2028-02-28'))
+        self.deny(self.money, 'budget.create', **dict(config,timezone='Not/AZone'))
+        self.deny(self.money, 'budget.create', **dict(config,scope='trip'))
+        self.deny(self.money, 'budget.create', **dict(config,alertThresholds=[]))
+        self.money('budget.edit', id=budget, version=1, **dict(config,limitAmount='999999'))
+        self.assertEqual(self.view(view='budgets')[0]['alertState'], 'at_100')
+        self.deny(self.money,'budget.close',id=budget,version=1)
+        self.money('budget.close',id=budget,version=2)
+        self.deny(self.money,'budget.edit',id=budget,version=3,**config)
+        rule = dict(title='Leap', currency='VND', amount='10', cadence='monthly', intervalCount=2,
+                    anchorDate='2028-02-29', timezone='Pacific/Kiritimati', dayOfMonth=31)
+        recurring = self.money('recurring.create', **rule)
+        self.deny(self.money,'recurring.generate',id=recurring,periodDate='2027-12-31')
+        self.deny(self.money,'recurring.generate',id=recurring,periodDate='2028-03-01')
+        candidate = self.money('recurring.generate',id=recurring,periodDate='2028-02-01')
+        self.assertEqual(self.view(view='recurring')[0]['candidates'][0]['dueDate'],'2028-02-29')
+        self.deny(self.money,'recurring.confirm','b',id=candidate)
+        self.money('recurring.edit',id=recurring,version=1,**dict(rule,amount='20',title='New title'))
+        self.assertEqual(self.money('recurring.generate',id=recurring,periodDate='2028-02-29'),candidate)
+        self.money('recurring.generate',id=recurring,periodDate='2028-04-01')
+        self.assertEqual([c['amount'] for c in self.view(view='recurring')[0]['candidates']],['20','10'])
+        self.money('recurring.skip', id=candidate)
+        self.deny(self.money,'recurring.confirm',id=candidate)
+        self.money('recurring.end',id=recurring,version=2)
+        self.deny(self.money,'recurring.resume',id=recurring,version=3)
+        self.money('fx.save',baseCurrency='VND',quoteCurrency='JPY',rate='0.5',sourceLabel='A')
+        summary = self.view(view='multi_currency_summary',targetCurrency='JPY')
+        self.assertTrue(summary['fxIncomplete'])
+        self.assertIsNone(summary['convertedTotal'])
+        self.assertEqual(summary['residues'],[dict(currency='VND',remainder='0.5')])
+        self.assertEqual(self.view('b',view='fx'), [])
+        daily = self.money('recurring.create',title='Daily',amount='100',currency='VND',
+                           cadence='daily',anchorDate='2028-01-01',timezone='Pacific/Kiritimati',
+                           participants=[dict(accountId=self.a),dict(accountId=self.b)])
+        occurrence = self.money('recurring.generate', id=daily, asOf='2028-02-28T10:01:00Z')
+        self.assertEqual(occurrence, self.money('recurring.generate',id=daily,periodDate='2028-02-29'))
+        command = key()
+        pending = self.money('recurring.confirm',id=occurrence,cmd=command)
+        self.assertEqual(pending,self.money('recurring.confirm',id=occurrence,cmd=command))
+        self.assertEqual(self.view(view='expenses',id=pending)[0]['status'],'pending')
+        self.assertEqual(self.view(view='expenses',id=pending)[0]['spentOn'],'2028-02-29')
+        self.deny(self.money,'recurring.confirm',id=occurrence)
+    def test_m07_fx_agreement_and_partial_outstanding(self):
+        expense=self.money('expense.create',title='Rail',amount='10000',currency='JPY',
+            spentOn='2026-12-26',splitMethod='equal',payments=[dict(accountId=self.a,amount='10000')],
+            participants=[dict(accountId=self.a),dict(accountId=self.b)])
+        version=self.view(view='expenses',id=expense)[0]['version']
+        self.money('expense.grant',id=expense,version=version,space=self.space,recipient=self.b,role='viewer')
+        self.money('expense.approve','b',id=expense,version=self.view('b',view='expenses',id=expense)[0]['version'])
+        data=dict(receiverId=self.a,amount='2000',currency='JPY',receivedCurrency='VND',
+                  receivedAmount='339900',fxRate='170',fxEffectiveDate='2026-12-26',fxSource='A/B',
+                  fxFee='100',fxRemainder='0',acceptFx=True)
+        for change in [dict(acceptFx=False),dict(fxRate=''),dict(receivedAmount='340000'),
+                       dict(fxRemainder='1'),dict(amount='6000',receivedAmount='1019900')]:
+            pending=self.money('settlement.create_cross_currency','b',**dict(data,**change))
+            self.deny(self.money,'settlement.confirm','a',id=pending,version=1,acceptFx=True)
+            self.assertEqual(self.view(view='balances')[0]['net'],'5000')
+        approved=self.money('settlement.create_cross_currency','b',**data)
+        self.deny(self.money,'settlement.confirm','a',id=approved,version=1)
+        self.deny(self.money,'settlement.confirm','b',id=approved,version=1,acceptFx=True)
+        command=key()
+        for _ in range(2):
+            self.money('settlement.confirm','a',id=approved,version=1,acceptFx=True,cmd=command)
+        dashboard=self.view(view='workspace',targetCurrency='VND')
+        self.assertEqual(dashboard['balances'][0]['net'],'3000')
+        self.assertEqual(dashboard['multiSummary']['originals'][0]['total'],'10000')
+        self.assertEqual(dashboard['settlements'][0]['fxSource'],'A/B')
+        self.assertEqual(dashboard['settlements'][0]['fxEffectiveDate'],'2026-12-26')
