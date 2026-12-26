@@ -15,7 +15,7 @@ Mỗi dòng tra theo task chính bên dưới để tìm mốc, nhóm P0, phần
 | P0-M06-06 | OS-MRA3T7 | 09.04 · Linked metrics M03 và Trip M04 | goals/linked.tsx | linked.spec.ts | 09.04 · test_m06_linked_place_visits_and_trip, E2E 4/4 |
 | P0-M06-06 | OS-9JZWTC | 09.04 · Đồng bộ deadline và mốc với Calendar M05 | goals/calendar.tsx | calendar.spec.ts | 09.04 · test_m06_calendar_deadline_sync_and_unlink, E2E 2/2 |
 | P0-M06-06 | OS-6B1VD9 | 09.04 · Hợp đồng đọc Savings M07 | savings | savings.spec.ts | BLOCKED_BY_DEPENDENCY |
-| P0-M06-07 | OS-3601EV | 09.05 · Inspiration Board và minh chứng M01 M02 M08 | inspiration | inspiration.spec.ts | Chưa chạy |
+| P0-M06-07 | OS-3601EV | 09.05 · Inspiration Board và minh chứng M01 M02 M08 | inspiration | inspiration.spec.ts | 09.05 · test_m06_board_acl_evidence_and_reveal, E2E 6/6 |
 | P0-M06-08 | OS-W8E6A7 | 09.06 · Search, Insights, Export và khôi phục | recovery | recovery.spec.ts | Chưa chạy |
 | P0-M06-01–08 | OS-A6VQPF | 09.07 · Review, đối chiếu BRD và gate Quality | Toàn module | Toàn bộ + Quality | Chưa chạy |
 
@@ -311,7 +311,7 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 
 | Mã | Yêu cầu | Task | Phạm vi |
 |---|---|---|---|
-| S01 | Private → Shared mà không leak | OS-3601EV | P0 |
+| S01 | Private → Shared mà không leak | OS-3601EV | P0 · đạt desktop/mobile 09.05 |
 | S02 | Goal checklist không auto-Complete | OS-RQG9W4 | P0 · đạt desktop/mobile 09.03 |
 | S03 | Linked M03 chống trùng | OS-MRA3T7 | P0 · đạt desktop/mobile 09.04 |
 | S04 | Savings không có balance thứ hai | OS-6B1VD9 | P0 |

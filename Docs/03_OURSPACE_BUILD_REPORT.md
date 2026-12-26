@@ -1,6 +1,6 @@
 # Our Space — Build Report Index
 
-**Stage 09 IN_PROGRESS** · [Bucket List & Goals](BuildReports/Stage-09-Bucket-List-Goals.md) · [Ma trận M06](ReviewFindings/Stage-09-P0-Gap-Audit.md). Kiểm thử local đến 09.04. Chưa review độc lập. Phần Savings chờ nguồn M07.
+**Stage 09 IN_PROGRESS** · [Bucket List & Goals](BuildReports/Stage-09-Bucket-List-Goals.md) · [Ma trận M06](ReviewFindings/Stage-09-P0-Gap-Audit.md). Kiểm thử local đến 09.05 (9/12 task done). Quality #787 (`f636ff81`) `postgres` PASS, `application` FAIL ở `contracts.spec.ts` (đã sửa trong 09.05). Chưa review độc lập. Phần Savings chờ nguồn M07.
 
 **Stage 08 DONE** · M04 Travel & Trip Planner · [Quality #786](https://github.com/MinhQuun/OurSpace/actions/runs/51899962509) PASS trên source `937c402cb4f5780cbe0893ca0084665c2ff9b180`. 8/8 P0, 20 UC, 70 AC, 12/12 task done. [Báo cáo](BuildReports/Stage-08-Travel-Trip-Planner.md) · [Kiểm kê và kịch bản](ReviewFindings/Stage-08-P0-Gap-Audit.md).
 
@@ -33,7 +33,7 @@ Xem [báo cáo Stage 06](BuildReports/Stage-06-Couple-Calendar.md) để tra l�
 | 06 | DONE | M05 Couple Calendar · `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` · [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed. Local PostgreSQL 138/138, authenticated E2E 44/44. Knowns 22/22, findings 19/19 verified. | [Stage 06](BuildReports/Stage-06-Couple-Calendar.md) |
 | 07 | DONE | M03 · 13/13 Knowns tasks done; all 8 P0 families accepted. Quality #783 attempt 2 passed all 3 jobs on exact `master` SHA `9eab128b1cd001df3629e6d45acee97c90c09b27`; no Stage 07 finding remains open or pending review. [Kiểm kê P0](ReviewFindings/Stage-07-P0-Gap-Audit.md) | [Stage 07](BuildReports/Stage-07-Food-Places.md) |
 | 08 | DONE | M04 Travel & Trip Planner · 08.07 đã push `937c402c`, 34/34 E2E. [Quality #786](https://github.com/MinhQuun/OurSpace/actions/runs/51899962509) PASS cả 3 job. 12/12 task done. [Kiểm kê P0](ReviewFindings/Stage-08-P0-Gap-Audit.md) | [Stage 08](BuildReports/Stage-08-Travel-Trip-Planner.md) |
-| 09 | IN_PROGRESS | M06 · 09.04 M03–05 đạt kiểm thử local, tiếp theo 09.05 Inspiration Board, Savings chờ M07 | [Stage 09](BuildReports/Stage-09-Bucket-List-Goals.md) |
+| 09 | IN_PROGRESS | M06 · 09.05 đạt local (40/40 E2E), tiếp theo 09.06 · Search/Insights/Export/Trash, Savings chờ nguồn M07 | [Stage 09](BuildReports/Stage-09-Bucket-List-Goals.md) |
 | 10 | NOT_STARTED | M07  | Tạo file khi bắt đầu |
 | 11 | NOT_STARTED | M08  | Tạo file khi bắt đầu |
 | 12 | NOT_STARTED | M09  | Tạo file khi bắt đầu |

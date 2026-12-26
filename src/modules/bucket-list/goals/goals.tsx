@@ -1,3 +1,4 @@
+import { InspirationBoard } from "../inspiration/board";
 import { CalendarControl } from "./calendar";
 import { LinkedFields, linkedLabel } from "./linked";
 import { useState, type FormEvent } from "react";
@@ -1163,6 +1164,11 @@ export function GoalPanel({
         {item.achievements?.map((achievement: Achievement) => (
           <div key={achievement.id} className={styles.panel}>
             <strong>{achievement.title}</strong>
+            <InspirationBoard
+              item={item}
+              save={save}
+              evidence={achievement.id}
+            />
             <p>
               Ngày đạt {achievement.achievedOn}
               {achievement.goalDefinition
@@ -1271,6 +1277,7 @@ export function AchievementsSection({
       {item.achievements?.map((achievement) => (
         <div key={achievement.id} className={styles.panel}>
           <strong>{achievement.title}</strong>
+          <InspirationBoard item={item} save={save} evidence={achievement.id} />
           <p>
             Ngày đạt {achievement.achievedOn}
             {achievement.note ? ` · ${achievement.note}` : ""}
