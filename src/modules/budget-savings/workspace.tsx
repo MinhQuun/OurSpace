@@ -17,22 +17,55 @@ import {
   type MoneyCategory,
   type MoneyContext,
 } from "./expenses/expenses-panel";
+import {
+  SettlementsPanel,
+  type AdjustmentItem,
+  type CurrencyBalance,
+  type RefundItem,
+  type SettlementItem,
+} from "./settlements/settlements-panel";
 import { ProgressSummary } from "./progress";
 import styles from "./workspace.module.css";
 
 export function MoneyWorkspace() {
   const load = useCallback(async () => {
-    const [funds, spaces, context, categories, expenses] = await Promise.all([
+    const [
+      funds,
+      spaces,
+      context,
+      categories,
+      expenses,
+      balances,
+      settlements,
+      refunds,
+      adjustments,
+    ] = await Promise.all([
       readMoney<Fund[]>(""),
       readMoney<MoneySpace[]>("?view=spaces"),
       readMoney<MoneyContext>("?view=context"),
       readMoney<MoneyCategory[]>("?view=categories"),
       readMoney<ExpenseItem[]>("?view=expenses"),
+      readMoney<CurrencyBalance[]>("?view=balances"),
+      readMoney<SettlementItem[]>("?view=settlements"),
+      readMoney<RefundItem[]>("?view=refunds"),
+      readMoney<AdjustmentItem[]>("?view=adjustments"),
     ]);
-    return { funds, spaces, context, categories, expenses };
+    return {
+      funds,
+      spaces,
+      context,
+      categories,
+      expenses,
+      balances,
+      settlements,
+      refunds,
+      adjustments,
+    };
   }, []);
   const { data, save, saved, busy, error, refresh } = useMoney(load);
-  const [tab, setTab] = useState<"savings" | "expenses">("savings");
+  const [tab, setTab] = useState<"savings" | "expenses" | "settlements">(
+    "savings",
+  );
   const [filter, setFilter] = useState("");
   const [scope, setScope] = useState("");
   const [spaceFilter, setSpaceFilter] = useState("");
@@ -70,6 +103,13 @@ export function MoneyWorkspace() {
         >
           Chi tiêu &amp; Chia tiền
         </button>
+        <button
+          type="button"
+          className={tab === "settlements" ? styles.primary : undefined}
+          onClick={() => setTab("settlements")}
+        >
+          Đối soát &amp; Hoàn tiền
+        </button>
       </nav>
       <p>
         Tiền do bạn khai báo, không phải số dư ngân hàng. Mỗi lần góp, rút hoặc
@@ -78,6 +118,18 @@ export function MoneyWorkspace() {
       {error && <p role="alert">{error}</p>}
       {saved && <p role="status">Đã lưu</p>}
       <fieldset disabled={busy || !data}>
+        {tab === "settlements" && data && (
+          <SettlementsPanel
+            context={data.context}
+            balances={data.balances}
+            settlements={data.settlements}
+            refunds={data.refunds}
+            adjustments={data.adjustments}
+            expenses={data.expenses}
+            busy={busy}
+            save={save}
+          />
+        )}
         {tab === "expenses" && data && (
           <ExpensesPanel
             context={data.context}

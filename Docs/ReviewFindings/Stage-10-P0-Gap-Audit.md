@@ -9,8 +9,8 @@ P1 ngoài nghiệm thu gồm provider FX, rollover, PDF, import, báo cáo nhi�
 | P0-M07-01 | OS-38GJQH | Money Spaces, ACL và revoke | 0358 (spaces ACL, revoke); còn Expense/Receipt/OP-03 | `space.*`, `workspace.tsx` | `test_m07_money_spaces_acl_does_not_leak_private_funds`, `savings.spec.ts` | Đang làm (10.01) |
 | P0-M07-02 | OS-08NKQK | Expense Ledger, payers và nguồn M03/M04 | 0336, 0344–45, 0359 (`categories`, `expenses` mở rộng, M02 receipt) | `expense.*`, `expenses-panel.tsx` | `budget_savings.py`, `expenses-splits.spec.ts`, M02/M03/M04 hồi quy | Đạt local 10.02 (chờ review & CI) |
 | P0-M07-03 | OS-31WKBD | Split và approval từng phiên bản | 0359 (`compute_split`, `expense_approvals`) | `split.ts`, `expenses-panel.tsx` | `split.test.ts` 4/4, `budget_savings.py`, `expenses-splits.spec.ts` | Đạt local 10.02 (OP-04 fail-closed) |
-| P0-M07-04 | OS-RKVTQ4 | Settlement từng phần và net balance | — | — | — | Chưa đạt |
-| P0-M07-05 | OS-DZWA3B | Refund, adjustment và void | — | — | — | Chưa đạt |
+| P0-M07-04 | OS-RKVTQ4 | Settlement từng phần và net balance | 0360 (`settlements`, `compute_balances`, DEC-03/OP-03) | `settlement.*`, `settlements-panel.tsx` | `budget_savings.py`, `settlements-refunds.spec.ts` | Đạt local 10.03 (OP-03 fail-closed sau 30d) |
+| P0-M07-05 | OS-DZWA3B | Refund, adjustment và void | 0360 (`expense_refunds`, `expense_adjustments`, `obligation_approvals`, void guard) | `refund.*`, `adjustment.*`, `expense.void`, `settlements-panel.tsx` | `budget_savings.py`, `settlements-refunds.spec.ts` | Đạt local 10.03 (chờ review & CI) |
 | P0-M07-06 | OS-PMFGKG | Budget và cảnh báo | — | — | — | Chưa đạt |
 | P0-M07-07 | OS-83TC50 | Savings Goal, confirmed movements và M06 | 0358 (`funds`, `movements`, `fund_links`, `history`) | `/api/budget-savings`, `/budget-savings`, `LinkedProgress` | `budget_savings.py` 4/4, `savings.spec.ts` 6/6 (desktop/mobile) | Đạt local 10.01 (chờ review & CI) |
 | P0-M07-08 | OS-TZXJPF | Recurring candidates | — | — | — | Chưa đạt |
@@ -112,9 +112,9 @@ Review và Quality · OS-QGNCJR. M06 · OS-6B1VD9. OP-03 chỉ chặn quyền v�
 |---|---|---|---|
 | GS-01 | Equal split | 03 | Đạt local 10.02 (PG + E2E desktop/mobile) |
 | GS-02 | Multiple payer | 02 | Đạt local 10.02 (PG) |
-| GS-03 | Offset two directions | 04 | Chưa xác minh |
-| GS-04 | Partial settle | 04 | Chưa xác minh |
-| GS-05 | Refund after settle | 05 | Chưa xác minh |
+| GS-03 | Offset two directions | 04 | Đạt local 10.03 (PG giữ cả 2 dòng, net 200k) |
+| GS-04 | Partial settle | 04 | Đạt local 10.03 (PG + E2E desktop/mobile) |
+| GS-05 | Refund after settle | 05 | Đạt local 10.03 (PG net 500k, A→B 50k, giữ settlement cũ) |
 | GS-06 | Save + spend | 07 | Đạt local 10.01 (PG `test_m07_gs06_withdrawal_linked_to_expense_no_double_spend`; chờ reload/recovery 10.05) |
 | GS-07 | Rounding | 03 | Đạt local 10.02 (101001 VND -> 50501+50500, OP-04 chọn tường minh) |
 | GS-08 | FX absent | 09 | Chưa xác minh |

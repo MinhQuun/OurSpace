@@ -51,5 +51,25 @@
   - `npm run lint`: **PASS**; `npm run typecheck`: **PASS**; `npm test`: **397/397** (66 tệp); `npm run test:requirements`: **18/18**; `npm run build`: **PASS** (138 routes).
   - PostgreSQL: `test_m07_expenses_payers_splits_approvals_and_receipt_acl` **PASS** (9,038 s; gồm GS-01, GS-02, GS-07 `50501+50500`, GS-11, GS-12, M02 private receipt hidden, stale approval & reject), cộng 4/4 hồi quy (`Money Spaces`, `M02 media_usage_links`, `M03 visits_history`, `M04 trip_lifecycle`).
   - Playwright desktop + mobile `e2e/budget-savings/`: **8/8 PASS** (`savings.spec.ts` 6/6 + `expenses-splits.spec.ts` 2/2 trong 4,8 s).
-- **Trạng thái commit/push**: chuẩn bị commit & push `10.02`.
+- **Trạng thái commit/push**: Commit `4d6a639cf0e65f155451171d84a2a3c4db776cd1` (`feat(m07): add expense ledger, multi-payer, 4-way split and versioned approvals`, `Stage: 10.02`). **PUSHED** — `HEAD == origin/master`.
 - **Bước tiếp theo**: Mốc 10.03 — Shared Balances, Partial Settlement, Refund, Adjustment & Void (`OS-RKVTQ4`, `OS-DZWA3B`).
+
+## 10.03 · Shared Balances, Partial Settlement, DEC-03/OP-03, Refund, Adjustment & Void
+
+**Tasks:** `OS-RKVTQ4` (`P0-M07-04`), `OS-DZWA3B` (`P0-M07-05`).
+
+- **Migration `db/migrations/0360_budget_savings_settlements_refunds.sql`**:
+  - Tạo `settlements` (có cột cross-currency cho 10.04), `expense_refunds`, `expense_adjustments`, `obligation_approvals` (RLS + FORCE RLS + `REVOKE ALL FROM PUBLIC`).
+  - `check_space_policy`: DEC-03 cho phép đối soát nghĩa vụ cũ đã Confirmed trong 30 ngày Frozen/Disconnecting; **OP-03 fail-closed** sau 30 ngày hoặc khi `closed`.
+  - `compute_balances`: giữ cả dòng chi tiết hai chiều và tính net theo từng currency (`GS-03`, `GS-04`, `GS-05`), không cộng chéo ngoại tệ, không lộ khoản Private.
+  - `settlement.confirm` chỉ cho phép `receiver_id` (chặn sender tự xác nhận); hỗ trợ `reject`/`dispute`/`cancel`/`reverse` có lịch sử; `duplicateWarning` cảnh báo trùng (`EX-M07-21`); `expense.void` chặn xóa Expense đã có confirmed settlement (`AC-M07-78`).
+  - `refund.create`/`approve`/`reject` và `adjustment.create`/`approve`/`reject`: giữ bản gốc, tạo bản ghi điều chỉnh có ngày phát sinh riêng (`DEC-04.A5`), cập nhật `netAmount` và `refundStatus` tách riêng khỏi `status`.
+  - Đã sửa thứ tự ghi `app_internal.audit_events` sau `command_receipts` và đổi tên biến PL/pgSQL `p_target_id` tránh trùng cột `obligation_approvals.target_id`.
+- **UI**: thêm `src/modules/budget-savings/settlements/settlements-panel.tsx`, nối tab `Đối soát & Hoàn tiền` trong `workspace.tsx`.
+- **Bằng chứng kiểm thử local (26/12/2026)**:
+  - Migration `0360` fresh 2x (`ourspace_m07_1003a`, `ourspace_m07_1003b`): **361 migration** (3,80 s); upgrade từ `ourspace_m07_1002b` 2x: **361 migration** (1,83 s).
+  - `npm run lint`: **PASS**; `npm run typecheck`: **PASS**; `npm test`: **397/397**; `npm run build`: **PASS** (138 routes).
+  - PostgreSQL: `test_m07_gs03_gs04_gs05_settlements_refunds_race_and_op03` **PASS** (12,006 s; gồm `GS-03`, `GS-04`, idempotency `GS-10`, race double-confirm chỉ 1 thắng, void guard, reversal, `GS-05` `netExpense=500000` & `A→B 50000`, Frozen 30d legacy vs >30d `policy_blocked: OP-03`, unsettled void).
+  - Playwright desktop + mobile `e2e/budget-savings/settlements-refunds.spec.ts`: **2/2 PASS** (14,0 s).
+- **Trạng thái commit/push**: chuẩn bị commit & push `10.03`.
+- **Bước tiếp theo**: Mốc 10.04 — Budgets & Alerts, Recurring Candidates, Multi-currency & FX Snapshots (`OS-PMFGKG`, `OS-TZXJPF`, `OS-2K2ND7`).
