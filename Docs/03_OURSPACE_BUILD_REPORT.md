@@ -1,6 +1,6 @@
 # Our Space — Build Report Index
 
-**Stage 09 IN_PROGRESS** · [Bucket List & Goals](BuildReports/Stage-09-Bucket-List-Goals.md) · [Ma trận M06](ReviewFindings/Stage-09-P0-Gap-Audit.md). Kiểm thử local đến 09.06 (10/12 task done, 44/44 E2E, `pg_dump`/`pg_restore` PASS). Tiếp theo 09.07 review độc lập & full Quality CI. Phần Savings chờ nguồn M07.
+**Stage 09 IN_PROGRESS** · [Bucket List & Goals](BuildReports/Stage-09-Bucket-List-Goals.md) · [Ma trận M06](ReviewFindings/Stage-09-P0-Gap-Audit.md). Review độc lập **`ACCEPT`** (`REV-0075`/`0076` `VERIFIED_FIXED`), 44/44 E2E, đang chuẩn bị full Quality CI trên SHA source `09.07`. Phần Savings chờ nguồn M07 (`OS-6B1VD9`).
 
 **Stage 08 DONE** · M04 Travel & Trip Planner · [Quality #786](https://github.com/MinhQuun/OurSpace/actions/runs/51899962509) PASS trên source `937c402cb4f5780cbe0893ca0084665c2ff9b180`. 8/8 P0, 20 UC, 70 AC, 12/12 task done. [Báo cáo](BuildReports/Stage-08-Travel-Trip-Planner.md) · [Kiểm kê và kịch bản](ReviewFindings/Stage-08-P0-Gap-Audit.md).
 
@@ -33,7 +33,7 @@ Xem [báo cáo Stage 06](BuildReports/Stage-06-Couple-Calendar.md) để tra l�
 | 06 | DONE | M05 Couple Calendar · `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` · [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed. Local PostgreSQL 138/138, authenticated E2E 44/44. Knowns 22/22, findings 19/19 verified. | [Stage 06](BuildReports/Stage-06-Couple-Calendar.md) |
 | 07 | DONE | M03 · 13/13 Knowns tasks done; all 8 P0 families accepted. Quality #783 attempt 2 passed all 3 jobs on exact `master` SHA `9eab128b1cd001df3629e6d45acee97c90c09b27`; no Stage 07 finding remains open or pending review. [Kiểm kê P0](ReviewFindings/Stage-07-P0-Gap-Audit.md) | [Stage 07](BuildReports/Stage-07-Food-Places.md) |
 | 08 | DONE | M04 Travel & Trip Planner · 08.07 đã push `937c402c`, 34/34 E2E. [Quality #786](https://github.com/MinhQuun/OurSpace/actions/runs/51899962509) PASS cả 3 job. 12/12 task done. [Kiểm kê P0](ReviewFindings/Stage-08-P0-Gap-Audit.md) | [Stage 08](BuildReports/Stage-08-Travel-Trip-Planner.md) |
-| 09 | IN_PROGRESS | M06 · 09.06 đạt local (17/17 PG, 44/44 E2E), tiếp theo 09.07 review & Quality; Savings chờ M07 | [Stage 09](BuildReports/Stage-09-Bucket-List-Goals.md) |
+| 09 | IN_PROGRESS | M06 · 09.07 review độc lập `ACCEPT` (`0356`, 44/44 E2E), chờ Quality CI; Savings chờ M07 (`OS-6B1VD9`) | [Stage 09](BuildReports/Stage-09-Bucket-List-Goals.md) |
 | 10 | NOT_STARTED | M07  | Tạo file khi bắt đầu |
 | 11 | NOT_STARTED | M08  | Tạo file khi bắt đầu |
 | 12 | NOT_STARTED | M09  | Tạo file khi bắt đầu |

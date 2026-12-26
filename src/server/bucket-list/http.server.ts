@@ -124,23 +124,16 @@ export async function bucketRequest(req: NextRequest) {
             },
           });
         }
-        const items = await auth.bucketList.execute(
-          token,
-          query.id ? { id: query.id } : {},
-        );
-        return NextResponse.json(
-          {
-            schema: "ourspace.m06.v1",
-            exportedAt: new Date().toISOString(),
-            items,
+        const payload = await auth.bucketList.execute(token, {
+          view: "export_direct",
+          ...(query.id ? { id: query.id } : {}),
+        });
+        return NextResponse.json(payload, {
+          headers: {
+            ...bucketHeaders(),
+            "Content-Disposition": 'attachment; filename="ourspace-m06.json"',
           },
-          {
-            headers: {
-              ...bucketHeaders(),
-              "Content-Disposition": 'attachment; filename="ourspace-m06.json"',
-            },
-          },
-        );
+        });
       }
       return respond(await auth.bucketList.execute(token, query));
     }

@@ -682,3 +682,28 @@ class BucketListTests(TravelCase):
                          ('media_library.media', media), ('couple_calendar.events', event),
                          ('bucket_list.items', wish)]:
             self.assertEqual(self.query(f"SELECT count(*) FROM {tbl} WHERE id='{ref}'"), '1')
+
+        # REV-0075 (H1): trashing an unfinished Goal with active confirmation bumps definition.
+        both = self.change('goal.create', title='Hai người', method='outcome', criteria='Xong',
+                           confirmationMode='both', activate=True)
+        self.share(both, 'editor')
+        self.action('goal.progress', both, met=True)
+        self.action('goal.confirm', both, 'b')
+        self.assertEqual(self.item(both)['goal']['definition'], 1)
+        self.action('trash', both)
+        self.action('restore', both)
+        self.assertEqual(self.item(both)['goal']['definition'], 2)
+        self.share(both, 'editor')
+        self.action('goal.confirm', both)
+        self.assertEqual(self.item(both)['goal']['state'], 'active')
+        self.assertEqual(len(self.item(both)['goal']['confirmations']), 1)
+
+        # REV-0076 (M1): direct export sanitizes internal fields, excludes trashed items, marks references.
+        self.action('trash', both)
+        direct = self.items('a', view='export_direct')
+        self.assertIn('notice', direct)
+        self.assertNotIn(both, json.dumps(direct))
+        for field in ('ownerId', 'actorId', 'partner', 'grant', 'history'):
+            for row in direct['items']:
+                self.assertNotIn(field, row)
+        self.deny(self.items, 'b', view='export_direct', id=private_goal)

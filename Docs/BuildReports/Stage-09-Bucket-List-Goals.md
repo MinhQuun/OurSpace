@@ -1,6 +1,6 @@
 # Stage 09 · M06 Bucket List & Goals
 
-**IN_PROGRESS** · [Ma trận nghiệm thu](../ReviewFindings/Stage-09-P0-Gap-Audit.md) · 7/8 nhóm P0 có bằng chứng local (P0-M06-06 còn chờ Savings M07), 10/12 task hoàn tất, tiếp theo 09.07 review độc lập & Quality CI. Chỉ dùng dữ liệu synthetic. Không chuyển stage.
+**IN_PROGRESS** · [Ma trận nghiệm thu](../ReviewFindings/Stage-09-P0-Gap-Audit.md) · 7/8 nhóm P0 đạt local + Review độc lập **`ACCEPT`** (`0356`), còn `OS-6B1VD9` (`BLOCKED_BY_DEPENDENCY` bởi M07 Savings). Chờ full Quality CI trên SHA source `09.07`. Chỉ dùng dữ liệu synthetic. Không chuyển stage.
 
 ## 09.00 · Bàn giao và phạm vi
 
@@ -79,3 +79,18 @@ OS-W8E6A7 · D20, D22, D24 · P0-M06-08 · AC-M06-24,68–72 · BG-13 (trung th�
 - PostgreSQL chọn lọc: `task-230` đạt 16/16 (M06 cũ 9/9 + hồi quy M02/M03/M04/M05 7/7); sau khi bỏ qua `linked.checked` động và đổi `target` → `item_key` ở `purge_item`/`visible_refs`, `test_m06_recovery_search_insights_export_and_restore` đạt 1/1 (24,241 s), gồm `pg_dump -Fc` → `pg_restore --exit-on-error` và S08 đầy đủ. Tổng 17/17 PASS.
 - `npx playwright test --config playwright.media.config.ts e2e/bucket-list/ e2e/couple-calendar/contracts.spec.ts --project=desktop --project=mobile --reporter=list` trên `ourspace_m06_0906a` đạt 44/44 (98,34 s; 22 desktop + 22 mobile, 0 fail, 0 skip).
 - Tự rà soát. Đóng `OS-W8E6A7` (10/12 task done). Còn `OS-6B1VD9` (`BLOCKED_BY_DEPENDENCY` bởi M07 Savings) và `OS-A6VQPF` (09.07 review độc lập & full Quality CI).
+- Commit `f3e19d7a2e95c9b8f72ebcfd87883aebc6d0a256` · đã đối chiếu log, D.1.2 và 19 file staged (0 findings secret). PUSHED · `git rev-parse HEAD` và `git ls-remote --heads origin master` trùng SHA trên.
+
+## 09.07 · Review độc lập, sửa `REV-0075` & `REV-0076` và gate local cuối
+
+OS-A6VQPF · D01–24, BG-01–18, BR-01–74, UC-01–20, EX-01–45, AC-01–75, S01–08.
+
+- `M06 Independent Reviewer` (`research` subagent, chỉ đọc) rà `519250c1..f3e19d7a`: ban đầu `CHANGES_REQUESTED` (`0 CRITICAL`, `1 HIGH` `REV-0075`, `1 MEDIUM` `REV-0076`, `2 LOW` L1/L2); xác nhận trung thực `OS-6B1VD9` = `BLOCKED_BY_DEPENDENCY`.
+- `0356_bucket_list_trash_definition_and_export_sanitize.sql` và `src/server/bucket-list/http.server.ts`: sửa `REV-0075` (tăng `goals.definition` trong `trash_item` cho Goal chưa `completed` đang có xác nhận; giữ tên tham số `target` và gán `item_key` tránh trùng cột `goals.target`) và `REV-0076` (`view=export_direct` đi qua `sanitize_export_item`, loại mục `deleted`, trả `notice` và `referenceOnly: true`). Bổ sung regression tests trong `scripts/integration_cases/bucket_list.py`.
+- `M06 Independent Reviewer` xác minh lại bản sửa: **`ACCEPT`** (`0 CRITICAL`, `0 HIGH`, `0 MEDIUM` mở; `REV-0075` & `REV-0076` **`VERIFIED_FIXED`**; `L1`/`L2` mức `LOW` không chặn P0).
+- Gate local cuối trên bản source `0356`:
+  - DB mới `ourspace_m06_0907b` migrate 2 lượt, seed và provision (357 migration, 4,85 s). Nâng cấp từ `0355` qua 2 lượt giữ nguyên ID tài khoản (7,15 s).
+  - `npm run lint` đạt (25,7 s), `npm run typecheck` đạt (4,32 s), `npm test` 391/391 (4,89 s), `npm run test:requirements` 18/18 (1,61 s), `npm run test:recovery:artifact` 4/4 (0,61 s), `npm run build` đạt 136 routes (14,8 s).
+  - PostgreSQL hồi quy: `test_m06_confirmation_achievement_reopen` + `test_m05_cross_module_contracts` đạt; `test_m06_recovery_search_insights_export_and_restore` đạt 1/1 (39,475 s, gồm `REV-0075` và `REV-0076`).
+  - `npx playwright test --config playwright.media.config.ts e2e/bucket-list/ e2e/couple-calendar/contracts.spec.ts --project=desktop --project=mobile --reporter=list` trên `ourspace_m06_0907b` đạt 44/44 (91,09 s; 22 desktop + 22 mobile, 0 fail, 0 skip).
+- Chờ commit/push SHA source `09.07` và dispatch Quality gates CI trên đúng SHA này.

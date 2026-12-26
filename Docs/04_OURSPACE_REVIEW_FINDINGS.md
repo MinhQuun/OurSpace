@@ -1,8 +1,8 @@
 # OUR SPACE — INDEPENDENT REVIEW FINDINGS
 
-## 26/12/2026 · Stage 09 đang triển khai
+## 26/12/2026 · Stage 09 Review độc lập ACCEPT · chờ Quality CI
 
-[Kiểm kê M06](ReviewFindings/Stage-09-P0-Gap-Audit.md) · Tự rà soát đến 09.06 (10/12 task done, 7/8 P0 đạt local trừ phần Savings M07). PostgreSQL chọn lọc 17/17 (gồm `pg_dump`/`pg_restore`), E2E 44/44 desktop/mobile. Tiếp theo 09.07 review độc lập & full Quality CI. OS-6B1VD9 chờ nguồn Savings M07 cho S04 và phần Savings của S08.
+[Kiểm kê M06](ReviewFindings/Stage-09-P0-Gap-Audit.md) · Reviewer độc lập chỉ đọc (`M06 Independent Reviewer`) đã rà `519250c1..f3e19d7a` và xác minh lại bản sửa `0356`, kết luận **`ACCEPT`** cho phạm vi M06 độc lập (`0 CRITICAL`, `0 HIGH`, `0 MEDIUM` mở; 2 lưu ý `LOW` L1/L2 không chặn P0). `REV-0075` (HIGH) và `REV-0076` (MEDIUM) đều **`VERIFIED_FIXED`**. [Hồ sơ](ReviewFindings/History/2026-12-26.md#review-độc-lập-toàn-bộ-stage-09-519250c1f3e19d7a2e95c9b8f72ebcfd87883aebc6d0a256--xác-minh-lại-bản-sửa-0356). `OS-6B1VD9` xác nhận trung thực `BLOCKED_BY_DEPENDENCY` (chưa có hợp đồng Savings Goal M07). Đang chuẩn bị chạy full Quality CI trên SHA source `09.07`.
 
 ## 26/12/2026 · Stage 08 REVIEW ACCEPTED · Quality PASS
 
@@ -522,3 +522,19 @@ Reviewer đã kiểm tra lại và chấp nhận. PostgreSQL kiểm tra một Ex
 **MEDIUM** · Stage 07 · AC-M03-52–55, P0-M03-01, P0-M03-07
 
 Reviewer `final_functional_review` phát hiện FP-01 Home chưa có đường mở trực tiếp Discover đã lọc Favorite của người dùng. Bổ sung `/places/discover?favorite=mine`, khởi tạo bộ lọc từ URL và bỏ query khi chọn Xóa bộ lọc. `overview.spec.ts` xác nhận shortcut, tập kết quả, xóa filter và trạng thái sau reload trên desktop và Pixel 7. Reviewer đã kiểm tra lại source và chấp nhận; regression tập trung đạt 2/2, full authenticated M03 E2E đạt 36/36 và full PostgreSQL đạt 161/161 trên source `56c3059519edf9dfc444572909e78345f7f3da25`. Report checkpoint `9eab128b1cd001df3629e6d45acee97c90c09b27` đã push fast-forward và xác minh khớp `origin/master`; Quality #783 attempt 2 PASS cả `application`, `postgres`, `verify` trên đúng SHA đó. Attempt đầu bị host port collision ở Auth và một probe Presence M01 flake; failed-jobs-only retry qua toàn bộ gate. Xem [hồ sơ](ReviewFindings/History/2026-12-25.md).
+
+<a id="rev-0075"></a>
+
+### REV-0075 (VERIFIED_FIXED) — `trash_item` trong `0355` chưa tăng `goals.definition` khi Goal chưa hoàn thành có xác nhận
+
+**HIGH** · Stage 09.07 · BR-M06-72, P0-M06-05, P0-M06-08
+
+Migration `0356` cập nhật `bucket_list.trash_item` tăng `goals.definition` khi `r.kind = 'goal'`, `state <> 'completed'` và có `goal_confirmations` ở phiên bản hiện tại (khớp `0351`). `test_m06_recovery_search_insights_export_and_restore` xác nhận chữ ký cũ của B trước Trash không thể hoàn thành Goal sau Restore + cấp lại quyền. `M06 Independent Reviewer` đã xác minh `VERIFIED_FIXED`.
+
+<a id="rev-0076"></a>
+
+### REV-0076 (VERIFIED_FIXED) — Nhánh tải trực tiếp `GET /api/bucket-list?view=export` bỏ qua `sanitize_export_item`
+
+**MEDIUM** · Stage 09.07 · BR-M06-66, D24, P0-M06-08
+
+Migration `0356` thêm `bucket_list.export_direct` (`view='export_direct'`) đi qua `sanitize_export_item`, loại mục `deleted`, giữ `bucketHeaders()` (`Cache-Control: private, no-store`) và thêm `notice`/`referenceOnly: true`. `http.server.ts` gọi `export_direct` cho nhánh không kèm `job`. `M06 Independent Reviewer` đã xác minh `VERIFIED_FIXED`.
