@@ -83,6 +83,17 @@ export const states: Record<string, string> = {
   "fund.reject": "Từ chối",
   "fund.cancel": "Hủy đề xuất",
   "fund.correct_movement": "Đề xuất đảo biến động",
+  "expense.create": "Tạo khoản chi",
+  "expense.edit": "Sửa khoản chi",
+  "expense.submit": "Gửi xác nhận",
+  "expense.grant": "Chia sẻ khoản chi",
+  "expense.revoke": "Thu hồi chia sẻ",
+  "expense.approve": "Chấp thuận nghĩa vụ",
+  "expense.reject": "Từ chối nghĩa vụ",
+  "expense.receipt.link": "Gắn chứng từ M02",
+  "expense.receipt.unlink": "Gỡ chứng từ M02",
+  "expense.source.link": "Liên kết nguồn",
+  "expense.source.unlink": "Gỡ liên kết nguồn",
 };
 export function displayAmount(value: string) {
   const negative = value.startsWith("-");

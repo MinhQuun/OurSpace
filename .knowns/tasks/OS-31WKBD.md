@@ -1,14 +1,14 @@
 ---
 id: OS-31WKBD
 title: Stage10.03 — M07 Split và approval từng phiên bản
-status: todo
+status: in-review
 priority: high
 labels:
   - stage10
   - M07
   - p0
 createdAt: '2026-12-26T15:51:00.920Z'
-updatedAt: '2026-12-26T15:51:00.920Z'
+updatedAt: '2026-12-26T16:32:37.068Z'
 timeSpent: 0
 ---
 # Stage10.03 — M07 Split và approval từng phiên bản
@@ -24,4 +24,10 @@ P0-M07-03 · AC-M07-11–13,15–21,74–75 · Docs/01 §M07, Docs/ReviewFinding
 - [ ] #1 Bốn cách chia, preview phần dư, từ chối và stale approval không ghi nợ.
 - [ ] #2 Bằng chứng PostgreSQL synthetic, desktop/mobile xác thực và review theo ma trận.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+10.02 PASS local: 4-way split (compute_split + split.ts 4/4), GS-01/02/07 (101001 VND -> 50501+50500, OP-04 fail-closed)/11/12, versioned approvals. Chờ review & CI.
+<!-- SECTION:NOTES:END -->
 

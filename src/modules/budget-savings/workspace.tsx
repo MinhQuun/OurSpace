@@ -11,18 +11,28 @@ import {
   type Fund,
   type MoneySpace,
 } from "./model";
+import {
+  ExpensesPanel,
+  type ExpenseItem,
+  type MoneyCategory,
+  type MoneyContext,
+} from "./expenses/expenses-panel";
 import { ProgressSummary } from "./progress";
 import styles from "./workspace.module.css";
 
 export function MoneyWorkspace() {
   const load = useCallback(async () => {
-    const [funds, spaces] = await Promise.all([
+    const [funds, spaces, context, categories, expenses] = await Promise.all([
       readMoney<Fund[]>(""),
       readMoney<MoneySpace[]>("?view=spaces"),
+      readMoney<MoneyContext>("?view=context"),
+      readMoney<MoneyCategory[]>("?view=categories"),
+      readMoney<ExpenseItem[]>("?view=expenses"),
     ]);
-    return { funds, spaces };
+    return { funds, spaces, context, categories, expenses };
   }, []);
   const { data, save, saved, busy, error, refresh } = useMoney(load);
+  const [tab, setTab] = useState<"savings" | "expenses">("savings");
   const [filter, setFilter] = useState("");
   const [scope, setScope] = useState("");
   const [spaceFilter, setSpaceFilter] = useState("");
@@ -45,6 +55,22 @@ export function MoneyWorkspace() {
           Cập nhật
         </button>
       </header>
+      <nav aria-label="Điều hướng Our Money" className={styles.filters}>
+        <button
+          type="button"
+          className={tab === "savings" ? styles.primary : undefined}
+          onClick={() => setTab("savings")}
+        >
+          Quỹ tiết kiệm
+        </button>
+        <button
+          type="button"
+          className={tab === "expenses" ? styles.primary : undefined}
+          onClick={() => setTab("expenses")}
+        >
+          Chi tiêu &amp; Chia tiền
+        </button>
+      </nav>
       <p>
         Tiền do bạn khai báo, không phải số dư ngân hàng. Mỗi lần góp, rút hoặc
         điều chỉnh đều cần xác nhận. Ứng dụng không chuyển tiền.
@@ -52,6 +78,18 @@ export function MoneyWorkspace() {
       {error && <p role="alert">{error}</p>}
       {saved && <p role="status">Đã lưu</p>}
       <fieldset disabled={busy || !data}>
+        {tab === "expenses" && data && (
+          <ExpensesPanel
+            context={data.context}
+            categories={data.categories}
+            expenses={data.expenses}
+            spaces={data.spaces}
+            busy={busy}
+            save={save}
+          />
+        )}
+        {tab === "savings" && (
+          <>
         <section className={styles.panel} aria-label="Không gian tiền">
           <details>
             <summary>Không gian tiền ({data?.spaces.length ?? 0})</summary>
@@ -249,6 +287,8 @@ export function MoneyWorkspace() {
         {funds?.map((f) => (
           <FundCard key={f.id} fund={f} save={save} />
         ))}
+          </>
+        )}
       </fieldset>
     </main>
   );

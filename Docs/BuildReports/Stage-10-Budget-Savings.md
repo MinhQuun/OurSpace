@@ -31,5 +31,25 @@
   - `npm run build`: **PASS** (138 routes, 13 s).
   - PostgreSQL tích hợp chọn lọc (`budget_savings` 4/4 gồm Money Spaces ACL, M06 S04/S08/Trip link, `GS-06`, precision `9007199254740993`, concurrent withdrawal race & Frozen block; `bucket_list` 11/11; `test_m05_cross_module_contracts` 1/1; `test_m04_trip_lifecycle_privacy_duplicate_and_reschedule` 1/1): **17/17 PASS** (16/17 lượt `task-107` 281,086 s + 1/1 sau sửa helper `self.write('trip.save', ...)` 19,730 s).
   - Playwright E2E desktop + mobile trên `ourspace_m07_1001a`: **52/52 PASS** (26 desktop + 26 mobile: 50/52 lượt đầu + 2/2 sau sửa strict locator `savings.spec.ts` trong 5,2 s; gồm M06 S04, S08, Money Spaces ACL, retry mất phản hồi, toàn bộ M06 và M05 contracts).
-- **Trạng thái commit/push**: chuẩn bị commit & push `10.01` lên `origin/master`. Chưa review độc lập, chưa dispatch Quality CI (sẽ thực hiện ở Mốc 10.06 với timer 30 phút theo chỉ đạo người dùng).
+- **Trạng thái commit/push**: Commit `cd85e1a9cccf31ddefeed870f583903d4c94b5f1` (`feat(m07): add money spaces, savings goals and M06 savings contract`, `Stage: 10.01`). **PUSHED** — `git rev-parse HEAD` và `git ls-remote --heads origin master` trùng SHA trên. Chưa review độc lập, chưa dispatch Quality CI (sẽ thực hiện ở Mốc 10.06 với timer 30 phút theo chỉ đạo người dùng).
 - **Bước tiếp theo**: Mốc 10.02 — Expense Ledger, multi-payer, Categories, M02 receipts, 4-way Split & versioned approval (`OS-08NKQK`, `OS-31WKBD`).
+
+## 10.02 · Expense Ledger, Multi-payer, Categories, M02 Receipts, 4-way Split & Versioned Approval
+
+**Tasks:** `OS-08NKQK` (`P0-M07-02`), `OS-31WKBD` (`P0-M07-03`).
+
+- **Migration `db/migrations/0359_budget_savings_expenses_splits.sql`**:
+  - Giữ tương thích ngược 100% với M03 (`0336`/`0339`/`0340`) và M04 (`0344`/`0345`/`0347`).
+  - Mở rộng `expenses.status` thêm `rejected`, thêm `space_id`, `category_id`, `split_method`, `split_config`, `receipt_media_id`, `updated_at`, `confirmed_at`, `confirmed_before_frozen`.
+  - Thêm `budget_savings.categories` (9 danh mục hệ thống + danh mục riêng, cấm xóa danh mục đang dùng), `budget_savings.expense_approvals` (versioned, chặn duyệt thay `AC-M07-75`).
+  - Mở rộng `media_library.media_usage_links` hỗ trợ `M07` / `receipt` giữ nguyên ACL M02 độc lập (`AC-M07-72`, `EX-M07-44`).
+  - `budget_savings.compute_split`: tính exact numeric/minor units cho Equal/Fixed/Percentage/Weighted; khi có phần dư (vd `101001 VND / 2`), bắt buộc preview và chọn tường minh `remainderAssignee` (**OP-04 fail-closed**). Sửa lỗi định dạng `round(..., scale)` tránh scale 20 của `power(10::numeric, 0)`.
+  - Sửa tên biến PL/pgSQL (`p_label`, `p_reason`) tránh trùng cột bảng.
+- **Code & UI**: thêm `src/modules/budget-savings/expenses/split.ts`, `split.test.ts`, `expenses-panel.tsx`, cập nhật `workspace.tsx` (tab `Quỹ tiết kiệm` / `Chi tiêu & Chia tiền`) và `model.ts`.
+- **Bằng chứng kiểm thử local (26/12/2026)**:
+  - Migration `0359` fresh 2x (`ourspace_m07_1002a`): **360 migration** (6,57 s); upgrade từ `ourspace_m07_1001a` 2x: **360 migration** (1,87 s). Re-verify sau sửa `round(..., scale)` trên `ourspace_m07_1002b`.
+  - `npm run lint`: **PASS**; `npm run typecheck`: **PASS**; `npm test`: **397/397** (66 tệp); `npm run test:requirements`: **18/18**; `npm run build`: **PASS** (138 routes).
+  - PostgreSQL: `test_m07_expenses_payers_splits_approvals_and_receipt_acl` **PASS** (9,038 s; gồm GS-01, GS-02, GS-07 `50501+50500`, GS-11, GS-12, M02 private receipt hidden, stale approval & reject), cộng 4/4 hồi quy (`Money Spaces`, `M02 media_usage_links`, `M03 visits_history`, `M04 trip_lifecycle`).
+  - Playwright desktop + mobile `e2e/budget-savings/`: **8/8 PASS** (`savings.spec.ts` 6/6 + `expenses-splits.spec.ts` 2/2 trong 4,8 s).
+- **Trạng thái commit/push**: chuẩn bị commit & push `10.02`.
+- **Bước tiếp theo**: Mốc 10.03 — Shared Balances, Partial Settlement, Refund, Adjustment & Void (`OS-RKVTQ4`, `OS-DZWA3B`).
