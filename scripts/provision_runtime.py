@@ -25,7 +25,9 @@ END $$;""")
     sql(f"ALTER ROLE ourspace_runtime PASSWORD '{password}';")
     sql(f'GRANT CONNECT ON DATABASE {database} TO ourspace_runtime;')
     sql('''GRANT USAGE ON SCHEMA app_internal TO ourspace_runtime;
-GRANT EXECUTE ON FUNCTION app_internal.read_bucket_list(text,jsonb),
+GRANT EXECUTE ON FUNCTION app_internal.read_budget_savings(text,jsonb),
+    app_internal.write_budget_savings(text,uuid,jsonb),
+    app_internal.read_bucket_list(text,jsonb),
     app_internal.write_bucket_list(text,uuid,jsonb),
     app_internal.read_food_places(text,jsonb),
     app_internal.write_food_places(text,uuid,jsonb),

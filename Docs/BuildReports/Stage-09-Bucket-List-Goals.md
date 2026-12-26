@@ -120,3 +120,9 @@ Mốc bổ sung sau khi kiểm tra lại `6dbbe78e`. D10, D16, D19–D22, D24 ·
   - [verify](https://github.com/MinhQuun/OurSpace/actions/runs/51967212895/job/160681757075) đạt trong 3 giây, yêu cầu cả hai job trên thành công.
 - **Chưa DONE**. Hoàn tất 14/15 task. `OS-6B1VD9` đang `BLOCKED_BY_DEPENDENCY`. DB sau 0357 trong schema `budget_savings` chỉ có `expenses`, `expense_payments`, `expense_allocations`, `expense_sources`. Thiếu Savings Goal, giao dịch nạp/rút, target, confirmed balance, currency, trạng thái và thời điểm cập nhật theo ACL của M07 §9.6, UC-M07-17. BG-13 báo chưa liên kết. S04 và phần Savings của S08 chưa kiểm chứng. Không tạo số dư thứ hai hoặc bắt đầu Stage 10.
 - Commit tổng kết sau 09.08 chỉ cập nhật báo cáo và Knowns. Xem SHA bằng `git log -1 --format=%H -- Docs/BuildReports/Stage-09-Bucket-List-Goals.md`. Kết quả CI trên chỉ áp dụng cho mã đã kiểm tra.
+
+## Cập nhật sau Stage 10.01 (26/12/2026)
+
+- Hợp đồng Savings Goal thật của M07 đã triển khai ở `db/migrations/0358_budget_savings_funds.sql` và `LinkedProgress` (`src/modules/budget-savings/linked-progress.tsx`). M06 chỉ đọc `fundId`, `target`, `balance`, `currency`, `state`, `updatedAt` theo ACL thời điểm đọc, không có cột balance/ledger riêng.
+- Bằng chứng local trên `ourspace_m07_1001a` (359 migration): PostgreSQL `test_m07_savings_m06_s04_s08_and_trip_links` PASS (S04 2/5M → góp 500k pending vẫn 2M → B confirm thành 2,5M → rút 300k còn 2,2M → đảo biến động → revoke ẩn sạch → S08 Trash/Restore giữ liên kết), 1 quỹ gắn 2 Goal không nhân đôi số dư; Playwright desktop + mobile `e2e/budget-savings/savings.spec.ts` **6/6 PASS** và `e2e/bucket-list/` **44/44 PASS**.
+- Chưa đóng `OS-6B1VD9` và chưa chuyển Stage 09 sang `DONE` cho đến khi có review độc lập và Quality CI PASS trên đúng SHA mới.
