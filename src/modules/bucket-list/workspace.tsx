@@ -1,6 +1,8 @@
 "use client";
 
 import { InspirationBoard, Cover } from "./inspiration/board";
+import { ExportPanel } from "./recovery/export-panel";
+import { InsightsPanel } from "./recovery/insights";
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -11,20 +13,21 @@ import {
   GoalPanel,
   GoalSummary,
 } from "./goals/goals";
-import { states } from "./goals/model";
+import { localDate, states } from "./goals/model";
 import {
   canEdit,
   initialFilter,
   kinds,
-  matches,
   roles,
   statuses,
   type Item,
   type Save,
+  type SearchResult,
 } from "./model";
 import { WishForm } from "./wishes/wish-form";
 import styles from "./workspace.module.css";
 
+const pageSize = 12;
 const api = "/api/bucket-list";
 async function read(id?: string): Promise<Item[]> {
   const response = await fetch(
@@ -86,9 +89,13 @@ export function BucketWorkspace() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [filter, setFilter] = useState(initialFilter);
-  const [count, setCount] = useState(12);
+  const [searchResult, setSearchResult] = useState<SearchResult>();
+  const [searchError, setSearchError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [offset, setOffset] = useState(0);
   const [list, setList] = useState(false);
-  const [sort, setSort] = useState(false);
+  const [showInsights, setShowInsights] = useState(false);
+  const [showExport, setShowExport] = useState(false);
   const pending = useRef({ json: "", commandId: "" });
   const dirty = useRef(false);
   const saving = useRef(false);
@@ -124,6 +131,8 @@ export function BucketWorkspace() {
   // Only refresh the read-only projection. Never adopt a newer version under
   // an open form: its next write must still detect concurrent edits.
   const hasItems = items.length > 0;
+  const selectedId = selected?.id;
+  const [checkingAccess, setCheckingAccess] = useState(false);
   useEffect(() => {
     if (!hasItems) return;
     let sequence = 0;
@@ -139,32 +148,39 @@ export function BucketWorkspace() {
               goal: { ...row.goal, linked: null, ready: false },
             }
           : { ...row, pins: [], calendar: {} };
+      setSearchResult(undefined);
+      setCheckingAccess(true);
       setItems((rows) => rows.map(redact));
       setSelected((row) => row && redact(row));
       if (!navigator.onLine || document.hidden) return;
       try {
         const rows = new Map((await read()).map((row) => [row.id, row]));
         if (ticket !== sequence || saving.current) return;
-        function project(row: Item) {
-          const fresh = rows.get(row.id);
-          if (!fresh || fresh.version !== row.version) return row;
-          if (row.goal?.method !== "linked" || !fresh.goal)
-            return { ...row, pins: fresh.pins, calendar: fresh.calendar };
-          return {
-            ...row,
-            pins: fresh.pins,
-            calendar: fresh.calendar,
-            goal: {
-              ...row.goal,
-              linked: fresh.goal.linked,
-              ready: fresh.goal.ready,
-            },
-          };
+        setItems(Array.from(rows.values()));
+        if (selectedId && !rows.has(selectedId)) {
+          setNotice("");
+          setError(message(new Error("403")));
+          // Leave an unsaved edit in the form so the user can recover their input.
+          // Its original version and the server ACL still protect the next write.
+          if (!form || !dirty.current) {
+            setForm(undefined);
+            setSelected(undefined);
+            window.history.replaceState(null, "", "/bucket-list");
+          }
+        } else {
+          setSelected((row) => {
+            if (!row) return row;
+            const fresh = rows.get(row.id);
+            if (!fresh || fresh.version !== row.version) return row;
+            return { ...fresh, history: row.history };
+          });
         }
-        setItems((current) => current.map(project));
-        setSelected((row) => row && project(row));
-      } catch {
-        // The unavailable state replaces the previous value until the next read.
+        setRefreshKey((value) => value + 1);
+      } catch (reason) {
+        if (ticket === sequence && !saving.current)
+          setSearchError(message(reason));
+      } finally {
+        if (ticket === sequence) setCheckingAccess(false);
       }
     };
     const events = ["online", "offline", "focus", "pageshow"];
@@ -175,8 +191,59 @@ export function BucketWorkspace() {
       for (const event of events) window.removeEventListener(event, refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [hasItems]);
+  }, [hasItems, selectedId, form]);
+  useEffect(() => {
+    if (selected || form || checkingAccess) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      view: "search",
+      section: filter.section,
+      sort: filter.sort,
+      limit: String(pageSize),
+      offset: String(offset),
+      today: localDate(),
+    });
+    if (filter.query.trim()) params.set("query", filter.query.trim());
+    if (filter.kind) params.set("kind", filter.kind);
+    if (filter.scope) params.set("scope", filter.scope);
+    if (filter.state) params.set("state", filter.state);
+    if (filter.owner) params.set("owner", filter.owner);
+    if (filter.category) params.set("category", filter.category);
+    if (filter.year.trim()) params.set("year", filter.year.trim());
+    if (filter.linkedModule) params.set("linkedModule", filter.linkedModule);
+    if (filter.progress) params.set("progress", filter.progress);
+    fetch(api + "?" + params.toString(), {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(String(response.status));
+        const data: SearchResult = await response.json();
+        if (!controller.signal.aborted) {
+          if (offset && data.count <= offset) {
+            setOffset(
+              Math.max(0, Math.ceil(data.count / pageSize) - 1) * pageSize,
+            );
+            return;
+          }
+          setSearchResult(data);
+          setSearchError("");
+        }
+      })
+      .catch((reason) => {
+        if (!controller.signal.aborted) {
+          setSearchResult(undefined);
+          setSearchError(message(reason));
+        }
+      });
+    return () => controller.abort();
+  }, [filter, offset, refreshKey, selected, form, checkingAccess]);
   function leave() {
+    if (form && selected && !items.some((row) => row.id === selected.id)) {
+      if (dirty.current && !confirm("Bỏ thay đổi chưa lưu?")) return false;
+      dirty.current = false;
+      show();
+    }
     if (dirty.current && !confirm("Bỏ thay đổi chưa lưu?")) return false;
     dirty.current = false;
     pending.current = { json: "", commandId: "" };
@@ -185,6 +252,7 @@ export function BucketWorkspace() {
     return true;
   }
   function show(item?: Item) {
+    setCheckingAccess(false);
     setSelected(item);
     setForm(undefined);
     window.history.replaceState(
@@ -203,6 +271,7 @@ export function BucketWorkspace() {
         id ? read(id) : Promise.resolve([]),
       ]);
       setItems(all);
+      setRefreshKey((value) => value + 1);
       show(item);
     } catch (reason) {
       setItems([]);
@@ -240,6 +309,7 @@ export function BucketWorkspace() {
       ]);
       pending.current = { json: "", commandId: "" };
       setItems(all);
+      setRefreshKey((value) => value + 1);
       show(item);
       const unsynced = Object.values(item?.calendar ?? {}).some(
         (link) => link.state !== "synced",
@@ -259,11 +329,16 @@ export function BucketWorkspace() {
       saving.current = false;
     }
   };
-  const results = items.filter((item) => matches(item, filter));
-  if (sort) results.sort((a, b) => a.title.localeCompare(b.title, "vi"));
+  const results = searchResult?.items ?? [];
+  const totalCount = searchResult?.count ?? 0;
+  const visibleCategories = searchResult?.categories ?? [];
   const change = (patch: Partial<typeof filter>) => {
     setFilter({ ...filter, ...patch });
-    setCount(12);
+    setOffset(0);
+  };
+  const turnPage = (next: number) => {
+    setSearchResult(undefined);
+    setOffset(next);
   };
   const create = (kind: keyof typeof kinds) => {
     if (leave()) {
@@ -339,10 +414,28 @@ export function BucketWorkspace() {
                 + Tạo bộ sưu tập
               </button>
               <button onClick={() => open()}>Làm mới</button>
-              <a href="/api/bucket-list?view=export" download>
+              <button
+                aria-pressed={showInsights}
+                onClick={() => setShowInsights(!showInsights)}
+              >
+                Thống kê
+              </button>
+              <button
+                aria-pressed={showExport}
+                onClick={() => setShowExport(!showExport)}
+              >
                 Xuất JSON theo quyền
-              </a>
+              </button>
             </div>
+            {showInsights && !checkingAccess && (
+              <InsightsPanel
+                refreshKey={refreshKey}
+                onFilter={(patch) => change({ ...initialFilter, ...patch })}
+              />
+            )}
+            {showExport && !checkingAccess && (
+              <ExportPanel refreshKey={refreshKey} />
+            )}
             <p>
               Ý tưởng và trải nghiệm bạn muốn thực hiện. Lưu riêng địa điểm ở{" "}
               <Link href="/places">Địa điểm</Link>.
@@ -411,19 +504,106 @@ export function BucketWorkspace() {
                       </option>
                     ),
                   )}
+                  <option value="overdue">Quá hạn dự kiến</option>
+                </select>
+              </label>
+              <label>
+                Người tạo
+                <select
+                  value={filter.owner}
+                  onChange={(event) => change({ owner: event.target.value })}
+                >
+                  <option value="">Tất cả</option>
+                  <option value="me">Của bạn</option>
+                  <option value="other">Của người đồng hành</option>
+                </select>
+              </label>
+              <label>
+                Danh mục
+                <select
+                  value={filter.category}
+                  onChange={(event) => change({ category: event.target.value })}
+                >
+                  <option value="">Tất cả</option>
+                  {visibleCategories.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Năm
+                <input
+                  inputMode="numeric"
+                  maxLength={4}
+                  placeholder="Tất cả năm"
+                  value={filter.year}
+                  onChange={(event) =>
+                    change({
+                      year: event.target.value.replace(/\D/g, "").slice(0, 4),
+                    })
+                  }
+                />
+              </label>
+              <label>
+                Liên kết phân hệ
+                <select
+                  value={filter.linkedModule}
+                  onChange={(event) =>
+                    change({ linkedModule: event.target.value })
+                  }
+                >
+                  <option value="">Tất cả</option>
+                  <option value="M01">M01 · Nhật ký / Sách ảnh</option>
+                  <option value="M02">M02 · Ảnh / Video</option>
+                  <option value="M03">M03 · Địa điểm</option>
+                  <option value="M04">M04 · Chuyến đi</option>
+                  <option value="M05">M05 · Lịch</option>
+                  <option value="M08">M08 · Khoảnh khắc</option>
+                </select>
+              </label>
+              <label>
+                Tiến độ mục tiêu
+                <select
+                  value={filter.progress}
+                  onChange={(event) => change({ progress: event.target.value })}
+                >
+                  <option value="">Tất cả</option>
+                  <option value="not_started">Chưa bắt đầu</option>
+                  <option value="in_progress">Đang tiến triển</option>
+                  <option value="ready">Chờ xác nhận</option>
+                  <option value="completed">Đã hoàn thành</option>
                 </select>
               </label>
             </div>
             <div className={styles.row}>
-              <button onClick={() => setSort(!sort)}>
-                {sort ? "Xếp theo cập nhật" : "Xếp theo tên"}
-              </button>
+              <label>
+                Sắp xếp
+                <select
+                  value={filter.sort}
+                  onChange={(event) =>
+                    change({
+                      sort: event.target.value as
+                        | "updated"
+                        | "title"
+                        | "deadline",
+                    })
+                  }
+                >
+                  <option value="updated">Cập nhật gần nhất</option>
+                  <option value="title">Theo tên</option>
+                  <option value="deadline">Theo hạn</option>
+                </select>
+              </label>
               <button onClick={() => setList(!list)}>
                 {list ? "Dạng thẻ" : "Dạng danh sách"}
               </button>
               <button onClick={() => change(initialFilter)}>Xóa bộ lọc</button>
+              {searchResult && <span>{totalCount} kết quả</span>}
             </div>
-            {!busy && !error && !results.length && (
+            {searchError && <p role="alert">{searchError}</p>}
+            {!busy && !error && !searchError && !results.length && (
               <p>
                 {items.length
                   ? "Không có mục phù hợp."
@@ -431,7 +611,7 @@ export function BucketWorkspace() {
               </p>
             )}
             <div className={list ? styles.stack : styles.grid}>
-              {results.slice(0, count).map((item) => (
+              {results.map((item) => (
                 <button
                   className={styles.card}
                   key={item.id}
@@ -461,8 +641,24 @@ export function BucketWorkspace() {
                 </button>
               ))}
             </div>
-            {results.length > count && (
-              <button onClick={() => setCount(count + 12)}>Xem thêm</button>
+            {totalCount > pageSize && (
+              <nav aria-label="Trang kết quả" className={styles.row}>
+                <button
+                  disabled={!offset}
+                  onClick={() => turnPage(offset - pageSize)}
+                >
+                  Trang trước
+                </button>
+                <span aria-live="polite">
+                  {offset + 1}–{offset + results.length} / {totalCount}
+                </span>
+                <button
+                  disabled={offset + results.length >= totalCount}
+                  onClick={() => turnPage(offset + pageSize)}
+                >
+                  Trang sau
+                </button>
+              </nav>
             )}
           </>
         )}
@@ -488,6 +684,7 @@ function Detail({
 }) {
   const owner = item.role === "owner";
   const { partner, grant } = item;
+  const [historyLimit, setHistoryLimit] = useState(20);
   const linkedGoals = items.filter(
     (candidate) =>
       !candidate.deleted &&
@@ -503,6 +700,12 @@ function Detail({
       <Cover item={item} />
       <h2>{item.title}</h2>
       {item.archived && <p>Đã lưu trữ</p>}
+      {item.missingAfterRestore && (
+        <p role="note">
+          Một số liên kết nguồn không còn khả dụng sau khi khôi phục. Nội dung
+          nguồn không bị tái tạo.
+        </p>
+      )}
       {item.frozen && <p>Đã ngắt kết nối. Chỉnh sửa chung bị khóa.</p>}
       {item.status && (
         <p>
@@ -517,11 +720,31 @@ function Detail({
       </p>
       {item.deleted ? (
         <>
-          <p>
-            Đã xóa ngày {new Date(item.deleted).toLocaleDateString("vi")}. Giữ
-            ít nhất 30 ngày.
+          <p role="note">
+            Đã xóa ngày {new Date(item.deleted).toLocaleDateString("vi")}.{" "}
+            {item.canPurge
+              ? "Đã hết hạn khôi phục."
+              : "Giữ ít nhất 30 ngày. Khôi phục ở chế độ riêng tư."}
           </p>
-          <button onClick={() => save({ op: "restore" })}>Khôi phục</button>
+          <div className={styles.row}>
+            {!item.canPurge && (
+              <button onClick={() => save({ op: "restore" })}>Khôi phục</button>
+            )}
+            {owner && item.canPurge && (
+              <button
+                onClick={() => {
+                  if (
+                    confirm(
+                      "Xóa vĩnh viễn mục này, lịch sử và thành tích đi kèm? Các nguồn liên kết ngoài phân hệ vẫn được giữ nguyên.",
+                    )
+                  )
+                    void save({ op: "purge", confirmed: true }, true);
+                }}
+              >
+                Xóa vĩnh viễn
+              </button>
+            )}
+          </div>
         </>
       ) : (
         <>
@@ -675,12 +898,17 @@ function Detail({
       )}
       <details>
         <summary>Lịch sử</summary>
-        {item.history?.map((entry, index) => (
+        {item.history?.slice(0, historyLimit).map((entry, index) => (
           <p key={index}>
             {new Date(entry.time).toLocaleString("vi")} · {entry.by} ·{" "}
             {entry.action} {historyText(entry.details)}
           </p>
         ))}
+        {item.history && historyLimit < item.history.length && (
+          <button onClick={() => setHistoryLimit(historyLimit + 20)}>
+            Xem thêm lịch sử
+          </button>
+        )}
       </details>
     </article>
   );

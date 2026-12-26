@@ -28,7 +28,9 @@ test("Dream trip stays private, persists across reload, shares by role and resch
 
   // Partner cannot access private trip URL or API
   await pair.other.goto(`/trips/${tripId}`);
-  await expect(pair.other.getByRole("alert")).toBeVisible();
+  await expect(
+    pair.other.locator("main").getByRole("alert"),
+  ).toBeVisible();
   const deniedApi = await pair.other.request.get(
     `${origin}/api/trips?view=detail&id=${tripId}`,
   );

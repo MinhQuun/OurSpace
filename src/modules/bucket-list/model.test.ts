@@ -36,3 +36,14 @@ it("separates archive and trash and disables edits when frozen", () => {
   expect(canEdit({ ...wish, frozen: true })).toBe(false);
   expect(canEdit({ ...wish, role: "viewer" })).toBe(false);
 });
+it("initializes extended server search filters with neutral defaults", () => {
+  expect(initialFilter).toMatchObject({
+    section: "active",
+    owner: "",
+    category: "",
+    year: "",
+    linkedModule: "",
+    progress: "",
+    sort: "updated",
+  });
+});

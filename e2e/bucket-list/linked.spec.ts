@@ -126,4 +126,12 @@ test("M04 · Trip hoàn thành chờ xác nhận, thu hồi quyền nguồn ẩn
   ).toEqual([]);
   await viewGoal(other, goal);
   await expect(other.locator("main")).not.toContainText("Cầu gió");
+  await btn(other, "Chỉnh sửa").click();
+  await expect(other.getByLabel("Chuyến đi M04")).toHaveValue("missing");
+  await other.getByLabel("Tên mục tiêu").fill("Mùa thu mới");
+  await commit(other, "Lưu");
+  expect(JSON.stringify(await getItem(other, goal))).not.toContain(trip);
+  const renamed = await getItem(page, goal);
+  expect(renamed.title).toBe("Mùa thu mới");
+  expect(renamed.goal?.linked?.id).toBe(trip);
 });

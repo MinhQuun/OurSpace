@@ -66,6 +66,11 @@ test("S01 · chia sẻ Wish không cấp quyền ảnh, kể cả bìa, URL và 
   await denied();
   await grant();
   await commit(page, "Thu hồi quyền");
+  await other.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(other.locator("main [role=alert]")).toContainText(
+    "Quyền truy cập đã thay đổi",
+  );
+  await expect(other.locator("main")).not.toContainText("Đi ngắm hoa");
   expect((await other.request.get(preview)).status()).toBe(404);
   expect((await other.request.get(endpoint + "?id=" + id)).status()).toBe(403);
   expect(

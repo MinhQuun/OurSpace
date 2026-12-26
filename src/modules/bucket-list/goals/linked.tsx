@@ -80,7 +80,7 @@ function SourcePicker({ trip, goal }: { trip: boolean; goal?: Goal }) {
       >
         {missing && (
           <option value="missing">
-            Nguồn không còn khả dụng. Chọn lại để thay đổi.
+            Giữ liên kết hiện tại (nguồn không khả dụng)
           </option>
         )}
         <option value="">

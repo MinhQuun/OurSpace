@@ -111,23 +111,29 @@ export async function bucketRequest(req: NextRequest) {
         return response;
       }
       if (query.view === "export") {
-        const items = await auth.bucketList.execute(
-          token,
-          query.id ? { id: query.id } : {},
-        );
-        return NextResponse.json(
-          {
-            schema: "ourspace.m06.v1",
-            exportedAt: new Date().toISOString(),
-            items,
-          },
-          {
+        if (query.job) {
+          if (!UUID_RE.test(query.job)) return fail("invalid_input", 400);
+          const payload = await auth.bucketList.execute(token, {
+            view: "export_read",
+            job: query.job,
+          });
+          return NextResponse.json(payload, {
             headers: {
               ...bucketHeaders(),
               "Content-Disposition": 'attachment; filename="ourspace-m06.json"',
             },
+          });
+        }
+        const payload = await auth.bucketList.execute(token, {
+          view: "export_direct",
+          ...(query.id ? { id: query.id } : {}),
+        });
+        return NextResponse.json(payload, {
+          headers: {
+            ...bucketHeaders(),
+            "Content-Disposition": 'attachment; filename="ourspace-m06.json"',
           },
-        );
+        });
       }
       return respond(await auth.bucketList.execute(token, query));
     }
