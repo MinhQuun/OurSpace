@@ -1,6 +1,6 @@
 # Stage 09 · M06 Bucket List & Goals
 
-**IN_PROGRESS** · [Ma trận nghiệm thu](../ReviewFindings/Stage-09-P0-Gap-Audit.md) · 5/8 nhóm P0 có bằng chứng local, 6/12 task hoàn tất, chưa review độc lập. Chỉ dùng dữ liệu synthetic. Không chuyển stage.
+**IN_PROGRESS** · [Ma trận nghiệm thu](../ReviewFindings/Stage-09-P0-Gap-Audit.md) · 5/8 nhóm P0 có bằng chứng local, 8/12 task hoàn tất, chưa review độc lập. Chỉ dùng dữ liệu synthetic. Không chuyển stage.
 
 ## 09.00 · Bàn giao và phạm vi
 
@@ -37,3 +37,16 @@ OS-GRPSDV và OS-RQG9W4 · D10–15, D21 · P0-M06-04,05 · AC-M06-25–34,55–
 - Tự rà soát đã phát hiện và sửa cột SQL không rõ bảng, thứ tự mảng khi dùng DISTINCT, quyền ghi khi ngắt kết nối và kiểm tra xác nhận cũ. Đã bổ sung ca phủ định và sửa dữ liệu chuẩn bị của ca Checklist thiếu tiêu chí Active. Hai bài PostgreSQL mới đạt 2/2 (76,928 s), Playwright mới đạt 10/10 (23,8 s).
 - DB mới `ourspace_m06_0903b` chạy migrate hai lượt, seed và provision (352 migration, 5,94 s). Nâng cấp từ 0350 đã seed, chạy thêm một lượt và so sánh ID tài khoản, đạt (9,95 s). `npm run lint` đạt 40,20 s, `npm run typecheck` đạt 6,17 s, `npm test` 390/390 trong 4,47 s, `npm run test:requirements` 18/18 trong 1,092 s, `npm run build` đạt 10,80 s.
 - `python -X utf8 scripts/integration_db.py -k test_m06 -k test_m05_cross_module_contracts` 7/7 (188,697 s). `npx playwright test --config playwright.media.config.ts e2e/bucket-list/ --project=desktop --project=mobile --reporter=list` đạt 26/26 (13 desktop + 13 mobile, 63,38 s cả khởi động, 0 lỗi, 0 bỏ qua). Đã đóng riêng OS-GRPSDV và OS-RQG9W4. Chưa dispatch Quality M06. Còn 6 task, gồm OS-6B1VD9 chờ M07 và OS-A6VQPF chờ review. Tiếp theo 09.04 liên kết M03, M04 và lịch M05.
+- Commit `8845f2b12c0de073207ff074a42ac293d7a46d8b` · đã đọc lại D.1.2 và log, đúng 21 file. Kiểm tra diff và quét lịch sử cùng index trên 7.355 blob, không phát hiện secret, ba tệp tham chiếu nhị phân cũ không đổi. PUSHED · git rev-parse HEAD và git ls-remote --heads origin master trùng SHA trên.
+
+## 09.04 · Liên kết địa điểm, chuyến đi và lịch
+
+OS-MRA3T7 và OS-9JZWTC · D17, D19 · P0-M06-06 một phần · AC-M06-19,39–44,48–50,54. OS-6B1VD9 và AC45–47 chưa đạt.
+
+- 0352 · M06 lưu ID nguồn tách khỏi lịch sử và thành tựu. M03 lọc ngày, người tham gia, địa điểm và quyền đọc cả Place lẫn Visit. Không mở rộng sang mọi địa điểm khi mất nguồn đã chọn. M04 cung cấp trạng thái Trip đọc trực tiếp, gồm hủy và lưu trữ. Khi không có quyền, không trả ID, tên hay số cũ. Trạng thái hoàn thành của chuyến đi vẫn cần xác nhận trong M06. S03 kiểm tra 2/3 → 2/2 sau xóa lượt lặp.
+- 0353 · Chủ Goal chủ động tạo Event cả ngày, tên chung, mặc định riêng tư qua `app_internal.register_calendar_event`. Cập nhật bằng `app_internal.edit_calendar_event` với phiên bản của Event. M06 chỉ giữ liên kết và tình trạng đồng bộ. Khi M05 đổi ngày độc lập, giữ hai ngày để chủ Goal giải quyết. Gỡ liên kết, xóa mốc hoặc xóa Event không xóa đầu kia. Không thay đổi whitelist M03/M04 trong API tạo Event của lịch. S06 kiểm tra retry, đổi ngày hai lần, sự kiện đã bị sửa ở M05, bảo toàn tiêu đề và Trash.
+- Sau khi sửa tên tham số SQL trùng cột target và thông điệp conflict cho trường hợp tạo liên kết trùng, hai bài PostgreSQL mới đạt riêng (16,943 s và 20,179 s). DB mới `ourspace_m06_0904c` migrate hai lượt, seed và provision 354 migration (6,20 s), nâng cấp từ 0351 đã seed qua hai lượt giữ ID tài khoản (7,04 s).
+- `npm run lint` đạt 43,46 s, `npm run typecheck` đạt 6,46 s, `npm test` 390/390 trong 4,48 s, `npm run test:requirements` 18/18 trong 1,168 s, `npm run build` đạt 19,41 s.
+- `python -X utf8 scripts/integration_db.py -k test_m06 -k test_m03_visits_history -k test_m04_trip_lifecycle -k test_m05_cross_module_contracts -k test_m05_source_schedule_sync -k test_m05_add_to_calendar` đạt 13/13 (315,838 s), gồm 8 ca M06 và 5 ca hồi quy M03–05. Không có ca bỏ qua.
+- `npx playwright test --config playwright.media.config.ts e2e/bucket-list/ --project=desktop --project=mobile --reporter=list` lần đầu 31 đạt, 1 lỗi timeout (93,17 s). Phiên B đợi mở Goal ở linked.spec.ts trước khi thu hồi Trip, dừng tại Đang tải. Chưa xác định nguyên nhân. Giữ nguyên timeout và xác nhận, chạy `linked.spec.ts --grep M04 --repeat-each=3 --trace retain-on-failure` đạt 6/6 (21,9 s), chạy lại cả thư mục với `--trace retain-on-failure` đạt 32/32 (16 desktop + 16 mobile, 92,32 s cả khởi động, không bỏ qua). Theo dõi tại Quality.
+- Tự rà soát. Đóng riêng OS-MRA3T7 và OS-9JZWTC. Còn 4 task, gồm Savings bị chặn và review OS-A6VQPF. Chưa chạy Quality tại thời điểm kiểm tra local. Tiếp theo là Inspiration Board.

@@ -1,3 +1,5 @@
+import { CalendarControl } from "./calendar";
+import { LinkedFields, linkedLabel } from "./linked";
 import { useState, type FormEvent } from "react";
 import { canEdit, type Item, type Save } from "../model";
 import styles from "../workspace.module.css";
@@ -48,10 +50,10 @@ export function GoalSummary({ goal }: { goal: Goal }) {
     );
   }
   if (goal.method === "linked") {
-    if (!goal.linked) return <span>Chưa có dữ liệu nguồn</span>;
+    if (!goal.linked || goal.linked.unavailable)
+      return <span>Nguồn không khả dụng</span>;
     const value = progress(goal.linked.value, goal.target);
-    if (goal.metric === "trip")
-      return <span>{goal.linked.label ?? `Nguồn ${goal.linked.source}`}</span>;
+    if (goal.metric === "trip") return <span>{linkedLabel(goal)}</span>;
     return (
       <span>
         {value
@@ -110,6 +112,10 @@ export function GoalForm({
         }
         const data = new FormData(event.currentTarget);
         const text = (name: string) => String(data.get(name) ?? "").trim();
+        if (text("sourcePending") || text("sourceId") === "missing") {
+          setInvalid("Hãy kiểm tra nguồn liên kết trước khi lưu.");
+          return;
+        }
         const target =
           method === "numeric" || method === "linked"
             ? numberField(text("target"))
@@ -127,6 +133,7 @@ export function GoalForm({
           target,
           unit: method === "numeric" ? text("unit") : null,
           current,
+          sourceId: method === "linked" ? text("sourceId") || null : null,
           metric: method === "linked" ? text("metric") || null : null,
           from: method === "linked" ? text("from") || null : null,
           until: method === "linked" ? text("until") || null : null,
@@ -246,55 +253,7 @@ export function GoalForm({
           </label>
         </div>
       )}
-      {method === "linked" && (
-        <>
-          <div className={styles.grid}>
-            <label>
-              Nguồn dữ liệu
-              <select name="metric" defaultValue={goal?.metric ?? "places"}>
-                <option value="places">Địa điểm khác nhau (M03)</option>
-                <option value="visits">Số lần ghé thăm (M03)</option>
-                <option value="trip">Trạng thái chuyến đi (M04)</option>
-              </select>
-            </label>
-            <label>
-              Mục tiêu
-              <input
-                inputMode="decimal"
-                name="target"
-                defaultValue={goal?.target ?? ""}
-              />
-            </label>
-            <label>
-              Từ ngày
-              <input
-                type="date"
-                name="from"
-                defaultValue={goal?.from_date ?? ""}
-              />
-            </label>
-            <label>
-              Đến ngày
-              <input
-                type="date"
-                name="until"
-                defaultValue={goal?.until_date ?? ""}
-              />
-            </label>
-            <label>
-              Phạm vi người tham gia
-              <select
-                name="participant"
-                defaultValue={goal?.participant ?? "visible"}
-              >
-                <option value="visible">Mọi dữ liệu được phép xem</option>
-                <option value="owner">Chỉ người tham gia xác nhận</option>
-              </select>
-            </label>
-          </div>
-          <p>Chỉ tính các bản ghi nguồn mà tài khoản hiện tại được phép đọc.</p>
-        </>
-      )}
+      {method === "linked" && <LinkedFields goal={goal} />}
       {method === "checklist" && (
         <p>
           Tiến độ checklist được tính từ Task hợp lệ trong phạm vi mục tiêu.
@@ -689,11 +648,13 @@ export function GoalPanel({
       )}
       {goal.method === "linked" && (
         <p>
+          {goal.linked?.name && goal.metric !== "trip" && (
+            <>{goal.linked.name} · </>
+          )}
           {goal.linked && !goal.linked.unavailable
-            ? `${
-                goal.linked.label ??
-                `${goal.linked.value}/${goal.target ?? "?"}`
-              } · ${metricLabel(goal.metric)} · nguồn ${goal.linked.source} · cập nhật ${new Date(
+            ? `${linkedLabel(
+                goal,
+              )} · ${metricLabel(goal.metric)} · nguồn ${goal.linked.source} · cập nhật ${new Date(
                 goal.linked.checked,
               ).toLocaleString("vi")}`
             : "Chưa cập nhật được từ nguồn liên kết hoặc không có quyền xem nguồn. Không hiển thị số liệu như đã đồng bộ."}
@@ -704,6 +665,12 @@ export function GoalPanel({
       ) : (
         <p>Không đặt hạn.</p>
       )}
+      <CalendarControl
+        item={item}
+        save={save}
+        owner={owner}
+        due={goal.deadline_date}
+      />
       {goal.criteria && <p>Tiêu chí: {goal.criteria}</p>}
 
       {goal.state === "active" && (
@@ -750,7 +717,8 @@ export function GoalPanel({
               reason: text("reason"),
             };
             if (goal.method === "numeric" || goal.method === "linked") {
-              fields.target = numberField(text("target"));
+              fields.target =
+                goal.metric === "trip" ? 1 : numberField(text("target"));
             } else if (text("criteria")) {
               fields.criteria = text("criteria");
             }
@@ -763,7 +731,8 @@ export function GoalPanel({
             Mở lại tăng phiên bản định nghĩa và giữ toàn bộ thành tựu, xác nhận
             cũ trong lịch sử.
           </p>
-          {(goal.method === "numeric" || goal.method === "linked") && (
+          {(goal.method === "numeric" ||
+            (goal.method === "linked" && goal.metric !== "trip")) && (
             <label>
               Mục tiêu mới
               <input
@@ -877,6 +846,13 @@ export function GoalPanel({
                 {milestone.title} · {milestoneStatuses[milestone.status]}
               </h4>
               {milestone.criteria && <p>Tiêu chí mốc: {milestone.criteria}</p>}
+              <CalendarControl
+                item={item}
+                save={save}
+                owner={owner}
+                due={milestone.dueDate}
+                milestone={milestone.id}
+              />
               {milestone.dueDate && <p>Hạn mốc: {milestone.dueDate}</p>}
               {editable && (
                 <details>

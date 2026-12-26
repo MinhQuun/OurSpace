@@ -112,7 +112,9 @@ export type Goal = {
   completion_actor?: string | null;
   linked: {
     source: string;
-    value: number;
+    id?: string;
+    name?: string;
+    value: number | null;
     checked: string;
     status?: string;
     unavailable?: boolean;
