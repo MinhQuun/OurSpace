@@ -80,6 +80,7 @@ function SignedInHome({
           <Link href="/diary">Nhật ký</Link>
           <Link href="/places">Địa điểm và hẹn hò</Link>
           <Link href="/trips">Du lịch và hành trình</Link>
+          <Link href="/budget-savings">Ngân sách và tiết kiệm</Link>
           <Link href="/bucket-list">Ước muốn và mục tiêu</Link>
           <Link href="/calendar">Lịch của chúng mình</Link>
         </div>

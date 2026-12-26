@@ -1,0 +1,35 @@
+# Stage 10 · M07 Budget & Savings
+
+**IN_PROGRESS** · [Ma trận nghiệm thu](../ReviewFindings/Stage-10-P0-Gap-Audit.md) · Bắt đầu trên nền `f3bedf2ca27795d5f5dc6ea1e69823869d6e1a6a` (Stage 09 chờ duy nhất `OS-6B1VD9`). Chỉ dùng dữ liệu synthetic/local. Dừng tại Stage 10.
+
+## 10.00 · Khảo sát, phạm vi và chính sách
+
+- Đã xác minh `HEAD == origin/master == f3bedf2ca27795d5f5dc6ea1e69823869d6e1a6a`, Stage 09 đạt `14/15` task done (Quality #790 PASS trên `e9aae0e4`), duy nhất `OS-6B1VD9` bị chặn bởi phụ thuộc Savings Goal M07.
+- Giữ nguyên worktree sẵn có (`OS-38GJQH`..`OS-QGNCJR`, `0358_budget_savings_funds.sql`, `src/modules/budget-savings/*`, tích hợp M06/M04).
+- Áp dụng **DEC-03** (trong cửa sổ 30 ngày Frozen/Disconnecting chỉ cho allowlist đối soát nghĩa vụ đã Confirmed trước Frozen, chặn nghĩa vụ chung mới) và **DEC-04** (`numeric` chính xác, sự kiện điều chỉnh giữ nguyên gốc, đồng thuận 2 bên cho FX/phần dư).
+- Gắn **`POLICY_BLOCKED`** trung thực cho:
+  - **OP-03**: quyền đọc/xuất/đối soát nợ cũ sau cửa sổ 30 ngày (`closed`/tài khoản `deleted`) — khóa fail-closed.
+  - **OP-04**: quy ước mặc định toàn hệ thống về minor units, tự gán bên chịu phần dư khi không chọn tay, độ chính xác/làm tròn FX chuẩn — bắt buộc xem trước và chọn tường minh.
+
+## 10.01 · Money Spaces, ACL nền tảng, Savings Goals và hợp đồng M06 (`OS-6B1VD9`)
+
+**Tasks:** `OS-38GJQH` (phần nền Money Spaces & ACL), `OS-83TC50` (`P0-M07-07`), `OS-6B1VD9` (Stage 09 M06 Savings — chờ review độc lập + Quality CI để đóng).
+
+- **Migration `db/migrations/0358_budget_savings_funds.sql`**:
+  - Thêm `budget_savings.spaces` (Private mặc định; chia sẻ Space không tự chia sẻ quỹ/chi tiêu bên trong theo `BR-M07-03`, `FN-08`, `AC-M07-70`), gắn `space_id` tùy chọn vào `budget_savings.funds`.
+  - Thêm trạng thái `cancelled` cho `funds`, cột `reverses_movement_id` cho `movements`, thao tác `space.create`/`space.grant`/`space.revoke`/`space.archive` và `fund.correct_movement`.
+  - Trả `fundId` trong `budget_savings.summary(f)` / `view=progress` chỉ khi caller có quyền đọc quỹ (trả `null` khi không có quyền) để M06/M04 gỡ đúng liên kết; hỗ trợ 1 quỹ gắn nhiều Goal/Trip mà không nhân đôi số dư (`BR-M06-49`, `EX-M06-32`, `AC-M07-58..59`).
+  - Trả `contributorTotals` (`D21`, `AC-M07-57`, kèm nhãn không suy quyền sở hữu) và `commandId` duy nhất cho `history`.
+  - Bật RLS + FORCE RLS + `REVOKE ALL FROM PUBLIC`, không tạo hàm `SECURITY DEFINER` trong `budget_savings`, bọc `GRANT ... TO ourspace_runtime` trong `IF EXISTS`.
+- **UI & tích hợp**: hoàn thiện `src/modules/budget-savings/` (`workspace.tsx`, `linked-progress.tsx`, `model.ts`, `workspace.module.css`) — điều hướng `Our Money`, Money Spaces, đảo biến động confirmed có lý do, tính progress bar bằng `BigInt` an toàn, gỡ liên kết chính xác bằng `fundId`. Tích hợp vào `GoalPanel` (M06) và tab budget của `TripWorkspace` (M04).
+- **Bằng chứng kiểm thử local (26/12/2026)**:
+  - Migration `0358` fresh 2 lượt trên `ourspace_m07_1001a`: **359 migration** (5,00 s). Nâng cấp từ `ourspace_m06_0908a` 2 lượt: **359 migration** (2,61 s), giữ nguyên ID tài khoản.
+  - `npm run lint`: **PASS** (exit 0).
+  - `npm run typecheck`: **PASS** (exit 0).
+  - `npm test`: **393/393** (65/65 tệp, 3,19 s).
+  - `npm run test:requirements`: **18/18** (0,783 s).
+  - `npm run build`: **PASS** (138 routes, 13 s).
+  - PostgreSQL tích hợp chọn lọc (`budget_savings` 4/4 gồm Money Spaces ACL, M06 S04/S08/Trip link, `GS-06`, precision `9007199254740993`, concurrent withdrawal race & Frozen block; `bucket_list` 11/11; `test_m05_cross_module_contracts` 1/1; `test_m04_trip_lifecycle_privacy_duplicate_and_reschedule` 1/1): **17/17 PASS** (16/17 lượt `task-107` 281,086 s + 1/1 sau sửa helper `self.write('trip.save', ...)` 19,730 s).
+  - Playwright E2E desktop + mobile trên `ourspace_m07_1001a`: **52/52 PASS** (26 desktop + 26 mobile: 50/52 lượt đầu + 2/2 sau sửa strict locator `savings.spec.ts` trong 5,2 s; gồm M06 S04, S08, Money Spaces ACL, retry mất phản hồi, toàn bộ M06 và M05 contracts).
+- **Trạng thái commit/push**: chuẩn bị commit & push `10.01` lên `origin/master`. Chưa review độc lập, chưa dispatch Quality CI (sẽ thực hiện ở Mốc 10.06 với timer 30 phút theo chỉ đạo người dùng).
+- **Bước tiếp theo**: Mốc 10.02 — Expense Ledger, multi-payer, Categories, M02 receipts, 4-way Split & versioned approval (`OS-08NKQK`, `OS-31WKBD`).

@@ -1,3 +1,4 @@
+import { MoneyService } from "@/modules/budget-savings/service.server";
 import { BucketListService } from "@/modules/bucket-list/service.server";
 import { PlacesService } from "@/modules/food-places/service.server";
 import { TravelPlannerService } from "@/modules/travel-planner/service.server";
@@ -44,6 +45,7 @@ let instance:
       photobook: PhotobookService;
       diary: DiaryService;
       places: PlacesService;
+      money: MoneyService;
       bucketList: BucketListService;
       trips: TravelPlannerService;
       calendar: CoupleCalendarService;
@@ -90,6 +92,7 @@ export function authRuntime() {
     photobook: new PhotobookService(db),
     diary: new DiaryService(db),
     places: new PlacesService(db),
+    money: new MoneyService(db),
     bucketList: new BucketListService(db),
     trips: new TravelPlannerService(db),
     calendar: new CoupleCalendarService(db),

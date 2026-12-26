@@ -17,6 +17,7 @@ import {
   type TripStatus,
 } from "../model";
 import { RecapPanel } from "../memories/recap-panel";
+import { LinkedProgress } from "@/modules/budget-savings/linked-progress";
 import { PreparationPanel } from "../preparation/preparation-panel";
 import { LogisticsPanel } from "../logistics/logistics-panel";
 import { ItineraryPlanner } from "../itinerary/itinerary-planner";
@@ -669,6 +670,13 @@ export function TripWorkspace({ tripId }: Props) {
         />
       )}
 
+      {tab === "budget" && (
+        <LinkedProgress
+          key={trip.id}
+          source={trip.id}
+          owner={trip.role === "owner" && !trip.isArchived}
+        />
+      )}
       {(tab === "checklist" || tab === "budget") && (
         <PreparationPanel
           key={tab}

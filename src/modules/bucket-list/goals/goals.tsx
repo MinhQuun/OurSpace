@@ -1,3 +1,4 @@
+import { LinkedProgress } from "@/modules/budget-savings/linked-progress";
 import { InspirationBoard } from "../inspiration/board";
 import { CalendarControl } from "./calendar";
 import { LinkedFields, linkedLabel } from "./linked";
@@ -1280,11 +1281,7 @@ export function GoalPanel({
         )}
       </section>
 
-      <h3>Ngân sách & tiết kiệm (M07)</h3>
-      <p>
-        Chưa liên kết quỹ tiết kiệm. Hợp đồng Savings Goal của M07 chưa sẵn sàng
-        ở Stage 09; M06 không tạo sổ giao dịch hoặc số dư thứ hai.
-      </p>
+      <LinkedProgress key={item.id} source={item.id} owner={owner} />
 
       <h3>Ước muốn nguồn</h3>
       {!item.sourceIds?.length && <p>Chưa liên kết ước muốn nào.</p>}

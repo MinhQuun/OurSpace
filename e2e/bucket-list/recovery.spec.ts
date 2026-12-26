@@ -24,7 +24,8 @@ test("Search, Insights, Export và thông báo BG-13 bảo vệ dữ liệu Priv
   await page.getByLabel("Tên mốc").fill("Mốc biển riêng");
   await commit(page, "Thêm mốc");
   await expect(page.getByText(/Chưa liên kết quỹ tiết kiệm/)).toBeVisible();
-  await expect(page.getByText(/M07 chưa sẵn sàng/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Quản lý quỹ tại M07" })).toHaveAttribute("href", "/budget-savings");
+  await expect(page.getByRole("region", { name: "Tiến độ tiết kiệm" })).not.toContainText("VND");
 
   const shared = await create(page, "wish", "Đi ngắm trăng");
   await viewGoal(page, shared);
