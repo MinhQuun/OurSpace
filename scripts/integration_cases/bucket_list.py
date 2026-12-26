@@ -25,8 +25,8 @@ class BucketListTests(TravelCase):
     def item(self, target, who='a'):
         return self.items(who, id=target)[0]
 
-    def action(self, op, target, who='a', **fields):
-        return self.change(op, who, id=target, version=self.item(target, who)['version'], **fields)
+    def action(self, op, resource, who='a', **fields):
+        return self.change(op, who, id=resource, version=self.item(resource, who)['version'], **fields)
 
     def share(self, target, role='editor'):
         self.action('grant', target, role=role, recipient=self.b, space=self.space)
@@ -92,3 +92,64 @@ class BucketListTests(TravelCase):
         self.assertEqual(self.item(private)['title'], 'Hidden')
         self.action('restore', second)
         self.assertEqual(self.item(second)['members'], [private])
+
+
+    def test_m06_conversion_atomic_access(self):
+        wish = self.change('create', kind='wish', title='Sky')
+        self.share(wish)
+        source = self.item(wish)
+        data = dict(wish=wish, wishVersion=source['version'], title='Watch', method='numeric')
+        self.deny(self.change,'goal.create', **data, plan=True, activate=True)
+        self.assertEqual(self.item(wish), source)
+        self.assertEqual(len(self.items()), 1)
+        cmd = key()
+        goal = self.change('goal.create', cmd=cmd, **data)
+        self.assertEqual(goal, self.change('goal.create', cmd=cmd, **data))
+        self.assertEqual(self.item(wish), source)
+        self.assertEqual(self.item(goal)['sourceIds'], [wish])
+        self.deny(self.item,goal,'b')
+        self.deny(self.change,'goal.create', **data)
+        second = self.change('goal.create', **data, another=True, plan=True)
+        self.assertNotEqual(goal,second)
+        self.assertEqual(self.item(wish)['status'],'planned')
+        self.share(goal)
+        self.action('revoke', wish, grant=source['grant']['id'])
+        self.assertNotIn(wish,json.dumps(self.item(goal,'b')))
+        self.deny(self.change,'goal.create','b', **data, another=True)
+        self.action('trash',wish)
+        self.assertEqual(self.item(goal)['sourceIds'],[])
+
+    def test_m06_goal_lifecycle_and_progress(self):
+        draft = dict(title='Đọc',method='numeric',unit='cuốn')
+        goal = self.change('goal.create', **draft)
+        self.assertIsNone(self.item(goal)['goal']['current_value'])
+        for target, current in [(0,0),(12,None),(12,'2')]:
+            self.deny(self.action,'goal.edit',goal,**draft,activate=True,target=target,current=current,acceptChange=True)
+        self.action('goal.edit',goal,**draft,activate=True,target=12,current=0,acceptChange=True)
+        self.share(goal)
+        prev = self.item(goal)['version']
+        self.action('goal.progress',goal,'b',current=14)
+        self.assertEqual(self.item(goal)['goal']['current_value'],14)
+        self.deny(self.change,'goal.edit','b',id=goal,version=prev,**draft,target=20,acceptChange=True)
+        self.action('goal.progress',goal,current=7,reason='Correction')
+        history = self.item(goal)['history'][0]
+        self.assertEqual(history['details']['old']['current_value'],14)
+        self.assertEqual(history['details']['new']['current_value'],7)
+        self.action('goal.pause',goal)
+        self.deny(self.action,'goal.progress',goal,current=3)
+        self.action('goal.resume',goal)
+        self.deny(self.action,'goal.edit',goal,**draft,target=20)
+        self.action('goal.edit',goal,**draft,target=20,acceptChange=True,deadline='2026-01-10')
+        g = self.item(goal)['goal']
+        self.assertEqual((g['current_value'],g['target'],g['definition'],g['deadline_date']),(7,20,3,'2026-01-10'))
+        self.action('goal.cancel',goal)
+        self.deny(self.action,'goal.resume',goal)
+        self.deny(self.action,'edit',goal,title='Wrong API')
+        for method in ['outcome','linked']:
+            self.deny(self.change,'goal.create',title='Invalid',method=method,activate=True)
+        outcome = self.change('goal.create',method='outcome',title='See sky',criteria='See',activate=True)
+        self.action('goal.progress',outcome,met=True)
+        self.assertEqual(self.item(outcome)['goal']['state'],'active')
+        linked = self.change('goal.create',method='linked',metric='visits',target=2,title='Café',activate=True)
+        self.deny(self.action,'goal.progress',linked,current=2)
+        self.assertEqual(self.item(linked)['goal']['linked']['value'],0)

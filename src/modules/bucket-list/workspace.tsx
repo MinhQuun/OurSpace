@@ -2,6 +2,9 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { Members } from "./collections/members";
+import { GoalForm, GoalPanel, GoalSummary } from "./goals/goals";
+import { states } from "./goals/model";
 import {
   canEdit,
   initialFilter,
@@ -12,7 +15,6 @@ import {
   type Item,
   type Save,
 } from "./model";
-import { Members } from "./collections/members";
 import { WishForm } from "./wishes/wish-form";
 import styles from "./workspace.module.css";
 
@@ -27,19 +29,45 @@ async function read(id?: string): Promise<Item[]> {
 }
 function message(error: unknown) {
   switch (error instanceof Error ? error.message : "") {
+    case "400":
+      return "Hãy kiểm tra lại dữ liệu đã nhập.";
     case "401":
       return "Hãy đăng nhập để tiếp tục.";
     case "403":
       return "Quyền truy cập đã thay đổi. Không thể thực hiện thao tác.";
     case "409":
       return "Phiên bản đã thay đổi. Hãy kiểm tra lại trước khi lưu.";
-    case "400":
-      return "Hãy kiểm tra lại dữ liệu đã nhập.";
     case "429":
       return "Có quá nhiều yêu cầu. Vui lòng thử lại sau.";
     default:
       return "Không kết nối được. Kiểm tra mạng và thử lại.";
   }
+}
+
+function historyText(details: Record<string, unknown>) {
+  const values: string[] = [];
+  for (const [key, value] of Object.entries(details)) {
+    if (value == null || value === "") continue;
+    if ((key === "old" || key === "new") && typeof value === "object") {
+      const entry = value as Record<string, unknown>;
+      const label = key === "old" ? "cũ" : "mới";
+      if (entry.definition !== undefined) {
+        values.push(`${label} phiên bản ${entry.definition}`);
+        if (entry.target != null) values.push(`${label} mục tiêu ${entry.target}`);
+        if (entry.current_value !== undefined)
+          values.push(
+            `${label} tiến độ ${entry.current_value ?? "chưa có"}${
+              entry.unit ? " " + entry.unit : ""
+            }`,
+          );
+      }
+      continue;
+    }
+    values.push(
+      key === "source" && value === "manual" ? "thủ công" : String(value),
+    );
+  }
+  return values.join(" · ");
 }
 
 export function BucketWorkspace() {
@@ -59,10 +87,10 @@ export function BucketWorkspace() {
 
   useEffect(() => {
     let active = true;
-    const warn = (e: BeforeUnloadEvent) => {
+    const warn = (event: BeforeUnloadEvent) => {
       if (dirty.current) {
-        e.preventDefault();
-        e.returnValue = true;
+        event.preventDefault();
+        event.returnValue = true;
       }
     };
     window.addEventListener("beforeunload", warn);
@@ -74,8 +102,8 @@ export function BucketWorkspace() {
           setSelected(item);
         }
       })
-      .catch((e) => {
-        if (active) setError(message(e));
+      .catch((reason) => {
+        if (active) setError(message(reason));
       })
       .finally(() => {
         if (active) setBusy(false);
@@ -113,10 +141,10 @@ export function BucketWorkspace() {
       ]);
       setItems(all);
       show(item);
-    } catch (e) {
+    } catch (reason) {
       setItems([]);
       show();
-      setError(message(e));
+      setError(message(reason));
     } finally {
       setBusy(false);
     }
@@ -152,10 +180,10 @@ export function BucketWorkspace() {
       show(item);
       setNotice("Đã lưu");
       return true;
-    } catch (e) {
+    } catch (reason) {
       setError(
         (recorded ? "Đã ghi, chưa tải lại được. " : "Chưa xác nhận lưu. ") +
-          message(e),
+          message(reason),
       );
       return false;
     } finally {
@@ -194,14 +222,23 @@ export function BucketWorkspace() {
       </div>
       <fieldset
         disabled={!!busy}
-        onInput={(e) => {
-          if ((e.target as HTMLElement).closest("form")) dirty.current = true;
+        onInput={(event) => {
+          if ((event.target as HTMLElement).closest("form")) dirty.current = true;
         }}
       >
         {(selected || form) && (
           <button onClick={() => open()}>← Danh sách</button>
         )}
-        {form ? (
+        {form === "goal" ? (
+          <GoalForm
+            item={selected}
+            items={items}
+            save={save}
+            cancel={() => {
+              if (leave()) setForm(undefined);
+            }}
+          />
+        ) : form ? (
           <div className={styles.panel}>
             <WishForm
               item={selected}
@@ -220,6 +257,7 @@ export function BucketWorkspace() {
             open={open}
             save={save}
             edit={() => setForm(selected.kind)}
+            convert={() => setForm("goal")}
           />
         ) : (
           <>
@@ -227,6 +265,7 @@ export function BucketWorkspace() {
               <button className={styles.primary} onClick={() => create("wish")}>
                 + Thêm ước muốn
               </button>
+              <button onClick={() => create("goal")}>+ Tạo mục tiêu</button>
               <button onClick={() => create("collection")}>
                 + Tạo bộ sưu tập
               </button>
@@ -258,19 +297,19 @@ export function BucketWorkspace() {
                   type="search"
                   placeholder="Tên, thẻ, danh mục…"
                   value={filter.query}
-                  onChange={(e) => change({ query: e.target.value })}
+                  onChange={(event) => change({ query: event.target.value })}
                 />
               </label>
               <label>
                 Loại
                 <select
                   value={filter.kind}
-                  onChange={(e) => change({ kind: e.target.value })}
+                  onChange={(event) => change({ kind: event.target.value })}
                 >
                   <option value="">Tất cả</option>
-                  {Object.entries(kinds).map(([v, l]) => (
-                    <option key={v} value={v}>
-                      {l}
+                  {Object.entries(kinds).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
                     </option>
                   ))}
                 </select>
@@ -279,7 +318,7 @@ export function BucketWorkspace() {
                 Phạm vi
                 <select
                   value={filter.scope}
-                  onChange={(e) => change({ scope: e.target.value })}
+                  onChange={(event) => change({ scope: event.target.value })}
                 >
                   <option value="">Tất cả</option>
                   <option value="private">Riêng tư</option>
@@ -290,14 +329,16 @@ export function BucketWorkspace() {
                 Trạng thái
                 <select
                   value={filter.state}
-                  onChange={(e) => change({ state: e.target.value })}
+                  onChange={(event) => change({ state: event.target.value })}
                 >
                   <option value="">Tất cả</option>
-                  {Object.entries(statuses).map(([v, l]) => (
-                    <option key={v} value={v}>
-                      {l}
-                    </option>
-                  ))}
+                  {Object.entries({ ...statuses, ...states }).map(
+                    ([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ),
+                  )}
                 </select>
               </label>
             </div>
@@ -329,6 +370,11 @@ export function BucketWorkspace() {
                     {item.isShared ? "Chia sẻ" : "Riêng tư"}
                   </span>
                   <strong>{item.title}</strong>
+                  {item.goal && (
+                    <span>
+                      <GoalSummary goal={item.goal} />
+                    </span>
+                  )}
                   <span>
                     {[
                       item.status && statuses[item.status],
@@ -357,16 +403,24 @@ function Detail({
   items,
   save,
   edit,
+  convert,
   open,
 }: {
   item: Item;
   items: Item[];
   save: Save;
   edit: () => void;
+  convert: () => void;
   open: (id: string) => void;
 }) {
   const owner = item.role === "owner";
   const { partner, grant } = item;
+  const linkedGoals = items.filter(
+    (candidate) =>
+      !candidate.deleted &&
+      candidate.goal &&
+      candidate.sourceIds?.includes(item.id),
+  );
   return (
     <article key={item.id + ":" + item.version} className={styles.panel}>
       <p>
@@ -390,19 +444,20 @@ function Detail({
       {item.deleted ? (
         <>
           <p>
-            Đã xóa ngày {new Date(item.deleted).toLocaleDateString("vi")}. Giữ
-            ít nhất 30 ngày.
+            Đã xóa ngày {new Date(item.deleted).toLocaleDateString("vi")}. Giữ ít
+            nhất 30 ngày.
           </p>
           <button onClick={() => save({ op: "restore" })}>Khôi phục</button>
         </>
       ) : (
         <>
           <div className={styles.row}>
-            {canEdit(item) && (
-              <button className={styles.primary} onClick={edit}>
-                Chỉnh sửa
-              </button>
-            )}
+            {canEdit(item) &&
+              !["completed", "cancelled"].includes(item.goal?.state ?? "") && (
+                <button className={styles.primary} onClick={edit}>
+                  Chỉnh sửa
+                </button>
+              )}
             {owner && !item.frozen && (
               <button
                 onClick={() =>
@@ -413,36 +468,62 @@ function Detail({
               </button>
             )}
           </div>
-          {item.kind === "collection" ? (
+          {item.goal ? (
+            <GoalPanel {...{ item, save, items, open }} goal={item.goal} />
+          ) : item.kind === "collection" ? (
             <Members {...{ item, items, save, open }} />
           ) : (
             <section>
+              <h3>Mục tiêu liên kết</h3>
+              {linkedGoals.map((goal) => (
+                <button key={goal.id} type="button" onClick={() => open(goal.id)}>
+                  Mở {goal.title}
+                </button>
+              ))}
+              {!item.archived && !item.frozen && (
+                <button onClick={convert}>
+                  {linkedGoals.length
+                    ? "Tạo thêm mục tiêu"
+                    : "Tạo mục tiêu từ ước muốn"}
+                </button>
+              )}
               <h3>Bộ sưu tập</h3>
               {items
-                .filter((x) => !x.deleted && x.members?.includes(item.id))
-                .map((x) => (
-                  <button key={x.id} onClick={() => open(x.id)}>
-                    {x.title}
+                .filter(
+                  (candidate) =>
+                    !candidate.deleted &&
+                    candidate.members?.includes(item.id),
+                )
+                .map((collection) => (
+                  <button
+                    key={collection.id}
+                    type="button"
+                    onClick={() => open(collection.id)}
+                  >
+                    {collection.title}
                   </button>
                 ))}
               {items
                 .filter(
-                  (x) =>
-                    x.members && !x.members.includes(item.id) && canEdit(x),
+                  (collection) =>
+                    collection.members &&
+                    !collection.members.includes(item.id) &&
+                    canEdit(collection),
                 )
-                .map((x) => (
+                .map((collection) => (
                   <button
-                    key={x.id}
+                    key={collection.id}
+                    type="button"
                     onClick={() =>
                       save({
-                        id: x.id,
-                        version: x.version,
+                        id: collection.id,
+                        version: collection.version,
                         op: "add",
                         wishes: [item.id],
                       })
                     }
                   >
-                    Thêm vào {x.title}
+                    Thêm vào {collection.title}
                   </button>
                 ))}
             </section>
@@ -456,6 +537,7 @@ function Detail({
                     {grant.recipientName} · {roles[grant.role]}
                   </p>
                   <button
+                    type="button"
                     onClick={() => save({ op: "revoke", grant: grant.id })}
                   >
                     Thu hồi quyền
@@ -463,13 +545,13 @@ function Detail({
                 </>
               ) : partner ? (
                 <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
+                  onSubmit={(event) => {
+                    event.preventDefault();
                     void save({
                       op: "grant",
                       space: partner.space,
                       recipient: partner.recipient,
-                      role: new FormData(e.currentTarget).get("role"),
+                      role: new FormData(event.currentTarget).get("role"),
                     });
                   }}
                 >
@@ -509,10 +591,10 @@ function Detail({
       )}
       <details>
         <summary>Lịch sử</summary>
-        {item.history?.map((e, i) => (
-          <p key={i}>
-            {new Date(e.time).toLocaleString("vi")} · {e.by} · {e.action}{" "}
-            {Object.values(e.details).join(" · ")}
+        {item.history?.map((entry, index) => (
+          <p key={index}>
+            {new Date(entry.time).toLocaleString("vi")} · {entry.by} ·{" "}
+            {entry.action} {historyText(entry.details)}
           </p>
         ))}
       </details>

@@ -1,3 +1,4 @@
+import type { Goal } from "./goals/model";
 export const statuses = {
   wishlisted: "Muốn thực hiện",
   considering: "Đang cân nhắc",
@@ -5,7 +6,11 @@ export const statuses = {
   fulfilled: "Đã thực hiện",
   dropped: "Không theo đuổi",
 };
-export const kinds = { wish: "Ước muốn", collection: "Bộ sưu tập" };
+export const kinds = {
+  wish: "Ước muốn",
+  collection: "Bộ sưu tập",
+  goal: "Mục tiêu",
+};
 export const roles = {
   owner: "Chủ sở hữu",
   editor: "Được chỉnh sửa",
@@ -22,6 +27,8 @@ export type Item = {
   priority: string;
   timeframe: string;
   kind: keyof typeof kinds;
+  goal?: Goal;
+  sourceIds?: string[];
   status: keyof typeof statuses | null;
   fulfilledDate: string | null;
   fulfillmentNote: string;
@@ -88,7 +95,7 @@ export function matches(
     section === location &&
     (!kind || item.kind === kind) &&
     (!scope || item.isShared === (scope === "shared")) &&
-    (!state || item.status === state) &&
+    (!state || (item.goal?.state ?? item.status) === state) &&
     normalize(query)
       .split(/\s+/)
       .every((word) => haystack.includes(word))

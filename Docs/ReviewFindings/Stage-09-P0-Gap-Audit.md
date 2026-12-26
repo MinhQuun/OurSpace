@@ -8,8 +8,8 @@ Mỗi dòng tra theo task chính bên dưới để tìm mốc, nhóm P0, phần
 |---|---|---|---|---|---|
 | P0-M06-01 | OS-3BBTDH | 09.01 · Wish cá nhân và chia sẻ | wishes | wishes.spec.ts | 09.01 · test_m06_wish_roles_replay_and_frozen, E2E 4/4 |
 | P0-M06-01 | OS-YGK8QN | 09.01 · Collections và quyền thành viên | collections | collections.spec.ts | 09.01 · test_m06_collection_visibility_order_and_concurrency, E2E 2/2 |
-| P0-M06-02 | OS-AD6H59 | 09.02 · Chuyển Wish thành Goal độc lập | conversion | conversion.spec.ts | Chưa chạy |
-| P0-M06-03 | OS-VKYNFP | 09.02 · Vòng đời và bốn phương pháp đo Goal | goals | goals.spec.ts | Chưa chạy |
+| P0-M06-02 | OS-AD6H59 | 09.02 · Chuyển Wish thành Goal độc lập | conversion | conversion.spec.ts | 09.02 · test_m06_conversion_atomic_access, E2E 4/4 |
+| P0-M06-03 | OS-VKYNFP | 09.02 · Vòng đời và bốn phương pháp đo Goal | goals | goals.spec.ts | 09.02 · test_m06_goal_lifecycle_and_progress, E2E 6/6 |
 | P0-M06-04 | OS-GRPSDV | 09.03 · Task, Milestone và cộng tác | tasks | tasks.spec.ts | Chưa chạy |
 | P0-M06-05 | OS-RQG9W4 | 09.03 · Confirmation và Achievement theo phiên bản | confirmation | confirmation.spec.ts | Chưa chạy |
 | P0-M06-06 | OS-MRA3T7 | 09.04 · Linked metrics M03 và Trip M04 | linked | linked.spec.ts | Chưa chạy |
