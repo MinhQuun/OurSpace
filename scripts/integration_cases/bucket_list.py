@@ -153,3 +153,234 @@ class BucketListTests(TravelCase):
         linked = self.change('goal.create',method='linked',metric='visits',target=2,title='Café',activate=True)
         self.deny(self.action,'goal.progress',linked,current=2)
         self.assertEqual(self.item(linked)['goal']['linked']['value'],0)
+
+    def _goal_tasks(self, goal, who='a'):
+        return self.item(goal, who)['goal']['tasks']
+
+    def _task_by_title(self, goal, title, who='a'):
+        return next(t for t in self._goal_tasks(goal, who) if t['title'] == title)
+
+    def test_m06_work_milestones_tasks_concurrency_acl(self):
+        goal = self.change(
+            'goal.create', title='Chuẩn bị', method='checklist',
+            criteria='Xong việc', activate=True)
+        self.share(goal, 'editor')
+        self.action('milestone.create', goal, title='Mốc 1', criteria='Đủ', due='2026-05-01')
+        self.action('milestone.create', goal, title='Mốc 2')
+        milestones = self.item(goal)['goal']['milestones']
+        m1, m2 = [m['id'] for m in milestones]
+        self.assertCountEqual(self.item(goal)['sourceIds'], [])
+        self.assertEqual(self.item(goal)['goal']['checklist']['eligible'], 0)
+        self.assertIsNone(self.item(goal)['goal']['checklist']['label'])
+        self.assertFalse(self.item(goal)['goal']['ready'])
+        self.action('task.create', goal, title='Việc mốc', milestone=m1, assignees=[self.b])
+        self.action('task.create', goal, 'b', title='Việc trực tiếp')
+        self.assertEqual(len(self._goal_tasks(goal)), 2)
+        assigned = self._task_by_title(goal, 'Việc mốc')
+        self.assertEqual(assigned['assignees'][0]['id'], self.b)
+        self.assertFalse(assigned['assignedToMe'])
+        self.assertTrue(self._task_by_title(goal, 'Việc mốc', 'b')['assignedToMe'])
+        self.assertEqual(assigned['status'], 'todo')
+        self.assertEqual(assigned['completedAt'], None)
+
+        # Two independent concurrent task additions both persist with stable IDs.
+        with ThreadPoolExecutor(2) as pool:
+            jobs = [pool.submit(self.action, 'task.create', goal, who, title=title)
+                    for who, title in [('a', 'Song song A'), ('b', 'Song song B')]]
+            for job in jobs:
+                self.assertEqual(job.result(), goal)
+        titles = [t['title'] for t in self._goal_tasks(goal)]
+        self.assertCountEqual(titles, ['Việc mốc', 'Việc trực tiếp', 'Song song A', 'Song song B'])
+        self.assertEqual(len({t['id'] for t in self._goal_tasks(goal)}), 4)
+
+        # Reorder direct tasks preserves IDs, state and writes history.
+        direct = sorted([t for t in self._goal_tasks(goal) if not t['milestoneId']], key=lambda t: t['position'])
+        ids_before = [t['id'] for t in direct]
+        self.action('task.reorder', goal, milestone=None, ids=ids_before[::-1])
+        direct_after = sorted([t for t in self._goal_tasks(goal) if not t['milestoneId']], key=lambda t: t['position'])
+        self.assertEqual([t['id'] for t in direct_after], ids_before[::-1])
+        self.assertCountEqual([t['id'] for t in direct_after], ids_before)
+        self.assertEqual(self.item(goal)['history'][0]['action'], 'task.reorder')
+        self.deny(self.action, 'task.reorder', goal, milestone=None, ids=ids_before[:2])
+
+        # Milestone reorder keeps IDs and writes history.
+        mid_before = [m['id'] for m in sorted(self.item(goal)['goal']['milestones'], key=lambda m: m['position'])]
+        self.action('milestone.reorder', goal, ids=mid_before[::-1])
+        mid_after = [m['id'] for m in sorted(self.item(goal)['goal']['milestones'], key=lambda m: m['position'])]
+        self.assertEqual(mid_after, mid_before[::-1])
+        self.deny(self.action, 'milestone.reorder', goal, ids=mid_before[:1])
+
+        # Concurrent edits of the same Task field detect a stale resource version.
+        stale = self.item(goal)
+        self.action('task.edit', goal, task=assigned['id'], title='Đổi tên A')
+        self.deny(self.change, 'task.edit', 'b', id=goal, version=stale['version'],
+                  task=assigned['id'], title='Đổi tên B')
+        self.assertEqual(self._task_by_title(goal, 'Đổi tên A')['id'], assigned['id'])
+
+        # Assignee can mark In Progress/Done and Undo Done with history.
+        self.action('task.status', goal, 'b', task=assigned['id'], status='in_progress')
+        self.action('task.status', goal, 'b', task=assigned['id'], status='done')
+        done = self._task_by_title(goal, 'Đổi tên A')
+        self.assertEqual(done['completedBy'], self.b)
+        self.assertEqual(self.item(goal)['history'][0]['action'], 'task.status')
+        self.action('task.status', goal, 'b', task=assigned['id'], status='todo', reason='Hoàn tác')
+        undone = self._task_by_title(goal, 'Đổi tên A')
+        self.assertIsNone(undone['completedAt'])
+        self.assertEqual(self.item(goal)['history'][0]['details']['old']['status'], 'done')
+        self.assertEqual(self.item(goal)['goal']['state'], 'active')
+
+        # Checklist counts cancelled excluded, skipped counted unless out-of-scope.
+        other = self._task_by_title(goal, 'Việc trực tiếp')
+        self.action('task.status', goal, task=other['id'], status='skipped')
+        c = self.item(goal)['goal']['checklist']
+        self.assertEqual((c['eligible'], c['skipped'], c['done']), (4, 1, 0))
+        self.action('task.status', goal, task=other['id'], status='cancelled')
+        self.assertEqual(self.item(goal)['goal']['checklist']['eligible'], 3)
+        self.action('task.status', goal, task=other['id'], status='in_progress')
+        self.action('task.status', goal, task=other['id'], status='skipped', outOfScope=True)
+        c = self.item(goal)['goal']['checklist']
+        self.assertEqual((c['eligible'], c['outOfScope'], c['skipped']), (3, 1, 1))
+        # Completed tasks do not auto-complete the checklist Goal.
+        self.action('task.status', goal, task=assigned['id'], status='done')
+        self.action('task.create', goal, title='Việc phát sinh')
+        self.assertFalse(self.item(goal)['goal']['ready'])
+        for task in self._goal_tasks(goal):
+            if task['status'] == 'todo':
+                self.action('task.status', goal, task=task['id'], status='done')
+        self.assertTrue(self.item(goal)['goal']['ready'])
+        self.assertEqual(self.item(goal)['goal']['state'], 'active')
+
+        # Deleting a milestone with tasks requires an explicit disposition.
+        self.deny(self.action, 'milestone.delete', goal, milestone=m1)
+        self.action('milestone.delete', goal, milestone=m1, taskAction='move', moveTo=m2)
+        moved = self._task_by_title(goal, 'Đổi tên A')
+        self.assertEqual((moved['id'], moved['milestoneId']), (assigned['id'], m2))
+        self.assertEqual(self.item(goal)['goal']['milestones'][0]['id'], m2)
+        self.action('task.create', goal, title='Việc M2', milestone=m2)
+        self.action('milestone.delete', goal, milestone=m2, taskAction='detach')
+        detached = self._task_by_title(goal, 'Đổi tên A')
+        self.assertEqual(detached['id'], assigned['id'])
+        self.assertIsNone(detached['milestoneId'])
+
+        # ACL: viewer/contributor scope, revoke and disconnect block writes.
+        viewer_goal = self.change('goal.create', title='Quyền', method='checklist', criteria='Xong', activate=True)
+        viewer_m = self.action('milestone.create', viewer_goal, title='M')
+        self.share(viewer_goal, 'viewer')
+        self.deny(self.change, 'task.create', 'b', id=viewer_goal, title='Không được')
+        self.deny(self.change, 'milestone.create', 'b', id=viewer_goal, title='Không được')
+        self.assertEqual(self.item(viewer_goal, 'b')['role'], 'viewer')
+        self.action('revoke', viewer_goal, grant=self.item(viewer_goal)['grant']['id'])
+        self.share(viewer_goal, 'contributor')
+        contributor_task = self.action('task.create', viewer_goal, title='Được giao')
+        tid = self._task_by_title(viewer_goal, 'Được giao')['id']
+        self.assertEqual(self.item(viewer_goal, 'b')['role'], 'contributor')
+        self.deny(self.action, 'task.status', viewer_goal, 'b', task=tid, status='done')
+        self.action('task.edit', viewer_goal, task=tid, assignees=[self.b])
+        self.action('task.status', viewer_goal, 'b', task=tid, status='in_progress')
+        self.deny(self.action, 'goal.edit', viewer_goal, 'b', method='checklist', title='No')
+        self.deny(self.action, 'task.status', viewer_goal, 'b', task=tid, status='skipped', outOfScope=True)
+        self.deny(self.change, 'task.edit', 'b', id=viewer_goal, task=tid, title='Sửa')
+        self.deny(self.change, 'milestone.create', 'b', id=viewer_goal, title='Mới')
+        self.deny(self.change, 'achievement.create', 'b', id=viewer_goal, achievedOn='2026-01-02')
+        self.action('revoke', viewer_goal, grant=self.item(viewer_goal)['grant']['id'])
+        self.share(viewer_goal, 'editor')
+        self.action('task.edit', viewer_goal, task=tid, assignees=[self.b])
+        self.action('task.status', viewer_goal, 'b', task=tid, status='done')
+        self.deny(self.action, 'trash', viewer_goal, 'b')
+        self.action('revoke', viewer_goal, grant=self.item(viewer_goal)['grant']['id'])
+        self.deny(self.change, 'task.status', 'b', id=viewer_goal, task=tid, status='todo')
+        self.share(viewer_goal, 'editor')
+        self.query(f"""BEGIN;
+          INSERT INTO account_platform.space_disconnects(space_id,initiated_by) VALUES ('{self.space}','{self.a}');
+          UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{self.space}';
+          UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{self.space}';
+          COMMIT;""")
+        for who in ('a', 'b'):
+            self.deny(self.change, 'task.create', who, id=viewer_goal, title='Frozen')
+        self.deny(self.change, 'task.create', 'a', id=key(), title='Không có')
+
+    def test_m06_confirmation_achievement_reopen(self):
+        goal = self.change(
+            'goal.create', title='Chạy bộ', method='checklist', criteria='Hoàn thành',
+            confirmationMode='owner', activate=True)
+        self.share(goal, 'editor')
+        self.action('task.create', goal, title='Một')
+        self.action('task.create', goal, title='Hai')
+        self.assertFalse(self.item(goal)['goal']['ready'])
+        for task in self._goal_tasks(goal):
+            self.action('task.status', goal, 'b', task=task['id'], status='done')
+        self.assertTrue(self.item(goal)['goal']['ready'])
+        self.assertEqual(self.item(goal)['goal']['state'], 'active')
+        self.deny(self.action, 'goal.confirm', goal, 'b')
+        self.action('goal.confirm', goal)
+        done = self.item(goal)
+        self.assertEqual(done['goal']['state'], 'completed')
+        self.assertEqual(done['goal']['completion_actor'], self.a)
+        self.assertEqual(done['goal']['completed_definition'], 1)
+        self.assertEqual(done['goal']['confirmations'][0]['role'], 'owner')
+        self.assertEqual(len(done['goal']['confirmations']), 1)
+        self.deny(self.action, 'goal.progress', goal, current=1)
+        self.deny(self.action, 'goal.confirm', goal, 'b')
+
+        # Achievement provenance keeps definition, confirmations and date.
+        self.deny(self.action, 'achievement.create', goal, achievedOn='bad')
+        created = self.action('achievement.create', goal, achievedOn='2026-03-02',
+                              title='Chạy xong', note='Tốt')
+        ach = self.item(goal)['achievements'][0]
+        self.assertEqual((ach['title'], ach['achievedOn'], ach['goalDefinition'], ach['method']),
+                         ('Chạy xong', '2026-03-02', 1, 'checklist'))
+        self.assertEqual(ach['condition']['definition'], 1)
+        self.assertEqual(len(ach['condition']['confirmations']), 1)
+        # Reopen preserves old achievement and confirmations with new definition.
+        self.deny(self.action, 'goal.reopen', goal, 'b', target=5)
+        self.action('goal.reopen', goal, criteria='Hoàn thành lần hai', reason='Mở lại')
+        reopened = self.item(goal)
+        self.assertEqual(reopened['goal']['state'], 'active')
+        self.assertEqual(reopened['goal']['definition'], 2)
+        self.assertEqual(reopened['goal']['confirmations'], [])
+        self.assertEqual(len(reopened['achievements']), 1)
+        self.assertEqual(reopened['achievements'][0]['goalDefinition'], 1)
+        self.assertEqual(reopened['history'][0]['action'], 'goal.reopen')
+        self.deny(self.action, 'achievement.create', goal, achievedOn='2026-03-03', title='Sớm')
+
+        # Both mode requires separate A/B confirmation bound to current version.
+        both = self.change('goal.create', title='Cùng xem', method='outcome', criteria='Thấy',
+                           confirmationMode='both', activate=True)
+        self.share(both, 'editor')
+        self.action('goal.progress', both, 'b', met=True)
+        self.assertTrue(self.item(both)['goal']['ready'])
+        self.action('goal.confirm', both)
+        mid = self.item(both)['goal']
+        self.assertEqual(mid['state'], 'active')
+        self.assertEqual(len(mid['confirmations']), 1)
+        # Definition change invalidates the old A confirmation for completion.
+        self.action('goal.edit', both, title='Cùng xem', method='outcome',
+                    criteria='Thấy rõ hơn', confirmationMode='both', acceptChange=True)
+        self.assertEqual(self.item(both)['goal']['definition'], 2)
+        self.assertEqual(self.item(both)['goal']['ready'], False)
+        self.action('goal.progress', both, met=True)
+        self.action('goal.confirm', both)
+        self.assertEqual(self.item(both)['goal']['state'], 'active')
+        self.action('goal.confirm', both, 'b')
+        finished = self.item(both)['goal']
+        self.assertEqual(finished['state'], 'completed')
+        self.assertEqual(len(finished['confirmations']), 2)
+        self.assertEqual({c['role'] for c in finished['confirmations']}, {'owner', 'partner'})
+        self.assertEqual(self.item(both)['history'][0]['action'], 'goal.confirm')
+
+        # Wish fulfilled creates/keeps independent achievements; delete only removes achievement.
+        wish = self.change('create', kind='wish', title='Ngắm núi')
+        self.deny(self.action, 'achievement.create', wish, achievedOn='2026-03-02')
+        self.action('edit', wish, title='Ngắm núi', status='fulfilled',
+                    fulfilledDate='2026-03-01', fulfillmentNote='Đã đi')
+        self.action('achievement.create', wish, achievedOn='2026-03-02', title='Đã ngắm núi')
+        wa = self.item(wish)['achievements'][0]
+        self.assertIsNone(wa['goalDefinition'])
+        self.action('achievement.delete', wish, achievement=wa['id'])
+        self.assertEqual(self.item(wish)['achievements'], [])
+        self.assertEqual(self.item(wish)['status'], 'fulfilled')
+        # Trash goal keeps source wish and achievement; other resources unaffected.
+        self.action('goal.confirm', goal)
+        self.action('achievement.create', goal, achievedOn='2026-03-05', title='Lần hai')
+        self.action('trash', goal)
+        self.assertEqual(self.item(wish)['status'], 'fulfilled')

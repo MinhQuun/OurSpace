@@ -10,8 +10,8 @@ Mỗi dòng tra theo task chính bên dưới để tìm mốc, nhóm P0, phần
 | P0-M06-01 | OS-YGK8QN | 09.01 · Collections và quyền thành viên | collections | collections.spec.ts | 09.01 · test_m06_collection_visibility_order_and_concurrency, E2E 2/2 |
 | P0-M06-02 | OS-AD6H59 | 09.02 · Chuyển Wish thành Goal độc lập | conversion | conversion.spec.ts | 09.02 · test_m06_conversion_atomic_access, E2E 4/4 |
 | P0-M06-03 | OS-VKYNFP | 09.02 · Vòng đời và bốn phương pháp đo Goal | goals | goals.spec.ts | 09.02 · test_m06_goal_lifecycle_and_progress, E2E 6/6 |
-| P0-M06-04 | OS-GRPSDV | 09.03 · Task, Milestone và cộng tác | tasks | tasks.spec.ts | Chưa chạy |
-| P0-M06-05 | OS-RQG9W4 | 09.03 · Confirmation và Achievement theo phiên bản | confirmation | confirmation.spec.ts | Chưa chạy |
+| P0-M06-04 | OS-GRPSDV | 09.03 · Task, Milestone và cộng tác | goals/goals.tsx | tasks.spec.ts | 09.03 · test_m06_work_milestones_tasks_concurrency_acl, E2E 4/4 |
+| P0-M06-05 | OS-RQG9W4 | 09.03 · Confirmation và Achievement theo phiên bản | goals/goals.tsx | confirmation.spec.ts | 09.03 · test_m06_confirmation_achievement_reopen, E2E 6/6 |
 | P0-M06-06 | OS-MRA3T7 | 09.04 · Linked metrics M03 và Trip M04 | linked | linked.spec.ts | Chưa chạy |
 | P0-M06-06 | OS-9JZWTC | 09.04 · Đồng bộ deadline và mốc với Calendar M05 | calendar | calendar.spec.ts | Chưa chạy |
 | P0-M06-06 | OS-6B1VD9 | 09.04 · Hợp đồng đọc Savings M07 | savings | savings.spec.ts | BLOCKED_BY_DEPENDENCY |
@@ -312,10 +312,10 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | Mã | Yêu cầu | Task | Phạm vi |
 |---|---|---|---|
 | S01 | Private → Shared mà không leak | OS-3601EV | P0 |
-| S02 | Goal checklist không auto-Complete | OS-RQG9W4 | P0 |
+| S02 | Goal checklist không auto-Complete | OS-RQG9W4 | P0 · đạt desktop/mobile 09.03 |
 | S03 | Linked M03 chống trùng | OS-MRA3T7 | P0 |
 | S04 | Savings không có balance thứ hai | OS-6B1VD9 | P0 |
-| S05 | Reopen có lịch sử | OS-RQG9W4 | P0 |
+| S05 | Reopen có lịch sử | OS-RQG9W4 | P0 · đạt desktop/mobile 09.03 |
 | S06 | M05 calendar | OS-9JZWTC | P0 |
-| S07 | Hai người cùng chỉnh | OS-GRPSDV | P0 |
+| S07 | Hai người cùng chỉnh | OS-GRPSDV | P0 · đạt desktop/mobile 09.03 |
 | S08 | Trash/Restore có liên kết | OS-W8E6A7 | P0 |

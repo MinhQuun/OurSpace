@@ -24,6 +24,6 @@ export async function commit(page: Page, name: string) {
   const result = await response;
   expect(result.status()).toBe(200);
   await expect(page.getByRole("status")).toHaveText("Đã lưu");
-  await expect(page.locator("fieldset")).not.toHaveAttribute("disabled");
+  await expect(page.locator("main > fieldset")).not.toHaveAttribute("disabled");
   return (await result.json()).id as string;
 }
