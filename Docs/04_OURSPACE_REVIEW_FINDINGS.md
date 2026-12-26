@@ -1,10 +1,14 @@
 # OUR SPACE — INDEPENDENT REVIEW FINDINGS
 
-## 26/12/2026 · Stage 08 IN_PROGRESS
+## 26/12/2026 · Stage 08 REVIEW ACCEPTED (Chờ Quality CI exact-SHA)
 
-REV-0074 · HIGH · FIXED_PENDING_REVIEW · Số Event riêng qua preview và lịch sử dời ngày. [Hồ sơ](ReviewFindings/History/2026-12-26.md#rev-0074).
+Reviewer độc lập chỉ đọc (`M04 Independent Reviewer`, `research` subagent) đã rà toàn bộ Stage 08 (`eb15b8f2..6157f63694415b4c0cc0189e484c99ca1da737e9`), kết luận **`ACCEPT`** (0 `CRITICAL`, 0 `HIGH`, 0 lỗi P0 chặn nghiệm thu). Cả hai mục trước đó đều được xác minh đóng:
 
-REV-0073 · HIGH · FIXED_PENDING_REVIEW · Tên Place Private xuất hiện trong tiêu đề Activity khi thêm từ M03 hoặc chọn trong M04. [Hồ sơ](ReviewFindings/History/2026-12-25.md#rev-0073) · [Kiểm kê M04](ReviewFindings/Stage-08-P0-Gap-Audit.md).
+REV-0074 · HIGH · **VERIFIED_FIXED** · Số Event riêng và trạng thái booking riêng không còn lộ qua preview, history (mọi view), recap hay export. [Hồ sơ](ReviewFindings/History/2026-12-26.md#rev-0074).
+
+REV-0073 · HIGH · **VERIFIED_FIXED** · Tên/ID/địa chỉ/tọa độ Place Private không còn lộ qua tiêu đề Activity, `add_place_stop`, `ActivityEditor`, `duplicate_trip`, `recap`, `export_trip` hay tìm kiếm thư viện. [Hồ sơ](ReviewFindings/History/2026-12-25.md#rev-0073) · [Kiểm kê M04](ReviewFindings/Stage-08-P0-Gap-Audit.md).
+
+Ghi nhận thêm 2 lưu ý hardening mức `MEDIUM` và 5 lưu ý `LOW` không chặn gate Stage 08 để xử lý ở đợt bảo trì kế tiếp (không còn finding Stage 08 nào `OPEN` hoặc `FIXED_PENDING_REVIEW`). Chi tiết tại [Hồ sơ ngày 26/12](ReviewFindings/History/2026-12-26.md).
 
 ## 25/12/2026 · Stage 07 DONE
 
