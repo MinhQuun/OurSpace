@@ -1,4 +1,4 @@
-import type { Goal } from "./goals/model";
+import type { Achievement, Goal } from "./goals/model";
 export const statuses = {
   wishlisted: "Muốn thực hiện",
   considering: "Đang cân nhắc",
@@ -20,6 +20,8 @@ export const roles = {
 export type Item = {
   id: string;
   version: number;
+  ownerId?: string;
+  actorId?: string;
   title: string;
   description: string;
   category: string;
@@ -29,6 +31,7 @@ export type Item = {
   kind: keyof typeof kinds;
   goal?: Goal;
   sourceIds?: string[];
+  achievements?: Achievement[];
   status: keyof typeof statuses | null;
   fulfilledDate: string | null;
   fulfillmentNote: string;
@@ -43,6 +46,7 @@ export type Item = {
   grant?: {
     id: string;
     role: keyof typeof roles;
+    recipientId?: string;
     recipientName: string;
   } | null;
   history?: {

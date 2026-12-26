@@ -3,7 +3,12 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Members } from "./collections/members";
-import { GoalForm, GoalPanel, GoalSummary } from "./goals/goals";
+import {
+  AchievementsSection,
+  GoalForm,
+  GoalPanel,
+  GoalSummary,
+} from "./goals/goals";
 import { states } from "./goals/model";
 import {
   canEdit,
@@ -53,7 +58,8 @@ function historyText(details: Record<string, unknown>) {
       const label = key === "old" ? "cũ" : "mới";
       if (entry.definition !== undefined) {
         values.push(`${label} phiên bản ${entry.definition}`);
-        if (entry.target != null) values.push(`${label} mục tiêu ${entry.target}`);
+        if (entry.target != null)
+          values.push(`${label} mục tiêu ${entry.target}`);
         if (entry.current_value !== undefined)
           values.push(
             `${label} tiến độ ${entry.current_value ?? "chưa có"}${
@@ -223,7 +229,8 @@ export function BucketWorkspace() {
       <fieldset
         disabled={!!busy}
         onInput={(event) => {
-          if ((event.target as HTMLElement).closest("form")) dirty.current = true;
+          if ((event.target as HTMLElement).closest("form"))
+            dirty.current = true;
         }}
       >
         {(selected || form) && (
@@ -444,8 +451,8 @@ function Detail({
       {item.deleted ? (
         <>
           <p>
-            Đã xóa ngày {new Date(item.deleted).toLocaleDateString("vi")}. Giữ ít
-            nhất 30 ngày.
+            Đã xóa ngày {new Date(item.deleted).toLocaleDateString("vi")}. Giữ
+            ít nhất 30 ngày.
           </p>
           <button onClick={() => save({ op: "restore" })}>Khôi phục</button>
         </>
@@ -475,8 +482,15 @@ function Detail({
           ) : (
             <section>
               <h3>Mục tiêu liên kết</h3>
+              {item.kind === "wish" && (
+                <AchievementsSection item={item} save={save} />
+              )}
               {linkedGoals.map((goal) => (
-                <button key={goal.id} type="button" onClick={() => open(goal.id)}>
+                <button
+                  key={goal.id}
+                  type="button"
+                  onClick={() => open(goal.id)}
+                >
                   Mở {goal.title}
                 </button>
               ))}
@@ -491,8 +505,7 @@ function Detail({
               {items
                 .filter(
                   (candidate) =>
-                    !candidate.deleted &&
-                    candidate.members?.includes(item.id),
+                    !candidate.deleted && candidate.members?.includes(item.id),
                 )
                 .map((collection) => (
                   <button
@@ -564,6 +577,9 @@ function Detail({
                     <select name="role">
                       <option value="viewer">Chỉ xem</option>
                       <option value="editor">Được chỉnh sửa</option>
+                      {item.goal && (
+                        <option value="contributor">Cộng tác viên</option>
+                      )}
                     </select>
                   </label>
                   <button>Chia sẻ với {partner.name}</button>

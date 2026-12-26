@@ -1,6 +1,6 @@
 # Stage 09 · M06 Bucket List & Goals
 
-**IN_PROGRESS** · [Ma trận nghiệm thu](../ReviewFindings/Stage-09-P0-Gap-Audit.md) · 3/8 nhóm P0 có bằng chứng local, 4/12 task done; chưa review độc lập. Chỉ dùng dữ liệu synthetic. Không chuyển stage.
+**IN_PROGRESS** · [Ma trận nghiệm thu](../ReviewFindings/Stage-09-P0-Gap-Audit.md) · 5/8 nhóm P0 có bằng chứng local, 6/12 task hoàn tất, chưa review độc lập. Chỉ dùng dữ liệu synthetic. Không chuyển stage.
 
 ## 09.00 · Bàn giao và phạm vi
 
@@ -28,3 +28,12 @@ OS-AD6H59, OS-VKYNFP · D01,D06–09 · BG-06–08 · P0-M06-02,03 · AC-M06-10,
 - `npm run lint` đạt (37,17 s), `npm run typecheck` đạt (5,9 s), `npm test` 388/388 (6,85 s), `npm run test:requirements` 18/18 (2,06 s), `npm run build` đạt và E2E `e2e/bucket-list` đạt 16/16 (34,5 s; 8 desktop + 8 mobile). Các ca A/B kiểm tra chuyển đổi, validation Active, Numeric vượt đích, xung đột version, pause/resume/cancel, Outcome mất mạng, Linked chỉ đọc, Checklist Draft→Active, thu hồi quyền khi đang mở form, Viewer chỉ đọc và tràn ngang mobile.
 - OS-AD6H59 và OS-VKYNFP đủ bằng chứng local, 4/12 task done. OS-6B1VD9, S04, AC-M06-45–47 và phần Savings của S08 tiếp tục `BLOCKED_BY_DEPENDENCY` do chưa có nguồn M07. Quality M06 chưa dispatch; chưa review độc lập và chưa đủ điều kiện DONE.
 - Commit `1b10601c0c6176775e2670502fcd0c95c230246a` · đã kiểm tra lại sau khi giữ metadata category/priority/tags khi GoalForm không gửi các trường này: lint/typecheck/test/requirements đạt, `python -X utf8 scripts/integration_db.py -k test_m06 -k test_m05_cross_module_contracts` 5/5 (98,890 s). PUSHED · `git rev-parse HEAD` và `git ls-remote --heads origin master` trùng SHA trên.
+
+## 09.03 · Công việc, mốc, xác nhận và thành tựu
+
+OS-GRPSDV và OS-RQG9W4 · D10–15, D21 · P0-M06-04,05 · AC-M06-25–34,55–59,61,63,65–67.
+
+- Migration `0351_bucket_list_tasks_confirmations.sql` giữ thứ tự ID theo vị trí trong yêu cầu, khóa Goal khi hai người thêm việc và kiểm tra version khi sửa. Contributor chỉ cập nhật trạng thái việc được giao theo grant còn hiệu lực. Cấu hình thay đổi, Undo khi đang chờ và mở lại làm mất hiệu lực xác nhận cũ. Thành tựu lưu điều kiện và người xác nhận theo phiên bản. Phần ảnh bằng chứng AC60 thuộc 09.05.
+- Tự rà soát đã phát hiện và sửa cột SQL không rõ bảng, thứ tự mảng khi dùng DISTINCT, quyền ghi khi ngắt kết nối và kiểm tra xác nhận cũ. Đã bổ sung ca phủ định và sửa dữ liệu chuẩn bị của ca Checklist thiếu tiêu chí Active. Hai bài PostgreSQL mới đạt 2/2 (76,928 s), Playwright mới đạt 10/10 (23,8 s).
+- DB mới `ourspace_m06_0903b` chạy migrate hai lượt, seed và provision (352 migration, 5,94 s). Nâng cấp từ 0350 đã seed, chạy thêm một lượt và so sánh ID tài khoản, đạt (9,95 s). `npm run lint` đạt 40,20 s, `npm run typecheck` đạt 6,17 s, `npm test` 390/390 trong 4,47 s, `npm run test:requirements` 18/18 trong 1,092 s, `npm run build` đạt 10,80 s.
+- `python -X utf8 scripts/integration_db.py -k test_m06 -k test_m05_cross_module_contracts` 7/7 (188,697 s). `npx playwright test --config playwright.media.config.ts e2e/bucket-list/ --project=desktop --project=mobile --reporter=list` đạt 26/26 (13 desktop + 13 mobile, 63,38 s cả khởi động, 0 lỗi, 0 bỏ qua). Đã đóng riêng OS-GRPSDV và OS-RQG9W4. Chưa dispatch Quality M06. Còn 6 task, gồm OS-6B1VD9 chờ M07 và OS-A6VQPF chờ review. Tiếp theo 09.04 liên kết M03, M04 và lịch M05.
