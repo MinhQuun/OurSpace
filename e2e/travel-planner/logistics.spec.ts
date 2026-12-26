@@ -72,6 +72,22 @@ test("International legs, stays and booking documents enforce live grants on bot
   const clocks =
     /Tokyo 2027-05-10 18:00 Asia\/Tokyo.*Los Angeles 2027-05-10 13:00 America\/Los_Angeles/;
   await expect(page.getByText(clocks)).toBeVisible();
+  const firstDay = (await detail()).days[0].id as string;
+  expect(
+    (
+      await postTrip(page, {
+        op: "activity.save",
+        tripId,
+        dayId: firstDay,
+        title: "Asakusa morning",
+        timing: {
+          kind: "timed",
+          timeZone: "Asia/Tokyo",
+          startLocal: "2027-05-10T09:30",
+        },
+      })
+    ).status(),
+  ).toBe(200);
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setTimezoneOverride", {
     timezoneId: "Europe/London",
@@ -79,6 +95,8 @@ test("International legs, stays and booking documents enforce live grants on bot
   await page.reload();
   await tab("Di chuyển");
   await expect(page.getByText(clocks)).toBeVisible();
+  await tab("Lịch trình");
+  await expect(page.getByText("2027-05-10 09:30 (Asia/Tokyo)")).toBeVisible();
   await tab("Chỗ ở");
   await add("First room", "Hotel");
   await page.getByLabel("Nhận phòng", { exact: true }).fill("2027-05-10");
@@ -89,6 +107,12 @@ test("International legs, stays and booking documents enforce live grants on bot
   );
   await page.getByLabel("Trả phòng", { exact: true }).fill("2027-05-11");
   await save("First room");
+  await add("Second room", "Hotel");
+  await page.getByLabel("Nhận phòng", { exact: true }).fill("2027-05-11");
+  await page.getByLabel("Trả phòng", { exact: true }).fill("2027-05-12");
+  await save("Second room");
+  await expect(page.getByRole("heading", { name: "First room" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Second room" })).toBeVisible();
   await tab("Đặt chỗ & tài liệu");
   const docs = origin + "/api/trips/documents";
   await page

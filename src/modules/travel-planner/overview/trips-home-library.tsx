@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { newCommandId, tripsRequest, TripApiError } from "../client";
+import { tripsRequest, TripApiError } from "../client";
 import {
   formatTripDateLabel,
   TRIP_KIND_LABELS,
@@ -12,6 +12,7 @@ import {
   TRIP_STATUS_LABELS,
   type TripCard,
 } from "../model";
+import { DuplicateTripDialog } from "../trip/duplicate-dialog";
 import { TripEditor } from "../trip/trip-editor";
 import styles from "../travel.module.css";
 
@@ -75,6 +76,7 @@ export function TripsHomeLibrary() {
   const router = useRouter();
   const [tab, setTab] = useState<"home" | "library" | "archived">("home");
   const [showCreate, setShowCreate] = useState(false);
+  const [duplicateTarget, setDuplicateTarget] = useState<TripCard | null>(null);
   const [home, setHome] = useState<HomeData | null>(null);
   const [library, setLibrary] = useState<LibraryData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -157,32 +159,10 @@ export function TripsHomeLibrary() {
     reloadTick,
   ]);
 
-  async function handleDuplicate(trip: TripCard) {
+  function handleDuplicate(trip: TripCard) {
     setError(null);
     setNotice(null);
-    try {
-      const res = await tripsRequest<{ id: string }>(
-        {},
-        {
-          commandId: newCommandId(),
-          op: "trip.duplicate",
-          id: trip.id,
-          copyDestinations: true,
-          copyDays: true,
-          copyNotes: true,
-        },
-      );
-      setNotice(
-        "Đã nhân bản chuyến đi (không sao chép chi phí/booking/tài liệu riêng).",
-      );
-      router.push(`/trips/${res.id}`);
-    } catch (err) {
-      setError(
-        err instanceof TripApiError
-          ? err.message
-          : "Không thể nhân bản chuyến đi.",
-      );
-    }
+    setDuplicateTarget(trip);
   }
 
   return (
@@ -216,6 +196,21 @@ export function TripsHomeLibrary() {
             router.push(`/trips/${tripId}`);
           }}
           onCancel={() => setShowCreate(false)}
+        />
+      )}
+
+      {duplicateTarget && (
+        <DuplicateTripDialog
+          tripId={duplicateTarget.id}
+          tripTitle={duplicateTarget.title}
+          onDuplicated={(tripId) => {
+            setDuplicateTarget(null);
+            setNotice(
+              "Đã nhân bản chuyến đi (không sao chép chi phí/booking/tài liệu riêng).",
+            );
+            router.push(`/trips/${tripId}`);
+          }}
+          onClose={() => setDuplicateTarget(null)}
         />
       )}
 

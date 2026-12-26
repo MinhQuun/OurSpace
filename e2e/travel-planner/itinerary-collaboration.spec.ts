@@ -144,10 +144,21 @@ test("Itinerary supports Place Picker, TZ display, reorder, A/B collaboration, c
     ),
   );
   for (const response of additions) expect(response.status()).toBe(200);
-  const ids = (await read()).activities
-    .filter((item: { dayId: string }) => item.dayId === dayId)
-    .map((item: { id: string }) => item.id);
-  expect(ids).toHaveLength(2);
+  // Promise.all preserves request order, while either account can commit first.
+  const created = await Promise.all(additions.map((response) => response.json()));
+  const titles = new Map<string, string>(
+    created.map(({ id }, index) => [id, "Walk " + index]),
+  );
+  const dayRows = async (): Promise<{ id: string; title: string }[]> =>
+    (await read()).activities
+      .filter((item: { dayId: string }) => item.dayId === dayId)
+      .map(({ id, title }: { id: string; title: string }) => ({ id, title }));
+  const initial = await dayRows();
+  const ids = initial.map(({ id }) => id);
+  expect(titles.size).toBe(2);
+  expect([...ids].sort()).toEqual([...titles.keys()].sort());
+  expect(initial).toEqual(ids.map((id) => ({ id, title: titles.get(id) })));
+  const reversed = [...initial].reverse();
   const reorder = {
     op: "activity.reorder",
     tripId,
@@ -160,14 +171,20 @@ test("Itinerary supports Place Picker, TZ display, reorder, A/B collaboration, c
     postTrip(pair.other, reorder),
   ]);
   expect(reordered.map((r) => r.status()).sort()).toEqual([200, 409]);
+  expect(await dayRows()).toEqual(reversed);
   await page.getByRole("button", { name: "Tải lại lịch trình" }).click();
   const day = page
     .locator("section")
     .filter({ has: page.getByRole("heading", { name: /Ngày 1 ·/ }) })
     .last();
-  await expect(day.locator("article strong")).toHaveText(["Walk 1", "Walk 0"]);
+  await expect(day.locator("article strong")).toHaveText(
+    reversed.map(({ title }) => title),
+  );
   await day.getByRole("button", { name: "Lên", exact: true }).last().click();
-  await expect(day.locator("article strong")).toHaveText(["Walk 0", "Walk 1"]);
+  await expect(day.locator("article strong")).toHaveText(
+    initial.map(({ title }) => title),
+  );
+  expect(await dayRows()).toEqual(initial);
   await page
     .getByLabel("Chuyển ngày cho Walk 0")
     .selectOption(detail.days[1].id);
@@ -179,12 +196,41 @@ test("Itinerary supports Place Picker, TZ display, reorder, A/B collaboration, c
   ).toMatchObject({ dayId: detail.days[1].id, notes: "Notes 0" });
 
   // B has a stale draft. A commits a change while B is offline.
+  // First verify independent field merge on Walk 1: A edits title, B edits notes from same base.
+  const mergeBase = (await read()).activities.find(
+    (x: { title: string }) => x.title === "Walk 1",
+  );
+  const mergeSaves = await Promise.all([
+    postTrip(page, {
+      op: "activity.save",
+      tripId,
+      id: mergeBase.id,
+      base: mergeBase,
+      title: "Walk 1 renamed",
+      notes: mergeBase.notes,
+    }),
+    postTrip(pair.other, {
+      op: "activity.save",
+      tripId,
+      id: mergeBase.id,
+      base: mergeBase,
+      title: mergeBase.title,
+      notes: "Notes merged by B",
+    }),
+  ]);
+  for (const res of mergeSaves) expect(res.status()).toBe(200);
+  const afterMerge = (await read()).activities.find(
+    (x: { id: string }) => x.id === mergeBase.id,
+  );
+  expect(afterMerge.title).toBe("Walk 1 renamed");
+  expect(afterMerge.notes).toBe("Notes merged by B");
+
   await pair.other.getByRole("button", { name: "Tải lại lịch trình" }).click();
-  const walk = pair.other.locator("article").filter({ hasText: "Walk 1" });
+  const walk = pair.other.locator("article").filter({ hasText: "Walk 1 renamed" });
   await walk.getByRole("button", { name: "Sửa", exact: true }).click();
   await pair.other.getByLabel("Ghi chú hoạt động").fill("B offline");
   const current = (await read()).activities.find(
-    (x: { title: string }) => x.title === "Walk 1",
+    (x: { title: string }) => x.title === "Walk 1 renamed",
   );
   await pair.other.context().setOffline(true);
   await pair.other.getByRole("button", { name: "Lưu hoạt động" }).click();
