@@ -14,10 +14,10 @@ Mỗi dòng tra theo task chính bên dưới để tìm mốc, nhóm P0, phần
 | P0-M06-05 | OS-RQG9W4 | 09.03 · Confirmation và Achievement theo phiên bản | goals/goals.tsx | confirmation.spec.ts | 09.03 · test_m06_confirmation_achievement_reopen, E2E 6/6 |
 | P0-M06-06 | OS-MRA3T7 | 09.04 · Linked metrics M03 và Trip M04 | goals/linked.tsx | linked.spec.ts | 09.04 · test_m06_linked_place_visits_and_trip, E2E 4/4 |
 | P0-M06-06 | OS-9JZWTC | 09.04 · Đồng bộ deadline và mốc với Calendar M05 | goals/calendar.tsx | calendar.spec.ts | 09.04 · test_m06_calendar_deadline_sync_and_unlink, E2E 2/2 |
-| P0-M06-06 | OS-6B1VD9 | 09.04 · Hợp đồng đọc Savings M07 | savings | savings.spec.ts | BLOCKED_BY_DEPENDENCY |
+| P0-M06-06 | OS-6B1VD9 | 09.04 · Hợp đồng đọc Savings M07 | savings | savings.spec.ts | BLOCKED_BY_DEPENDENCY (chưa có bảng/balance/RPC Savings Goal M07 trong `db/migrations/`) |
 | P0-M06-07 | OS-3601EV | 09.05 · Inspiration Board và minh chứng M01 M02 M08 | inspiration | inspiration.spec.ts | 09.05 · test_m06_board_acl_evidence_and_reveal, E2E 6/6 |
 | P0-M06-08 | OS-W8E6A7 | 09.06 · Search, Insights, Export và khôi phục | recovery | recovery.spec.ts | 09.06 · test_m06_recovery_search_insights_export_and_restore (pg_dump/pg_restore + S08), E2E 4/4 |
-| P0-M06-01–08 | OS-A6VQPF | 09.07 · Review, đối chiếu BRD và gate Quality | Toàn module | Toàn bộ + Quality | Chưa chạy |
+| P0-M06-01–08 | OS-A6VQPF | 09.07 · Review, đối chiếu BRD và gate Quality | Toàn module | Toàn bộ + Quality | 09.07 · Review `ACCEPT` (`REV-0075`/`0076` `VERIFIED_FIXED`), E2E 44/44, [Quality #789](https://github.com/MinhQuun/OurSpace/actions/runs/51958408711) PASS (`6e4a6b5`); trừ `OS-6B1VD9` |
 
 D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thuộc P1. AI và gamification nâng cao thuộc P2. M06 không sở hữu sổ giao dịch hay lịch nhắc.
 
@@ -314,7 +314,7 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | S01 | Private → Shared mà không leak | OS-3601EV | P0 · đạt desktop/mobile 09.05 |
 | S02 | Goal checklist không auto-Complete | OS-RQG9W4 | P0 · đạt desktop/mobile 09.03 |
 | S03 | Linked M03 chống trùng | OS-MRA3T7 | P0 · đạt desktop/mobile 09.04 |
-| S04 | Savings không có balance thứ hai | OS-6B1VD9 | P0 |
+| S04 | Savings không có balance thứ hai | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY (chưa có nguồn M07 Savings Goal) |
 | S05 | Reopen có lịch sử | OS-RQG9W4 | P0 · đạt desktop/mobile 09.03 |
 | S06 | M05 calendar | OS-9JZWTC | P0 · đạt desktop/mobile 09.04 |
 | S07 | Hai người cùng chỉnh | OS-GRPSDV | P0 · đạt desktop/mobile 09.03 |
