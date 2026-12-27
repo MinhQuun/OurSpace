@@ -424,7 +424,7 @@ function FundCard({
           {f.contributorTotals
             .map(
               (c) =>
-                `${c.mine ? "Bạn" : "Người đồng hành"} (+${displayAmount(c.contributed)} / -${displayAmount(c.withdrawn)} ${f.currency})`,
+                `${c.mine ? "Bạn" : "Người đồng hành"} (+${displayAmount(c.contributed)} / -${displayAmount(c.withdrawn)}${c.adjusted !== "0" ? ` / điều chỉnh ${displayAmount(c.adjusted)}` : ""} ${f.currency})`,
             )
             .join(" · ")}
         </p>

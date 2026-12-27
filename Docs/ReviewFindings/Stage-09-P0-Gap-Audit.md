@@ -2,7 +2,7 @@
 
 [BRD M06 §§2–20](../01_OURSPACE_MASTER_SPEC_APPROVED.md) · [Nhật ký và bằng chứng](../BuildReports/Stage-09-Bucket-List-Goals.md)
 
-Mỗi mã bên dưới tra theo task để tìm phần triển khai và bài kiểm thử. Các bài PostgreSQL M06 nằm trong `scripts/integration_cases/bucket_list.py`. S01 kết hợp OS-3BBTDH và OS-3601EV. S04 và phần Savings của S08 đang chờ OS-6B1VD9.
+Mỗi mã bên dưới tra theo task để tìm phần triển khai và bài kiểm thử. Các bài PostgreSQL M06 nằm trong `scripts/integration_cases/bucket_list.py` và phần Savings tại `scripts/integration_cases/budget_savings.py`. S01 kết hợp OS-3BBTDH và OS-3601EV. **Cập nhật 27/12/2026: `OS-6B1VD9` = `done` sau `M07 Independent Reviewer` `ACCEPT` và [Quality #792](https://github.com/MinhQuun/OurSpace/actions/runs/52050660507) PASS trên `43ef16ac`. Stage 09 = `DONE` (15/15 task, 8/8 P0, S01–S08 PASS).**
 
 | Nhóm | Task | Mốc và phạm vi | Triển khai trong src/modules/bucket-list | Test trong e2e/bucket-list | Bằng chứng |
 |---|---|---|---|---|---|
@@ -14,7 +14,7 @@ Mỗi mã bên dưới tra theo task để tìm phần triển khai và bài ki�
 | P0-M06-05 | OS-RQG9W4 | 09.03 · Confirmation và Achievement theo phiên bản | goals/goals.tsx | confirmation.spec.ts | 09.03 · test_m06_confirmation_achievement_reopen, E2E 6/6 |
 | P0-M06-06 | OS-MRA3T7 | 09.04 · Linked metrics M03 và Trip M04 | goals/linked.tsx | linked.spec.ts | 09.04 · test_m06_linked_place_visits_and_trip, E2E 4/4 |
 | P0-M06-06 | OS-9JZWTC | 09.04 · Đồng bộ deadline và mốc với Calendar M05 | goals/calendar.tsx | calendar.spec.ts | 09.04 · test_m06_calendar_deadline_sync_and_unlink, E2E 2/2 |
-| P0-M06-06 | OS-6B1VD9 | 09.04 · Hợp đồng đọc Savings M07 | `LinkedProgress` đọc trực tiếp từ M07 `0358` | `savings.spec.ts`, `budget_savings.py` | Đạt local 10.01 (S04, S08, revoke, multi-goal link); chờ review độc lập & Quality CI |
+| P0-M06-06 | OS-6B1VD9 | 09.04 · Hợp đồng đọc Savings M07 | `LinkedProgress` đọc trực tiếp từ M07 `0358`/`0366` | `savings.spec.ts`, `budget_savings.py` | **DONE** — `M07 Independent Reviewer` `ACCEPT` + [Quality #792](https://github.com/MinhQuun/OurSpace/actions/runs/52050660507) PASS trên `43ef16ac` (S04, S08, revoke, multi-goal link) |
 | P0-M06-07 | OS-3601EV | 09.05 · Inspiration Board và minh chứng M01 M02 M08 | inspiration | inspiration.spec.ts | 09.05 · test_m06_board_acl_evidence_and_reveal, E2E 6/6 |
 | P0-M06-08 | OS-W8E6A7 | 09.06 · Search, Insights, Export và khôi phục | recovery | recovery.spec.ts | 09.06 · test_m06_recovery_search_insights_export_and_restore (pg_dump/pg_restore + S08 trừ Savings), E2E 4/4 |
 | P0-M06-01–08 | OS-A6VQPF | 09.07 · Review, đối chiếu BRD và gate Quality | Toàn module | Toàn bộ + Quality | 09.07 · Review `ACCEPT` (`REV-0075`/`0076` `VERIFIED_FIXED`), E2E 44/44, [Quality #789](https://github.com/MinhQuun/OurSpace/actions/runs/51958408711) PASS (`6e4a6b5`); trừ `OS-6B1VD9` |
@@ -47,7 +47,7 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | D15 | Achievement | OS-RQG9W4 | P0 |
 | D16 | Inspiration | OS-3601EV | P0 |
 | D17 | Goal Calendar | OS-9JZWTC | P0 |
-| D18 | Savings Goal | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY |
+| D18 | Savings Goal | OS-6B1VD9 | P0 · DONE (`43ef16ac`, Quality #792) |
 | D19 | Linked Goal | OS-MRA3T7 | P0 |
 | D20 | Search & Insights | OS-W8E6A7 | P0 |
 | D21 | Collaboration | OS-GRPSDV | P0 |
@@ -71,7 +71,7 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | BG-10 | Progress Tracker | OS-VKYNFP, OS-GRPSDV | P0 |
 | BG-11 | Personal & Shared | OS-GRPSDV | P0 |
 | BG-12 | Goal Calendar | OS-9JZWTC | P0 |
-| BG-13 | Goal Budget | OS-6B1VD9 | P0 · thông báo chưa liên kết, chờ M07 |
+| BG-13 | Goal Budget | OS-6B1VD9 | P0 · DONE (`LinkedProgress`, Quality #792) |
 | BG-14 | Inspiration Board | OS-3601EV | P0 |
 | BG-15 | Achievements & Memories | OS-RQG9W4 | P0 |
 | BG-16 | Search & Filters | OS-W8E6A7 | P0 |
@@ -127,10 +127,10 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | BR-M06-43 | Xóa Event không xóa Goal. | OS-9JZWTC | P0 |
 | BR-M06-44 | Event/Goal có quyền riêng, không tự grant lẫn nhau. | OS-9JZWTC | P0 |
 | BR-M06-45 | Active quá hạn hiển thị Overdue, không auto Failed. | OS-VKYNFP | P0 |
-| BR-M06-46 | M06 không ghi giao dịch tài chính chính thức. | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY |
-| BR-M06-47 | Savings Goal liên kết mà không tạo balance thứ hai. | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY |
-| BR-M06-48 | Không có dữ liệu M07 thì báo chưa liên kết/chưa có dữ liệu. | OS-6B1VD9 | P0 · BG-13 có thông báo chưa liên kết |
-| BR-M06-49 | Một Savings Goal liên kết nhiều nơi không làm nhân đôi tiền. | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY |
+| BR-M06-46 | M06 không ghi giao dịch tài chính chính thức. | OS-6B1VD9 | P0 · DONE (`43ef16ac`, Quality #792) |
+| BR-M06-47 | Savings Goal liên kết mà không tạo balance thứ hai. | OS-6B1VD9 | P0 · DONE (`43ef16ac`, Quality #792) |
+| BR-M06-48 | Không có dữ liệu M07 thì báo chưa liên kết/chưa có dữ liệu. | OS-6B1VD9 | P0 · DONE (`43ef16ac`, Quality #792) |
+| BR-M06-49 | Một Savings Goal liên kết nhiều nơi không làm nhân đôi tiền. | OS-6B1VD9 | P0 · DONE (`43ef16ac`, Quality #792) |
 | BR-M06-50 | Board tham chiếu M02, không tạo original duplicate. | OS-3601EV | P0 |
 | BR-M06-51 | Một ảnh có thể ở nhiều Wish/Goal theo quyền. | OS-3601EV | P0 |
 | BR-M06-52 | Xóa Wish/Goal không xóa original Media. | OS-3601EV | P0 |
@@ -142,7 +142,7 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | BR-M06-58 | Reopen Goal phải giữ lịch sử đạt trước. | OS-RQG9W4 | P0 |
 | BR-M06-59 | Evidence tuân thủ ACL của Diary/Trip/Media. | OS-3601EV | P0 |
 | BR-M06-60 | Có thể liên kết Special Moment nhưng không auto public. | OS-3601EV | P0 |
-| BR-M06-61 | Xóa Goal không xóa Trip/Event/Place/Savings/Media. | OS-W8E6A7, OS-6B1VD9 | P0 · thiếu phần Savings |
+| BR-M06-61 | Xóa Goal không xóa Trip/Event/Place/Savings/Media. | OS-W8E6A7, OS-6B1VD9 | P0 · DONE (đủ cả Savings, Quality #792) |
 | BR-M06-62 | Xóa Wish không xóa Goal độc lập tạo từ Wish. | OS-W8E6A7 | P0 |
 | BR-M06-63 | Restore không tự tạo lại link đã xóa vĩnh viễn. | OS-W8E6A7 | P0 |
 | BR-M06-64 | Số tổng hợp chỉ chứa nội dung viewer có quyền. | OS-W8E6A7 | P0 |
@@ -174,7 +174,7 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | UC-M06-11 | Pause / Resume Goal | OS-VKYNFP | P0 |
 | UC-M06-12 | Link M03 Places | OS-MRA3T7 | P0 |
 | UC-M06-13 | Link M04 Trip | OS-MRA3T7 | P0 |
-| UC-M06-14 | Link M07 Savings Goal | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY |
+| UC-M06-14 | Link M07 Savings Goal | OS-6B1VD9 | P0 · DONE (`43ef16ac`, Quality #792) |
 | UC-M06-15 | Add Goal Deadline to M05 | OS-9JZWTC | P0 |
 | UC-M06-16 | Confirm Goal Completion | OS-RQG9W4 | P0 |
 | UC-M06-17 | Create Achievement | OS-RQG9W4 | P0 |
@@ -216,8 +216,8 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | EX-M06-28 | Một Visit bị xóa | OS-MRA3T7 | P0 |
 | EX-M06-29 | Trip Cancelled | OS-MRA3T7 | P0 |
 | EX-M06-30 | Trip Completed nhưng Goal có criteria khác | OS-MRA3T7 | P0 |
-| EX-M06-31 | Không có quyền đọc Savings Goal | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY |
-| EX-M06-32 | Một giao dịch liên quan nhiều Goals | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY |
+| EX-M06-31 | Không có quyền đọc Savings Goal | OS-6B1VD9 | P0 · DONE (`43ef16ac`, Quality #792) |
+| EX-M06-32 | Một giao dịch liên quan nhiều Goals | OS-6B1VD9 | P0 · DONE (`43ef16ac`, Quality #792) |
 | EX-M06-33 | Nguồn Linked Goal stale/unavailable | OS-MRA3T7 | P0 |
 | EX-M06-34 | Event deadline bị xóa ở M05 | OS-9JZWTC | P0 |
 | EX-M06-35 | Đổi deadline nhưng M05 sync lỗi | OS-9JZWTC | P0 |
@@ -280,9 +280,9 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | AC-M06-42 | Đếm số Visit | OS-MRA3T7 | P0 |
 | AC-M06-43 | Link Trip M04 | OS-MRA3T7 | P0 |
 | AC-M06-44 | Trip Completed | OS-MRA3T7 | P0 |
-| AC-M06-45 | Link Savings Goal M07 | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY |
-| AC-M06-46 | M07 thay đổi số tiết kiệm | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY |
-| AC-M06-47 | M07 có giao dịch Private | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY |
+| AC-M06-45 | Link Savings Goal M07 | OS-6B1VD9 | P0 · DONE (`43ef16ac`, Quality #792) |
+| AC-M06-46 | M07 thay đổi số tiết kiệm | OS-6B1VD9 | P0 · DONE (`43ef16ac`, Quality #792) |
+| AC-M06-47 | M07 có giao dịch Private | OS-6B1VD9 | P0 · DONE (`43ef16ac`, Quality #792) |
 | AC-M06-48 | Link deadline M05 | OS-9JZWTC | P0 |
 | AC-M06-49 | Đổi deadline đã link | OS-9JZWTC | P0 |
 | AC-M06-50 | Xóa Calendar Event | OS-9JZWTC | P0 |
@@ -319,19 +319,12 @@ D23, thư viện mẫu, thống kê nâng cao, Habit Tracking và Goal lặp thu
 | S01 | Private → Shared mà không leak | OS-3601EV | P0 · đạt desktop/mobile 09.05 |
 | S02 | Goal checklist không auto-Complete | OS-RQG9W4 | P0 · đạt desktop/mobile 09.03 |
 | S03 | Linked M03 chống trùng | OS-MRA3T7 | P0 · đạt desktop/mobile 09.04 |
-| S04 | Savings không có balance thứ hai | OS-6B1VD9 | P0 · BLOCKED_BY_DEPENDENCY (chưa có nguồn M07 Savings Goal) |
+| S04 | Savings không có balance thứ hai | OS-6B1VD9 | P0 · PASS (`0358`, `savings.spec.ts` desktop/mobile, Quality #792) |
 | S05 | Reopen có lịch sử | OS-RQG9W4 | P0 · đạt desktop/mobile 09.03 |
 | S06 | M05 calendar | OS-9JZWTC | P0 · đạt desktop/mobile 09.04 |
 | S07 | Hai người cùng chỉnh | OS-GRPSDV | P0 · đạt desktop/mobile 09.03 |
-| S08 | Trash/Restore có liên kết | OS-W8E6A7, OS-KB62S7, OS-6B1VD9 | P0 · một phần. Playwright kiểm tra Trip và Media, PostgreSQL kiểm tra thêm Place và Event. Chưa có Savings. |
+| S08 | Trash/Restore có liên kết | OS-W8E6A7, OS-KB62S7, OS-6B1VD9 | P0 · PASS (đủ Trip/Media/Place/Event/Savings, Quality #792) |
 
-## Phần chưa thể nghiệm thu · OS-6B1VD9
+## Trạng thái nghiệm thu `OS-6B1VD9` (đã đóng 27/12/2026)
 
-Đối chiếu `information_schema.tables` và `pg_proc` sau 0357 (358 migration) với M07 §9.6, UC-M07-17. Bốn bảng chi phí hiện hữu không cung cấp quỹ tiết kiệm hay số dư được phép xem. Không dùng Expense của M04 làm dữ liệu thay thế. Các ca bên dưới **chưa chạy được**.
-
-| Điều kiện | Kiểm chứng còn thiếu trên cả desktop và mobile |
-|---|---|
-| D18, BG-13, UC-M06-14, AC45–46, S04 | Liên kết quỹ M07 2/5 triệu, xác nhận nạp 500.000 ở M07, kiểm tra 2,5/5 triệu hoặc đang đồng bộ kèm thời điểm nguồn. Rút tiền ở M07 và kiểm tra lại. Không lưu balance trong M06. |
-| AC47, EX31 | B xem Goal nhưng thiếu quyền quỹ hoặc giao dịch. Kiểm tra lúc mở, khi thu hồi, khi ngoại tuyến, tìm kiếm, Insights, thông báo và xuất JSON. Không hiện số cũ hoặc suy ra giao dịch riêng. |
-| BR46–49, EX32 | Liên kết cùng quỹ vào hai Goal và thử lại thao tác. Đối chiếu giao dịch tại M07 để loại trừ ghi trùng hoặc cộng số dư hai lần. |
-| BR61, AC24, AC70–71, S08 | Trash và Restore Goal kèm Trip, Media, Event và Savings. Kiểm tra các nguồn còn nguyên, giữ ID, chỉ nối lại nguồn hợp lệ và hiển thị không khả dụng khi quỹ biến mất. |
+`OS-6B1VD9` đã **DONE** sau `M07 Independent Reviewer` **`ACCEPT`** và **[Quality #792](https://github.com/MinhQuun/OurSpace/actions/runs/52050660507)** PASS trên `43ef16ac0e81430a31058a00b500c807d744376c`. **Stage 09 = `DONE` (15/15 task, 8/8 P0, S01–S08 PASS).** M06 chỉ đọc `fundId`, `target`, `currency`, `balance`, `state`, `updatedAt` qua `/api/budget-savings?view=progress`, không có ledger/balance thứ hai.

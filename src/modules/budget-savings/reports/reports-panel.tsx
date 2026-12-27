@@ -5,6 +5,7 @@ import {
   expenseStatusLabels,
   type ExpenseItem,
   type MoneyCategory,
+  type MoneyContext,
 } from "../expenses/expenses-panel";
 import type {
   RefundItem,
@@ -24,6 +25,7 @@ export type RecoveryData = {
   exports: { id: string; scope: string; createdAt: string }[];
 };
 type Data = RecoveryData & {
+  context: MoneyContext;
   trips: { id: string; title: string }[];
   categories: MoneyCategory[];
   expenses: ExpenseItem[];
@@ -49,6 +51,8 @@ export function ReportsPanel({
   const [currency, setCurrency] = useState("");
   const [status, setStatus] = useState("");
   const [scope, setScope] = useState("personal");
+  const canExportShared = data.context.partner?.spaceState === "active";
+  const unavailable = scope === "shared" && !canExportShared;
   const records = [
     ...data.funds,
     ...data.expenses,
@@ -275,10 +279,18 @@ export function ReportsPanel({
             Phạm vi xuất
             <select value={scope} onChange={(e) => setScope(e.target.value)}>
               <option value="personal">Dữ liệu riêng tư</option>
-              <option value="shared">Dữ liệu chung được phép xuất</option>
+              <option value="shared" disabled={!canExportShared}>
+                Dữ liệu chung được phép xuất
+              </option>
             </select>
           </label>
+          {unavailable && (
+            <p role="status">
+              Quyền xuất chung đã hết. Bạn vẫn có thể chọn dữ liệu riêng tư.
+            </p>
+          )}
           <button
+            disabled={unavailable}
             onClick={() =>
               void save({ op: "export.create", scope, confirmed: true })
             }

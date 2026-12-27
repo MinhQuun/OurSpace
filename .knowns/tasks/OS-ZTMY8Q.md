@@ -1,14 +1,15 @@
 ---
 id: OS-ZTMY8Q
 title: Stage10.10 — M07 Reports, export, audit và recovery
-status: in-review
+status: done
 priority: high
 labels:
   - stage10
   - M07
   - p0
 createdAt: '2026-12-26T15:51:24.860Z'
-updatedAt: '2026-12-26T20:30:56.390Z'
+updatedAt: '2026-12-27T06:17:32.331Z'
+completedAt: '2026-12-27T06:17:32.331Z'
 timeSpent: 0
 ---
 # Stage10.10 — M07 Reports, export, audit và recovery
@@ -22,7 +23,7 @@ P0-M07-10 · AC-M07-41–44,76–85 · Docs/01 §M07, Docs/ReviewFindings/Stage-
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 ACL hai thời điểm, CSV và structured, thùng rác 30 ngày, phục hồi GS-01–12.
-- [ ] #2 Bằng chứng PostgreSQL synthetic, desktop/mobile xác thực và review theo ma trận.
+- [x] #2 Bằng chứng PostgreSQL synthetic, desktop/mobile xác thực và review theo ma trận.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -34,6 +35,6 @@ P0-M07-10 · AC-M07-41–44,76–85 · Docs/01 §M07, Docs/ReviewFindings/Stage-
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-10.05 · 0362. Quyền xuất gắn theo grant, kiểm lại lúc giao, CSV và JSON, hồi phục qua M10. PostgreSQL chọn lọc 28/28 (387,561 s), gồm test_m07_recovery_gs01..12, mỗi bộ pg_dump/pg_restore DB độc lập, đối chiếu toàn bộ bảng M07, tham chiếu, reload A/B và retry GS-10. Playwright 24/24 desktop/mobile, unit 400/400. Chờ review, bổ sung kiểm tra audit điều chỉnh REV-0081, Quality và OP-03.
+Stage 10.11 DONE (2026-12-27): REV-0083, M07-NEW-03 & M07-NEW-04 VERIFIED_FIXED by M07 Independent Reviewer (ACCEPT); Quality #793 PASS all 3 jobs on exact source SHA 6beba65c0dd5401a13eb6dc3b380fff042684016 (https://github.com/MinhQuun/OurSpace/actions/runs/52064710207: postgres 28m 18s, application 25m 51s, verify 3s, total 28m 28s).
 <!-- SECTION:NOTES:END -->
 

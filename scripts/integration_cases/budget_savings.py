@@ -156,6 +156,8 @@ class BudgetSavingsTests(MoneyCase):
           UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{self.space}';
           COMMIT;""")
         # Imported late records are not grandfathered by a status alone.
+        self.assertEqual(self.view('b', view='expenses'), [])
+        self.deny(self.view, 'b', view='expenses', id=exp)
         self.deny(self.money, 'settlement.create', 'b', **dict(data, amount='100000'))
         self.assertEqual(self.view('b', view='settlements'), [])
         self.assertEqual(self.view('b', view='balances'), [])
@@ -237,6 +239,112 @@ class BudgetSavingsTests(MoneyCase):
         self.money('expense.revoke', id=exp, version=3, grant=grant)
         self.deny(self.money, 'refund.approve', 'b', id=pending)
         self.assertEqual(self.view(view='expenses')[0]['netAmount'], '200000')
+
+    def check_export_after_disconnect(self, deleted):
+        def expense(title,amount):
+            return self.money('expense.create',title=title,amount=amount,currency='VND',
+                spentOn='2026-12-26',splitMethod='equal',payments=[dict(accountId=self.a, amount=amount)],
+                participants=[dict(accountId=self.a)])
+        private=expense('Private','400000')
+        shared=expense('Shared','600000')
+        self.money('expense.grant',id=shared,version=1,space=self.space,recipient=self.b,role='viewer')
+        self.assertEqual(len(self.view('b',view='expenses')),1)
+        cmd = key()
+        job=self.money('export.create',cmd=cmd,scope='shared',confirmed=True)
+        self.assertEqual([x['id'] for x in self.view(view='download',id=job)['items']],[shared])
+        if deleted:
+            self.query(f"UPDATE account_platform.accounts SET state='deleted' WHERE id='{self.b}'")
+        else:
+            self.query(f"""BEGIN; INSERT INTO account_platform.space_disconnects(space_id,initiated_by,initiated_at)
+                VALUES ('{self.space}','{self.a}',clock_timestamp()-interval '31 days');
+                UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{self.space}';
+                UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{self.space}';
+                UPDATE account_platform.couple_spaces SET state='closed' WHERE id='{self.space}';COMMIT;""")
+        if deleted:
+            self.deny(self.view,'b',view='expenses')
+        else:
+            self.assertEqual(self.view('b',view='expenses'),[])
+        self.deny(self.view,view='download',id=job)
+        self.deny(self.money,'export.create',scope='shared',confirmed=True)
+        self.deny(self.money,'export.create',cmd=cmd,scope='shared',confirmed=True)
+        self.deny(self.view,view='expenses',id=shared)
+        workspace = self.view(view='workspace')
+        self.assertEqual([e['id'] for e in workspace['expenses']], [private])
+        self.assertIsNone(workspace['context']['partner'])
+        self.assertEqual(workspace['permissions'], [])
+        self.assertEqual(workspace['exports'], [])
+        self.assertNotIn(shared, json.dumps(workspace))
+        own=self.money('export.create',scope='personal',confirmed=True)
+        self.assertEqual([x['id'] for x in self.view(view='download',id=own)['items']],[private])
+
+    def test_m07_op03_stale_forms_fx_and_replay_after_delete(self):
+        config = dict(title='Budget',scope='monthly',limitAmount='1000000',currency='VND',
+                      periodStart='2028-02-01',periodEnd='2028-02-29')
+        budget = self.money('budget.create',**config)
+        rule = dict(title='Bill', currency='VND', amount='100', cadence='monthly', intervalCount=1,
+                    dayOfMonth=1, anchorDate='2028-02-01', timezone='Asia/Ho_Chi_Minh')
+        recurring = self.money('recurring.create',**rule)
+        for item in (budget,recurring):
+            self.query(f"""GRANT EXECUTE ON FUNCTION app_internal.issue_resource_grant(
+                text,uuid,uuid,uuid,uuid,text,bigint,boolean) TO {self.role};
+                SET ROLE {self.role}; SELECT app_internal.issue_resource_grant(
+                repeat('a',64),gen_random_uuid(),'{item}','{self.space}','{self.b}','viewer',1,true)""")
+        candidate = self.money('recurring.generate',id=recurring,periodDate='2028-02-01')
+        shared_space = self.money('space.create',title='Shared',defaultCurrency='VND')
+        self.money('space.grant',id=shared_space,version=1,recipient=self.b,space=self.space,role='viewer')
+        fx = dict(receiverId=self.b,amount='2000',currency='JPY',receivedCurrency='VND',
+                  receivedAmount='339900',fxRate='170',fxEffectiveDate='2026-12-26',fxSource='A/B',
+                  fxFee='100',fxRemainder='0',acceptFx=True)
+        cmd = key()
+        self.money('settlement.create_cross_currency',cmd=cmd,**fx)
+        self.assertEqual(len(self.view(view='settlements')),1)
+        count = self.query("SELECT count(*) FROM app_internal.command_receipts WHERE module='M07'")
+        self.query(f"UPDATE account_platform.accounts SET state='deleted' WHERE id='{self.b}'")
+        self.deny(self.money,'settlement.create_cross_currency',**fx)
+        self.deny(self.money,'settlement.create_cross_currency',cmd=cmd,**fx)
+        self.assertEqual(self.view(view='settlements'),[])
+        self.deny(self.money,'space.archive',id=shared_space,version=2)
+        self.deny(self.money,'budget.edit',id=budget,version=2,**config)
+        self.deny(self.money,'budget.close',id=budget,version=2)
+        self.deny(self.money,'budget.archive',id=budget,version=2)
+        self.deny(self.money,'recurring.create',**rule,participants=[dict(accountId=self.a),dict(accountId=self.b)])
+        self.deny(self.money,'recurring.generate',id=recurring,periodDate='2028-03-01')
+        self.deny(self.money,'recurring.pause',id=recurring,version=2)
+        self.deny(self.money,'recurring.confirm',id=candidate)
+        self.deny(self.money,'recurring.skip',id=candidate)
+        self.assertEqual(self.query("SELECT count(*) FROM app_internal.command_receipts WHERE module='M07'"),count)
+        self.assertEqual(self.query("SELECT count(*) FROM budget_savings.expenses"),'0')
+        self.assertEqual(self.query("SELECT count(*) FROM budget_savings.settlements"),'1')
+        self.assertEqual(self.query("SELECT status FROM budget_savings.recurring_candidates"),'pending')
+        self.assertEqual(self.query("SELECT status FROM budget_savings.budgets"),'active')
+        self.assertEqual(self.query("SELECT state FROM budget_savings.spaces"),'active')
+
+    def test_m07_draft_submit_uses_saved_inputs_and_live_pair(self):
+        def draft(method, values):
+            return self.money('expense.create',title='Booking',amount='1000000',currency='VND',
+                              spentOn='2026-12-26',splitMethod=method,draft=True,
+                              payments=[dict(accountId=self.a,amount='1000000')],
+                              participants=[dict(accountId=who,value=value)
+                                            for who,value in zip((self.a,self.b),values)])
+        for method, values in [('percentage',('70','30')),('weighted',('7','3'))]:
+            item = draft(method,values)
+            submit = dict(id=item,version=1,cmd=key())
+            self.money('expense.submit',**submit)
+            self.money('expense.submit',**submit)
+            entry = self.view(view='expenses',id=item)[0]
+            self.assertEqual(entry['status'],'pending')
+            self.assertEqual(sorted(x['amount'] for x in entry['allocations']),['300000','700000'])
+            self.assertEqual(self.view('b',view='balances'),[])
+        item = draft('weighted',('1','1'))
+        self.query(f"UPDATE account_platform.accounts SET state='deleted' WHERE id='{self.b}'")
+        self.deny(self.money,'expense.submit',id=item,version=1)
+        self.assertEqual(self.view(view='expenses',id=item)[0]['status'],'draft')
+
+    def test_m07_op03_closed_pair_personal_only(self):
+        self.check_export_after_disconnect(False)
+
+    def test_m07_op03_deleted_member_personal_only(self):
+        self.check_export_after_disconnect(True)
 
     def test_m07_export_scope_revocation_trash_and_restore(self):
         def expense(title, amount):
@@ -945,3 +1053,142 @@ class BudgetSavingsTests(MoneyCase):
         self.assertEqual(dashboard['multiSummary']['originals'][0]['total'],'10000')
         self.assertEqual(dashboard['settlements'][0]['fxSource'],'A/B')
         self.assertEqual(dashboard['settlements'][0]['fxEffectiveDate'],'2026-12-26')
+
+    def test_m07_categories_duplicates_fx_immutability_and_non_cascade(self):
+        # FN-16: Custom category create, rename, remap, archive + deny partner/builtin/empty mutations.
+        self.deny(self.money, 'category.create', label='   ')
+        cat_a = self.money('category.create', label='Thú cưng')
+        cat_b = self.money('category.create', label='Sức khỏe')
+        self.deny(self.money, 'category.rename', 'b', id=cat_a, label='Sửa trộm')
+        self.deny(self.money, 'category.archive', 'b', id=cat_a)
+        builtin = next(c['id'] for c in self.view(view='categories') if c['isBuiltin'])
+        self.deny(self.money, 'category.rename', id=builtin, label='Không được')
+        self.money('category.rename', id=cat_a, label='Mèo cưng')
+        e_cat = self.money('expense.create', title='Cát mèo', amount='200000', currency='VND',
+                           spentOn='2026-12-26', categoryId=cat_a,
+                           payments=[dict(accountId=self.a, amount='200000')],
+                           participants=[dict(accountId=self.a)])
+        self.money('category.remap', id=cat_a, targetId=cat_b)
+        self.assertEqual(self.view(view='expenses', id=e_cat)[0]['categoryId'], cat_b)
+        self.money('category.archive', id=cat_a)
+        self.assertTrue(next(c for c in self.view(view='categories') if c['id'] == cat_a)['isArchived'])
+
+        # BR-M07-15: Void/trash Expense linked to Visit & Trip never deletes Visit or Trip.
+        place = self.place_write('place', name='Quán test', categories=['cafe'], tags=[], details={})
+        visit = self.place_write('visit', place=place, date='2026-12-20')
+        trip = self.write('trip.save', title='Trip bền vững', planningMode='quick', timeZone='Asia/Ho_Chi_Minh')
+        e_link = self.money('expense.create', title='Cà phê sáng', amount='100000', currency='VND',
+                            spentOn='2026-12-20', payments=[dict(accountId=self.a, amount='100000')],
+                            participants=[dict(accountId=self.a)])
+        self.money('expense.source.link', id=e_link, version=1, sourceId=visit)
+        self.money('expense.source.link', id=e_link, version=2, sourceId=trip)
+        self.money('expense.void', id=e_link, version=3, reason='Không đi nữa')
+        self.money('expense.trash', id=e_link, version=4, reason='Dọn sổ')
+        self.assertEqual(self.query(f"SELECT count(*) FROM account_platform.resources WHERE id IN ('{visit}','{trip}') AND deleted_at IS NULL"), '2')
+
+        # EX-M07-12, EX-M07-21, EX-M07-47, BR-M07-20, BR-M07-69:
+        exp = self.money('expense.create', title='Shared split', amount='600000', currency='VND',
+                         spentOn='2026-12-26', splitMethod='equal',
+                         payments=[dict(accountId=self.a, amount='600000')],
+                         participants=[dict(accountId=self.a), dict(accountId=self.b)])
+        self.money('expense.grant', id=exp, version=1, recipient=self.b, space=self.space, role='editor')
+        # EX-M07-47: Concurrent A/B editing the split with the same version -> only one succeeds.
+        with ThreadPoolExecutor(2) as pool:
+            res_a = pool.submit(self.money, 'expense.edit', 'a', id=exp, version=2, title='Shared A',
+                                amount='600000', currency='VND', spentOn='2026-12-26', splitMethod='fixed',
+                                payments=[dict(accountId=self.a, amount='600000')],
+                                participants=[dict(accountId=self.a, value='400000'), dict(accountId=self.b, value='200000')])
+            res_b = pool.submit(self.money, 'expense.edit', 'b', id=exp, version=2, title='Shared B',
+                                amount='600000', currency='VND', spentOn='2026-12-26', splitMethod='fixed',
+                                payments=[dict(accountId=self.a, amount='600000')],
+                                participants=[dict(accountId=self.a, value='300000'), dict(accountId=self.b, value='300000')])
+        self.assertEqual(sum(r.exception() is None for r in (res_a, res_b)), 1)
+        loser = res_b if res_a.exception() is None else res_a
+        self.assertIn('stale version', loser.exception().stderr)
+        # Re-read and approve with both parties (A edits or approves).
+        cur = self.view('a', view='expenses', id=exp)[0]
+        if cur['myPendingApproval']:
+            self.money('expense.approve', 'a', id=exp, version=cur['version'])
+            cur = self.view('b', view='expenses', id=exp)[0]
+        else:
+            cur = self.view('b', view='expenses', id=exp)[0]
+        if cur['myPendingApproval']:
+            self.money('expense.approve', 'b', id=exp, version=cur['version'])
+        # BR-M07-20: Payments (who paid) are distinct from allocations (who owes).
+        confirmed = self.view('a', view='expenses', id=exp)[0]
+        self.assertEqual(confirmed['status'], 'confirmed')
+        self.assertEqual(len(confirmed['payments']), 1)
+        self.assertEqual(len(confirmed['allocations']), 2)
+        # EX-M07-21: Two identical settlements on the same date trigger duplicateWarning without silently merging.
+        st1 = self.money('settlement.create', 'b', receiverId=self.a, amount='100000', currency='VND',
+                         settledOn='2026-12-26', expenseId=exp)
+        st2 = self.money('settlement.create', 'b', receiverId=self.a, amount='100000', currency='VND',
+                         settledOn='2026-12-26', expenseId=exp)
+        self.assertNotEqual(st1, st2)
+        sts = [s for s in self.view('a', view='settlements') if s['id'] in (st1, st2)]
+        self.assertEqual(len(sts), 2)
+        self.assertTrue(all(s['duplicateWarning'] for s in sts))
+        # EX-M07-12: Changing payer after a settlement exists MUST fail with conflict.
+        self.deny(self.money, 'expense.edit', 'a', id=exp, version=confirmed['version'],
+                  title='Changed payer', amount='600000', currency='VND', spentOn='2026-12-26',
+                  payments=[dict(accountId=self.b, amount='600000')],
+                  participants=[dict(accountId=self.a), dict(accountId=self.b)])
+        # BR-M07-69: Confirmed mutations have audit_events rows.
+        self.assertGreater(int(self.query(f"SELECT count(*) FROM app_internal.audit_events WHERE resource_id='{exp}'")), 0)
+
+        # EX-M07-42: Updating FX snapshot does not mutate an already-confirmed cross-currency settlement.
+        jpy_exp = self.money('expense.create', title='Hotel', amount='10000', currency='JPY',
+                             spentOn='2026-12-26', splitMethod='equal',
+                             payments=[dict(accountId=self.a, amount='10000')],
+                             participants=[dict(accountId=self.a), dict(accountId=self.b)])
+        self.money('expense.grant', id=jpy_exp, version=1, space=self.space, recipient=self.b, role='viewer')
+        self.money('expense.approve', 'b', id=jpy_exp, version=2)
+        self.money('fx.save', baseCurrency='JPY', quoteCurrency='VND', rate='170', sourceLabel='Old rate')
+        cs = self.money('settlement.create_cross_currency', 'b', receiverId=self.a, amount='1000',
+                        currency='JPY', receivedCurrency='VND', receivedAmount='169900',
+                        fxRate='170', fxEffectiveDate='2026-12-26', fxSource='Old agreed',
+                        fxFee='100', fxRemainder='0', acceptFx=True)
+        self.money('settlement.confirm', 'a', id=cs, version=1, acceptFx=True)
+        self.money('fx.save', baseCurrency='JPY', quoteCurrency='VND', rate='200', sourceLabel='New rate')
+        st_after = next(s for s in self.view('a', view='settlements') if s['id'] == cs)
+        self.assertEqual((st_after['fxRate'], st_after['receivedAmount'], st_after['fxSource']),
+                         ('170', '169900', 'Old agreed'))
+
+    def test_m07_review_fixes_receipt_unlink_and_single_reversal(self):
+        # M07-NEW-01: Editor cannot unlink owner's private M02 receipt via API.
+        media_id = self.query(
+            f"SELECT app_internal.register_media(repeat('a',64),'{key()}','hoa-don-rieng.jpg','image/jpeg','media','{key()}',123,repeat('1',64));"
+        )
+        exp = self.money('expense.create', title='Bill with receipt', amount='500000', currency='VND',
+                         spentOn='2026-12-26', splitMethod='equal',
+                         payments=[dict(accountId=self.a, amount='500000')],
+                         participants=[dict(accountId=self.a), dict(accountId=self.b)])
+        self.money('expense.receipt.link', id=exp, version=1, mediaId=media_id)
+        self.money('expense.grant', id=exp, version=2, recipient=self.b, space=self.space, role='editor')
+        # Partner B (editor) cannot read the private receipt, so unlinking MUST fail.
+        self.deny(self.money, 'expense.receipt.unlink', 'b', id=exp, version=3)
+        self.assertEqual(self.view('a', view='expenses', id=exp)[0]['receipt']['id'], media_id)
+        # Owner A CAN unlink the receipt cleanly.
+        self.money('expense.receipt.unlink', 'a', id=exp, version=3)
+        self.assertIsNone(self.view('a', view='expenses', id=exp)[0]['receipt'])
+
+        # M07-NEW-02: Only one pending or confirmed reversal is allowed per confirmed fund movement.
+        f = self.money('fund.create', title='Single Rev Fund', target='5000000', opening='1000000', currency='VND')
+        self.act(f, 'grant', space=self.space, recipient=self.b, role='editor')
+        self.act(f, 'propose', 'a', kind='contribution', currency='VND', amount='1000000', reason='Góp 1')
+        m1 = self.fund(f, 'b')['movements'][0]['id']
+        self.act(f, 'confirm', 'b', movement=m1)
+        self.act(f, 'propose', 'a', kind='contribution', currency='VND', amount='1000000', reason='Góp 2')
+        m2 = next(m['id'] for m in self.fund(f, 'b')['movements'] if m['decision'] == 'pending')
+        self.act(f, 'confirm', 'b', movement=m2)
+        self.assertEqual(self.fund(f)['balance'], '3000000')
+        # Concurrent double reversal attempt for m1 -> ONLY ONE succeeds.
+        with ThreadPoolExecutor(2) as pool:
+            results = [pool.submit(self.act, f, 'correct_movement', 'a', movement=m1, reason='Sai số') for _ in range(2)]
+        self.assertEqual(sum(r.exception() is None for r in results), 1)
+        rev = next(m['id'] for m in self.fund(f, 'b')['movements'] if m['reversesMovementId'] == m1)
+        self.act(f, 'confirm', 'b', movement=rev)
+        self.assertEqual(self.fund(f)['balance'], '2000000')
+        # Attempting a second reversal after confirmation MUST also be rejected.
+        self.deny(self.act, f, 'correct_movement', 'a', movement=m1, reason='Thử đảo lại')
+        self.assertEqual(self.fund(f)['balance'], '2000000')

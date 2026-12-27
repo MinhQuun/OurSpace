@@ -1,6 +1,6 @@
 # Stage 10 · M07 Budget & Savings
 
-**IN_PROGRESS** · [Ma trận nghiệm thu](../ReviewFindings/Stage-10-P0-Gap-Audit.md) · Bắt đầu trên nền `f3bedf2ca27795d5f5dc6ea1e69823869d6e1a6a` (Stage 09 chờ duy nhất `OS-6B1VD9`). Chỉ dùng dữ liệu synthetic/local. Dừng tại Stage 10.
+**DONE** · [Ma trận nghiệm thu](../ReviewFindings/Stage-10-P0-Gap-Audit.md) · **10/10 nhóm P0, 11/11 task `done`, 12/12 Golden Datasets PASS.** Source CI cuối (10.11): `6beba65c0dd5401a13eb6dc3b380fff042684016` (`M07 Independent Reviewer` **`ACCEPT`**, **[Quality #793](https://github.com/MinhQuun/OurSpace/actions/runs/52064710207) PASS cả 3 job**). `OP-03` & `OP-04` đã chốt theo ủy quyền PO (27/12/2026). Stage 09 (`OS-6B1VD9`) = **`DONE`**. Chỉ dùng dữ liệu synthetic/local. Dừng tại Stage 10.
 
 ## 10.00 · Khảo sát, phạm vi và chính sách
 
@@ -131,4 +131,83 @@ OS-PMFGKG, OS-83TC50, OS-38GJQH · Migration `0365_budget_savings_shared_budget_
 - PostgreSQL `python -X utf8 scripts/integration_db.py -k test_m07_shared_budget -k test_m07_fund_contributors -k test_m07_gs08 -k test_m07_planning -k test_m07_savings_m06`: **5/5 PASS** (66,322 s), gồm `BR-M07-39` ngân sách chung + thu hồi quyền `pendingIds`, `AC-M07-54` vượt mục tiêu, `AC-M07-57` đóng góp A/B, `AC-M07-60` lưu trữ quỹ giữ lịch sử và `EX-M07-38` chặn xóa quỹ có biến động.
 - Playwright desktop + mobile trên `ourspace_m07_1008a`: `npx playwright test --config playwright.media.config.ts e2e/budget-savings/budgets-recurring-fx.spec.ts e2e/budget-savings/savings.spec.ts e2e/bucket-list/recovery.spec.ts --project=desktop --project=mobile --reporter=list`: **18/18 PASS** (9 desktop + 9 mobile, 54,1 s, 0 fail, 0 skip).
 - Xác nhận [Quality #791](https://github.com/MinhQuun/OurSpace/actions/runs/52040645846) (cho SHA 10.05 `22e017bb`) đã **PASS cả 3 job** (`postgres` 30m 54s, `application` 23m 39s, `verify` 3s, tổng 31m 3s). Chưa chạy review độc lập và chưa chạy Quality cho `10.06–10.08`.
-- Tiếp theo: 10.09 kiểm kê các dòng `"Chưa xác minh"` còn lại trong ma trận, sau đó review độc lập M07 và dispatch Quality cuối.
+- Commit `f54c2cb5845ac61761c5e41f5d159aa428dedc50` · 10.08. Rà `git log -1 --format=%B`, D.1.2, 14 tệp, không phát hiện secrets.
+- **PUSHED** · `git rev-parse HEAD` và `git ls-remote --heads origin master` cùng trả `f54c2cb5845ac61761c5e41f5d159aa428dedc50`.
+- Tiếp theo: 10.09 bổ sung kiểm thử tường minh cho các dòng `"Chưa xác minh"` còn lại trong ma trận, sau đó review độc lập M07 và dispatch Quality cuối.
+
+## 10.09 · Đóng khoảng trống kiểm thử ma trận M07 · 27/12/2026
+
+OS-QGNCJR · Chỉ bổ sung kiểm thử tích hợp PostgreSQL `test_m07_categories_duplicates_fx_immutability_and_non_cascade` trong `scripts/integration_cases/budget_savings.py` (không đổi source/migration). Kiểm chứng tường minh:
+- `FN-16`: `category.create`/`rename`/`remap`/`archive`, từ chối nhãn rỗng, từ chối sửa danh mục built-in hoặc của partner.
+- `BR-M07-15`: `expense.void` và `expense.trash` không xóa dây chuyền Visit (M03) hay Trip (M04).
+- `EX-M07-47`: 2 phiên A/B sửa Split cùng version — chỉ 1 thắng, bên còn lại nhận `stale version`.
+- `BR-M07-20`, `EX-M07-21`, `EX-M07-12`, `BR-M07-69`: tách `payments` vs `allocations`; 2 settlement trùng ngày/tiền trả `duplicateWarning=true` mà không tự gộp; chặn đổi payer sau khi đã có settlement (`conflict: adjustment required`); ghi nhận `app_internal.audit_events`.
+- `EX-M07-42`: cập nhật snapshot tỷ giá `fx.save` không làm thay đổi settlement khác tiền tệ đã xác nhận.
+- Kiểm thử: `python -m py_compile scripts/integration_cases/budget_savings.py` **PASS**; `python -X utf8 scripts/integration_db.py -k test_m07_categories_duplicates_fx_immutability_and_non_cascade`: **1/1 PASS** (11,725 s). Không còn dòng `"Chưa xác minh"` nào trong [ma trận](../ReviewFindings/Stage-10-P0-Gap-Audit.md).
+- Commit `5f1ecc48b35290b0b614eb41b355c5f0d1e6f3e7` · 10.09. Rà `git log -1 --format=%B`, D.1.2, 4 tệp, không phát hiện secrets.
+- **PUSHED** · `git rev-parse HEAD` và `git ls-remote --heads origin master` cùng trả `5f1ecc48b35290b0b614eb41b355c5f0d1e6f3e7`.
+- Tiếp theo: Review độc lập chỉ đọc M07 (`M07 Independent Reviewer`) trên `f3bedf2c..5f1ecc48`, sau đó dispatch Quality gates cuối với timer 30 phút.
+
+## 10.10 · Sửa phát hiện review độc lập (`M07-NEW-01`, `M07-NEW-02`, `M07-NEW-05`, `M07-NEW-06`) · 27/12/2026
+
+OS-QGNCJR, OS-38GJQH, OS-83TC50 · `M07 Independent Reviewer` (`f3bedf2c..5f1ecc48`) xác nhận **`REV-0080..0082` đều `VERIFIED_FIXED`**, **`OS-6B1VD9` = `ACCEPT`**, và yêu cầu sửa 2 lỗi `MEDIUM` chặn P0 (`M07-NEW-01`, `M07-NEW-02`) cùng 4 lưu ý `LOW` (`M07-NEW-03..06`).
+
+- **Migration `0366_budget_savings_review_fixes.sql`**:
+  - `M07-NEW-01`: bọc `budget_savings.change_expense` chặn `expense.receipt.unlink` khi caller không có quyền đọc `receipt_media_id`.
+  - `M07-NEW-02`: thêm partial unique index `movements_single_reversal` trên `(reverses_movement_id) WHERE decision IN ('pending','confirmed')` và guard trong `budget_savings.change_fund` (`fund.correct_movement`, `fund.confirm`), trả `conflict: movement already reversed`.
+  - `M07-NEW-05`: khóa `account_platform.resources FOR UPDATE` trước khi gọi `change_settlement_0363` ở `settlement.create` khi có `expenseId`.
+  - `M07-NEW-06`: hiển thị `adjusted` trong `FundCard` (`src/modules/budget-savings/workspace.tsx`) khi khác `"0"`.
+- **Kiểm thử local**:
+  - Migration `0366` fresh `ourspace_m07_1010a`: **367** mục (4,20 s); nâng cấp từ `ourspace_m07_1008a`: **366 → 367** mục, giữ nguyên **38** tài khoản (2,11 s).
+  - `npm run lint`: **PASS**; `npm run typecheck`: **PASS**; `npm test`: **400/400** (68 tệp); `npm run test:requirements`: **18/18**; `npm run build`: **PASS** (138 routes, tổng 43 s).
+  - PostgreSQL: `test_m07_review_fixes_receipt_unlink_and_single_reversal` **1/1 PASS** (9,392 s) + 4/4 hồi quy (`test_m07_expenses_payers`, `test_m07_fund_contributors`, `test_m07_outstanding_and_frozen_cutoff`, `test_m07_savings_m06` PASS).
+  - Playwright desktop + mobile (`savings.spec.ts`, `expenses-splits.spec.ts`) trên `ourspace_m07_1010a`: **10/10 PASS** (26,2 s, 0 fail, 0 skip).
+- Commit `43ef16ac0e81430a31058a00b500c807d744376c` · 10.10. Rà `git log -1 --format=%B`, D.1.2, 7 tệp, không phát hiện secrets.
+- **PUSHED** · `git rev-parse HEAD` và `git ls-remote --heads origin master` cùng trả `43ef16ac0e81430a31058a00b500c807d744376c`.
+- **`M07 Independent Reviewer` xác minh lại `43ef16ac` (`0366`)**: **`REV-0080..0082` và `M07-NEW-01/02/05/06` đều `VERIFIED_FIXED`**; **`OS-6B1VD9` = `ACCEPT`**; **Stage 10 / M07 = `ACCEPT`** (0 `CRITICAL`, 0 `HIGH`, 0 `MEDIUM` chặn P0; còn `M07-NEW-03/04` mức `LOW`).
+- **[Quality #792](https://github.com/MinhQuun/OurSpace/actions/runs/52050660507)**: **PASS cả 3 job** trên exact `master` SHA `43ef16ac0e81430a31058a00b500c807d744376c` (tổng **22m 19s**):
+  - [postgres](https://github.com/MinhQuun/OurSpace/actions/runs/52050660507/job/160940695565): **PASS** (22m 11s) — toàn bộ `npm run test:db` + M08 Secret Surprise.
+  - [application](https://github.com/MinhQuun/OurSpace/actions/runs/52050660507/job/160940695212): **PASS** (20m 16s) — lint, typecheck, Vitest **400/400** (68/68 tệp), requirements, recovery artifact, `audit_repository.py`, `npm audit`, build, general E2E, M05/M01 recovery, Photobook/Diary/Calendar/Food/Travel/Bucket List + Budget & Savings desktop/mobile E2E, `test:database` **8/8**, `test:auth-env`, `test:auth` **17/17**, `test:auth-http`.
+  - [verify](https://github.com/MinhQuun/OurSpace/actions/runs/52050660507/job/160948046372): **PASS** (2s).
+- **Chốt trạng thái (27/12/2026)**:
+  - **Stage 09 / `OS-6B1VD9` = `DONE`** (15/15 task, 8/8 P0, S01–S08 PASS).
+  - **Stage 10 / M07 = `DONE`** (**11/11 task `done`**, **10/10 nhóm P0**, **12/12 GS PASS**, 0 `CRITICAL`/`HIGH`/`MEDIUM` chặn P0). `OP-03` & `OP-04` đã chốt chính thức theo ủy quyền PO ngày 27/12/2026 (bên dưới). Commit tài liệu tổng kết cuối chỉ cập nhật Docs/Knowns; source SHA đã kiểm thử và chạy Quality #792 là `43ef16ac0e81430a31058a00b500c807d744376c`.
+
+## Chính sách `OP-03` & `OP-04` đã chốt (PO ủy quyền 27/12/2026)
+
+Áp dụng đúng hành vi *fail-closed*, chính xác thập phân và đồng thuận tường minh đã triển khai ở `0358..0366`, được `M07 Independent Reviewer` **`ACCEPT`** và **[Quality #792](https://github.com/MinhQuun/OurSpace/actions/runs/52050660507) PASS** trên `43ef16ac`:
+
+- **`OP-03` (RESOLVED — khóa chặt sau 30 ngày / `closed` / `deleted`):** Trong cửa sổ 30 ngày `Frozen`/`Disconnecting`, chỉ cho phép đối soát các nghĩa vụ đã `Confirmed` trước Frozen theo allowlist `DEC-03`, kiểm ACL sống và ghi audit (`0360`, `0363`). Khi hết 30 ngày (`closed`) hoặc tài khoản `deleted`, chặn toàn bộ thao tác đối soát chung và xuất phạm vi `shared` (*fail-closed*); mỗi tài khoản chỉ còn quyền đọc/xuất dữ liệu `personal` thuộc sở hữu riêng.
+- **`OP-04` (RESOLVED — minor units chính xác, chọn tường minh phần dư, FX thủ công nghiêm ngặt):** Thang minor units cố định theo tiền tệ (`0` cho `VND`/`JPY`/`KRW`, `2` cho `USD`/`EUR`/khác; PostgreSQL `numeric` + TypeScript `BigInt`, không dùng floating point). Khi chia không hết (vd `101.001 VND / 2`), **không tự gán phần dư** — hiển thị xem trước và bắt buộc chọn tường minh `remainderAssignee` (`50.501 + 50.500 = 101.001`). Chuyển đổi FX chỉ dùng snapshot thủ công đã xác nhận (`rate`, `effectiveDate`, `sourceLabel`); thiếu FX hoặc phát sinh phần dư lẻ minor unit thì không tự làm tròn (`fxIncomplete=true`, `convertedTotal=null`, trả chi tiết `conversions` & `residues`). Đối soát khác tiền tệ bắt buộc đồng thuận hai bên với `fxRemainder=0` và khớp tuyệt đối `amount * fxRate = receivedAmount + fxFee`.
+
+## 10.11 · Kiểm quyền sau khi đóng cặp hoặc xóa tài khoản · 27/12/2026
+
+- Trên source `43ef16ac`, HEAD tài liệu `afd8b3db`, đối chiếu [Quality #792](https://github.com/MinhQuun/OurSpace/actions/runs/52050660507) attempt 1. PostgreSQL 217/217 (1.288,226 s), gồm 32 bài M07 và 12/12 GS. M06 và M07 Playwright 68/68 (3,4 phút). Đối chiếu lại local trên DB mới `ourspace_m07_1010verify` (367 migration), build 15,002 s, M07 và hồi quy M03–06 desktop/mobile 48/48 (2,2 phút).
+- Kiểm tra riêng AC-M07-42 bằng Playwright. Locator ban đầu không tìm thấy nhãn lồng trong select. Dùng vai trò combobox, 2/2 đạt (8,3 s). Cùng khoản 600.000 qua Trip, Activity và Booking, hoàn 100.000, còn 500.000. Tách đúng chuyến khác 400.000, tải lại vẫn đúng, B không thấy dữ liệu riêng.
+- Phát hiện REV-0083 sau Quality #792. Mở lại OS-38GJQH, OS-ZTMY8Q và OS-QGNCJR để kiểm tra OP-03 tại DB, API và giao diện. Chính sách đã được ghi nhận tại `afd8b3db`.
+- Migration `0367_budget_savings_live_pair_acl.sql` giữ kiểm tra quyền M10 cho các module khác, kiểm tra bổ sung cho M07 theo trạng thái cặp và hai thành viên, thời điểm xác nhận, cổng xuất và việc gửi lại lệnh. Tab báo cáo không tự chuyển từ phạm vi chung đã mất quyền sang phạm vi riêng. Thêm `trip-report.spec.ts` cho AC-M07-42. Typecheck lần đầu báo sai kiểu thông điệp xác nhận trong bài mới, đã khai báo `op: string`. Build sau sửa đạt 13,344 s.
+- `python -X utf8 scripts/integration_db.py -k test_m07_op03 -k test_m07_outstanding -k test_m07_gs03 -k test_m07_fx_agreement -k test_m07_shared_budget -k test_m07_export` đạt 8/8 (146,443 s). `-k test_m07_draft_submit -k test_m07_expense_validation -k test_m07_edit_approval_party` đạt 3/3 (40,665 s). `npx playwright test --config playwright.media.config.ts e2e/budget-savings/trip-report.spec.ts e2e/budget-savings/reports-recovery.spec.ts --project=desktop --project=mobile --reporter=list` đạt 8/8 (25,2 s). Bản có sửa draft chạy 2 lần trên DB mới `ourspace_m07_1011d` (368 mục) và bản sao 0366 giữ 34/34 ID Expense (3,938 s).
+- Kiểm tra lại trên phạm vi Stage 10.11 tách biệt với Stage 11: `npx eslint src/modules/budget-savings/ e2e/budget-savings/ --max-warnings 0` PASS, `npm test` **400/400** (68 tệp), `npm run test:requirements` **18/18** (0,862 s), `py_compile` PASS.
+- `M07 Independent Reviewer` kết luận Stage 10.11 **`ACCEPT`** (`REV-0083`, `M07-NEW-03`, `M07-NEW-04` đều **`VERIFIED_FIXED`**, `AC-M07-42` đạt, 0 `CRITICAL`/`HIGH`/`MEDIUM`, 1 lưu ý `LOW` không chặn).
+- Commit source `6beba65c0dd5401a13eb6dc3b380fff042684016` · **PUSHED** (`17` file thuần Stage 10.11, `0` file Stage 11).
+- **[Quality #793](https://github.com/MinhQuun/OurSpace/actions/runs/52064710207)**: **PASS cả 3 job** trên exact `master` SHA `6beba65c0dd5401a13eb6dc3b380fff042684016` (tổng **28m 28s**):
+  - [postgres](https://github.com/MinhQuun/OurSpace/actions/runs/52064710207/job/160985549251): **PASS** (`28m 18s`).
+  - [application](https://github.com/MinhQuun/OurSpace/actions/runs/52064710207/job/160985549066): **PASS** (`25m 51s`; Vitest **68/68 tệp, 400/400 test**, `database` **8/8**, `auth` **17/17**, đầy đủ E2E desktop/mobile M01–M08).
+  - [verify](https://github.com/MinhQuun/OurSpace/actions/runs/52064710207/job/160994634132): **PASS** (`3s`).
+- **Stage 10 / M07 = `DONE`** (**11/11 task `done`**, **10/10 nhóm P0**, **12/12 GS PASS**, 0 finding chặn). Commit tài liệu cuối chỉ cập nhật Docs/Knowns; SHA đã chạy CI là `6beba65c0dd5401a13eb6dc3b380fff042684016`.
+
+### Đối chiếu nghiệm thu 10.11 trên source `6beba65c`
+
+[Quality #793, lần 1](https://github.com/MinhQuun/OurSpace/actions/runs/52064710207/attempts/1) chạy trên `6beba65c0dd5401a13eb6dc3b380fff042684016`. `6514de75aa0a1fea4f6a3fe54f50711945b1c57d` chỉ thay đổi tài liệu và Knowns. Không chạy lại CI cho phần tổng kết. Các thay đổi M08 ngoài phạm vi trong workspace không thuộc SHA nghiệm thu.
+
+| Phạm vi | Bằng chứng đối chiếu | Kết quả |
+|---|---|---|
+| [PostgreSQL](https://github.com/MinhQuun/OurSpace/actions/runs/52064710207/job/160985549251) | `npm run test:db`, gồm 24 bài nghiệp vụ M07 và 12 bài `test_m07_recovery_gs01..12` | 221/221 trong 1.650,050 s, 0 lỗi, 0 bỏ qua |
+| [Ứng dụng](https://github.com/MinhQuun/OurSpace/actions/runs/52064710207/job/160985549066) | Lint, typecheck, build, unit, requirements | Đạt, unit 400/400, requirements 18/18 trong 0,637 s |
+| M06 và M07 | Playwright với hai tài khoản trên desktop và mobile, gồm S04, S08, REV-0083, AC-M07-42 | 72/72 trong 5,7 phút, mỗi thiết bị 22 bài M06 và 14 bài M07 |
+| Hồi quy desktop và mobile | Food and Places, Travel and Trip Planner, Couple Calendar và Secret Surprise | 36/36 trong 1,1 phút, 24/24 trong 1,1 phút và 44/44 trong 2,8 phút |
+| [Xác nhận](https://github.com/MinhQuun/OurSpace/actions/runs/52064710207/job/160994634132) | Job verify kiểm tra cả hai job bắt buộc | Đạt trong 3 s |
+
+**Kiểm tra bổ sung ngoài CI** · Trên một DB synthetic riêng, áp dụng đúng 368 migration từ `git archive 6beba65c db/migrations` hai lần và xác minh với vai trò runtime thử nghiệm. A tạo hai khoản cùng danh mục, chia sẻ một khoản và không gian tiền với B. Sau khi B bị xóa, A đổi danh mục được cho khoản riêng, khoản chung vẫn giữ danh mục cũ. ID không gian không còn trong chi tiết quỹ. Tạo quỹ, khoản chi, ngân sách hoặc sửa ngân sách bằng ID không gian đã ẩn đều bị từ chối. Đạt 1/1 trong 13,571 s. Đây là lần đối chiếu riêng, không cộng vào 221 bài CI.
+
+Lượt Playwright local với `playwright.media.config.ts` trên `ourspace_m07_1011d` đạt 52/52 (26 desktop và 26 mobile, 3,2 phút). Một lượt unit local chạy đồng thời đã quá thời gian ở hai bài M02 về lưu trữ và HEIC (398/400). Bộ đầy đủ sau đó đạt 400/400 ở local theo nhật ký 10.11 và trên CI đúng SHA. Không thay đổi ngưỡng hoặc loại bỏ bài kiểm tra.

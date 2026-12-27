@@ -1,6 +1,6 @@
 # Stage 09 · M06 Bucket List & Goals
 
-**IN_PROGRESS · BLOCKED_BY_DEPENDENCY** · [Ma trận nghiệm thu](../ReviewFindings/Stage-09-P0-Gap-Audit.md) · 7/8 nhóm P0, 14/15 task hoàn tất. `OS-6B1VD9` chờ M07 Savings. Gate local và [Quality #790](https://github.com/MinhQuun/OurSpace/actions/runs/51967212895) đạt trên `e9aae0e4433c3dfc93111376e8ca6f1fdb3a5278` (09.08). Chỉ dùng dữ liệu synthetic, dừng tại Stage 09.
+**DONE** · [Ma trận nghiệm thu](../ReviewFindings/Stage-09-P0-Gap-Audit.md) · **8/8 nhóm P0, 15/15 task hoàn tất, S01–S08 PASS.** Phụ thuộc `OS-6B1VD9` (hợp đồng đọc Savings M07) đã hoàn tất và được `M07 Independent Reviewer` kết luận **`ACCEPT`** cùng **[Quality #792](https://github.com/MinhQuun/OurSpace/actions/runs/52050660507) PASS cả 3 job** trên `43ef16ac0e81430a31058a00b500c807d744376c`. Trước đó [Quality #790](https://github.com/MinhQuun/OurSpace/actions/runs/51967212895) đạt trên `e9aae0e4433c3dfc93111376e8ca6f1fdb3a5278` (09.08). Chỉ dùng dữ liệu synthetic.
 
 ## 09.00 · Bàn giao và phạm vi
 
@@ -121,8 +121,9 @@ Mốc bổ sung sau khi kiểm tra lại `6dbbe78e`. D10, D16, D19–D22, D24 ·
 - **Chưa DONE**. Hoàn tất 14/15 task. `OS-6B1VD9` đang `BLOCKED_BY_DEPENDENCY`. DB sau 0357 trong schema `budget_savings` chỉ có `expenses`, `expense_payments`, `expense_allocations`, `expense_sources`. Thiếu Savings Goal, giao dịch nạp/rút, target, confirmed balance, currency, trạng thái và thời điểm cập nhật theo ACL của M07 §9.6, UC-M07-17. BG-13 báo chưa liên kết. S04 và phần Savings của S08 chưa kiểm chứng. Không tạo số dư thứ hai hoặc bắt đầu Stage 10.
 - Commit tổng kết sau 09.08 chỉ cập nhật báo cáo và Knowns. Xem SHA bằng `git log -1 --format=%H -- Docs/BuildReports/Stage-09-Bucket-List-Goals.md`. Kết quả CI trên chỉ áp dụng cho mã đã kiểm tra.
 
-## Cập nhật sau Stage 10.01 (26/12/2026)
+## Cập nhật sau Stage 10.10 · Stage 09 `DONE` (27/12/2026)
 
-- Hợp đồng Savings Goal thật của M07 đã triển khai ở `db/migrations/0358_budget_savings_funds.sql` và `LinkedProgress` (`src/modules/budget-savings/linked-progress.tsx`). M06 chỉ đọc `fundId`, `target`, `balance`, `currency`, `state`, `updatedAt` theo ACL thời điểm đọc, không có cột balance/ledger riêng.
-- Bằng chứng local trên `ourspace_m07_1001a` (359 migration): PostgreSQL `test_m07_savings_m06_s04_s08_and_trip_links` PASS (S04 2/5M → góp 500k pending vẫn 2M → B confirm thành 2,5M → rút 300k còn 2,2M → đảo biến động → revoke ẩn sạch → S08 Trash/Restore giữ liên kết), 1 quỹ gắn 2 Goal không nhân đôi số dư; Playwright desktop + mobile `e2e/budget-savings/savings.spec.ts` **6/6 PASS** và `e2e/bucket-list/` **44/44 PASS**.
-- Chưa đóng `OS-6B1VD9` và chưa chuyển Stage 09 sang `DONE` cho đến khi có review độc lập và Quality CI PASS trên đúng SHA mới.
+- Hợp đồng Savings Goal thật của M07 triển khai ở `db/migrations/0358_budget_savings_funds.sql` (củng cố `M07-NEW-02` chống đảo 2 lần tại `0366_budget_savings_review_fixes.sql`) và `LinkedProgress` (`src/modules/budget-savings/linked-progress.tsx`). M06 chỉ đọc `fundId`, `target`, `balance`, `currency`, `state`, `updatedAt` theo ACL thời điểm đọc, không tạo balance/ledger thứ hai.
+- **`M07 Independent Reviewer`** đã rà độc lập `f3bedf2c..43ef16ac` và kết luận **`OS-6B1VD9` = `ACCEPT`** (`P0-M06-06`, `AC-M06-45..47`, S04, S08, revoke zero-leak, multi-goal không nhân đôi số dư).
+- **[Quality #792](https://github.com/MinhQuun/OurSpace/actions/runs/52050660507)** **PASS cả 3 job** trên exact `master` SHA `43ef16ac0e81430a31058a00b500c807d744376c` (`postgres` 22m 11s, `application` 20m 16s gồm Vitest 400/400 và E2E M06 + M07 desktop/mobile, `verify` 2s, tổng 22m 19s).
+- **`OS-6B1VD9` = `done`**, **Stage 09 = `DONE`** (**15/15 task**, **8/8 nhóm P0**, **S01–S08 PASS**). Commit tài liệu tổng kết tách biệt với source SHA `43ef16ac` đã chạy CI.

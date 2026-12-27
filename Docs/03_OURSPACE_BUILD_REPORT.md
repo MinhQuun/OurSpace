@@ -1,8 +1,8 @@
 # Our Space — Build Report Index
 
-**Stage 10 IN_PROGRESS** · M07 Budget & Savings · [Báo cáo](BuildReports/Stage-10-Budget-Savings.md) · [Ma trận M07](ReviewFindings/Stage-10-P0-Gap-Audit.md). [Quality #791](https://github.com/MinhQuun/OurSpace/actions/runs/52040645846) PASS cả 3 job trên `22e017bb` (10.05). 10.08 (`0365`) đạt local PG 5/5, Vitest 400/400, E2E desktop/mobile 18/18; chờ kiểm kê nốt 10.09, review độc lập và Quality cuối. OP-03/04 còn mở.
+**Stage 10 DONE** · M07 Budget & Savings · [Báo cáo](BuildReports/Stage-10-Budget-Savings.md) · [Ma trận M07](ReviewFindings/Stage-10-P0-Gap-Audit.md). **11/11 task `done`, 10/10 P0, 12/12 GS PASS.** `REV-0080..0083` & `M07-NEW-01..06` **`VERIFIED_FIXED`**. Source `6beba65c` (10.11): `M07 Independent Reviewer` **`ACCEPT`**, **[Quality #793](https://github.com/MinhQuun/OurSpace/actions/runs/52064710207) PASS cả 3 job** (`postgres` 28m 18s, `application` 25m 51s, `verify` 3s, tổng 28m 28s).
 
-**Stage 09 IN_PROGRESS (`OS-6B1VD9` đã có bằng chứng local M07 Savings 10.01; chờ review độc lập & Quality CI để chuyển DONE)** · [Bucket List & Goals](BuildReports/Stage-09-Bucket-List-Goals.md) · [Ma trận M06](ReviewFindings/Stage-09-P0-Gap-Audit.md). 7/8 P0 đạt đầy đủ, 14/15 task hoàn tất. `OS-6B1VD9` đã pass local S04/S08 trên `0358`. [Quality #790](https://github.com/MinhQuun/OurSpace/actions/runs/51967212895) đạt cả ba job trên `e9aae0e4`.
+**Stage 09 DONE** · [Bucket List & Goals](BuildReports/Stage-09-Bucket-List-Goals.md) · [Ma trận M06](ReviewFindings/Stage-09-P0-Gap-Audit.md). **8/8 P0, 15/15 task hoàn tất, S01–S08 PASS.** `OS-6B1VD9` đã **`done`** sau `M07 Independent Reviewer` **`ACCEPT`** và [Quality #792](https://github.com/MinhQuun/OurSpace/actions/runs/52050660507) PASS trên `43ef16ac`.
 
 **Stage 08 DONE** · M04 Travel & Trip Planner · [Quality #786](https://github.com/MinhQuun/OurSpace/actions/runs/51899962509) PASS trên source `937c402cb4f5780cbe0893ca0084665c2ff9b180`. 8/8 P0, 20 UC, 70 AC, 12/12 task done. [Báo cáo](BuildReports/Stage-08-Travel-Trip-Planner.md) · [Kiểm kê và kịch bản](ReviewFindings/Stage-08-P0-Gap-Audit.md).
 
@@ -35,8 +35,8 @@ Xem [báo cáo Stage 06](BuildReports/Stage-06-Couple-Calendar.md) để tra l�
 | 06 | DONE | M05 Couple Calendar · `bb6bb4c4189a7d5b310a0ec3b0f4db0601709183` · [Quality #776](https://github.com/MinhQuun/OurSpace/actions/runs/51544865055) passed. Local PostgreSQL 138/138, authenticated E2E 44/44. Knowns 22/22, findings 19/19 verified. | [Stage 06](BuildReports/Stage-06-Couple-Calendar.md) |
 | 07 | DONE | M03 · 13/13 Knowns tasks done; all 8 P0 families accepted. Quality #783 attempt 2 passed all 3 jobs on exact `master` SHA `9eab128b1cd001df3629e6d45acee97c90c09b27`; no Stage 07 finding remains open or pending review. [Kiểm kê P0](ReviewFindings/Stage-07-P0-Gap-Audit.md) | [Stage 07](BuildReports/Stage-07-Food-Places.md) |
 | 08 | DONE | M04 Travel & Trip Planner · 08.07 đã push `937c402c`, 34/34 E2E. [Quality #786](https://github.com/MinhQuun/OurSpace/actions/runs/51899962509) PASS cả 3 job. 12/12 task done. [Kiểm kê P0](ReviewFindings/Stage-08-P0-Gap-Audit.md) | [Stage 08](BuildReports/Stage-08-Travel-Trip-Planner.md) |
-| 09 | IN_PROGRESS | M06 · `OS-6B1VD9` đã có hợp đồng Savings M07 và đạt local S04/S08 (10.01); chờ review độc lập & Quality CI | [Stage 09](BuildReports/Stage-09-Bucket-List-Goals.md) |
-| 10 | IN_PROGRESS | M07 · Quality #791 PASS (`22e017bb`, 10.05). 10.08 (`0365`) verified local, chờ 10.09, review độc lập & Quality cuối | [Stage 10](BuildReports/Stage-10-Budget-Savings.md) |
+| 09 | DONE | M06 · 15/15 task done, 8/8 P0, S01–S08 PASS. `OS-6B1VD9` **`ACCEPT`** + [Quality #792](https://github.com/MinhQuun/OurSpace/actions/runs/52050660507) PASS (`43ef16ac`) | [Stage 09](BuildReports/Stage-09-Bucket-List-Goals.md) |
+| 10 | DONE | M07 · **11/11 task done, 10/10 P0, 12/12 GS PASS.** `REV-0083` + `M07-NEW-03/04` `VERIFIED_FIXED`. Review **`ACCEPT`** + [Quality #793](https://github.com/MinhQuun/OurSpace/actions/runs/52064710207) PASS (`6beba65c`) | [Stage 10](BuildReports/Stage-10-Budget-Savings.md) |
 | 11 | NOT_STARTED | M08  | Tạo file khi bắt đầu |
 | 12 | NOT_STARTED | M09  | Tạo file khi bắt đầu |
 | 13 | NOT_STARTED | Cross-module M10  | Tạo file khi bắt đầu |
