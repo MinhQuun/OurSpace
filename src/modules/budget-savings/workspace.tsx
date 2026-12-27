@@ -31,6 +31,8 @@ import {
   type MultiCurrencySummary,
   type RecurringRuleItem,
 } from "./planning/planning-panel";
+import { ReportsPanel, type RecoveryData } from "./reports/reports-panel";
+import type { LinkOptions } from "./expenses/expense-links";
 import { ProgressSummary } from "./progress";
 import styles from "./workspace.module.css";
 
@@ -38,29 +40,30 @@ export function MoneyWorkspace() {
   const [targetCurrency, setTargetCurrency] = useState("VND");
   const load = useCallback(
     () =>
-      readMoney<{
-        funds: Fund[];
-        spaces: MoneySpace[];
-        context: MoneyContext;
-        categories: MoneyCategory[];
-        expenses: ExpenseItem[];
-        balances: CurrencyBalance[];
-        settlements: SettlementItem[];
-        refunds: RefundItem[];
-        adjustments: AdjustmentItem[];
-        budgets: BudgetItem[];
-        recurring: RecurringRuleItem[];
-        fxSnapshots: FxSnapshotItem[];
-        multiSummary: MultiCurrencySummary;
-        trips: { id: string; title: string }[];
-      }>(
-        "?view=workspace&targetCurrency=" + encodeURIComponent(targetCurrency),
-      ),
+      readMoney<
+        RecoveryData &
+          LinkOptions & {
+            funds: Fund[];
+            spaces: MoneySpace[];
+            context: MoneyContext;
+            categories: MoneyCategory[];
+            expenses: ExpenseItem[];
+            balances: CurrencyBalance[];
+            settlements: SettlementItem[];
+            refunds: RefundItem[];
+            adjustments: AdjustmentItem[];
+            budgets: BudgetItem[];
+            recurring: RecurringRuleItem[];
+            fxSnapshots: FxSnapshotItem[];
+            multiSummary: MultiCurrencySummary;
+            trips: { id: string; title: string }[];
+          }
+      >("?view=workspace&targetCurrency=" + encodeURIComponent(targetCurrency)),
     [targetCurrency],
   );
   const { data, save, saved, busy, error, refresh } = useMoney(load);
   const [tab, setTab] = useState<
-    "savings" | "expenses" | "settlements" | "planning"
+    "savings" | "expenses" | "settlements" | "planning" | "reports"
   >("savings");
   const [filter, setFilter] = useState("");
   const [scope, setScope] = useState("");
@@ -114,6 +117,13 @@ export function MoneyWorkspace() {
         >
           Ngân sách, Định kỳ &amp; FX
         </button>
+        <button
+          type="button"
+          className={tab === "reports" ? styles.primary : undefined}
+          onClick={() => setTab("reports")}
+        >
+          Báo cáo &amp; Khôi phục
+        </button>
       </nav>
       <p>
         Tiền do bạn khai báo, không phải số dư ngân hàng. Mỗi lần góp, rút hoặc
@@ -122,10 +132,12 @@ export function MoneyWorkspace() {
       {error && <p role="alert">{error}</p>}
       {saved && <p role="status">Đã lưu</p>}
       <fieldset disabled={busy || !data}>
+        {tab === "reports" && data && <ReportsPanel data={data} save={save} />}
         {tab === "planning" && data && (
           <PlanningPanel
             categories={data.categories}
             budgets={data.budgets}
+            expenses={data.expenses}
             recurring={data.recurring}
             fxSnapshots={data.fxSnapshots}
             multiSummary={data.multiSummary}
@@ -151,6 +163,7 @@ export function MoneyWorkspace() {
         )}
         {tab === "expenses" && data && (
           <ExpensesPanel
+            options={data}
             context={data.context}
             categories={data.categories}
             expenses={data.expenses}

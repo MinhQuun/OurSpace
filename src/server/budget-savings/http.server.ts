@@ -1,3 +1,4 @@
+import { moneyCsv, type MoneyExport } from "./csv";
 import { type NextRequest, NextResponse } from "next/server";
 import { authRuntime } from "@/server/account-platform/auth-runtime.server";
 import { DatabaseUnavailableError } from "@/server/shared/database.server";
@@ -80,7 +81,21 @@ export async function moneyRequest(req: NextRequest) {
     if (!budget.allowed) return fail("limit", 429);
     if (!write) {
       const query = Object.fromEntries(req.nextUrl.searchParams);
-      return respond(await auth.money.execute(token, query));
+      const data = await auth.money.execute(token, query);
+      if (query.view !== "download") return respond(data);
+      const csv = query.format === "csv";
+      return new NextResponse(
+        csv ? moneyCsv(data as MoneyExport) : JSON.stringify(data),
+        {
+          headers: {
+            ...moneyHeaders(),
+            "Content-Type": csv
+              ? "text/csv; charset=utf-8"
+              : "application/json; charset=utf-8",
+            "Content-Disposition": `attachment; filename="ourspace-money.${csv ? "csv" : "json"}"`,
+          },
+        },
+      );
     }
     const body = await parseBody(req);
     if (!body) return fail("invalid_input", 400);

@@ -1,6 +1,8 @@
 "use client";
 
+import { ChangeForm, ChangeSummary, type ChangeFields } from "./change-form";
 import { useState } from "react";
+import { parseMinorUnits } from "../expenses/split";
 import { displayAmount } from "../model";
 import type { ExpenseItem, MoneyContext } from "../expenses/expenses-panel";
 import styles from "../workspace.module.css";
@@ -12,6 +14,7 @@ export type BalanceLine = {
   direction: "partner_owes_me" | "i_owe_partner";
   amount: string;
   netExpense: string;
+  remaining: string;
 };
 
 export type CurrencyBalance = {
@@ -54,7 +57,7 @@ export type SettlementItem = {
   fxEffectiveDate?: string | null;
 };
 
-export type RefundItem = {
+export type RefundItem = ChangeFields & {
   id: string;
   expenseId: string;
   amount: string;
@@ -66,7 +69,7 @@ export type RefundItem = {
   myPendingApproval: boolean;
 };
 
-export type AdjustmentItem = {
+export type AdjustmentItem = ChangeFields & {
   id: string;
   expenseId: string;
   deltaAmount: string;
@@ -113,13 +116,26 @@ export function SettlementsPanel({
   const [reverseReasons, setReverseReasons] = useState<Record<string, string>>(
     {},
   );
-  const [refundExp, setRefundExp] = useState("");
-  const [refundAmt, setRefundAmt] = useState("");
-  const [refundReason, setRefundReason] = useState("");
-  const [refundMyShare, setRefundMyShare] = useState("");
-  const [refundPartnerShare, setRefundPartnerShare] = useState("");
-
   const partner = context.partner;
+  const balance = balances.find((b) => b.currency === currency);
+  const owed =
+    balance?.direction === "i_owe_partner"
+      ? parseMinorUnits(balance.net.replace(/^-/, ""), currency)
+      : 0n;
+  const linked =
+    balance?.lines.filter((l) => l.remaining.startsWith("-")) ?? [];
+  const line = linked.find((l) => l.expenseId === expenseRef);
+  const outstanding =
+    !cross && expenseRef
+      ? parseMinorUnits(line?.remaining.replace(/^-/, "") ?? "0", currency)
+      : owed;
+  const entered = parseMinorUnits(amount, currency);
+  const overpay =
+    entered !== null &&
+    (owed === null ||
+      outstanding === null ||
+      entered > owed ||
+      entered > outstanding);
   const confirmedExpenses = expenses.filter((e) => e.status === "confirmed");
 
   return (
@@ -167,7 +183,9 @@ export function SettlementsPanel({
                 {l.direction === "partner_owes_me"
                   ? `${partner?.name ?? "Partner"} → Bạn`
                   : `Bạn → ${partner?.name ?? "Partner"}`}{" "}
-                {displayAmount(l.amount)} {b.currency}
+                {displayAmount(l.amount)} {b.currency} · Còn lại theo khoản{" "}
+                {displayAmount(l.remaining)} {b.currency} (dương là bạn được
+                nhận, chưa phân bổ đối soát chung)
               </p>
             ))}
           </details>
@@ -293,11 +311,13 @@ export function SettlementsPanel({
                   onChange={(e) => setExpenseRef(e.target.value)}
                 >
                   <option value="">Đối soát chung</option>
-                  {confirmedExpenses.map((ex) => (
-                    <option key={ex.id} value={ex.id}>
-                      {ex.title} ({displayAmount(ex.amount)} {ex.currency})
-                    </option>
-                  ))}
+                  {confirmedExpenses
+                    .filter((ex) => linked.some((l) => l.expenseId === ex.id))
+                    .map((ex) => (
+                      <option key={ex.id} value={ex.id}>
+                        {ex.title} ({displayAmount(ex.amount)} {ex.currency})
+                      </option>
+                    ))}
                 </select>
               </label>
             )}
@@ -309,7 +329,17 @@ export function SettlementsPanel({
                 maxLength={1000}
               />
             </label>
-            <button type="submit" className={styles.primary} disabled={busy}>
+            {overpay && (
+              <p role="alert">
+                Số tiền vượt phần nợ còn lại. Kiểm tra đồng tiền, khoản chi hoặc
+                số tiền đã nhập.
+              </p>
+            )}
+            <button
+              type="submit"
+              className={styles.primary}
+              disabled={busy || overpay}
+            >
               Gửi ghi nhận hoàn trả
             </button>
           </form>
@@ -390,6 +420,21 @@ export function SettlementsPanel({
               </button>
             </div>
           )}
+          {s.status === "disputed" && s.receiverMine && (
+            <button
+              type="button"
+              onClick={() =>
+                void save({
+                  op: "settlement.reject",
+                  id: s.id,
+                  version: s.version,
+                  reason: "Kết thúc tranh chấp, từ chối nhận",
+                })
+              }
+            >
+              Kết thúc tranh chấp và từ chối
+            </button>
+          )}
           {s.status === "pending" && s.senderMine && (
             <button
               type="button"
@@ -405,7 +450,7 @@ export function SettlementsPanel({
               Hủy ghi nhận chờ
             </button>
           )}
-          {s.status === "confirmed" && (
+          {s.status === "confirmed" && s.receiverMine && (
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -441,102 +486,22 @@ export function SettlementsPanel({
         </article>
       ))}
 
-      {confirmedExpenses.length > 0 && partner && (
-        <details className={styles.panel}>
-          <summary>Ghi nhận hoàn tiền nhà cung cấp (Refund)</summary>
-          <p>
-            Giữ nguyên khoản chi gốc và lịch sử đối soát cũ; phân bổ hoàn tiền
-            cần bên bị ảnh hưởng chấp thuận.
-          </p>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const allocs = [];
-              if (!/^0+([.]0+)?$/.test(refundMyShare.trim() || "0")) {
-                allocs.push({
-                  accountId: context.actorId,
-                  amount: refundMyShare,
-                });
-              }
-              if (!/^0+([.]0+)?$/.test(refundPartnerShare.trim() || "0")) {
-                allocs.push({
-                  accountId: partner.id,
-                  amount: refundPartnerShare,
-                });
-              }
-              if (
-                await save({
-                  op: "refund.create",
-                  expenseId: refundExp,
-                  amount: refundAmt,
-                  reason: refundReason,
-                  refundedTo: context.actorId,
-                  allocations: allocs,
-                })
-              ) {
-                setRefundAmt("");
-                setRefundReason("");
-                setRefundMyShare("");
-                setRefundPartnerShare("");
-              }
-            }}
-          >
-            <label>
-              Khoản chi gốc
-              <select
-                value={refundExp}
-                onChange={(e) => setRefundExp(e.target.value)}
-                required
-              >
-                <option value="">Chọn khoản chi</option>
-                {confirmedExpenses.map((ex) => (
-                  <option key={ex.id} value={ex.id}>
-                    {ex.title} ({displayAmount(ex.amount)} {ex.currency})
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Số tiền hoàn
-              <input
-                value={refundAmt}
-                onChange={(e) => setRefundAmt(e.target.value)}
-                inputMode="decimal"
-                required
-              />
-            </label>
-            <label>
-              Phần hoàn cho bạn
-              <input
-                value={refundMyShare}
-                onChange={(e) => setRefundMyShare(e.target.value)}
-                inputMode="decimal"
-              />
-            </label>
-            <label>
-              Phần hoàn cho {partner.name}
-              <input
-                value={refundPartnerShare}
-                onChange={(e) => setRefundPartnerShare(e.target.value)}
-                inputMode="decimal"
-              />
-            </label>
-            <label>
-              Lý do hoàn tiền
-              <input
-                value={refundReason}
-                onChange={(e) => setRefundReason(e.target.value)}
-                required
-                maxLength={500}
-              />
-            </label>
-            <button type="submit" className={styles.primary} disabled={busy}>
-              Gửi đề xuất hoàn tiền
-            </button>
-          </form>
-        </details>
+      {confirmedExpenses.some((e) => e.editable) && (
+        <>
+          <ChangeForm
+            expenses={confirmedExpenses}
+            context={context}
+            save={save}
+            refund
+          />
+          <ChangeForm
+            expenses={confirmedExpenses}
+            context={context}
+            save={save}
+            refund={false}
+          />
+        </>
       )}
-
       {refunds.length > 0 && (
         <>
           <h3>Hoàn tiền nhà cung cấp ({refunds.length})</h3>
@@ -548,6 +513,10 @@ export function SettlementsPanel({
               <p>
                 Ngày {rf.refundedOn} · {rf.reason}
               </p>
+              <ChangeSummary
+                row={rf}
+                title={expenses.find((e) => e.id === rf.expenseId)?.title}
+              />
               {rf.myPendingApproval && (
                 <div>
                   <button
@@ -592,6 +561,24 @@ export function SettlementsPanel({
               <p>
                 Ngày {adj.adjustedOn} · {adj.reason}
               </p>
+              <ChangeSummary
+                row={adj}
+                title={expenses.find((e) => e.id === adj.expenseId)?.title}
+              />
+              {adj.myPendingApproval && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void save({
+                      op: "adjustment.reject",
+                      id: adj.id,
+                      reason: "Không đồng ý điều chỉnh",
+                    })
+                  }
+                >
+                  Từ chối điều chỉnh
+                </button>
+              )}
               {adj.myPendingApproval && (
                 <button
                   type="button"

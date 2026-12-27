@@ -20,6 +20,7 @@ from places_integration import PlacesIntegrationTests
 from travel_integration import TravelIntegrationTests
 from integration_cases.bucket_list import BucketListTests
 from integration_cases.budget_savings import BudgetSavingsTests
+from integration_cases.budget_savings_recovery import MoneyRecoveryTests
 
 
 class MigrationIntegrationTests(

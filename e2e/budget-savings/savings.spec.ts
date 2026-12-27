@@ -145,3 +145,46 @@ test("M07 · mất phản hồi khi ghi và retry chỉ có một đề xuất",
     pair.other.request.get(endpoint).then((r) => r.json()),
   ).resolves.toEqual([]);
 });
+
+test("M07 · vượt mục tiêu, góp A/B, đổi mục tiêu và lưu trữ còn lịch sử", async ({
+  page,
+  pair,
+}) => {
+  const { other } = pair;
+  await create(page);
+  await page.getByText("Quyền và trạng thái").click();
+  await page.getByLabel("Quyền của Nam").selectOption("editor");
+  await click(page, "Chia sẻ với Nam");
+  async function contribute(from: Page, to: Page, value: string) {
+    await from.goto("/budget-savings");
+    await from.getByLabel("Số tiền (VND)").fill(value);
+    await click(from, "Gửi đề xuất");
+    await to.goto("/budget-savings");
+    await click(to, "Xác nhận");
+  }
+  await contribute(page, other, "1500000");
+  await contribute(other, page, "2500000");
+  await expect(page.getByText(/Tiến độ thực: 120%/)).toBeVisible();
+  await expect(page.getByText(/Bạn \(\+1\.500\.000/)).toContainText(
+    "Người đồng hành (+2.500.000",
+  );
+  await page
+    .getByRole("combobox", { name: "Biến động", exact: true })
+    .selectOption("target");
+  await page.getByLabel("Mục tiêu mới (VND)").fill("7500000");
+  await page.locator("article form input[name=reason]").first().fill("Gia hạn");
+  await click(page, "Gửi đề xuất");
+  await other.reload();
+  await expect(other.getByText("6.000.000 / 5.000.000 VND")).toBeVisible();
+  await click(other, "Xác nhận");
+  await page.reload();
+  await expect(page.getByText("6.000.000 / 7.500.000 VND")).toBeVisible();
+  await page.getByText("Quyền và trạng thái").click();
+  await click(page, "Lưu trữ quỹ");
+  await other.reload();
+  await expect(other.getByText(/80% · Đã lưu trữ/)).toBeVisible();
+  await expect(other.locator("article section")).toHaveCount(3);
+  await expect(other.getByRole("button", { name: "Gửi đề xuất" })).toHaveCount(
+    0,
+  );
+});

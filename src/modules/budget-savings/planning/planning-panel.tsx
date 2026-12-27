@@ -1,11 +1,17 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { displayAmount } from "../model";
-import type { MoneyCategory, MoneyContext } from "../expenses/expenses-panel";
+import type {
+  ExpenseItem,
+  MoneyCategory,
+  MoneyContext,
+} from "../expenses/expenses-panel";
 import styles from "../workspace.module.css";
 
 export type BudgetItem = {
+  shared: boolean;
   id: string;
   title: string;
   scope: string;
@@ -24,6 +30,7 @@ export type BudgetItem = {
   usagePercent: string;
   alertState: string;
   expenseCount: number;
+  expenseIds: string[];
   periodStart: string;
   periodEnd: string;
   status: string;
@@ -90,6 +97,7 @@ const alertLabels: Record<string, string> = {
 export function PlanningPanel({
   categories,
   budgets,
+  expenses,
   recurring,
   fxSnapshots,
   multiSummary,
@@ -102,6 +110,7 @@ export function PlanningPanel({
 }: {
   categories: MoneyCategory[];
   budgets: BudgetItem[];
+  expenses: ExpenseItem[];
   recurring: RecurringRuleItem[];
   fxSnapshots: FxSnapshotItem[];
   multiSummary: MultiCurrencySummary;
@@ -112,6 +121,11 @@ export function PlanningPanel({
   busy: boolean;
   save: (fields: Record<string, unknown>) => Promise<boolean>;
 }) {
+  const [budgetStatus, setBudgetStatus] = useState("");
+  const visibleBudgets = budgets.filter(
+    (b) => !budgetStatus || b.status === budgetStatus,
+  );
+  const byId = new Map(expenses.map((e) => [e.id, e]));
   const [editBudget, setEditBudget] = useState<BudgetItem>();
   const [trip, setTrip] = useState("");
   const [thresholds, setThresholds] = useState("80,100");
@@ -346,8 +360,20 @@ export function PlanningPanel({
         </form>
       </details>
 
-      <h3>Ngân sách ({budgets.length})</h3>
-      {budgets.map((b) => (
+      <h3>Ngân sách ({visibleBudgets.length})</h3>
+      <label>
+        Trạng thái ngân sách
+        <select
+          value={budgetStatus}
+          onChange={(event) => setBudgetStatus(event.target.value)}
+        >
+          <option value="">Tất cả</option>
+          <option value="active">Đang theo dõi</option>
+          <option value="closed">Đã chốt kỳ</option>
+          <option value="archived">Đã lưu trữ</option>
+        </select>
+      </label>
+      {visibleBudgets.map((b) => (
         <article key={b.id}>
           <header>
             <h2>{b.title}</h2>
@@ -372,6 +398,30 @@ export function PlanningPanel({
             Chờ duyệt {displayAmount(b.pendingAmount)} {b.currency} ·{" "}
             {b.timezone} · Ngưỡng {b.alertThresholds.join("% / ")}%
           </p>
+          <p>
+            {b.shared
+              ? "Ngân sách chung chỉ tính các khoản chi đã chia sẻ với nhau."
+              : "Ngân sách riêng tính các khoản bạn được xem."}
+          </p>
+          {b.owner && (
+            <Link href={`/account/permissions/${b.id}`}>
+              Quản lý quyền ngân sách
+            </Link>
+          )}
+          {b.expenseCount > 0 && (
+            <details>
+              <summary>Khoản chi đã xác nhận ({b.expenseCount})</summary>
+              {b.expenseIds.map((id) => {
+                const expense = byId.get(id);
+                return expense ? (
+                  <p key={id}>
+                    {expense.spentOn} · {expense.title} · Chi ròng{" "}
+                    {displayAmount(expense.netAmount)} {expense.currency}
+                  </p>
+                ) : null;
+              })}
+            </details>
+          )}
           {b.closedSnapshot && (
             <p>
               Khi chốt kỳ {displayAmount(b.closedSnapshot.actualNet)}{" "}
@@ -409,6 +459,21 @@ export function PlanningPanel({
               }
             >
               Chốt kỳ ngân sách
+            </button>
+          )}
+          {b.owner && b.status === "closed" && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void save({
+                  op: "budget.archive",
+                  id: b.id,
+                  version: b.version,
+                })
+              }
+            >
+              Lưu trữ ngân sách
             </button>
           )}
         </article>

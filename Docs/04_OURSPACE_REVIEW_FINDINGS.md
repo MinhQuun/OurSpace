@@ -2,7 +2,7 @@
 
 ## 27/12/2026 · Stage 10 đang triển khai
 
-[Ma trận M07](ReviewFindings/Stage-10-P0-Gap-Audit.md) · Chưa có kết luận review độc lập M07. Cần đối chiếu lại GS-02, GS-04, GS-11 và GS-12 với dữ liệu chính xác trước khi tính đủ 12 bộ. OP-03 và OP-04 còn mở. OS-6B1VD9 đã có kiểm thử local, chờ review và Quality.
+[Ma trận M07](ReviewFindings/Stage-10-P0-Gap-Audit.md) · Chưa có kết luận review độc lập M07. [REV-0080 đến REV-0082](ReviewFindings/History/2026-12-27.md) đã sửa tại 0363–0364, chờ review độc lập. Tổng chi liên module đạt 6/6 bài PostgreSQL. 10.05 đã đối chiếu 12/12 GS sau phục hồi PostgreSQL, gồm đúng số liệu GS-02, GS-04, GS-11 và GS-12. OP-03 và OP-04 còn mở. OS-6B1VD9 đã có kiểm thử local, chờ review và Quality.
 
 ## 26/12/2026 · Stage 09.08 · Kiểm thử bổ sung
 

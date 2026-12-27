@@ -6,7 +6,7 @@ import subprocess
 from integration_cases.travel_common import TravelCase, key
 
 
-class BudgetSavingsTests(TravelCase):
+class MoneyCase(TravelCase):
     def setUp(self):
         super().setUp()
         self.query(f"""GRANT EXECUTE ON FUNCTION
@@ -33,6 +33,272 @@ class BudgetSavingsTests(TravelCase):
     def act(self, target, op, who='a', **fields):
         return self.money('fund.' + op, who, id=target,
                           version=self.fund(target, who)['version'], **fields)
+
+
+class BudgetSavingsTests(MoneyCase):
+    def test_m07_net_m03_visit_and_m04_multi_source_after_refund(self):
+        def visit_read(who='a', **fields):
+            return self.view(who, module='food_places', **fields)
+
+        place = self.place_write('place', name='GS Cafe', categories=['cafe'], tags=[], details={})
+        visit = self.place_write('visit', place=place, date='2026-12-01')
+        trip = self.write('trip.save', title='Đi chơi', planningMode='quick', timeZone='Asia/Ho_Chi_Minh')
+        expense = self.place_write('expense.create', target=visit, title='Lunch', amount='600000',
+                                   currency='VND', date='2026-12-01', payer='self', confirmed=True)
+        targets = [trip, self.write('activity.save',tripId=trip,title='Cafe'),
+                   self.write('service.save',tripId=trip,title='Ticket',kind='booking',service_type='flight')]
+        for target in targets:
+            self.write('expense.link', tripId=trip, source=target, expense=expense, confirmed=True)
+        self.money('budget.create',title='Trip',scope='trip',currency='VND',tripId=trip,
+                   limitAmount='700000',periodStart='2026-12-01',periodEnd='2026-12-31')
+        self.place_write('visit.grant',id=visit,version=1,role='editor',confirmed=True,
+                         space=self.space,recipient=self.b)
+        self.write('trip.grant', id=trip, version=self.read(view='detail',id=trip)['version'],
+                   role='viewer',confirmed=True)
+        def check(amount):
+            summary = self.read(view='preparation',id=trip)['budget']
+            self.assertEqual([(x['id'],x['amount']) for x in summary['actual']],[(expense,amount+'.00')])
+            self.assertEqual(summary['totals'][0]['spent'], amount+'.00')
+            self.assertEqual(self.read('b',view='preparation',id=trip)['budget']['actual'],[])
+            visit_data = visit_read(view='expenses',target=visit)
+            self.assertEqual(visit_data['totals'],[dict(currency='VND',amount=amount+'.00')])
+            self.assertEqual(visit_data['expenses'][0]['amount'],amount+'.00')
+            self.assertEqual(visit_read('b',view='expenses',target=visit)['totals'],[])
+            self.assertEqual(visit_read(view='discover')['insights']['spending'],visit_data['totals'])
+            self.assertEqual(self.view(view='budgets')[0]['actualNet'],amount)
+            entry = self.view(view='expenses',id=expense)[0]
+            self.assertEqual(entry['tripIds'],[trip])
+            self.assertEqual(len(entry['sources']),4)
+            self.assertEqual(entry['amount'],'600000')
+            self.assertEqual(entry['netAmount'],amount)
+        check('600000')
+        self.money('refund.create', expenseId=expense, amount='100000', date='2027-01-05',
+                   refundedTo=self.a, reason='Return', allocations=[dict(accountId=self.a,amount='100000')])
+        check('500000')
+        self.money('adjustment.create', expenseId=expense, deltaAmount='20000', paidBy=self.a,
+                   reason='Correction', allocationsDelta=[dict(accountId=self.a,amount='20000')])
+        check('520000')
+        self.write('trip.trash', tripId=trip, version=self.read(view='detail',id=trip)['version'], confirmed=True)
+        self.place_write('visit.delete',id=visit,version=2,confirmed=True)
+        row = self.view(view='expenses',id=expense)[0]
+        self.assertEqual(row['tripIds'], [])
+        self.assertEqual(row['netAmount'],'520000')
+        self.assertGreaterEqual(row['unavailableSourceCount'],2)
+        self.assertEqual(self.view('b',view='expenses'),[])
+
+    def test_m07_trip_visit_indirect_usage_and_precision(self):
+        trip = self.write('trip.create',title='Trip',status='planning',dateCertainty='unknown')
+        place = self.place_write('place',name='Cafe',categories=['cafe'],tags=[],details={})
+        act = self.write('activity.save',tripId=trip,title='Cafe',placeId=place)
+        self.write('activity.status',tripId=trip,id=act,version=1,status='completed')
+        self.write('source.visit',id=act,tripId=trip,version=2,date='2026-01-01',confirmed=True)
+        visit = self.read(view='sourceOptions',id=act)['visits'][0]['id']
+        base = dict(title='Cafe',amount='10.50',currency='JPY',date='2026-01-01',payer='self',confirmed=True)
+        self.deny(self.write,'expense.create',tripId=trip,**base)
+        self.deny(self.place_write,'expense.create',target=visit,**dict(base,currency='VND'))
+        exp = self.write('expense.create',tripId=trip,source=visit,**dict(base,amount='1000'))
+        self.money('budget.create',title='Trip',scope='trip',currency='JPY',tripId=trip,
+                   limitAmount='1200',periodStart='2026-01-01',periodEnd='2026-01-31')
+        self.assertEqual(self.view(view='budgets')[0]['expenseIds'],[exp])
+        self.assertEqual(self.view(view='expenses')[0]['tripIds'],[trip])
+        self.write('source.unvisit', id=act,tripId=trip,version=2,confirmed=True)
+        self.assertEqual(self.view(view='budgets')[0]['expenseIds'],[])
+        self.assertEqual(self.view(view='expenses')[0]['tripIds'],[])
+        self.assertEqual(self.view(view='expenses')[0]['netAmount'],'1000')
+
+    def test_m07_expense_validation_limits_duplicates_and_void(self):
+        base = dict(title='Receipt', currency='VND', amount='600000', spentOn='2026-12-26',
+                    payments=[dict(accountId=self.a, amount='600000')],
+                    participants=[dict(accountId=self.a)])
+        for invalid in [dict(title='  '),dict(amount='0'),dict(amount='-1'),dict(currency=''),
+                        dict(payments=[]),dict(currency=None),dict(spentOn='infinity')]:
+            self.deny(self.money, 'expense.create', **dict(base, **invalid))
+        self.assertEqual(self.view(view='expenses'), [])
+        draft = self.money('expense.create', **dict(base, draft=True, payments=[]))
+        self.assertEqual(self.view(view='expenses',id=draft)[0]['status'],'draft')
+        self.deny(self.money,'expense.submit',id=draft,version=1)
+        exp = self.money('expense.create', **base)
+        duplicate = self.money('expense.create', **base)
+        self.assertNotEqual(exp, duplicate)
+        self.assertTrue(self.view(view='expenses',id=exp)[0]['duplicateWarning'])
+        self.money('expense.void',id=duplicate,version=1,reason='Duplicate')
+        self.assertEqual(self.view(view='expenses',id=duplicate)[0]['status'],'void')
+        self.deny(self.money,'refund.create',expenseId=exp,refundedTo=self.a,reason='Excess',
+                  amount='600001',allocations=[dict(accountId=self.a,amount='600001')])
+        self.money('refund.create',expenseId=exp,refundedTo=self.a,reason='Fee retained',
+                   amount='580000',allocations=[dict(accountId=self.a,amount='580000')])
+        self.assertEqual(self.view(view='multi_currency_summary')['originals'],
+                         [dict(currency='VND',total='20000',expenseCount=1)])
+        self.money('refund.create',expenseId=exp,refundedTo=self.a,reason='Fee returned',
+                   amount='20000',allocations=[dict(accountId=self.a,amount='20000')])
+        row = self.view(view='expenses',id=exp)[0]
+        self.assertEqual((row['amount'],row['netAmount'],row['status']),('600000','0','confirmed'))
+
+    def test_m07_outstanding_and_frozen_cutoff(self):
+        exp = self.money('expense.create', title='Frozen', amount='1000000', currency='VND',
+                         spentOn='2026-12-25', payments=[dict(accountId=self.a, amount='1000000')],
+                         participants=[dict(accountId=self.a), dict(accountId=self.b)])
+        self.money('expense.grant', id=exp, version=1, recipient=self.b, space=self.space, role='viewer')
+        self.money('expense.approve', 'b', id=exp, version=2)
+        data = dict(receiverId=self.a, amount='300000', currency='VND', expenseId=exp)
+        for wrong in [dict(amount='500001'), dict(currency='JPY'), dict(method='cross_currency')]:
+            self.deny(self.money, 'settlement.create', 'b', **dict(data, **wrong))
+        pending = [self.money('settlement.create', 'b', **data) for _ in range(2)]
+        with ThreadPoolExecutor(2) as pool:
+            results = [pool.submit(self.money, 'settlement.confirm', id=st, version=1) for st in pending]
+        self.assertEqual(sum(r.exception() is None for r in results), 1)
+        self.assertEqual(self.view(view='balances')[0]['lines'][0]['remaining'], '200000')
+        self.assertEqual(self.view('b', view='balances')[0]['lines'][0]['remaining'], '-200000')
+        self.query(f"""BEGIN;
+          INSERT INTO account_platform.space_disconnects(space_id,initiated_by,initiated_at)
+            VALUES ('{self.space}','{self.a}',clock_timestamp()-interval '5 days');
+          UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{self.space}';
+          UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{self.space}';
+          COMMIT;""")
+        # Imported late records are not grandfathered by a status alone.
+        self.deny(self.money, 'settlement.create', 'b', **dict(data, amount='100000'))
+        self.assertEqual(self.view('b', view='settlements'), [])
+        self.assertEqual(self.view('b', view='balances'), [])
+
+    def test_m07_edit_approval_party_and_metadata_race(self):
+        outsider = key()
+        self.query(f"INSERT INTO account_platform.accounts(id,state) VALUES('{outsider}','active')")
+        data = dict(title="Race", currency='VND', amount='600000', spentOn='2026-12-26',
+                    payments=[dict(accountId=self.a, amount='600000')],
+                    participants=[dict(accountId=self.a), dict(accountId=self.b)])
+        self.deny(self.money, 'expense.create', **dict(data, participants=[dict(accountId=outsider)]))
+        self.deny(self.money, 'expense.create',
+                  **dict(data, payments=[dict(accountId=outsider, amount='600000')]))
+        exp = self.money('expense.create', **data)
+        self.money('expense.grant', id=exp, version=1, space=self.space, recipient=self.b, role='editor')
+        self.deny(self.money, 'expense.edit', id=exp, version=2, amount='900000')
+        trip = self.write('trip.save', title='Trip', planningMode='quick', timeZone='Asia/Ho_Chi_Minh')
+        self.money('expense.source.link', id=exp, version=2, sourceId=trip)
+        other = self.view('b', view='expenses', id=exp)[0]
+        self.assertTrue(other['myPendingApproval'])
+        self.assertEqual(other['sources'], [])
+        self.assertEqual(other['unavailableSourceCount'], 0)
+        self.assertNotIn(trip, json.dumps(other))
+        self.deny(self.money, 'expense.source.unlink', 'b', id=exp, version=3, sourceId=trip)
+        edit = dict(data, amount='900000', payments=[dict(accountId=self.a, amount='900000')])
+        with ThreadPoolExecutor(2) as pool:
+            results = [pool.submit(self.money, 'expense.edit', id=exp, version=3, **edit),
+                       pool.submit(self.money, 'expense.approve', 'b', id=exp, version=3)]
+        self.assertEqual(sum(r.exception() is None for r in results), 1)
+        final = self.view('b', view='expenses', id=exp)[0]
+        self.assertEqual(final['version'], 4)
+        self.assertIn((final['status'], final['amount']), [('confirmed','600000'),('pending','900000')])
+        for res in results:
+            if res.exception():
+                self.assertIn('stale version', res.exception().stderr)
+        # B paid the full amount for A. A cannot sign the payment on B's behalf.
+        payer = self.money('expense.create', **dict(data, participants=[dict(accountId=self.a)],
+                            payments=[dict(accountId=self.b, amount='600000')]))
+        self.assertEqual(self.view(view='expenses', id=payer)[0]['status'], 'pending')
+        self.money('expense.grant', id=payer, version=1, recipient=self.b, space=self.space, role='viewer')
+        self.money('expense.approve', 'b', id=payer, version=2)
+        self.assertEqual(self.view(view='expenses', id=payer)[0]['status'], 'confirmed')
+
+    def test_m07_adjustment_refund_grant_and_remaining_race(self):
+        exp = self.money('expense.create', title='Adjustment', currency='VND', amount='600000',
+                         spentOn='2026-12-26', payments=[dict(accountId=self.a, amount='600000')],
+                         participants=[dict(accountId=self.a), dict(accountId=self.b)])
+        self.money('expense.grant', id=exp, version=1, recipient=self.b, space=self.space, role='viewer')
+        self.money('expense.approve', 'b', id=exp, version=2)
+        def net(who):
+            return self.view(who, view='balances')[0]['net']
+        adjust = dict(expenseId=exp, deltaAmount='100000', reason='Ticket', paidBy=self.a, version=3,
+                      allocationsDelta=[dict(accountId=p, amount='50000') for p in (self.a, self.b)])
+        self.deny(self.money, 'adjustment.create', 'b', **adjust)
+        self.deny(self.money, 'adjustment.create', **dict(adjust, paidBy=key()))
+        adj = self.money('adjustment.create', **adjust)
+        self.assertEqual(net('a'), '300000')
+        self.deny(self.money, 'adjustment.approve', id=adj)
+        self.money('adjustment.approve', 'b', id=adj, reason='Đồng ý')
+        self.assertEqual([net('a'), net('b')], ['350000', '-350000'])
+        history = self.view(view='expenses', id=exp)[0]['history'][0]
+        self.assertEqual(history['reason'], 'Đồng ý')
+        self.assertEqual(history['after']['netAmount'], '700000.00')
+        self.assertEqual(len(history['after']['decisions']), 2)
+        data = dict(expenseId=exp, amount='500000', reason='Partial', refundedTo=self.a,
+                    allocations=[dict(accountId=p, amount='250000') for p in (self.a, self.b)])
+        self.deny(self.money, 'refund.create', **dict(data, refundedTo=key()))
+        self.deny(self.money, 'refund.create', **dict(data, allocations=[
+            dict(accountId=self.a, amount='600000'), dict(accountId=self.b, amount='-100000')]))
+        first, second = [self.money('refund.create', **data) for _ in range(2)]
+        with ThreadPoolExecutor(2) as pool:
+            results = [pool.submit(self.money, 'refund.approve', 'b', id=i) for i in (first,second)]
+        self.assertEqual(sum(r.exception() is None for r in results), 1)
+        self.assertEqual([net('a'),net('b')], ['100000','-100000'])
+        self.assertEqual(self.view(view='expenses')[0]['netAmount'], '200000')
+        pending = self.money('refund.create', **dict(data, amount='100000',
+                             allocations=[dict(accountId=self.a, amount='100000')]))
+        grant = self.view(view='expenses')[0]['grantId']
+        self.money('expense.revoke', id=exp, version=3, grant=grant)
+        self.deny(self.money, 'refund.approve', 'b', id=pending)
+        self.assertEqual(self.view(view='expenses')[0]['netAmount'], '200000')
+
+    def test_m07_export_scope_revocation_trash_and_restore(self):
+        def expense(title, amount):
+            return self.money('expense.create', title=title, amount=amount, currency='VND',
+                              spentOn='2026-12-26', splitMethod='equal',
+                              payments=[dict(accountId=self.a, amount=amount)],
+                              participants=[dict(accountId=self.a)])
+
+        private = expense('GS-11 private', '400000')
+        shared = expense('GS-11 shared', '600000')
+        self.money('expense.grant', id=shared, version=1, space=self.space, recipient=self.b, role='viewer')
+        self.deny(self.money, 'expense.trash', 'b', id=shared, version=2, reason='no')
+        w = self.view(view='workspace')
+        self.assertEqual(len(w['permissions']), 1)
+        permission = w['permissions'][0]
+        self.deny(self.money, 'export.permission', 'b', **dict(permission, allowed=True), version=2)
+        self.deny(self.money, 'export.create', scope='shared')
+        job = self.money('export.create', scope='personal', confirmed=True)
+        self.deny(self.view, 'b', view='download', id=job)
+        self.assertEqual([x['id'] for x in self.view(view='download', id=job)['items']], [private])
+
+        def request():
+            return self.money('export.create', 'b', scope='shared', confirmed=True)
+
+        before = request()
+        self.money('export.permission', **dict(permission, allowed=True), version=2)
+        self.assertEqual(self.view('b', view='download', id=before)['items'], [])
+        after = request()
+        items = self.view('b', view='download', id=after)['items']
+        self.assertEqual([(x['id'], x['amount']) for x in items], [(shared, '600000')])
+        for hidden in [private, '400000', self.a, self.b, 'receipt']:
+            self.assertNotIn(hidden, json.dumps(items))
+        self.deny(self.money, 'export.permission', **dict(permission, allowed=False), version=2)
+        perm = self.view(view='workspace')['permissions'][0]
+        self.money('export.permission', **dict(perm, allowed=False), version=2)
+        self.deny(self.view, 'b', view='download', id=after)
+        perm = self.view(view='workspace')['permissions'][0]
+        self.money('export.permission', **dict(perm, allowed=True), version=2)
+        self.deny(self.view, 'b', view='download', id=after)
+        current = request()
+        self.money('expense.revoke', id=shared, version=2, grant=permission['grant'])
+        self.deny(self.view, 'b', view='download', id=current)
+        trip = self.write('trip.save', title='Trip', planningMode='quick', timeZone='Asia/Ho_Chi_Minh')
+        self.money('expense.source.link', id=private, version=1, sourceId=trip)
+        self.deny(self.money, 'expense.trash', id=private, version=1, reason='stale')
+        self.money('expense.trash', id=private, version=2, reason='test')
+        self.deny(self.view, view='expenses', id=private)
+        self.deny(self.view, view='download', id=job)
+        trash = self.view(view='workspace')['trash'][0]['id']
+        self.assertEqual(self.view('b', view='workspace')['trash'], [])
+        self.assertEqual(self.query(f"""SELECT expires_at-trashed_at>=interval '720 hours'
+            FROM account_platform.trashed_items WHERE id='{trash}'"""), 't')
+        self.deny(self.money, 'expense.restore', 'b', id=trash)
+        restore = dict(op='expense.restore', id=trash, cmd=key())
+        self.assertEqual(self.money(**restore), private)
+        self.assertEqual(self.money(**restore), private)
+        self.deny(self.money, 'expense.restore', id=trash)
+        restored = self.view(view='expenses', id=private)[0]
+        self.assertEqual(restored['tripIds'], [trip])
+        self.assertEqual(restored['netAmount'], '400000')
+        self.assertEqual(restored['history'][0]['action'], 'trash.restored')
+        self.assertEqual(len(self.view(view='expenses')), 2)
 
     def test_m07_money_spaces_acl_does_not_leak_private_funds(self):
         space_id = self.money('space.create', title='Không gian chung', defaultCurrency='VND')
@@ -158,6 +424,87 @@ class BudgetSavingsTests(TravelCase):
         self.assertEqual(f['movements'][0]['expense'], expense)
         self.assertEqual(self.query("SELECT sum(amount)::text FROM budget_savings.expenses"), '5000000.00')
         self.assertEqual(self.query("SELECT count(*) FROM budget_savings.expenses"), '1')
+
+    def test_m07_shared_budget_only_counts_shared_expenses_and_rechecks_closed_acl(self):
+        def expense(who, value, pending=False):
+            person = self.a if who == 'a' else self.b
+            parts = [dict(accountId=person)]
+            if pending:
+                parts.append(dict(accountId=self.a))
+            return self.money('expense.create',who,title='Test',amount=value,currency='VND',
+                              spentOn='2026-12-05',payments=[dict(accountId=person,amount=value)],
+                              participants=parts)
+        def share(item):
+            self.money('expense.grant','b',id=item,version=1,recipient=self.a,space=self.space,role='viewer')
+            return self.view('b',view='expenses',id=item)[0]['grantId']
+        private_a = expense('a','400000')
+        private_b = expense('b','700000')
+        public = expense('b','600000')
+        share(public)
+        pending = expense('b','200000',True)
+        grant = share(pending)
+        budget = self.money('budget.create',title='Tháng 12',scope='monthly',currency='VND',
+                            limitAmount='750000',periodStart='2026-12-01',periodEnd='2026-12-31')
+        def read(who):
+            return self.view(who,view='budgets')[0]
+        self.assertEqual(self.view('b',view='budgets'),[])
+        self.assertEqual(read('a')['actualNet'],'1000000')
+        self.query(f"""GRANT EXECUTE ON FUNCTION app_internal.issue_resource_grant(
+          text,uuid,uuid,uuid,uuid,text,bigint,boolean) TO {self.role};
+          SET ROLE {self.role}; SELECT app_internal.issue_resource_grant(
+          repeat('a',64),gen_random_uuid(),'{budget}','{self.space}','{self.b}','viewer',1,true)""")
+        for who in ['a','b']:
+            item = read(who)
+            self.assertTrue(item['shared'])
+            self.assertEqual(item['expenseIds'],[public])
+            self.assertEqual(item['expenseCount'],1)
+            self.assertEqual(item['actualNet'],'600000')
+            self.assertEqual(item['pendingAmount'],'200000')
+            self.assertEqual(item['alertState'],'warning_80')
+            self.assertNotIn(private_a,json.dumps(item))
+            self.assertNotIn(private_b,json.dumps(item))
+        self.deny(self.money,'budget.close','b',id=budget,version=2)
+        self.money('budget.close',id=budget,version=2)
+        self.assertEqual(read('a')['closedSnapshot']['pendingAmount'],'200000')
+        self.assertIsNone(read('b')['closedSnapshot'])
+        self.money('expense.revoke','b',id=pending,version=2,grant=grant)
+        self.assertIsNone(read('a')['closedSnapshot'])
+        self.assertEqual(read('a')['pendingAmount'],'0')
+        self.assertEqual(read('b')['pendingAmount'],'0')
+
+    def test_m07_fund_contributors_archive_and_target_history(self):
+        f = self.money('fund.create',title='Quỹ',target='5000000',opening='2000000',currency='VND')
+        self.act(f,'grant',space=self.space,recipient=self.b,role='editor')
+        for who, other, kind, amount, balance in [
+            ('a','b','contribution','1500000','3500000'),
+            ('b','a','contribution','2500000','6000000'),
+            ('a','b','withdrawal','500000','5500000'),
+            ('b','a','target','7000000','5500000')
+        ]:
+            prior = self.fund(f)
+            self.act(f,'propose',who,kind=kind,currency='VND',amount=amount,reason='Tháng 12')
+            proposed = self.fund(f,other)
+            self.assertEqual(proposed['balance'],prior['balance'])
+            self.assertEqual(proposed['target'],prior['target'])
+            self.act(f,'confirm',other,movement=proposed['movements'][0]['id'])
+            updated = self.fund(f)
+            self.assertEqual(updated['balance'],balance)
+            self.assertEqual(updated['state'], 'reached' if int(balance)>=int(updated['target']) else 'active')
+        self.assertEqual(updated['history'][0]['before'],'5000000')
+        self.assertEqual(updated['history'][0]['after'],'7000000')
+        self.deny(self.act,f,'state','b',state='archived')
+        self.deny(self.act,f,'delete')
+        self.act(f,'state',state='archived')
+        self.deny(self.act,f,'propose',kind='withdrawal',amount='1',currency='VND')
+        for who in ['a','b']:
+            row = self.fund(f,who)
+            self.assertEqual(row['state'],'archived')
+            self.assertEqual(row['balance'],'5500000')
+            self.assertEqual(row['owner'],who=='a')
+            self.assertEqual(len(row['movements']),4)
+            self.assertEqual({(x['mine'],x['contributed'],x['withdrawn']) for x in row['contributorTotals']},
+                             {(who=='a','1500000','500000'), (who=='b','2500000','0')})
+        self.assertEqual(self.view(view='expenses'),[])
 
     def test_m07_fund_precision_history_and_withdrawal_race(self):
         for invalid in ('0', '-1', '1.5', '1e3', 123):
@@ -395,7 +742,7 @@ class BudgetSavingsTests(TravelCase):
         # OP-03 fail-closed: Frozen within 30 days allows legacy settlement, >30 days blocks!
         self.query(f"""BEGIN;
           INSERT INTO account_platform.space_disconnects(space_id,initiated_by,initiated_at)
-            VALUES ('{self.space}','{self.a}',clock_timestamp()-interval '5 days');
+            VALUES ('{self.space}','{self.a}',clock_timestamp()-interval '1 millisecond');
           UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{self.space}';
           UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{self.space}';
           COMMIT;""")

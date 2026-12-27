@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { ExpenseLinks, type LinkOptions } from "./expense-links";
+import { useMemo, useRef, useState } from "react";
 import { displayAmount, states, type MoneySpace } from "../model";
 import { computeExactSplit, type SplitMethod } from "./split";
 import styles from "../workspace.module.css";
@@ -44,11 +45,16 @@ export type ExpenseItem = {
   netAmount: string;
   currency: string;
   spentOn: string;
+  tripIds: string[];
   status: string;
   notes: string;
   spaceId: string | null;
   categoryId: string | null;
   categoryLabel: string | null;
+  splitConfig: {
+    participants?: { accountId: string; value?: string }[];
+    remainderAssignee?: string;
+  };
   splitMethod: SplitMethod;
   version: number;
   updatedAt: string;
@@ -91,6 +97,7 @@ const splitLabels: Record<SplitMethod, string> = {
 };
 
 export function ExpensesPanel({
+  options,
   context,
   categories,
   expenses,
@@ -98,6 +105,7 @@ export function ExpensesPanel({
   busy,
   save,
 }: {
+  options: LinkOptions;
   context: MoneyContext;
   categories: MoneyCategory[];
   expenses: ExpenseItem[];
@@ -105,6 +113,9 @@ export function ExpensesPanel({
   busy: boolean;
   save: (fields: Record<string, unknown>) => Promise<boolean>;
 }) {
+  const [grantEditor, setGrantEditor] = useState<Record<string, boolean>>({});
+  const formRef = useRef<HTMLDetailsElement>(null);
+  const [editing, setEditing] = useState<{ id: string; version: number }>();
   const [title, setTitle] = useState("");
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState("VND");
@@ -161,8 +172,45 @@ export function ExpensesPanel({
       (!currencyFilter || e.currency === currencyFilter),
   );
 
+  function edit(item?: ExpenseItem) {
+    setEditing(item ? { id: item.id, version: item.version } : undefined);
+    setAmount(item?.amount ?? "");
+    setCurrency(item?.currency ?? "VND");
+    setTitle(item?.title ?? "");
+    setSpentOn(item?.spentOn ?? new Date().toISOString().slice(0, 10));
+    setNotes(item?.notes ?? "");
+    setSpaceId(item?.spaceId ?? "");
+    setCategoryId(item?.categoryId ?? "");
+    setSplitMethod(item?.splitMethod ?? "equal");
+    setIncludePartner(
+      !!item && [...item.payments, ...item.allocations].some((p) => !p.mine),
+    );
+    setMyPaid(item ? (item.payments.find((p) => p.mine)?.amount ?? "0") : "");
+    setPartnerPaid(item?.payments.find((p) => !p.mine)?.amount ?? "0");
+    setMySplitVal(
+      item?.splitConfig?.participants?.find(
+        (p) => p.accountId === context.actorId,
+      )?.value ?? "",
+    );
+    setPartnerSplitVal(
+      item?.splitConfig?.participants?.find((p) => p.accountId === partner?.id)
+        ?.value ?? "",
+    );
+    setRemainderAssignee(item?.splitConfig?.remainderAssignee ?? "");
+  }
+  const stale =
+    editing &&
+    !expenses.some(
+      (e) => e.id === editing.id && e.version === editing.version && e.editable,
+    );
+  if (
+    editing &&
+    !expenses.some((item) => item.id === editing.id && item.editable)
+  ) {
+    edit();
+  }
   async function submitExpense(draft: boolean) {
-    const effectiveMyPaid = myPaid.trim() || amount.trim();
+    const effectiveMyPaid = (includePartner && myPaid.trim()) || amount.trim();
     const payments = /^0+([.]0+)?$/.test(effectiveMyPaid)
       ? []
       : [{ accountId: context.actorId, amount: effectiveMyPaid }];
@@ -174,12 +222,13 @@ export function ExpensesPanel({
       payments.push({ accountId: partner.id, amount: partnerPaid.trim() });
     }
     const ok = await save({
-      op: "expense.create",
+      op: editing ? "expense.edit" : "expense.create",
+      ...editing,
       title,
       amount,
       currency,
       spentOn,
-      categoryId: categoryId || undefined,
+      categoryId: editing ? categoryId : categoryId || undefined,
       spaceId: spaceId || undefined,
       notes,
       splitMethod,
@@ -192,6 +241,7 @@ export function ExpensesPanel({
       draft,
     });
     if (ok) {
+      if (editing) edit();
       setTitle("");
       setAmount("");
       setMyPaid("");
@@ -205,8 +255,18 @@ export function ExpensesPanel({
 
   return (
     <section aria-label="Chi tiêu và chia tiền">
-      <details className={styles.create}>
-        <summary>Thêm khoản chi mới</summary>
+      <details ref={formRef} className={styles.create}>
+        <summary>{editing ? "Sửa khoản chi" : "Thêm khoản chi mới"}</summary>
+        {editing && (
+          <button type="button" onClick={() => edit()}>
+            Dừng sửa
+          </button>
+        )}
+        {stale && (
+          <p role="alert">
+            Phiên bản hoặc quyền đã thay đổi. Mở lại khoản chi để tiếp tục.
+          </p>
+        )}
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -412,7 +472,7 @@ export function ExpensesPanel({
           <div>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || !!stale}
               onClick={() => void submitExpense(true)}
             >
               Lưu nháp
@@ -422,12 +482,17 @@ export function ExpensesPanel({
               className={styles.primary}
               disabled={
                 busy ||
+                !!stale ||
                 (includePartner &&
                   (!!splitPreview?.error ||
                     !!splitPreview?.needsRemainderChoice))
               }
             >
-              {includePartner ? "Tạo & chờ xác nhận" : "Xác nhận khoản chi"}
+              {editing
+                ? "Lưu thay đổi khoản chi"
+                : includePartner
+                  ? "Tạo & chờ xác nhận"
+                  : "Xác nhận khoản chi"}
             </button>
           </div>
         </form>
@@ -506,6 +571,25 @@ export function ExpensesPanel({
             {e.categoryLabel ? ` · ${e.categoryLabel}` : ""} ·{" "}
             {splitLabels[e.splitMethod]}
           </p>
+          {e.editable &&
+            ["pending", "rejected", "draft"].includes(e.status) && (
+              <button
+                type="button"
+                onClick={() => {
+                  edit(e);
+                  if (formRef.current) {
+                    formRef.current.open = true;
+                    formRef.current.scrollIntoView({ block: "start" });
+                  }
+                }}
+              >
+                Sửa khoản chi
+              </button>
+            )}
+          <p>
+            Chi ròng · {displayAmount(e.netAmount)} {e.currency}
+          </p>
+          <ExpenseLinks options={options} expense={e} save={save} />
           {e.duplicateWarning && (
             <p role="note">
               Cảnh báo: có khoản chi khác cùng tên, ngày và số tiền. Kiểm tra
@@ -545,6 +629,21 @@ export function ExpensesPanel({
             </p>
           )}
           {e.owner && e.partner && (
+            <label>
+              <input
+                type="checkbox"
+                checked={grantEditor[e.id] ?? false}
+                onChange={(event) =>
+                  setGrantEditor({
+                    ...grantEditor,
+                    [e.id]: event.target.checked,
+                  })
+                }
+              />
+              Cho phép sửa bản nháp và liên kết
+            </label>
+          )}
+          {e.owner && e.partner && (
             <button
               type="button"
               disabled={busy}
@@ -555,7 +654,7 @@ export function ExpensesPanel({
                   version: e.version,
                   recipient: e.partner?.recipient,
                   space: e.partner?.space,
-                  role: "viewer",
+                  role: grantEditor[e.id] ? "editor" : "viewer",
                 })
               }
             >

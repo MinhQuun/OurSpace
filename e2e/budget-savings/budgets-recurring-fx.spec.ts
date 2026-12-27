@@ -44,6 +44,18 @@ test("GS-08 & Budgets & Recurring · cảnh báo không chặn chi và không c�
   await page.getByRole("button", { name: "Ngân sách, Định kỳ & FX" }).click();
   await expect(page.getByText(/10\.000 JPY/)).toBeVisible();
   await expect(page.getByText(/Vượt 100% hạn mức/)).toBeVisible();
+  await page.getByText("Khoản chi đã xác nhận (1)").click();
+  await expect(page.getByText(/Xăng xe · Chi ròng 1\.000\.000 VND/)).toBeVisible();
+  await page.getByRole("button",{name:"Sửa ngân sách"}).click();
+  await page.getByLabel("Hạn mức").fill("1000000");
+  await post(page,"Lưu ngân sách");
+  await expect(page.getByText(/Đã dùng 1\.000\.000 \/ 1\.000\.000 VND/)).toBeVisible();
+  await post(page,"Chốt kỳ ngân sách");
+  await post(page,"Lưu trữ ngân sách");
+  await page.getByLabel("Trạng thái ngân sách").selectOption("active");
+  await expect(page.getByRole("heading",{name:"Tháng 12"})).toHaveCount(0);
+  await page.getByLabel("Trạng thái ngân sách").selectOption("archived");
+  await expect(page.getByText(/Khi chốt kỳ 1\.000\.000 VND/)).toBeVisible();
   await expect(page.getByText(/Thiếu tỷ giá cho/)).toBeVisible();
   const summary = await pair.other.request.get(
     endpoint + "?view=multi_currency_summary&targetCurrency=VND",
@@ -116,4 +128,50 @@ test("Đối soát JPY sang VND cần người nhận xác nhận cả tỷ giá
   await expect(page.getByText(/Thực nhận 339900 VND/)).toBeVisible();
   await post(page, "Đồng ý tỷ giá, phí và xác nhận đã nhận");
   await expect(page.getByText(/Nam cần hoàn bạn 3\.000 JPY/)).toBeVisible();
+});
+
+test("M07 · cấp và thu hồi quyền xem ngân sách qua M10", async ({
+  page,
+  pair,
+}) => {
+  const { other } = pair;
+  const open = async (p: Page) => {
+    await p.goto("/budget-savings");
+    await p.getByRole("button", { name: "Ngân sách, Định kỳ & FX" }).click();
+    await expect(
+      p.getByRole("heading", { name: /Ngân sách \(/ }),
+    ).toBeVisible();
+  };
+  await open(page);
+  await page.locator("summary", { hasText: "Tạo ngân sách mới" }).click();
+  await page.getByLabel("Tên ngân sách").fill("Chi chung");
+  await page.getByLabel("Hạn mức").fill("750000");
+  await page.getByLabel("Tháng ngân sách").fill("2026-12");
+  await post(page, "Tạo ngân sách");
+  await open(other);
+  await expect(other.getByText("Chi chung")).toHaveCount(0);
+  await page.getByRole("link", { name: "Quản lý quyền ngân sách" }).click();
+  const viewer = page.getByRole("group", {
+    name: "Cấp quyền Người xem cho Nam",
+  });
+  await viewer
+    .getByLabel(
+      "Tôi xác nhận chia sẻ nội dung với người này theo vai trò đã chọn.",
+    )
+    .check();
+  await viewer.getByRole("button", { name: "Cấp quyền", exact: true }).click();
+  const revoke = page.getByRole("button", {
+    name: "Thu hồi quyền",
+    exact: true,
+  });
+  await expect(revoke).toBeVisible();
+  await open(other);
+  await expect(other.getByText("Chi chung")).toBeVisible();
+  await expect(other.getByText(/Ngân sách chung chỉ tính/)).toBeVisible();
+  await expect(
+    other.getByRole("button", { name: "Sửa ngân sách" }),
+  ).toHaveCount(0);
+  await page.getByLabel("Tôi xác nhận thu hồi quyền này.").check();
+  await revoke.click();
+  await expect(other.getByText("Chi chung")).toHaveCount(0, { timeout: 12000 });
 });
