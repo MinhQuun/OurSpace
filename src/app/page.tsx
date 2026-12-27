@@ -78,6 +78,7 @@ function SignedInHome({
           <Link href="/account/couple">Hồ sơ chung</Link>
           <Link href="/photobooks">Photobook</Link>
           <Link href="/diary">Nhật ký</Link>
+          <Link href="/special-moments">Khoảnh khắc của chúng mình</Link>
           <Link href="/places">Địa điểm và hẹn hò</Link>
           <Link href="/trips">Du lịch và hành trình</Link>
           <Link href="/budget-savings">Ngân sách và tiết kiệm</Link>

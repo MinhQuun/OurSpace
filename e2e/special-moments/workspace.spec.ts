@@ -1,0 +1,250 @@
+import { expect, test } from "@playwright/test";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { Pool } from "pg";
+import { moveClock } from "./clock";
+
+test("Special Moments workspace supports shared moments, letters, sealed capsule and D35 explicit reconnect", async ({ browser, page, context }) => {
+  test.setTimeout(150000);
+  const db = new Pool({
+    host: "127.0.0.1", port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 2,
+  });
+  const accounts = [randomUUID(), randomUUID()];
+  const sessions = [randomUUID(), randomUUID()];
+  const tokens = accounts.map(() => randomBytes(32).toString("base64url"));
+  const hashes = tokens.map((token) => createHash("sha256").update(token).digest("hex"));
+  const partner = await browser.newContext({ viewport: page.viewportSize()!, baseURL: "http://127.0.0.1:3103" });
+  const partnerPage = await partner.newPage();
+  const origin = "http://127.0.0.1:3103";
+  const suffix = randomUUID().slice(0, 8);
+  const momentTitle = `Khoảnh khắc E2E ${suffix}`;
+  const collectionTitle = `Bộ sưu tập E2E ${suffix}`;
+  const milestoneTitle = `Dấu mốc E2E ${suffix}`;
+  const letterTitle = `Thư E2E ${suffix}`;
+  const letterBody = `Nội dung thư riêng tư ${suffix}`;
+  const capsuleTitle = `Hộp thời gian E2E ${suffix}`;
+  const capsuleItem = `Ghi chú tương lai ${suffix}`;
+  const invitation = randomUUID(), space = randomUUID();
+  let capsuleId = "";
+  try {
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')", accounts);
+    for (let index = 0; index < 2; index++) {
+      await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        [sessions[index], accounts[index], hashes[index]]);
+      await [context, partner][index].addCookies([{
+        name: "ourspace_session", value: `${sessions[index]}:${tokens[index]}`, url: origin,
+        httpOnly: true, sameSite: "Lax",
+      }]);
+    }
+    await db.query("BEGIN");
+    await db.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+      [invitation, accounts[0], randomBytes(32).toString("hex")]);
+    await db.query("UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+      [invitation, accounts[1]]);
+    await db.query("UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+    await db.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
+    await db.query("INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, ...accounts]);
+    await db.query("COMMIT");
+
+    // Shared Moment + perspective from both accounts.
+    await page.goto("/special-moments");
+    await expect(page.getByRole("heading", { name: "Khoảnh khắc của chúng mình" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Mục Special Moments" })).toBeVisible();
+    await page.getByLabel("Tiêu đề").fill(momentTitle);
+    await page.getByLabel("Nội dung").fill("Một kỷ niệm dùng chung trong E2E.");
+    await page.getByLabel("Chia sẻ với người ấy").check();
+    await page.getByRole("button", { name: "Lưu khoảnh khắc" }).click();
+    await expect(page.getByRole("status")).toContainText("Đã lưu khoảnh khắc.");
+    await expect(page.locator("article", { hasText: momentTitle }).first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+    await partnerPage.goto("/special-moments");
+    const partnerMoment = partnerPage.locator("article", { hasText: momentTitle }).first();
+    await expect(partnerMoment).toBeVisible();
+    await partnerMoment.getByRole("button", { name: "Góc nhìn" }).click();
+    await partnerMoment.getByLabel("Góc nhìn của tôi").fill("Cảm nhận của người ấy.");
+    await partnerMoment.getByRole("button", { name: "Lưu góc nhìn" }).click();
+    await expect(partnerMoment.getByText("Góc nhìn (1)")).toBeVisible();
+    await expect(partnerMoment.getByText("Cảm nhận của người ấy.")).toBeVisible();
+
+    await page.reload();
+    const authorMoment = page.locator("article", { hasText: momentTitle }).first();
+    await authorMoment.getByRole("button", { name: "Góc nhìn" }).click();
+    await expect(authorMoment.getByText("Cảm nhận của người ấy.")).toBeVisible();
+    const momentId = (await db.query<{ id: string }>("SELECT id FROM special_moments.moments WHERE owner_id=$1 AND title=$2",
+      [accounts[0], momentTitle])).rows[0].id;
+
+    // Collection membership only shows moments the viewer can read.
+    await page.getByRole("button", { name: "Bộ sưu tập" }).click();
+    await page.getByLabel("Tên").fill(collectionTitle);
+    await page.getByLabel("Mô tả").fill("Những chuyến đi của hai đứa.");
+    await page.getByLabel("Chia sẻ", { exact: true }).check();
+    await page.getByRole("button", { name: "Tạo bộ sưu tập" }).click();
+    const collectionArticle = page.locator("article", { hasText: collectionTitle }).first();
+    await expect(collectionArticle).toBeVisible();
+    await collectionArticle.getByRole("button", { name: "Xem" }).click();
+    await collectionArticle.getByLabel("Chọn khoảnh khắc").selectOption(momentId);
+    await collectionArticle.getByRole("button", { name: "Thêm", exact: true }).click();
+    await expect(collectionArticle.locator("p", { hasText: momentTitle })).toBeVisible();
+
+    await page.getByRole("button", { name: "Dấu mốc" }).click();
+    await page.getByLabel("Tên", { exact: true }).fill(milestoneTitle);
+    await page.getByLabel("Chia sẻ", { exact: true }).check();
+    await page.getByRole("button", { name: "Lưu dấu mốc" }).click();
+    await expect(page.getByRole("status")).toContainText("Đã lưu dấu mốc.");
+    await expect(page.locator("article", { hasText: milestoneTitle }).first()).toBeVisible();
+
+    // Scheduled Letter stays unread until delivery, then recipient opens it.
+    await page.getByRole("button", { name: "Thư tình" }).click();
+    await page.getByLabel("Tiêu đề").fill(letterTitle);
+    await page.getByLabel("Nội dung").fill(letterBody);
+    await page.getByRole("button", { name: "Lưu nháp" }).click();
+    const draftArticle = page.locator("article", { hasText: letterTitle }).first();
+    await expect(draftArticle).toBeVisible();
+    await draftArticle.getByRole("button", { name: "Sửa nháp" }).click();
+    await page.getByLabel("Mã người nhận").fill(accounts[1]);
+    await page.getByRole("button", { name: "Lên lịch", exact: true }).click();
+    await expect(page.getByRole("status")).toContainText("Đã lên lịch gửi thư.");
+    const pendingLetters = await partner.request.get(`${origin}/api/special-moments/letters`);
+    expect(pendingLetters.status()).toBe(200);
+    expect(JSON.stringify(await pendingLetters.json())).not.toContain(letterTitle);
+    expect(JSON.stringify(await pendingLetters.json())).not.toContain(letterBody);
+    const letterId = (await db.query<{ id: string }>("SELECT id FROM special_moments.love_letters WHERE author_id=$1 AND title=$2",
+      [accounts[0], letterTitle])).rows[0].id;
+    await db.query("UPDATE special_moments.love_letters SET scheduled_at=clock_timestamp()-interval '1 second' WHERE id=$1", [letterId]);
+    const processed = await context.request.post(`${origin}/api/special-moments/letters`, { headers: { origin }, data: { action: "process" } });
+    expect(processed.status()).toBe(200);
+    await partnerPage.reload();
+    await partnerPage.getByRole("button", { name: "Thư tình" }).click();
+    const deliveredArticle = partnerPage.locator("article", { hasText: letterTitle }).first();
+    await expect(deliveredArticle).toBeVisible();
+    await deliveredArticle.getByRole("button", { name: "Mở thư" }).click();
+    await expect(partnerPage.getByRole("status")).toContainText("Đã mở thư.");
+    await expect(deliveredArticle.getByText(letterBody, { exact: true })).toBeVisible();
+
+    // Capsule builder: draft, item, recipients, confirm, seal snapshot.
+    const unlockAt = new Date(Date.now() + 3600000).toISOString();
+    await page.getByRole("button", { name: "Hộp thời gian" }).click();
+    await page.getByLabel("Tiêu đề").fill(capsuleTitle);
+    await page.getByLabel("Mở lúc").fill(unlockAt);
+    await page.getByRole("button", { name: "Tạo bản nháp" }).click();
+    const capsuleCard = page.locator("article", { hasText: capsuleTitle }).first();
+    await expect(capsuleCard).toBeVisible();
+    await capsuleCard.getByRole("button", { name: "Quản lý" }).click();
+    await page.getByLabel("Nội dung mục hộp thời gian").fill(capsuleItem);
+    await page.getByRole("button", { name: "Thêm mục", exact: true }).click();
+    await expect(page.getByText(capsuleItem, { exact: true })).toBeVisible();
+    await page.getByLabel("Mã người nhận").fill(accounts[1]);
+    await page.getByRole("button", { name: /Đặt người nhận/ }).click();
+    await expect(page.getByRole("status")).toContainText("Đã đặt người nhận.");
+    await page.getByRole("button", { name: "Xác nhận phiên bản" }).click();
+    await expect(page.getByRole("status")).toContainText("Đã xác nhận phiên bản hiện tại.");
+    await page.getByRole("button", { name: "Niêm phong" }).click();
+    await expect(page.getByRole("status")).toContainText("Đã niêm phong hộp thời gian.");
+    await expect(page.getByRole("heading", { name: new RegExp(`${capsuleTitle}.*sealed`) })).toBeVisible();
+    capsuleId = (await db.query<{ id: string }>("SELECT id FROM special_moments.time_capsules WHERE owner_id=$1 AND title=$2",
+      [accounts[0], capsuleTitle])).rows[0].id;
+    expect((await db.query("SELECT count(*)::int AS count FROM special_moments.time_capsule_snapshots WHERE capsule_id=$1 AND length(sha256)=64",
+      [capsuleId])).rows[0].count).toBe(1);
+    expect((await (await partner.request.get(`${origin}/api/special-moments/capsules`)).json())).toEqual({ capsules: [] });
+
+    // D35: Disconnect pauses unlock; only two explicit consents reconnect.
+    await db.query("UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id=$1", [space]);
+    await db.query("INSERT INTO account_platform.space_disconnects(space_id,initiated_by) VALUES ($1,$2)", [space, accounts[0]]);
+    await db.query("UPDATE account_platform.couple_spaces SET state='frozen' WHERE id=$1", [space]);
+    await moveClock(db, "after");
+    expect((await (await partner.request.get(`${origin}/api/special-moments/capsules`)).json())).toEqual({ capsules: [] });
+    await partnerPage.clock.setFixedTime(new Date("2100-01-01T00:00:00Z"));
+    await partnerPage.goto(`/special-moments/capsules/${capsuleId}`);
+    await expect(partnerPage.getByRole("heading", { name: "Khoảnh khắc hiện không khả dụng" })).toBeVisible();
+
+    // The M10 pairing creates a fresh Space. It grants no M08 entitlement.
+    const nextSpace = randomUUID(), nextInvitation = randomUUID();
+    await db.query("BEGIN");
+    await db.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+      [nextInvitation, accounts[0], randomBytes(32).toString("hex")]);
+    await db.query("UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+      [nextInvitation, accounts[1]]);
+    await db.query("UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [nextInvitation]);
+    await db.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [nextSpace, nextInvitation]);
+    await db.query("INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [nextSpace, ...accounts]);
+    await db.query("COMMIT");
+    const reconnect = origin + "/api/special-moments/reconnect";
+    expect((await (await partner.request.get(reconnect)).json()).pending).toEqual([]);
+    expect(await (await partner.request.get(origin + "/api/special-moments/capsules")).json()).toEqual({ capsules: [] });
+    const pending = (await (await context.request.get(reconnect)).json()).pending;
+    expect(pending).toMatchObject([{ id: capsuleId, target_space: nextSpace, confirmed: false }]);
+    const consent = {
+      action: "consent", commandId: randomUUID(), id: capsuleId,
+      revision: Number(pending[0].revision), spaceId: nextSpace, confirmed: true,
+    };
+    const forbidden = await partner.request.post(reconnect, {
+      headers: { origin }, data: consent,
+    });
+    expect(forbidden.status()).toBe(403);
+    expect((await (await partner.request.get(origin + "/api/special-moments/capsules")).json()).capsules).toHaveLength(0);
+    const accepted = await context.request.post(reconnect, { headers: { origin }, data: consent });
+    expect(accepted.status(), await accepted.text()).toBe(200);
+    expect(await accepted.json()).toMatchObject({ reconnect: { recorded: true, resumed: true } });
+    expect((await db.query("SELECT state FROM account_platform.couple_spaces WHERE id=$1", [space])).rows[0].state).toBe("frozen");
+    expect(await (await partner.request.get(`${origin}/api/special-moments/capsules`)).json()).toEqual({
+      capsules: [{ id: capsuleId, anniversary_id: null, opened: false }],
+    });
+
+    await partnerPage.goto(`/special-moments/capsules/${capsuleId}`);
+    await partnerPage.getByRole("button", { name: "Mở hộp thời gian" }).click();
+    await expect(partnerPage.getByRole("heading", { name: capsuleTitle })).toBeVisible();
+    await expect(partnerPage.getByText(capsuleItem, { exact: true })).toBeVisible();
+    expect(await (await partner.request.get(`${origin}/api/special-moments/capsules`)).json()).toEqual({
+      capsules: [{ id: capsuleId, anniversary_id: null, opened: true }],
+    });
+    expect(await (await context.request.get(`${origin}/api/special-moments/capsules`)).json()).toEqual({
+      capsules: [{ id: capsuleId, anniversary_id: null, opened: false }],
+    });
+    const authorOpen = await context.request.post(`${origin}/api/special-moments/capsules/${capsuleId}`, {
+      headers: { origin }, data: { action: "open", confirmed: true },
+    });
+    expect(authorOpen.status()).toBe(200);
+    expect(await authorOpen.json()).toMatchObject({ opened: true, title: capsuleTitle, items: [{ text: capsuleItem }] });
+    const replayOpen = await partner.request.post(`${origin}/api/special-moments/capsules/${capsuleId}`, {
+      headers: { origin }, data: { action: "open", confirmed: true },
+    });
+    expect(replayOpen.status()).toBe(200);
+    expect(await replayOpen.json()).toMatchObject({ opened: true, title: capsuleTitle });
+    expect((await db.query("SELECT count(*)::int AS count FROM app_internal.audit_events WHERE action='capsule.open' AND resource_id=$1",
+      [capsuleId])).rows[0].count).toBe(2);
+
+    // Trash/Restore and Export/Backup workspace panels.
+    await page.reload();
+    await page.getByRole("button", { name: "Khoảnh khắc", exact: true }).click();
+    const trashMoment = page.locator("article", { hasText: momentTitle }).first();
+    await trashMoment.getByRole("button", { name: "Xóa", exact: true }).click();
+    await expect(page.getByRole("status")).toContainText("Đã chuyển vào thùng rác.");
+    await expect(page.locator("article", { hasText: momentTitle })).toHaveCount(0);
+    await page.getByRole("button", { name: "Thùng rác" }).click();
+    const trashed = page.locator("article", { hasText: momentTitle }).first();
+    await expect(trashed).toBeVisible();
+    await trashed.getByRole("button", { name: "Khôi phục" }).click();
+    await expect(page.getByRole("status")).toContainText("Đã khôi phục.");
+    await page.getByRole("button", { name: "Khoảnh khắc", exact: true }).click();
+    await expect(page.locator("article", { hasText: momentTitle }).first()).toBeVisible();
+
+    await page.getByRole("button", { name: "Xuất / Sao lưu" }).click();
+    await page.getByRole("button", { name: "Tạo bản xuất" }).click();
+    await expect(page.getByRole("status")).toContainText("Đã tạo bản xuất.");
+    const exportCard = page.locator("div.rounded", { hasText: "personal" }).first();
+    await exportCard.getByRole("button", { name: "Xem" }).click();
+    await expect(page.locator("pre")).toContainText(momentTitle);
+    await page.getByRole("button", { name: "Tạo bản sao lưu" }).click();
+    await expect(page.getByRole("status")).toContainText("Đã tạo bản sao lưu.");
+    await page.getByRole("button", { name: "Khôi phục" }).first().click();
+    await expect(page.getByRole("status")).toContainText("Đã khôi phục bản sao lưu.");
+  } finally {
+    await partnerPage.close();
+    await partner.close();
+    await moveClock(db, "reset");
+    await db.end();
+  }
+});

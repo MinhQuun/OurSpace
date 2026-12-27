@@ -5,7 +5,11 @@ import { useEffect, useState } from "react";
 export function CapsuleDetailView({ capsuleId }: { capsuleId: string }) {
   const url = `/api/special-moments/capsules/${encodeURIComponent(capsuleId)}`;
   const [state, setState] = useState<"checking" | "ready" | "opening" | "denied">("checking");
-  const [letter, setLetter] = useState<{ title: string; content: string } | null>(null);
+  const [letter, setLetter] = useState<{
+    title: string;
+    content: string | null;
+    items?: { position: number; kind: string; text?: string | null; link_url?: string | null }[];
+  } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -38,7 +42,23 @@ export function CapsuleDetailView({ capsuleId }: { capsuleId: string }) {
           : state === "checking" ? "Đang kiểm tra quyền truy cập" : "Hộp thời gian đã đến hẹn")}
       </h1>
       {letter ? (
-        <p className="whitespace-pre-wrap">{letter.content}</p>
+        <div className="space-y-3">
+          {letter.content && <p className="whitespace-pre-wrap">{letter.content}</p>}
+          {letter.items && letter.items.length > 0 && (
+            <ol className="list-decimal space-y-2 pl-5">
+              {letter.items.map((item) => (
+                <li key={item.position ?? item.text ?? item.link_url} className="whitespace-pre-wrap">
+                  {item.kind === "unavailable" ? "Một phần nội dung không còn khả dụng." :
+                    item.kind === "video" ? (
+                      <video controls preload="none" aria-label="Video" src={url + "/items/" + item.position} />
+                    ) : item.kind === "photo" ? (
+                      <a className="underline" href={url + "/items/" + item.position} target="_blank" rel="noreferrer">Xem ảnh</a>
+                    ) : item.text ?? item.link_url ?? ""}
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
       ) : (state === "ready" || state === "opening") && (
         <button type="button" className="rounded-full bg-rose-800 px-5 py-3 text-white"
           disabled={state === "opening"} onClick={open}>

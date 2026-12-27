@@ -1,5 +1,7 @@
 # Our Space — Build Report Index
 
+**Stage 11 IN_PROGRESS** · [M08 Special Moments](BuildReports/Stage-11-Special-Moments.md) · [Ma trận P0](ReviewFindings/Stage-11-P0-Gap-Audit.md). Đang kiểm tra quyền mở, D35 và giao nhận.
+
 **Stage 10 DONE** · M07 Budget & Savings · [Báo cáo](BuildReports/Stage-10-Budget-Savings.md) · [Ma trận M07](ReviewFindings/Stage-10-P0-Gap-Audit.md). **11/11 task `done`, 10/10 P0, 12/12 GS PASS.** `REV-0080..0083` & `M07-NEW-01..06` **`VERIFIED_FIXED`**. Source `6beba65c` (10.11): `M07 Independent Reviewer` **`ACCEPT`**, **[Quality #793](https://github.com/MinhQuun/OurSpace/actions/runs/52064710207) PASS cả 3 job** (`postgres` 28m 18s, `application` 25m 51s, `verify` 3s, tổng 28m 28s).
 
 **Stage 09 DONE** · [Bucket List & Goals](BuildReports/Stage-09-Bucket-List-Goals.md) · [Ma trận M06](ReviewFindings/Stage-09-P0-Gap-Audit.md). **8/8 P0, 15/15 task hoàn tất, S01–S08 PASS.** `OS-6B1VD9` đã **`done`** sau `M07 Independent Reviewer` **`ACCEPT`** và [Quality #792](https://github.com/MinhQuun/OurSpace/actions/runs/52050660507) PASS trên `43ef16ac`.
@@ -37,7 +39,7 @@ Xem [báo cáo Stage 06](BuildReports/Stage-06-Couple-Calendar.md) để tra l�
 | 08 | DONE | M04 Travel & Trip Planner · 08.07 đã push `937c402c`, 34/34 E2E. [Quality #786](https://github.com/MinhQuun/OurSpace/actions/runs/51899962509) PASS cả 3 job. 12/12 task done. [Kiểm kê P0](ReviewFindings/Stage-08-P0-Gap-Audit.md) | [Stage 08](BuildReports/Stage-08-Travel-Trip-Planner.md) |
 | 09 | DONE | M06 · 15/15 task done, 8/8 P0, S01–S08 PASS. `OS-6B1VD9` **`ACCEPT`** + [Quality #792](https://github.com/MinhQuun/OurSpace/actions/runs/52050660507) PASS (`43ef16ac`) | [Stage 09](BuildReports/Stage-09-Bucket-List-Goals.md) |
 | 10 | DONE | M07 · **11/11 task done, 10/10 P0, 12/12 GS PASS.** `REV-0083` + `M07-NEW-03/04` `VERIFIED_FIXED`. Review **`ACCEPT`** + [Quality #793](https://github.com/MinhQuun/OurSpace/actions/runs/52064710207) PASS (`6beba65c`) | [Stage 10](BuildReports/Stage-10-Budget-Savings.md) |
-| 11 | NOT_STARTED | M08  | Tạo file khi bắt đầu |
+| 11 | IN_PROGRESS | M08 · 9 task mới, chưa nghiệm thu. [Ma trận](ReviewFindings/Stage-11-P0-Gap-Audit.md) | [Stage 11](BuildReports/Stage-11-Special-Moments.md) |
 | 12 | NOT_STARTED | M09  | Tạo file khi bắt đầu |
 | 13 | NOT_STARTED | Cross-module M10  | Tạo file khi bắt đầu |
 | 14 | NOT_STARTED | Full P0, hardening, restore  | Tạo file khi bắt đầu |
@@ -45,10 +47,10 @@ Xem [báo cáo Stage 06](BuildReports/Stage-06-Couple-Calendar.md) để tra l�
 
 ## Trạng thái hiện hành
 
-Stage 08 đã hoàn tất trên [source M04](BuildReports/Stage-08-Travel-Trip-Planner.md). Stage 09 đang thực hiện. Xem [nhật ký M06](BuildReports/Stage-09-Bucket-List-Goals.md) để tra kết quả kiểm thử, phụ thuộc và bước tiếp theo.
+Stage 10.11 đã hoàn tất. Stage 11 đang xử lý các lỗi trong [hồ sơ M08](BuildReports/Stage-11-Special-Moments.md).
 
 - Môi trường gần nhất được ghi nhận: Windows PowerShell, Node 20.20.2, Python 3.11.1; Docker local access was granted for the synthetic Stage06.8.1 PostgreSQL run and the disposable DB suite completed successfully.
-- Stage 06 đã hoàn tất trên source nêu trong bảng. Các stage khác giữ nguyên trạng thái trong bảng. OP-01–OP-07 vẫn là đề xuất chưa duyệt.
+- OP-01 và OP-02 của M08 còn mở. OP-03 và OP-04 đã chốt ở Stage 10.
 - Checkpoint đổi tên SQL theo nghiệp vụ và kết quả kiểm kê/nâng cấp cục bộ nằm trong [báo cáo Stage 01](BuildReports/Stage-01-Platform-CI.md); xem [quy tắc SQL](06_OURSPACE_SQL_RULES.md) khi viết migration hoặc truy vấn mới.
 - Nhánh `master`. Mốc 06.42 chỉ cập nhật báo cáo và Knowns. Tra cứu SHA mốc này bằng `git log -1 --format=%H --fixed-strings --grep="Stage: 06.42"`. Đối chiếu với [Quality trên master](https://github.com/MinhQuun/OurSpace/actions/workflows/quality.yml?query=branch%3Amaster).
 

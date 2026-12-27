@@ -1,0 +1,494 @@
+"""Synthetic PostgreSQL checks for M08 Stage 11 workspace, letters, capsules,
+trash/export/backup and D35 reconnect policy."""
+from subprocess import CalledProcessError
+import time
+import unittest
+import uuid
+
+from local_db import compose, sql
+from migrate_db import migrate
+from seed_local import seed
+
+
+class SpecialMomentsWorkspaceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.database = 'ourspace_m08ws_' + uuid.uuid4().hex[:14]
+        compose('exec', '-T', 'db', 'createdb', '-U', 'ourspace_owner', cls.database)
+        try:
+            migrate(database=cls.database)
+            seed(cls.database)
+            cls.owner = '10000000-0000-4000-8000-000000000001'
+            cls.recipient = '10000000-0000-4000-8000-000000000002'
+            cls.outsider = '10000000-0000-4000-8000-000000000003'
+            cls.space = str(uuid.uuid4())
+            invitation = str(uuid.uuid4())
+            sql(f"""BEGIN;
+INSERT INTO account_platform.accounts(id) VALUES ('{cls.outsider}');
+UPDATE account_platform.accounts SET state='active';
+INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash)
+  VALUES ('{invitation}','{cls.owner}',repeat('c',64));
+UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by='{cls.recipient}',
+  accepted_at=clock_timestamp() WHERE id='{invitation}';
+UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),
+  ended_at=clock_timestamp() WHERE id='{invitation}';
+INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{cls.space}','{invitation}');
+INSERT INTO account_platform.couple_memberships(space_id,account_id,slot)
+  VALUES ('{cls.space}','{cls.owner}',1),('{cls.space}','{cls.recipient}',2);
+INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at)
+  VALUES ('{uuid.uuid4()}','{cls.owner}',repeat('a',64),clock_timestamp()+interval '2 hours'),
+    ('{uuid.uuid4()}','{cls.recipient}',repeat('b',64),clock_timestamp()+interval '2 hours'),
+    ('{uuid.uuid4()}','{cls.outsider}',repeat('c',64),clock_timestamp()+interval '2 hours');
+COMMIT;""", cls.database)
+        except Exception:
+            compose('exec', '-T', 'db', 'dropdb', '-U', 'ourspace_owner', '--if-exists', cls.database)
+            raise
+
+    @classmethod
+    def tearDownClass(cls):
+        compose('exec', '-T', 'db', 'dropdb', '-U', 'ourspace_owner', '--if-exists', cls.database)
+
+    def q(self, statement):
+        return sql(statement, self.database)
+
+    def advance(self, seconds):
+        # Owner-only DDL in this disposable DB. Production has no clock override.
+        assert self.database.startswith('ourspace_m08ws_')
+        self.q(f"""CREATE OR REPLACE FUNCTION app_internal.m08_now() RETURNS timestamptz
+          LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
+            SELECT clock_timestamp()+make_interval(secs=>{int(seconds)})
+          $$;""")
+
+    def test_a_moments_perspectives_collections_milestones(self):
+        private = str(uuid.uuid4())
+        self.q(f"""SELECT app_internal.create_moment(repeat('a',64),'{uuid.uuid4()}','{private}',
+          'Private date','Only mine','2026-01-02',NULL,NULL,'published',false);""")
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.list_moments(repeat('b',64),true) WHERE id='{private}';"), '0')
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.list_moment_perspectives(repeat('b',64),'{private}');"), '0')
+        with self.assertRaises(CalledProcessError):
+            self.q(f"SELECT app_internal.add_moment_perspective(repeat('b',64),'{uuid.uuid4()}','{private}','intrude');")
+        shared = str(uuid.uuid4())
+        cmd = str(uuid.uuid4())
+        self.q(f"""SELECT app_internal.create_moment(repeat('a',64),'{cmd}','{shared}',
+          'Shared date','Together','2026-02-03',NULL,NULL,'published',true);""")
+        self.assertEqual(self.q(f"""SELECT app_internal.create_moment(repeat('a',64),'{cmd}','{shared}',
+          'Shared date','Together','2026-02-03',NULL,NULL,'published',true);"""), shared)
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.list_moments(repeat('b',64),true) WHERE id='{shared}';"), '1')
+        self.assertEqual(self.q(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{shared}' AND revoked_at IS NULL;"), '1')
+        self.q(f"SELECT app_internal.add_moment_perspective(repeat('b',64),'{uuid.uuid4()}','{shared}','Her view');")
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.list_moment_perspectives(repeat('a',64),'{shared}');"), '1')
+        self.q(f"""SELECT app_internal.update_moment(repeat('a',64),'{uuid.uuid4()}','{shared}',
+          'Shared date','Together','2026-02-03',NULL,NULL,'archived',1);""")
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.list_moments(repeat('a',64),false) WHERE id='{shared}';"), '0')
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.list_moments(repeat('a',64),true) WHERE id='{shared}' AND state='archived';"), '1')
+
+        collection = str(uuid.uuid4())
+        self.q(f"""SELECT app_internal.create_collection(repeat('a',64),'{uuid.uuid4()}','{collection}',
+          'Trips','Our trips',true);""")
+        self.q(f"SELECT app_internal.add_collection_moment(repeat('a',64),'{uuid.uuid4()}','{collection}','{shared}');")
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.list_collection_moments(repeat('b',64),'{collection}');"), '1')
+        with self.assertRaises(CalledProcessError):
+            self.q(f"SELECT app_internal.remove_collection_moment(repeat('b',64),'{uuid.uuid4()}','{collection}','{shared}');")
+        self.q(f"SELECT app_internal.remove_collection_moment(repeat('a',64),'{uuid.uuid4()}','{collection}','{shared}');")
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.list_collection_moments(repeat('a',64),'{collection}');"), '0')
+
+        anniversary = self.q(f"""SELECT app_internal.register_anniversary(repeat('a',64),'{uuid.uuid4()}',
+          'Linked M05 Anniversary','relationship','2028-05-01','Asia/Ho_Chi_Minh',true,'feb_28','elapsed');""")
+        self.q(f"""INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+          VALUES ('{uuid.uuid4()}','{anniversary}','{self.owner}','{self.recipient}','{self.space}','viewer');""")
+        milestone = str(uuid.uuid4())
+        self.q(f"""SELECT app_internal.create_milestone(repeat('a',64),'{uuid.uuid4()}','{milestone}',
+          'First trip','We went away','2026-03-04',NULL,true);""")
+        linked = str(uuid.uuid4())
+        self.q(f"""SELECT app_internal.create_milestone(repeat('a',64),'{uuid.uuid4()}','{linked}',
+          'Anniversary milestone','Linked',NULL,'{anniversary}',true);""")
+        self.assertEqual(self.q(f"SELECT anniversary_date::text FROM app_internal.list_milestones(repeat('b',64)) WHERE id='{linked}';"), '2028-05-01')
+        self.q(f"""UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp()
+          WHERE resource_id='{anniversary}' AND revoked_at IS NULL;""")
+        self.assertEqual(self.q(f"SELECT coalesce(anniversary_date::text,'hidden') FROM app_internal.list_milestones(repeat('b',64)) WHERE id='{linked}';"), 'hidden')
+        self.assertEqual(self.q(f"SELECT occurred_on::text FROM app_internal.list_milestones(repeat('a',64)) WHERE id='{linked}';"), '')
+
+        self.assertEqual(self.q(f"""SELECT anniversary_id IS NULL FROM
+            app_internal.list_milestones(repeat('b',64)) WHERE id='{linked}';"""), 't')
+        hidden = str(uuid.uuid4())
+        self.q(f"""SELECT app_internal.create_milestone(repeat('a',64),'{uuid.uuid4()}','{hidden}',
+          'Private anniversary','Personal',NULL,'{anniversary}',false);""")
+        self.assertEqual(self.q(f"""SELECT count(*) FROM app_internal.list_milestones(repeat('b',64))
+            WHERE id='{hidden}';"""), '0')
+
+        # QA 01–03: last created, first chronologically, two authors, two memberships.
+        late, second = uuid.uuid4(), uuid.uuid4()
+        self.q(f"""SELECT app_internal.create_moment(repeat('a',64),'{uuid.uuid4()}','{late}',
+          'Late entry','','2024-02-03',NULL,NULL,'published',false);
+          SELECT app_internal.create_collection(repeat('a',64),'{uuid.uuid4()}','{second}','Other','',false);
+          SELECT app_internal.add_collection_moment(repeat('a',64),'{uuid.uuid4()}','{collection}','{late}');
+          SELECT app_internal.add_collection_moment(repeat('a',64),'{uuid.uuid4()}','{second}','{late}');
+          SELECT app_internal.add_collection_moment(repeat('a',64),'{uuid.uuid4()}','{collection}','{shared}');
+          SELECT app_internal.add_moment_perspective(repeat('a',64),'{uuid.uuid4()}','{shared}','My view');""")
+        self.assertEqual(self.q(f"""SELECT id FROM app_internal.list_moments(repeat('a',64),true)
+          WHERE id IN ('{late}','{shared}') LIMIT 1;"""), shared)
+        self.assertEqual(self.q(f"""SELECT count(*) FROM app_internal.list_moment_perspectives(repeat('b',64),'{shared}')
+          WHERE (author_id='{self.owner}' AND body='My view')
+             OR (author_id='{self.recipient}' AND body='Her view');"""), '2')
+        self.assertEqual(self.q(f"""SELECT moment_count FROM app_internal.list_collections(repeat('a',64))
+          WHERE id='{collection}';"""), '2')
+        self.assertEqual(self.q(f"""SELECT moment_count FROM app_internal.list_collections(repeat('b',64))
+          WHERE id='{collection}';"""), '1')
+        self.assertEqual(self.q(f"""SELECT id FROM app_internal.list_collection_moments(repeat('b',64),
+          '{collection}');"""), shared)
+        self.assertEqual(self.q(f"SELECT count(*) FROM special_moments.collection_memberships WHERE moment_id='{late}';"), '2')
+        with self.assertRaises(CalledProcessError):
+            self.q(f"""SELECT app_internal.update_moment(repeat('a',64),'{uuid.uuid4()}','{shared}',
+              'Stale','Old','2026-02-03',NULL,NULL,'published',1);""")
+        self.q(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{shared}';")
+        with self.assertRaises(CalledProcessError):
+            self.q(f"SELECT app_internal.add_moment_perspective(repeat('b',64),'{uuid.uuid4()}','{shared}','Stale');")
+        self.assertEqual(self.q(f"""SELECT moment_count FROM app_internal.list_collections(repeat('b',64))
+          WHERE id='{collection}';"""), '0')
+
+    def test_b_love_letters_revisions_open_and_cancel(self):
+        letter = str(uuid.uuid4())
+        create_cmd = str(uuid.uuid4())
+        self.q(f"SELECT app_internal.create_letter(repeat('a',64),'{create_cmd}','{letter}','Draft title','First body');")
+        self.q(f"SELECT app_internal.update_letter(repeat('a',64),'{uuid.uuid4()}','{letter}','Final title','Delivered body',1);")
+        self.assertEqual(self.q(f"SELECT version FROM special_moments.love_letters WHERE id='{letter}';"), '2')
+        with self.assertRaises(CalledProcessError):
+            self.q(f"""INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+              VALUES ('{uuid.uuid4()}','{letter}','{self.owner}','{self.recipient}','{self.space}','viewer');""")
+        self.q(f"""SELECT app_internal.schedule_letter(repeat('a',64),'{uuid.uuid4()}','{letter}',
+          '{self.recipient}',clock_timestamp()+interval '1 hour','UTC');""")
+        self.assertEqual(self.q("SELECT (app_internal.process_due_letters(repeat('a',64))->>'delivered_count')::int;"), '0')
+        self.q(f"UPDATE special_moments.love_letters SET scheduled_at=clock_timestamp()-interval '1 second' WHERE id='{letter}';")
+        self.assertEqual(self.q("SELECT (app_internal.process_due_letters(repeat('a',64))->>'delivered_count')::int;"), '1')
+        self.assertEqual(self.q("SELECT (app_internal.process_due_letters(repeat('a',64))->>'delivered_count')::int;"), '0')
+        self.assertEqual(self.q(f"SELECT state FROM special_moments.love_letters WHERE id='{letter}';"), 'delivered')
+        self.assertEqual(self.q(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{letter}' AND granted_by='{self.owner}' AND grantee_id='{self.recipient}' AND revoked_at IS NULL;"), '1')
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.list_letters(repeat('b',64)) WHERE id='{letter}' AND body='Delivered body' AND opened_at IS NULL;"), '1')
+        self.assertEqual(self.q(f"SELECT opened_at IS NULL FROM app_internal.list_letters(repeat('a',64)) WHERE id='{letter}';"), 't')
+        opened = self.q(f"SELECT app_internal.open_letter(repeat('b',64),'{uuid.uuid4()}','{letter}')::text;")
+        self.assertIn('Delivered body', opened)
+        self.assertEqual(self.q(f"SELECT opened_at IS NOT NULL FROM app_internal.list_letters(repeat('b',64)) WHERE id='{letter}';"), 't')
+        self.assertEqual(self.q(f"SELECT opened_at IS NULL FROM app_internal.list_letters(repeat('a',64)) WHERE id='{letter}';"), 't')
+        with self.assertRaises(CalledProcessError):
+            self.q(f"SELECT app_internal.open_letter(repeat('c',64),'{uuid.uuid4()}','{letter}');")
+        with self.assertRaises(CalledProcessError):
+            self.q(f"UPDATE special_moments.love_letters SET title='rewrite' WHERE id='{letter}';")
+        with self.assertRaises(CalledProcessError):
+            self.q(f"SELECT app_internal.cancel_letter(repeat('a',64),'{uuid.uuid4()}','{letter}');")
+
+        cancel_letter = str(uuid.uuid4())
+        self.q(f"SELECT app_internal.create_letter(repeat('a',64),'{uuid.uuid4()}','{cancel_letter}','Later','Body');")
+        self.q(f"""SELECT app_internal.schedule_letter(repeat('a',64),'{uuid.uuid4()}','{cancel_letter}',
+          '{self.recipient}',clock_timestamp()+interval '1 hour','UTC');""")
+        self.q(f"SELECT app_internal.cancel_letter(repeat('a',64),'{uuid.uuid4()}','{cancel_letter}');")
+        self.q(f"UPDATE special_moments.love_letters SET scheduled_at=clock_timestamp()-interval '1 second' WHERE id='{cancel_letter}';")
+        self.assertEqual(self.q(f"SELECT state FROM special_moments.love_letters WHERE id='{cancel_letter}';"), 'cancelled')
+        self.assertEqual(self.q("SELECT (app_internal.process_due_letters(repeat('a',64))->>'delivered_count')::int;"), '0')
+        with self.assertRaises(CalledProcessError):
+            self.q(f"UPDATE special_moments.letter_revisions SET body='tampered' WHERE letter_id='{letter}';")
+
+    def test_c_capsule_builder_seal_per_recipient_open(self):
+        self.addCleanup(self.advance, 0)
+        capsule = str(uuid.uuid4())
+        self.q(f"""SELECT app_internal.create_capsule_draft(repeat('a',64),'{uuid.uuid4()}','{capsule}',
+          'Time capsule',clock_timestamp()+interval '1 hour','UTC','secret',NULL);""")
+        self.q(f"""SELECT app_internal.set_capsule_item(repeat('a',64),'{uuid.uuid4()}','{capsule}',0,
+          'text','Future note',NULL,NULL);""")
+        self.q(f"""SELECT app_internal.set_capsule_recipients(repeat('a',64),'{uuid.uuid4()}','{capsule}',
+          ARRAY['{self.owner}','{self.recipient}']::uuid[]);""")
+        self.q(f"""SELECT app_internal.add_capsule_collaborator(repeat('a',64),'{uuid.uuid4()}','{capsule}',
+          '{self.recipient}');""")
+        version = self.q(f"SELECT version FROM special_moments.time_capsules WHERE id='{capsule}';")
+        with self.assertRaises(CalledProcessError):
+            self.q(f"SELECT app_internal.seal_time_capsule(repeat('a',64),'{uuid.uuid4()}','{capsule}',true);")
+        self.q(f"""SELECT app_internal.confirm_capsule(repeat('a',64),'{uuid.uuid4()}','{capsule}',{version});""")
+        self.q(f"""SELECT app_internal.confirm_capsule(repeat('b',64),'{uuid.uuid4()}','{capsule}',{version});""")
+        self.q(f"SELECT app_internal.seal_time_capsule(repeat('a',64),'{uuid.uuid4()}','{capsule}',true);")
+        self.assertEqual(self.q(f"SELECT state FROM special_moments.time_capsules WHERE id='{capsule}';"), 'sealed')
+        self.assertEqual(self.q(f"SELECT count(*) FROM special_moments.time_capsule_snapshots WHERE capsule_id='{capsule}' AND length(sha256)=64 AND manifest->0->>'text'='Future note';"), '1')
+        self.assertEqual(self.q(f"SELECT count(*) FROM special_moments.time_capsules WHERE id='{capsule}' AND content IS NULL;"), '1')
+        with self.assertRaises(CalledProcessError):
+            self.q(f"UPDATE special_moments.time_capsules SET title='rewrite' WHERE id='{capsule}';")
+        with self.assertRaises(CalledProcessError):
+            self.q(f"UPDATE special_moments.time_capsule_snapshots SET manifest='[]' WHERE capsule_id='{capsule}';")
+        with self.assertRaises(CalledProcessError):
+            self.q(f"SELECT app_internal.set_capsule_item(repeat('a',64),'{uuid.uuid4()}','{capsule}',1,'text','late',NULL,NULL);")
+        # A separate long-window capsule proves pre-unlock denial without racing the clock.
+        early = str(uuid.uuid4())
+        self.q(f"""SELECT app_internal.create_capsule_draft(repeat('a',64),'{uuid.uuid4()}','{early}',
+          'Early',clock_timestamp()+interval '4 hours','UTC','secret',NULL);""")
+        self.q(f"""SELECT app_internal.set_capsule_item(repeat('a',64),'{uuid.uuid4()}','{early}',0,
+          'text','Early note',NULL,NULL);""")
+        self.q(f"""SELECT app_internal.set_capsule_recipients(repeat('a',64),'{uuid.uuid4()}','{early}',
+          ARRAY['{self.recipient}']::uuid[]);""")
+        early_version = self.q(f"SELECT version FROM special_moments.time_capsules WHERE id='{early}';")
+        self.q(f"SELECT app_internal.confirm_capsule(repeat('a',64),'{uuid.uuid4()}','{early}',{early_version});")
+        self.q(f"SELECT app_internal.seal_time_capsule(repeat('a',64),'{uuid.uuid4()}','{early}',true);")
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.available_time_capsules(repeat('b',64),'{early}');"), '0')
+        self.assertEqual(self.q(f"SELECT coalesce(app_internal.act_on_time_capsule(repeat('b',64),'{early}','open')::text,'none');"), 'none')
+        self.advance(7200)
+        self.assertEqual(self.q(f"SELECT opened::text FROM app_internal.available_time_capsules(repeat('b',64),'{capsule}');"), 'false')
+        self.assertEqual(self.q(f"SELECT opened::text FROM app_internal.available_time_capsules(repeat('a',64),'{capsule}');"), 'false')
+        opened = self.q(f"SELECT app_internal.act_on_time_capsule(repeat('a',64),'{capsule}','open')::text;")
+        self.assertIn('Future note', opened)
+        self.assertEqual(self.q(f"SELECT opened::text FROM app_internal.available_time_capsules(repeat('a',64),'{capsule}');"), 'true')
+        self.assertEqual(self.q(f"SELECT opened::text FROM app_internal.available_time_capsules(repeat('b',64),'{capsule}');"), 'false')
+        self.q(f"SELECT app_internal.act_on_time_capsule(repeat('b',64),'{capsule}','open');")
+        self.assertEqual(self.q(f"SELECT opened::text FROM app_internal.available_time_capsules(repeat('b',64),'{capsule}');"), 'true')
+
+        self.advance(0)
+        legacy = self.q(f"""SELECT app_internal.register_time_capsule(repeat('a',64),'{uuid.uuid4()}',
+          '{self.recipient}',NULL,'Legacy','Legacy body',clock_timestamp()+interval '1 hour','UTC');""")
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.available_time_capsules(repeat('b',64),'{legacy}');"), '0')
+        self.advance(7200)
+        self.assertEqual(self.q(f"SELECT opened::text FROM app_internal.available_time_capsules(repeat('b',64),'{legacy}');"), 'false')
+        self.q(f"SELECT app_internal.act_on_time_capsule(repeat('b',64),'{legacy}','open');")
+        self.assertEqual(self.q(f"SELECT opened::text FROM app_internal.available_time_capsules(repeat('b',64),'{legacy}');"), 'true')
+        self.q(f"SELECT app_internal.act_on_time_capsule(repeat('a',64),'{legacy}','revoke');")
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.available_time_capsules(repeat('b',64),'{legacy}');"), '0')
+
+        self.advance(0)
+        late = self.q(f"""SELECT app_internal.register_time_capsule(repeat('a',64),'{uuid.uuid4()}',
+          '{self.recipient}',NULL,'Late','Late body',clock_timestamp()+interval '1 hour','UTC');""")
+        self.advance(7200)
+        self.assertEqual(self.q(f"SELECT coalesce(app_internal.act_on_time_capsule(repeat('a',64),'{late}','cancel')::text,'none');"), 'none')
+
+    def test_d_trash_export_backup(self):
+        moment = str(uuid.uuid4())
+        self.q(f"""SELECT app_internal.create_moment(repeat('a',64),'{uuid.uuid4()}','{moment}',
+          'Trash me','Body','2026-04-05',NULL,NULL,'published',true);""")
+        trash = self.q(f"SELECT app_internal.m08_trash_resource(repeat('a',64),'{uuid.uuid4()}','{moment}');")
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.list_moments(repeat('a',64),true) WHERE id='{moment}';"), '0')
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.m08_list_trash(repeat('a',64)) WHERE source_id='{moment}';"), '1')
+        self.q(f"SELECT app_internal.m08_restore_trash(repeat('a',64),'{uuid.uuid4()}','{trash}');")
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.list_moments(repeat('a',64),true) WHERE id='{moment}';"), '1')
+        second = self.q(f"SELECT app_internal.m08_trash_resource(repeat('a',64),'{uuid.uuid4()}','{moment}');")
+        for stale_or_early in (trash, second):
+            with self.assertRaises(CalledProcessError):
+                self.q(f"SELECT app_internal.m08_purge_trash(repeat('a',64),'{uuid.uuid4()}','{stale_or_early}');")
+        self.assertEqual(self.q(f"SELECT state FROM account_platform.trashed_items WHERE id='{second}';"), 'trashed')
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.list_moments(repeat('a',64),true) WHERE id='{moment}';"), '0')
+
+        secret_title = 'Secret title ' + uuid.uuid4().hex[:8]
+        surprise = str(uuid.uuid4())
+        self.q(f"""SELECT app_internal.register_secret_surprise(repeat('a',64),'{uuid.uuid4()}','{surprise}',
+          '{self.recipient}',NULL,'{secret_title}','Hidden body',clock_timestamp()+interval '1 day','UTC','secret',NULL);""")
+        with self.assertRaises(CalledProcessError):
+            self.q(f"SELECT app_internal.m08_trash_resource(repeat('a',64),'{uuid.uuid4()}','{surprise}');")
+        with self.assertRaises(CalledProcessError):
+            self.q(f"""INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+              VALUES ('{uuid.uuid4()}','{surprise}','{self.owner}','{self.recipient}','{self.space}','viewer');""")
+        owner_private = str(uuid.uuid4())
+        self.q(f"""SELECT app_internal.create_moment(repeat('a',64),'{uuid.uuid4()}','{owner_private}',
+          'Owner only export','Private text','2026-05-06',NULL,NULL,'published',false);""")
+        shared = str(uuid.uuid4())
+        self.q(f"""SELECT app_internal.create_moment(repeat('a',64),'{uuid.uuid4()}','{shared}',
+          'Shared export','Shared text','2026-05-07',NULL,NULL,'published',true);""")
+        delivered = str(uuid.uuid4())
+        self.q(f"SELECT app_internal.create_letter(repeat('a',64),'{uuid.uuid4()}','{delivered}','Letter','Delivered text');")
+        self.q(f"""SELECT app_internal.schedule_letter(repeat('a',64),'{uuid.uuid4()}','{delivered}',
+          '{self.recipient}',clock_timestamp()+interval '1 hour','UTC');""")
+        self.q(f"UPDATE special_moments.love_letters SET scheduled_at=clock_timestamp()-interval '1 second' WHERE id='{delivered}';")
+        self.q("SELECT app_internal.process_due_letters(repeat('a',64));")
+        recipient_private = str(uuid.uuid4())
+        self.q(f"""SELECT app_internal.create_moment(repeat('b',64),'{uuid.uuid4()}','{recipient_private}',
+          'Recipient private','Not yours','2026-05-08',NULL,NULL,'published',false);""")
+        job = self.q(f"SELECT app_internal.m08_export_create(repeat('b',64),'{uuid.uuid4()}','shared');")
+        payload = self.q(f"SELECT (app_internal.m08_read_export(repeat('b',64),'{job}'))::text;")
+        self.assertIn('Shared export', payload)
+        self.assertNotIn('Owner only export', payload)
+        self.assertNotIn('Recipient private', payload)
+        self.assertNotIn(secret_title, payload)
+        self.assertNotIn('Hidden body', payload)
+        self.assertIn('Delivered text', payload)
+        self.assertIn('excluded', payload)
+        personal = self.q(f"SELECT app_internal.m08_export_create(repeat('a',64),'{uuid.uuid4()}','personal');")
+        owner_payload = self.q(f"SELECT (app_internal.m08_read_export(repeat('a',64),'{personal}'))::text;")
+        self.assertIn('Owner only export', owner_payload)
+        self.assertNotIn('Recipient private', owner_payload)
+        self.assertNotIn(secret_title, owner_payload)
+        self.assertEqual(self.q(f"SELECT (app_internal.m08_read_export(repeat('a',64),'{job}')) IS NULL;"), 't')
+
+        grant_before = self.q(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{shared}' AND revoked_at IS NULL;")
+        self.assertEqual(grant_before, '1')
+        snapshot = self.q(f"SELECT app_internal.m08_backup_create(repeat('a',64),'{uuid.uuid4()}','personal');")
+        self.q(f"SELECT app_internal.m08_trash_resource(repeat('a',64),'{uuid.uuid4()}','{shared}');")
+        self.q(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{shared}' AND revoked_at IS NULL;")
+        self.assertEqual(self.q(f"SELECT app_internal.m08_read_export(repeat('b',64),'{job}') IS NULL;"), 't')
+        restore_cmd = str(uuid.uuid4())
+        result = self.q(f"SELECT app_internal.m08_restore_backup(repeat('a',64),'{restore_cmd}','{snapshot}')::text;")
+        self.assertIn('"already_applied": false', result)
+        self.assertEqual(self.q(f"SELECT count(*) FROM account_platform.resources WHERE id='{shared}' AND deleted_at IS NULL;"), '1')
+        self.assertEqual(self.q(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{shared}' AND revoked_at IS NULL;"), '0')
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.list_moments(repeat('b',64),true) WHERE id='{shared}';"), '0')
+        self.assertEqual(self.q(f"SELECT app_internal.m08_read_export(repeat('b',64),'{job}') IS NULL;"), 't')
+        replay = self.q(f"SELECT app_internal.m08_restore_backup(repeat('a',64),'{restore_cmd}','{snapshot}')::text;")
+        self.assertIn('"already_applied": true', replay)
+        with self.assertRaises(CalledProcessError):
+            self.q(f"SELECT app_internal.m08_restore_backup(repeat('b',64),'{uuid.uuid4()}','{snapshot}');")
+
+        capsule = str(uuid.uuid4())
+        self.q(f"""SELECT app_internal.create_capsule_draft(repeat('a',64),'{uuid.uuid4()}','{capsule}',
+          'Retained',clock_timestamp()+interval '1 day','UTC','secret',NULL);""")
+        self.q(f"""SELECT app_internal.set_capsule_item(repeat('a',64),'{uuid.uuid4()}','{capsule}',0,'text','Item',NULL,NULL);""")
+        self.q(f"""SELECT app_internal.set_capsule_recipients(repeat('a',64),'{uuid.uuid4()}','{capsule}',
+          ARRAY['{self.recipient}']::uuid[]);""")
+        version = self.q(f"SELECT version FROM special_moments.time_capsules WHERE id='{capsule}';")
+        self.q(f"SELECT app_internal.confirm_capsule(repeat('a',64),'{uuid.uuid4()}','{capsule}',{version});")
+        self.q(f"SELECT app_internal.seal_time_capsule(repeat('a',64),'{uuid.uuid4()}','{capsule}',true);")
+        with self.assertRaises(CalledProcessError):
+            self.q(f"SELECT app_internal.m08_trash_resource(repeat('a',64),'{uuid.uuid4()}','{capsule}');")
+        with self.assertRaises(CalledProcessError):
+            self.q(f"SELECT app_internal.m08_trash_resource(repeat('a',64),'{uuid.uuid4()}','{delivered}');")
+
+    def test_e_letter_worker_offline_replay_and_races(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from m08_delivery_worker import tick
+
+        def draft(body='Offline delivery'):
+            obj = uuid.uuid4()
+            self.q(f"SELECT app_internal.create_letter(repeat('a',64),'{uuid.uuid4()}','{obj}','Test','{body}');")
+            return obj
+
+        def schedule(obj):
+            self.q(f"""SELECT app_internal.schedule_letter(repeat('a',64),'{uuid.uuid4()}','{obj}',
+              '{self.recipient}',clock_timestamp()+interval '1 hour','UTC');""")
+
+        with self.assertRaises(CalledProcessError):
+            schedule(draft('  '))
+        immediate = draft()
+        send = f"""SELECT app_internal.m08_letter_action(repeat('a',64),'{uuid.uuid4()}','{immediate}',
+          'send','{self.recipient}',1);"""
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            for result in pool.map(self.q, [send, send]):
+                self.assertIn('"state": "delivered"', result)
+        self.assertEqual(self.q(f"""SELECT count(*) FROM special_moments.letter_recipient_state
+          WHERE letter_id='{immediate}' AND opened_at IS NULL;"""), '1')
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.audit_events WHERE resource_id='{immediate}' AND action='letter.deliver';"), '1')
+        self.q(f"SELECT app_internal.m08_letter_action(repeat('b',64),'{uuid.uuid4()}','{immediate}','archive',NULL,3);")
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.list_letters(repeat('b',64)) WHERE id='{immediate}';"), '0')
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.list_letters(repeat('a',64)) WHERE id='{immediate}';"), '1')
+
+        scheduled = draft()
+        self.q(f"""INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at)
+          VALUES ('{uuid.uuid4()}','{self.owner}',repeat('f',64),clock_timestamp()+interval '2 hours');""")
+        self.q(f"""SELECT app_internal.schedule_letter(repeat('f',64),'{uuid.uuid4()}','{scheduled}',
+          '{self.recipient}',clock_timestamp()+interval '1 hour','UTC');""")
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.list_letters(repeat('b',64)) WHERE id='{scheduled}';"), '0')
+        self.addCleanup(self.advance, 0)
+        self.advance(7200)
+        # The session that created the schedule no longer exists for the worker.
+        self.q("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE token_hash=repeat('f',64);")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(tick, [self.database, self.database]))
+        self.assertEqual(sum(count for count, _ in results), 1)
+        self.assertEqual(tick(self.database)[0], 0)
+        self.assertEqual(self.q(f"""SELECT count(*) FROM account_platform.notifications
+          WHERE source_id='{scheduled}' AND recipient_id='{self.recipient}';"""), '1')
+        self.q(f"UPDATE app_internal.outbox SET completed_at=NULL WHERE source_id='{scheduled}' AND event_type='letter.delivered';")
+        self.assertEqual(tick(self.database), (0, 0))
+        self.assertEqual(self.q(f"SELECT count(*) FROM account_platform.notifications WHERE source_id='{scheduled}';"), '1')
+        open_command = f"SELECT app_internal.open_letter(repeat('b',64),'{uuid.uuid4()}','{scheduled}');"
+        self.assertIn('Offline delivery', self.q(open_command))
+        self.q(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{scheduled}';")
+        with self.assertRaises(CalledProcessError):
+            self.q(open_command)
+        self.advance(0)
+        race = draft()
+        schedule(race)
+        self.advance(7200)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            delivery = pool.submit(tick, self.database)
+            cancel = pool.submit(self.q, f"SELECT app_internal.cancel_letter(repeat('a',64),'{uuid.uuid4()}','{race}');")
+            try:
+                cancel.result()
+                expected = 'cancelled'
+            except CalledProcessError:
+                expected = 'delivered'
+            delivery.result()
+        self.assertEqual(self.q(f"SELECT state FROM special_moments.love_letters WHERE id='{race}';"), expected)
+        self.assertEqual(self.q(f"SELECT count(*) FROM special_moments.letter_recipient_state WHERE letter_id='{race}';"),
+                         '1' if expected == 'delivered' else '0')
+
+    def test_z_d35_pause_and_reconnect_requires_both_consents(self):
+        letter = str(uuid.uuid4())
+        self.q(f"SELECT app_internal.create_letter(repeat('a',64),'{uuid.uuid4()}','{letter}','Paused','Body');")
+        self.q(f"""SELECT app_internal.schedule_letter(repeat('a',64),'{uuid.uuid4()}','{letter}',
+          '{self.recipient}',clock_timestamp()+interval '1 hour','UTC');""")
+        self.q(f"UPDATE special_moments.love_letters SET scheduled_at=clock_timestamp()-interval '1 second' WHERE id='{letter}';")
+        capsule = str(uuid.uuid4())
+        self.q(f"""SELECT app_internal.create_capsule_draft(repeat('a',64),'{uuid.uuid4()}','{capsule}',
+          'Paused capsule',clock_timestamp()+interval '1 hour','UTC','secret',NULL);""")
+        self.q(f"""SELECT app_internal.set_capsule_item(repeat('a',64),'{uuid.uuid4()}','{capsule}',0,'text','Paused item',NULL,NULL);""")
+        self.q(f"""SELECT app_internal.set_capsule_recipients(repeat('a',64),'{uuid.uuid4()}','{capsule}',
+          ARRAY['{self.recipient}']::uuid[]);""")
+        self.q(f"""SELECT app_internal.add_capsule_collaborator(repeat('a',64),'{uuid.uuid4()}',
+          '{capsule}','{self.recipient}');""")
+        version = self.q(f"SELECT version FROM special_moments.time_capsules WHERE id='{capsule}';")
+        for token in ('a','b'):
+            self.q(f"SELECT app_internal.confirm_capsule(repeat('{token}',64),'{uuid.uuid4()}','{capsule}',{version});")
+        self.q(f"SELECT app_internal.seal_time_capsule(repeat('a',64),'{uuid.uuid4()}','{capsule}',true);")
+        self.assertIn('"pendingConsent": true', self.q(
+            f"SELECT app_internal.act_on_time_capsule(repeat('a',64),'{capsule}','cancel');"))
+        self.assertEqual(self.q(f"SELECT (cancelled_at IS NULL)::int FROM special_moments.time_capsules WHERE id='{capsule}';"), '1')
+        original = self.q(f"SELECT sha256||original_unlock_at::text FROM special_moments.time_capsule_snapshots WHERE capsule_id='{capsule}';")
+        self.q(f"UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{self.space}';")
+        self.q(f"""INSERT INTO account_platform.space_disconnects(space_id,initiated_by)
+          VALUES ('{self.space}','{self.owner}');""")
+        self.q(f"UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{self.space}';")
+        self.assertEqual(self.q(f"SELECT app_internal.m08_reveal_policy('{self.space}');"), 'PausedDueToDisconnect')
+        paused_count = self.q("SELECT (app_internal.process_due_letters(repeat('a',64))->>'delivered_count')::int;")
+        self.assertEqual(paused_count, '0')
+        self.assertGreaterEqual(int(self.q("SELECT (app_internal.process_due_letters(repeat('a',64))->>'paused')::int;")), 1)
+        self.assertEqual(self.q(f"SELECT state FROM special_moments.love_letters WHERE id='{letter}';"), 'scheduled')
+        with self.assertRaises(CalledProcessError):
+            self.q(f"UPDATE account_platform.couple_spaces SET state='active' WHERE id='{self.space}';")
+        # Only the disposable DB clock moves. Neither the manifest nor unlock_at changes.
+        self.advance(7200)
+        available = f"SELECT count(*) FROM app_internal.available_time_capsules(repeat('b',64),'{capsule}');"
+        self.assertEqual(self.q(available), '0')
+        new_space, invitation = str(uuid.uuid4()), str(uuid.uuid4())
+        self.q(f"""BEGIN;
+          INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash)
+            VALUES ('{invitation}','{self.owner}',repeat('d',64));
+          UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',
+            accepted_by='{self.recipient}',accepted_at=clock_timestamp() WHERE id='{invitation}';
+          UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),
+            ended_at=clock_timestamp() WHERE id='{invitation}';
+          INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ('{new_space}','{invitation}');
+          INSERT INTO account_platform.couple_memberships(space_id,account_id,slot)
+            VALUES ('{new_space}','{self.owner}',1),('{new_space}','{self.recipient}',2);
+          COMMIT;""")
+        self.assertEqual(self.q(f"SELECT state FROM account_platform.couple_spaces WHERE id='{self.space}';"), 'frozen')
+        self.assertEqual(self.q(available), '0')
+        process = "SELECT (app_internal.process_due_letters(repeat('a',64))->>'delivered_count')::int;"
+        self.assertEqual(self.q(process), '0')
+        def resume(token, resource, revision, command=None):
+            return self.q(f"""SELECT app_internal.m08_resume_item(repeat('{token}',64),
+              '{command or uuid.uuid4()}','{resource}',{revision},'{new_space}',true);""")
+        revision = int(self.q(f"SELECT version FROM special_moments.time_capsules WHERE id='{capsule}';"))
+        with self.assertRaises(CalledProcessError):
+            resume('c', capsule, revision)
+        with self.assertRaises(CalledProcessError):
+            resume('a', capsule, revision-1)
+        self.assertIn('"resumed": false', resume('a', capsule, revision))
+        self.assertEqual(self.q(available), '0')
+        self.assertEqual(self.q(process), '0')
+        self.assertIn('"resumed": true', resume('b', capsule, revision))
+        self.assertEqual(self.q(available), '1')
+        self.assertEqual(self.q(f"SELECT opened::text FROM app_internal.available_time_capsules(repeat('b',64),'{capsule}');"), 'false')
+        self.assertEqual(original, self.q(f"SELECT sha256||original_unlock_at::text FROM special_moments.time_capsule_snapshots WHERE capsule_id='{capsule}';"))
+        self.assertEqual(self.q(process), '0')
+        version = self.q(f"SELECT version FROM special_moments.love_letters WHERE id='{letter}';")
+        with self.assertRaises(CalledProcessError):
+            resume('b', letter, version)
+        command = uuid.uuid4()
+        self.assertIn('"resumed": true', resume('a', letter, version, command))
+        self.assertIn('"replay": true', resume('a', letter, version, command))
+        self.assertEqual(self.q(process), '1')
+        self.assertEqual(self.q(process), '0')
+        self.assertEqual(self.q(f"SELECT state FROM special_moments.love_letters WHERE id='{letter}';"), 'delivered')
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

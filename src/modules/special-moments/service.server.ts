@@ -1,4 +1,5 @@
 import "server-only";
+import { readCapsuleMedia, type CapsuleAsset } from "@/server/special-moments/capsule-media.server";
 import { createHash } from "node:crypto";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
 import { DatabaseUnavailableError, type createDatabase } from "@/server/shared/database.server";
@@ -31,6 +32,18 @@ export type SurpriseDetail = {
 
 const uuid = (value: unknown): value is string =>
   typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+const isoDate = (value: unknown): value is string =>
+  typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value));
+const isoTime = (value: unknown) =>
+  typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(value);
+const validTimezone = (value: unknown): value is string => {
+  if (typeof value !== "string" || !value || value.length > 80) return false;
+  try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; } catch { return false; }
+};
+const isoTimestamp = (value: unknown): value is string =>
+  typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
+const boundedText = (value: unknown, max: number, allowEmpty = false): value is string =>
+  typeof value === "string" && value.length <= max && (allowEmpty || value.trim().length > 0);
 
 function sessionDigest(session: string) {
   if (!/^[A-Za-z0-9_-]{43}$/.test(session) || Buffer.from(session, "base64url").toString("base64url") !== session)
@@ -54,6 +67,14 @@ function record(value: unknown): value is Record<string, unknown> {
 
 export class SpecialMomentsService {
   constructor(private readonly db: ReturnType<typeof createDatabase>) {}
+
+  private async run<T extends Record<string, unknown>>(statement: string, params: unknown[]): Promise<T[]> {
+    try {
+      return (await this.db.query<T>(statement, params)).rows;
+    } catch (error) {
+      mapError(error);
+    }
+  }
 
   async list(session: string): Promise<SurpriseListItem[]> {
     try {
@@ -172,13 +193,387 @@ export class SpecialMomentsService {
   async cancel(session: string, id: string): Promise<{ cancelled: boolean }> {
     if (!uuid(id)) throw new AuthProviderError("invalid_input");
     try {
-      const result = await this.db.query<{ cancelled: boolean }>(
+      const result = await this.db.query<{ app_internal: unknown; cancelled?: boolean }>(
         "SELECT app_internal.cancel_secret_surprise($1,$2) AS cancelled",
         [sessionDigest(session), id],
       );
-      return result.rows[0] ?? { cancelled: false };
+      return (result.rows[0] as unknown as { cancelled: boolean }) ?? { cancelled: false };
     } catch (error) {
       mapError(error);
     }
+  }
+
+  async listMoments(session: string, includeArchived = true) {
+    return this.run("SELECT id,owner_id,title,body,occurred_on::text,occurred_time::text,timezone,state,shared,version,created_at,updated_at,perspective_count::int FROM app_internal.list_moments($1,$2)", [sessionDigest(session), includeArchived]);
+  }
+
+  async createMoment(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id) || !boundedText(input.title, 160) ||
+      !boundedText(input.body ?? "", 20000, true) || !isoDate(input.occurredOn) ||
+      (input.occurredTime != null && !isoTime(input.occurredTime)) ||
+      (input.timezone != null && !validTimezone(input.timezone)) ||
+      !["draft", "published"].includes(String(input.state ?? "published")) ||
+      (input.shared !== undefined && typeof input.shared !== "boolean")) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.create_moment($1,$2,$3,$4,$5,$6::date,$7::time,$8,$9,$10) AS id", [
+      sessionDigest(session), input.commandId, input.id, input.title.trim(), String(input.body ?? ""),
+      input.occurredOn, input.occurredTime ?? null, input.timezone ?? null,
+      String(input.state ?? "published"), Boolean(input.shared ?? false),
+    ]);
+    return rows[0];
+  }
+
+  async updateMoment(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id) || !boundedText(input.title, 160) ||
+      !boundedText(input.body ?? "", 20000, true) || !isoDate(input.occurredOn) ||
+      (input.occurredTime != null && !isoTime(input.occurredTime)) ||
+      (input.timezone != null && !validTimezone(input.timezone)) ||
+      !["draft", "published", "archived"].includes(String(input.state)) ||
+      typeof input.expectedVersion !== "number" || !Number.isInteger(input.expectedVersion) || input.expectedVersion < 1)
+      throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.update_moment($1,$2,$3,$4,$5,$6::date,$7::time,$8,$9,$10) AS id", [
+      sessionDigest(session), input.commandId, input.id, input.title.trim(), String(input.body ?? ""),
+      input.occurredOn, input.occurredTime ?? null, input.timezone ?? null, String(input.state), input.expectedVersion,
+    ]);
+    return rows[0];
+  }
+
+  async listPerspectives(session: string, momentId: string) {
+    if (!uuid(momentId)) throw new AuthProviderError("invalid_input");
+    return this.run("SELECT moment_id,author_id,body,version,updated_at FROM app_internal.list_moment_perspectives($1,$2)", [sessionDigest(session), momentId]);
+  }
+
+  async addPerspective(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.momentId) ||
+      !boundedText(input.body, 20000, true)) throw new AuthProviderError("invalid_input");
+    await this.run("SELECT app_internal.add_moment_perspective($1,$2,$3,$4)", [sessionDigest(session), input.commandId, input.momentId, String(input.body)]);
+    return { momentId: input.momentId };
+  }
+
+  async listCollections(session: string) {
+    return this.run("SELECT id,owner_id,title,description,shared,moment_count::int,created_at FROM app_internal.list_collections($1)", [sessionDigest(session)]);
+  }
+
+  async createCollection(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id) || !boundedText(input.title, 160) ||
+      !boundedText(input.description ?? "", 4000, true) ||
+      (input.shared !== undefined && typeof input.shared !== "boolean")) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.create_collection($1,$2,$3,$4,$5,$6) AS id", [
+      sessionDigest(session), input.commandId, input.id, input.title.trim(), String(input.description ?? ""), Boolean(input.shared ?? false),
+    ]);
+    return rows[0];
+  }
+
+  async addCollectionMoment(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.collectionId) || !uuid(input.momentId))
+      throw new AuthProviderError("invalid_input");
+    await this.run("SELECT app_internal.add_collection_moment($1,$2,$3,$4)", [sessionDigest(session), input.commandId, input.collectionId, input.momentId]);
+    return { collectionId: input.collectionId };
+  }
+
+  async listCollectionMoments(session: string, collectionId: string) {
+    if (!uuid(collectionId)) throw new AuthProviderError("invalid_input");
+    return this.run("SELECT id,title,occurred_on::text,state FROM app_internal.list_collection_moments($1,$2)", [sessionDigest(session), collectionId]);
+  }
+
+  async removeCollectionMoment(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.collectionId) || !uuid(input.momentId))
+      throw new AuthProviderError("invalid_input");
+    await this.run("SELECT app_internal.remove_collection_moment($1,$2,$3,$4)", [sessionDigest(session), input.commandId, input.collectionId, input.momentId]);
+    return { collectionId: input.collectionId };
+  }
+
+  async listMilestones(session: string) {
+    return this.run("SELECT id,owner_id,title,description,occurred_on::text,anniversary_id,anniversary_date::text,state,shared,version FROM app_internal.list_milestones($1)", [sessionDigest(session)]);
+  }
+
+  async createMilestone(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id) || !boundedText(input.title, 160) ||
+      !boundedText(input.description ?? "", 12000, true) ||
+      (input.occurredOn != null && !isoDate(input.occurredOn)) ||
+      (input.anniversaryId != null && !uuid(input.anniversaryId)) ||
+      ((input.occurredOn == null) === (input.anniversaryId == null)) ||
+      (input.shared !== undefined && typeof input.shared !== "boolean")) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.create_milestone($1,$2,$3,$4,$5,$6::date,$7,$8) AS id", [
+      sessionDigest(session), input.commandId, input.id, input.title.trim(), String(input.description ?? ""),
+      input.occurredOn ?? null, input.anniversaryId ?? null, Boolean(input.shared ?? false),
+    ]);
+    return rows[0];
+  }
+
+  async updateMilestone(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id) || !boundedText(input.title, 160) ||
+      !boundedText(input.description ?? "", 12000, true) ||
+      !["draft", "published", "archived"].includes(String(input.state)) ||
+      typeof input.expectedVersion !== "number" || !Number.isInteger(input.expectedVersion) || input.expectedVersion < 1)
+      throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.update_milestone($1,$2,$3,$4,$5,$6,$7) AS id", [
+      sessionDigest(session), input.commandId, input.id, input.title.trim(), String(input.description ?? ""), String(input.state), input.expectedVersion,
+    ]);
+    return rows[0];
+  }
+
+  async listLetters(session: string) {
+    return this.run("SELECT id,role,title,body,state,recipient_id,author_id,scheduled_at,delivered_at,opened_at,revision,version,created_at FROM app_internal.list_letters($1)", [sessionDigest(session)]);
+  }
+
+  async createLetter(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id) || !boundedText(input.title, 200) ||
+      !boundedText(input.body, 30000, true)) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.create_letter($1,$2,$3,$4,$5) AS id", [
+      sessionDigest(session), input.commandId, input.id, input.title.trim(), String(input.body),
+    ]);
+    return rows[0];
+  }
+
+  async updateLetter(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id) || !boundedText(input.title, 200) ||
+      !boundedText(input.body, 30000, true) || typeof input.expectedVersion !== "number" ||
+      !Number.isInteger(input.expectedVersion) || input.expectedVersion < 1) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.update_letter($1,$2,$3,$4,$5,$6) AS id", [
+      sessionDigest(session), input.commandId, input.id, input.title.trim(), String(input.body), input.expectedVersion,
+    ]);
+    return rows[0];
+  }
+
+  async scheduleLetter(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id) || !uuid(input.recipientId) ||
+      !isoTimestamp(input.scheduledAt) || !validTimezone(input.timezone)) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.schedule_letter($1,$2,$3,$4,$5::timestamptz,$6) AS id", [
+      sessionDigest(session), input.commandId, input.id, input.recipientId, input.scheduledAt, input.timezone,
+    ]);
+    return rows[0];
+  }
+
+  async cancelLetter(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id)) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.cancel_letter($1,$2,$3) AS id", [sessionDigest(session), input.commandId, input.id]);
+    return rows[0];
+  }
+
+  async openLetter(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id)) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ result: Record<string, unknown> }>("SELECT app_internal.open_letter($1,$2,$3) AS result", [sessionDigest(session), input.commandId, input.id]);
+    if (!rows[0]?.result) throw new AuthProviderError("denied");
+    return rows[0].result;
+  }
+
+  async letterAction(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id) ||
+        !["send", "retry", "archive"].includes(String(input.action)) ||
+        !Number.isSafeInteger(input.version) ||
+        (input.action === "send" && !uuid(input.recipientId)))
+      throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ result: { state: string } }>(
+      "SELECT app_internal.m08_letter_action($1,$2,$3,$4,$5,$6) AS result",
+      [sessionDigest(session), input.commandId, input.id, input.action,
+        input.action === "send" ? input.recipientId : null, input.version],
+    );
+    return rows[0].result;
+  }
+
+  async processDueLetters(session: string) {
+    const rows = await this.run<{ result: Record<string, unknown> }>("SELECT app_internal.process_due_letters($1) AS result", [sessionDigest(session)]);
+    return rows[0]?.result ?? { delivered: [], delivered_count: 0, paused: 0 };
+  }
+
+  async listMyCapsules(session: string) {
+    return this.run("SELECT id,title,state,reveal_mode,unlock_at,timezone,sealed_at,version,anniversary_id,recipient_count::int,item_count::int,created_at FROM app_internal.list_my_capsules($1)", [sessionDigest(session)]);
+  }
+
+  async readMyCapsule(session: string, id: string) {
+    if (!uuid(id)) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ capsule: unknown }>("SELECT app_internal.read_my_capsule($1,$2) AS capsule", [sessionDigest(session), id]);
+    if (!rows[0]?.capsule) throw new AuthProviderError("denied");
+    return rows[0].capsule;
+  }
+
+  async createCapsuleDraft(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id) || !boundedText(input.title, 160) ||
+      !isoTimestamp(input.unlockAt) || !validTimezone(input.timezone) ||
+      !["secret", "countdown"].includes(String(input.revealMode ?? "secret")) ||
+      (input.anniversaryId != null && !uuid(input.anniversaryId))) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.create_capsule_draft($1,$2,$3,$4,$5::timestamptz,$6,$7,$8) AS id", [
+      sessionDigest(session), input.commandId, input.id, input.title.trim(), input.unlockAt,
+      input.timezone, String(input.revealMode ?? "secret"), input.anniversaryId ?? null,
+    ]);
+    return rows[0];
+  }
+
+  async updateCapsuleDraft(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id) || !boundedText(input.title, 160) ||
+      !isoTimestamp(input.unlockAt) || !validTimezone(input.timezone) ||
+      !["secret", "countdown"].includes(String(input.revealMode)) ||
+      typeof input.expectedVersion !== "number" || !Number.isInteger(input.expectedVersion) || input.expectedVersion < 1)
+      throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.update_capsule_draft($1,$2,$3,$4,$5::timestamptz,$6,$7,$8) AS id", [
+      sessionDigest(session), input.commandId, input.id, input.title.trim(), input.unlockAt,
+      input.timezone, String(input.revealMode), input.expectedVersion,
+    ]);
+    return rows[0];
+  }
+
+  async setCapsuleItem(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id) || typeof input.position !== "number" ||
+      !Number.isInteger(input.position) || !["text", "photo", "video", "link"].includes(String(input.kind)) ||
+      (input.mediaResourceId != null && !uuid(input.mediaResourceId))) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.set_capsule_item($1,$2,$3,$4,$5,$6,$7,$8) AS id", [
+      sessionDigest(session), input.commandId, input.id, input.position, String(input.kind),
+      input.text ?? null, input.mediaResourceId ?? null, input.linkUrl ?? null,
+    ]);
+    return rows[0];
+  }
+
+  async removeCapsuleItem(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id) || typeof input.position !== "number" ||
+      !Number.isInteger(input.position)) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.remove_capsule_item($1,$2,$3,$4) AS id", [
+      sessionDigest(session), input.commandId, input.id, input.position,
+    ]);
+    return rows[0];
+  }
+
+  async setCapsuleRecipients(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id) || !Array.isArray(input.recipientIds) ||
+      input.recipientIds.some((id) => !uuid(id)) || input.recipientIds.length > 2) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.set_capsule_recipients($1,$2,$3,$4::uuid[]) AS id", [
+      sessionDigest(session), input.commandId, input.id, input.recipientIds,
+    ]);
+    return rows[0];
+  }
+
+  async addCapsuleCollaborator(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id) || !uuid(input.collaboratorId))
+      throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.add_capsule_collaborator($1,$2,$3,$4) AS id", [
+      sessionDigest(session), input.commandId, input.id, input.collaboratorId,
+    ]);
+    return rows[0];
+  }
+
+  async confirmCapsule(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id) || typeof input.revision !== "number" ||
+      !Number.isInteger(input.revision) || input.revision < 1) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ confirmed: boolean }>("SELECT app_internal.confirm_capsule($1,$2,$3,$4) AS confirmed", [
+      sessionDigest(session), input.commandId, input.id, input.revision,
+    ]);
+    return { confirmed: rows[0]?.confirmed ?? false };
+  }
+
+  async sealCapsuleFull(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id) || input.confirmed !== true ||
+        !Number.isSafeInteger(input.revision)) throw new AuthProviderError("invalid_input");
+    const hash = sessionDigest(session);
+    const current = await this.readMyCapsule(session, input.id);
+    let pins: CapsuleAsset[] = [];
+    if (!record(current)) throw new AuthProviderError("denied");
+    if (current.state !== "sealed") {
+      const rows = await this.run<{ pins: CapsuleAsset[] }>(
+        "SELECT app_internal.m08_capsule_plan($1,$2,$3) AS pins",
+        [hash, input.id, input.revision],
+      );
+      pins = rows[0].pins;
+      for (const pin of pins) {
+        if (!(await readCapsuleMedia(this.db, session, pin)))
+          throw new AuthProviderError("denied");
+      }
+    }
+    const rows = await this.run<{ id: string }>(
+      "SELECT app_internal.m08_seal_verified($1,$2,$3,true,$4,$5::jsonb) AS id",
+      [hash, input.commandId, input.id, input.revision, JSON.stringify(pins)],
+    );
+    return rows[0];
+  }
+
+  async capsuleAsset(session: string, id: string, position: number, signal: AbortSignal) {
+    if (!uuid(id) || !Number.isInteger(position) || position < 0 || position > 99)
+      throw new AuthProviderError("denied");
+    const resolve = async () => {
+      const rows = await this.run<{ pin: CapsuleAsset | null }>(
+        "SELECT app_internal.m08_open_asset($1,$2,$3) AS pin",
+        [sessionDigest(session), id, position],
+      );
+      return rows[0]?.pin;
+    };
+    const pin = await resolve();
+    if (!pin) throw new AuthProviderError("denied");
+    const result = await readCapsuleMedia(this.db, session, pin, signal);
+    if (!result || signal.aborted || JSON.stringify(pin) !== JSON.stringify(await resolve()))
+      throw new AuthProviderError("denied");
+    return result;
+  }
+
+  async pendingResume(session: string) {
+    return this.run("SELECT * FROM app_internal.m08_pending_resume($1)", [
+      sessionDigest(session),
+    ]);
+  }
+
+  async consentReconnect(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id) ||
+        !uuid(input.spaceId) || input.confirmed !== true ||
+        !Number.isSafeInteger(input.revision))
+      throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ result: Record<string, unknown> }>(
+      "SELECT app_internal.m08_resume_item($1,$2,$3,$4,$5,$6) AS result",
+      [sessionDigest(session), input.commandId, input.id, input.revision, input.spaceId, true],
+    );
+    return rows[0].result;
+  }
+
+  async listTrash(session: string) {
+    return this.run("SELECT id,source_type,source_id,title_key,trashed_at,expires_at FROM app_internal.m08_list_trash($1)", [sessionDigest(session)]);
+  }
+
+  async trashResource(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.resourceId)) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.m08_trash_resource($1,$2,$3) AS id", [sessionDigest(session), input.commandId, input.resourceId]);
+    return rows[0];
+  }
+
+  async restoreTrash(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.trashId)) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.m08_restore_trash($1,$2,$3) AS id", [sessionDigest(session), input.commandId, input.trashId]);
+    return rows[0];
+  }
+
+  async purgeTrash(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.trashId)) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.m08_purge_trash($1,$2,$3) AS id", [sessionDigest(session), input.commandId, input.trashId]);
+    return rows[0];
+  }
+
+  async listExports(session: string) {
+    return this.run("SELECT id,scope,created_at FROM app_internal.m08_list_exports($1)", [sessionDigest(session)]);
+  }
+
+  async createExport(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !["personal", "shared"].includes(String(input.scope)))
+      throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.m08_export_create($1,$2,$3) AS id", [sessionDigest(session), input.commandId, String(input.scope)]);
+    return rows[0];
+  }
+
+  async readExport(session: string, jobId: string) {
+    if (!uuid(jobId)) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ payload: unknown }>("SELECT app_internal.m08_read_export($1,$2) AS payload", [sessionDigest(session), jobId]);
+    if (!rows[0]?.payload) throw new AuthProviderError("denied");
+    return rows[0].payload;
+  }
+
+  async listBackups(session: string) {
+    return this.run("SELECT id,scope,created_at FROM app_internal.m08_list_backups($1)", [sessionDigest(session)]);
+  }
+
+  async createBackup(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !["personal", "shared"].includes(String(input.scope)))
+      throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.m08_backup_create($1,$2,$3) AS id", [sessionDigest(session), input.commandId, String(input.scope)]);
+    return rows[0];
+  }
+
+  async restoreBackup(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.snapshotId)) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ result: Record<string, unknown> }>("SELECT app_internal.m08_restore_backup($1,$2,$3) AS result", [sessionDigest(session), input.commandId, input.snapshotId]);
+    return rows[0]?.result;
   }
 }

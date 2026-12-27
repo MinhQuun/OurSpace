@@ -9,14 +9,17 @@ async function handle(
   context: { params: Promise<{ path?: string[] }> },
 ) {
   const { path = [] } = await context.params;
-  if (path.length > 1) return new Response(null, { status: 404 });
   const auth = authRuntime();
-  return specialMomentsHttpHandler({
+  const handler = specialMomentsHttpHandler({
     origin: auth.origin,
     sessions: auth.sessions,
     budgets: auth.pairing,
     service: auth.specialMoments,
-  }).CAPSULE(request, path[0]);
+  });
+  if (request.method === "GET" && path.length === 3 && path[1] === "items")
+    return handler.ASSET(request, path[0], path[2]);
+  if (path.length > 1) return new Response(null, { status: 404 });
+  return handler.CAPSULE(request, path[0]);
 }
 
 export { handle as GET, handle as POST };

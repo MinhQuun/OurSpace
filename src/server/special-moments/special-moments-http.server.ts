@@ -84,6 +84,24 @@ export function specialMomentsHttpHandler(deps: {
         return json({ surprise }, 201);
       } catch (error) { return failure(error); }
     },
+    async ASSET(request: NextRequest, id: string, position: string) {
+      try {
+        const access = await authorize(request, false);
+        if ("response" in access) return access.response;
+        if (request.nextUrl.search || !/^(0|[1-9][0-9]?)$/.test(position))
+          return json({ error: "denied" }, 403);
+        const file = await deps.service.capsuleAsset(access.session, id, Number(position), request.signal);
+        return new Response(new Uint8Array(file.bytes), {
+          headers: {
+            "Content-Type": file.mimeType,
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+            Vary: "Cookie, Origin",
+          },
+        });
+      } catch (error) { return failure(error); }
+    },
     async CAPSULE(request: NextRequest, id?: string) {
       try {
         const write = request.method === "POST";
@@ -115,6 +133,93 @@ export function specialMomentsHttpHandler(deps: {
         const result = await deps.service.cancel(access.session, id);
         if (!result.cancelled) return json({ error: "denied" }, 403);
         return json(result);
+      } catch (error) { return failure(error); }
+    },
+    async WORKSPACE(request: NextRequest, kind: string) {
+      try {
+        const write = request.method === "POST";
+        const access = await authorize(request, write);
+        if ("response" in access) return access.response;
+        const service = deps.service;
+        const query = request.nextUrl.searchParams;
+        if (!write) {
+          if (kind === "moments") {
+            const momentId = query.get("momentId");
+            if (momentId) return json({ perspectives: await service.listPerspectives(access.session, momentId) });
+            return json({ moments: await service.listMoments(access.session, query.get("archived") !== "false") });
+          }
+          if (kind === "collections") {
+            const collectionId = query.get("collectionId");
+            if (collectionId) return json({ moments: await service.listCollectionMoments(access.session, collectionId) });
+            return json({ collections: await service.listCollections(access.session) });
+          }
+          if (kind === "milestones") return json({ milestones: await service.listMilestones(access.session) });
+          if (kind === "letters") return json({ letters: await service.listLetters(access.session) });
+          if (kind === "capsule-builder") {
+            const id = query.get("id");
+            if (id) return json({ capsule: await service.readMyCapsule(access.session, id) });
+            return json({ capsules: await service.listMyCapsules(access.session) });
+          }
+          if (kind === "reconnect") return json({ pending: await service.pendingResume(access.session) });
+          if (kind === "trash") return json({ items: await service.listTrash(access.session) });
+          if (kind === "export") {
+            const job = query.get("job");
+            if (job) return json({ payload: await service.readExport(access.session, job) });
+            return json({ jobs: await service.listExports(access.session) });
+          }
+          if (kind === "backup") return json({ snapshots: await service.listBackups(access.session) });
+          return json({ error: "invalid_input" }, 400);
+        }
+        const input = await body(request);
+        if (!input || typeof input !== "object" || Array.isArray(input)) throw new AuthProviderError("invalid_input");
+        const value = input as Record<string, unknown>;
+        const action = typeof value.action === "string" ? value.action : "";
+        if (kind === "moments") {
+          if (action === "create") return json({ moment: await service.createMoment(access.session, value) }, 201);
+          if (action === "update") return json({ moment: await service.updateMoment(access.session, value) });
+          if (action === "perspective") return json(await service.addPerspective(access.session, value));
+        }
+        if (kind === "collections") {
+          if (action === "create") return json({ collection: await service.createCollection(access.session, value) }, 201);
+          if (action === "add") return json(await service.addCollectionMoment(access.session, value));
+          if (action === "remove") return json(await service.removeCollectionMoment(access.session, value));
+        }
+        if (kind === "milestones") {
+          if (action === "create") return json({ milestone: await service.createMilestone(access.session, value) }, 201);
+          if (action === "update") return json({ milestone: await service.updateMilestone(access.session, value) });
+        }
+        if (kind === "letters") {
+          if (action === "create") return json({ letter: await service.createLetter(access.session, value) }, 201);
+          if (action === "update") return json({ letter: await service.updateLetter(access.session, value) });
+          if (action === "schedule") return json({ letter: await service.scheduleLetter(access.session, value) });
+          if (action === "cancel") return json({ letter: await service.cancelLetter(access.session, value) });
+          if (action === "open") return json({ letter: await service.openLetter(access.session, value) });
+          if (action === "send" || action === "retry" || action === "archive")
+            return json({ letter: await service.letterAction(access.session, value) });
+          if (action === "process") return json(await service.processDueLetters(access.session));
+        }
+        if (kind === "capsule-builder") {
+          if (action === "create") return json({ capsule: await service.createCapsuleDraft(access.session, value) }, 201);
+          if (action === "update") return json({ capsule: await service.updateCapsuleDraft(access.session, value) });
+          if (action === "item") return json({ capsule: await service.setCapsuleItem(access.session, value) });
+          if (action === "removeItem") return json({ capsule: await service.removeCapsuleItem(access.session, value) });
+          if (action === "recipients") return json({ capsule: await service.setCapsuleRecipients(access.session, value) });
+          if (action === "collaborator") return json({ capsule: await service.addCapsuleCollaborator(access.session, value) });
+          if (action === "confirm") return json(await service.confirmCapsule(access.session, value));
+          if (action === "seal") return json({ capsule: await service.sealCapsuleFull(access.session, value) });
+        }
+        if (kind === "reconnect" && action === "consent") return json({ reconnect: await service.consentReconnect(access.session, value) });
+        if (kind === "trash") {
+          if (action === "trash") return json({ trash: await service.trashResource(access.session, value) });
+          if (action === "restore") return json({ restored: await service.restoreTrash(access.session, value) });
+          if (action === "purge") return json({ purged: await service.purgeTrash(access.session, value) });
+        }
+        if (kind === "export" && action === "create") return json({ job: await service.createExport(access.session, value) }, 201);
+        if (kind === "backup") {
+          if (action === "create") return json({ snapshot: await service.createBackup(access.session, value) }, 201);
+          if (action === "restore") return json({ restored: await service.restoreBackup(access.session, value) });
+        }
+        return json({ error: "invalid_input" }, 400);
       } catch (error) { return failure(error); }
     },
   };

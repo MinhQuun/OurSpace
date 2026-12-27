@@ -1,0 +1,125 @@
+import { expect, test } from "@playwright/test";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { Pool } from "pg";
+import sharp from "sharp";
+import { localStorageToken } from "../support/local-storage";
+import { moveClock } from "./clock";
+
+test("sealed photo keeps its M02 version and rechecks the source ACL at byte delivery", async ({browser,page,context}) => {
+  test.setTimeout(150000);
+  const db = new Pool({
+    host: "127.0.0.1", port: 55432,
+    database: process.env.OURSPACE_E2E_DATABASE ?? "ourspace",
+    user: "ourspace_owner", password: readFileSync(".local/db-password", "utf8").trim(), max: 2,
+  });
+  const accounts = [randomUUID(), randomUUID()];
+  const sessions = [randomUUID(), randomUUID()];
+  const tokens = accounts.map(() => randomBytes(32).toString("base64url"));
+  const hashes = tokens.map((token) => createHash("sha256").update(token).digest("hex"));
+  const partner = await browser.newContext({ viewport: page.viewportSize()!, baseURL: "http://127.0.0.1:3103" });
+  const partnerPage = await partner.newPage();
+  const origin = "http://127.0.0.1:3103";
+  const invitation = randomUUID(), space = randomUUID(), id = randomUUID();
+  const storage = "http://127.0.0.1:55435";
+  const storageHeaders = { Authorization: "Bearer " + localStorageToken() };
+  const builder = origin + "/api/special-moments/capsule-builder";
+  const url = origin + "/api/special-moments/capsules/" + id;
+  const file = url + "/items/0";
+  const headers = { origin };
+  const cleanup: string[] = [];
+  const mutate = async (action: string, params: Record<string, unknown> = {}) => {
+    const response = await context.request.post(builder, { headers, data: {
+      id, action, commandId: randomUUID(), ...params,
+    }});
+    expect(response.ok(), await response.text()).toBeTruthy();
+  };
+  try {
+    await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active'),($2,'active')", accounts);
+    for (let index = 0; index < 2; index++) {
+      await db.query("INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ($1,$2,$3,now()+interval '1 hour')",
+        [sessions[index], accounts[index], hashes[index]]);
+      await [context, partner][index].addCookies([{
+        name: "ourspace_session", value: `${sessions[index]}:${tokens[index]}`, url: origin,
+        httpOnly: true, sameSite: "Lax",
+      }]);
+    }
+    await db.query("BEGIN");
+    await db.query("INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+      [invitation, accounts[0], randomBytes(32).toString("hex")]);
+    await db.query("UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+      [invitation, accounts[1]]);
+    await db.query("UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1", [invitation]);
+    await db.query("INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)", [space, invitation]);
+    await db.query("INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)", [space, ...accounts]);
+    await db.query("COMMIT");
+    await context.request.post(storage + "/bucket", {
+      headers: storageHeaders, data: { id: "media", name: "media", public: false },
+    });
+    const bytes = await sharp({ create: { width: 96, height: 64, channels: 3, background: "#b51e56" } }).png().toBuffer();
+    const upload = origin + "/api/media/upload";
+    const started = await context.request.post(upload, { headers, data: {
+      commandId: randomUUID(), title: "Synthetic rose", originalName: "rose.png",
+      mimeType: "image/png", byteSize: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"),
+    }});
+    expect(started.status(), await started.text()).toBe(200);
+    const { uploadId } = await started.json();
+    const uploaded = await context.request.put(upload + "?uploadId=" + uploadId, {
+      headers: { origin, "Content-Type": "application/octet-stream" }, data: bytes,
+    });
+    expect(uploaded.status(), await uploaded.text()).toBe(200);
+    const { mediaId } = await uploaded.json();
+    cleanup.push((await db.query("SELECT object_key FROM app_internal.binary_objects WHERE resource_id=$1 AND purpose='original'",[mediaId])).rows[0].object_key);
+    const grantId = randomUUID();
+    await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
+      [grantId,mediaId,accounts[0],accounts[1],space]);
+    await mutate("create",{ title:"Sealed rose", unlockAt:new Date(Date.now()+3600000).toISOString(), timezone:"UTC" });
+    await mutate("item",{ position:0,kind:"photo",mediaResourceId:mediaId });
+    await mutate("recipients",{ recipientIds:[accounts[1]] });
+    const revision = Number((await db.query("SELECT version FROM special_moments.time_capsules WHERE id=$1",[id])).rows[0].version);
+    await mutate("confirm",{ revision });
+    const seal = { revision, commandId:randomUUID(), confirmed:true };
+    await mutate("seal",seal);
+    await mutate("seal",seal);
+    const snapshot = async () => (await db.query("SELECT sha256,original_unlock_at,manifest FROM special_moments.time_capsule_snapshots WHERE capsule_id=$1",[id])).rows;
+    const before = await snapshot();
+    expect(before).toHaveLength(1);
+    await partnerPage.clock.setFixedTime(new Date("2100-01-01T00:00:00Z"));
+    for (const actor of [context,partner]) {
+      expect((await actor.request.get(file)).status()).toBe(403);
+      expect((await actor.request.get(file + "?signature=invalid")).status()).toBe(403);
+      expect((await actor.request.post(url,{headers,data:{action:"open",confirmed:true}})).status()).toBe(403);
+    }
+    const variant = await context.request.post(origin + "/api/media/variants", {headers, data: {
+      commandId:randomUUID(), mediaId,
+      expectedMediaVersion:(await db.query("SELECT version::text FROM media_library.media WHERE id=$1",[mediaId])).rows[0].version,
+      recipe:{ version:1,crop:{left:1,top:1,width:32,height:32},rotate:0,flipHorizontal:false,flipVertical:false,brightness:1,contrast:1,saturation:1 },
+    }});
+    expect(variant.status(),await variant.text()).toBe(200);
+    cleanup.push((await db.query("SELECT b.object_key FROM media_library.media_variants v JOIN app_internal.binary_objects b ON b.id=v.id WHERE v.media_id=$1",[mediaId])).rows[0].object_key);
+    expect(await snapshot()).toEqual(before);
+    await moveClock(db,"after");
+    expect((await partner.request.get(file)).status()).toBe(403);
+    const opened = await partner.request.post(url,{headers,data:{action:"open",confirmed:true}});
+    expect(opened.status(),await opened.text()).toBe(200);
+    expect(await opened.json()).toMatchObject({opened:true,items:[{kind:"photo",position:0}]});
+    const preview = await partner.request.get(file);
+    expect(preview.status()).toBe(200);
+    expect(preview.headers()["cache-control"]).toContain("no-store");
+    expect(await sharp(await preview.body()).metadata()).toMatchObject({width:64,height:43,format:"webp"});
+    expect((await context.request.get(file)).status()).toBe(403);
+    await db.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1",[grantId]);
+    expect((await partner.request.get(file)).status()).toBe(403);
+    const redacted = await partner.request.post(url,{headers,data:{action:"open",confirmed:true}});
+    expect(await redacted.json()).toMatchObject({items:[{kind:"unavailable",position:0}]});
+    expect(await redacted.text()).not.toContain(mediaId);
+    expect(await snapshot()).toEqual(before);
+  } finally {
+    await moveClock(db,"reset");
+    if (cleanup.length) await context.request.delete(storage + "/object/media", {
+      headers:storageHeaders, data:{prefixes:cleanup},
+    });
+    await partner.close();
+    await db.end();
+  }
+});

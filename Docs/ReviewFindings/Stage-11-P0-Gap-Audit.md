@@ -1,0 +1,347 @@
+# Stage 11 · Kiểm kê P0 Special Moments
+
+Đối chiếu [BRD M08](../01_OURSPACE_MASTER_SPEC_APPROVED.md) §1–18, M10 D35/D37 và DEC-01/02 với bản làm việc sau `f7201bea`. Xem [nhật ký](../BuildReports/Stage-11-Special-Moments.md). Mỗi mã dưới đây trỏ tới một dòng triển khai bằng số nhóm G. Cột kiểm thử nêu nơi kiểm tra, không phải bằng chứng tất cả điều kiện đã đạt. Dùng §16 của BRD cho quan hệ nhiều nhóm.
+
+## Nhóm triển khai và kiểm chứng
+
+SQL trong `db/migrations`, hàm trong `app_internal`, API dưới `/api/special-moments/` qua `SpecialMomentsService`, UI ở `src/modules/special-moments/features`. a/b/c/d/z là các test_* tương ứng ở `scripts/m08_workspace_integration.py`, dùng với `e2e/special-moments/workspace.spec.ts`. reveal là `scripts/m08_reveal_integration.py` và `e2e/special-moments/reveal.spec.ts`. capsule là `test_m05_sealed_capsule_recipient_clock_cancel_revoke_and_replay` và `e2e/couple-calendar/capsule.spec.ts`. Baseline 5/5 chỉ kiểm tra một phần, z có kỳ vọng trái DEC-02. Mọi hàng OPEN cho tới khi có bằng chứng và review cụ thể.
+
+| G | Knowns | Migration | Hàm | API | SM | Test | Thiếu bằng chứng |
+|---|---|---|---|---|---|---|---|
+| 1 | OS-25VM7V | 0368–69,0377 | list_moments, list_collections, m08_lock_access | moments, collections | 02–05,19 | a + workspace | Timeline, phân trang, phiên bản, thu hồi và lọc trước đếm |
+| 2 | OS-F7B3TM | 0369,0377 | create_milestone, list_milestones | milestones | 06–07 | a + capsule | Ngày M05 trực tiếp, unlink và kiểm quyền độc lập M01–M07 |
+| 3 | OS-3J6RZ6 | 0370,0375,0377–78 | m08_run_letters, m08_letter_notices, open_letter | letters | 08–10,18 | b, e + workspace | Worker offline, Send Now, tranh chấp, đính chính và Archive |
+| 4 | OS-AZA7YD | 0321,0327,0368,0377–78 | read_secret_surprise, m08_validate_delivery_grant | surprises | 11–12 | reveal + d | Đủ vòng đời, liên kết riêng M06/M07, kiểm tra mọi kênh lộ dữ liệu |
+| 5 | OS-MVDM0F | 0368,0371,0373,0376,0378 | m08_seal_verified, m08_capsule_plan | capsule-builder | 14–15 | c + snapshot + workspace | Phiên bản, DST, snapshot tệp M02 và retry |
+| 6 | OS-T77RKF | 0322,0371,0373,0376 | available_time_capsules, act_on_time_capsule, m08_open_asset | capsules | 13,16–18 | c + capsule + snapshot | Trạng thái, thời gian, tệp, đồng thuận hủy và thông báo |
+| 7 | OS-03C1EG | 0368,0371,0373 | m08_pending_resume, m08_resume_item | reconnect | 18,20 | z + workspace | Sửa D35, xác nhận theo từng mục, M09 Opened và quyền hiện hành |
+| 8 | OS-JE9PG5 | 0372,0374,0378 | m08_read_export, m08_restore_backup | trash, export, backup | 20 | d | Kiểm quyền giao tệp, phục hồi thực, chính sách xóa |
+| 9 | OS-BKCN70 | 0368–78 | SpecialMomentsWorkspace | workspace | 01–20 | tất cả | Offline, retry, hai thiết bị, review độc lập và Quality |
+
+P0 theo §14.1. P1 gồm mẫu thư, hiệu ứng nâng cao, PDF trình bày, email/push, read receipt tự nguyện, mở đồng thời, audio và tài liệu. P2 gồm AI, video recap, gợi ý, mở theo điều kiện khác thời gian và dịch vụ gửi quà. Các hàng nói tới nhiều mức chỉ nghiệm thu phần P0.
+
+### Bằng chứng local 11.01
+
+Xem [kết quả và giới hạn từng lệnh](../BuildReports/Stage-11-Special-Moments.md). Các ký hiệu a–e và z chỉ test Python workspace. workspace, reveal, snapshot, capsule là các spec cùng tên. Ở cột trạng thái, PARTIAL ghi phần đã thử và không thay cho nghiệm thu.
+
+## Ma trận từng yêu cầu
+
+| Mã | Phạm vi theo BRD | G | Trạng thái |
+|---|---|---|---|
+| P0-M08-01 | Khoảnh khắc và bộ sưu tập | 1 | OPEN |
+| P0-M08-02 | Cột mốc và liên kết nguồn | 2 | OPEN |
+| P0-M08-03 | Thư và giao theo lịch | 3 | OPEN |
+| P0-M08-04 | Surprise và liên kết bí mật | 4 | OPEN |
+| P0-M08-05 | Capsule Builder, snapshot và Seal | 5 | OPEN |
+| P0-M08-06 | Mở Capsule và thông báo theo người nhận | 6 | OPEN |
+| P0-M08-07 | D35 và đồng thuận từng nội dung | 7 | OPEN |
+| P0-M08-08 | Lịch sử, thùng rác, xuất và phục hồi | 8 | OPEN |
+| D01 | Cấu trúc M08 | 9 | OPEN |
+| D02 | Mặc định quyền | 1 | OPEN |
+| D03 | Moment độc lập | 1 | OPEN |
+| D04 | Personal Perspectives | 1 | OPEN |
+| D05 | Collections | 1 | OPEN |
+| D06 | Anniversary | 2 | OPEN |
+| D07 | Love Letter | 3 | OPEN |
+| D08 | Delivered immutable | 3 | OPEN |
+| D09 | Read receipts | 3 | OPEN |
+| D10 | Surprise modes | 4 | OPEN |
+| D11 | Chuẩn bị Surprise | 4 | OPEN |
+| D12 | Capsule content | 5 | OPEN |
+| D13 | Unlock time | 5 | OPEN |
+| D14 | Recipients | 5 | OPEN |
+| D15 | Reveal mode | 5 | OPEN |
+| D16 | Seal immutable | 5 | OPEN |
+| D17 | Creator read sealed? | 6 | OPEN |
+| D18 | Sealed snapshot | 5 | OPEN |
+| D19 | Cancel sealed capsule | 6 | OPEN |
+| D20 | Open early | 6 | OPEN |
+| D21 | Collaborative seal | 5 | OPEN |
+| D22 | Trusted time | 6 | OPEN |
+| D23 | Unlock vs Opened | 6 | OPEN |
+| D24 | Notifications | 6 | OPEN |
+| D25 | Asset permissions | 2 | OPEN |
+| D26 | Prevent leaks | 4 | OPEN |
+| D27 | Archive & delete | 8 | OPEN |
+| D28 | Export & Backup | 8 | OPEN |
+| D29 | Collaboration | 5 | OPEN |
+| D30 | Device parity | 9 | OPEN |
+| SM-01 | Special Moments Home | 9 | OPEN |
+| SM-02 | Our Timeline | 1 | OPEN |
+| SM-03 | Moments Gallery | 1 | OPEN |
+| SM-04 | Create / Edit Moment | 1 | OPEN |
+| SM-05 | Moment Detail | 1 | OPEN |
+| SM-06 | Milestones | 2 | OPEN |
+| SM-07 | Milestone Detail | 2 | OPEN |
+| SM-08 | Love Letters | 3 | OPEN |
+| SM-09 | Letter Composer | 3 | OPEN |
+| SM-10 | Letter Reader | 3 | OPEN |
+| SM-11 | Surprises | 4 | OPEN |
+| SM-12 | Surprise Editor | 4 | OPEN |
+| SM-13 | Time Capsules Gallery | 6 | OPEN |
+| SM-14 | Capsule Builder | 5 | OPEN |
+| SM-15 | Capsule Sealing | 5 | OPEN |
+| SM-16 | Locked Capsule View | 6 | OPEN |
+| SM-17 | Capsule Opening | 6 | OPEN |
+| SM-18 | Notifications & Scheduled Content | 6 | OPEN |
+| SM-19 | Search, Filters & Collections | 1 | OPEN |
+| SM-20 | Permissions, History, Trash & Export | 8 | OPEN |
+| BR-M08-01 | Moment là nội dung độc lập, không bắt buộc gắn Event hay Trip. | 1 | OPEN |
+| BR-M08-02 | Ngày xảy ra Moment có thể khác ngày tạo bản ghi. | 1 | OPEN |
+| BR-M08-03 | Timeline sắp xếp theo ngày xảy ra, có thứ tự ổn định khi nhiều Moment cùng ngày. | 1 | OPEN |
+| BR-M08-04 | Tạo Moment không tự tạo Visit, Expense, Trip hoặc Diary. | 1 | OPEN |
+| BR-M08-05 | Moment Private không tự xuất hiện trên Timeline của người còn lại. | 1 | OPEN |
+| BR-M08-06 | Một Moment có thể nằm trong nhiều Collection mà không nhân bản nội dung. | 1 | OPEN |
+| BR-M08-07 | Xóa Collection không tự xóa các Moment bên trong. | 1 | OPEN |
+| BR-M08-08 | Chia sẻ Collection không tự cấp quyền truy cập mọi ảnh hoặc Moment Private. | 1 | OPEN |
+| BR-M08-09 | Ảnh/video đính kèm phải tuân thủ quyền và quan hệ M02. | 2 | OPEN |
+| BR-M08-10 | Xóa/Archive Moment không xóa dây chuyền Place, Trip, Diary hoặc Media gốc. | 8 | OPEN |
+| BR-M08-11 | Milestone tình cảm có thể liên kết Anniversary thuộc M05. | 2 | OPEN |
+| BR-M08-12 | Thay đổi ngày gốc Anniversary phải phản ánh ở M08, không tạo hai ngày gốc độc lập. | 2 | OPEN |
+| BR-M08-13 | Ghi Moment quá khứ không tự tạo Anniversary mới trong M05. | 2 | OPEN |
+| BR-M08-14 | Milestone có thể tồn tại mà không có recurrence hằng năm. | 2 | OPEN |
+| BR-M08-15 | Trip/Goal Completed không tự xác nhận Milestone M08; việc tạo nội dung phải theo hành động hợp lệ. | 2 | OPEN |
+| BR-M08-16 | Love Letter Draft mặc định chỉ tác giả đọc. | 3 | OPEN |
+| BR-M08-17 | Recipient không được thấy Scheduled Letter trước thời điểm trao hợp lệ. | 3 | OPEN |
+| BR-M08-18 | Gửi thư phải có đúng recipient, không suy luận từ Collection rights. | 3 | OPEN |
+| BR-M08-19 | Scheduled Letter có thời điểm và timezone xác định. | 3 | OPEN |
+| BR-M08-20 | Không sửa âm thầm nội dung Letter Delivered. | 3 | OPEN |
+| BR-M08-21 | Xử lý lại send không tạo nhiều bản Delivered trùng. | 3 | OPEN |
+| BR-M08-22 | Không báo đã gửi thành công trước khi có xác nhận delivery thực tế. | 3 | OPEN |
+| BR-M08-23 | Delivered khác Opened; lưu riêng. | 3 | OPEN |
+| BR-M08-24 | Người gửi không mặc định xem được read-history chi tiết của recipient. | 3 | OPEN |
+| BR-M08-25 | Recipient có thể archive/ẩn bản xem cá nhân mà không tự xóa bản lưu hợp lệ của author. | 3 | OPEN |
+| BR-M08-26 | Surprise mới mặc định Private + Secret. | 4 | OPEN |
+| BR-M08-27 | Recipient không đọc được Surprise bí mật trước reveal. | 4 | OPEN |
+| BR-M08-28 | Teaser chỉ hiển thị trường tác giả đã cho phép. | 4 | OPEN |
+| BR-M08-29 | Link Surprise tới M05/M06/M07 không tự đổi quyền của nguồn. | 4 | OPEN |
+| BR-M08-30 | Đổi lịch reveal phải cập nhật quyền và scheduled notifications còn hợp lệ. | 4 | OPEN |
+| BR-M08-31 | Revealed không đồng nghĩa recipient đã xem. | 4 | OPEN |
+| BR-M08-32 | Hủy Surprise không tự xóa Letter, Capsule, Expense hoặc Task nguồn. | 4 | OPEN |
+| BR-M08-33 | Surprise Secret không lộ qua số lượng, search, recent activity, deep link. | 4 | OPEN |
+| BR-M08-34 | Capsule Draft có thể sửa; Capsule Sealed không sửa trực tiếp nội dung/lịch mở. | 5 | OPEN |
+| BR-M08-35 | Seal phải hoàn tất lưu và khóa nhất quán trước khi chuyển trạng thái thành công. | 5 | OPEN |
+| BR-M08-36 | Nội dung Capsule Sealed không được đọc trước giờ mở qua quyền/giao diện thông thường. | 6 | OPEN |
+| BR-M08-37 | Recipient và unlock timestamp phải được xác định hợp lệ trước khi Seal. | 5 | OPEN |
+| BR-M08-38 | Quyền unlock dựa vào thời gian hệ thống đáng tin cậy và timezone xác định. | 5 | OPEN |
+| BR-M08-39 | Chỉnh giờ thiết bị không làm mở Capsule sớm. | 6 | OPEN |
+| BR-M08-40 | Đến giờ chỉ trao quyền mở, không auto mark Opened. | 6 | OPEN |
+| BR-M08-41 | Mỗi recipient có trạng thái mở riêng khi Capsule dành cho cả hai. | 6 | OPEN |
+| BR-M08-42 | Snapshot nội dung khi Seal ổn định theo chính sách lưu trữ đã duyệt. | 5 | OPEN |
+| BR-M08-43 | Chỉnh nguồn ảnh/Diary không âm thầm sửa Capsule đã khóa. | 5 | OPEN |
+| BR-M08-44 | Yêu cầu xóa nguồn phải có xử lý bản Snapshot rõ ràng và đúng quyền. | 8 | OPEN |
+| BR-M08-45 | Hủy Capsule ngăn mọi tác vụ reveal/open/notification tương lai không còn hợp lệ. | 6 | OPEN |
+| BR-M08-46 | Lỗi tải state không được tự mở khóa Capsule. | 6 | OPEN |
+| BR-M08-47 | Deep link/Search/Export/Preview không vượt trạng thái Sealed. | 6 | OPEN |
+| BR-M08-48 | Kiểm tra quyền unlock lại tại yêu cầu truy cập, không chỉ lúc tải danh sách. | 6 | OPEN |
+| BR-M08-49 | Người nhận offline có thể mở muộn hơn unlock time, không bị coi lỗi hoặc hết hạn. | 6 | OPEN |
+| BR-M08-50 | Không tự xóa Capsule sau lần mở nếu không có yêu cầu. | 6 | OPEN |
+| BR-M08-51 | Notification không được là điều kiện duy nhất quyết định Delivered hoặc Unlock Eligible. | 6 | OPEN |
+| BR-M08-52 | Scheduled actions phải idempotent: không tạo delivery/open duplicate. | 3 | OPEN |
+| BR-M08-53 | Thư hẹn và Capsule hợp lệ phải tiếp tục đến hạn dù tác giả offline. | 3 | OPEN |
+| BR-M08-54 | Notification không lộ title/cover/excerpt bí mật trước giờ được phép. | 4 | OPEN |
+| BR-M08-55 | Hủy/thu hồi nội dung vô hiệu hóa notification tương lai khi phù hợp. | 4 | OPEN |
+| BR-M08-56 | Trạng thái chưa trao/đã trao/recipient đã mở phải tách biệt. | 6 | OPEN |
+| BR-M08-57 | Chỉnh M05 Anniversary không tự đổi lịch unlock của Capsule Sealed. | 2 | OPEN |
+| BR-M08-58 | Notification failure không làm mất quyền mở hợp lệ. | 6 | OPEN |
+| BR-M08-59 | Quyền biết tồn tại khác quyền đọc metadata/content. | 4 | OPEN |
+| BR-M08-60 | Secret không lộ qua Search, Analytics, Export, Notification, Activity Feed. | 4 | OPEN |
+| BR-M08-61 | Thu hồi quyền phải ngăn các truy cập mới, kể cả khi tab cũ còn mở. | 7 | OPEN |
+| BR-M08-62 | ACL M08 không tự thay thế ACL ảnh/Diary/Trip nguồn. | 2 | OPEN |
+| BR-M08-63 | Capsule được mở chỉ khi danh tính, thời gian và trạng thái đều hợp lệ. | 6 | OPEN |
+| BR-M08-64 | Thay đổi quyền sau Delivered không làm giả lịch sử đã trao. | 3 | OPEN |
+| BR-M08-65 | Không thể hứa thu hồi dữ liệu người đã xem/tải/copy; UI phải không tạo kỳ vọng sai. | 8 | OPEN |
+| BR-M08-66 | Nội dung Secret được bảo vệ mặc định, không phụ thuộc Shared Calendar/Collection. | 4 | OPEN |
+| BR-M08-67 | Cùng edit Moment không mất thay đổi âm thầm. | 1 | OPEN |
+| BR-M08-68 | Personal Perspective có tác giả và quyền riêng rõ. | 1 | OPEN |
+| BR-M08-69 | Collaborative Capsule cần xác nhận nội dung cuối trước Seal. | 5 | OPEN |
+| BR-M08-70 | Edit đồng thời Seal phải xử lý revision conflict trước khi khóa. | 5 | OPEN |
+| BR-M08-71 | Revoked editor không thể lưu thao tác trái quyền. | 1 | OPEN |
+| BR-M08-72 | M08 P0 không yêu cầu live cursor hoặc keystroke collaboration. | 1 | OPEN |
+| BR-M08-73 | M05 là nguồn Anniversary và recurrence duy nhất. | 2 | OPEN |
+| BR-M08-74 | M08 không tự copy Diary/Photobook chỉ vì có related link. | 2 | OPEN |
+| BR-M08-75 | M02 là nguồn media gốc; sealed snapshot là bản bảo vệ với chính sách xóa riêng. | 5 | OPEN |
+| BR-M08-76 | Trip/Goal Completed không tự tạo Moment/Letter công khai. | 2 | OPEN |
+| BR-M08-77 | Delete/Archive Moment không cascade delete đối tượng nguồn. | 8 | OPEN |
+| BR-M08-78 | M09 comment/reaction phải kế thừa quyền của nội dung M08 và reveal state. | 7 | OPEN |
+| BR-M08-79 | Link nguồn bị xóa/mất quyền phải được xử lý bằng unavailable/redaction hợp lệ. | 2 | OPEN |
+| BR-M08-80 | Cross-module synchronization phải tránh Moment/link trùng. | 2 | OPEN |
+| BR-M08-81 | Trash/Restore/Export/Backup không thể bypass secrecy hoặc pre-unlock access. | 8 | OPEN |
+| BR-M08-82 | Restore phải giữ recipients, access, delivery/open state, unlock timestamp và snapshot hợp lệ. | 8 | OPEN |
+| UC-M08-01 | Create Private Moment | 1 | OPEN |
+| UC-M08-02 | Share Moment | 1 | OPEN |
+| UC-M08-03 | Add Personal Perspective | 1 | OPEN |
+| UC-M08-04 | Organize Moment Collection | 1 | OPEN |
+| UC-M08-05 | Link Anniversary/Milestone | 2 | OPEN |
+| UC-M08-06 | Draft Love Letter | 3 | OPEN |
+| UC-M08-07 | Send Love Letter Now | 3 | OPEN |
+| UC-M08-08 | Schedule Love Letter | 3 | OPEN |
+| UC-M08-09 | Cancel Scheduled Letter | 3 | OPEN |
+| UC-M08-10 | Prepare Secret Surprise | 4 | OPEN |
+| UC-M08-11 | Reveal Surprise | 4 | OPEN |
+| UC-M08-12 | Create Time Capsule | 5 | OPEN |
+| UC-M08-13 | Add Capsule Contents | 5 | OPEN |
+| UC-M08-14 | Seal Time Capsule | 5 | OPEN |
+| UC-M08-15 | Seal Collaborative Capsule | 5 | OPEN |
+| UC-M08-16 | Unlock Eligible Capsule | 6 | OPEN |
+| UC-M08-17 | Open Time Capsule | 6 | OPEN |
+| UC-M08-18 | Reject Early Access | 6 | OPEN |
+| UC-M08-19 | Update Permissions | 7 | OPEN |
+| UC-M08-20 | Cancel/Restore Capsule | 6 | OPEN |
+| UC-M08-21 | Export Accessible Memories | 8 | OPEN |
+| UC-M08-22 | Resolve Concurrent Changes | 1 | OPEN |
+| EX-M08-01 | Tạo Moment thiếu tên | 1 | OPEN |
+| EX-M08-02 | Moment xảy ra trong quá khứ | 1 | OPEN |
+| EX-M08-03 | Nhiều Moment cùng ngày | 1 | OPEN |
+| EX-M08-04 | Hai người cùng sửa Moment | 1 | OPEN |
+| EX-M08-05 | Thu hồi quyền trong lúc đang sửa | 1 | OPEN |
+| EX-M08-06 | Private Moment vào Shared Collection | 1 | OPEN |
+| EX-M08-07 | Xóa Collection | 1 | OPEN |
+| EX-M08-08 | Ảnh Moment bị xóa tại M02 | 2 | OPEN |
+| EX-M08-09 | Ngày Anniversary M05 đổi | 2 | OPEN |
+| EX-M08-10 | Diary linked bị xóa | 2 | OPEN |
+| EX-M08-11 | Draft Letter chưa có recipient | 3 | OPEN |
+| EX-M08-12 | Gửi Letter không body | 3 | OPEN |
+| EX-M08-13 | Scheduled Letter có giờ không hợp lệ | 3 | OPEN |
+| EX-M08-14 | Author mất kết nối khi Send | 3 | OPEN |
+| EX-M08-15 | Send duplicated | 3 | OPEN |
+| EX-M08-16 | Recipient chưa mở thư | 3 | OPEN |
+| EX-M08-17 | Author sửa Delivered Letter | 3 | OPEN |
+| EX-M08-18 | Cancel đúng lúc Delivery | 3 | OPEN |
+| EX-M08-19 | Recipient ẩn Letter | 3 | OPEN |
+| EX-M08-20 | Surprise Secret link Calendar | 4 | OPEN |
+| EX-M08-21 | Surprise Secret link Expense | 4 | OPEN |
+| EX-M08-22 | Recipient search Surprise trước reveal | 4 | OPEN |
+| EX-M08-23 | Teaser trước reveal | 4 | OPEN |
+| EX-M08-24 | Surprise Cancel trước ngày reveal | 4 | OPEN |
+| EX-M08-25 | Surprise Revealed nhưng chưa xem | 4 | OPEN |
+| EX-M08-26 | Capsule Draft thiếu recipient | 5 | OPEN |
+| EX-M08-27 | Capsule Draft không content | 5 | OPEN |
+| EX-M08-28 | Thiếu unlock date/time/timezone | 5 | OPEN |
+| EX-M08-29 | Unlock thời điểm đã qua trước Seal | 5 | OPEN |
+| EX-M08-30 | DST nonexistent local time | 5 | OPEN |
+| EX-M08-31 | DST ambiguous time | 5 | OPEN |
+| EX-M08-32 | User chỉnh clock client sang tương lai | 6 | OPEN |
+| EX-M08-33 | Recipient đoán URL Capsule Secret | 6 | OPEN |
+| EX-M08-34 | Creator đọc Capsule Sealed trước hạn | 6 | OPEN |
+| EX-M08-35 | Ảnh nguồn sửa sau Seal | 5 | OPEN |
+| EX-M08-36 | User yêu cầu xóa bản gốc và snapshot | 8 | OPEN |
+| EX-M08-37 | Seal fail halfway | 5 | OPEN |
+| EX-M08-38 | B thêm item đúng lúc A Seal | 5 | OPEN |
+| EX-M08-39 | Collaborative thiếu B sign-off | 5 | OPEN |
+| EX-M08-40 | Recipient offline khi unlock | 6 | OPEN |
+| EX-M08-41 | Notification thất bại tại unlock | 6 | OPEN |
+| EX-M08-42 | Unlock scheduled task chạy lại | 6 | OPEN |
+| EX-M08-43 | A Opened, B chưa | 6 | OPEN |
+| EX-M08-44 | Capsule Cancelled nhưng queued task tồn tại | 6 | OPEN |
+| EX-M08-45 | Restore Sealed Capsule | 8 | OPEN |
+| EX-M08-46 | Export trước unlock | 8 | OPEN |
+| EX-M08-47 | Restore từ backup | 8 | OPEN |
+| EX-M08-48 | Revocation với tab cũ | 7 | OPEN |
+| EX-M08-49 | Xóa linked source M01–M07 | 2 | OPEN |
+| EX-M08-50 | Mất mạng lúc save/open | 9 | OPEN |
+| AC-M08-01 | Tạo Moment hợp lệ | 1 | OPEN |
+| AC-M08-02 | Tạo Moment thiếu tên | 1 | OPEN |
+| AC-M08-03 | Moment ngày quá khứ | 1 | OPEN |
+| AC-M08-04 | Moment mới không share | 1 | OPEN |
+| AC-M08-05 | Share Moment với B | 1 | OPEN |
+| AC-M08-06 | B không được share | 1 | OPEN |
+| AC-M08-07 | Hai Personal Perspectives | 1 | OPEN |
+| AC-M08-08 | Tạo Collection | 1 | OPEN |
+| AC-M08-09 | Một Moment thuộc nhiều Collection | 1 | OPEN |
+| AC-M08-10 | Xóa Collection | 1 | OPEN |
+| AC-M08-11 | Liên kết M02 | 2 | OPEN |
+| AC-M08-12 | Liên kết Diary M01 | 2 | OPEN |
+| AC-M08-13 | Liên kết Trip M04 | 2 | OPEN |
+| AC-M08-14 | Milestone gắn M05 | 2 | OPEN |
+| AC-M08-15 | Timeline nhiều Moment | 1 | OPEN |
+| AC-M08-16 | Tạo Draft Letter | 3 | OPEN |
+| AC-M08-17 | Draft chưa chọn recipient | 3 | OPEN |
+| AC-M08-18 | Send Letter body trống | 3 | OPEN |
+| AC-M08-19 | Send Now | 3 | OPEN |
+| AC-M08-20 | Retry Send | 3 | OPEN |
+| AC-M08-21 | Scheduled Letter | 3 | OPEN |
+| AC-M08-22 | B truy cập trước giờ gửi | 3 | OPEN |
+| AC-M08-23 | A offline khi đến giờ gửi | 3 | OPEN |
+| AC-M08-24 | Cancel Scheduled | 3 | OPEN |
+| AC-M08-25 | Author sửa Delivered | 3 | OPEN |
+| AC-M08-26 | B chưa đọc | 3 | OPEN |
+| AC-M08-27 | B mở Letter | 3 | OPEN |
+| AC-M08-28 | B Archive | 3 | OPEN |
+| AC-M08-29 | Letter link Anniversary | 3 | OPEN |
+| AC-M08-30 | Thông báo thư Scheduled | 3 | OPEN |
+| AC-M08-31 | Tạo Surprise | 4 | OPEN |
+| AC-M08-32 | B vào Home trước reveal | 4 | OPEN |
+| AC-M08-33 | B Search | 4 | OPEN |
+| AC-M08-34 | B truy cập direct URL | 4 | OPEN |
+| AC-M08-35 | B xem Activity Feed | 4 | OPEN |
+| AC-M08-36 | B xem counters | 4 | OPEN |
+| AC-M08-37 | Teaser chosen | 4 | OPEN |
+| AC-M08-38 | Linked M06 Private Task | 4 | OPEN |
+| AC-M08-39 | Linked M07 Private Expense | 4 | OPEN |
+| AC-M08-40 | Linked M02 Private asset | 4 | OPEN |
+| AC-M08-41 | Surprise reveal time reached | 4 | OPEN |
+| AC-M08-42 | Surprise Revealed chưa xem | 4 | OPEN |
+| AC-M08-43 | Cancel Surprise | 4 | OPEN |
+| AC-M08-44 | Xóa Surprise | 4 | OPEN |
+| AC-M08-45 | Thay đổi quyền Surprise | 4 | OPEN |
+| AC-M08-46 | Tạo Capsule Draft | 5 | OPEN |
+| AC-M08-47 | Capsule không item | 5 | OPEN |
+| AC-M08-48 | Capsule không recipient | 5 | OPEN |
+| AC-M08-49 | Thiếu date/time/timezone | 5 | OPEN |
+| AC-M08-50 | Seal hợp lệ | 5 | OPEN |
+| AC-M08-51 | Seal thất bại | 5 | OPEN |
+| AC-M08-52 | Creator xem Sealed trước giờ | 6 | OPEN |
+| AC-M08-53 | Recipient xem Sealed trước giờ | 6 | OPEN |
+| AC-M08-54 | Recipient đổi device clock | 6 | OPEN |
+| AC-M08-55 | Secret capsule direct URL | 6 | OPEN |
+| AC-M08-56 | Media nguồn sửa sau Seal | 5 | OPEN |
+| AC-M08-57 | Concurrent draft edits | 5 | OPEN |
+| AC-M08-58 | Collab Seal thiếu B approval | 5 | OPEN |
+| AC-M08-59 | Draft đổi giữa verify/Seal | 5 | OPEN |
+| AC-M08-60 | Đến unlock time | 6 | OPEN |
+| AC-M08-61 | Offline at unlock | 6 | OPEN |
+| AC-M08-62 | A Opened, B not opened | 6 | OPEN |
+| AC-M08-63 | Retry unlock action | 6 | OPEN |
+| AC-M08-64 | Cancel Capsule | 6 | OPEN |
+| AC-M08-65 | After capsule opened | 6 | OPEN |
+| AC-M08-66 | M05 Anniversary date changes | 2 | OPEN |
+| AC-M08-67 | M05 date changes after Seal | 2 | OPEN |
+| AC-M08-68 | M04 Trip Completed | 2 | OPEN |
+| AC-M08-69 | M06 Goal Completed | 2 | OPEN |
+| AC-M08-70 | M02 media revoked | 2 | OPEN |
+| AC-M08-71 | M01 Diary Private linked | 2 | OPEN |
+| AC-M08-72 | M09 reaction before capsule reveal | 7 | OPEN |
+| AC-M08-73 | Notification failed at unlock | 6 | OPEN |
+| AC-M08-74 | Secret Surprise notification | 4 | OPEN |
+| AC-M08-75 | Cross-module source multi-link | 2 | OPEN |
+| AC-M08-76 | Editor revoked while open | 7 | OPEN |
+| AC-M08-77 | Concurrent edit Moment | 1 | OPEN |
+| AC-M08-78 | Audit read | 8 | OPEN |
+| AC-M08-79 | Soft-delete Moment | 8 | OPEN |
+| AC-M08-80 | Restore within 30 days | 8 | OPEN |
+| AC-M08-81 | Restore Sealed Capsule | 8 | OPEN |
+| AC-M08-82 | Export before unlock | 8 | OPEN |
+| AC-M08-83 | Backup/Restore | 8 | OPEN |
+| AC-M08-84 | P0 on mobile & desktop | 9 | OPEN |
+| AC-M08-85 | Network loss save/open | 9 | OPEN |
+| QA-M08-01 | A tạo Moment ngày quá khứ, nhập sau 2 năm | 1 | PARTIAL · a · ngày |
+| QA-M08-02 | Shared Moment, A/B cùng viết perspective | 1 | PARTIAL · a · tác giả |
+| QA-M08-03 | Moment Private thuộc Shared Collection | 1 | PARTIAL · a · count + danh sách |
+| QA-M08-04 | Letter A→B, send now bị double click và worker retry | 3 | PARTIAL · e · retry |
+| QA-M08-05 | Letter hẹn gửi, B mở direct URL trước giờ | 3 | PARTIAL · b, e · ACL DB |
+| QA-M08-06 | Cancel Letter cùng thời điểm delivery | 3 | PARTIAL · e · race |
+| QA-M08-07 | A chuẩn bị Secret Surprise, link M06 Private Task/M07 Private Expense | 4 | OPEN |
+| QA-M08-08 | A bật Teaser chọn 1 message vô hại | 4 | PARTIAL · reveal |
+| QA-M08-09 | Capsule Draft không recipient/item/zone | 5 | OPEN |
+| QA-M08-10 | Capsule có ảnh P1, ảnh được chỉnh sửa tại M02 sau Seal | 5 | PARTIAL · snapshot · ảnh |
+| QA-M08-11 | Capsule unlock ngày tương lai; B chỉnh đồng hồ thiết bị | 6 | PARTIAL · snapshot · API |
+| QA-M08-12 | Collaborative Capsule v5 A confirm, B thêm ảnh => v6 | 5 | PARTIAL · c · đổi phiên bản |
+| QA-M08-13 | Capsule A+B, đến giờ A Opened, B offline | 6 | PARTIAL · c, workspace |
+| QA-M08-14 | Capsule Cancelled trước hạn nhưng còn queued job | 6 | OPEN |
+| QA-M08-15 | Restore capsule sealed từ backup | 8 | OPEN |
+| QA-M08-16 | Export của B khi Capsule Secret chưa đến hạn | 8 | PARTIAL · d · lọc export |
+| QA-M08-17 | Revoke B khi B giữ tab editor cũ | 7 | PARTIAL · a · thu quyền |
+| QA-M08-18 | M05 Anniversary được dời sau Capsule sealed | 2 | PARTIAL · a + capsule · nguồn |
+| QA-M08-19 | M02 source media bị xóa/xin xóa mọi phiên bản | 8 | OPEN |
+| QA-M08-20 | Send/Seal/Unlock/Restore bị mất mạng giữa các bước | 9 | PARTIAL · e, d, snapshot · replay |

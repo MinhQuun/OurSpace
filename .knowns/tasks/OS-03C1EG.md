@@ -1,0 +1,43 @@
+---
+id: OS-03C1EG
+title: Stage11.07 — M08 D35 và đồng thuận từng nội dung
+status: in-progress
+priority: high
+labels:
+  - stage11
+  - M08
+  - p0
+createdAt: '2026-12-27T09:48:27.756Z'
+updatedAt: '2026-12-27T14:35:10.754Z'
+timeSpent: 0
+spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
+---
+# Stage11.07 — M08 D35 và đồng thuận từng nội dung
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+P0-M08-07 · AC-M08-45,60,63,72,73,76 · Docs/01 §M08, Docs/ReviewFindings/Stage-11-P0-Gap-Audit.md
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Disconnect, hết 30 ngày, Closed, Reconnect không tự trao, xác nhận đúng mục và phiên bản
+- [ ] #2 Gate M09 theo Opened và quyền, worker cũ không phát lại, kiểm thử sát hạn
+- [ ] #3 Đối chiếu từng AC với test synthetic, quyền allow/deny, E2E hai thiết bị và review.
+<!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Rà soát WIP tại f7201bea. Disconnect, hết 30 ngày, Closed, Reconnect không tự trao, xác nhận đúng mục và phiên bản. Gate M09 theo Opened và quyền, worker cũ không phát lại, kiểm thử sát hạn. Đối chiếu DB, API và UI, chạy hồi quy theo Docs/00 D.1.2.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+11.01 · Giao nhận và quyền. Kiểm tra bản làm việc có sẵn với D35/DEC-02, giữ nguyên lifecycle M10, dùng Space mới có đủ consent và yêu cầu xác nhận theo từng nội dung.
+
+11.01 · 0373 m08_resume_item. test_z và workspace.spec.ts trên desktop/mobile xác minh Space mới không tự giao, cần consent từng mục. Còn hạn 30 ngày, M09 và các biên thời gian. Chi tiết trong Docs/BuildReports/Stage-11-Special-Moments.md. Chờ review độc lập.
+<!-- SECTION:NOTES:END -->
+
