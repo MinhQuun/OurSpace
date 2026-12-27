@@ -53,6 +53,31 @@ test("Secret Surprise stays hidden in M05 views until reveal and follows current
     });
     expect(scheduled.status(), JSON.stringify(await scheduled.json())).toBe(201);
     surpriseId = ((await scheduled.json()) as { surprise: { id: string } }).surprise.id;
+    const taskTitle="Private rehearsal";
+    const goal = (await db.query("SELECT app_internal.write_bucket_list($1,$2,$3) id",[
+      hashes[0],randomUUID(),{op:"goal.create",title:"Gift plan",method:"checklist"}
+    ])).rows[0].id;
+    await db.query("SELECT app_internal.write_bucket_list($1,$2,$3)",[
+      hashes[0],randomUUID(),{op:"task.create",id:goal,version:1,title:taskTitle}
+    ]);
+    await db.query("SELECT app_internal.write_budget_savings($1,$2,$3)",[
+      hashes[0],randomUUID(),{op:"expense.create",title:"Private ticket",currency:"VND",amount:"765432",spentOn:"2026-12-25",
+        payments:[{accountId:accounts[0],amount:"765432"}],participants:[{accountId:accounts[0]}]}
+    ]);
+    await page.goto("/special-moments");
+    await page.getByRole("button",{name:"Bất ngờ",exact:true}).click();
+    const surpriseCard=page.locator("article",{hasText:"Private M08 Secret Surprise"});
+    await surpriseCard.getByText("Chuẩn bị riêng").click();
+    for(const [kind,label] of [["task",taskTitle],["expense","Private ticket"]]){
+      await surpriseCard.getByLabel("Loại nguồn").selectOption(kind);
+      await surpriseCard.getByRole("button",{name:"Tìm nguồn"}).click();
+      await surpriseCard.getByRole("button",{name:"Gắn "+label}).click();
+      await expect(surpriseCard.getByRole("link",{name:new RegExp(label)})).toBeVisible();
+      const denied=await partner.request.get(origin+"/api/special-moments/sources?storyId="+surpriseId+"&kind="+kind);
+      expect(denied.status()).toBe(403);
+      expect(await denied.text()).not.toContain(label);
+    }
+    await expect(surpriseCard).not.toContainText("765432");
     expect((await db.query("SELECT count(*)::text AS count FROM account_platform.resource_grants WHERE resource_id=$1 AND revoked_at IS NULL", [anniversary.rows[0].id])).rows[0].count).toBe("1");
 
     expect((await partner.request.get(`${origin}/api/special-moments/surprises/${surpriseId}`)).status()).toBe(403);
@@ -79,6 +104,13 @@ test("Secret Surprise stays hidden in M05 views until reveal and follows current
     await db.query("UPDATE special_moments.secret_surprises SET reveal_at=clock_timestamp()-interval '1 second' WHERE id=$1", [surpriseId]);
     const revealed = await partner.request.get(`${origin}/api/special-moments/surprises/${surpriseId}`);
     expect(revealed.status()).toBe(200);
+    const listAfter = await partner.request.get(origin + "/api/special-moments/surprises");
+    expect((await listAfter.json()).surprises).toMatchObject([{ id: surpriseId, sources: null }]);
+    for (const hidden of [taskTitle, "Private ticket", "765432", goal]) {
+      expect(searchBody).not.toContain(hidden);
+      expect(await listAfter.text()).not.toContain(hidden);
+      expect(await revealed.text()).not.toContain(hidden);
+    }
     expect(await revealed.json()).toMatchObject({ surprise: {
       title: "Private M08 Secret Surprise", content: "M08 protected reveal content", opened: false,
       anniversary_date: "2028-05-01",

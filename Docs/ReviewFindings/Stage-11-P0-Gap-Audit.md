@@ -8,10 +8,10 @@ SQL trong `db/migrations`, hàm trong `app_internal`, API dưới `/api/special-
 
 | G | Knowns | Migration | Hàm | API | SM | Test | Thiếu bằng chứng |
 |---|---|---|---|---|---|---|---|
-| 1 | OS-25VM7V | 0368–69,0377 | list_moments, list_collections, m08_lock_access | moments, collections | 02–05,19 | a + workspace | Timeline, phân trang, phiên bản, thu hồi và lọc trước đếm |
-| 2 | OS-F7B3TM | 0369,0377 | create_milestone, list_milestones | milestones | 06–07 | a + capsule | Ngày M05 trực tiếp, unlink và kiểm quyền độc lập M01–M07 |
+| 1 | OS-25VM7V | 0368–69,0377,0379–81 | m08_timeline, m08_share_moment, m08_write_perspective, list_collections | moments, collections, workspace | 02–05,19 | a + workspace + stories | Các trường bổ sung và review |
+| 2 | OS-F7B3TM | 0369,0377,0379,0381 | m08_context, m08_edit_milestone, list_milestones | milestones, workspace | 06–07 | a + A3 + stories + capsule + snapshot | Tình huống xóa nguồn và review |
 | 3 | OS-3J6RZ6 | 0370,0375,0377–78 | m08_run_letters, m08_letter_notices, open_letter | letters | 08–10,18 | b, e + workspace | Worker offline, Send Now, tranh chấp, đính chính và Archive |
-| 4 | OS-AZA7YD | 0321,0327,0368,0377–78 | read_secret_surprise, m08_validate_delivery_grant | surprises | 11–12 | reveal + d | Đủ vòng đời, liên kết riêng M06/M07, kiểm tra mọi kênh lộ dữ liệu |
+| 4 | OS-AZA7YD | 0321,0327,0368,0377–78,0381 | read_secret_surprise, m08_validate_delivery_grant | surprises | 11–12 | reveal + A3 + d | Đủ vòng đời, kiểm tra mọi kênh lộ dữ liệu |
 | 5 | OS-MVDM0F | 0368,0371,0373,0376,0378 | m08_seal_verified, m08_capsule_plan | capsule-builder | 14–15 | c + snapshot + workspace | Phiên bản, DST, snapshot tệp M02 và retry |
 | 6 | OS-T77RKF | 0322,0371,0373,0376 | available_time_capsules, act_on_time_capsule, m08_open_asset | capsules | 13,16–18 | c + capsule + snapshot | Trạng thái, thời gian, tệp, đồng thuận hủy và thông báo |
 | 7 | OS-03C1EG | 0368,0371,0373 | m08_pending_resume, m08_resume_item | reconnect | 18,20 | z + workspace | Sửa D35, xác nhận theo từng mục, M09 Opened và quyền hiện hành |
@@ -23,6 +23,14 @@ P0 theo §14.1. P1 gồm mẫu thư, hiệu ứng nâng cao, PDF trình bày, em
 ### Bằng chứng local 11.01
 
 Xem [kết quả và giới hạn từng lệnh](../BuildReports/Stage-11-Special-Moments.md). Các ký hiệu a–e và z chỉ test Python workspace. workspace, reveal, snapshot, capsule là các spec cùng tên. Ở cột trạng thái, PARTIAL ghi phần đã thử và không thay cho nghiệm thu.
+
+### Bằng chứng 11.02
+
+A1 = test_a_moments_perspectives_collections_milestones. A2 = test_a_timeline_editor_scope_and_calendar_date trong scripts/m08_workspace_integration.py. S = e2e/special-moments/stories.spec.ts, W = workspace.spec.ts. S kiểm tra mất phản hồi khi lưu nháp, thử lại, editor bị thu quyền, 14 mục cùng ngày, đổi ngày và gỡ liên kết. A2 kiểm thêm snapshot Capsule, thời điểm mở, hai cấp quyền, phiên bản góc nhìn và xóa Collection. Xem [nhật ký mốc](../BuildReports/Stage-11-Special-Moments.md). Các kết quả vẫn chờ review.
+
+### Bằng chứng 11.03
+
+A3 = test_a_linked_sources_and_private_preparation, L = snapshot.spec.ts, R = reveal.spec.ts. 0381, m08_source_rows/m08_story_links/m08_change_link, API sources, StoryLinks ở G1, G2 và G4. A3 thử quyền từ RPC nghiệp vụ, nhiều nguồn, gỡ liên kết, Task và Expense riêng. L dùng tệp M02 tải lên, cấp và thu quyền ảnh bìa. R thử API và giao diện A/B trước và sau Reveal. Chưa nghiệm thu toàn bộ kênh và xử lý xóa.
 
 ## Ma trận từng yêu cầu
 
@@ -37,11 +45,11 @@ Xem [kết quả và giới hạn từng lệnh](../BuildReports/Stage-11-Specia
 | P0-M08-07 | D35 và đồng thuận từng nội dung | 7 | OPEN |
 | P0-M08-08 | Lịch sử, thùng rác, xuất và phục hồi | 8 | OPEN |
 | D01 | Cấu trúc M08 | 9 | OPEN |
-| D02 | Mặc định quyền | 1 | OPEN |
-| D03 | Moment độc lập | 1 | OPEN |
-| D04 | Personal Perspectives | 1 | OPEN |
-| D05 | Collections | 1 | OPEN |
-| D06 | Anniversary | 2 | OPEN |
+| D02 | Mặc định quyền | 1 | PARTIAL · S |
+| D03 | Moment độc lập | 1 | PARTIAL · A1, S |
+| D04 | Personal Perspectives | 1 | PARTIAL · A1, A2, W |
+| D05 | Collections | 1 | PARTIAL · A1, A2, W |
+| D06 | Anniversary | 2 | PARTIAL · A1, A2, S |
 | D07 | Love Letter | 3 | OPEN |
 | D08 | Delivered immutable | 3 | OPEN |
 | D09 | Read receipts | 3 | OPEN |
@@ -67,12 +75,12 @@ Xem [kết quả và giới hạn từng lệnh](../BuildReports/Stage-11-Specia
 | D29 | Collaboration | 5 | OPEN |
 | D30 | Device parity | 9 | OPEN |
 | SM-01 | Special Moments Home | 9 | OPEN |
-| SM-02 | Our Timeline | 1 | OPEN |
-| SM-03 | Moments Gallery | 1 | OPEN |
-| SM-04 | Create / Edit Moment | 1 | OPEN |
-| SM-05 | Moment Detail | 1 | OPEN |
-| SM-06 | Milestones | 2 | OPEN |
-| SM-07 | Milestone Detail | 2 | OPEN |
+| SM-02 | Our Timeline | 1 | PARTIAL · S |
+| SM-03 | Moments Gallery | 1 | PARTIAL · S |
+| SM-04 | Create / Edit Moment | 1 | PARTIAL · S |
+| SM-05 | Moment Detail | 1 | PARTIAL · S, W |
+| SM-06 | Milestones | 2 | PARTIAL · S |
+| SM-07 | Milestone Detail | 2 | PARTIAL · S |
 | SM-08 | Love Letters | 3 | OPEN |
 | SM-09 | Letter Composer | 3 | OPEN |
 | SM-10 | Letter Reader | 3 | OPEN |
@@ -84,22 +92,22 @@ Xem [kết quả và giới hạn từng lệnh](../BuildReports/Stage-11-Specia
 | SM-16 | Locked Capsule View | 6 | OPEN |
 | SM-17 | Capsule Opening | 6 | OPEN |
 | SM-18 | Notifications & Scheduled Content | 6 | OPEN |
-| SM-19 | Search, Filters & Collections | 1 | OPEN |
+| SM-19 | Search, Filters & Collections | 1 | PARTIAL · W |
 | SM-20 | Permissions, History, Trash & Export | 8 | OPEN |
-| BR-M08-01 | Moment là nội dung độc lập, không bắt buộc gắn Event hay Trip. | 1 | OPEN |
-| BR-M08-02 | Ngày xảy ra Moment có thể khác ngày tạo bản ghi. | 1 | OPEN |
-| BR-M08-03 | Timeline sắp xếp theo ngày xảy ra, có thứ tự ổn định khi nhiều Moment cùng ngày. | 1 | OPEN |
+| BR-M08-01 | Moment là nội dung độc lập, không bắt buộc gắn Event hay Trip. | 1 | PARTIAL · A1, S |
+| BR-M08-02 | Ngày xảy ra Moment có thể khác ngày tạo bản ghi. | 1 | PARTIAL · A1, S |
+| BR-M08-03 | Timeline sắp xếp theo ngày xảy ra, có thứ tự ổn định khi nhiều Moment cùng ngày. | 1 | PARTIAL · S |
 | BR-M08-04 | Tạo Moment không tự tạo Visit, Expense, Trip hoặc Diary. | 1 | OPEN |
-| BR-M08-05 | Moment Private không tự xuất hiện trên Timeline của người còn lại. | 1 | OPEN |
-| BR-M08-06 | Một Moment có thể nằm trong nhiều Collection mà không nhân bản nội dung. | 1 | OPEN |
-| BR-M08-07 | Xóa Collection không tự xóa các Moment bên trong. | 1 | OPEN |
-| BR-M08-08 | Chia sẻ Collection không tự cấp quyền truy cập mọi ảnh hoặc Moment Private. | 1 | OPEN |
+| BR-M08-05 | Moment Private không tự xuất hiện trên Timeline của người còn lại. | 1 | PARTIAL · S |
+| BR-M08-06 | Một Moment có thể nằm trong nhiều Collection mà không nhân bản nội dung. | 1 | PARTIAL · A1 |
+| BR-M08-07 | Xóa Collection không tự xóa các Moment bên trong. | 1 | PARTIAL · A2 |
+| BR-M08-08 | Chia sẻ Collection không tự cấp quyền truy cập mọi ảnh hoặc Moment Private. | 1 | PARTIAL · A1 |
 | BR-M08-09 | Ảnh/video đính kèm phải tuân thủ quyền và quan hệ M02. | 2 | OPEN |
 | BR-M08-10 | Xóa/Archive Moment không xóa dây chuyền Place, Trip, Diary hoặc Media gốc. | 8 | OPEN |
-| BR-M08-11 | Milestone tình cảm có thể liên kết Anniversary thuộc M05. | 2 | OPEN |
-| BR-M08-12 | Thay đổi ngày gốc Anniversary phải phản ánh ở M08, không tạo hai ngày gốc độc lập. | 2 | OPEN |
+| BR-M08-11 | Milestone tình cảm có thể liên kết Anniversary thuộc M05. | 2 | PARTIAL · A2 |
+| BR-M08-12 | Thay đổi ngày gốc Anniversary phải phản ánh ở M08, không tạo hai ngày gốc độc lập. | 2 | PARTIAL · A2 |
 | BR-M08-13 | Ghi Moment quá khứ không tự tạo Anniversary mới trong M05. | 2 | OPEN |
-| BR-M08-14 | Milestone có thể tồn tại mà không có recurrence hằng năm. | 2 | OPEN |
+| BR-M08-14 | Milestone có thể tồn tại mà không có recurrence hằng năm. | 2 | PARTIAL · S |
 | BR-M08-15 | Trip/Goal Completed không tự xác nhận Milestone M08; việc tạo nội dung phải theo hành động hợp lệ. | 2 | OPEN |
 | BR-M08-16 | Love Letter Draft mặc định chỉ tác giả đọc. | 3 | OPEN |
 | BR-M08-17 | Recipient không được thấy Scheduled Letter trước thời điểm trao hợp lệ. | 3 | OPEN |
@@ -146,14 +154,14 @@ Xem [kết quả và giới hạn từng lệnh](../BuildReports/Stage-11-Specia
 | BR-M08-58 | Notification failure không làm mất quyền mở hợp lệ. | 6 | OPEN |
 | BR-M08-59 | Quyền biết tồn tại khác quyền đọc metadata/content. | 4 | OPEN |
 | BR-M08-60 | Secret không lộ qua Search, Analytics, Export, Notification, Activity Feed. | 4 | OPEN |
-| BR-M08-61 | Thu hồi quyền phải ngăn các truy cập mới, kể cả khi tab cũ còn mở. | 7 | OPEN |
+| BR-M08-61 | Thu hồi quyền phải ngăn các truy cập mới, kể cả khi tab cũ còn mở. | 7 | PARTIAL · S |
 | BR-M08-62 | ACL M08 không tự thay thế ACL ảnh/Diary/Trip nguồn. | 2 | OPEN |
 | BR-M08-63 | Capsule được mở chỉ khi danh tính, thời gian và trạng thái đều hợp lệ. | 6 | OPEN |
 | BR-M08-64 | Thay đổi quyền sau Delivered không làm giả lịch sử đã trao. | 3 | OPEN |
 | BR-M08-65 | Không thể hứa thu hồi dữ liệu người đã xem/tải/copy; UI phải không tạo kỳ vọng sai. | 8 | OPEN |
 | BR-M08-66 | Nội dung Secret được bảo vệ mặc định, không phụ thuộc Shared Calendar/Collection. | 4 | OPEN |
-| BR-M08-67 | Cùng edit Moment không mất thay đổi âm thầm. | 1 | OPEN |
-| BR-M08-68 | Personal Perspective có tác giả và quyền riêng rõ. | 1 | OPEN |
+| BR-M08-67 | Cùng edit Moment không mất thay đổi âm thầm. | 1 | PARTIAL · A1 |
+| BR-M08-68 | Personal Perspective có tác giả và quyền riêng rõ. | 1 | PARTIAL · A1, A2 |
 | BR-M08-69 | Collaborative Capsule cần xác nhận nội dung cuối trước Seal. | 5 | OPEN |
 | BR-M08-70 | Edit đồng thời Seal phải xử lý revision conflict trước khi khóa. | 5 | OPEN |
 | BR-M08-71 | Revoked editor không thể lưu thao tác trái quyền. | 1 | OPEN |
@@ -168,11 +176,11 @@ Xem [kết quả và giới hạn từng lệnh](../BuildReports/Stage-11-Specia
 | BR-M08-80 | Cross-module synchronization phải tránh Moment/link trùng. | 2 | OPEN |
 | BR-M08-81 | Trash/Restore/Export/Backup không thể bypass secrecy hoặc pre-unlock access. | 8 | OPEN |
 | BR-M08-82 | Restore phải giữ recipients, access, delivery/open state, unlock timestamp và snapshot hợp lệ. | 8 | OPEN |
-| UC-M08-01 | Create Private Moment | 1 | OPEN |
-| UC-M08-02 | Share Moment | 1 | OPEN |
-| UC-M08-03 | Add Personal Perspective | 1 | OPEN |
-| UC-M08-04 | Organize Moment Collection | 1 | OPEN |
-| UC-M08-05 | Link Anniversary/Milestone | 2 | OPEN |
+| UC-M08-01 | Create Private Moment | 1 | PARTIAL · S |
+| UC-M08-02 | Share Moment | 1 | PARTIAL · S |
+| UC-M08-03 | Add Personal Perspective | 1 | PARTIAL · A1, A2, W |
+| UC-M08-04 | Organize Moment Collection | 1 | PARTIAL · A1, A2, W |
+| UC-M08-05 | Link Anniversary/Milestone | 2 | PARTIAL · A2, S |
 | UC-M08-06 | Draft Love Letter | 3 | OPEN |
 | UC-M08-07 | Send Love Letter Now | 3 | OPEN |
 | UC-M08-08 | Schedule Love Letter | 3 | OPEN |
@@ -191,14 +199,14 @@ Xem [kết quả và giới hạn từng lệnh](../BuildReports/Stage-11-Specia
 | UC-M08-21 | Export Accessible Memories | 8 | OPEN |
 | UC-M08-22 | Resolve Concurrent Changes | 1 | OPEN |
 | EX-M08-01 | Tạo Moment thiếu tên | 1 | OPEN |
-| EX-M08-02 | Moment xảy ra trong quá khứ | 1 | OPEN |
-| EX-M08-03 | Nhiều Moment cùng ngày | 1 | OPEN |
-| EX-M08-04 | Hai người cùng sửa Moment | 1 | OPEN |
-| EX-M08-05 | Thu hồi quyền trong lúc đang sửa | 1 | OPEN |
-| EX-M08-06 | Private Moment vào Shared Collection | 1 | OPEN |
-| EX-M08-07 | Xóa Collection | 1 | OPEN |
+| EX-M08-02 | Moment xảy ra trong quá khứ | 1 | PARTIAL · S |
+| EX-M08-03 | Nhiều Moment cùng ngày | 1 | PARTIAL · S |
+| EX-M08-04 | Hai người cùng sửa Moment | 1 | PARTIAL · A1 |
+| EX-M08-05 | Thu hồi quyền trong lúc đang sửa | 1 | PARTIAL · A2, S |
+| EX-M08-06 | Private Moment vào Shared Collection | 1 | PARTIAL · A1 |
+| EX-M08-07 | Xóa Collection | 1 | PARTIAL · A2 |
 | EX-M08-08 | Ảnh Moment bị xóa tại M02 | 2 | OPEN |
-| EX-M08-09 | Ngày Anniversary M05 đổi | 2 | OPEN |
+| EX-M08-09 | Ngày Anniversary M05 đổi | 2 | PARTIAL · A2, S |
 | EX-M08-10 | Diary linked bị xóa | 2 | OPEN |
 | EX-M08-11 | Draft Letter chưa có recipient | 3 | OPEN |
 | EX-M08-12 | Gửi Letter không body | 3 | OPEN |
@@ -240,21 +248,21 @@ Xem [kết quả và giới hạn từng lệnh](../BuildReports/Stage-11-Specia
 | EX-M08-48 | Revocation với tab cũ | 7 | OPEN |
 | EX-M08-49 | Xóa linked source M01–M07 | 2 | OPEN |
 | EX-M08-50 | Mất mạng lúc save/open | 9 | OPEN |
-| AC-M08-01 | Tạo Moment hợp lệ | 1 | OPEN |
+| AC-M08-01 | Tạo Moment hợp lệ | 1 | PARTIAL · S |
 | AC-M08-02 | Tạo Moment thiếu tên | 1 | OPEN |
-| AC-M08-03 | Moment ngày quá khứ | 1 | OPEN |
-| AC-M08-04 | Moment mới không share | 1 | OPEN |
-| AC-M08-05 | Share Moment với B | 1 | OPEN |
-| AC-M08-06 | B không được share | 1 | OPEN |
-| AC-M08-07 | Hai Personal Perspectives | 1 | OPEN |
-| AC-M08-08 | Tạo Collection | 1 | OPEN |
-| AC-M08-09 | Một Moment thuộc nhiều Collection | 1 | OPEN |
-| AC-M08-10 | Xóa Collection | 1 | OPEN |
-| AC-M08-11 | Liên kết M02 | 2 | OPEN |
-| AC-M08-12 | Liên kết Diary M01 | 2 | OPEN |
-| AC-M08-13 | Liên kết Trip M04 | 2 | OPEN |
-| AC-M08-14 | Milestone gắn M05 | 2 | OPEN |
-| AC-M08-15 | Timeline nhiều Moment | 1 | OPEN |
+| AC-M08-03 | Moment ngày quá khứ | 1 | PARTIAL · A1, S |
+| AC-M08-04 | Moment mới không share | 1 | PARTIAL · S |
+| AC-M08-05 | Share Moment với B | 1 | PARTIAL · S |
+| AC-M08-06 | B không được share | 1 | PARTIAL · S |
+| AC-M08-07 | Hai Personal Perspectives | 1 | PARTIAL · A1, W |
+| AC-M08-08 | Tạo Collection | 1 | PARTIAL · A1, W |
+| AC-M08-09 | Một Moment thuộc nhiều Collection | 1 | PARTIAL · A1 |
+| AC-M08-10 | Xóa Collection | 1 | PARTIAL · A2 |
+| AC-M08-11 | Liên kết M02 | 2 | PARTIAL L |
+| AC-M08-12 | Liên kết Diary M01 | 2 | PARTIAL A3 |
+| AC-M08-13 | Liên kết Trip M04 | 2 | PARTIAL A3 |
+| AC-M08-14 | Milestone gắn M05 | 2 | PARTIAL · A2, S |
+| AC-M08-15 | Timeline nhiều Moment | 1 | PARTIAL · S |
 | AC-M08-16 | Tạo Draft Letter | 3 | OPEN |
 | AC-M08-17 | Draft chưa chọn recipient | 3 | OPEN |
 | AC-M08-18 | Send Letter body trống | 3 | OPEN |
@@ -277,8 +285,8 @@ Xem [kết quả và giới hạn từng lệnh](../BuildReports/Stage-11-Specia
 | AC-M08-35 | B xem Activity Feed | 4 | OPEN |
 | AC-M08-36 | B xem counters | 4 | OPEN |
 | AC-M08-37 | Teaser chosen | 4 | OPEN |
-| AC-M08-38 | Linked M06 Private Task | 4 | OPEN |
-| AC-M08-39 | Linked M07 Private Expense | 4 | OPEN |
+| AC-M08-38 | Linked M06 Private Task | 4 | PARTIAL A3, R |
+| AC-M08-39 | Linked M07 Private Expense | 4 | PARTIAL A3, R |
 | AC-M08-40 | Linked M02 Private asset | 4 | OPEN |
 | AC-M08-41 | Surprise reveal time reached | 4 | OPEN |
 | AC-M08-42 | Surprise Revealed chưa xem | 4 | OPEN |
@@ -305,18 +313,18 @@ Xem [kết quả và giới hạn từng lệnh](../BuildReports/Stage-11-Specia
 | AC-M08-63 | Retry unlock action | 6 | OPEN |
 | AC-M08-64 | Cancel Capsule | 6 | OPEN |
 | AC-M08-65 | After capsule opened | 6 | OPEN |
-| AC-M08-66 | M05 Anniversary date changes | 2 | OPEN |
-| AC-M08-67 | M05 date changes after Seal | 2 | OPEN |
+| AC-M08-66 | M05 Anniversary date changes | 2 | PARTIAL · A2, S |
+| AC-M08-67 | M05 date changes after Seal | 2 | PARTIAL · A2 |
 | AC-M08-68 | M04 Trip Completed | 2 | OPEN |
-| AC-M08-69 | M06 Goal Completed | 2 | OPEN |
-| AC-M08-70 | M02 media revoked | 2 | OPEN |
-| AC-M08-71 | M01 Diary Private linked | 2 | OPEN |
+| AC-M08-69 | M06 Goal Completed | 2 | PARTIAL A3 |
+| AC-M08-70 | M02 media revoked | 2 | PARTIAL L |
+| AC-M08-71 | M01 Diary Private linked | 2 | PARTIAL A3 |
 | AC-M08-72 | M09 reaction before capsule reveal | 7 | OPEN |
 | AC-M08-73 | Notification failed at unlock | 6 | OPEN |
 | AC-M08-74 | Secret Surprise notification | 4 | OPEN |
-| AC-M08-75 | Cross-module source multi-link | 2 | OPEN |
-| AC-M08-76 | Editor revoked while open | 7 | OPEN |
-| AC-M08-77 | Concurrent edit Moment | 1 | OPEN |
+| AC-M08-75 | Cross-module source multi-link | 2 | PARTIAL A3 |
+| AC-M08-76 | Editor revoked while open | 7 | PARTIAL · A2, S |
+| AC-M08-77 | Concurrent edit Moment | 1 | PARTIAL · A1 |
 | AC-M08-78 | Audit read | 8 | OPEN |
 | AC-M08-79 | Soft-delete Moment | 8 | OPEN |
 | AC-M08-80 | Restore within 30 days | 8 | OPEN |
@@ -325,13 +333,13 @@ Xem [kết quả và giới hạn từng lệnh](../BuildReports/Stage-11-Specia
 | AC-M08-83 | Backup/Restore | 8 | OPEN |
 | AC-M08-84 | P0 on mobile & desktop | 9 | OPEN |
 | AC-M08-85 | Network loss save/open | 9 | OPEN |
-| QA-M08-01 | A tạo Moment ngày quá khứ, nhập sau 2 năm | 1 | PARTIAL · a · ngày |
-| QA-M08-02 | Shared Moment, A/B cùng viết perspective | 1 | PARTIAL · a · tác giả |
-| QA-M08-03 | Moment Private thuộc Shared Collection | 1 | PARTIAL · a · count + danh sách |
+| QA-M08-01 | A tạo Moment ngày quá khứ, nhập sau 2 năm | 1 | PARTIAL · A1, S |
+| QA-M08-02 | Shared Moment, A/B cùng viết perspective | 1 | PARTIAL · A1, W |
+| QA-M08-03 | Moment Private thuộc Shared Collection | 1 | PARTIAL · A1 |
 | QA-M08-04 | Letter A→B, send now bị double click và worker retry | 3 | PARTIAL · e · retry |
 | QA-M08-05 | Letter hẹn gửi, B mở direct URL trước giờ | 3 | PARTIAL · b, e · ACL DB |
 | QA-M08-06 | Cancel Letter cùng thời điểm delivery | 3 | PARTIAL · e · race |
-| QA-M08-07 | A chuẩn bị Secret Surprise, link M06 Private Task/M07 Private Expense | 4 | OPEN |
+| QA-M08-07 | A chuẩn bị Secret Surprise, link M06 Private Task/M07 Private Expense | 4 | PARTIAL A3, R |
 | QA-M08-08 | A bật Teaser chọn 1 message vô hại | 4 | PARTIAL · reveal |
 | QA-M08-09 | Capsule Draft không recipient/item/zone | 5 | OPEN |
 | QA-M08-10 | Capsule có ảnh P1, ảnh được chỉnh sửa tại M02 sau Seal | 5 | PARTIAL · snapshot · ảnh |
@@ -341,7 +349,7 @@ Xem [kết quả và giới hạn từng lệnh](../BuildReports/Stage-11-Specia
 | QA-M08-14 | Capsule Cancelled trước hạn nhưng còn queued job | 6 | OPEN |
 | QA-M08-15 | Restore capsule sealed từ backup | 8 | OPEN |
 | QA-M08-16 | Export của B khi Capsule Secret chưa đến hạn | 8 | PARTIAL · d · lọc export |
-| QA-M08-17 | Revoke B khi B giữ tab editor cũ | 7 | PARTIAL · a · thu quyền |
-| QA-M08-18 | M05 Anniversary được dời sau Capsule sealed | 2 | PARTIAL · a + capsule · nguồn |
+| QA-M08-17 | Revoke B khi B giữ tab editor cũ | 7 | PARTIAL · A2, S |
+| QA-M08-18 | M05 Anniversary được dời sau Capsule sealed | 2 | PARTIAL · A2, S |
 | QA-M08-19 | M02 source media bị xóa/xin xóa mọi phiên bản | 8 | OPEN |
 | QA-M08-20 | Send/Seal/Unlock/Restore bị mất mạng giữa các bước | 9 | PARTIAL · e, d, snapshot · replay |

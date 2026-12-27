@@ -15,7 +15,9 @@
 
 ## 11.01 · Giao thư và khóa nội dung theo từng phiên bản
 
-Mốc tích hợp gồm workspace 0368–0372 có sẵn và 0373–0378. Mục tiêu chính là D07–09,16–23 cùng D35 M10, G3/G5/G6/G7. Sửa kèm quyền G1/G2/G8 của cùng lớp dữ liệu. Reviewer hiện tại là Codex tự kiểm, REV-0084–0089 OPEN. Chưa dispatch Quality cho mốc này.
+Source `300e571cf8ad2c7d335d27f992ad291002354caa` · 60 tệp đã kiểm tra diff và quét bằng quy tắc audit_repository, 0 finding. Chuỗi signature=invalid là ca kiểm thử từ chối. Route workspace chưa có chức năng được giữ riêng cho 11.02. Đã push fast-forward và đối chiếu HEAD với git ls-remote origin/master trùng khớp.
+
+Mốc tích hợp gồm workspace 0368–0372 có sẵn và 0373–0378. Mục tiêu chính là D07–09,16–23 cùng D35 M10, G3/G5/G6/G7. Sửa kèm quyền G1/G2/G8 của cùng lớp dữ liệu. Reviewer hiện tại là Codex tự kiểm, REV-0084–0089 OPEN. [Quality #794](https://github.com/MinhQuun/OurSpace/actions/runs/52123904368) · workflow_dispatch qua ego-browser, attempt 1, head_sha trùng source, đang chạy.
 
 - Worker local `npm run worker:m08 -- --once` giao thư theo phiên bản khi phiên tác giả đã bị thu hồi. Thông báo retry độc lập. test_e chạy đồng thời Send và worker, Cancel với Delivery, kiểm tra replay sau revoke.
 - G5/G6/G7 dùng đồng thuận lại theo mục trên Space mới, khóa bản chụp và manifest, kiểm ACL M02 tại lúc trả ảnh. snapshot.spec.ts dùng ảnh synthetic tải qua M02, sửa sau Seal, đổi giờ client, kiểm trước hạn, sau mở và sau thu quyền. Không dùng đồng hồ thử trong production.
@@ -34,6 +36,23 @@ Mốc tích hợp gồm workspace 0368–0372 có sẵn và 0373–0378. Mục t
 | npx playwright test --config playwright.media.config.ts e2e/couple-calendar/contracts.spec.ts e2e/couple-calendar/capsule.spec.ts --project=desktop --project=mobile | 4/4 | 26,6 s |
 
 Các bộ đếm trên có 0 FAIL và 0 SKIP trong lượt cuối. Full test:db dành cho Quality.
+
+## 11.02 · Moment, Timeline và ngày kỷ niệm
+
+Source `1f97bb5fa0859278cc8e1efc91634ab447f9425a` · 20 tệp đã kiểm tra diff và quét quy tắc audit_repository, 0 finding. Đã push fast-forward, HEAD và origin/master trùng nhau.
+
+- D02–06 · OS-25VM7V AC nội bộ 1–2, OS-F7B3TM AC nội bộ 1 đã có chứng cứ local. 0379–0380 cập nhật bộ lọc, phân trang theo ngày và ID, quyền chủ sở hữu và editor, phiên bản cảm nhận. SM-02–07 và 19 dùng route workspace, moments, milestones, collections. Tách phần đọc cảm nhận và chỉnh sửa. Nháp dùng lại mã lệnh nếu mất phản hồi. A2 thay ngày gốc M05, xác minh cả thời điểm mở lẫn SHA snapshot bất biến. Không đóng task khi thiếu review.
+- Đã sửa alias ngày làm migration không chạy, lỗi đồng bộ thông báo trong test mất mạng, cảnh báo lint sau định dạng và nhãn/trường lặp khi đọc cảm nhận. Lần trước E2E có 6 đạt, 2 lỗi. Lượt cuối `python scripts/m08_browser_tests.py` **8/8** trên DB mới, desktop 4 và mobile 4 (23,4 s). Có kiểm tra dữ liệu lưu đúng một lần sau khi kết nối bị ngắt ở response.
+- `npm run lint`, `npm run typecheck`, `npm run build` PASS. `npm test` 400/400 (4,37 s), `npm run test:requirements` 18/18 (1,116 s), `python scripts/m08_workspace_integration.py` 7/7 (72,222 s), `python scripts/integration_db.py -k test_m05_sealed_capsule -k test_m05_cross_module` 2/2 (47,696 s). 0 lỗi và 0 bỏ qua ở lượt cuối. Đã nâng cấp DB synthetic 1101 đến 0380 và provision runtime.
+- Reviewer hiện tại là Codex tự kiểm. Chưa có CI cho 11.02. #794 chỉ kiểm 11.01. REV-0084–0089 và 9 task đang mở. Tiếp theo 11.03 về liên kết nguồn M01–M07, kiểm quyền từng nguồn và Secret Surprise. Còn thiếu các trường mở rộng của Moment, thông báo, các luồng offline, phục hồi và kiểm tra chính sách ở ma trận.
+
+## 11.03 · Nguồn liên kết và chuẩn bị Surprise
+
+- 0381 lưu ID, tra quyền trực tiếp khi đọc và tìm kiếm, lọc trước khi đếm, ẩn cả danh sách chuẩn bị của tác giả sau Reveal. OS-F7B3TM và OS-AZA7YD, AC-M08-11–13,38–39,69–71,75, QA-07. Xem A3, L và R trong ma trận. Chưa kiểm hết kênh gián tiếp hoặc chính sách xóa. Codex tự kiểm. 9 task và REV-0084–0089 chờ hoàn thiện và review.
+- `npm run lint`, `npm run typecheck`, `npm run build` PASS. `npm test` 400/400 (4,50 s), `npm run test:requirements` 18/18 (1,571 s). Migration đến 0381 và runtime trên DB synthetic 1101. `python scripts/m08_workspace_integration.py` 8/8 (89,047 s), `python scripts/m08_reveal_integration.py` 3/3 (23,631 s), `python scripts/integration_db.py -k test_m05_sealed_capsule -k test_m05_cross_module` 2/2 (57,452 s).
+- Lượt đầu E2E M08 6 đạt và 2 lỗi (33,9 s) do hai thẻ summary. Đã chọn đúng nhãn quyền và bổ sung kiểm tra sau Reveal. `python scripts/m08_browser_tests.py` trên DB mới 8/8 (26,0 s). Playwright M05 contracts và capsule cùng lệnh 11.01 đạt 4/4 (24,1 s). Mỗi bộ chạy cả desktop và mobile, 0 lỗi và 0 bỏ qua. Chưa chạy Quality cho 11.03. Tiếp theo là vòng đời thư và giờ địa phương.
+
+- Khi nối lại phiên, một lượt kiểm tra lặp gặp EADDRINUSE ở cổng 3103 đang phục vụ M05. Chạy lại độc lập trên DB mới đạt 8/8 (23,1 s).
 
 ## Quyết định còn cần PO
 

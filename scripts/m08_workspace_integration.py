@@ -146,6 +146,151 @@ COMMIT;""", cls.database)
         self.assertEqual(self.q(f"""SELECT moment_count FROM app_internal.list_collections(repeat('b',64))
           WHERE id='{collection}';"""), '0')
 
+    def test_a_timeline_editor_scope_and_calendar_date(self):
+        moment = uuid.uuid4()
+        self.q(f"""SELECT app_internal.create_moment(repeat('a',64),'{uuid.uuid4()}','{moment}',
+          'Timeline target','First','2024-04-15',NULL,NULL,'published',false);""")
+
+        def feed(actor):
+            return self.q(f"""SELECT item->>'role' FROM app_internal.m08_timeline(repeat('{actor}',64),
+              NULL,NULL,'target','2024-04','all',false,'{moment}') item;""")
+
+        self.assertEqual(feed('b'), '')
+        share = f"SELECT app_internal.m08_share_moment(repeat('a',64),'{uuid.uuid4()}','{moment}',1,'editor');"
+        self.q(share)
+        self.q(share)
+        self.assertEqual(feed('a'), 'owner')
+        self.assertEqual(feed('b'), 'editor')
+        self.q(f"""SELECT app_internal.update_moment(repeat('b',64),'{uuid.uuid4()}','{moment}',
+          'Timeline target','Edited','2024-04-15',NULL,NULL,'published',2);""")
+        change = f"SELECT app_internal.m08_write_perspective(repeat('b',64),'{uuid.uuid4()}','{moment}','First',0);"
+        self.q(change)
+        self.q(change)
+        with self.assertRaises(CalledProcessError):
+            self.q(f"SELECT app_internal.m08_write_perspective(repeat('b',64),'{uuid.uuid4()}','{moment}','Overwrite',0);")
+        self.q(f"SELECT app_internal.m08_share_moment(repeat('a',64),'{uuid.uuid4()}','{moment}',3,'private');")
+        with self.assertRaises(CalledProcessError):
+            self.q(f"""SELECT app_internal.update_moment(repeat('b',64),'{uuid.uuid4()}','{moment}',
+              'Timeline target','Denied','2024-04-15',NULL,NULL,'published',4);""")
+        self.assertEqual(feed('b'), '')
+        self.assertEqual(self.q(f"SELECT body FROM special_moments.moments WHERE id='{moment}';"), 'Edited')
+        collection = uuid.uuid4()
+        self.q(f"""SELECT app_internal.create_collection(repeat('a',64),'{uuid.uuid4()}','{collection}','Test','',true);
+            SELECT app_internal.add_collection_moment(repeat('a',64),'{uuid.uuid4()}','{collection}','{moment}');
+            SELECT app_internal.m08_trash_resource(repeat('a',64),'{uuid.uuid4()}','{collection}');""")
+        self.assertEqual(feed('a'), 'owner')
+
+        anniversary = self.q(f"""SELECT app_internal.register_anniversary(repeat('a',64),'{uuid.uuid4()}',
+          'Shared day','relationship','2024-02-15','UTC',true,'feb_28','elapsed');""")
+        milestone, capsule = uuid.uuid4(), uuid.uuid4()
+        self.q(f"""SELECT app_internal.create_milestone(repeat('a',64),'{uuid.uuid4()}','{milestone}',
+          'A story','','2023-03-14',NULL,true);
+          SELECT app_internal.m08_edit_milestone(repeat('a',64),'{uuid.uuid4()}','{milestone}',
+          'A story','Linked','published',1,NULL,'{anniversary}');
+          SELECT app_internal.create_capsule_draft(repeat('a',64),'{uuid.uuid4()}','{capsule}',
+            'A date',clock_timestamp()+interval '1 week','UTC','secret','{anniversary}');
+          SELECT app_internal.set_capsule_item(repeat('a',64),'{uuid.uuid4()}','{capsule}',0,'text','Day',NULL,NULL);
+          SELECT app_internal.set_capsule_recipients(repeat('a',64),'{uuid.uuid4()}','{capsule}',
+            ARRAY['{self.recipient}']::uuid[]);""")
+        rev = self.q(f"SELECT version FROM special_moments.time_capsules WHERE id='{capsule}';")
+        self.q(f"""SELECT app_internal.confirm_capsule(repeat('a',64),'{uuid.uuid4()}','{capsule}',{rev});
+          SELECT app_internal.seal_time_capsule(repeat('a',64),'{uuid.uuid4()}','{capsule}',true);""")
+        frozen = f"""SELECT s.original_unlock_at,c.unlock_at,s.sha256 FROM special_moments.time_capsules c
+            JOIN special_moments.time_capsule_snapshots s ON s.capsule_id=c.id WHERE c.id='{capsule}';"""
+        before = self.q(frozen)
+        self.assertTrue(before)
+        self.q(f"""SELECT app_internal.update_anniversary_original_date(repeat('a',64),'{uuid.uuid4()}',
+          '{anniversary}',1,'2024-02-20');""")
+        self.assertEqual(self.q(frozen), before)
+        self.assertEqual(self.q(f"""SELECT anniversary_date FROM app_internal.list_milestones(repeat('a',64))
+          WHERE id='{milestone}' AND occurred_on IS NULL;"""), '2024-02-20')
+        self.assertEqual(self.q(f"""SELECT count(*) FROM app_internal.m08_timeline(repeat('b',64),
+          NULL,NULL,'','','all',false,'{milestone}');"""), '0')
+        self.q(f"""SELECT app_internal.m08_edit_milestone(repeat('a',64),'{uuid.uuid4()}','{milestone}',
+          'A story','Separate','published',2,'2024-02-17',NULL);""")
+        self.assertEqual(self.q(f"""SELECT occurred_on FROM app_internal.list_milestones(repeat('b',64))
+          WHERE id='{milestone}' AND anniversary_id IS NULL;"""), '2024-02-17')
+
+    def test_a_linked_sources_and_private_preparation(self):
+        import json
+
+        def write(module, op, **fields):
+            data = json.dumps(dict(op=op, **fields)).replace("'", "''")
+            return self.q(f"SELECT app_internal.write_{module}(repeat('a',64),'{uuid.uuid4()}','{data}');")
+
+        def links(who, story):
+            return self.q(f"SELECT app_internal.m08_story_links(repeat('{who}',64),'{story}')::text;")
+
+        def attach(story, kind, source, who='a'):
+            query = f"""SELECT app_internal.m08_change_link(repeat('{who}',64),'{uuid.uuid4()}',
+                '{story}','{kind}','{source}',true);"""
+            self.assertEqual(self.q(query), str(story))
+            self.assertEqual(self.q(query), str(story))
+
+        diary = self.q(f"SELECT app_internal.create_diary_entry(repeat('a',64),'{uuid.uuid4()}','2026-01-01','Alone','Private diary');")
+        book = self.q(f"SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Book A','','portrait');")
+        place = write('food_places', 'place', name='Small cafe', categories=['cafe'], tags=[], details={})
+        visit = write('food_places', 'visit', place=place, date='2026-12-01')
+        trip = write('travel_planner', 'trip.save', title='Trip A', planningMode='quick', timeZone='Asia/Ho_Chi_Minh')
+        activity = write('travel_planner', 'activity.save', tripId=trip, title='Coffee break')
+        goal = write('bucket_list', 'goal.create', title='Plan A', method='checklist')
+        write('bucket_list', 'task.create', id=goal, version=1, title='Secret rehearsal', notes='Do not disclose')
+        task = self.q(f"SELECT id FROM bucket_list.tasks WHERE goal_id='{goal}';")
+        expense = write('budget_savings', 'expense.create', title='Secret box', amount='765432', currency='VND',
+                        spentOn='2026-12-25', payments=[dict(accountId=self.owner, amount='765432')],
+                        participants=[dict(accountId=self.owner)])
+        moment, surprise = uuid.uuid4(), uuid.uuid4()
+        self.q(f"""SELECT app_internal.create_moment(repeat('a',64),'{uuid.uuid4()}','{moment}',
+          'Trip note','Together','2026-02-03',NULL,NULL,'published',true);
+          SELECT app_internal.register_secret_surprise(repeat('a',64),'{uuid.uuid4()}','{surprise}',
+            '{self.recipient}',NULL,'Quiet','Closed',clock_timestamp()+interval '1 day','UTC','secret',NULL);""")
+        completed = write('bucket_list','goal.create', title='Garden', method='checklist', criteria='Grow',
+                          confirmationMode='owner', activate=True)
+
+        def step(op, **fields):
+            version = self.q(f"SELECT version FROM account_platform.resources WHERE id='{completed}';")
+            return write('bucket_list', op, id=completed, version=int(version), **fields)
+
+        count = "SELECT count(*) FROM special_moments.moments;"
+        initial = self.q(count)
+        step('task.create', title='Grow basil')
+        plant = self.q(f"SELECT id FROM bucket_list.tasks WHERE goal_id='{completed}';")
+        step('task.status', task=plant, status='done')
+        step('goal.confirm')
+        step('achievement.create', achievedOn='2026-12-20', title='First leaves')
+        self.assertEqual(self.q(count), initial)
+        achievement = self.q(f"SELECT id FROM bucket_list.achievements WHERE goal_id='{completed}';")
+        sources = dict(diary=diary, photobook=book, place=place, visit=visit, trip=trip, activity=activity, goal=goal)
+        sources['achievement'] = achievement
+        for kind, source in sources.items():
+            attach(moment, kind, source)
+        visible = json.loads(links('a', moment))
+        self.assertEqual({i['kind']:i['id'] for i in visible}, sources)
+        self.assertEqual(len(visible), len(sources))
+        self.assertEqual(links('b', moment), '[]')
+        with self.assertRaises(CalledProcessError):
+            attach(moment, 'diary', diary, 'b')
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.list_diary_entries(repeat('a',64)) WHERE id='{diary}';"), '1')
+        for kind, source in dict(task=task, goal=goal, expense=expense).items():
+            attach(surprise, kind, source)
+            with self.assertRaises(CalledProcessError):
+                self.q(f"SELECT * FROM app_internal.m08_picker(repeat('b',64),'{surprise}','{kind}','');")
+        self.assertEqual(len(json.loads(links('a', surprise))), 3)
+        self.assertNotIn('765432', links('a', surprise))
+        self.assertEqual(links('b', surprise), '')
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.list_secret_surprises(repeat('b',64)) WHERE id='{surprise}';"), '0')
+        self.q(f"UPDATE special_moments.secret_surprises SET reveal_at=clock_timestamp()-interval '1 minute' WHERE id='{surprise}';")
+        self.assertEqual(self.q(f"SELECT state FROM app_internal.read_secret_surprise(repeat('b',64),'{surprise}');"), 'revealed')
+        self.assertEqual(links('b', surprise), '')
+        self.assertEqual(self.q(f"""SELECT count(*) FROM account_platform.resource_grants
+          WHERE resource_id IN ('{goal}','{expense}','{diary}') AND revoked_at IS NULL;"""), '0')
+        ref = next(row['ref'] for row in visible if row['kind']=='trip')
+        self.q(f"""SELECT app_internal.m08_change_link(repeat('a',64),'{uuid.uuid4()}','{moment}','trip','{ref}',false);
+          SELECT app_internal.m08_trash_resource(repeat('a',64),'{uuid.uuid4()}','{moment}');""")
+        self.assertEqual(links('a', moment), '')
+        self.assertEqual(self.q(f"""SELECT count(*) FROM account_platform.resources
+          WHERE id IN ('{trip}','{visit}','{place}','{diary}','{expense}','{goal}') AND deleted_at IS NULL;"""), '6')
+
     def test_b_love_letters_revisions_open_and_cancel(self):
         letter = str(uuid.uuid4())
         create_cmd = str(uuid.uuid4())

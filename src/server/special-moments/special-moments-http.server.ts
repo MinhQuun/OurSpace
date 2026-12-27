@@ -143,10 +143,12 @@ export function specialMomentsHttpHandler(deps: {
         const service = deps.service;
         const query = request.nextUrl.searchParams;
         if (!write) {
+          if (kind === "sources") return json({ sources: await service.pickSources(access.session,query) });
+          if (kind === "workspace") return json({ context: await service.workspace(access.session) });
           if (kind === "moments") {
             const momentId = query.get("momentId");
             if (momentId) return json({ perspectives: await service.listPerspectives(access.session, momentId) });
-            return json({ moments: await service.listMoments(access.session, query.get("archived") !== "false") });
+            return json(await service.timeline(access.session, query));
           }
           if (kind === "collections") {
             const collectionId = query.get("collectionId");
@@ -174,9 +176,11 @@ export function specialMomentsHttpHandler(deps: {
         if (!input || typeof input !== "object" || Array.isArray(input)) throw new AuthProviderError("invalid_input");
         const value = input as Record<string, unknown>;
         const action = typeof value.action === "string" ? value.action : "";
+        if (kind === "sources") return json({ story: await service.changeSource(access.session,value) });
         if (kind === "moments") {
           if (action === "create") return json({ moment: await service.createMoment(access.session, value) }, 201);
           if (action === "update") return json({ moment: await service.updateMoment(access.session, value) });
+          if (action === "share") return json({ moment: await service.shareMoment(access.session, value) });
           if (action === "perspective") return json(await service.addPerspective(access.session, value));
         }
         if (kind === "collections") {

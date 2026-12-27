@@ -70,9 +70,21 @@ test("sealed photo keeps its M02 version and rechecks the source ACL at byte del
     expect(uploaded.status(), await uploaded.text()).toBe(200);
     const { mediaId } = await uploaded.json();
     cleanup.push((await db.query("SELECT object_key FROM app_internal.binary_objects WHERE resource_id=$1 AND purpose='original'",[mediaId])).rows[0].object_key);
+    const moment = randomUUID();
+    await db.query("SELECT app_internal.create_moment($1,$2,$3,'Our walk','The park','2026-05-17',NULL,NULL,'published',true)",[hashes[0],randomUUID(),moment]);
+    await page.goto("/special-moments");
+    const story = page.locator("article",{hasText:"Our walk"});
+    await story.getByText("Liên kết nguồn",{exact:true}).click();
+    await story.getByRole("button",{name:"Tìm nguồn"}).click();
+    await story.getByRole("button",{name:"Gắn Synthetic rose"}).click();
+    await expect(story.getByRole("img",{name:"Synthetic rose"})).toBeVisible();
+    const readStory = async () => (await partner.request.get(origin+"/api/special-moments/moments?id="+moment)).json();
+    expect((await readStory()).moments[0].sources).toEqual([]);
+    expect((await partner.request.get(origin+"/api/media/preview/"+mediaId)).ok()).toBe(false);
     const grantId = randomUUID();
     await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
       [grantId,mediaId,accounts[0],accounts[1],space]);
+    expect((await readStory()).moments[0].sources).toMatchObject([{kind:"media",id:mediaId,label:"Synthetic rose"}]);
     await mutate("create",{ title:"Sealed rose", unlockAt:new Date(Date.now()+3600000).toISOString(), timezone:"UTC" });
     await mutate("item",{ position:0,kind:"photo",mediaResourceId:mediaId });
     await mutate("recipients",{ recipientIds:[accounts[1]] });
@@ -110,6 +122,8 @@ test("sealed photo keeps its M02 version and rechecks the source ACL at byte del
     expect((await context.request.get(file)).status()).toBe(403);
     await db.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1",[grantId]);
     expect((await partner.request.get(file)).status()).toBe(403);
+    expect((await readStory()).moments[0].sources).toEqual([]);
+    expect((await partner.request.get(origin+"/api/media/preview/"+mediaId)).ok()).toBe(false);
     const redacted = await partner.request.post(url,{headers,data:{action:"open",confirmed:true}});
     expect(await redacted.json()).toMatchObject({items:[{kind:"unavailable",position:0}]});
     expect(await redacted.text()).not.toContain(mediaId);

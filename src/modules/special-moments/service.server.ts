@@ -79,7 +79,7 @@ export class SpecialMomentsService {
   async list(session: string): Promise<SurpriseListItem[]> {
     try {
       const result = await this.db.query<SurpriseListItem>(
-        "SELECT id,title,state,reveal_mode,reveal_at,revealed_at FROM app_internal.list_secret_surprises($1)",
+        "SELECT id,title,state,reveal_mode,reveal_at,revealed_at,app_internal.m08_story_links($1,id) AS sources FROM app_internal.list_secret_surprises($1)",
         [sessionDigest(session)],
       );
       return result.rows;
@@ -203,8 +203,65 @@ export class SpecialMomentsService {
     }
   }
 
-  async listMoments(session: string, includeArchived = true) {
-    return this.run("SELECT id,owner_id,title,body,occurred_on::text,occurred_time::text,timezone,state,shared,version,created_at,updated_at,perspective_count::int FROM app_internal.list_moments($1,$2)", [sessionDigest(session), includeArchived]);
+  async pickSources(session: string, query: URLSearchParams) {
+    const id = query.get("storyId");
+    const kind = query.get("kind");
+    const term = query.get("search") ?? "";
+    if (!uuid(id) || !boundedText(kind,32) || term.length>160)
+      throw new AuthProviderError("invalid_input");
+    return this.run("SELECT * FROM app_internal.m08_picker($1,$2,$3,$4)", [
+      sessionDigest(session),id,kind,term,
+    ]);
+  }
+
+  async changeSource(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.id) || !uuid(input.commandId) ||
+        !uuid(input.ref) || !boundedText(input.kind,32) ||
+        (input.action !== "attach" && input.action !== "detach"))
+      throw new AuthProviderError("invalid_input");
+    const rows = await this.run(
+      "SELECT app_internal.m08_change_link($1,$2,$3,$4,$5,$6) AS id",
+      [sessionDigest(session),input.commandId,input.id,input.kind,input.ref,input.action==="attach"],
+    );
+    return rows[0];
+  }
+
+  async workspace(session: string) {
+    const rows = await this.run("SELECT app_internal.m08_context($1) AS context", [sessionDigest(session)]);
+    if (!rows[0]?.context) throw new AuthProviderError("denied");
+    return rows[0].context;
+  }
+
+  async timeline(session: string, params: URLSearchParams) {
+    const kind = params.get("kind") ?? (params.get("archived") === "false" ? "moment" : "gallery");
+    const month = params.get("month") ?? "";
+    const query = params.get("search")?.trim() ?? "";
+    const detail = params.get("id");
+    const day = params.get("day");
+    const after = params.get("after");
+    if (!["gallery","all","moment","milestone","published","draft","archived"].includes(kind)
+      || (month && !/^\d{4}(-(0[1-9]|1[0-2]))?$/.test(month)) || query.length > 160
+      || (detail !== null && !uuid(detail)) || (day === null) !== (after === null)
+      || (day !== null && !isoDate(day)) || (after !== null && !uuid(after)))
+      throw new AuthProviderError("invalid_input");
+
+    const rows = await this.run<{ item: { id: string; day: string } }>(
+      "SELECT item || jsonb_build_object('sources',app_internal.m08_story_links($1,(item->>'id')::uuid)) AS item FROM app_internal.m08_timeline($1,$2::date,$3,$4,$5,$6,$7,$8) AS item",
+      [sessionDigest(session), day, after, query, month, kind, params.get("order") === "asc", detail],
+    );
+    const moments = rows.slice(0,12).map(row => row.item);
+    const last = moments.at(-1);
+    return { moments, next: rows.length > 12 && last ? { after:last.id, day:last.day } : null };
+  }
+
+  async shareMoment(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.id) || !uuid(input.commandId)
+      || !Number.isSafeInteger(input.expectedVersion) || input.confirmed !== true
+      || !["private","viewer","editor"].includes(String(input.role))) throw new AuthProviderError("invalid_input");
+    const rows = await this.run("SELECT app_internal.m08_share_moment($1,$2,$3,$4,$5) AS id", [
+      sessionDigest(session),input.commandId,input.id,input.expectedVersion,input.role,
+    ]);
+    return rows[0];
   }
 
   async createMoment(session: string, input: unknown) {
@@ -244,8 +301,8 @@ export class SpecialMomentsService {
 
   async addPerspective(session: string, input: unknown) {
     if (!record(input) || !uuid(input.commandId) || !uuid(input.momentId) ||
-      !boundedText(input.body, 20000, true)) throw new AuthProviderError("invalid_input");
-    await this.run("SELECT app_internal.add_moment_perspective($1,$2,$3,$4)", [sessionDigest(session), input.commandId, input.momentId, String(input.body)]);
+      !boundedText(input.body, 20000) || !Number.isSafeInteger(input.expectedVersion)) throw new AuthProviderError("invalid_input");
+    await this.run("SELECT app_internal.m08_write_perspective($1,$2,$3,$4,$5)", [sessionDigest(session), input.commandId, input.momentId, String(input.body),input.expectedVersion]);
     return { momentId: input.momentId };
   }
 
@@ -283,7 +340,7 @@ export class SpecialMomentsService {
   }
 
   async listMilestones(session: string) {
-    return this.run("SELECT id,owner_id,title,description,occurred_on::text,anniversary_id,anniversary_date::text,state,shared,version FROM app_internal.list_milestones($1)", [sessionDigest(session)]);
+    return this.run("SELECT id,owner_id,title,description,occurred_on::text,anniversary_id,anniversary_date::text,state,shared,version,app_internal.m08_story_links($1,id) AS sources FROM app_internal.list_milestones($1)", [sessionDigest(session)]);
   }
 
   async createMilestone(session: string, input: unknown) {
@@ -306,8 +363,11 @@ export class SpecialMomentsService {
       !["draft", "published", "archived"].includes(String(input.state)) ||
       typeof input.expectedVersion !== "number" || !Number.isInteger(input.expectedVersion) || input.expectedVersion < 1)
       throw new AuthProviderError("invalid_input");
-    const rows = await this.run<{ id: string }>("SELECT app_internal.update_milestone($1,$2,$3,$4,$5,$6,$7) AS id", [
-      sessionDigest(session), input.commandId, input.id, input.title.trim(), String(input.description ?? ""), String(input.state), input.expectedVersion,
+    if ((input.anniversaryId == null) === (input.occurredOn == null)
+      || (input.anniversaryId != null && !uuid(input.anniversaryId))
+      || (input.occurredOn != null && !isoDate(input.occurredOn))) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.m08_edit_milestone($1,$2,$3,$4,$5,$6,$7,$8,$9) AS id", [
+      sessionDigest(session), input.commandId, input.id, input.title.trim(), String(input.description ?? ""), String(input.state), input.expectedVersion, input.occurredOn ?? null, input.anniversaryId ?? null,
     ]);
     return rows[0];
   }
