@@ -1,4 +1,5 @@
 import "server-only";
+import { deliveryInstant } from "./delivery-time";
 import { readCapsuleMedia, type CapsuleAsset } from "@/server/special-moments/capsule-media.server";
 import { createHash } from "node:crypto";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
@@ -6,11 +7,11 @@ import { DatabaseUnavailableError, type createDatabase } from "@/server/shared/d
 
 export type SurpriseListItem = {
   id: string;
-  title: string | null;
-  state: "scheduled" | "revealed" | "cancelled";
-  reveal_mode: "secret" | "teaser";
-  reveal_at: Date | null;
-  revealed_at: Date | null;
+  title?: string | null;
+  state: "draft" | "preparing" | "scheduled" | "revealed" | "cancelled";
+  mode?: "secret" | "teaser";
+  reveal_at?: string | null;
+  revealed_at?: string | null;
 };
 
 export type AvailableCapsule = {
@@ -22,11 +23,11 @@ export type SurpriseDetail = {
   id: string;
   title: string | null;
   content: string | null;
-  state: "scheduled" | "revealed" | "cancelled";
+  state: "draft" | "preparing" | "scheduled" | "revealed" | "cancelled";
   reveal_mode: "secret" | "teaser";
   teaser_text: string | null;
   revealed_at: Date | null;
-  opened: false;
+  opened: boolean;
   anniversary_date: string | null;
 };
 
@@ -77,26 +78,57 @@ export class SpecialMomentsService {
   }
 
   async list(session: string): Promise<SurpriseListItem[]> {
-    try {
-      const result = await this.db.query<SurpriseListItem>(
-        "SELECT id,title,state,reveal_mode,reveal_at,revealed_at,app_internal.m08_story_links($1,id) AS sources FROM app_internal.list_secret_surprises($1)",
-        [sessionDigest(session)],
+    const rows = await this.run<{ item: SurpriseListItem }>(
+      "SELECT item FROM app_internal.m08_surprise_inbox($1) item", [sessionDigest(session)],
+    );
+    return rows.map(row => row.item);
+  }
+
+  async planSurprise(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id))
+      throw new AuthProviderError("invalid_input");
+    const h = sessionDigest(session);
+    if (input.action === "open" || input.action === "archive" || input.action === "cancel") {
+      if (input.action === "cancel" && !Number.isSafeInteger(input.version))
+        throw new AuthProviderError("invalid_input");
+      const rows = await this.run(
+        "SELECT app_internal.m08_surprise_action($1,$2,$3,$4,$5) AS id",
+        [h,input.commandId,input.id,input.action === "cancel" ? input.version : null,input.action],
       );
-      return result.rows;
-    } catch (error) {
-      mapError(error);
+      return rows[0];
     }
+    if ((input.action !== "create" && input.action !== "update") ||
+        (input.action === "update" && (!Number.isSafeInteger(input.version) || Number(input.version)<1)) ||
+        !uuid(input.recipientId) || !boundedText(input.title,160) ||
+        !boundedText(input.content,12000,input.state !== "scheduled") ||
+        !boundedText(input.notes ?? "",12000,true) ||
+        (input.anniversaryId != null && !uuid(input.anniversaryId)) ||
+        !["draft","preparing","scheduled"].includes(String(input.state)) ||
+        (input.mode !== "secret" && input.mode !== "teaser") ||
+        (input.mode === "teaser" && !boundedText(input.teaserText,240)) ||
+        (input.mode === "secret" && input.teaserText != null))
+      throw new AuthProviderError("invalid_input");
+    const reveal = deliveryInstant(input.revealAt,input.timezone,input.offsetMinutes);
+    if ((input.state === "scheduled" || input.revealAt != null) && !reveal)
+      throw new AuthProviderError("invalid_input");
+    const rows = await this.run(
+      "SELECT app_internal.m08_plan_surprise($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::timestamptz,$12,$13,$14) AS id",
+      [h,input.commandId,input.id,input.action === "create" ? 0 : input.version,input.state,
+        input.title.trim(),input.content,input.notes ?? "",input.recipientId,input.anniversaryId ?? null,
+        reveal,reveal ? input.timezone : null,input.mode,input.teaserText ?? null],
+    );
+    return rows[0];
   }
 
   async detail(session: string, id: string): Promise<SurpriseDetail> {
     if (!uuid(id)) throw new AuthProviderError("invalid_input");
     try {
-      const result = await this.db.query<SurpriseDetail>(
-        "SELECT id,title,content,state,reveal_mode,teaser_text,revealed_at,opened,anniversary_date::text FROM app_internal.read_secret_surprise($1,$2)",
+      const result = await this.db.query<{ detail: SurpriseDetail }>(
+        "SELECT app_internal.m08_surprise_page($1,$2) AS detail",
         [sessionDigest(session), id],
       );
-      if (!result.rows[0]) throw new AuthProviderError("denied");
-      return result.rows[0];
+      if (!result.rows[0]?.detail) throw new AuthProviderError("denied");
+      return result.rows[0].detail;
     } catch (error) {
       mapError(error);
     }
@@ -109,7 +141,7 @@ export class SpecialMomentsService {
       typeof input.content !== "string" || !input.content.trim() || input.content.length > 12000 ||
       typeof input.revealAt !== "string" ||
       !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(input.revealAt) ||
-      !Number.isFinite(Date.parse(input.revealAt)) ||
+      !deliveryInstant(input.revealAt, input.timezone) ||
       typeof input.timezone !== "string" || !["secret", "teaser"].includes(String(input.mode)) ||
       (input.mode === "secret" && input.teaserText !== undefined) ||
       (input.mode === "teaser" && (typeof input.teaserText !== "string" || input.teaserText.length > 240)) ||
@@ -373,14 +405,15 @@ export class SpecialMomentsService {
   }
 
   async listLetters(session: string) {
-    return this.run("SELECT id,role,title,body,state,recipient_id,author_id,scheduled_at,delivered_at,opened_at,revision,version,created_at FROM app_internal.list_letters($1)", [sessionDigest(session)]);
+    return this.run("SELECT m.*,app_internal.m08_story_links($1,m.id) AS sources FROM app_internal.m08_mailbox($1) m", [sessionDigest(session)]);
   }
 
   async createLetter(session: string, input: unknown) {
     if (!record(input) || !uuid(input.commandId) || !uuid(input.id) || !boundedText(input.title, 200) ||
-      !boundedText(input.body, 30000, true)) throw new AuthProviderError("invalid_input");
-    const rows = await this.run<{ id: string }>("SELECT app_internal.create_letter($1,$2,$3,$4,$5) AS id", [
-      sessionDigest(session), input.commandId, input.id, input.title.trim(), String(input.body),
+      !boundedText(input.body, 30000, true) ||
+      (input.previousId != null && !uuid(input.previousId)) || (input.anniversaryId != null && !uuid(input.anniversaryId))) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.m08_compose($1,$2,$3,$4,$5,$6,$7) AS id", [
+      sessionDigest(session), input.commandId, input.id, input.title.trim(), String(input.body), input.previousId ?? null, input.anniversaryId ?? null,
     ]);
     return rows[0];
   }
@@ -397,9 +430,11 @@ export class SpecialMomentsService {
 
   async scheduleLetter(session: string, input: unknown) {
     if (!record(input) || !uuid(input.commandId) || !uuid(input.id) || !uuid(input.recipientId) ||
-      !isoTimestamp(input.scheduledAt) || !validTimezone(input.timezone)) throw new AuthProviderError("invalid_input");
-    const rows = await this.run<{ id: string }>("SELECT app_internal.schedule_letter($1,$2,$3,$4,$5::timestamptz,$6) AS id", [
-      sessionDigest(session), input.commandId, input.id, input.recipientId, input.scheduledAt, input.timezone,
+      !Number.isSafeInteger(input.version)) throw new AuthProviderError("invalid_input");
+    const scheduledAt = deliveryInstant(input.scheduledAt,input.timezone,input.offsetMinutes);
+    if (!scheduledAt) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ id: string }>("SELECT app_internal.m08_schedule_letter($1,$2,$3,$4,$5::timestamptz,$6,$7) AS id", [
+      sessionDigest(session), input.commandId, input.id, input.recipientId, scheduledAt, input.timezone, input.version,
     ]);
     return rows[0];
   }
@@ -412,14 +447,14 @@ export class SpecialMomentsService {
 
   async openLetter(session: string, input: unknown) {
     if (!record(input) || !uuid(input.commandId) || !uuid(input.id)) throw new AuthProviderError("invalid_input");
-    const rows = await this.run<{ result: Record<string, unknown> }>("SELECT app_internal.open_letter($1,$2,$3) AS result", [sessionDigest(session), input.commandId, input.id]);
+    const rows = await this.run<{ result: Record<string, unknown> }>("SELECT app_internal.m08_read_mail($1,$2,$3) AS result", [sessionDigest(session), input.commandId, input.id]);
     if (!rows[0]?.result) throw new AuthProviderError("denied");
     return rows[0].result;
   }
 
   async letterAction(session: string, input: unknown) {
     if (!record(input) || !uuid(input.commandId) || !uuid(input.id) ||
-        !["send", "retry", "archive"].includes(String(input.action)) ||
+        !["send", "retry", "archive", "unschedule"].includes(String(input.action)) ||
         !Number.isSafeInteger(input.version) ||
         (input.action === "send" && !uuid(input.recipientId)))
       throw new AuthProviderError("invalid_input");

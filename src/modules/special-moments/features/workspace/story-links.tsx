@@ -19,8 +19,11 @@ const names: Record<string, string> = {
   task: "Công việc",
   expense: "Khoản chi",
   moment: "Khoảnh khắc",
+  letter: "Thư riêng",
+  capsule: "Hộp thời gian",
 };
 const choices = {
+  letter: ["media", "moment"],
   moment: [
     "media",
     "diary",
@@ -45,7 +48,17 @@ const choices = {
     "goal",
     "achievement",
   ],
-  surprise: ["task", "goal", "expense", "media", "place", "trip", "activity"],
+  surprise: [
+    "task",
+    "goal",
+    "expense",
+    "media",
+    "letter",
+    "capsule",
+    "place",
+    "trip",
+    "activity",
+  ],
 };
 const button =
   "min-h-11 rounded-lg border px-3 py-2 text-sm disabled:opacity-50";
@@ -109,7 +122,7 @@ export function StoryLinks({
   story: Row;
   type: keyof typeof choices;
   canManage: boolean;
-  act: Act;
+  act?: Act;
   busy: boolean;
 }) {
   const linked = list(story.sources);
@@ -143,6 +156,7 @@ export function StoryLinks({
     }
   }
   async function change(item: Row, attach: boolean) {
+    if (!canManage || !act) return;
     const ok = await act(
       () =>
         command(endpoint, {

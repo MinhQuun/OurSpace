@@ -81,10 +81,40 @@ test("sealed photo keeps its M02 version and rechecks the source ACL at byte del
     const readStory = async () => (await partner.request.get(origin+"/api/special-moments/moments?id="+moment)).json();
     expect((await readStory()).moments[0].sources).toEqual([]);
     expect((await partner.request.get(origin+"/api/media/preview/"+mediaId)).ok()).toBe(false);
+    const letter = randomUUID();
+    const mail = origin + "/api/special-moments/letters";
+    const mailCommand = async (action:string, payload:Record<string,unknown>={}) =>
+      context.request.post(mail,{headers:{origin},data:{id:letter,commandId:randomUUID(),action,...payload}});
+    expect((await mailCommand("create",{title:"A letter with a photo",body:"Read me"})).status()).toBe(201);
+    const link = async () => context.request.post(origin+"/api/special-moments/sources",{
+      headers:{origin},data:{id:letter,commandId:randomUUID(),action:"attach",kind:"media",ref:mediaId}});
+    expect((await link()).ok()).toBe(true);
+    const inbox = async () => (await (await partner.request.get(mail)).json()).letters;
+    expect(await inbox()).toEqual([]);
+    expect((await mailCommand("send",{version:1,recipientId:accounts[1]})).ok()).toBe(false);
+    expect((await mailCommand("send",{version:2,recipientId:accounts[1]})).ok()).toBe(true);
+    expect((await link()).ok()).toBe(false);
+    expect((await inbox())[0].sources).toBeNull();
+    const read = async () => (await (await partner.request.post(mail,{headers:{origin},
+      data:{id:letter,commandId:randomUUID(),action:"open"}})).json()).letter;
+    expect((await read()).sources).toEqual([]);
+    expect(JSON.stringify(await inbox())).not.toContain(mediaId);
+    const gift=randomUUID();
+    const plans=origin+"/api/special-moments/surprises";
+    const prepare=await context.request.post(plans,{headers,data:{id:gift,commandId:randomUUID(),action:"create",
+      state:"preparing",mode:"secret",recipientId:accounts[1],title:"Hidden photo",content:"Private message"}});
+    expect(prepare.ok()).toBe(true);
+    const attachToPlan=async(kind:string,ref:string)=>context.request.post(origin+"/api/special-moments/sources",
+      {headers,data:{action:"attach",commandId:randomUUID(),id:gift,kind,ref}});
+    expect((await attachToPlan("media",mediaId)).ok()).toBe(true);
+    expect((await attachToPlan("letter",letter)).ok()).toBe(true);
+    expect((await (await partner.request.get(plans)).json()).surprises).toEqual([]);
+    expect((await partner.request.get(origin+"/api/media/preview/"+mediaId)).ok()).toBe(false);
     const grantId = randomUUID();
     await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
       [grantId,mediaId,accounts[0],accounts[1],space]);
     expect((await readStory()).moments[0].sources).toMatchObject([{kind:"media",id:mediaId,label:"Synthetic rose"}]);
+    expect((await read()).sources).toMatchObject([{kind:"media",id:mediaId,label:"Synthetic rose"}]);
     await mutate("create",{ title:"Sealed rose", unlockAt:new Date(Date.now()+3600000).toISOString(), timezone:"UTC" });
     await mutate("item",{ position:0,kind:"photo",mediaResourceId:mediaId });
     await mutate("recipients",{ recipientIds:[accounts[1]] });
@@ -96,6 +126,15 @@ test("sealed photo keeps its M02 version and rechecks the source ACL at byte del
     const snapshot = async () => (await db.query("SELECT sha256,original_unlock_at,manifest FROM special_moments.time_capsule_snapshots WHERE capsule_id=$1",[id])).rows;
     const before = await snapshot();
     expect(before).toHaveLength(1);
+    expect((await attachToPlan("capsule",id)).ok()).toBe(true);
+    const privatePlan=(await (await context.request.get(plans)).json()).surprises.find((s:{id:string})=>s.id===gift);
+    expect(privatePlan.sources).toHaveLength(3);
+    expect((await (await partner.request.get(plans)).json()).surprises).toEqual([]);
+    expect((await context.request.post(plans,{headers,data:{id:gift,version:privatePlan.version,
+      action:"cancel",commandId:randomUUID()}})).ok()).toBe(true);
+    await db.query("SELECT app_internal.m08_trash_resource($1,$2,$3)",[hashes[0],randomUUID(),gift]);
+    expect((await db.query("SELECT count(*)::int AS n FROM account_platform.resources WHERE id=ANY($1::uuid[]) AND deleted_at IS NULL",[[id,mediaId,letter]])).rows[0].n).toBe(3);
+    expect(await snapshot()).toEqual(before);
     await partnerPage.clock.setFixedTime(new Date("2100-01-01T00:00:00Z"));
     for (const actor of [context,partner]) {
       expect((await actor.request.get(file)).status()).toBe(403);
@@ -123,6 +162,8 @@ test("sealed photo keeps its M02 version and rechecks the source ACL at byte del
     await db.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1",[grantId]);
     expect((await partner.request.get(file)).status()).toBe(403);
     expect((await readStory()).moments[0].sources).toEqual([]);
+    expect((await read()).sources).toEqual([]);
+    expect(JSON.stringify(await inbox())).not.toContain(mediaId);
     expect((await partner.request.get(origin+"/api/media/preview/"+mediaId)).ok()).toBe(false);
     const redacted = await partner.request.post(url,{headers,data:{action:"open",confirmed:true}});
     expect(await redacted.json()).toMatchObject({items:[{kind:"unavailable",position:0}]});

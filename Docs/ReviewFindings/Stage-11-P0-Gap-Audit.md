@@ -10,11 +10,11 @@ SQL trong `db/migrations`, hàm trong `app_internal`, API dưới `/api/special-
 |---|---|---|---|---|---|---|---|
 | 1 | OS-25VM7V | 0368–69,0377,0379–81 | m08_timeline, m08_share_moment, m08_write_perspective, list_collections | moments, collections, workspace | 02–05,19 | a + workspace + stories | Các trường bổ sung và review |
 | 2 | OS-F7B3TM | 0369,0377,0379,0381 | m08_context, m08_edit_milestone, list_milestones | milestones, workspace | 06–07 | a + A3 + stories + capsule + snapshot | Tình huống xóa nguồn và review |
-| 3 | OS-3J6RZ6 | 0370,0375,0377–78 | m08_run_letters, m08_letter_notices, open_letter | letters | 08–10,18 | b, e + workspace | Worker offline, Send Now, tranh chấp, đính chính và Archive |
-| 4 | OS-AZA7YD | 0321,0327,0368,0377–78,0381 | read_secret_surprise, m08_validate_delivery_grant | surprises | 11–12 | reveal + A3 + d | Đủ vòng đời, kiểm tra mọi kênh lộ dữ liệu |
+| 3 | OS-3J6RZ6 | 0370,0375,0377–78,0382–84 | m08_compose, m08_mailbox, m08_schedule_letter, m08_run_letters, m08_letter_notices, m08_read_mail, m08_change_link | letters, sources | 08–10,18 | B1–4, E, T, W, L | Review ACL, giao và D35 |
+| 4 | OS-AZA7YD | 0321,0327,0368,0377–78,0381,0385–88 | m08_plan_surprise, m08_surprise_page, m08_reveal_due, m08_run_surprises | surprises | 11–12 | R, R2, A3, L, z | Kiểm tra kênh gián tiếp và review |
 | 5 | OS-MVDM0F | 0368,0371,0373,0376,0378 | m08_seal_verified, m08_capsule_plan | capsule-builder | 14–15 | c + snapshot + workspace | Phiên bản, DST, snapshot tệp M02 và retry |
 | 6 | OS-T77RKF | 0322,0371,0373,0376 | available_time_capsules, act_on_time_capsule, m08_open_asset | capsules | 13,16–18 | c + capsule + snapshot | Trạng thái, thời gian, tệp, đồng thuận hủy và thông báo |
-| 7 | OS-03C1EG | 0368,0371,0373 | m08_pending_resume, m08_resume_item | reconnect | 18,20 | z + workspace | Sửa D35, xác nhận theo từng mục, M09 Opened và quyền hiện hành |
+| 7 | OS-03C1EG | 0368,0371,0373,0386 | m08_pending_resume, m08_resume_item | reconnect | 18,20 | z + workspace | Closed, Archived, phiên sát hạn, M09 Opened và quyền hiện hành |
 | 8 | OS-JE9PG5 | 0372,0374,0378 | m08_read_export, m08_restore_backup | trash, export, backup | 20 | d | Kiểm quyền giao tệp, phục hồi thực, chính sách xóa |
 | 9 | OS-BKCN70 | 0368–78 | SpecialMomentsWorkspace | workspace | 01–20 | tất cả | Offline, retry, hai thiết bị, review độc lập và Quality |
 
@@ -32,14 +32,26 @@ A1 = test_a_moments_perspectives_collections_milestones. A2 = test_a_timeline_ed
 
 A3 = test_a_linked_sources_and_private_preparation, L = snapshot.spec.ts, R = reveal.spec.ts. 0381, m08_source_rows/m08_story_links/m08_change_link, API sources, StoryLinks ở G1, G2 và G4. A3 thử quyền từ RPC nghiệp vụ, nhiều nguồn, gỡ liên kết, Task và Expense riêng. L dùng tệp M02 tải lên, cấp và thu quyền ảnh bìa. R thử API và giao diện A/B trước và sau Reveal. Chưa nghiệm thu toàn bộ kênh và xử lý xóa.
 
+### Bằng chứng 11.04
+
+G3 dùng LettersPanel, LetterReader, /special-moments/letters/[letterId], API letters và worker m08_delivery_worker.py. Trong script workspace, B1 = test_b_love_letters_revisions_open_and_cancel, B2 = test_b_mailbox_followup_clock_and_private_archive, B3 = test_b_rollback_delivery_then_retry, E = test_e_letter_worker_offline_replay_and_races. T = delivery-time.test.ts. W = workspace.spec.ts. B2 kiểm liên kết M05, hai thư cùng giờ, đính chính, quyền người nhận và bản cũ. B3 chèn lỗi có kiểm soát khi tạo trạng thái đọc. E kiểm hai phiên, thu quyền, chạy lại notification và worker sau khi hủy phiên tác giả. W thử mất phản hồi Send Now. Bằng chứng giao thư không thay cho QA tương ứng của Capsule.
+
+### Bằng chứng 11.05
+
+G3, 0384. B4 = test_b_unschedule_is_versioned_and_obsoletes_old_job. W thử chuyển về nháp, thêm chữ ký và hẹn lại rồi đọc phiên bản mới. L kiểm ảnh M02 trong thư trước và sau giao, khi chưa có quyền, khi được cấp và sau thu quyền. Dùng lại StoryLinks và API sources. Thay đổi liên kết chỉ có hiệu lực lúc nháp, làm cũ phiên bản chuẩn bị gửi, không cấp quyền qua thư.
+
+### Bằng chứng 11.06
+
+R2 = test_workspace_plan_delivery_clock_retry_and_archives trong scripts/m08_reveal_integration.py. Hai worker chạy song song với Cancel. Kiểm tra không lặp notification, read_notifications và unread_notification_count M10 sau khi thu quyền, lưu trữ riêng. R thử UI và API trước/sau Reveal, chỉ rõ bốn trường được phép trên Teaser. L kiểm tra hủy rồi Trash Surprise khi có ảnh M02, thư và Capsule. z bổ sung Surprise, đến hạn khi ngắt kết nối, lùi thời điểm kiểm tra tới 31 ngày sau và xác nhận lại trên Space mới. Chưa thay thế thử nghiệm chuyển trạng thái Closed/Archived.
+
 ## Ma trận từng yêu cầu
 
 | Mã | Phạm vi theo BRD | G | Trạng thái |
 |---|---|---|---|
 | P0-M08-01 | Khoảnh khắc và bộ sưu tập | 1 | OPEN |
 | P0-M08-02 | Cột mốc và liên kết nguồn | 2 | OPEN |
-| P0-M08-03 | Thư và giao theo lịch | 3 | OPEN |
-| P0-M08-04 | Surprise và liên kết bí mật | 4 | OPEN |
+| P0-M08-03 | Thư và giao theo lịch | 3 | PARTIAL · B1–3, E, W |
+| P0-M08-04 | Surprise và liên kết bí mật | 4 | PARTIAL · R, R2 |
 | P0-M08-05 | Capsule Builder, snapshot và Seal | 5 | OPEN |
 | P0-M08-06 | Mở Capsule và thông báo theo người nhận | 6 | OPEN |
 | P0-M08-07 | D35 và đồng thuận từng nội dung | 7 | OPEN |
@@ -50,11 +62,11 @@ A3 = test_a_linked_sources_and_private_preparation, L = snapshot.spec.ts, R = re
 | D04 | Personal Perspectives | 1 | PARTIAL · A1, A2, W |
 | D05 | Collections | 1 | PARTIAL · A1, A2, W |
 | D06 | Anniversary | 2 | PARTIAL · A1, A2, S |
-| D07 | Love Letter | 3 | OPEN |
-| D08 | Delivered immutable | 3 | OPEN |
-| D09 | Read receipts | 3 | OPEN |
-| D10 | Surprise modes | 4 | OPEN |
-| D11 | Chuẩn bị Surprise | 4 | OPEN |
+| D07 | Love Letter | 3 | PARTIAL · B1–3, W |
+| D08 | Delivered immutable | 3 | PARTIAL · B1–2 |
+| D09 | Read receipts | 3 | PARTIAL · B2, W |
+| D10 | Surprise modes | 4 | PARTIAL · R, R2 |
+| D11 | Chuẩn bị Surprise | 4 | PARTIAL · R, R2 |
 | D12 | Capsule content | 5 | OPEN |
 | D13 | Unlock time | 5 | OPEN |
 | D14 | Recipients | 5 | OPEN |
@@ -69,7 +81,7 @@ A3 = test_a_linked_sources_and_private_preparation, L = snapshot.spec.ts, R = re
 | D23 | Unlock vs Opened | 6 | OPEN |
 | D24 | Notifications | 6 | OPEN |
 | D25 | Asset permissions | 2 | OPEN |
-| D26 | Prevent leaks | 4 | OPEN |
+| D26 | Prevent leaks | 4 | PARTIAL · R, R2 |
 | D27 | Archive & delete | 8 | OPEN |
 | D28 | Export & Backup | 8 | OPEN |
 | D29 | Collaboration | 5 | OPEN |
@@ -81,11 +93,11 @@ A3 = test_a_linked_sources_and_private_preparation, L = snapshot.spec.ts, R = re
 | SM-05 | Moment Detail | 1 | PARTIAL · S, W |
 | SM-06 | Milestones | 2 | PARTIAL · S |
 | SM-07 | Milestone Detail | 2 | PARTIAL · S |
-| SM-08 | Love Letters | 3 | OPEN |
-| SM-09 | Letter Composer | 3 | OPEN |
-| SM-10 | Letter Reader | 3 | OPEN |
-| SM-11 | Surprises | 4 | OPEN |
-| SM-12 | Surprise Editor | 4 | OPEN |
+| SM-08 | Love Letters | 3 | PARTIAL · B2, W |
+| SM-09 | Letter Composer | 3 | PARTIAL · T, W, B4, L |
+| SM-10 | Letter Reader | 3 | PARTIAL · B2, W, L |
+| SM-11 | Surprises | 4 | PARTIAL · R, R2 |
+| SM-12 | Surprise Editor | 4 | PARTIAL · R, R2 |
 | SM-13 | Time Capsules Gallery | 6 | OPEN |
 | SM-14 | Capsule Builder | 5 | OPEN |
 | SM-15 | Capsule Sealing | 5 | OPEN |
@@ -109,24 +121,24 @@ A3 = test_a_linked_sources_and_private_preparation, L = snapshot.spec.ts, R = re
 | BR-M08-13 | Ghi Moment quá khứ không tự tạo Anniversary mới trong M05. | 2 | OPEN |
 | BR-M08-14 | Milestone có thể tồn tại mà không có recurrence hằng năm. | 2 | PARTIAL · S |
 | BR-M08-15 | Trip/Goal Completed không tự xác nhận Milestone M08; việc tạo nội dung phải theo hành động hợp lệ. | 2 | OPEN |
-| BR-M08-16 | Love Letter Draft mặc định chỉ tác giả đọc. | 3 | OPEN |
-| BR-M08-17 | Recipient không được thấy Scheduled Letter trước thời điểm trao hợp lệ. | 3 | OPEN |
-| BR-M08-18 | Gửi thư phải có đúng recipient, không suy luận từ Collection rights. | 3 | OPEN |
-| BR-M08-19 | Scheduled Letter có thời điểm và timezone xác định. | 3 | OPEN |
-| BR-M08-20 | Không sửa âm thầm nội dung Letter Delivered. | 3 | OPEN |
-| BR-M08-21 | Xử lý lại send không tạo nhiều bản Delivered trùng. | 3 | OPEN |
-| BR-M08-22 | Không báo đã gửi thành công trước khi có xác nhận delivery thực tế. | 3 | OPEN |
-| BR-M08-23 | Delivered khác Opened; lưu riêng. | 3 | OPEN |
-| BR-M08-24 | Người gửi không mặc định xem được read-history chi tiết của recipient. | 3 | OPEN |
-| BR-M08-25 | Recipient có thể archive/ẩn bản xem cá nhân mà không tự xóa bản lưu hợp lệ của author. | 3 | OPEN |
-| BR-M08-26 | Surprise mới mặc định Private + Secret. | 4 | OPEN |
-| BR-M08-27 | Recipient không đọc được Surprise bí mật trước reveal. | 4 | OPEN |
-| BR-M08-28 | Teaser chỉ hiển thị trường tác giả đã cho phép. | 4 | OPEN |
-| BR-M08-29 | Link Surprise tới M05/M06/M07 không tự đổi quyền của nguồn. | 4 | OPEN |
-| BR-M08-30 | Đổi lịch reveal phải cập nhật quyền và scheduled notifications còn hợp lệ. | 4 | OPEN |
-| BR-M08-31 | Revealed không đồng nghĩa recipient đã xem. | 4 | OPEN |
-| BR-M08-32 | Hủy Surprise không tự xóa Letter, Capsule, Expense hoặc Task nguồn. | 4 | OPEN |
-| BR-M08-33 | Surprise Secret không lộ qua số lượng, search, recent activity, deep link. | 4 | OPEN |
+| BR-M08-16 | Love Letter Draft mặc định chỉ tác giả đọc. | 3 | PARTIAL · B2 |
+| BR-M08-17 | Recipient không được thấy Scheduled Letter trước thời điểm trao hợp lệ. | 3 | PARTIAL · B2, W |
+| BR-M08-18 | Gửi thư phải có đúng recipient, không suy luận từ Collection rights. | 3 | PARTIAL · B2, E |
+| BR-M08-19 | Scheduled Letter có thời điểm và timezone xác định. | 3 | PARTIAL · T, W |
+| BR-M08-20 | Không sửa âm thầm nội dung Letter Delivered. | 3 | PARTIAL · B1, B2 |
+| BR-M08-21 | Xử lý lại send không tạo nhiều bản Delivered trùng. | 3 | PARTIAL · E, W |
+| BR-M08-22 | Không báo đã gửi thành công trước khi có xác nhận delivery thực tế. | 3 | PARTIAL · B3, W |
+| BR-M08-23 | Delivered khác Opened; lưu riêng. | 3 | PARTIAL · B1, E |
+| BR-M08-24 | Người gửi không mặc định xem được read-history chi tiết của recipient. | 3 | PARTIAL · B2, W |
+| BR-M08-25 | Recipient có thể archive/ẩn bản xem cá nhân mà không tự xóa bản lưu hợp lệ của author. | 3 | PARTIAL · B2, W |
+| BR-M08-26 | Surprise mới mặc định Private + Secret. | 4 | PARTIAL · R, R2 |
+| BR-M08-27 | Recipient không đọc được Surprise bí mật trước reveal. | 4 | PARTIAL · R, R2 |
+| BR-M08-28 | Teaser chỉ hiển thị trường tác giả đã cho phép. | 4 | PARTIAL · R, R2 |
+| BR-M08-29 | Link Surprise tới M05/M06/M07 không tự đổi quyền của nguồn. | 4 | PARTIAL · R, R2 |
+| BR-M08-30 | Đổi lịch reveal phải cập nhật quyền và scheduled notifications còn hợp lệ. | 4 | PARTIAL · R, R2 |
+| BR-M08-31 | Revealed không đồng nghĩa recipient đã xem. | 4 | PARTIAL · R, R2 |
+| BR-M08-32 | Hủy Surprise không tự xóa Letter, Capsule, Expense hoặc Task nguồn. | 4 | PARTIAL · L |
+| BR-M08-33 | Surprise Secret không lộ qua số lượng, search, recent activity, deep link. | 4 | PARTIAL · R, R2 |
 | BR-M08-34 | Capsule Draft có thể sửa; Capsule Sealed không sửa trực tiếp nội dung/lịch mở. | 5 | OPEN |
 | BR-M08-35 | Seal phải hoàn tất lưu và khóa nhất quán trước khi chuyển trạng thái thành công. | 5 | OPEN |
 | BR-M08-36 | Nội dung Capsule Sealed không được đọc trước giờ mở qua quyền/giao diện thông thường. | 6 | OPEN |
@@ -145,21 +157,21 @@ A3 = test_a_linked_sources_and_private_preparation, L = snapshot.spec.ts, R = re
 | BR-M08-49 | Người nhận offline có thể mở muộn hơn unlock time, không bị coi lỗi hoặc hết hạn. | 6 | OPEN |
 | BR-M08-50 | Không tự xóa Capsule sau lần mở nếu không có yêu cầu. | 6 | OPEN |
 | BR-M08-51 | Notification không được là điều kiện duy nhất quyết định Delivered hoặc Unlock Eligible. | 6 | OPEN |
-| BR-M08-52 | Scheduled actions phải idempotent: không tạo delivery/open duplicate. | 3 | OPEN |
-| BR-M08-53 | Thư hẹn và Capsule hợp lệ phải tiếp tục đến hạn dù tác giả offline. | 3 | OPEN |
-| BR-M08-54 | Notification không lộ title/cover/excerpt bí mật trước giờ được phép. | 4 | OPEN |
-| BR-M08-55 | Hủy/thu hồi nội dung vô hiệu hóa notification tương lai khi phù hợp. | 4 | OPEN |
+| BR-M08-52 | Scheduled actions phải idempotent: không tạo delivery/open duplicate. | 3 | PARTIAL · E |
+| BR-M08-53 | Thư hẹn và Capsule hợp lệ phải tiếp tục đến hạn dù tác giả offline. | 3 | PARTIAL · E |
+| BR-M08-54 | Notification không lộ title/cover/excerpt bí mật trước giờ được phép. | 4 | PARTIAL · R2 |
+| BR-M08-55 | Hủy/thu hồi nội dung vô hiệu hóa notification tương lai khi phù hợp. | 4 | PARTIAL · R2 |
 | BR-M08-56 | Trạng thái chưa trao/đã trao/recipient đã mở phải tách biệt. | 6 | OPEN |
 | BR-M08-57 | Chỉnh M05 Anniversary không tự đổi lịch unlock của Capsule Sealed. | 2 | OPEN |
 | BR-M08-58 | Notification failure không làm mất quyền mở hợp lệ. | 6 | OPEN |
-| BR-M08-59 | Quyền biết tồn tại khác quyền đọc metadata/content. | 4 | OPEN |
-| BR-M08-60 | Secret không lộ qua Search, Analytics, Export, Notification, Activity Feed. | 4 | OPEN |
+| BR-M08-59 | Quyền biết tồn tại khác quyền đọc metadata/content. | 4 | PARTIAL · R, R2 |
+| BR-M08-60 | Secret không lộ qua Search, Analytics, Export, Notification, Activity Feed. | 4 | PARTIAL · R, R2 |
 | BR-M08-61 | Thu hồi quyền phải ngăn các truy cập mới, kể cả khi tab cũ còn mở. | 7 | PARTIAL · S |
 | BR-M08-62 | ACL M08 không tự thay thế ACL ảnh/Diary/Trip nguồn. | 2 | OPEN |
 | BR-M08-63 | Capsule được mở chỉ khi danh tính, thời gian và trạng thái đều hợp lệ. | 6 | OPEN |
-| BR-M08-64 | Thay đổi quyền sau Delivered không làm giả lịch sử đã trao. | 3 | OPEN |
+| BR-M08-64 | Thay đổi quyền sau Delivered không làm giả lịch sử đã trao. | 3 | PARTIAL · E |
 | BR-M08-65 | Không thể hứa thu hồi dữ liệu người đã xem/tải/copy; UI phải không tạo kỳ vọng sai. | 8 | OPEN |
-| BR-M08-66 | Nội dung Secret được bảo vệ mặc định, không phụ thuộc Shared Calendar/Collection. | 4 | OPEN |
+| BR-M08-66 | Nội dung Secret được bảo vệ mặc định, không phụ thuộc Shared Calendar/Collection. | 4 | PARTIAL · R, R2 |
 | BR-M08-67 | Cùng edit Moment không mất thay đổi âm thầm. | 1 | PARTIAL · A1 |
 | BR-M08-68 | Personal Perspective có tác giả và quyền riêng rõ. | 1 | PARTIAL · A1, A2 |
 | BR-M08-69 | Collaborative Capsule cần xác nhận nội dung cuối trước Seal. | 5 | OPEN |
@@ -181,12 +193,12 @@ A3 = test_a_linked_sources_and_private_preparation, L = snapshot.spec.ts, R = re
 | UC-M08-03 | Add Personal Perspective | 1 | PARTIAL · A1, A2, W |
 | UC-M08-04 | Organize Moment Collection | 1 | PARTIAL · A1, A2, W |
 | UC-M08-05 | Link Anniversary/Milestone | 2 | PARTIAL · A2, S |
-| UC-M08-06 | Draft Love Letter | 3 | OPEN |
-| UC-M08-07 | Send Love Letter Now | 3 | OPEN |
-| UC-M08-08 | Schedule Love Letter | 3 | OPEN |
-| UC-M08-09 | Cancel Scheduled Letter | 3 | OPEN |
-| UC-M08-10 | Prepare Secret Surprise | 4 | OPEN |
-| UC-M08-11 | Reveal Surprise | 4 | OPEN |
+| UC-M08-06 | Draft Love Letter | 3 | PARTIAL · B1, W |
+| UC-M08-07 | Send Love Letter Now | 3 | PARTIAL · B3, E, W |
+| UC-M08-08 | Schedule Love Letter | 3 | PARTIAL · T, E, W, B4 |
+| UC-M08-09 | Cancel Scheduled Letter | 3 | PARTIAL · B1, E |
+| UC-M08-10 | Prepare Secret Surprise | 4 | PARTIAL · R, R2 |
+| UC-M08-11 | Reveal Surprise | 4 | PARTIAL · R, R2 |
 | UC-M08-12 | Create Time Capsule | 5 | OPEN |
 | UC-M08-13 | Add Capsule Contents | 5 | OPEN |
 | UC-M08-14 | Seal Time Capsule | 5 | OPEN |
@@ -208,21 +220,21 @@ A3 = test_a_linked_sources_and_private_preparation, L = snapshot.spec.ts, R = re
 | EX-M08-08 | Ảnh Moment bị xóa tại M02 | 2 | OPEN |
 | EX-M08-09 | Ngày Anniversary M05 đổi | 2 | PARTIAL · A2, S |
 | EX-M08-10 | Diary linked bị xóa | 2 | OPEN |
-| EX-M08-11 | Draft Letter chưa có recipient | 3 | OPEN |
-| EX-M08-12 | Gửi Letter không body | 3 | OPEN |
-| EX-M08-13 | Scheduled Letter có giờ không hợp lệ | 3 | OPEN |
-| EX-M08-14 | Author mất kết nối khi Send | 3 | OPEN |
-| EX-M08-15 | Send duplicated | 3 | OPEN |
-| EX-M08-16 | Recipient chưa mở thư | 3 | OPEN |
-| EX-M08-17 | Author sửa Delivered Letter | 3 | OPEN |
-| EX-M08-18 | Cancel đúng lúc Delivery | 3 | OPEN |
-| EX-M08-19 | Recipient ẩn Letter | 3 | OPEN |
-| EX-M08-20 | Surprise Secret link Calendar | 4 | OPEN |
-| EX-M08-21 | Surprise Secret link Expense | 4 | OPEN |
-| EX-M08-22 | Recipient search Surprise trước reveal | 4 | OPEN |
-| EX-M08-23 | Teaser trước reveal | 4 | OPEN |
-| EX-M08-24 | Surprise Cancel trước ngày reveal | 4 | OPEN |
-| EX-M08-25 | Surprise Revealed nhưng chưa xem | 4 | OPEN |
+| EX-M08-11 | Draft Letter chưa có recipient | 3 | PARTIAL · B1, W |
+| EX-M08-12 | Gửi Letter không body | 3 | PARTIAL · E |
+| EX-M08-13 | Scheduled Letter có giờ không hợp lệ | 3 | PARTIAL · T, W |
+| EX-M08-14 | Author mất kết nối khi Send | 3 | PARTIAL · W |
+| EX-M08-15 | Send duplicated | 3 | PARTIAL · E, W |
+| EX-M08-16 | Recipient chưa mở thư | 3 | PARTIAL · E, W |
+| EX-M08-17 | Author sửa Delivered Letter | 3 | PARTIAL · B1, B2 |
+| EX-M08-18 | Cancel đúng lúc Delivery | 3 | PARTIAL · E |
+| EX-M08-19 | Recipient ẩn Letter | 3 | PARTIAL · B2, W |
+| EX-M08-20 | Surprise Secret link Calendar | 4 | PARTIAL · R |
+| EX-M08-21 | Surprise Secret link Expense | 4 | PARTIAL · R |
+| EX-M08-22 | Recipient search Surprise trước reveal | 4 | PARTIAL · R |
+| EX-M08-23 | Teaser trước reveal | 4 | PARTIAL · R, R2 |
+| EX-M08-24 | Surprise Cancel trước ngày reveal | 4 | PARTIAL · R, R2 |
+| EX-M08-25 | Surprise Revealed nhưng chưa xem | 4 | PARTIAL · R, R2 |
 | EX-M08-26 | Capsule Draft thiếu recipient | 5 | OPEN |
 | EX-M08-27 | Capsule Draft không content | 5 | OPEN |
 | EX-M08-28 | Thiếu unlock date/time/timezone | 5 | OPEN |
@@ -263,36 +275,36 @@ A3 = test_a_linked_sources_and_private_preparation, L = snapshot.spec.ts, R = re
 | AC-M08-13 | Liên kết Trip M04 | 2 | PARTIAL A3 |
 | AC-M08-14 | Milestone gắn M05 | 2 | PARTIAL · A2, S |
 | AC-M08-15 | Timeline nhiều Moment | 1 | PARTIAL · S |
-| AC-M08-16 | Tạo Draft Letter | 3 | OPEN |
-| AC-M08-17 | Draft chưa chọn recipient | 3 | OPEN |
-| AC-M08-18 | Send Letter body trống | 3 | OPEN |
-| AC-M08-19 | Send Now | 3 | OPEN |
-| AC-M08-20 | Retry Send | 3 | OPEN |
-| AC-M08-21 | Scheduled Letter | 3 | OPEN |
-| AC-M08-22 | B truy cập trước giờ gửi | 3 | OPEN |
-| AC-M08-23 | A offline khi đến giờ gửi | 3 | OPEN |
-| AC-M08-24 | Cancel Scheduled | 3 | OPEN |
-| AC-M08-25 | Author sửa Delivered | 3 | OPEN |
-| AC-M08-26 | B chưa đọc | 3 | OPEN |
-| AC-M08-27 | B mở Letter | 3 | OPEN |
-| AC-M08-28 | B Archive | 3 | OPEN |
-| AC-M08-29 | Letter link Anniversary | 3 | OPEN |
-| AC-M08-30 | Thông báo thư Scheduled | 3 | OPEN |
-| AC-M08-31 | Tạo Surprise | 4 | OPEN |
+| AC-M08-16 | Tạo Draft Letter | 3 | PARTIAL · B1, W |
+| AC-M08-17 | Draft chưa chọn recipient | 3 | PARTIAL · B1, W |
+| AC-M08-18 | Send Letter body trống | 3 | PARTIAL · E |
+| AC-M08-19 | Send Now | 3 | PARTIAL · B2, W |
+| AC-M08-20 | Retry Send | 3 | PARTIAL · B3, E, W |
+| AC-M08-21 | Scheduled Letter | 3 | PARTIAL · T, B2, W, B4 |
+| AC-M08-22 | B truy cập trước giờ gửi | 3 | PARTIAL · B2, W |
+| AC-M08-23 | A offline khi đến giờ gửi | 3 | PARTIAL · E |
+| AC-M08-24 | Cancel Scheduled | 3 | PARTIAL · B1, E |
+| AC-M08-25 | Author sửa Delivered | 3 | PARTIAL · B1, B2 |
+| AC-M08-26 | B chưa đọc | 3 | PARTIAL · B2, E |
+| AC-M08-27 | B mở Letter | 3 | PARTIAL · B1, W |
+| AC-M08-28 | B Archive | 3 | PARTIAL · B2, W |
+| AC-M08-29 | Letter link Anniversary | 3 | PARTIAL · B2 |
+| AC-M08-30 | Thông báo thư Scheduled | 3 | PARTIAL · B3, E |
+| AC-M08-31 | Tạo Surprise | 4 | PARTIAL · R, R2 |
 | AC-M08-32 | B vào Home trước reveal | 4 | OPEN |
-| AC-M08-33 | B Search | 4 | OPEN |
-| AC-M08-34 | B truy cập direct URL | 4 | OPEN |
+| AC-M08-33 | B Search | 4 | PARTIAL · R |
+| AC-M08-34 | B truy cập direct URL | 4 | PARTIAL · R |
 | AC-M08-35 | B xem Activity Feed | 4 | OPEN |
-| AC-M08-36 | B xem counters | 4 | OPEN |
-| AC-M08-37 | Teaser chosen | 4 | OPEN |
-| AC-M08-38 | Linked M06 Private Task | 4 | PARTIAL A3, R |
-| AC-M08-39 | Linked M07 Private Expense | 4 | PARTIAL A3, R |
-| AC-M08-40 | Linked M02 Private asset | 4 | OPEN |
-| AC-M08-41 | Surprise reveal time reached | 4 | OPEN |
-| AC-M08-42 | Surprise Revealed chưa xem | 4 | OPEN |
-| AC-M08-43 | Cancel Surprise | 4 | OPEN |
-| AC-M08-44 | Xóa Surprise | 4 | OPEN |
-| AC-M08-45 | Thay đổi quyền Surprise | 4 | OPEN |
+| AC-M08-36 | B xem counters | 4 | PARTIAL · R2 |
+| AC-M08-37 | Teaser chosen | 4 | PARTIAL · R, R2 |
+| AC-M08-38 | Linked M06 Private Task | 4 | PARTIAL · A3, R |
+| AC-M08-39 | Linked M07 Private Expense | 4 | PARTIAL · A3, R |
+| AC-M08-40 | Linked M02 Private asset | 4 | PARTIAL · L |
+| AC-M08-41 | Surprise reveal time reached | 4 | PARTIAL · R, R2 |
+| AC-M08-42 | Surprise Revealed chưa xem | 4 | PARTIAL · R, R2 |
+| AC-M08-43 | Cancel Surprise | 4 | PARTIAL · R, R2 |
+| AC-M08-44 | Xóa Surprise | 4 | PARTIAL · L |
+| AC-M08-45 | Thay đổi quyền Surprise | 4 | PARTIAL · R2 |
 | AC-M08-46 | Tạo Capsule Draft | 5 | OPEN |
 | AC-M08-47 | Capsule không item | 5 | OPEN |
 | AC-M08-48 | Capsule không recipient | 5 | OPEN |
@@ -321,7 +333,7 @@ A3 = test_a_linked_sources_and_private_preparation, L = snapshot.spec.ts, R = re
 | AC-M08-71 | M01 Diary Private linked | 2 | PARTIAL A3 |
 | AC-M08-72 | M09 reaction before capsule reveal | 7 | OPEN |
 | AC-M08-73 | Notification failed at unlock | 6 | OPEN |
-| AC-M08-74 | Secret Surprise notification | 4 | OPEN |
+| AC-M08-74 | Secret Surprise notification | 4 | PARTIAL · R2 |
 | AC-M08-75 | Cross-module source multi-link | 2 | PARTIAL A3 |
 | AC-M08-76 | Editor revoked while open | 7 | PARTIAL · A2, S |
 | AC-M08-77 | Concurrent edit Moment | 1 | PARTIAL · A1 |
@@ -336,11 +348,11 @@ A3 = test_a_linked_sources_and_private_preparation, L = snapshot.spec.ts, R = re
 | QA-M08-01 | A tạo Moment ngày quá khứ, nhập sau 2 năm | 1 | PARTIAL · A1, S |
 | QA-M08-02 | Shared Moment, A/B cùng viết perspective | 1 | PARTIAL · A1, W |
 | QA-M08-03 | Moment Private thuộc Shared Collection | 1 | PARTIAL · A1 |
-| QA-M08-04 | Letter A→B, send now bị double click và worker retry | 3 | PARTIAL · e · retry |
-| QA-M08-05 | Letter hẹn gửi, B mở direct URL trước giờ | 3 | PARTIAL · b, e · ACL DB |
-| QA-M08-06 | Cancel Letter cùng thời điểm delivery | 3 | PARTIAL · e · race |
-| QA-M08-07 | A chuẩn bị Secret Surprise, link M06 Private Task/M07 Private Expense | 4 | PARTIAL A3, R |
-| QA-M08-08 | A bật Teaser chọn 1 message vô hại | 4 | PARTIAL · reveal |
+| QA-M08-04 | Letter A→B, send now bị double click và worker retry | 3 | PARTIAL · E, B3, W |
+| QA-M08-05 | Letter hẹn gửi, B mở direct URL trước giờ | 3 | PARTIAL · B2, W |
+| QA-M08-06 | Cancel Letter cùng thời điểm delivery | 3 | PARTIAL · E |
+| QA-M08-07 | A chuẩn bị Secret Surprise, link M06 Private Task/M07 Private Expense | 4 | PARTIAL · A3, R |
+| QA-M08-08 | A bật Teaser chọn 1 message vô hại | 4 | PARTIAL · R, R2 |
 | QA-M08-09 | Capsule Draft không recipient/item/zone | 5 | OPEN |
 | QA-M08-10 | Capsule có ảnh P1, ảnh được chỉnh sửa tại M02 sau Seal | 5 | PARTIAL · snapshot · ảnh |
 | QA-M08-11 | Capsule unlock ngày tương lai; B chỉnh đồng hồ thiết bị | 6 | PARTIAL · snapshot · API |

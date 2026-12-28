@@ -48,6 +48,95 @@ COMMIT;""", cls.database)
     def tearDownClass(cls):
         compose('exec', '-T', 'db', 'dropdb', '-U', 'ourspace_owner', '--if-exists', cls.database)
 
+    def test_workspace_plan_delivery_clock_retry_and_archives(self):
+        from m08_delivery_worker import tick
+        import json
+        q = lambda query: sql(query, self.database)
+        item, cancelled, race = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        def plan(key, v, state, mode="secret"):
+            teaser = "'Ready soon'" if mode == 'teaser' else 'NULL'
+            due = "clock_timestamp()+interval '1 hour'" if state == "scheduled" else "NULL"
+            return f"""SELECT app_internal.m08_plan_surprise(repeat('a',64),'{uuid.uuid4()}','{key}',
+                {v},'{state}','Private title','Gift','Planning only','{self.recipient}',NULL,{due},
+                'UTC','{mode}',{teaser});"""
+        def action(key, actor, op, version='NULL'):
+            return f"""SELECT app_internal.m08_surprise_action(repeat('{actor}',64),
+              '{uuid.uuid4()}','{key}',{version},'{op}');"""
+        def inbox(key, actor='b'):
+            raw = q(f"""SELECT entry FROM app_internal.m08_surprise_inbox(repeat('{actor}',64)) entry
+              WHERE entry->>'id'='{key}';""")
+            return json.loads(raw) if raw else None
+
+        create = plan(item, 0, 'draft')
+        self.assertEqual(q(create), q(create))
+        self.assertIsNone(inbox(item))
+        q(plan(item, 1, 'preparing', 'teaser'))
+        self.assertIsNone(inbox(item))
+        q(plan(item, 2, 'scheduled', 'teaser'))
+        self.assertEqual(inbox(item), {'id':str(item),'state':'scheduled','mode':'teaser','teaser_text':'Ready soon'})
+        with self.assertRaises(CalledProcessError):
+            q(plan(item, 2, 'scheduled'))
+        q(plan(item, 3, 'scheduled'))
+        self.assertIsNone(inbox(item))
+        with self.assertRaises(CalledProcessError):
+            q(action(item, 'b', 'open'))
+        with self.assertRaises(CalledProcessError):
+            q(action(item, 'b', 'cancel', 4))
+        q(plan(cancelled, 0, 'scheduled'))
+        cancel = action(cancelled, 'a', 'cancel', 1)
+        self.assertEqual(q(cancel), q(cancel))
+        q(plan(race, 0, 'scheduled'))
+        self.assertEqual(q(f"SELECT count(*) FROM account_platform.notifications WHERE source_id='{item}';"), '0')
+        assert self.database.startswith('ourspace_m08_')
+        def clock(seconds):
+            q(f"""CREATE OR REPLACE FUNCTION app_internal.m08_now() RETURNS timestamptz
+              LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
+              SELECT clock_timestamp()+make_interval(secs=>{seconds}) $$;""")
+        self.addCleanup(clock, 0)
+        clock(7200)
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            ending = pool.submit(q, action(race, 'a', 'cancel', 1))
+            workers = [pool.submit(tick,self.database) for _ in range(2)]
+            for job in workers:
+                job.result()
+            try:
+                ending.result()
+                final = 'cancelled'
+            except CalledProcessError:
+                final = 'revealed'
+        self.assertEqual(q(f"SELECT state FROM special_moments.secret_surprises WHERE id='{race}';"), final)
+        self.assertEqual(q(f"SELECT count(*) FROM account_platform.notifications WHERE source_id='{race}';"),
+            '1' if final == 'revealed' else '0')
+        self.assertEqual(q(f"SELECT count(*) FROM account_platform.notifications WHERE source_id='{cancelled}';"), '0')
+        self.assertIsNone(inbox(cancelled))
+        self.assertFalse(inbox(item)['opened'])
+        self.assertNotIn('Planning only', str(inbox(item)))
+        self.assertEqual(q(f"SELECT count(*) FROM app_internal.audit_events WHERE resource_id='{item}' AND action='surprise.reveal';"), '1')
+        q(f"UPDATE app_internal.outbox SET completed_at=NULL WHERE source_id='{item}';")
+        self.assertEqual(tick(self.database), (0,0))
+        self.assertEqual(q(f"SELECT count(*) FROM account_platform.notifications WHERE source_id='{item}';"), '1')
+        notifications = "SELECT count(*) FROM app_internal.read_notifications(repeat('b',64),100,true)"
+        unread = "SELECT app_internal.unread_notification_count(repeat('b',64));"
+        self.assertEqual(q(notifications+f" WHERE source_id='{item}' AND link_href='/special-moments/surprises/{item}';"), '1')
+        count = int(q(unread))
+        opened = action(item, 'b', 'open')
+        self.assertEqual(q(opened), q(opened))
+        self.assertTrue(inbox(item)['opened'])
+        self.assertNotIn('opened',inbox(item,'a'))
+        q(action(item, 'b', 'archive'))
+        self.assertTrue(inbox(item)['archived'])
+        self.assertFalse(inbox(item,'a')['archived'])
+        q(action(item, 'a', 'archive'))
+        self.assertTrue(inbox(item,'a')['archived'])
+        q(f"UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id='{item}';")
+        self.assertIsNone(inbox(item))
+        self.assertEqual(q(notifications+f" WHERE source_id='{item}';"), '0')
+        self.assertEqual(int(q(unread)), count-1)
+        q(f"UPDATE app_internal.outbox SET completed_at=NULL WHERE source_id='{item}' AND event_type='surprise.revealed';")
+        self.assertEqual(tick(self.database), (0,0))
+        with self.assertRaises(CalledProcessError):
+            q(opened)
+
     def test_write_fence(self):
         for revoke in [True, False]:
             command, target = uuid.uuid4(), uuid.uuid4()

@@ -8,7 +8,7 @@ labels:
   - M08
   - p0
 createdAt: '2026-12-27T09:48:27.756Z'
-updatedAt: '2026-12-27T14:35:10.754Z'
+updatedAt: '2026-12-28T01:27:03.715Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 ---
@@ -39,5 +39,7 @@ Rà soát WIP tại f7201bea. Disconnect, hết 30 ngày, Closed, Reconnect khô
 11.01 · Giao nhận và quyền. Kiểm tra bản làm việc có sẵn với D35/DEC-02, giữ nguyên lifecycle M10, dùng Space mới có đủ consent và yêu cầu xác nhận theo từng nội dung.
 
 11.01 · 0373 m08_resume_item. test_z và workspace.spec.ts trên desktop/mobile xác minh Space mới không tự giao, cần consent từng mục. Còn hạn 30 ngày, M09 và các biên thời gian. Chi tiết trong Docs/BuildReports/Stage-11-Special-Moments.md. Chờ review độc lập.
+
+11.06 · test_z_d35_pause_and_reconnect_requires_both_consents qua 31 ngày trên m08_now DB dùng một lần. Thư, Surprise và Capsule vẫn bị chặn. Người nhận không thay chủ sở hữu xác nhận gửi lại. Reconnect sang Space mới chưa cấp lại quyền. Cần kiểm thêm giai đoạn Closed/Archived, sát giờ và hợp đồng M09.
 <!-- SECTION:NOTES:END -->
 

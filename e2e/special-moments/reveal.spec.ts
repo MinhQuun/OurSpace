@@ -118,6 +118,10 @@ test("Secret Surprise stays hidden in M05 views until reveal and follows current
     await recipientPage.goto(`/special-moments/surprises/${surpriseId}`);
     await expect(recipientPage.getByRole("heading", { name: "Private M08 Secret Surprise" })).toBeVisible();
     await expect(recipientPage.getByText("M08 protected reveal content", { exact: true })).toBeVisible();
+    await recipientPage.getByRole("button",{name:"Đánh dấu đã xem"}).click();
+    await expect(recipientPage.getByRole("status")).toContainText("Đã xem bất ngờ.");
+    const opened=await partner.request.get(origin+"/api/special-moments/surprises/"+surpriseId);
+    expect((await opened.json()).surprise.opened).toBe(true);
 
     await db.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE resource_id=$1 AND grantee_id=$2 AND revoked_at IS NULL",
       [anniversary.rows[0].id, accounts[1]]);
@@ -132,6 +136,47 @@ test("Secret Surprise stays hidden in M05 views until reveal and follows current
     expect(revoked.status()).toBe(403);
     await recipientPage.goto(`/special-moments/surprises/${surpriseId}`);
     await expect(recipientPage.getByRole("heading", { name: "Khoảnh khắc hiện không khả dụng" })).toBeVisible();
+
+    await page.goto("/special-moments");
+    await page.getByRole("button",{name:"Bất ngờ",exact:true}).click();
+    const title="Kế hoạch thử nghiệm";
+    const hint="Để dành tối thứ bảy nhé";
+    const inbox=async()=> (await (await partner.request.get(origin+"/api/special-moments/surprises")).json()).surprises;
+    await page.getByLabel("Tên bất ngờ").fill(title);
+    await expect(page.getByLabel("Trước khi tiết lộ")).toHaveValue("secret");
+    await page.getByLabel("Ghi chú riêng của bạn").fill("Hidden note 321");
+    await page.getByRole("button",{name:"Lưu nháp",exact:true}).click();
+    const plan=page.locator("article",{hasText:title});
+    await expect(plan).toContainText("Nháp");
+    expect(await inbox()).toEqual([]);
+    await plan.getByRole("button",{name:"Sửa kế hoạch"}).click();
+    await page.getByLabel("Nội dung khi tiết lộ").fill("Protected gift");
+    await page.getByLabel("Trước khi tiết lộ").selectOption("teaser");
+    await page.getByLabel("Lời gợi ý công khai").fill(hint);
+    await expect(page.locator("aside",{hasText:hint})).not.toContainText("Hidden note");
+    await page.getByRole("button",{name:"Lưu kế hoạch"}).click();
+    await expect(plan).toContainText("Đang chuẩn bị");
+    expect(await inbox()).toEqual([]);
+    await plan.getByRole("button",{name:"Sửa kế hoạch"}).click();
+    await page.getByLabel("Thời điểm tiết lộ").fill("2099-07-01T11:00");
+    await page.getByLabel("Múi giờ").fill("UTC");
+    page.once("dialog",dialog=>dialog.accept());
+    await page.getByRole("button",{name:"Hẹn tiết lộ"}).click();
+    await expect(plan).toContainText("Đã hẹn");
+    const result=await inbox();
+    expect(result).toEqual([{id:expect.any(String),state:"scheduled",mode:"teaser",teaser_text:hint}]);
+    const teaseUrl=origin+"/api/special-moments/surprises/"+result[0].id;
+    expect((await (await partner.request.get(teaseUrl)).json()).surprise).toEqual({
+      id:result[0].id,state:"scheduled",reveal_mode:"teaser",teaser_text:hint});
+    page.once("dialog",dialog=>dialog.accept());
+    await plan.getByRole("button",{name:"Hủy bất ngờ"}).click();
+    await expect(plan).toContainText("Đã hủy");
+    expect((await partner.request.get(teaseUrl)).status()).toBe(403);
+    expect(await inbox()).toEqual([]);
+    await plan.getByRole("button",{name:"Lưu trữ",exact:true}).click();
+    await expect(plan).toHaveCount(0);
+    await page.getByRole("button",{name:"Xem lưu trữ"}).click();
+    await expect(plan).toContainText("Đã hủy");
   } finally {
     if (surpriseId) await db.query("UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id=$1 AND owner_id=$2", [surpriseId, accounts[0]]).catch(() => undefined);
     await recipientPage.close();

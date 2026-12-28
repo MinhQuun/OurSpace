@@ -17,7 +17,7 @@
 
 Source `300e571cf8ad2c7d335d27f992ad291002354caa` · 60 tệp đã kiểm tra diff và quét bằng quy tắc audit_repository, 0 finding. Chuỗi signature=invalid là ca kiểm thử từ chối. Route workspace chưa có chức năng được giữ riêng cho 11.02. Đã push fast-forward và đối chiếu HEAD với git ls-remote origin/master trùng khớp.
 
-Mốc tích hợp gồm workspace 0368–0372 có sẵn và 0373–0378. Mục tiêu chính là D07–09,16–23 cùng D35 M10, G3/G5/G6/G7. Sửa kèm quyền G1/G2/G8 của cùng lớp dữ liệu. Reviewer hiện tại là Codex tự kiểm, REV-0084–0089 OPEN. [Quality #794](https://github.com/MinhQuun/OurSpace/actions/runs/52123904368) · workflow_dispatch qua ego-browser, attempt 1, head_sha trùng source, đang chạy.
+Mốc tích hợp gồm workspace 0368–0372 có sẵn và 0373–0378. Mục tiêu chính là D07–09,16–23 cùng D35 M10, G3/G5/G6/G7. Sửa kèm quyền G1/G2/G8 của cùng lớp dữ liệu. Reviewer hiện tại là Codex tự kiểm, REV-0084–0089 OPEN. [Quality #794](https://github.com/MinhQuun/OurSpace/actions/runs/52123904368) · workflow_dispatch qua ego-browser, attempt 1, head_sha trùng source, PASS cả application, postgres và verify. Bước Calendar + M08 desktop/mobile, toàn bộ test:db và các giao dịch Surprise/workspace đều thành công. Kết quả chỉ áp dụng cho 11.01.
 
 - Worker local `npm run worker:m08 -- --once` giao thư theo phiên bản khi phiên tác giả đã bị thu hồi. Thông báo retry độc lập. test_e chạy đồng thời Send và worker, Cancel với Delivery, kiểm tra replay sau revoke.
 - G5/G6/G7 dùng đồng thuận lại theo mục trên Space mới, khóa bản chụp và manifest, kiểm ACL M02 tại lúc trả ảnh. snapshot.spec.ts dùng ảnh synthetic tải qua M02, sửa sau Seal, đổi giờ client, kiểm trước hạn, sau mở và sau thu quyền. Không dùng đồng hồ thử trong production.
@@ -48,11 +48,37 @@ Source `1f97bb5fa0859278cc8e1efc91634ab447f9425a` · 20 tệp đã kiểm tra di
 
 ## 11.03 · Nguồn liên kết và chuẩn bị Surprise
 
+Source `def9992dee22ba75d8359ba27ae4241eaeb098c7` · 22 tệp, kiểm tra diff và audit_repository không có phát hiện. Đã push fast-forward và xác minh HEAD trùng origin/master.
+
 - 0381 lưu ID, tra quyền trực tiếp khi đọc và tìm kiếm, lọc trước khi đếm, ẩn cả danh sách chuẩn bị của tác giả sau Reveal. OS-F7B3TM và OS-AZA7YD, AC-M08-11–13,38–39,69–71,75, QA-07. Xem A3, L và R trong ma trận. Chưa kiểm hết kênh gián tiếp hoặc chính sách xóa. Codex tự kiểm. 9 task và REV-0084–0089 chờ hoàn thiện và review.
 - `npm run lint`, `npm run typecheck`, `npm run build` PASS. `npm test` 400/400 (4,50 s), `npm run test:requirements` 18/18 (1,571 s). Migration đến 0381 và runtime trên DB synthetic 1101. `python scripts/m08_workspace_integration.py` 8/8 (89,047 s), `python scripts/m08_reveal_integration.py` 3/3 (23,631 s), `python scripts/integration_db.py -k test_m05_sealed_capsule -k test_m05_cross_module` 2/2 (57,452 s).
 - Lượt đầu E2E M08 6 đạt và 2 lỗi (33,9 s) do hai thẻ summary. Đã chọn đúng nhãn quyền và bổ sung kiểm tra sau Reveal. `python scripts/m08_browser_tests.py` trên DB mới 8/8 (26,0 s). Playwright M05 contracts và capsule cùng lệnh 11.01 đạt 4/4 (24,1 s). Mỗi bộ chạy cả desktop và mobile, 0 lỗi và 0 bỏ qua. Chưa chạy Quality cho 11.03. Tiếp theo là vòng đời thư và giờ địa phương.
 
 - Khi nối lại phiên, một lượt kiểm tra lặp gặp EADDRINUSE ở cổng 3103 đang phục vụ M05. Chạy lại độc lập trên DB mới đạt 8/8 (23,1 s).
+
+## 11.04 · Hộp thư và giao theo lịch
+
+Source `741550e3c953adfe5d81ff4348c0abe40c591c68` · Kiểm tra diff và audit_repository không có phát hiện. Đã push fast-forward và xác minh HEAD trùng origin/master.
+
+- OS-3J6RZ6, D07–09, SM-08–10, UC-06–09, AC-16–30, QA-04–06. 0382–83 kiểm tra phiên bản khi hẹn, giới hạn quyền runtime, liên kết đính chính theo ID, lọc theo quyền M05 và giữ trạng thái lưu trữ/đã mở riêng. Không trả body cho người nhận qua danh sách. Thông báo chỉ chứa lời nhắn chung và đường dẫn cần kiểm tra quyền khi mở. Múi giờ dùng lại calendar-time của M05. Xem B1–3, E, W và T trong ma trận.
+- `npm run lint`, `npm run typecheck` PASS. `npm run test:requirements` 18/18 (2,185 s). `npm test -- delivery-time` 3/3 (0,228 s). Một lượt unit khi chạy đồng thời có 402 đạt, một ca HEIC vượt 5 s. Giữ nguyên giới hạn và fixture. `npm test -- validate-image.test.ts` 5/5 (2,34 s), sau đó `npm test` 403/403 (6,43 s).
+- Migration + provision DB synthetic 1101 đến 0383 PASS. `python scripts/m08_workspace_integration.py` 10/10 (121,894 s) trên 0382. Sau khi đổi đường dẫn thông báo, cùng lệnh thêm `-k test_b_ -k test_e_` 4/4 (47,524 s) trên 0383. Có thử giao thư cùng giờ hai chiều, worker offline, lỗi khi ghi trạng thái người nhận và mở lại sau thu quyền. `python scripts/m08_reveal_integration.py` 3/3 (20,650 s), `python scripts/integration_db.py -k test_m05_sealed_capsule -k test_m05_cross_module` 2/2 (72,705 s).
+- `npm run build` PASS. `python scripts/m08_browser_tests.py` ban đầu đạt 8/8 (36,5 s). Sau khi bổ sung đường dẫn trực tiếp và lọc thư chưa đọc, một lượt trên build cũ đạt 6/8 (6 phút). Thư vừa mở bị lọc khỏi danh sách, cả hai thiết bị hết thời gian chờ. Đã chuyển sang mục Đã nhận khi mở, xác minh nội dung vẫn hiện trước khi lưu trữ. Build lại và chạy đủ desktop 4, mobile 4, **8/8** (36,4 s), 0 lỗi hoặc bỏ qua. Kiểm tra chặn URL trước giờ và mở đúng phiên bản sau giao.
+- Reviewer Codex tự kiểm. Chưa có CI trên 11.04. Chưa đóng 9 task và REV-0084–0089. Tiếp theo kiểm tra chỉnh sửa lịch và tệp đính kèm M02 trước khi hoàn thiện Surprise.
+
+## 11.05 · Hẹn lại thư và tệp đính kèm
+
+Source `5e809b662d42cc2c3ff64cd915effa86c543578b` · Kiểm tra diff và audit_repository không có phát hiện. Đã push fast-forward và xác minh HEAD trùng origin/master.
+
+- OS-3J6RZ6, SM-09–10, UC-06–09. 0384 chuyển thư còn hạn về nháp khi tác giả xác nhận. Khóa dòng, tăng version, vô hiệu job cũ, yêu cầu xác nhận lại khi gửi. Hỗ trợ chữ ký trong nội dung và liên kết M02/Moment. Chỉ trả liên kết cho người nhận sau khi mở và có quyền hiện tại. Không tự chia sẻ nguồn. Xem B4, W và L trong ma trận.
+- Migration và provision đến 0384 PASS trên DB 1101. `npm run lint`, `npm run typecheck`, `npm run build` PASS. `npm test -- special-moments couple-calendar` 95/95 (4,98 s), `npm run test:requirements` 18/18 (1,470 s). `python scripts/m08_workspace_integration.py -k test_b_ -k test_e_ -k test_a_linked -k test_z_` 7/7 (95,813 s). `python scripts/m08_browser_tests.py` 8/8 (37,2 s), DB mới, desktop 4, mobile 4. Lượt cuối 0 lỗi và 0 bỏ qua.
+- Codex tự kiểm, chờ review độc lập. 9 task và REV-0084–0089 mở. #794 chỉ kiểm 11.01. Tiếp theo Surprise, lịch Reveal và thông báo.
+
+## 11.06 · Chuẩn bị, tiết lộ và lưu trữ Surprise
+
+- D10–11, SM-11–12, OS-AZA7YD và OS-03C1EG. 0385–88 tách ghi chú riêng khỏi nội dung trao, quản lý lịch theo version, giao dịch và outbox cho cả worker và request. Kiểm tra lại quyền khi đọc, hủy, đến hạn và trước khi thông báo. Chỉ người nhận chọn đánh dấu đã xem. R2 đã thử hai worker và một phiên hủy, retry, thu quyền, đếm và đọc thông báo M10. L có ảnh thật từ fixture M02, thư và Capsule, không xóa dây chuyền. z thử đồng hồ sau 31 ngày, Reconnect không tự gửi.
+- `npm run lint`, `npm run typecheck`, `npm run build` PASS. `npm test -- --maxWorkers=4` 403/403 (11,76 s), `npm run test:requirements` 18/18 (1,225 s). `python scripts/m08_reveal_integration.py` 4/4 (34,657 s), `python scripts/m08_workspace_integration.py` 11/11 (146,958 s) tại 0387. Đã nâng cấp 1101 đến 0388 và provision runtime. `python scripts/integration_db.py -k test_m05_sealed_capsule -k test_m05_cross_module` 2/2 (58,632 s).
+- Sau khi thêm liên kết riêng 0388, `python scripts/m08_browser_tests.py` DB mới 8/8 (42,0 s), mỗi thiết bị 4 ca. Các lượt cuối 0 lỗi, 0 bỏ qua. Chờ Quality checkpoint sáu commit source. Codex tự kiểm. 9 task và REV-0084–0089 đang mở, còn kiểm tra các kênh gián tiếp và trạng thái Closed/Archived. Tiếp theo Capsule Draft, Seal và Unlock.
 
 ## Quyết định còn cần PO
 

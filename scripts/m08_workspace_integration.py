@@ -486,6 +486,114 @@ COMMIT;""", cls.database)
         with self.assertRaises(CalledProcessError):
             self.q(f"SELECT app_internal.m08_trash_resource(repeat('a',64),'{uuid.uuid4()}','{delivered}');")
 
+    def test_b_mailbox_followup_clock_and_private_archive(self):
+        from m08_delivery_worker import tick
+        self.addCleanup(self.advance, 0)
+        original, correction, other = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        date = self.q(f"""SELECT app_internal.register_anniversary(repeat('a',64),'{uuid.uuid4()}',
+          'Only A','relationship','2024-03-01','UTC',true,'feb_28','elapsed');""")
+        count = self.q("SELECT count(*) FROM couple_calendar.anniversaries;")
+        def compose_draft(actor, item, prior='NULL', link='NULL'):
+            return f"""SELECT app_internal.m08_compose(repeat('{actor}',64),'{uuid.uuid4()}','{item}',
+              'Draft','Body of {item}',{prior},{link});"""
+        self.q(compose_draft('a', original, link=f"'{date}'"))
+        with self.assertRaises(CalledProcessError):
+            self.q(compose_draft('b', other, link=f"'{date}'"))
+        with self.assertRaises(CalledProcessError):
+            self.q(compose_draft('a', correction, prior=f"'{original}'"))
+        self.q(f"""SELECT app_internal.m08_letter_action(repeat('a',64),'{uuid.uuid4()}',
+            '{original}','send','{self.recipient}',1);""")
+        with self.assertRaises(CalledProcessError):
+            self.q(compose_draft('b', other, prior=f"'{original}'"))
+        def mailbox(actor, item, expr):
+            return self.q(f"SELECT {expr} FROM app_internal.m08_mailbox(repeat('{actor}',64)) WHERE id='{item}';")
+        self.assertEqual(mailbox('b', original, 'body IS NULL AND opened_at IS NULL AND anniversary_id IS NULL'), 't')
+        self.assertEqual(mailbox('a', original, 'anniversary_id'), date)
+        self.assertEqual(self.q("SELECT count(*) FROM couple_calendar.anniversaries;"), count)
+        self.q(f"""SELECT app_internal.open_letter(repeat('b',64),'{uuid.uuid4()}','{original}');
+          SELECT app_internal.m08_letter_action(repeat('b',64),'{uuid.uuid4()}','{original}','archive',NULL,3);""")
+        self.assertEqual(mailbox('b', original, 'opened_at IS NOT NULL AND archived_at IS NOT NULL'), 't')
+        self.assertEqual(mailbox('a', original, 'opened_at IS NULL AND archived_at IS NULL'), 't')
+        follow = compose_draft('a', correction, prior=f"'{original}'")
+        self.assertEqual(self.q(follow), self.q(follow))
+        self.q(compose_draft('b', other))
+        instant = self.q("SELECT clock_timestamp()+interval '1 hour';")
+        def schedule(actor, item, recipient, version):
+            return f"""SELECT app_internal.m08_schedule_letter(repeat('{actor}',64),'{uuid.uuid4()}','{item}',
+              '{recipient}','{instant}','Asia/Ho_Chi_Minh',{version});"""
+        with self.assertRaises(CalledProcessError):
+            self.q(schedule('a', correction, self.recipient, 2))
+        request = schedule('a', correction, self.recipient, 1)
+        self.q(request)
+        self.q(schedule('b', other, self.owner, 1))
+        self.assertEqual(mailbox('b', correction, 'count(*)'), '0')
+        with self.assertRaises(CalledProcessError):
+            self.q(f"SELECT app_internal.open_letter(repeat('b',64),'{uuid.uuid4()}','{correction}');")
+        self.advance(7200)
+        self.assertEqual(tick(self.database)[0], 2)
+        self.assertEqual(self.q(request), str(correction))
+        self.assertEqual(tick(self.database)[0], 0)
+        self.assertEqual(mailbox('b', correction, 'previous_id'), str(original))
+        self.assertEqual(mailbox('a', other, 'timezone'), 'Asia/Ho_Chi_Minh')
+        self.assertEqual(mailbox('a', original, 'body'), f'Body of {original}')
+        self.assertEqual(mailbox('b', correction, 'opened_at IS NULL'), 't')
+
+    def test_b_rollback_delivery_then_retry(self):
+        # Inject a failure after the state transition, before the first grant.
+        assert self.database.startswith('ourspace_m08ws_')
+        item = uuid.uuid4()
+        self.q(f"""SELECT app_internal.m08_compose(repeat('a',64),'{uuid.uuid4()}','{item}',
+            'Retry','Never partially delivered',NULL,NULL);
+          ALTER TABLE special_moments.letter_recipient_state ADD CONSTRAINT test_failure
+            CHECK(letter_id<>'{item}');""")
+        try:
+            send = f"""SELECT app_internal.m08_letter_action(repeat('a',64),'{uuid.uuid4()}',
+                '{item}','send','{self.recipient}',1);"""
+            self.assertIn('"state": "failed"', self.q(send))
+            self.assertIn('"state": "failed"', self.q(send))
+            self.assertEqual(self.q(f"""SELECT count(*) FROM app_internal.m08_mailbox(repeat('b',64))
+              WHERE id='{item}';"""), '0')
+            self.assertEqual(self.q(f"""SELECT count(*) FROM app_internal.outbox
+              WHERE source_id='{item}' AND event_type='letter.delivered';"""), '0')
+        finally:
+            self.q("ALTER TABLE special_moments.letter_recipient_state DROP CONSTRAINT test_failure;")
+        retry = f"""SELECT app_internal.m08_letter_action(repeat('a',64),'{uuid.uuid4()}',
+          '{item}','retry',NULL,2);"""
+        self.assertIn('"state": "delivered"', self.q(retry))
+        self.assertIn('"replay": true', self.q(retry))
+        self.assertEqual(self.q(f"""SELECT count(*) FROM app_internal.outbox
+          WHERE source_id='{item}' AND event_type='letter.delivered';"""), '1')
+
+    def test_b_unschedule_is_versioned_and_obsoletes_old_job(self):
+        from m08_delivery_worker import tick
+        self.addCleanup(self.advance, 0)
+        item = uuid.uuid4()
+        self.q(f"""SELECT app_internal.m08_compose(repeat('a',64),'{uuid.uuid4()}','{item}',
+              'Original','Version one',NULL,NULL);
+            SELECT app_internal.m08_schedule_letter(repeat('a',64),'{uuid.uuid4()}','{item}',
+              '{self.recipient}',clock_timestamp()+interval '1 hour','UTC',1);""")
+        def request(actor, version):
+            return f"""SELECT app_internal.m08_letter_action(repeat('{actor}',64),'{uuid.uuid4()}',
+              '{item}','unschedule',NULL,{version});"""
+        for actor, version in [('b', 2), ('a', 1)]:
+            with self.assertRaises(CalledProcessError):
+                self.q(request(actor, version))
+        change = request('a', 2)
+        self.assertIn('"state": "draft"', self.q(change))
+        self.assertIn('"replay": true', self.q(change))
+        self.q(f"""SELECT app_internal.update_letter(repeat('a',64),'{uuid.uuid4()}','{item}','New','Version two',3);
+            SELECT app_internal.m08_schedule_letter(repeat('a',64),'{uuid.uuid4()}','{item}',
+              '{self.recipient}',clock_timestamp()+interval '3 hours','UTC',4);""")
+        self.advance(7200)
+        self.assertEqual(tick(self.database)[0], 0)
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.m08_mailbox(repeat('b',64)) WHERE id='{item}';"), '0')
+        self.advance(14400)
+        self.assertEqual(tick(self.database)[0], 1)
+        self.assertEqual(self.q(f"""SELECT app_internal.open_letter(repeat('b',64),'{uuid.uuid4()}',
+          '{item}')->>'body';"""), 'Version two')
+        with self.assertRaises(CalledProcessError):
+            self.q(request('a', 6))
+
     def test_e_letter_worker_offline_replay_and_races(self):
         from concurrent.futures import ThreadPoolExecutor
         from m08_delivery_worker import tick
@@ -530,6 +638,8 @@ COMMIT;""", cls.database)
         self.assertEqual(tick(self.database)[0], 0)
         self.assertEqual(self.q(f"""SELECT count(*) FROM account_platform.notifications
           WHERE source_id='{scheduled}' AND recipient_id='{self.recipient}';"""), '1')
+        self.assertEqual(self.q(f"""SELECT link_href FROM account_platform.notifications
+          WHERE source_id='{scheduled}' AND recipient_id='{self.recipient}';"""), '/special-moments/letters/' + str(scheduled))
         self.q(f"UPDATE app_internal.outbox SET completed_at=NULL WHERE source_id='{scheduled}' AND event_type='letter.delivered';")
         self.assertEqual(tick(self.database), (0, 0))
         self.assertEqual(self.q(f"SELECT count(*) FROM account_platform.notifications WHERE source_id='{scheduled}';"), '1')
@@ -556,6 +666,10 @@ COMMIT;""", cls.database)
                          '1' if expected == 'delivered' else '0')
 
     def test_z_d35_pause_and_reconnect_requires_both_consents(self):
+        surprise = uuid.uuid4()
+        self.q(f"""SELECT app_internal.m08_plan_surprise(repeat('a',64),'{uuid.uuid4()}','{surprise}',0,
+            'scheduled','Paused title','Hidden','Owner only','{self.recipient}',NULL,
+            clock_timestamp()+interval '1 hour','UTC','teaser','Hint');""")
         letter = str(uuid.uuid4())
         self.q(f"SELECT app_internal.create_letter(repeat('a',64),'{uuid.uuid4()}','{letter}','Paused','Body');")
         self.q(f"""SELECT app_internal.schedule_letter(repeat('a',64),'{uuid.uuid4()}','{letter}',
@@ -592,6 +706,13 @@ COMMIT;""", cls.database)
         self.advance(7200)
         available = f"SELECT count(*) FROM app_internal.available_time_capsules(repeat('b',64),'{capsule}');"
         self.assertEqual(self.q(available), '0')
+        surprise_read = f"SELECT count(*) FROM app_internal.read_secret_surprise(repeat('b',64),'{surprise}');"
+        self.assertEqual(self.q(surprise_read), '0')
+        self.advance(31*86400)
+        self.assertEqual(self.q("SELECT app_internal.m08_run_surprises();"), '0')
+        self.assertEqual(self.q(surprise_read), '0')
+        self.assertEqual(self.q(available), '0')
+        self.assertEqual(self.q("SELECT app_internal.m08_run_letters()->>'delivered_count';"), '0')
         new_space, invitation = str(uuid.uuid4()), str(uuid.uuid4())
         self.q(f"""BEGIN;
           INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash)
@@ -633,6 +754,15 @@ COMMIT;""", cls.database)
         self.assertEqual(self.q(process), '1')
         self.assertEqual(self.q(process), '0')
         self.assertEqual(self.q(f"SELECT state FROM special_moments.love_letters WHERE id='{letter}';"), 'delivered')
+        self.assertEqual(self.q(surprise_read), '0')
+        with self.assertRaises(CalledProcessError):
+            resume('b', surprise, 1)
+        self.assertEqual(self.q("SELECT app_internal.m08_run_surprises();"), '0')
+        self.assertIn('"resumed": true', resume('a', surprise, 1))
+        self.assertEqual(self.q("SELECT app_internal.m08_run_surprises();"), '1')
+        self.assertEqual(self.q("SELECT app_internal.m08_run_surprises();"), '0')
+        self.assertEqual(self.q(surprise_read), '1')
+        self.assertEqual(self.q(f"SELECT opened_at IS NULL FROM special_moments.secret_surprises WHERE id='{surprise}';"), 't')
 
 
 if __name__ == '__main__':

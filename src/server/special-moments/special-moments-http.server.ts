@@ -80,7 +80,10 @@ export function specialMomentsHttpHandler(deps: {
       try {
         const access = await authorize(request, true);
         if ("response" in access) return access.response;
-        const surprise = await deps.service.schedule(access.session, await body(request));
+        const input = await body(request);
+        if (input && typeof input === "object" && "action" in input)
+          return json({ surprise: await deps.service.planSurprise(access.session, input) });
+        const surprise = await deps.service.schedule(access.session, input);
         return json({ surprise }, 201);
       } catch (error) { return failure(error); }
     },
@@ -198,7 +201,7 @@ export function specialMomentsHttpHandler(deps: {
           if (action === "schedule") return json({ letter: await service.scheduleLetter(access.session, value) });
           if (action === "cancel") return json({ letter: await service.cancelLetter(access.session, value) });
           if (action === "open") return json({ letter: await service.openLetter(access.session, value) });
-          if (action === "send" || action === "retry" || action === "archive")
+          if (action === "send" || action === "retry" || action === "archive" || action === "unschedule")
             return json({ letter: await service.letterAction(access.session, value) });
           if (action === "process") return json(await service.processDueLetters(access.session));
         }

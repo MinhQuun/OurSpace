@@ -2,7 +2,8 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { StoryLinks } from "./story-links";
+import { LettersPanel } from "./letters";
+import { SurprisesPanel } from "./surprises";
 import { MomentsPanel, MilestonesPanel } from "./stories";
 import {
   call,
@@ -66,7 +67,15 @@ export function SpecialMomentsWorkspace() {
   const reload = useCallback(
     async (signal?: AbortSignal) => {
       try {
-        if (["moments", "collections", "milestones"].includes(tab)) {
+        if (
+          [
+            "moments",
+            "collections",
+            "milestones",
+            "letters",
+            "surprises",
+          ].includes(tab)
+        ) {
           const data = await call("/api/special-moments/workspace");
           if (signal?.aborted) return;
           setWorkspace(data.context as Workspace);
@@ -264,9 +273,13 @@ export function SpecialMomentsWorkspace() {
 
       {!workspace &&
         !error &&
-        ["moments", "collections", "milestones"].includes(tab) && (
-          <p role="status">Đang tải…</p>
-        )}
+        [
+          "moments",
+          "collections",
+          "milestones",
+          "letters",
+          "surprises",
+        ].includes(tab) && <p role="status">Đang tải…</p>}
       {tab === "moments" && workspace && (
         <Suspense fallback={<p>Đang tải…</p>}>
           <MomentsPanel
@@ -314,14 +327,19 @@ export function SpecialMomentsWorkspace() {
           act={act}
         />
       )}
-      {tab === "letters" && (
-        <LettersPanel letters={letters} busy={busy} reload={reload} act={act} />
+      {tab === "letters" && workspace && (
+        <LettersPanel
+          workspace={workspace}
+          letters={letters}
+          busy={busy}
+          act={act}
+        />
       )}
-      {tab === "surprises" && (
+      {tab === "surprises" && workspace && (
         <SurprisesPanel
           surprises={surprises}
+          workspace={workspace}
           busy={busy}
-          reload={reload}
           act={act}
         />
       )}
@@ -615,517 +633,6 @@ function CollectionsPanel({
                   </>
                 )}
               </div>
-            )}
-          </article>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function LettersPanel({
-  letters,
-  busy,
-  act,
-}: {
-  letters: Row[];
-  busy: boolean;
-  reload: Reload;
-  act: Act;
-}) {
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [recipientId, setRecipientId] = useState("");
-  const [scheduledAt, setScheduledAt] = useState(laterIso());
-  const [timezone, setTimezone] = useState("UTC");
-  const [selected, setSelected] = useState("");
-  const [openLetter, setOpenLetter] = useState<Row | null>(null);
-  const current = letters.find(
-    (item) => item.id === selected && item.role === "author",
-  );
-  const dirty = current && (title !== current.title || body !== current.body);
-
-  async function deliver(item: Row, action: "send" | "retry") {
-    if (
-      !window.confirm(
-        "Gửi bản thư đã lưu cho người nhận này? Sau khi trao, bạn chỉ có thể viết thư đính chính.",
-      )
-    )
-      return;
-    const ok = await act(async () => {
-      const data = await call("/api/special-moments/letters", {
-        action,
-        id: item.id,
-        commandId: crypto.randomUUID(),
-        recipientId,
-        version: Number(item.version),
-      });
-      if ((data.letter as Row)?.state !== "delivered")
-        throw new Error("delivery_failed");
-    }, "Đã trao thư.");
-    if (ok) {
-      setSelected("");
-      setTitle("");
-      setBody("");
-    }
-  }
-
-  async function create() {
-    if (current) {
-      await act(
-        () =>
-          call("/api/special-moments/letters", {
-            action: "update",
-            commandId: crypto.randomUUID(),
-            id: current.id,
-            title,
-            body,
-            expectedVersion: Number(current.version),
-          }),
-        "Đã cập nhật thư.",
-      );
-      return;
-    }
-    const ok = await act(
-      () =>
-        call("/api/special-moments/letters", {
-          action: "create",
-          commandId: crypto.randomUUID(),
-          id: crypto.randomUUID(),
-          title,
-          body,
-        }),
-      "Đã tạo bản nháp thư.",
-    );
-    if (ok) {
-      setTitle("");
-      setBody("");
-    }
-  }
-  return (
-    <section className="space-y-5">
-      <div className="grid gap-5 lg:grid-cols-[1fr_1.2fr]">
-        <form
-          className="space-y-3 rounded-xl border p-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void create();
-          }}
-        >
-          <h2 className="font-semibold">Viết thư tình</h2>
-          <label className="block text-sm">
-            Tiêu đề
-            <input
-              className="mt-1 w-full rounded border px-3 py-2"
-              value={title}
-              required
-              maxLength={200}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </label>
-          <label className="block text-sm">
-            Nội dung
-            <textarea
-              className="mt-1 min-h-28 w-full rounded border px-3 py-2"
-              value={body}
-              maxLength={30000}
-              onChange={(e) => setBody(e.target.value)}
-            />
-          </label>
-          <button
-            disabled={busy}
-            className="rounded-full bg-rose-800 px-4 py-2 text-sm text-white"
-          >
-            {current ? "Lưu nội dung nháp" : "Lưu nháp"}
-          </button>
-          {current && (
-            <button
-              type="button"
-              className="ml-3 underline"
-              onClick={() => {
-                setSelected("");
-                setTitle("");
-                setBody("");
-              }}
-            >
-              Viết thư mới
-            </button>
-          )}
-        </form>
-        <div className="space-y-3">
-          <button
-            type="button"
-            disabled={busy}
-            className="rounded border px-3 py-2 text-sm"
-            onClick={() =>
-              void act(
-                () =>
-                  call("/api/special-moments/letters", { action: "process" }),
-                "Đã kiểm tra thư đến hạn.",
-              )
-            }
-          >
-            Xử lý thư đến hạn
-          </button>
-          {letters.map((item) => (
-            <article
-              key={`${String(item.id)}-${String(item.role)}`}
-              className="rounded-xl border p-4"
-            >
-              <h3 className="font-semibold">
-                {String(item.title)}{" "}
-                {item.role === "recipient" ? "(đã nhận)" : "(của tôi)"}
-              </h3>
-              <p className="text-xs text-neutral-600">
-                {String(item.state)} · {String(item.role)}{" "}
-                {item.delivered_at ? `· giao ${String(item.delivered_at)}` : ""}
-              </p>
-              {item.role === "recipient" && item.state === "delivered" && (
-                <div className="mt-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className="rounded bg-rose-800 px-3 py-1 text-xs text-white"
-                    onClick={async () => {
-                      setOpenLetter(null);
-                      await act(async () => {
-                        const data = await call(
-                          "/api/special-moments/letters",
-                          {
-                            action: "open",
-                            commandId: crypto.randomUUID(),
-                            id: item.id,
-                          },
-                        );
-                        setOpenLetter(data.letter as Row);
-                      }, "Đã mở thư.");
-                    }}
-                  >
-                    Mở thư
-                  </button>
-                  <span className="px-2 text-sm">
-                    {item.opened_at ? "Đã đọc" : "Chưa đọc"}
-                  </span>
-                  <button
-                    type="button"
-                    className="p-2 underline"
-                    disabled={busy}
-                    onClick={() =>
-                      void act(
-                        () =>
-                          call("/api/special-moments/letters", {
-                            action: "archive",
-                            commandId: crypto.randomUUID(),
-                            id: item.id,
-                            version: Number(item.version),
-                          }),
-                        "Đã lưu trữ thư trong hộp thư của bạn.",
-                      )
-                    }
-                  >
-                    Lưu trữ
-                  </button>
-                  {openLetter?.id === item.id && (
-                    <p className="mt-2 whitespace-pre-wrap text-sm">
-                      {String(openLetter?.body ?? item.body ?? "")}
-                    </p>
-                  )}
-                </div>
-              )}
-              {item.role === "author" && item.state === "failed" && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void deliver(item, "retry")}
-                >
-                  Thử gửi lại
-                </button>
-              )}
-              {item.role === "author" && item.state === "delivered" && (
-                <p className="mt-2 whitespace-pre-wrap">{String(item.body)}</p>
-              )}
-              {item.role === "author" && item.state === "draft" && (
-                <div className="mt-2 space-y-2">
-                  <button
-                    type="button"
-                    className="text-xs underline"
-                    onClick={() => {
-                      setSelected(String(item.id));
-                      setTitle(String(item.title));
-                      setBody(String(item.body ?? ""));
-                    }}
-                  >
-                    Sửa nháp
-                  </button>
-                </div>
-              )}
-              {item.role === "author" && item.state === "scheduled" && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  className="mt-2 rounded border px-2 py-1 text-xs"
-                  onClick={() =>
-                    void act(
-                      () =>
-                        call("/api/special-moments/letters", {
-                          action: "cancel",
-                          commandId: crypto.randomUUID(),
-                          id: item.id,
-                        }),
-                      "Đã hủy thư.",
-                    )
-                  }
-                >
-                  Hủy hẹn gửi
-                </button>
-              )}
-            </article>
-          ))}
-        </div>
-      </div>
-      <div className="rounded-xl border p-4">
-        <h2 className="font-semibold">Lên lịch gửi thư</h2>
-        {selected ? (
-          <p className="text-sm">Đang chọn: {selected}</p>
-        ) : (
-          <p className="text-sm text-neutral-600">
-            Chọn “Sửa nháp” ở một lá thư để lên lịch.
-          </p>
-        )}
-        <div className="mt-2 grid gap-2 sm:grid-cols-3">
-          <input
-            aria-label="Mã người nhận"
-            className="rounded border px-3 py-2 text-sm"
-            placeholder="UUID người nhận"
-            value={recipientId}
-            onChange={(e) => setRecipientId(e.target.value)}
-          />
-          <input
-            aria-label="Thời điểm gửi"
-            className="rounded border px-3 py-2 text-sm"
-            value={scheduledAt}
-            onChange={(e) => setScheduledAt(e.target.value)}
-          />
-          <input
-            aria-label="Múi giờ"
-            className="rounded border px-3 py-2 text-sm"
-            value={timezone}
-            onChange={(e) => setTimezone(e.target.value)}
-          />
-        </div>
-        <div className="mt-2 flex flex-wrap gap-2">
-          <button
-            type="button"
-            disabled={busy || !current || !!dirty || !recipientId}
-            className="rounded bg-neutral-800 px-3 py-2 text-xs text-white"
-            onClick={() =>
-              void act(
-                () =>
-                  call("/api/special-moments/letters", {
-                    action: "schedule",
-                    commandId: crypto.randomUUID(),
-                    id: selected,
-                    recipientId,
-                    scheduledAt,
-                    timezone,
-                  }),
-                "Đã lên lịch gửi thư.",
-              ).then((ok) => {
-                if (ok) setSelected("");
-              })
-            }
-          >
-            Lên lịch
-          </button>
-          {current && (
-            <button
-              type="button"
-              disabled={busy || !!dirty || !recipientId}
-              className="rounded bg-rose-800 px-4 py-2 text-white"
-              onClick={() => void deliver(current, "send")}
-            >
-              Gửi ngay
-            </button>
-          )}
-          {dirty && <p>Hãy lưu nội dung mới trước khi gửi.</p>}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function SurprisesPanel({
-  surprises,
-  busy,
-  act,
-}: {
-  surprises: Row[];
-  busy: boolean;
-  reload: Reload;
-  act: Act;
-}) {
-  const [recipientId, setRecipientId] = useState("");
-  const [title, setTitle] = useState("");
-  const [content, setContent] = useState("");
-  const [revealAt, setRevealAt] = useState(laterIso());
-  const [timezone, setTimezone] = useState("UTC");
-  const [mode, setMode] = useState("secret");
-  const [teaserText, setTeaserText] = useState("");
-  return (
-    <section className="grid gap-5 lg:grid-cols-[1fr_1.2fr]">
-      <form
-        className="space-y-3 rounded-xl border p-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void act(
-            () =>
-              call("/api/special-moments/surprises", {
-                commandId: crypto.randomUUID(),
-                id: crypto.randomUUID(),
-                recipientId,
-                title,
-                content,
-                revealAt,
-                timezone,
-                mode,
-                ...(mode === "teaser" ? { teaserText } : {}),
-              }),
-            "Đã lên lịch bất ngờ.",
-          ).then((ok) => {
-            if (ok) {
-              setTitle("");
-              setContent("");
-            }
-          });
-        }}
-      >
-        <h2 className="font-semibold">Tạo bất ngờ bí mật</h2>
-        <label className="block text-sm">
-          Mã người nhận
-          <input
-            className="mt-1 w-full rounded border px-3 py-2"
-            value={recipientId}
-            required
-            onChange={(e) => setRecipientId(e.target.value)}
-          />
-        </label>
-        <label className="block text-sm">
-          Tiêu đề
-          <input
-            className="mt-1 w-full rounded border px-3 py-2"
-            value={title}
-            required
-            maxLength={160}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-        </label>
-        <label className="block text-sm">
-          Nội dung
-          <textarea
-            className="mt-1 min-h-20 w-full rounded border px-3 py-2"
-            value={content}
-            required
-            maxLength={12000}
-            onChange={(e) => setContent(e.target.value)}
-          />
-        </label>
-        <label className="block text-sm">
-          Mở lúc
-          <input
-            className="mt-1 w-full rounded border px-3 py-2"
-            value={revealAt}
-            required
-            onChange={(e) => setRevealAt(e.target.value)}
-          />
-        </label>
-        <label className="block text-sm">
-          Múi giờ
-          <input
-            className="mt-1 w-full rounded border px-3 py-2"
-            value={timezone}
-            required
-            onChange={(e) => setTimezone(e.target.value)}
-          />
-        </label>
-        <label className="block text-sm">
-          Chế độ
-          <select
-            className="mt-1 w-full rounded border px-3 py-2"
-            value={mode}
-            onChange={(e) => setMode(e.target.value)}
-          >
-            <option value="secret">Bí mật đến khi mở</option>
-            <option value="teaser">Gợi ý trước</option>
-          </select>
-        </label>
-        {mode === "teaser" && (
-          <label className="block text-sm">
-            Lời gợi ý
-            <input
-              className="mt-1 w-full rounded border px-3 py-2"
-              value={teaserText}
-              maxLength={240}
-              required
-              onChange={(e) => setTeaserText(e.target.value)}
-            />
-          </label>
-        )}
-        <button
-          disabled={busy}
-          className="rounded-full bg-rose-800 px-4 py-2 text-sm text-white"
-        >
-          Lên lịch bất ngờ
-        </button>
-      </form>
-      <div className="space-y-3">
-        {surprises.map((item) => (
-          <article key={String(item.id)} className="rounded-xl border p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="font-semibold">
-                  {String(item.title ?? "Bất ngờ bí mật")}
-                </h3>
-                <p className="text-xs text-neutral-600">
-                  {String(item.state)} · {String(item.reveal_mode)} ·{" "}
-                  {String(item.reveal_at ?? "")}
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <a
-                  className="rounded border px-2 py-1 text-xs underline"
-                  href={`/special-moments/surprises/${String(item.id)}`}
-                >
-                  Mở trang
-                </a>
-                {item.state === "scheduled" && Array.isArray(item.sources) && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className="rounded border px-2 py-1 text-xs"
-                    onClick={() =>
-                      void act(
-                        () =>
-                          call(
-                            `/api/special-moments/surprises/${String(item.id)}/cancel`,
-                            {},
-                          ),
-                        "Đã hủy bất ngờ.",
-                      )
-                    }
-                  >
-                    Hủy
-                  </button>
-                )}
-              </div>
-            </div>
-            {Array.isArray(item.sources) && (
-              <StoryLinks
-                story={item}
-                type="surprise"
-                act={act}
-                busy={busy}
-                canManage={item.state === "scheduled"}
-              />
             )}
           </article>
         ))}
