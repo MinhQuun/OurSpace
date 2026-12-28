@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { CapsulesPanel } from "./capsules";
+import { ExportActions } from "./export-actions";
 import { LettersPanel } from "./letters";
 import { SurprisesPanel } from "./surprises";
 import { MomentsPanel, MilestonesPanel } from "./stories";
@@ -155,13 +156,16 @@ export function SpecialMomentsWorkspace() {
     };
   }, [reload]);
 
-  async function act(action: () => Promise<unknown>, success: string) {
+  async function act(
+    action: () => Promise<unknown>,
+    success: string | ((response: unknown) => string),
+  ) {
     setBusy(true);
     setError("");
     setStatus("");
     try {
-      await action();
-      setStatus(success);
+      const response = await action();
+      setStatus(typeof success === "string" ? success : success(response));
       await reload();
       return true;
     } catch (e) {
@@ -643,7 +647,6 @@ function CollectionsPanel({
   );
 }
 
-
 function TrashPanel({
   trash,
   busy,
@@ -654,9 +657,10 @@ function TrashPanel({
   reload: Reload;
   act: Act;
 }) {
+  const command = useCommand();
   return (
     <section className="space-y-3">
-      <h2 className="font-semibold">Thùng rác (giữ 30 ngày)</h2>
+      <h2 className="font-semibold">Thùng rác (giữ ít nhất 30 ngày)</h2>
       {trash.length === 0 && (
         <p className="text-sm text-neutral-600">Thùng rác trống.</p>
       )}
@@ -668,7 +672,8 @@ function TrashPanel({
           <div>
             <h3 className="font-semibold">{String(item.title_key)}</h3>
             <p className="text-xs text-neutral-600">
-              {String(item.source_type)} · hết hạn {String(item.expires_at)}
+              {String(item.source_type)} · hết hạn{" "}
+              {new Date(String(item.expires_at)).toLocaleString("vi-VN")}
             </p>
           </div>
           <div className="flex gap-2">
@@ -679,9 +684,8 @@ function TrashPanel({
               onClick={() =>
                 void act(
                   () =>
-                    call("/api/special-moments/trash", {
+                    command("/api/special-moments/trash", {
                       action: "restore",
-                      commandId: crypto.randomUUID(),
                       trashId: item.id,
                     }),
                   "Đã khôi phục.",
@@ -690,12 +694,36 @@ function TrashPanel({
             >
               Khôi phục
             </button>
-            <span className="text-xs">Giữ ít nhất 30 ngày</span>
+            <span className="text-xs">
+              {item.source_type === "time_capsule"
+                ? "Khôi phục không mở hộp hay đặt lại lịch."
+                : "Không khôi phục quyền chia sẻ cũ."}
+            </span>
           </div>
         </article>
       ))}
     </section>
   );
+}
+
+function restoreResult(response: unknown) {
+  const result = (response as Row)?.restored as Row | undefined;
+  if (result?.already_applied === true)
+    return "Đã xử lý yêu cầu khôi phục trước đó. Không khôi phục lần hai.";
+  if (
+    result?.already_applied !== false ||
+    typeof result.total !== "number" ||
+    typeof result.unavailable !== "number"
+  )
+    throw new Error("unavailable");
+  const message =
+    result.total > 0
+      ? `Đã khôi phục bản sao lưu. Số mục đã khôi phục là ${result.total}.`
+      : "Không có mục nào đủ điều kiện khôi phục.";
+  return result.unavailable
+    ? message +
+        ` Có ${result.unavailable} mục đã hết hạn hoặc không còn khả dụng.`
+    : message;
 }
 
 function BackupPanel({
@@ -710,8 +738,9 @@ function BackupPanel({
   reload: Reload;
   act: Act;
 }) {
+  const [backupScope, setBackupScope] = useState("personal");
   const [scope, setScope] = useState("personal");
-  const [payload, setPayload] = useState<Row | null>(null);
+  const command = useCommand();
   return (
     <section className="grid gap-5 lg:grid-cols-2">
       <div className="space-y-3 rounded-xl border p-4">
@@ -734,9 +763,8 @@ function BackupPanel({
           onClick={() =>
             void act(
               () =>
-                call("/api/special-moments/export", {
+                command("/api/special-moments/export", {
                   action: "create",
-                  commandId: crypto.randomUUID(),
                   scope,
                 }),
               "Đã tạo bản xuất.",
@@ -745,43 +773,29 @@ function BackupPanel({
         >
           Tạo bản xuất
         </button>
-        <p className="text-xs text-neutral-600">
-          Bất ngờ bí mật và hộp thời gian chưa mở không bao giờ có trong bản
-          xuất.
-        </p>
-        {exports.map((job) => (
-          <div key={String(job.id)} className="rounded border p-2 text-sm">
-            <div className="flex items-center justify-between gap-2">
-              <span>
-                {String(job.scope)} · {String(job.created_at)}
-              </span>
-              <button
-                type="button"
-                className="text-xs underline"
-                onClick={async () => {
-                  try {
-                    const data = await call(
-                      `/api/special-moments/export?job=${encodeURIComponent(String(job.id))}`,
-                    );
-                    setPayload((data.payload as Row) ?? null);
-                  } catch {
-                    setPayload(null);
-                  }
-                }}
-              >
-                Xem
-              </button>
-            </div>
-          </div>
-        ))}
-        {payload && (
-          <pre className="max-h-72 overflow-auto rounded bg-neutral-100 p-2 text-xs">
-            {JSON.stringify(payload, null, 2)}
-          </pre>
-        )}
+        <ExportActions
+          key={scope + ":" + String(exports[0]?.id ?? "")}
+          jobs={exports}
+        />
       </div>
       <div className="space-y-3 rounded-xl border p-4">
         <h2 className="font-semibold">Sao lưu & khôi phục</h2>
+        <p className="text-sm">
+          Bản sao lưu này đánh dấu các mục bạn sở hữu. Bạn chỉ có thể khôi phục
+          những mục được đưa vào Thùng rác sau đó và còn hạn. Nội dung hiện tại
+          được giữ nguyên.
+        </p>
+        <label className="block text-sm">
+          Phạm vi sao lưu
+          <select
+            className="mt-1 w-full rounded border px-3 py-2"
+            value={backupScope}
+            onChange={(event) => setBackupScope(event.target.value)}
+          >
+            <option value="personal">Tất cả mục của tôi</option>
+            <option value="shared">Mục của tôi đang cấp quyền chia sẻ</option>
+          </select>
+        </label>
         <button
           type="button"
           disabled={busy}
@@ -789,10 +803,9 @@ function BackupPanel({
           onClick={() =>
             void act(
               () =>
-                call("/api/special-moments/backup", {
+                command("/api/special-moments/backup", {
                   action: "create",
-                  commandId: crypto.randomUUID(),
-                  scope,
+                  scope: backupScope,
                 }),
               "Đã tạo bản sao lưu.",
             )
@@ -806,7 +819,8 @@ function BackupPanel({
             className="flex flex-wrap items-center justify-between gap-2 rounded border p-2 text-sm"
           >
             <span>
-              {String(snapshot.scope)} · {String(snapshot.created_at)}
+              {snapshot.scope === "personal" ? "Cá nhân" : "Chia sẻ"} ·{" "}
+              {new Date(String(snapshot.created_at)).toLocaleString("vi-VN")}
             </span>
             <button
               type="button"
@@ -815,12 +829,11 @@ function BackupPanel({
               onClick={() =>
                 void act(
                   () =>
-                    call("/api/special-moments/backup", {
+                    command("/api/special-moments/backup", {
                       action: "restore",
-                      commandId: crypto.randomUUID(),
                       snapshotId: snapshot.id,
                     }),
-                  "Đã khôi phục bản sao lưu.",
+                  restoreResult,
                 )
               }
             >

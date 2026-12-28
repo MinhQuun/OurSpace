@@ -891,6 +891,155 @@ COMMIT;""", cls.database)
         self.assertEqual(self.q(f"""SELECT count(*) FROM app_internal.read_notifications(repeat('b',64))
           WHERE source_id='{capsule}';"""), '0')
 
+    def test_i_center_restore_retention_and_cancelled_capsule(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        self.addCleanup(self.advance, 0)
+        moment = uuid.uuid4()
+        self.q(f"""SELECT app_internal.create_moment(repeat('a',64),'{uuid.uuid4()}','{moment}',
+          'Shared before trash','Body','2026-04-05',NULL,NULL,'published',true);""")
+
+        def trash(target):
+            return self.q(f"SELECT app_internal.m08_trash_resource(repeat('a',64),'{uuid.uuid4()}','{target}');")
+        def transition(item, action, token='a'):
+            return self.q(f"SELECT app_internal.{action}(repeat('{token}',64),'{uuid.uuid4()}','{item}');")
+        item = trash(moment)
+        self.assertEqual(self.q(f"""SELECT expires_at>=trashed_at+interval '720 hours'
+          FROM account_platform.trashed_items WHERE id='{item}';"""), 't')
+        for name in ('purge_trashed_item','m08_purge_trash'):
+            with self.assertRaises(CalledProcessError):
+                transition(item, name)
+        with self.assertRaises(CalledProcessError):
+            transition(item, 'restore_trashed_item', 'b')
+        self.assertEqual(transition(item, 'restore_trashed_item'), item)
+        self.assertEqual(self.q(f"SELECT deleted_at IS NULL FROM account_platform.resources WHERE id='{moment}';"), 't')
+        self.assertEqual(self.q(f"SELECT app_internal.can_read_resource(repeat('b',64),'{moment}');"), 'f')
+        with self.assertRaises(CalledProcessError):
+            transition(item, 'purge_trashed_item')
+        expired = trash(moment)
+        self.q(f"""UPDATE account_platform.trashed_items SET trashed_at=now()-interval '32 days',
+          expires_at=now()-interval '2 days' WHERE id='{expired}';""")
+        for name in ('restore_trashed_item','m08_restore_trash'):
+            with self.assertRaises(CalledProcessError):
+                transition(expired, name)
+        self.assertEqual(transition(expired, 'purge_trashed_item'), expired)
+        self.assertEqual(self.q(f"SELECT deleted_at IS NOT NULL FROM account_platform.resources WHERE id='{moment}';"), 't')
+
+        capsule = uuid.uuid4()
+        self.q(f"""SELECT app_internal.create_capsule_draft(repeat('a',64),'{uuid.uuid4()}','{capsule}',
+            'Kept sealed',clock_timestamp()+interval '1 hour','UTC','secret',NULL);
+          SELECT app_internal.set_capsule_item(repeat('a',64),'{uuid.uuid4()}','{capsule}',0,
+            'text','Never disclosed',NULL,NULL);
+          SELECT app_internal.set_capsule_recipients(repeat('a',64),'{uuid.uuid4()}','{capsule}',
+            ARRAY['{self.recipient}']::uuid[]);
+          SELECT app_internal.confirm_capsule(repeat('a',64),'{uuid.uuid4()}','{capsule}',3);
+          SELECT app_internal.m08_seal_verified(repeat('a',64),'{uuid.uuid4()}','{capsule}',true,3,'[]');""")
+        with self.assertRaises(CalledProcessError):
+            trash(capsule)
+        self.assertIn('"cancelled": true', self.q(f"""SELECT app_internal.m08_checked_capsule(
+            repeat('a',64),'{capsule}','cancel',NULL);"""))
+        def evidence():
+            return self.q(f"""SELECT to_jsonb(s),to_jsonb(c),to_jsonb(r) FROM special_moments.time_capsules c
+              JOIN special_moments.time_capsule_snapshots s ON c.id=s.capsule_id
+              JOIN special_moments.time_capsule_recipients r ON r.capsule_id=c.id
+              WHERE c.id='{capsule}' AND c.cancelled_at IS NOT NULL AND r.opened_at IS NULL;""")
+        before = evidence()
+        self.assertTrue(before)
+        deleted = trash(capsule)
+        self.advance(7200)
+        barrier = Barrier(2)
+        def run(name):
+            barrier.wait(timeout=10)
+            try:
+                return transition(deleted, name)
+            except CalledProcessError:
+                return 'denied'
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(run, ['restore_trashed_item','m08_restore_trash']))
+        self.assertCountEqual(results, [deleted,'denied'])
+        self.assertEqual(self.q(f"SELECT deleted_at IS NULL FROM account_platform.resources WHERE id='{capsule}';"), 't')
+        self.q("SELECT app_internal.m08_capsule_notices();")
+        self.assertEqual(evidence(), before)
+        self.assertEqual(self.q(f"SELECT count(*) FROM account_platform.notifications WHERE source_id='{capsule}';"), '0')
+        self.assertEqual(self.q(f"""SELECT app_internal.m08_open_plan(repeat('b',64),'{capsule}') IS NULL;"""), 't')
+
+    def test_j_backup_scope_and_retained_identity(self):
+        import json
+        self.addCleanup(self.advance, 0)
+        private, shared, removed = [uuid.uuid4() for _ in range(3)]
+        for target in (private, shared, removed):
+            self.q(f"""SELECT app_internal.create_moment(repeat('a',64),'{uuid.uuid4()}','{target}',
+              'Should not be copied','Sensitive body','2026-05-07',NULL,NULL,'published',{target == shared});""")
+        def trash(target):
+            return self.q(f"SELECT app_internal.m08_trash_resource(repeat('a',64),'{uuid.uuid4()}','{target}');")
+        def restore(point, cmd):
+            return json.loads(self.q(f"SELECT app_internal.m08_restore_backup(repeat('a',64),'{cmd}','{point}');"))
+        def checkpoint(scope):
+            cmd = uuid.uuid4()
+            stmt = f"SELECT app_internal.m08_backup_create(repeat('a',64),'{cmd}','{scope}');"
+            point = self.q(stmt)
+            self.assertEqual(point, self.q(stmt))
+            raw = self.q(f"SELECT payload FROM special_moments.backup_snapshots WHERE id='{point}';")
+            for field in ('Should not be copied','Sensitive body','Never disclosed','Kept sealed',str(removed)):
+                self.assertNotIn(field,raw)
+            return point, json.loads(raw)['items']
+        trash(removed)
+        capsule = uuid.uuid4()
+        self.q(f"""SELECT app_internal.create_capsule_draft(repeat('a',64),'{uuid.uuid4()}','{capsule}',
+            'Kept sealed',clock_timestamp()+interval '1 hour','UTC','secret',NULL);
+          SELECT app_internal.set_capsule_item(repeat('a',64),'{uuid.uuid4()}','{capsule}',0,
+            'text','Never disclosed',NULL,NULL);
+          SELECT app_internal.set_capsule_recipients(repeat('a',64),'{uuid.uuid4()}','{capsule}',
+            ARRAY['{self.recipient}']::uuid[]);
+          SELECT app_internal.confirm_capsule(repeat('a',64),'{uuid.uuid4()}','{capsule}',3);
+          SELECT app_internal.m08_seal_verified(repeat('a',64),'{uuid.uuid4()}','{capsule}',true,3,'[]');""")
+        full, entries = checkpoint('personal')
+        subset, own_shared = checkpoint('shared')
+        self.assertIn(str(shared), own_shared)
+        self.assertNotIn(str(private), own_shared)
+        self.assertNotIn(str(capsule), own_shared)
+        self.assertIn(str(private), entries)
+        meta = entries[str(capsule)]
+        # Seal advances draft revision 3 to immutable revision 4.
+        self.assertEqual(meta['sealed_version'], 4)
+        self.assertEqual(self.q(f"""SELECT sealed_version={meta['sealed_version']}
+          AND original_unlock_at='{meta['original_unlock_at']}'::timestamptz
+          AND manifest=snapshot->'items' FROM special_moments.time_capsule_snapshots
+          WHERE capsule_id='{capsule}';"""), 't')
+        self.assertEqual(meta['recipients'], [dict(id=self.recipient, opened_at=None, archived_at=None)])
+        self.assertEqual(meta['sha256'], self.q(f"SELECT sha256 FROM special_moments.time_capsule_snapshots WHERE capsule_id='{capsule}';"))
+        self.assertIn('"cancelled": true',self.q(f"SELECT app_internal.m08_checked_capsule(repeat('a',64),'{capsule}','cancel',NULL);"))
+        private_item = trash(private)
+        trash(shared)
+        trash(capsule)
+        self.advance(7200)
+        self.assertEqual(restore(subset, uuid.uuid4())['total'], 1)
+        self.assertEqual(self.q(f"SELECT app_internal.can_read_resource(repeat('b',64),'{shared}');"),'f')
+        self.assertEqual(self.q(f"SELECT state FROM account_platform.trashed_items WHERE id='{private_item}';"),'trashed')
+        cmd = uuid.uuid4()
+        self.assertEqual(restore(full,cmd)['total'], 2)
+        self.assertEqual(self.q(f"SELECT count(*) FROM account_platform.resources WHERE id='{removed}' AND deleted_at IS NOT NULL;"),'1')
+        self.assertEqual(self.q(f"SELECT app_internal.m08_open_plan(repeat('b',64),'{capsule}') IS NULL;"),'t')
+        self.assertEqual(self.q(f"SELECT cancelled_at IS NOT NULL FROM special_moments.time_capsules WHERE id='{capsule}';"),'t')
+        another = trash(private)
+        self.assertTrue(restore(full,cmd)['already_applied'])
+        self.assertEqual(self.q(f"SELECT state FROM account_platform.trashed_items WHERE id='{another}';"), 'trashed')
+        self.assertEqual(restore(full,uuid.uuid4())['total'],1)
+        self.assertEqual(restore(full,uuid.uuid4())['total'],0)
+        legacy = self.q(f"""INSERT INTO special_moments.backup_snapshots(account_id,scope,payload)
+          VALUES ('{self.owner}','shared',jsonb_build_object('schema','m08.backup.v1','moments',
+          jsonb_build_array(jsonb_build_object('id','{private}')))) RETURNING id;""").splitlines()[0]
+        last = trash(private)
+        with self.assertRaises(CalledProcessError):
+            restore(legacy, uuid.uuid4())
+        # Simulate elapsed retention without sleeping, preserving trash order.
+        self.q(f"""UPDATE special_moments.backup_snapshots SET created_at=now()-interval '40 days' WHERE id='{full}';
+          UPDATE account_platform.trashed_items SET trashed_at=now()-interval '32 days',
+          expires_at=now()-interval '2 days' WHERE id='{last}';""")
+        expired = restore(full,uuid.uuid4())
+        self.assertEqual((expired['total'],expired['unavailable']),(0,1))
+        self.assertEqual(self.q(f"SELECT state FROM account_platform.trashed_items WHERE id='{last}';"), 'trashed')
+
     def test_h_inbox_metadata_and_personal_archive(self):
         import json
         self.addCleanup(self.advance, 0)
@@ -946,12 +1095,31 @@ COMMIT;""", cls.database)
           WHERE resource_id='{cap}' AND action='capsule.archive';"""), '1')
         self.assertEqual(open_one('b', secret), 'true')
         self.assertEqual(archive('b', secret), 't')
+        def create_export(token):
+            return self.q(f"SELECT app_internal.m08_export_create(repeat('{token}',64),'{uuid.uuid4()}','shared');")
+
+        job = create_export('b')
+        self.assertEqual(self.q(f"""SELECT count(*) FROM jsonb_array_elements(
+          app_internal.m08_read_export(repeat('b',64),'{job}')->'capsules') x
+          WHERE x->>'id' IN ('{secret}','{cap}');"""), '2')
+        self.assertEqual(self.q(f"""SELECT count(*) FROM jsonb_array_elements(
+          app_internal.m08_read_export(repeat('a',64),'{create_export('a')}')->'capsules') x
+          WHERE x->>'id' IN ('{secret}','{cap}');"""), '0')
+        self.assertEqual(self.q(f"""SELECT position('No leak' IN payload::text)=0 FROM
+          special_moments.export_requests WHERE job_id='{job}';"""), 't')
+        events = json.loads(self.q("""SELECT jsonb_agg(row_to_json(e))
+          FROM app_internal.m08_personal_history(repeat('b',64)) e;"""))
+        self.assertTrue(any(e['action'] == 'capsule.open' for e in events))
+        self.assertTrue(all(set(e) == {'action','recorded_at'} for e in events))
+        self.assertEqual(self.q("SELECT count(*) FROM app_internal.m08_personal_history(repeat('c',64));"), '0')
         self.assertEqual(card('b', secret)['status'], 'archived')
         self.assertEqual(self.q(f"SELECT version FROM special_moments.time_capsules WHERE id='{secret}';"), '1')
         for target in (cap, secret):
             self.q(f"SELECT app_internal.act_on_time_capsule(repeat('a',64),'{target}','revoke');")
             self.assertIsNone(card('b', target))
             self.assertEqual(archive('b', target), 'f')
+            self.assertEqual(self.q(f"""SELECT app_internal.m08_read_export(
+              repeat('b',64),'{job}') IS NULL;"""), 't')
 
     def test_g_capsule_disconnect_boundary_and_closed_space(self):
         self.addCleanup(self.advance, 0)

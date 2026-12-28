@@ -2,7 +2,7 @@
 
 ## Stage 11 · Đang kiểm tra
 
-[REV-0084–0089](ReviewFindings/History/2026-12-27.md#stage-11--kiểm-kê-trước-khi-tích-hợp) · OPEN sau kiểm thử local đến mốc 11.12, gồm lỗi hàng đợi, thu hồi quyền và D35. Xem [ma trận](ReviewFindings/Stage-11-P0-Gap-Audit.md). Chưa review độc lập.
+[REV-0084–0090](ReviewFindings/History/2026-12-27.md#stage-11--kiểm-kê-trước-khi-tích-hợp) · OPEN sau kiểm thử local đến mốc 11.16, gồm lỗi hàng đợi, thu hồi quyền, D35, sao lưu và Thùng rác M10. Xem [ma trận](ReviewFindings/Stage-11-P0-Gap-Audit.md). Chưa review độc lập.
 
 ## 27/12/2026 · Stage 10.11 · **DONE**
 

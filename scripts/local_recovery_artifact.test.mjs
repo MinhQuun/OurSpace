@@ -15,6 +15,17 @@ function fixture() {
   };
 }
 
+test("M08 and M01 recovery scopes cannot be interchanged", () => {
+  const payload = fixture();
+  const key = randomBytes(32);
+  payload.scope = "synthetic-m08-system-recovery";
+  assert.throws(() => sealRecoveryArtifact(payload, key));
+  payload.sourceDatabase = "ourspace_m08_recovery_source_0123456789abcdef";
+  assert.deepEqual(openRecoveryArtifact(sealRecoveryArtifact(payload, key), key), payload);
+  payload.scope = "synthetic-m01-system-recovery";
+  assert.throws(() => sealRecoveryArtifact(payload, key));
+});
+
 test("protected artifact restores exact dump, asset bytes and manifest", () => {
   const payload = fixture();
   const key = randomBytes(32);

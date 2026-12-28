@@ -175,7 +175,14 @@ export function specialMomentsHttpHandler(deps: {
           if (kind === "trash") return json({ items: await service.listTrash(access.session) });
           if (kind === "export") {
             const job = query.get("job");
-            if (job) return json({ payload: await service.readExport(access.session, job) });
+            if (job) {
+              const payload = await service.readExport(access.session, job);
+              if (query.get("download") !== "1") return json({ payload });
+              const response = json(payload);
+              response.headers.set("Content-Disposition", 'attachment; filename="ourspace-moments.json"');
+              return response;
+            }
+            if (query.get("history") === "1") return json({ history: await service.personalHistory(access.session) });
             return json({ jobs: await service.listExports(access.session) });
           }
           if (kind === "backup") return json({ snapshots: await service.listBackups(access.session) });

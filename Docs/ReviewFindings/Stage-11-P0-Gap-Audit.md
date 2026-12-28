@@ -15,7 +15,7 @@ SQL trong `db/migrations`, hàm trong `app_internal`, API dưới `/api/special-
 | 5 | OS-MVDM0F | 0368,0371,0373,0376,0378,0389–94 | m08_change_capsule, m08_capsule_layout, m08_review_capsule, m08_seal_verified, m08_capsule_plan | capsule-builder | 14–15 | c + C2 + C3 + C4 + W | Kiểm tra khôi phục, review |
 | 6 | OS-T77RKF | 0322,0371,0373,0376,0394–0400 | m08_decide_cancellation, m08_capsule_inbox, m08_archive_capsule, available_time_capsules, m08_open_plan, m08_checked_capsule, m08_open_asset, m08_schedule_capsule, m08_capsule_notices | capsule-builder, capsules, notifications/list, count | 13,16–18 | c + capsule + C3 + F + H + W + snapshot + J | OP-02 và review |
 | 7 | OS-03C1EG | 0368,0371,0373,0386,0394–95,0399 | m08_pending_resume, m08_resume_item, m08_cancellation_cards | reconnect, capsule-builder | 18,20 | z + G + W + J | M09 Opened và quyền hiện hành |
-| 8 | OS-JE9PG5 | 0372,0374,0378 | m08_read_export, m08_restore_backup | trash, export, backup | 20 | d | Kiểm quyền giao tệp, phục hồi thực, chính sách xóa |
+| 8 | OS-JE9PG5 | 0372,0374,0378,0401–03 | m08_apply_trash_transition, m08_export_view, m08_read_export, m08_personal_history, m08_backup_create, m08_restore_backup | trash, export, backup | 20 | d + H + I + K + I2 + W + snapshot + R | Chính sách xóa, review |
 | 9 | OS-BKCN70 | 0368–78 | SpecialMomentsWorkspace | workspace | 01–20 | tất cả | Offline, retry, hai thiết bị, review độc lập và Quality |
 
 P0 theo §14.1. P1 gồm mẫu thư, hiệu ứng nâng cao, PDF trình bày, email/push, read receipt tự nguyện, mở đồng thời, audio và tài liệu. P2 gồm AI, video recap, gợi ý, mở theo điều kiện khác thời gian và dịch vụ gửi quà. Các hàng nói tới nhiều mức chỉ nghiệm thu phần P0.
@@ -68,6 +68,22 @@ H · test_h_inbox_metadata_and_personal_archive. So sánh toàn bộ danh sách 
 
 J · cancellation.spec.ts. Hai phiên đăng nhập, bàn phím, giữ hộp sau phản đối, đề nghị mới, mất phản hồi khi chấp thuận, một audit hủy, không thông báo hay mở từ job cũ. z kiểm tra phiếu khác Space, khác phiên bản, đề nghị đã bị từ chối và phát lại lệnh. OP-02 chưa có ngoại lệ được duyệt. Không hủy khi thiếu đồng thuận và không coi hủy là xóa toàn diện.
 
+### Bằng chứng 11.13
+
+W · tải JSON thật và mở lịch sử cá nhân. H · quyền theo từng người nhận, kiểm tra nội dung yêu cầu xuất và từ chối sau khi thu hồi. snapshot · so sánh bản xuất Secret trước hạn, khi đến hạn nhưng chưa mở và sau mở, từ chối bản cũ khi ảnh bị thu quyền. Bản xuất mới chỉ giữ loại tệp còn được xem. d · kiểm tra cả lúc tạo, giao và phục hồi Moment đã bị gỡ quyền.
+
+### Bằng chứng 11.14
+
+I · test_i_center_restore_retention_and_cancelled_capsule. Hai phiên khôi phục cùng mục qua M10 và M08 sau giờ mở, một lần thành công, lần kia bị từ chối. So sánh toàn bộ hàng capsule, snapshot, recipients. Giữ Cancel, không cấp byte hoặc thông báo. Kiểm tra hạn 720 giờ, chủ sở hữu, trạng thái đã khôi phục, hết hạn và quyền đã thu hồi của Moment. I2 · recovery.spec.ts ngắt phản hồi Restore rồi gửi lại cùng mã lệnh, một sự kiện audit.
+
+### Bằng chứng 11.15
+
+K · test_j_backup_scope_and_retained_identity. Phân biệt phạm vi cá nhân và chia sẻ của chủ sở hữu. Loại mục đã xóa, không sao chép nội dung hoặc cấp lại quyền. Đối chiếu bản khóa v4, manifest, hash, thời gian, người nhận và trạng thái hủy sau hạn. I2 · recovery.spec.ts bổ sung thử lại khi mất phản hồi sau ghi, một audit. W · xác nhận không có mục đủ điều kiện. Phục hồi hệ thống được kiểm tra riêng.
+
+### Bằng chứng 11.16
+
+R · scripts/m08_recovery_drill.mjs, scripts/local_recovery_drill.mjs, test:m08:recovery trong Quality. Phục hồi DB và kho tệp thật trên local sau khi gỡ dữ liệu thử. Đối chiếu nội dung từng bảng và tệp, lịch sử migration, quyền đã thu hồi, thời điểm khóa và manifest. 7 hộp bao gồm A đã mở và lưu trữ, B chưa mở, Secret, đủ hạn, bị thu quyền, media mất quyền, đã hủy và Pause do D35. 3 thư gồm đã giao chưa đọc, chờ giao và tạm dừng. Chạy lại worker sau phục hồi và khi chuyển đồng hồ DB qua hạn.
+
 ## Ma trận từng yêu cầu
 
 | Mã | Phạm vi theo BRD | G | Trạng thái |
@@ -79,7 +95,7 @@ J · cancellation.spec.ts. Hai phiên đăng nhập, bàn phím, giữ hộp sau
 | P0-M08-05 | Capsule Builder, snapshot và Seal | 5 | PARTIAL · C2, C3, C4 |
 | P0-M08-06 | Mở Capsule và thông báo theo người nhận | 6 | PARTIAL · F, W |
 | P0-M08-07 | D35 và đồng thuận từng nội dung | 7 | PARTIAL · G, z, W |
-| P0-M08-08 | Lịch sử, thùng rác, xuất và phục hồi | 8 | OPEN |
+| P0-M08-08 | Lịch sử, thùng rác, xuất và phục hồi | 8 | PARTIAL · d, H, I, K, W, snapshot, I2, R · còn QA-19 và OP-01/02 |
 | D01 | Cấu trúc M08 | 9 | OPEN |
 | D02 | Mặc định quyền | 1 | PARTIAL · S |
 | D03 | Moment độc lập | 1 | PARTIAL · A1, S |
@@ -106,8 +122,8 @@ J · cancellation.spec.ts. Hai phiên đăng nhập, bàn phím, giữ hộp sau
 | D24 | Notifications | 6 | PARTIAL · F, W |
 | D25 | Asset permissions | 2 | PARTIAL · C3 |
 | D26 | Prevent leaks | 4 | PARTIAL · R, R2 |
-| D27 | Archive & delete | 8 | OPEN |
-| D28 | Export & Backup | 8 | OPEN |
+| D27 | Archive & delete | 8 | PARTIAL · d, I, I2, W |
+| D28 | Export & Backup | 8 | PARTIAL · d, H, W, snapshot, K, I2, R |
 | D29 | Collaboration | 5 | PARTIAL · C2, C3, C4 |
 | D30 | Device parity | 9 | OPEN |
 | SM-01 | Special Moments Home | 9 | OPEN |
@@ -129,7 +145,7 @@ J · cancellation.spec.ts. Hai phiên đăng nhập, bàn phím, giữ hộp sau
 | SM-17 | Capsule Opening | 6 | PARTIAL · H, W, snapshot |
 | SM-18 | Notifications & Scheduled Content | 6 | PARTIAL · F, W |
 | SM-19 | Search, Filters & Collections | 1 | PARTIAL · W |
-| SM-20 | Permissions, History, Trash & Export | 8 | PARTIAL · d, W, J · còn phục hồi và lịch sử |
+| SM-20 | Permissions, History, Trash & Export | 8 | PARTIAL · d, H, I, W, J, snapshot, K, I2, R |
 | BR-M08-01 | Moment là nội dung độc lập, không bắt buộc gắn Event hay Trip. | 1 | PARTIAL · A1, S |
 | BR-M08-02 | Ngày xảy ra Moment có thể khác ngày tạo bản ghi. | 1 | PARTIAL · A1, S |
 | BR-M08-03 | Timeline sắp xếp theo ngày xảy ra, có thứ tự ổn định khi nhiều Moment cùng ngày. | 1 | PARTIAL · S |
@@ -176,7 +192,7 @@ J · cancellation.spec.ts. Hai phiên đăng nhập, bàn phím, giữ hộp sau
 | BR-M08-44 | Yêu cầu xóa nguồn phải có xử lý bản Snapshot rõ ràng và đúng quyền. | 8 | OPEN |
 | BR-M08-45 | Hủy Capsule ngăn mọi tác vụ reveal/open/notification tương lai không còn hợp lệ. | 6 | PARTIAL · F, z, W, J |
 | BR-M08-46 | Lỗi tải state không được tự mở khóa Capsule. | 6 | OPEN |
-| BR-M08-47 | Deep link/Search/Export/Preview không vượt trạng thái Sealed. | 6 | OPEN |
+| BR-M08-47 | Deep link/Search/Export/Preview không vượt trạng thái Sealed. | 6 | PARTIAL · snapshot, H · còn search |
 | BR-M08-48 | Kiểm tra quyền unlock lại tại yêu cầu truy cập, không chỉ lúc tải danh sách. | 6 | PARTIAL · F, W |
 | BR-M08-49 | Người nhận offline có thể mở muộn hơn unlock time, không bị coi lỗi hoặc hết hạn. | 6 | PARTIAL · F, H, W |
 | BR-M08-50 | Không tự xóa Capsule sau lần mở nếu không có yêu cầu. | 6 | PARTIAL · H, W |
@@ -189,12 +205,12 @@ J · cancellation.spec.ts. Hai phiên đăng nhập, bàn phím, giữ hộp sau
 | BR-M08-57 | Chỉnh M05 Anniversary không tự đổi lịch unlock của Capsule Sealed. | 2 | PARTIAL · A2 |
 | BR-M08-58 | Notification failure không làm mất quyền mở hợp lệ. | 6 | PARTIAL · F, W |
 | BR-M08-59 | Quyền biết tồn tại khác quyền đọc metadata/content. | 4 | PARTIAL · R, R2 |
-| BR-M08-60 | Secret không lộ qua Search, Analytics, Export, Notification, Activity Feed. | 4 | PARTIAL · R, R2 |
-| BR-M08-61 | Thu hồi quyền phải ngăn các truy cập mới, kể cả khi tab cũ còn mở. | 7 | PARTIAL · S |
+| BR-M08-60 | Secret không lộ qua Search, Analytics, Export, Notification, Activity Feed. | 4 | PARTIAL · R, R2, d, snapshot · còn các kênh gián tiếp |
+| BR-M08-61 | Thu hồi quyền phải ngăn các truy cập mới, kể cả khi tab cũ còn mở. | 7 | PARTIAL · S, H, snapshot |
 | BR-M08-62 | ACL M08 không tự thay thế ACL ảnh/Diary/Trip nguồn. | 2 | OPEN |
 | BR-M08-63 | Capsule được mở chỉ khi danh tính, thời gian và trạng thái đều hợp lệ. | 6 | OPEN |
 | BR-M08-64 | Thay đổi quyền sau Delivered không làm giả lịch sử đã trao. | 3 | PARTIAL · E |
-| BR-M08-65 | Không thể hứa thu hồi dữ liệu người đã xem/tải/copy; UI phải không tạo kỳ vọng sai. | 8 | OPEN |
+| BR-M08-65 | Không thể hứa thu hồi dữ liệu người đã xem/tải/copy; UI phải không tạo kỳ vọng sai. | 8 | PARTIAL · ExportActions, W |
 | BR-M08-66 | Nội dung Secret được bảo vệ mặc định, không phụ thuộc Shared Calendar/Collection. | 4 | PARTIAL · R, R2 |
 | BR-M08-67 | Cùng edit Moment không mất thay đổi âm thầm. | 1 | PARTIAL · A1 |
 | BR-M08-68 | Personal Perspective có tác giả và quyền riêng rõ. | 1 | PARTIAL · A1, A2 |
@@ -210,8 +226,8 @@ J · cancellation.spec.ts. Hai phiên đăng nhập, bàn phím, giữ hộp sau
 | BR-M08-78 | M09 comment/reaction phải kế thừa quyền của nội dung M08 và reveal state. | 7 | OPEN |
 | BR-M08-79 | Link nguồn bị xóa/mất quyền phải được xử lý bằng unavailable/redaction hợp lệ. | 2 | OPEN |
 | BR-M08-80 | Cross-module synchronization phải tránh Moment/link trùng. | 2 | OPEN |
-| BR-M08-81 | Trash/Restore/Export/Backup không thể bypass secrecy hoặc pre-unlock access. | 8 | OPEN |
-| BR-M08-82 | Restore phải giữ recipients, access, delivery/open state, unlock timestamp và snapshot hợp lệ. | 8 | OPEN |
+| BR-M08-81 | Trash/Restore/Export/Backup không thể bypass secrecy hoặc pre-unlock access. | 8 | PARTIAL · d, H, I, W, snapshot, K, R |
+| BR-M08-82 | Restore phải giữ recipients, access, delivery/open state, unlock timestamp và snapshot hợp lệ. | 8 | PARTIAL · I, K, I2, R |
 | UC-M08-01 | Create Private Moment | 1 | PARTIAL · S |
 | UC-M08-02 | Share Moment | 1 | PARTIAL · S |
 | UC-M08-03 | Add Personal Perspective | 1 | PARTIAL · A1, A2, W |
@@ -231,8 +247,8 @@ J · cancellation.spec.ts. Hai phiên đăng nhập, bàn phím, giữ hộp sau
 | UC-M08-17 | Open Time Capsule | 6 | PARTIAL · H, W, snapshot |
 | UC-M08-18 | Reject Early Access | 6 | PARTIAL · F, H, W, snapshot |
 | UC-M08-19 | Update Permissions | 7 | PARTIAL · F, W |
-| UC-M08-20 | Cancel/Restore Capsule | 6 | PARTIAL · J, z · còn Restore và OP-02 |
-| UC-M08-21 | Export Accessible Memories | 8 | OPEN |
+| UC-M08-20 | Cancel/Restore Capsule | 6 | PARTIAL · I, J, z · còn OP-02 |
+| UC-M08-21 | Export Accessible Memories | 8 | PARTIAL · d, H, W, snapshot |
 | UC-M08-22 | Resolve Concurrent Changes | 1 | OPEN |
 | EX-M08-01 | Tạo Moment thiếu tên | 1 | OPEN |
 | EX-M08-02 | Moment xảy ra trong quá khứ | 1 | PARTIAL · S |
@@ -278,9 +294,9 @@ J · cancellation.spec.ts. Hai phiên đăng nhập, bàn phím, giữ hộp sau
 | EX-M08-42 | Unlock scheduled task chạy lại | 6 | PARTIAL · F, W |
 | EX-M08-43 | A Opened, B chưa | 6 | PARTIAL · F, W |
 | EX-M08-44 | Capsule Cancelled nhưng queued task tồn tại | 6 | PARTIAL · F, z, W, J |
-| EX-M08-45 | Restore Sealed Capsule | 8 | OPEN |
-| EX-M08-46 | Export trước unlock | 8 | OPEN |
-| EX-M08-47 | Restore từ backup | 8 | OPEN |
+| EX-M08-45 | Restore Sealed Capsule | 8 | PARTIAL · I, R |
+| EX-M08-46 | Export trước unlock | 8 | PARTIAL · H, snapshot |
+| EX-M08-47 | Restore từ backup | 8 | PARTIAL · K, I2, R |
 | EX-M08-48 | Revocation với tab cũ | 7 | OPEN |
 | EX-M08-49 | Xóa linked source M01–M07 | 2 | OPEN |
 | EX-M08-50 | Mất mạng lúc save/open | 9 | OPEN |
@@ -361,14 +377,14 @@ J · cancellation.spec.ts. Hai phiên đăng nhập, bàn phím, giữ hộp sau
 | AC-M08-75 | Cross-module source multi-link | 2 | PARTIAL A3 |
 | AC-M08-76 | Editor revoked while open | 7 | PARTIAL · A2, S |
 | AC-M08-77 | Concurrent edit Moment | 1 | PARTIAL · A1 |
-| AC-M08-78 | Audit read | 8 | OPEN |
-| AC-M08-79 | Soft-delete Moment | 8 | OPEN |
-| AC-M08-80 | Restore within 30 days | 8 | OPEN |
-| AC-M08-81 | Restore Sealed Capsule | 8 | OPEN |
-| AC-M08-82 | Export before unlock | 8 | OPEN |
-| AC-M08-83 | Backup/Restore | 8 | OPEN |
+| AC-M08-78 | Audit read | 8 | PARTIAL · H, W |
+| AC-M08-79 | Soft-delete Moment | 8 | PARTIAL · d, I, W |
+| AC-M08-80 | Restore within 30 days | 8 | PARTIAL · d, I, W |
+| AC-M08-81 | Restore Sealed Capsule | 8 | PARTIAL · I, R |
+| AC-M08-82 | Export before unlock | 8 | PARTIAL · H, snapshot |
+| AC-M08-83 | Backup/Restore | 8 | PARTIAL · K, I2, R · còn OP-01 |
 | AC-M08-84 | P0 on mobile & desktop | 9 | OPEN |
-| AC-M08-85 | Network loss save/open | 9 | OPEN |
+| AC-M08-85 | Network loss save/open | 9 | PARTIAL · W, S, J, I2 |
 | QA-M08-01 | A tạo Moment ngày quá khứ, nhập sau 2 năm | 1 | PARTIAL · A1, S |
 | QA-M08-02 | Shared Moment, A/B cùng viết perspective | 1 | PARTIAL · A1, W |
 | QA-M08-03 | Moment Private thuộc Shared Collection | 1 | PARTIAL · A1 |
@@ -383,9 +399,9 @@ J · cancellation.spec.ts. Hai phiên đăng nhập, bàn phím, giữ hộp sau
 | QA-M08-12 | Collaborative Capsule v5 A confirm, B thêm ảnh => v6 | 5 | PARTIAL · C2, C3 · ảnh ở v6 |
 | QA-M08-13 | Capsule A+B, đến giờ A Opened, B offline | 6 | PARTIAL · c, F, H, W |
 | QA-M08-14 | Capsule Cancelled trước hạn nhưng còn queued job | 6 | PARTIAL · F, z, W, J |
-| QA-M08-15 | Restore capsule sealed từ backup | 8 | OPEN |
-| QA-M08-16 | Export của B khi Capsule Secret chưa đến hạn | 8 | PARTIAL · d · lọc export |
+| QA-M08-15 | Restore capsule sealed từ backup | 8 | PARTIAL · K, I2, R · còn review |
+| QA-M08-16 | Export của B khi Capsule Secret chưa đến hạn | 8 | PARTIAL · d, H, snapshot |
 | QA-M08-17 | Revoke B khi B giữ tab editor cũ | 7 | PARTIAL · A2, S |
 | QA-M08-18 | M05 Anniversary được dời sau Capsule sealed | 2 | PARTIAL · A2, S |
 | QA-M08-19 | M02 source media bị xóa/xin xóa mọi phiên bản | 8 | OPEN |
-| QA-M08-20 | Send/Seal/Unlock/Restore bị mất mạng giữa các bước | 9 | PARTIAL · W mất phản hồi Send, Seal, Unlock, d, C3 · replay |
+| QA-M08-20 | Send/Seal/Unlock/Restore bị mất mạng giữa các bước | 9 | PARTIAL · W mất phản hồi Send, Seal, Unlock, I2 mất phản hồi Restore Thùng rác và Backup, J, d, C3 |

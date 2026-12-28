@@ -704,6 +704,10 @@ export class SpecialMomentsService {
     return rows[0];
   }
 
+  async personalHistory(session: string) {
+    return this.run("SELECT action,recorded_at FROM app_internal.m08_personal_history($1)", [sessionDigest(session)]);
+  }
+
   async listExports(session: string) {
     return this.run("SELECT id,scope,created_at FROM app_internal.m08_list_exports($1)", [sessionDigest(session)]);
   }

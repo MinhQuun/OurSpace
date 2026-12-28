@@ -431,10 +431,27 @@ test("Special Moments workspace supports shared moments, letters, sealed capsule
     const exportCard = page.locator("div.rounded", { hasText: "personal" }).first();
     await exportCard.getByRole("button", { name: "Xem" }).click();
     await expect(page.locator("pre")).toContainText(momentTitle);
+    await expect(page.locator("pre")).toContainText(capsuleItem);
+    const downloaded=page.waitForEvent("download");
+    await exportCard.getByRole("button",{name:"Tải JSON"}).click();
+    const file=await downloaded;
+    expect(file.suggestedFilename()).toBe("ourspace-moments.json");
+    const parts:Buffer[]=[];
+    for await (const part of await file.createReadStream()) parts.push(part);
+    const archive=JSON.parse(Buffer.concat(parts).toString("utf8"));
+    expect(archive.capsules).toMatchObject([{title:capsuleTitle}]);
+    expect(JSON.stringify(archive)).toContain(momentTitle);
+    await file.delete();
+    await page.getByRole("button",{name:"Xem lịch sử cá nhân"}).click();
+    const history=page.getByRole("region",{name:"Lịch sử cá nhân"});
+    await expect(history.getByText("Tạo bản xuất",{exact:true})).toBeVisible();
+    await expect(history).not.toContainText(capsuleTitle);
+    await expect(history).not.toContainText(momentTitle);
+    await expect(history).not.toContainText(capsuleId);
     await page.getByRole("button", { name: "Tạo bản sao lưu" }).click();
     await expect(page.getByRole("status")).toContainText("Đã tạo bản sao lưu.");
     await page.getByRole("button", { name: "Khôi phục" }).first().click();
-    await expect(page.getByRole("status")).toContainText("Đã khôi phục bản sao lưu.");
+    await expect(page.getByRole("status")).toContainText("Không có mục nào đủ điều kiện khôi phục.");
   } finally {
     await partnerPage.close();
     await partner.close();

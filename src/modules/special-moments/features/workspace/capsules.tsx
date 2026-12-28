@@ -782,11 +782,31 @@ export function CapsulesPanel({
                     />
                   </>
                 ) : (
-                  <p>
-                    {capsule.cancelled_at || capsule.revoked_at
-                      ? "Hộp này sẽ không mở khi đến hạn."
-                      : "Chỉ người nhận còn quyền mới có thể mở khi đến hạn."}
-                  </p>
+                  <>
+                    <p>
+                      {capsule.cancelled_at || capsule.revoked_at
+                        ? "Hộp này sẽ không mở khi đến hạn."
+                        : "Chỉ người nhận còn quyền mới có thể mở khi đến hạn."}
+                    </p>
+                    {Boolean(capsule.cancelled_at) &&
+                      ids(capsule.collaborators).length === 0 && (
+                        <button
+                          type="button"
+                          className={button}
+                          onClick={() =>
+                            void act(async () => {
+                              await command("/api/special-moments/trash", {
+                                action: "trash",
+                                resourceId: capsule.id,
+                              });
+                              close();
+                            }, "Đã chuyển hộp đã hủy vào thùng rác.")
+                          }
+                        >
+                          Chuyển hộp đã hủy vào thùng rác
+                        </button>
+                      )}
+                  </>
                 )}
               </>
             )}

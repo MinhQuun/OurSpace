@@ -3,7 +3,7 @@ import { useRef } from "react";
 export type Row = Record<string, unknown>;
 export type Act = (
   action: () => Promise<unknown>,
-  success: string,
+  success: string | ((response: unknown) => string),
 ) => Promise<boolean>;
 export type Dates = { id: string; name: string; day: string; elapsed: number };
 export type Workspace = {

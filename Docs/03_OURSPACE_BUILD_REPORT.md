@@ -1,6 +1,6 @@
 # Our Space — Build Report Index
 
-**Stage 11 IN_PROGRESS** · [M08 Special Moments](BuildReports/Stage-11-Special-Moments.md) · [Ma trận P0](ReviewFindings/Stage-11-P0-Gap-Audit.md). 11.11 đã push `b5966532`, local M08 16/16 DB và 8/8 E2E. Tiếp theo xác nhận hủy theo Space và phiên bản. Quality #795 cho 11.06.
+**Stage 11 IN_PROGRESS** · [M08 Special Moments](BuildReports/Stage-11-Special-Moments.md) · [Ma trận P0](ReviewFindings/Stage-11-P0-Gap-Audit.md). 11.15 đã push `b552a25b`, local M08 18/18 DB và 12/12 E2E. Tiếp theo diễn tập phục hồi hệ thống. [Quality #796](https://github.com/MinhQuun/OurSpace/actions/runs/52408595599) đang chạy cho 11.12, application đã đạt.
 
 **Stage 10 DONE** · M07 Budget & Savings · [Báo cáo](BuildReports/Stage-10-Budget-Savings.md) · [Ma trận M07](ReviewFindings/Stage-10-P0-Gap-Audit.md). **11/11 task `done`, 10/10 P0, 12/12 GS PASS.** `REV-0080..0083` & `M07-NEW-01..06` **`VERIFIED_FIXED`**. Source `6beba65c` (10.11): `M07 Independent Reviewer` **`ACCEPT`**, **[Quality #793](https://github.com/MinhQuun/OurSpace/actions/runs/52064710207) PASS cả 3 job** (`postgres` 28m 18s, `application` 25m 51s, `verify` 3s, tổng 28m 28s).
 

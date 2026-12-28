@@ -199,6 +199,27 @@ test("sealed photo keeps its M02 version and rechecks the source ACL at byte del
     expect((await db.query("SELECT count(*)::int AS n FROM account_platform.resources WHERE id=ANY($1::uuid[]) AND deleted_at IS NULL",[[id,mediaId,letter]])).rows[0].n).toBe(3);
     expect(await snapshot()).toEqual(before);
     await partnerPage.clock.setFixedTime(new Date("2100-01-01T00:00:00Z"));
+    const exportUrl=origin+"/api/special-moments/export";
+    const makeExport=async()=>{
+      const created=await partner.request.post(exportUrl,{headers,data:{commandId:randomUUID(),action:"create",scope:"shared"}});
+      expect(created.status(),await created.text()).toBe(201);
+      return exportUrl+"?job="+(await created.json()).job.id+"&download=1";
+    };
+    const download=async(link:string)=>{
+      const response=await partner.request.get(link);
+      expect(response.status(),await response.text()).toBe(200);
+      expect(response.headers()["content-disposition"]).toContain("attachment");
+      expect(response.headers()["cache-control"]).toContain("no-store");
+      for(const forbidden of [mediaId,videoId,videoKey,"rose.png","object_key","signature="])
+        expect(await response.text()).not.toContain(forbidden);
+      return response.json();
+    };
+    const lockedJob=await makeExport();
+    const lockedExport=await download(lockedJob);
+    expect(lockedExport.capsules).toEqual([]);
+    for(const forbidden of [id,"Sealed rose","example.org/synthetic"])
+      expect(JSON.stringify(lockedExport)).not.toContain(forbidden);
+    expect((await context.request.get(lockedJob)).status()).toBe(403);
     for (const actor of [context,partner]) {
       expect((await actor.request.get(url+"/items/1")).status()).toBe(403);
       expect((await actor.request.get(file)).status()).toBe(403);
@@ -237,9 +258,14 @@ test("sealed photo keeps its M02 version and rechecks the source ACL at byte del
     expect(await prepared.text()).not.toContain(mediaId);
     expect(await recipientStatus()).toBe(false);
     expect((await partner.request.get(file)).status()).toBe(403);
+    expect((await download(await makeExport())).capsules).toEqual([]);
     const opened = await partner.request.post(url,{headers,data:{action:"open",confirmed:true}});
     expect(opened.status(),await opened.text()).toBe(200);
     expect(await opened.json()).toMatchObject({opened:true,items:[{kind:"photo",position:0},{kind:"video",position:1},{kind:"link",position:2,link_url:"https://example.org/synthetic"}]});
+    expect((await download(lockedJob)).capsules).toEqual([]);
+    const sharedJob=await makeExport();
+    expect((await download(sharedJob)).capsules).toMatchObject([{id,title:"Sealed rose",items:[
+      {kind:"photo"},{kind:"video"},{kind:"link",link_url:"https://example.org/synthetic"}]}]);
     const playback = await partner.request.get(url+"/items/1");
     expect(playback.headers()["cache-control"]).toContain("no-store");
     expect(playback.headers()["content-type"]).toContain("video/webm");
@@ -251,6 +277,11 @@ test("sealed photo keeps its M02 version and rechecks the source ACL at byte del
     expect((await context.request.get(file)).status()).toBe(403);
     await db.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1",[grantId]);
     expect((await partner.request.get(file)).status()).toBe(403);
+    const staleDownload=await partner.request.get(sharedJob);
+    expect(staleDownload.status()).toBe(403);
+    expect(await staleDownload.text()).not.toContain("Sealed rose");
+    expect((await download(await makeExport())).capsules).toMatchObject([{id,items:[
+      {kind:"video"},{kind:"link",link_url:"https://example.org/synthetic"}]}]);
     expect((await readStory()).moments[0].sources).toEqual([]);
     expect((await read()).sources).toEqual([]);
     expect(JSON.stringify(await inbox())).not.toContain(mediaId);

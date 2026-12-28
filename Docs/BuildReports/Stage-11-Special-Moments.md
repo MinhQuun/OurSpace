@@ -131,10 +131,46 @@ Source `b5966532922948f937e59f6c52961e9046d5f1d4` · Kiểm tra diff và audit_r
 
 ## 11.12 · Hủy hộp chung theo đồng thuận hiện hành
 
+Source `58591384a430fe607bb018b17fdc31035f5abbd3` · Kiểm tra diff và audit_repository không có phát hiện. Đã push fast-forward và xác minh HEAD trùng origin/master.
+
 - OS-T77RKF, OS-03C1EG · D19, AC-64, UC-20. Migration 0399–0400. Tác giả có thể đề nghị hủy hoặc rút đề nghị. Đồng tác giả đã ký đúng bản niêm phong có thể từ chối hoặc đồng ý. Kiểm tra mã đề nghị, phiên bản và Space ngay trong giao dịch. Không chấp nhận phiếu cũ sau Reconnect. Khi thiếu đồng thuận, giữ hộp và lịch. OP-02 chưa có ngoại lệ.
 - Nâng cấp DB 1101 và thử migration mới. `python scripts/m08_workspace_integration.py -k test_z_` 1/1 (24,473 s), cả script 16/16 (171,875 s). `python scripts/m08_reveal_integration.py` 4/4 (31,020 s). integration_db như 11.10 đạt 4/4 (96,106 s). Playwright M05 như 11.09 đạt 4/4 (30,4 s).
 - `npm run lint`, `npm run typecheck`, `npm run build` PASS. `npm test -- --maxWorkers=4` 403/403 (10,34 s), `npm run test:requirements` 18/18 (1,423 s). Lượt `python scripts/m08_browser_tests.py` ban đầu đạt 8/8 (42,8 s) nhưng thiếu spec mới do testMatch liệt kê tên cũ. Đổi bộ lọc Playwright cho cả hai thiết bị, `--list` nhận 10 ca từ 5 tệp. Chạy lại trên DB mới đạt 10/10 (43,2 s), 5 desktop, 5 mobile, không lỗi hoặc bỏ qua.
-- Codex tự kiểm, chờ review độc lập. Còn 9 task và REV-0084–0089. Quality #795 chỉ đến 11.06. Kiểm tra Quality trên SHA mới sau push. Mốc tiếp theo là quyền xuất tệp và lịch sử.
+- Codex tự kiểm, chờ review độc lập. Còn 9 task và REV-0084–0089. Quality #795 chỉ đến 11.06. [Quality #796](https://github.com/MinhQuun/OurSpace/actions/runs/52408595599) PASS · attempt 1, head_sha `58591384a430fe607bb018b17fdc31035f5abbd3`, application 20 phút 07 giây, postgres 25 phút 54 giây gồm test:db và M08, verify 3 giây. Mốc tiếp theo là quyền xuất tệp và lịch sử.
+
+## 11.13 · Kiểm quyền bản xuất khi tải và lịch sử cá nhân
+
+Source `07fa17ae31af405b3ef2506d755d5fa53329df7d` · Kiểm tra diff và audit_repository không có phát hiện. Đã push fast-forward và xác minh HEAD trùng origin/master.
+
+- OS-JE9PG5 · D28, AC-78,82, UC-21, QA-16, SM-20. 0401 kiểm quyền khi tạo và khi giao, chỉ lưu định danh và dấu kiểm tra từng mục. Bản cũ bị từ chối nếu quyền hoặc dữ liệu thay đổi, không tự thêm mục mới. Hộp chỉ xuất cho người nhận đã mở. JSON gồm văn bản, liên kết và loại tệp còn quyền, không chứa bản sao nhị phân, tên tệp, vị trí Storage hay URL ký. Lịch sử cá nhân chỉ trả loại thao tác và thời điểm.
+- DB 1101 nâng cấp 0401. `python scripts/m08_workspace_integration.py -k test_d_trash` 1/1 (12,717 s). `python scripts/m08_reveal_integration.py` 4/4 (31,259 s). `npm run lint`, `npm run typecheck`, `npm run build` PASS. `npm test -- --maxWorkers=4` 403/403 (9,76 s), `npm run test:requirements` 18/18 (1,348 s). `python scripts/m08_browser_tests.py` DB mới 10/10 (48,4 s), gồm tải JSON thật desktop và mobile, bản trước và sau Open, ảnh bị thu quyền. `python scripts/m08_workspace_integration.py` 16/16 (157,103 s). Lượt cuối không lỗi, không bỏ qua.
+- Codex tự kiểm, chờ review độc lập. Quality #796 đang chạy cho 11.12, không bao gồm thay đổi này. Ghi nhận REV-0090 khi kiểm tra riêng Thùng rác M10, hai giao dịch DB thử nghiệm đều rollback. Còn 9 task, REV-0084–0090. Tiếp theo sửa và kiểm tra đường khôi phục chung M08/M10.
+
+## 11.14 · Đồng bộ khôi phục và thời hạn Thùng rác M08/M10
+
+Source `c5dd3ab4204300189cbce779613f5f4f8340fdde` · Kiểm tra diff và audit_repository không có phát hiện. Đã push fast-forward và xác minh HEAD trùng origin/master.
+
+- OS-JE9PG5 · D27, AC-79–81, UC-20, QA-20. 0402 đồng bộ trạng thái nguồn và Thùng rác tại cả M10, M08. Ngăn purge sớm và purge sau khi khôi phục. Chỉ đưa hộp đã niêm phong vào thùng rác khi đã hủy và không có đồng tác giả. Khôi phục không xóa trạng thái hủy hay kích hoạt lại lịch. OP-01 và OP-02 chưa cho phép ngoại lệ.
+- Nâng cấp DB 1101 và thử lại hai giao dịch tự hoàn tác của REV-0090. `python scripts/m08_workspace_integration.py -k test_i_center` 1/1 (9,473 s), toàn bộ script 17/17 (175,887 s), hai phiên M08/M10 và đồng hồ DB sau hạn. `python scripts/m08_reveal_integration.py` 4/4 (32,269 s). `python scripts/integration_db.py -k test_m07_export_scope_revocation_trash_and_restore -k test_m05_event_trash_restore -k test_m05_sealed_capsule -k test_m02_media_trash_source_lifecycle` 4/4 (63,305 s).
+- `npm run lint`, `npm run typecheck`, `npm run build` PASS. `npm test -- --maxWorkers=4` 403/403 (9,32 s), `npm run test:requirements` 18/18 (1,239 s). `python scripts/m08_browser_tests.py` lần đầu 8 đạt, 2 lỗi (1,3 phút) do vượt hạn mức ghi ở W sau khi thêm Restore lần hai. Giữ nguyên W và giới hạn, tách ca mất phản hồi sang recovery.spec.ts với cặp synthetic riêng. Lượt cuối DB mới 12/12 (50,4 s), Playwright M05 như 11.09 đạt 4/4 (25,7 s), trên desktop và mobile. Không lỗi hoặc bỏ qua.
+- Codex tự kiểm. Chờ review độc lập, 9 task và REV-0084–0090 còn mở. Quality #796 đang chạy cho 11.12, bước Calendar và M08 đã đạt trên SHA đó. Tiếp theo làm rõ phạm vi khôi phục trong ứng dụng và kiểm tra phục hồi hệ thống.
+
+## 11.15 · Khôi phục đúng phạm vi và báo kết quả thực tế
+
+Source `b552a25b468d1c727ca189e3ae79b05394c22c56` · Kiểm tra diff và audit_repository không có phát hiện. Đã push fast-forward và xác minh HEAD trùng origin/master.
+
+- OS-JE9PG5 · D28, AC-83,85, EX-47, QA-15,20. 0403 giới hạn bản sao lưu trong ứng dụng theo chủ sở hữu và phạm vi được chọn, bỏ mục đã xóa. Lưu tham chiếu và trạng thái đối chiếu, không thêm bản nội dung, tệp hay grant. Không suy diễn phạm vi chia sẻ của v1. Chưa thay đổi chính sách lưu bản cũ. Khôi phục mục còn hạn theo trạng thái hiện hành, không tua ngược nội dung, quyền hay lịch. Báo số thực tế, lệnh đã xử lý và trường hợp không có mục phù hợp.
+- Nâng DB 1101 lên 0403. `python scripts/m08_workspace_integration.py -k test_d_trash` 1/1 (13,280 s). `-k test_j_backup` ban đầu lỗi do đối chiếu với nháp v3 (9,477 s). Trigger guard_time_capsule_snapshot tăng phiên bản khi Seal. Kiểm tra v4 và so sánh trực tiếp với dữ liệu gốc, 1/1 (11,903 s), bổ sung v1 và hết hạn, 1/1 (13,052 s). `python scripts/m08_reveal_integration.py` 4/4 (29,144 s).
+- `npm run lint`, `npm run typecheck`, `npm run build` PASS. `npm test -- --maxWorkers=4` 403/403 (9,77 s), `npm run test:requirements` 18/18 (1,227 s). `python scripts/m08_browser_tests.py` DB mới 12/12 (52,5 s) gồm mất phản hồi khi Restore và thử lại. Playwright M05 như 11.09 đạt 4/4 (27,6 s) desktop và mobile. `python scripts/m08_workspace_integration.py` 18/18 (162,126 s) trước hai kiểm tra bổ sung chạy riêng ở K. Lượt cuối không lỗi hoặc bỏ qua.
+- Codex tự kiểm, chờ review độc lập. Còn 9 task và REV-0084–0090. Quality #796 cho 11.12 còn chờ kết quả chung. Tiếp theo diễn tập phục hồi hệ thống từ gói PostgreSQL và tệp private.
+
+## 11.16 · Phục hồi PostgreSQL và kho tệp riêng sau sự cố
+
+- OS-JE9PG5 · D28, AC-81,83, QA-15, §11.2. Tách phần cô lập dùng chung với diễn tập M01. M08 dùng hai DB mới và bucket riêng, giữ khóa và gói trong bộ nhớ, thử gói hỏng, gỡ nguồn, phục hồi đích chưa tồn tại, chặn ghi đè. Đối chiếu SHA-256 từng bảng và tệp, lịch sử migration, trạng thái trước và sau khôi phục. Không kết luận về thời hạn lưu, RPO/RTO sản xuất hay E2EE.
+- `npm run test:recovery:artifact` 5/5 (95,523 ms). `npm run test:m08:recovery` lần đầu lỗi truy vấn trường status do hàm hộp thư trả JSON. Dùng toán tử JSON đúng hợp đồng, lượt mới PASS 6,336 s, 183 bảng, 404 migration, 2 tệp, 7 Capsule và 3 thư. Xác nhận A lưu trữ, B chưa mở, chặn sớm, đúng hạn, ngắt kết nối, thu quyền nguồn, hủy, không tạo lại quyền hay phát lại worker. Thêm bước này vào Quality sau M01.
+- `npm run lint` lần đầu lỗi một import thừa sau khi tách hàm M01. Đã bỏ import. `npm run typecheck` PASS, `npm test -- --maxWorkers=4` 403/403 (9,51 s), `npm run test:requirements` 18/18 (1,226 s), `python scripts/m08_reveal_integration.py` 4/4 (30,172 s). `python scripts/m08_workspace_integration.py` 18/18 (168,985 s).
+- Lượt cuối lint, `npm run build` PASS. `npm run test:m01:recovery` 183 bảng, 404 migration, 8 tệp, E2E 2/2 (6,7 s). `python scripts/m08_browser_tests.py` 12/12 (45,9 s) trên DB mới, Playwright M05 như 11.09 đạt 4/4 (24,4 s), desktop và mobile. Không lỗi hoặc bỏ qua.
+- Codex tự kiểm, chờ review độc lập. Còn 9 task và REV-0084–0090. Quality #796 đã PASS cho 11.12. Chờ checkpoint 11.16. Tiếp theo QA-19, xử lý riêng yêu cầu xóa cá nhân.
 
 ## Quyết định còn cần PO
 
