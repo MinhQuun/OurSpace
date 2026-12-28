@@ -200,9 +200,9 @@ test("Special Moments workspace supports shared moments, letters, sealed capsule
     expect(ids).toHaveLength(2);
     expect(ids[0]).toBe(ids[1]);
     await page.unroute(mail);
-    const inbox=(await (await partner.request.get(mail)).json()).letters;
-    expect(inbox).toContainEqual(expect.objectContaining({previous_id:letterId,opened_at:null,body:null,title:correction}));
-    expect(inbox).toHaveLength(2);
+    const letterInbox=(await (await partner.request.get(mail)).json()).letters;
+    expect(letterInbox).toContainEqual(expect.objectContaining({previous_id:letterId,opened_at:null,body:null,title:correction}));
+    expect(letterInbox).toHaveLength(2);
     expect((await db.query("SELECT count(*)::int AS n FROM app_internal.audit_events WHERE action='letter.deliver' AND resource_id IN (SELECT id FROM special_moments.love_letters WHERE previous_id=$1)", [letterId])).rows[0].n).toBe(1);
 
     // Capsule builder: draft, item, recipients, confirm, seal snapshot.
@@ -223,6 +223,7 @@ test("Special Moments workspace supports shared moments, letters, sealed capsule
     await expect(page.getByRole("button",{name:"Lưu thay đổi"})).toBeDisabled();
     await page.getByLabel("Múi giờ",{exact:true}).fill("UTC");
     await page.getByLabel("Mở lúc").fill(unlockAt.slice(0,16));
+    await page.getByLabel("Trước giờ mở").selectOption("countdown");
     await page.getByRole("button",{name:"Lưu thay đổi"}).click();
     await expect(page.getByRole("status")).toContainText("Đã cập nhật bản nháp.");
     await page.getByLabel("Nội dung mục hộp thời gian").fill(capsuleItem);
@@ -272,6 +273,25 @@ test("Special Moments workspace supports shared moments, letters, sealed capsule
       [capsuleId])).rows[0].count).toBe(1);
     expect((await (await partner.request.get(`${origin}/api/special-moments/capsules`)).json())).toEqual({ capsules: [] });
 
+    const inbox=builder+"?inbox=1";
+    const inboxBefore=await partner.request.get(inbox);
+    expect(inboxBefore.headers()["cache-control"]).toContain("no-store");
+    const countdown=(await inboxBefore.json()).cards;
+    expect(countdown).toHaveLength(1);
+    expect(Object.keys(countdown[0]).sort()).toEqual(["seconds","status","unlock_at"]);
+    expect(countdown[0].status).toBe("countdown");
+    expect(countdown[0].seconds).toBeGreaterThan(0);
+    await partnerPage.clock.setFixedTime(new Date("2100-01-01T00:00:00Z"));
+    const gallery=async()=>{
+      await partnerPage.goto("/special-moments");
+      await partnerPage.getByRole("button",{name:"Hộp thời gian",exact:true}).click();
+      await partnerPage.getByRole("button",{name:"Đã nhận",exact:true}).press("Enter");
+    };
+    await gallery();
+    await expect(partnerPage.getByRole("heading",{name:"Hộp đang đếm ngược"})).toBeVisible();
+    await expect(partnerPage.getByText(/^Còn .*:/)).toBeVisible();
+    await expect(partnerPage.getByText(capsuleTitle,{exact:true})).toHaveCount(0);
+    await expect(partnerPage.locator('a[href*="/special-moments/capsules/"]')).toHaveCount(0);
     const notices=async()=>{
       const response=await partner.request.get(origin+"/api/notifications/list?limit=50");
       expect(response.status()).toBe(200);
@@ -288,7 +308,9 @@ test("Special Moments workspace supports shared moments, letters, sealed capsule
     await notify();
     expect(await notices()).toEqual([]);
     expect((await (await partner.request.get(`${origin}/api/special-moments/capsules`)).json())).toEqual({ capsules: [] });
-    await partnerPage.clock.setFixedTime(new Date("2100-01-01T00:00:00Z"));
+    expect(await (await partner.request.get(inbox)).json()).toEqual({cards:[]});
+    await partnerPage.getByRole("button",{name:"Kiểm tra lại",exact:true}).click();
+    await expect(partnerPage.getByText("Chưa có hộp nào trong mục này.")).toBeVisible();
     await partnerPage.goto(`/special-moments/capsules/${capsuleId}`);
     await expect(partnerPage.getByRole("heading", { name: "Khoảnh khắc hiện không khả dụng" })).toBeVisible();
 
@@ -340,6 +362,23 @@ test("Special Moments workspace supports shared moments, letters, sealed capsule
     await partnerPage.locator('a[href="/special-moments/capsules/'+capsuleId+'"]').click();
     await expect(partnerPage.getByRole("button", { name: "Mở hộp thời gian" })).toBeVisible();
     expect((await (await partner.request.get(origin+"/api/special-moments/capsules/"+capsuleId)).json()).capsule.opened).toBe(false);
+    const openingUrl=origin+"/api/special-moments/capsules/"+capsuleId;
+    const isOpened=async()=> (await (await partner.request.get(openingUrl)).json()).capsule.opened;
+    for(const interrupted of ["prepare","open"]){
+      await partnerPage.route(openingUrl,async route=>{
+        if(route.request().method()!=="POST"||route.request().postDataJSON().action!==interrupted)
+          return route.continue();
+        const result=await route.fetch();
+        expect(result.ok(),await result.text()).toBeTruthy();
+        await route.abort("connectionreset");
+      });
+      await partnerPage.getByRole("button", { name: "Mở hộp thời gian" }).click();
+      await expect(partnerPage.getByRole("heading",{name:"Chưa tải được nội dung"})).toBeVisible();
+      await expect(partnerPage.getByText(capsuleItem,{exact:true})).toHaveCount(0);
+      expect(await isOpened()).toBe(interrupted==="open");
+      await partnerPage.unroute(openingUrl);
+      await partnerPage.getByRole("button",{name:"Thử tải lại"}).click();
+    }
     await partnerPage.getByRole("button", { name: "Mở hộp thời gian" }).click();
     await expect(partnerPage.getByRole("heading", { name: capsuleTitle })).toBeVisible();
     await expect(partnerPage.getByText(capsuleItem, { exact: true })).toBeVisible();
@@ -361,6 +400,15 @@ test("Special Moments workspace supports shared moments, letters, sealed capsule
     expect(await replayOpen.json()).toMatchObject({ opened: true, title: capsuleTitle });
     expect((await db.query("SELECT count(*)::int AS count FROM app_internal.audit_events WHERE action='capsule.open' AND resource_id=$1",
       [capsuleId])).rows[0].count).toBe(2);
+
+    await gallery();
+    await partnerPage.getByRole("button",{name:"Đã mở",exact:true}).click();
+    await expect(partnerPage.getByRole("heading",{name:capsuleTitle})).toBeVisible();
+    await partnerPage.getByRole("button",{name:"Lưu trữ cho riêng tôi"}).click();
+    await expect(partnerPage.getByText("Chưa có hộp nào trong mục này.")).toBeVisible();
+    await partnerPage.getByRole("button",{name:"Đã lưu trữ",exact:true}).click();
+    await expect(partnerPage.getByRole("link",{name:"Xem lại hộp"})).toHaveAttribute("href","/special-moments/capsules/"+capsuleId);
+    expect((await (await context.request.get(inbox)).json()).cards).toMatchObject([{id:capsuleId,status:"opened"}]);
 
     // Trash/Restore and Export/Backup workspace panels.
     await page.reload();

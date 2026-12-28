@@ -1,4 +1,9 @@
 import Image from "next/image";
+import {
+  CapsuleFilters,
+  CapsuleInbox,
+  type CapsuleView,
+} from "./capsule-inbox";
 import { useState } from "react";
 import { DeliveryFields, useDeliveryTime } from "./delivery-fields";
 import {
@@ -111,7 +116,7 @@ function Settings({
           onChange={(e) => setMode(e.target.value)}
         >
           <option value="secret">Bí mật</option>
-          <option value="countdown">Hiện đếm ngược</option>
+          <option value="countdown">Hiện đếm ngược và giờ mở (UTC)</option>
         </select>
       </label>
       {!draft && workspace.anniversaries.length > 0 && (
@@ -648,6 +653,7 @@ export function CapsulesPanel({
   openCapsule,
   close,
 }: Props) {
+  const [view, setView] = useState<CapsuleView>("own");
   const command = useCommand();
   const manage = (id: string) => void act(() => openCapsule(id), "");
   const save: Save = (data, message) =>
@@ -666,89 +672,127 @@ export function CapsulesPanel({
       await openCapsule(String(id));
     }, message);
   return (
-    <fieldset
-      disabled={busy}
-      className="grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
-    >
-      <section className={panel}>
-        <h2 className="font-semibold">Hộp của bạn</h2>
-        <button className={button} onClick={close}>
-          Soạn hộp mới
-        </button>
-        {!capsules.length && <p>Bạn chưa có hộp thời gian.</p>}
-        {capsules.map((c) => (
-          <article key={String(c.id)} className="space-y-2 border-t py-3">
-            <h3 className="break-words font-medium">{String(c.title)}</h3>
-            <p className="text-sm">
-              {c.state === "draft"
-                ? "Bản nháp"
-                : c.state === "sealed"
-                  ? "Đã niêm phong"
-                  : String(c.state)}{" "}
-              · v{String(c.version)}
-            </p>
-            <button className={button} onClick={() => manage(String(c.id))}>
-              Quản lý
+    <>
+      <CapsuleFilters
+        view={view}
+        select={(value) => {
+          if (view === "cancel" && value === "own") {
+            void act(async () => {
+              if (capsule?.state === "sealed") close();
+            }, "");
+          }
+          setView(value);
+        }}
+      />
+      {view !== "own" && <CapsuleInbox key={view} view={view} />}
+      <div hidden={view !== "own"}>
+        <fieldset
+          disabled={busy}
+          className="grid min-w-0 items-start gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
+        >
+          <section className={panel}>
+            <h2 className="font-semibold">Hộp của bạn</h2>
+            <button className={button} onClick={close}>
+              Soạn hộp mới
             </button>
-          </article>
-        ))}
-        <a className="block underline" href="/calendar/month">
-          Xem các hộp đến hạn trong lịch
-        </a>
-      </section>
-      <section
-        className={panel}
-        key={
-          capsule ? String(capsule.id) + ":" + String(capsule.version) : "new"
-        }
-      >
-        {!capsule ? (
-          <>
-            <h2 className="font-semibold">Soạn hộp thời gian</h2>
-            {workspace.partner ? (
-              <Settings draft={null} workspace={workspace} save={save} />
-            ) : (
-              <p>Ghép đôi để bắt đầu soạn.</p>
-            )}
-          </>
-        ) : (
-          <>
-            <h2 className="break-words font-semibold">
-              {String(capsule.title)} ({String(capsule.state)}, v
-              {String(capsule.version)})
-            </h2>
-            <p>
-              {capsule.reveal_mode === "countdown"
-                ? "Hiện đếm ngược"
-                : "Bí mật"}{" "}
-              ·{" "}
-              {capsule.unlock_at && capsule.timezone
-                ? new Date(String(capsule.unlock_at)).toLocaleString("vi-VN", {
-                    timeZone: String(capsule.timezone),
-                  }) +
-                  " " +
-                  String(capsule.timezone)
-                : "Chưa chọn giờ mở"}
-            </p>
-            {capsule.state === "draft" || capsule.state === "ready" ? (
+            {!capsules.length && <p>Bạn chưa có hộp thời gian.</p>}
+            {capsules.map((c) => (
+              <article key={String(c.id)} className="space-y-2 border-t py-3">
+                <h3 className="break-words font-medium">{String(c.title)}</h3>
+                <p className="text-sm">
+                  {c.state === "draft"
+                    ? "Bản nháp"
+                    : c.state === "sealed"
+                      ? "Đã niêm phong"
+                      : c.state === "cancelled"
+                        ? "Đã hủy"
+                        : c.state === "revoked"
+                          ? "Đã thu hồi"
+                          : String(c.state)}{" "}
+                  · v{String(c.version)}
+                </p>
+                <button className={button} onClick={() => manage(String(c.id))}>
+                  Quản lý
+                </button>
+              </article>
+            ))}
+            <a className="block underline" href="/calendar/month">
+              Xem các hộp đến hạn trong lịch
+            </a>
+          </section>
+          <section
+            className={panel}
+            key={
+              capsule
+                ? String(capsule.id) + ":" + String(capsule.version)
+                : "new"
+            }
+          >
+            {!capsule ? (
               <>
-                <Cover draft={capsule} save={save} />
-                <Settings draft={capsule} workspace={workspace} save={save} />
-                <Items draft={capsule} save={save} act={act} />
-                <Participants
-                  draft={capsule}
-                  workspace={workspace}
-                  save={save}
-                  act={act}
-                  refresh={() => manage(String(capsule.id))}
-                />
+                <h2 className="font-semibold">Soạn hộp thời gian</h2>
+                {workspace.partner ? (
+                  <Settings draft={null} workspace={workspace} save={save} />
+                ) : (
+                  <p>Ghép đôi để bắt đầu soạn.</p>
+                )}
               </>
             ) : (
-              <p>Chỉ người nhận còn quyền mới có thể mở khi đến hạn.</p>
+              <>
+                <h2 className="break-words font-semibold">
+                  {String(capsule.title)} (
+                  {capsule.cancelled_at
+                    ? "Đã hủy"
+                    : capsule.revoked_at
+                      ? "Đã thu hồi"
+                      : String(capsule.state)}
+                  , v{String(capsule.version)})
+                </h2>
+                <p>
+                  {capsule.reveal_mode === "countdown"
+                    ? "Hiện đếm ngược"
+                    : "Bí mật"}{" "}
+                  ·{" "}
+                  {capsule.unlock_at && capsule.timezone
+                    ? new Date(String(capsule.unlock_at)).toLocaleString(
+                        "vi-VN",
+                        {
+                          timeZone: String(capsule.timezone),
+                        },
+                      ) +
+                      " " +
+                      String(capsule.timezone)
+                    : "Chưa chọn giờ mở"}
+                </p>
+                {capsule.state === "draft" || capsule.state === "ready" ? (
+                  <>
+                    <Cover draft={capsule} save={save} />
+                    <Settings
+                      draft={capsule}
+                      workspace={workspace}
+                      save={save}
+                    />
+                    <Items draft={capsule} save={save} act={act} />
+                    <Participants
+                      draft={capsule}
+                      workspace={workspace}
+                      save={save}
+                      act={act}
+                      refresh={() => manage(String(capsule.id))}
+                    />
+                  </>
+                ) : (
+                  <p>
+                    {capsule.cancelled_at || capsule.revoked_at
+                      ? "Hộp này sẽ không mở khi đến hạn."
+                      : "Chỉ người nhận còn quyền mới có thể mở khi đến hạn."}
+                  </p>
+                )}
+              </>
             )}
-          </>
-        )}
-      </section>
-    </fieldset>
+          </section>
+        </fieldset>
+      </div>
+    </>
   );
 }

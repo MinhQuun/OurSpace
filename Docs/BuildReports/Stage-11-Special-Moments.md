@@ -103,11 +103,38 @@ Source `687f7a0866c13b9742a5e3e8ca1f36ed88c3ac6a` · Kiểm tra diff và audit_r
 
 ## 11.09 · Lịch mở và thông báo Capsule theo từng người nhận
 
+Source `d80b3edb97f4beb59171f7b962769da35c38e846` · Kiểm tra diff và audit_repository không có phát hiện. Đã push fast-forward và xác minh HEAD trùng origin/master.
+
 - OS-T77RKF, OS-03C1EG · D19–24, AC-50,60–64,73, QA-13–14, SM-18. 0394–95 tạo `capsule.due` trong giao dịch Seal. Worker kiểm tra Space, phiên bản, quyền, trạng thái mở, tùy chọn nhận tin. M10 kiểm tra lại khi đọc và đếm. Lỗi thông báo không ngăn người nhận mở đúng hạn. Không cấp thêm quyền đọc nguồn. Sau Reconnect, chỉ ghi lại lịch khi đủ đồng thuận cho chính hộp đó.
 - DB 1101 nâng cấp 0395. `python scripts/m08_workspace_integration.py -k test_f_ -k test_z_` 2/2 (50,056 s), lỗi ghi lịch rollback toàn bộ Seal, thử lỗi ghi thông báo rồi hai worker, Cancel/Open và revoke/Open. `-k test_g_capsule` 1/1 (10,931 s), −1 µs, đúng giờ, +1 µs, Frozen, 30 ngày, Archived và Closed. `python scripts/m08_workspace_integration.py` 14/14 (201,549 s) trên DB mới, chạy trước khi thêm riêng ca G.
 - `python scripts/m08_reveal_integration.py` 4/4 (37,552 s). `python scripts/integration_db.py -k test_notification_list_and_count_hide_unreadable_sources -k test_m05_sealed_capsule -k test_m05_cross_module` 3/3 (75,035 s). `npm run lint`, `npm run typecheck`, `npm run build` PASS. `npm test -- --maxWorkers=4` 403/403 (16,36 s).
 - `python scripts/m08_browser_tests.py` 8/8 (56,5 s, DB mới). Mở từ thông báo M10 chưa ghi nhận Opened. `npx playwright test --config playwright.media.config.ts e2e/couple-calendar/contracts.spec.ts e2e/couple-calendar/capsule.spec.ts --project=desktop --project=mobile` 4/4 (32,1 s). Hai loại thiết bị, 0 lỗi và 0 bỏ qua.
 - Codex tự kiểm, chưa có review độc lập. 9 task và REV-0084–0089 còn mở. Quality #795 cho 11.06. Tiếp theo kiểm tra tệp khi mở, Countdown, quyền hủy trên Space mới và lưu trữ riêng.
+
+## 11.10 · Kiểm tra tệp khi mở và thử lại an toàn
+
+Source `eda1acf2296db53a11d97db590dfa360b501d44c` · Kiểm tra diff và audit_repository không có phát hiện. Đã push fast-forward và xác minh HEAD trùng origin/master.
+
+- OS-T77RKF · D23, AC-60–63, SM-17, QA-20. Migration 0396 tách prepare và open, kiểm tra quyền, giờ máy chủ, dữ liệu Storage và quyền nguồn ở mỗi bước. Giao diện chỉ xác nhận sau khi đã nhận dữ liệu, xóa nội dung khi ẩn tab và kiểm tra lại khi quay về. M05 vẫn hỗ trợ lệnh mở trực tiếp có xác nhận. Mất phản hồi sau khi máy chủ đã xác nhận mở vẫn giữ Opened.
+- DB 1101 nâng cấp 0396. `python scripts/m08_workspace_integration.py` 15/15 (138,572 s), `python scripts/m08_reveal_integration.py` 4/4 (32,770 s). `python scripts/integration_db.py -k test_notification_list_and_count_hide_unreadable_sources -k test_m05_sealed_capsule -k test_m05_cross_module -k test_m06_board_acl_evidence_and_reveal` 4/4 (77,544 s).
+- `npm run lint`, `npm run typecheck`, `npm run build` PASS. `npm test -- --maxWorkers=4` 403/403 (10,50 s), `npm run test:requirements` 18/18 (1,112 s). `python scripts/m08_browser_tests.py` DB mới 8/8 (41,7 s). Playwright M05 như 11.09 đạt 4/4 (27,2 s), cả desktop và mobile. Không lỗi hoặc bỏ qua.
+- Codex tự kiểm. Còn review độc lập, 9 task và REV-0084–0089. Quality #795 cho 11.06. Tiếp theo làm Gallery, Countdown, lưu trữ riêng và xác nhận hủy theo Space.
+
+## 11.11 · Hộp đã nhận, đếm ngược và lưu trữ cá nhân
+
+Source `b5966532922948f937e59f6c52961e9046d5f1d4` · Kiểm tra diff và audit_repository không có phát hiện. Đã push fast-forward và xác minh HEAD trùng origin/master.
+
+- OS-T77RKF #1 · D15, D22–23, SM-13,16–17, AC-53–55,62,65, QA-11,13. Gallery lọc theo vai trò và trạng thái riêng. Countdown do tác giả chọn chỉ trả trạng thái, thời điểm mở và số giây. Chuyển đồng hồ thiết bị đến năm 2100 vẫn không có liên kết mở. Lưu trữ không xóa hộp, không tác động người kia và không làm thay đổi phiên bản Seal.
+- DB 1101 nâng cấp 0397–98. Lần đầu H lỗi với tài khoản ngoài cặp (7,866 s), bổ sung kiểm tra người nhận trước khi khóa để thống nhất lỗi. Lượt 16 ca đầu 15 đạt, 1 lỗi do số giây thay đổi (138,895 s). Cố định giờ DB thử nghiệm, giữ phép so sánh đầy đủ. `python scripts/m08_workspace_integration.py -k test_h_inbox` 1/1 (14,116 s), toàn bộ script 16/16 (144,183 s). `python scripts/m08_reveal_integration.py` 4/4 (26,033 s). Lệnh integration_db như 11.10 đạt 4/4 (88,901 s).
+- Build phát hiện biến trùng trong E2E. Sau sửa, `npm run lint`, `npm run typecheck`, `npm run build` PASS. `npm test -- --maxWorkers=4` 403/403 (9,50 s), `npm run test:requirements` 18/18 (1,338 s). `python scripts/m08_browser_tests.py` DB mới 8/8 (44,9 s), Playwright M05 như 11.09 đạt 4/4 (27,1 s), desktop và mobile. Lượt cuối không lỗi, không bỏ qua.
+- Codex tự kiểm, còn review độc lập, 9 task và REV-0084–0089. Quality #795 cho 11.06. Tiếp theo ràng buộc phiếu hủy với Space và phiên bản đã niêm phong.
+
+## 11.12 · Hủy hộp chung theo đồng thuận hiện hành
+
+- OS-T77RKF, OS-03C1EG · D19, AC-64, UC-20. Migration 0399–0400. Tác giả có thể đề nghị hủy hoặc rút đề nghị. Đồng tác giả đã ký đúng bản niêm phong có thể từ chối hoặc đồng ý. Kiểm tra mã đề nghị, phiên bản và Space ngay trong giao dịch. Không chấp nhận phiếu cũ sau Reconnect. Khi thiếu đồng thuận, giữ hộp và lịch. OP-02 chưa có ngoại lệ.
+- Nâng cấp DB 1101 và thử migration mới. `python scripts/m08_workspace_integration.py -k test_z_` 1/1 (24,473 s), cả script 16/16 (171,875 s). `python scripts/m08_reveal_integration.py` 4/4 (31,020 s). integration_db như 11.10 đạt 4/4 (96,106 s). Playwright M05 như 11.09 đạt 4/4 (30,4 s).
+- `npm run lint`, `npm run typecheck`, `npm run build` PASS. `npm test -- --maxWorkers=4` 403/403 (10,34 s), `npm run test:requirements` 18/18 (1,423 s). Lượt `python scripts/m08_browser_tests.py` ban đầu đạt 8/8 (42,8 s) nhưng thiếu spec mới do testMatch liệt kê tên cũ. Đổi bộ lọc Playwright cho cả hai thiết bị, `--list` nhận 10 ca từ 5 tệp. Chạy lại trên DB mới đạt 10/10 (43,2 s), 5 desktop, 5 mobile, không lỗi hoặc bỏ qua.
+- Codex tự kiểm, chờ review độc lập. Còn 9 task và REV-0084–0089. Quality #795 chỉ đến 11.06. Kiểm tra Quality trên SHA mới sau push. Mốc tiếp theo là quyền xuất tệp và lịch sử.
 
 ## Quyết định còn cần PO
 

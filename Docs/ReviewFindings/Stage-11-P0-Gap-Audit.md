@@ -13,8 +13,8 @@ SQL trong `db/migrations`, hàm trong `app_internal`, API dưới `/api/special-
 | 3 | OS-3J6RZ6 | 0370,0375,0377–78,0382–84 | m08_compose, m08_mailbox, m08_schedule_letter, m08_run_letters, m08_letter_notices, m08_read_mail, m08_change_link | letters, sources | 08–10,18 | B1–4, E, T, W, L | Review ACL, giao và D35 |
 | 4 | OS-AZA7YD | 0321,0327,0368,0377–78,0381,0385–88 | m08_plan_surprise, m08_surprise_page, m08_reveal_due, m08_run_surprises | surprises | 11–12 | R, R2, A3, L, z | Kiểm tra kênh gián tiếp và review |
 | 5 | OS-MVDM0F | 0368,0371,0373,0376,0378,0389–94 | m08_change_capsule, m08_capsule_layout, m08_review_capsule, m08_seal_verified, m08_capsule_plan | capsule-builder | 14–15 | c + C2 + C3 + C4 + W | Kiểm tra khôi phục, review |
-| 6 | OS-T77RKF | 0322,0371,0373,0376,0394–95 | available_time_capsules, act_on_time_capsule, m08_open_asset, m08_schedule_capsule, m08_capsule_notices | capsules, notifications/list, count | 13,16–18 | c + capsule + C3 + F + W | Countdown, mở thiếu tệp, giao diện hủy và review |
-| 7 | OS-03C1EG | 0368,0371,0373,0386,0394–95 | m08_pending_resume, m08_resume_item | reconnect | 18,20 | z + G + W | Đồng thuận hủy trên Space mới, M09 Opened và quyền hiện hành |
+| 6 | OS-T77RKF | 0322,0371,0373,0376,0394–0400 | m08_decide_cancellation, m08_capsule_inbox, m08_archive_capsule, available_time_capsules, m08_open_plan, m08_checked_capsule, m08_open_asset, m08_schedule_capsule, m08_capsule_notices | capsule-builder, capsules, notifications/list, count | 13,16–18 | c + capsule + C3 + F + H + W + snapshot + J | OP-02 và review |
+| 7 | OS-03C1EG | 0368,0371,0373,0386,0394–95,0399 | m08_pending_resume, m08_resume_item, m08_cancellation_cards | reconnect, capsule-builder | 18,20 | z + G + W + J | M09 Opened và quyền hiện hành |
 | 8 | OS-JE9PG5 | 0372,0374,0378 | m08_read_export, m08_restore_backup | trash, export, backup | 20 | d | Kiểm quyền giao tệp, phục hồi thực, chính sách xóa |
 | 9 | OS-BKCN70 | 0368–78 | SpecialMomentsWorkspace | workspace | 01–20 | tất cả | Offline, retry, hai thiết bị, review độc lập và Quality |
 
@@ -56,6 +56,18 @@ C4 · test_c_layout_and_review_follow_the_exact_revision kiểm tra hai vị tr�
 
 F · test_f_capsule_due_boundary_notices_and_races. Ép lỗi outbox khi Seal và lỗi chèn thông báo sau hạn. Thử lại với hai worker, Cancel/Open đồng thời đúng giờ, Revoke/Open, kiểm tra số đếm, bí mật, quyền từng người và URL. G · test_g_capsule_disconnect_boundary_and_closed_space. Tách ba giao dịch ngắt kết nối trước, đúng và sau hạn 1 µs, thử Frozen, 30 ngày, Archived và Closed. z và W đối chiếu Space mới, consent theo mục và thông báo M10. W mở từ liên kết thông báo mà chưa ghi Opened rồi chủ động mở.
 
+### Bằng chứng 11.10
+
+0396 và capsule-detail kiểm tra tệp thật, tách nhận dữ liệu khỏi xác nhận mở. W ngắt kết nối sau từng phản hồi prepare/open rồi thử lại. snapshot gỡ tạm video synthetic trong Storage, xác minh từ chối cả hai thao tác, phục hồi tệp và mở lại. Trạng thái và byte chỉ cấp theo quyền hiện hành. Còn kiểm tra khôi phục từ backup riêng ở G8.
+
+### Bằng chứng 11.11
+
+H · test_h_inbox_metadata_and_personal_archive. So sánh toàn bộ danh sách khi thêm Secret trước giờ mở, kiểm tra ba trường cho Countdown, người ngoài cặp và lưu trữ độc lập A/B. W · bật Countdown trong Builder, chuyển giờ thiết bị tới năm 2100, không có liên kết mở, mất quyền khi Frozen, kiểm tra lại và lưu trữ riêng sau khi kết nối lại và mở. snapshot · Secret không xuất hiện kể cả khi người nhận từng cộng tác soạn hộp.
+
+### Bằng chứng 11.12
+
+J · cancellation.spec.ts. Hai phiên đăng nhập, bàn phím, giữ hộp sau phản đối, đề nghị mới, mất phản hồi khi chấp thuận, một audit hủy, không thông báo hay mở từ job cũ. z kiểm tra phiếu khác Space, khác phiên bản, đề nghị đã bị từ chối và phát lại lệnh. OP-02 chưa có ngoại lệ được duyệt. Không hủy khi thiếu đồng thuận và không coi hủy là xóa toàn diện.
+
 ## Ma trận từng yêu cầu
 
 | Mã | Phạm vi theo BRD | G | Trạng thái |
@@ -82,11 +94,11 @@ F · test_f_capsule_due_boundary_notices_and_races. Ép lỗi outbox khi Seal v�
 | D12 | Capsule content | 5 | PARTIAL · C2, C3, W |
 | D13 | Unlock time | 5 | PARTIAL · C2, C3, W |
 | D14 | Recipients | 5 | PARTIAL · C2, C3, W |
-| D15 | Reveal mode | 5 | PARTIAL · C2, C3, W |
+| D15 | Reveal mode | 5 | PARTIAL · C2, C3, H, W |
 | D16 | Seal immutable | 5 | PARTIAL · C2, C3, W |
 | D17 | Creator read sealed? | 6 | OPEN |
 | D18 | Sealed snapshot | 5 | PARTIAL · C2, C3, W |
-| D19 | Cancel sealed capsule | 6 | PARTIAL · F, W |
+| D19 | Cancel sealed capsule | 6 | PARTIAL · F, z, W, J |
 | D20 | Open early | 6 | PARTIAL · F, W |
 | D21 | Collaborative seal | 5 | PARTIAL · C2, C3, C4 |
 | D22 | Trusted time | 6 | PARTIAL · F, W |
@@ -110,14 +122,14 @@ F · test_f_capsule_due_boundary_notices_and_races. Ép lỗi outbox khi Seal v�
 | SM-10 | Letter Reader | 3 | PARTIAL · B2, W, L |
 | SM-11 | Surprises | 4 | PARTIAL · R, R2 |
 | SM-12 | Surprise Editor | 4 | PARTIAL · R, R2 |
-| SM-13 | Time Capsules Gallery | 6 | OPEN |
+| SM-13 | Time Capsules Gallery | 6 | PARTIAL · H, W, snapshot |
 | SM-14 | Capsule Builder | 5 | PARTIAL · C2, C3, W, C4 |
 | SM-15 | Capsule Sealing | 5 | PARTIAL · C2, C3, W, C4 |
-| SM-16 | Locked Capsule View | 6 | OPEN |
-| SM-17 | Capsule Opening | 6 | OPEN |
+| SM-16 | Locked Capsule View | 6 | PARTIAL · H, W, snapshot, J |
+| SM-17 | Capsule Opening | 6 | PARTIAL · H, W, snapshot |
 | SM-18 | Notifications & Scheduled Content | 6 | PARTIAL · F, W |
 | SM-19 | Search, Filters & Collections | 1 | PARTIAL · W |
-| SM-20 | Permissions, History, Trash & Export | 8 | OPEN |
+| SM-20 | Permissions, History, Trash & Export | 8 | PARTIAL · d, W, J · còn phục hồi và lịch sử |
 | BR-M08-01 | Moment là nội dung độc lập, không bắt buộc gắn Event hay Trip. | 1 | PARTIAL · A1, S |
 | BR-M08-02 | Ngày xảy ra Moment có thể khác ngày tạo bản ghi. | 1 | PARTIAL · A1, S |
 | BR-M08-03 | Timeline sắp xếp theo ngày xảy ra, có thứ tự ổn định khi nhiều Moment cùng ngày. | 1 | PARTIAL · S |
@@ -153,21 +165,21 @@ F · test_f_capsule_due_boundary_notices_and_races. Ép lỗi outbox khi Seal v�
 | BR-M08-33 | Surprise Secret không lộ qua số lượng, search, recent activity, deep link. | 4 | PARTIAL · R, R2 |
 | BR-M08-34 | Capsule Draft có thể sửa; Capsule Sealed không sửa trực tiếp nội dung/lịch mở. | 5 | PARTIAL · C2, C3, W |
 | BR-M08-35 | Seal phải hoàn tất lưu và khóa nhất quán trước khi chuyển trạng thái thành công. | 5 | PARTIAL · C2, C3, W |
-| BR-M08-36 | Nội dung Capsule Sealed không được đọc trước giờ mở qua quyền/giao diện thông thường. | 6 | PARTIAL · W |
+| BR-M08-36 | Nội dung Capsule Sealed không được đọc trước giờ mở qua quyền/giao diện thông thường. | 6 | PARTIAL · snapshot, W |
 | BR-M08-37 | Recipient và unlock timestamp phải được xác định hợp lệ trước khi Seal. | 5 | PARTIAL · C2, C3, W |
 | BR-M08-38 | Quyền unlock dựa vào thời gian hệ thống đáng tin cậy và timezone xác định. | 5 | PARTIAL · C2, C3, W |
-| BR-M08-39 | Chỉnh giờ thiết bị không làm mở Capsule sớm. | 6 | PARTIAL · W |
+| BR-M08-39 | Chỉnh giờ thiết bị không làm mở Capsule sớm. | 6 | PARTIAL · snapshot, W |
 | BR-M08-40 | Đến giờ chỉ trao quyền mở, không auto mark Opened. | 6 | PARTIAL · F, W |
-| BR-M08-41 | Mỗi recipient có trạng thái mở riêng khi Capsule dành cho cả hai. | 6 | PARTIAL · F, W |
+| BR-M08-41 | Mỗi recipient có trạng thái mở riêng khi Capsule dành cho cả hai. | 6 | PARTIAL · F, H, W |
 | BR-M08-42 | Snapshot nội dung khi Seal ổn định theo chính sách lưu trữ đã duyệt. | 5 | PARTIAL · C3 |
 | BR-M08-43 | Chỉnh nguồn ảnh/Diary không âm thầm sửa Capsule đã khóa. | 5 | PARTIAL · C3 |
 | BR-M08-44 | Yêu cầu xóa nguồn phải có xử lý bản Snapshot rõ ràng và đúng quyền. | 8 | OPEN |
-| BR-M08-45 | Hủy Capsule ngăn mọi tác vụ reveal/open/notification tương lai không còn hợp lệ. | 6 | PARTIAL · F, W |
+| BR-M08-45 | Hủy Capsule ngăn mọi tác vụ reveal/open/notification tương lai không còn hợp lệ. | 6 | PARTIAL · F, z, W, J |
 | BR-M08-46 | Lỗi tải state không được tự mở khóa Capsule. | 6 | OPEN |
 | BR-M08-47 | Deep link/Search/Export/Preview không vượt trạng thái Sealed. | 6 | OPEN |
 | BR-M08-48 | Kiểm tra quyền unlock lại tại yêu cầu truy cập, không chỉ lúc tải danh sách. | 6 | PARTIAL · F, W |
-| BR-M08-49 | Người nhận offline có thể mở muộn hơn unlock time, không bị coi lỗi hoặc hết hạn. | 6 | OPEN |
-| BR-M08-50 | Không tự xóa Capsule sau lần mở nếu không có yêu cầu. | 6 | OPEN |
+| BR-M08-49 | Người nhận offline có thể mở muộn hơn unlock time, không bị coi lỗi hoặc hết hạn. | 6 | PARTIAL · F, H, W |
+| BR-M08-50 | Không tự xóa Capsule sau lần mở nếu không có yêu cầu. | 6 | PARTIAL · H, W |
 | BR-M08-51 | Notification không được là điều kiện duy nhất quyết định Delivered hoặc Unlock Eligible. | 6 | PARTIAL · F, W |
 | BR-M08-52 | Scheduled actions phải idempotent: không tạo delivery/open duplicate. | 3 | PARTIAL · E, F |
 | BR-M08-53 | Thư hẹn và Capsule hợp lệ phải tiếp tục đến hạn dù tác giả offline. | 3 | PARTIAL · E, F |
@@ -216,10 +228,10 @@ F · test_f_capsule_due_boundary_notices_and_races. Ép lỗi outbox khi Seal v�
 | UC-M08-14 | Seal Time Capsule | 5 | PARTIAL · C2, C3, W, C4 |
 | UC-M08-15 | Seal Collaborative Capsule | 5 | PARTIAL · C2, C3, W, C4 |
 | UC-M08-16 | Unlock Eligible Capsule | 6 | PARTIAL · F, W |
-| UC-M08-17 | Open Time Capsule | 6 | OPEN |
-| UC-M08-18 | Reject Early Access | 6 | PARTIAL · F, W |
+| UC-M08-17 | Open Time Capsule | 6 | PARTIAL · H, W, snapshot |
+| UC-M08-18 | Reject Early Access | 6 | PARTIAL · F, H, W, snapshot |
 | UC-M08-19 | Update Permissions | 7 | PARTIAL · F, W |
-| UC-M08-20 | Cancel/Restore Capsule | 6 | PARTIAL · F, W |
+| UC-M08-20 | Cancel/Restore Capsule | 6 | PARTIAL · J, z · còn Restore và OP-02 |
 | UC-M08-21 | Export Accessible Memories | 8 | OPEN |
 | UC-M08-22 | Resolve Concurrent Changes | 1 | OPEN |
 | EX-M08-01 | Tạo Moment thiếu tên | 1 | OPEN |
@@ -265,7 +277,7 @@ F · test_f_capsule_due_boundary_notices_and_races. Ép lỗi outbox khi Seal v�
 | EX-M08-41 | Notification thất bại tại unlock | 6 | PARTIAL · F, W |
 | EX-M08-42 | Unlock scheduled task chạy lại | 6 | PARTIAL · F, W |
 | EX-M08-43 | A Opened, B chưa | 6 | PARTIAL · F, W |
-| EX-M08-44 | Capsule Cancelled nhưng queued task tồn tại | 6 | PARTIAL · F, W |
+| EX-M08-44 | Capsule Cancelled nhưng queued task tồn tại | 6 | PARTIAL · F, z, W, J |
 | EX-M08-45 | Restore Sealed Capsule | 8 | OPEN |
 | EX-M08-46 | Export trước unlock | 8 | OPEN |
 | EX-M08-47 | Restore từ backup | 8 | OPEN |
@@ -324,19 +336,19 @@ F · test_f_capsule_due_boundary_notices_and_races. Ép lỗi outbox khi Seal v�
 | AC-M08-50 | Seal hợp lệ | 5 | PARTIAL · C2, C3, W, F |
 | AC-M08-51 | Seal thất bại | 5 | PARTIAL · C3 |
 | AC-M08-52 | Creator xem Sealed trước giờ | 6 | PARTIAL · C3 |
-| AC-M08-53 | Recipient xem Sealed trước giờ | 6 | PARTIAL · C3 |
-| AC-M08-54 | Recipient đổi device clock | 6 | PARTIAL · C3 |
-| AC-M08-55 | Secret capsule direct URL | 6 | PARTIAL · C2, C3, W |
+| AC-M08-53 | Recipient xem Sealed trước giờ | 6 | PARTIAL · C3, H, W, snapshot |
+| AC-M08-54 | Recipient đổi device clock | 6 | PARTIAL · C3, W, snapshot |
+| AC-M08-55 | Secret capsule direct URL | 6 | PARTIAL · C2, C3, H, W, snapshot |
 | AC-M08-56 | Media nguồn sửa sau Seal | 5 | PARTIAL · C2, C3, W |
 | AC-M08-57 | Concurrent draft edits | 5 | PARTIAL · C2, C3, W |
 | AC-M08-58 | Collab Seal thiếu B approval | 5 | PARTIAL · C2, C3, W |
 | AC-M08-59 | Draft đổi giữa verify/Seal | 5 | PARTIAL · C2, C4 |
-| AC-M08-60 | Đến unlock time | 6 | PARTIAL · F, W |
+| AC-M08-60 | Đến unlock time | 6 | PARTIAL · F, W, snapshot |
 | AC-M08-61 | Offline at unlock | 6 | PARTIAL · F, W |
-| AC-M08-62 | A Opened, B not opened | 6 | PARTIAL · F, W |
-| AC-M08-63 | Retry unlock action | 6 | PARTIAL · F, W |
-| AC-M08-64 | Cancel Capsule | 6 | PARTIAL · F, W |
-| AC-M08-65 | After capsule opened | 6 | OPEN |
+| AC-M08-62 | A Opened, B not opened | 6 | PARTIAL · F, H, W |
+| AC-M08-63 | Retry unlock action | 6 | PARTIAL · F, W, snapshot |
+| AC-M08-64 | Cancel Capsule | 6 | PARTIAL · F, z, W, J · còn OP-02 |
+| AC-M08-65 | After capsule opened | 6 | PARTIAL · H, W |
 | AC-M08-66 | M05 Anniversary date changes | 2 | PARTIAL · A2, S |
 | AC-M08-67 | M05 date changes after Seal | 2 | PARTIAL · A2 |
 | AC-M08-68 | M04 Trip Completed | 2 | OPEN |
@@ -367,13 +379,13 @@ F · test_f_capsule_due_boundary_notices_and_races. Ép lỗi outbox khi Seal v�
 | QA-M08-08 | A bật Teaser chọn 1 message vô hại | 4 | PARTIAL · R, R2 |
 | QA-M08-09 | Capsule Draft không recipient/item/zone | 5 | PARTIAL · C2, C3, W |
 | QA-M08-10 | Capsule có ảnh P1, ảnh được chỉnh sửa tại M02 sau Seal | 5 | PARTIAL · snapshot · ảnh |
-| QA-M08-11 | Capsule unlock ngày tương lai; B chỉnh đồng hồ thiết bị | 6 | PARTIAL · snapshot · API |
+| QA-M08-11 | Capsule unlock ngày tương lai; B chỉnh đồng hồ thiết bị | 6 | PARTIAL · snapshot, W · giờ thiết bị 2100 |
 | QA-M08-12 | Collaborative Capsule v5 A confirm, B thêm ảnh => v6 | 5 | PARTIAL · C2, C3 · ảnh ở v6 |
-| QA-M08-13 | Capsule A+B, đến giờ A Opened, B offline | 6 | PARTIAL · c, workspace, F |
-| QA-M08-14 | Capsule Cancelled trước hạn nhưng còn queued job | 6 | PARTIAL · F, W |
+| QA-M08-13 | Capsule A+B, đến giờ A Opened, B offline | 6 | PARTIAL · c, F, H, W |
+| QA-M08-14 | Capsule Cancelled trước hạn nhưng còn queued job | 6 | PARTIAL · F, z, W, J |
 | QA-M08-15 | Restore capsule sealed từ backup | 8 | OPEN |
 | QA-M08-16 | Export của B khi Capsule Secret chưa đến hạn | 8 | PARTIAL · d · lọc export |
 | QA-M08-17 | Revoke B khi B giữ tab editor cũ | 7 | PARTIAL · A2, S |
 | QA-M08-18 | M05 Anniversary được dời sau Capsule sealed | 2 | PARTIAL · A2, S |
 | QA-M08-19 | M02 source media bị xóa/xin xóa mọi phiên bản | 8 | OPEN |
-| QA-M08-20 | Send/Seal/Unlock/Restore bị mất mạng giữa các bước | 9 | PARTIAL · W mất phản hồi Send và Seal, d, C3 · replay |
+| QA-M08-20 | Send/Seal/Unlock/Restore bị mất mạng giữa các bước | 9 | PARTIAL · W mất phản hồi Send, Seal, Unlock, d, C3 · replay |

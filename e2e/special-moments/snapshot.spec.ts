@@ -185,6 +185,9 @@ test("sealed photo keeps its M02 version and rechecks the source ACL at byte del
     await mutate("seal",seal);
     const snapshot = async () => (await db.query("SELECT sha256,original_unlock_at,manifest FROM special_moments.time_capsule_snapshots WHERE capsule_id=$1",[id])).rows;
     const before = await snapshot();
+    const secretList=await partner.request.get(builder+"?inbox=1");
+    expect(secretList.status()).toBe(200);
+    expect(await secretList.json()).toEqual({cards:[]});
     expect(before).toHaveLength(1);
     expect((await attachToPlan("capsule",id)).ok()).toBe(true);
     const privatePlan=(await (await context.request.get(plans)).json()).surprises.find((s:{id:string})=>s.id===gift);
@@ -211,6 +214,28 @@ test("sealed photo keeps its M02 version and rechecks the source ACL at byte del
     cleanup.push((await db.query("SELECT b.object_key FROM media_library.media_variants v JOIN app_internal.binary_objects b ON b.id=v.id WHERE v.media_id=$1",[mediaId])).rows[0].object_key);
     expect(await snapshot()).toEqual(before);
     await moveClock(db,"after");
+    expect((await partner.request.get(file)).status()).toBe(403);
+    const absent=await context.request.delete(storage+"/object/media",{
+      headers:storageHeaders,data:{prefixes:[videoKey]},
+    });
+    expect(absent.ok(),await absent.text()).toBeTruthy();
+    for(const action of ["prepare","open"]) {
+      const response=await partner.request.post(url,{headers,data:{action,confirmed:true}});
+      expect(response.ok()).toBe(false);
+      expect(await response.text()).not.toContain("Sealed rose");
+    }
+    const recipientStatus=async()=> (await (await partner.request.get(url)).json()).capsule.opened;
+    expect(await recipientStatus()).toBe(false);
+    expect((await partner.request.get(file)).status()).toBe(403);
+    const restored=await context.request.post(storage+"/object/media/"+videoKey,{
+      headers:{...storageHeaders,"Content-Type":"application/octet-stream"},data:video,
+    });
+    expect(restored.ok(),await restored.text()).toBeTruthy();
+    const prepared=await partner.request.post(url,{headers,data:{action:"prepare",confirmed:true}});
+    expect(prepared.status(),await prepared.text()).toBe(200);
+    expect(await prepared.text()).not.toContain(videoId);
+    expect(await prepared.text()).not.toContain(mediaId);
+    expect(await recipientStatus()).toBe(false);
     expect((await partner.request.get(file)).status()).toBe(403);
     const opened = await partner.request.post(url,{headers,data:{action:"open",confirmed:true}});
     expect(opened.status(),await opened.text()).toBe(200);

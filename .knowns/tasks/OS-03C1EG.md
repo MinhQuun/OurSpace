@@ -8,7 +8,7 @@ labels:
   - M08
   - p0
 createdAt: '2026-12-27T09:48:27.756Z'
-updatedAt: '2026-12-28T06:40:09.704Z'
+updatedAt: '2026-12-28T23:27:34.670Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 ---
@@ -22,7 +22,7 @@ P0-M08-07 · AC-M08-45,60,63,72,73,76 · Docs/01 §M08, Docs/ReviewFindings/Stag
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Disconnect, hết 30 ngày, Closed, Reconnect không tự trao, xác nhận đúng mục và phiên bản
+- [x] #1 Disconnect, hết 30 ngày, Closed, Reconnect không tự trao, xác nhận đúng mục và phiên bản
 - [ ] #2 Gate M09 theo Opened và quyền, worker cũ không phát lại, kiểm thử sát hạn
 - [ ] #3 Đối chiếu từng AC với test synthetic, quyền allow/deny, E2E hai thiết bị và review.
 <!-- AC:END -->
@@ -45,5 +45,9 @@ Rà soát WIP tại f7201bea. Disconnect, hết 30 ngày, Closed, Reconnect khô
 11.09 · D19–20, AC-50,60–64,73, SM-18. Lập lịch mở nguyên tử cho Capsule M05 và M08. Kiểm tra tại đúng hạn và trên từng thông báo M10, D35, tránh phát trùng sau lỗi, hủy, thu quyền, tác vụ cũ, phiên độc lập. Không cấp grant nội dung mới. Sau đó hoàn thiện Gallery, Countdown và Open.
 
 11.09 · test_g_capsule_disconnect_boundary_and_closed_space PASS tại −1, 0, +1 microsecond, Frozen, 30 ngày, Archived và Closed. test_z và workspace.spec.ts kiểm tra worker và liên kết thông báo M10 trước, sau xác nhận trên Space mới. Còn kiểm tra quyền M09 và vòng đời hủy chung, chưa có review độc lập.
+
+11.12 · OS-T77RKF và OS-03C1EG, D19, AC-64, UC-20. Tách quản lý hủy khỏi quyền nhận. Chỉ hiển thị yêu cầu cho đồng tác giả đã ký đúng bản niêm phong. Khóa xác nhận theo Space và phiên bản, vô hiệu hóa phiếu cũ khi kết nối lại. Kiểm tra đồng thuận, không đồng ý, lỗi mạng, retry và worker. Giữ OP-02 mở.
+
+11.12 · 0399 liên kết phiếu hủy với revision đã niêm phong và Space mới. Ca z đưa hai hộp qua Reconnect sau 31 ngày, một hộp quá hạn và một hộp còn hạn. Không dùng được phiếu cũ, không thể hủy khi thiếu bên thứ hai. Phản đối và thử lại có audit, snapshot giữ nguyên. Ca z riêng 1/1, toàn bộ script M08 16/16. Còn M09 và review D35 độc lập.
 <!-- SECTION:NOTES:END -->
 

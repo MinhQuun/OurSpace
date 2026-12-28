@@ -117,7 +117,7 @@ export function specialMomentsHttpHandler(deps: {
           return capsules.length ? json({ capsule: capsules[0] }) : json({ error: "denied" }, 403);
         }
         const input = await body(request);
-        if (id) return json(await deps.service.capsuleAction(access.session, id, input));
+        if (id) return json(await deps.service.capsuleAction(access.session, id, input, request.signal));
         return json({ capsule: await deps.service.sealCapsule(access.session, input) }, 201);
       } catch (error) { return failure(error); }
     },
@@ -161,6 +161,8 @@ export function specialMomentsHttpHandler(deps: {
           if (kind === "milestones") return json({ milestones: await service.listMilestones(access.session) });
           if (kind === "letters") return json({ letters: await service.listLetters(access.session) });
           if (kind === "capsule-builder") {
+            if (query.get("cancellation") === "1") return json({ cards: await service.cancellationCards(access.session) });
+            if (query.get("inbox") === "1") return json({ cards: await service.capsuleInbox(access.session) });
             const id = query.get("id");
             const search = query.get("media");
             const revision = query.get("review");
@@ -210,6 +212,8 @@ export function specialMomentsHttpHandler(deps: {
           if (action === "process") return json(await service.processDueLetters(access.session));
         }
         if (kind === "capsule-builder") {
+          if (action === "decideCancellation") return json(await service.decideCancellation(access.session,value));
+          if (action === "archive") return json(await service.archiveCapsule(access.session,value));
           if (action === "create") return json({ capsule: await service.createCapsuleDraft(access.session, value) }, 201);
           if (action === "update") return json({ capsule: await service.updateCapsuleDraft(access.session, value) });
           if (action === "item" || action === "removeItem" || action === "recipients" || action === "collaborator")

@@ -210,14 +210,28 @@ export class SpecialMomentsService {
     }
   }
 
-  async capsuleAction(session: string, id: string, input: unknown) {
+  async capsuleAction(session: string, id: string, input: unknown, signal?: AbortSignal) {
     if (!uuid(id) || !record(input) || input.confirmed !== true ||
-      typeof input.action !== "string" || !["open", "cancel", "revoke"].includes(input.action) || Object.keys(input).length !== 2)
+      typeof input.action !== "string" || !["prepare", "open", "cancel", "revoke"].includes(input.action) || Object.keys(input).length !== 2)
       throw new AuthProviderError("invalid_input");
     try {
+      const hash = sessionDigest(session);
+      let pins: CapsuleAsset[] | null = null;
+      if (input.action === "prepare" || input.action === "open") {
+        const plan = await this.db.query<{ pins: CapsuleAsset[] | null }>(
+          "SELECT app_internal.m08_open_plan($1,$2) AS pins", [hash, id],
+        );
+        pins = plan.rows[0]?.pins;
+        if (!pins) throw new AuthProviderError("denied");
+        for (const pin of pins) {
+          if (signal?.aborted || !(await readCapsuleMedia(this.db, session, pin, signal)))
+            throw new AuthProviderError("denied");
+        }
+        if (signal?.aborted) throw new AuthProviderError("unavailable");
+      }
       const result = await this.db.query<{ result: Record<string, unknown> | null }>(
-        "SELECT app_internal.act_on_time_capsule($1,$2,$3) AS result",
-        [sessionDigest(session), id, input.action],
+        "SELECT app_internal.m08_checked_capsule($1,$2,$3,$4::jsonb) AS result",
+        [hash, id, input.action, pins ? JSON.stringify(pins) : null],
       );
       if (!result.rows[0]?.result) throw new AuthProviderError("denied");
       return result.rows[0].result;
@@ -478,6 +492,41 @@ export class SpecialMomentsService {
   async capsuleChoices(session: string, id: string, search: string) {
     if (!uuid(id) || search.length > 160) throw new AuthProviderError("invalid_input");
     return this.run("SELECT * FROM app_internal.m08_capsule_choices($1,$2,$3)", [sessionDigest(session),id,search.trim()]);
+  }
+
+  async cancellationCards(session: string) {
+    return this.run("SELECT * FROM app_internal.m08_cancellation_cards($1)", [sessionDigest(session)]);
+  }
+
+  async decideCancellation(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id) || !uuid(input.space) ||
+      !Number.isSafeInteger(input.revision) || (input.requestId !== null && !uuid(input.requestId)) ||
+      typeof input.approve !== "boolean" || input.confirmed !== true || Object.keys(input).length !== 8)
+      throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ result: unknown }>(
+      "SELECT app_internal.m08_decide_cancellation($1,$2,$3,$4,$5,$6,$7) AS result",
+      [sessionDigest(session),input.commandId,input.id,input.space,input.revision,input.requestId,input.approve],
+    );
+    if (!rows[0]?.result) throw new AuthProviderError("denied");
+    return rows[0].result;
+  }
+
+  async capsuleInbox(session: string) {
+    const rows = await this.run<{ card: unknown }>(
+      "SELECT card FROM app_internal.m08_capsule_inbox($1) AS card", [sessionDigest(session)],
+    );
+    return rows.map(({ card }) => card);
+  }
+
+  async archiveCapsule(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || !uuid(input.id) || Object.keys(input).length !== 3)
+      throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ archived: boolean }>(
+      "SELECT app_internal.m08_archive_capsule($1,$2,$3) AS archived",
+      [sessionDigest(session), input.commandId, input.id],
+    );
+    if (!rows[0]?.archived) throw new AuthProviderError("denied");
+    return rows[0];
   }
 
   async listMyCapsules(session: string) {

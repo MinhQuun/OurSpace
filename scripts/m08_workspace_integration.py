@@ -891,6 +891,68 @@ COMMIT;""", cls.database)
         self.assertEqual(self.q(f"""SELECT count(*) FROM app_internal.read_notifications(repeat('b',64))
           WHERE source_id='{capsule}';"""), '0')
 
+    def test_h_inbox_metadata_and_personal_archive(self):
+        import json
+        self.addCleanup(self.advance, 0)
+        due = self.q("SELECT (clock_timestamp()+interval '45 days')::text;")
+        cap = uuid.uuid4()
+        def inbox(token):
+            return json.loads(self.q(f"""SELECT coalesce(jsonb_agg(card),'[]') FROM
+                app_internal.m08_capsule_inbox(repeat('{token}',64)) card;"""))
+        def card(token, target):
+            return next((x for x in inbox(token) if x.get('id') == str(target)), None)
+        def archive(token, target):
+            return self.q(f"SELECT app_internal.m08_archive_capsule(repeat('{token}',64),'{uuid.uuid4()}','{target}');")
+        def open_one(token, target):
+            return self.q(f"SELECT app_internal.m08_checked_capsule(repeat('{token}',64),'{target}','open','[]')->>'opened';")
+
+        # Compare the entire projection, including existing countdown seconds.
+        assert self.database.startswith('ourspace_m08ws_')
+        self.q(f"""CREATE OR REPLACE FUNCTION app_internal.m08_now() RETURNS timestamptz
+          LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
+            SELECT '{due}'::timestamptz - interval '45 days'
+          $$;""")
+        before = inbox('b')
+        secret = self.q(f"""SELECT app_internal.register_time_capsule(repeat('a',64),'{uuid.uuid4()}',
+          '{self.recipient}',NULL,'No leak','No leak','{due}','UTC');""")
+        self.assertEqual(inbox('b'), before)
+        self.q(f"""SELECT app_internal.create_capsule_draft(repeat('a',64),'{uuid.uuid4()}','{cap}',
+          'No leak','{due}','UTC','countdown',NULL);
+          SELECT app_internal.set_capsule_recipients(repeat('a',64),'{uuid.uuid4()}','{cap}',
+            ARRAY['{self.owner}','{self.recipient}']::uuid[]);
+          SELECT app_internal.set_capsule_item(repeat('a',64),'{uuid.uuid4()}','{cap}',0,'text','No leak',NULL,NULL);
+          SELECT app_internal.confirm_capsule(repeat('a',64),'{uuid.uuid4()}','{cap}',3);
+          SELECT app_internal.m08_seal_verified(repeat('a',64),'{uuid.uuid4()}','{cap}',true,3,'[]');""")
+        locked = inbox('b')
+        self.assertEqual(len(locked), len(before)+1)
+        self.assertEqual(set(locked[-1]), {'unlock_at', 'seconds', 'status'})
+        self.assertEqual(locked[-1]['status'], 'countdown')
+        self.assertGreater(locked[-1]['seconds'], 0)
+        self.assertEqual(inbox('c'), [])
+        self.assertEqual(archive('b', cap), 'f')
+        self.advance(46*86400)
+        for token in ('a','b'):
+            self.assertEqual(card(token, cap)['status'], 'available')
+            self.assertNotIn('title', card(token, cap))
+        self.assertEqual(archive('b', cap), 'f')
+        self.assertEqual(open_one('b', cap), 'true')
+        self.assertEqual(card('b', cap)['status'], 'opened')
+        self.assertEqual(archive('b', cap), 't')
+        self.assertEqual(archive('b', cap), 't')
+        self.assertEqual(card('b', cap)['status'], 'archived')
+        self.assertEqual(card('a', cap)['status'], 'available')
+        self.assertEqual(archive('c', cap), 'f')
+        self.assertEqual(self.q(f"""SELECT count(*) FROM app_internal.audit_events
+          WHERE resource_id='{cap}' AND action='capsule.archive';"""), '1')
+        self.assertEqual(open_one('b', secret), 'true')
+        self.assertEqual(archive('b', secret), 't')
+        self.assertEqual(card('b', secret)['status'], 'archived')
+        self.assertEqual(self.q(f"SELECT version FROM special_moments.time_capsules WHERE id='{secret}';"), '1')
+        for target in (cap, secret):
+            self.q(f"SELECT app_internal.act_on_time_capsule(repeat('a',64),'{target}','revoke');")
+            self.assertIsNone(card('b', target))
+            self.assertEqual(archive('b', target), 'f')
+
     def test_g_capsule_disconnect_boundary_and_closed_space(self):
         self.addCleanup(self.advance, 0)
         assert self.database.startswith('ourspace_m08ws_')
@@ -945,18 +1007,37 @@ COMMIT;""", cls.database)
         self.q(f"""SELECT app_internal.schedule_letter(repeat('a',64),'{uuid.uuid4()}','{letter}',
           '{self.recipient}',clock_timestamp()+interval '1 hour','UTC');""")
         self.q(f"UPDATE special_moments.love_letters SET scheduled_at=clock_timestamp()-interval '1 second' WHERE id='{letter}';")
-        capsule = str(uuid.uuid4())
-        self.q(f"""SELECT app_internal.create_capsule_draft(repeat('a',64),'{uuid.uuid4()}','{capsule}',
-          'Paused capsule',clock_timestamp()+interval '1 hour','UTC','secret',NULL);""")
-        self.q(f"""SELECT app_internal.set_capsule_item(repeat('a',64),'{uuid.uuid4()}','{capsule}',0,'text','Paused item',NULL,NULL);""")
-        self.q(f"""SELECT app_internal.set_capsule_recipients(repeat('a',64),'{uuid.uuid4()}','{capsule}',
-          ARRAY['{self.recipient}']::uuid[]);""")
-        self.q(f"""SELECT app_internal.add_capsule_collaborator(repeat('a',64),'{uuid.uuid4()}',
-          '{capsule}','{self.recipient}');""")
-        version = self.q(f"SELECT version FROM special_moments.time_capsules WHERE id='{capsule}';")
-        for token in ('a','b'):
-            self.q(f"SELECT app_internal.confirm_capsule(repeat('{token}',64),'{uuid.uuid4()}','{capsule}',{version});")
-        self.q(f"SELECT app_internal.seal_time_capsule(repeat('a',64),'{uuid.uuid4()}','{capsule}',true);")
+        def make_joint(delay):
+            capsule = str(uuid.uuid4())
+            self.q(f"""SELECT app_internal.create_capsule_draft(repeat('a',64),'{uuid.uuid4()}','{capsule}',
+              'Paused capsule',clock_timestamp()+interval '{delay}','UTC','secret',NULL);""")
+            self.q(f"""SELECT app_internal.set_capsule_item(repeat('a',64),'{uuid.uuid4()}','{capsule}',0,'text','Paused item',NULL,NULL);""")
+            self.q(f"""SELECT app_internal.set_capsule_recipients(repeat('a',64),'{uuid.uuid4()}','{capsule}',
+              ARRAY['{self.recipient}']::uuid[]);""")
+            self.q(f"""SELECT app_internal.add_capsule_collaborator(repeat('a',64),'{uuid.uuid4()}',
+              '{capsule}','{self.recipient}');""")
+            version = self.q(f"SELECT version FROM special_moments.time_capsules WHERE id='{capsule}';")
+            for token in ('a','b'):
+                self.q(f"SELECT app_internal.confirm_capsule(repeat('{token}',64),'{uuid.uuid4()}','{capsule}',{version});")
+            self.q(f"SELECT app_internal.seal_time_capsule(repeat('a',64),'{uuid.uuid4()}','{capsule}',true);")
+            return capsule
+
+        joint = make_joint('90 days')
+        def request(token):
+            return self.q(f"""SELECT coalesce(request_id::text,'none') FROM
+              app_internal.m08_cancellation_cards(repeat('{token}',64)) WHERE id='{joint}';""")
+        def decide(token, space, req=None, ok=True, cmd=None, rev=5):
+            return self.q(f"""SELECT coalesce(app_internal.m08_decide_cancellation(repeat('{token}',64),
+              '{cmd or uuid.uuid4()}','{joint}','{space}',{rev},nullif('{req or ""}','')::uuid,{ok})::text,'denied');""")
+        self.assertEqual(request('b'), '')
+        self.assertEqual(request('a'), 'none')
+        self.assertEqual(decide('a', self.space, rev=4), 'denied')
+        self.assertIn('"pendingConsent": true', decide('a', self.space))
+        original_vote = request('b')
+        self.assertTrue(original_vote)
+        self.assertEqual(self.q(f"""SELECT app_internal.m08_checked_capsule(
+          repeat('b',64),'{joint}','cancel',NULL) IS NULL;"""), 't')
+        capsule = make_joint('1 hour')
         self.assertIn('"pendingConsent": true', self.q(
             f"SELECT app_internal.act_on_time_capsule(repeat('a',64),'{capsule}','cancel');"))
         self.assertEqual(self.q(f"SELECT (cancelled_at IS NULL)::int FROM special_moments.time_capsules WHERE id='{capsule}';"), '1')
@@ -1006,6 +1087,29 @@ COMMIT;""", cls.database)
             return self.q(f"""SELECT app_internal.m08_resume_item(repeat('{token}',64),
               '{command or uuid.uuid4()}','{resource}',{revision},'{new_space}',true);""")
         revision = int(self.q(f"SELECT version FROM special_moments.time_capsules WHERE id='{capsule}';"))
+        self.assertIn('"resumed": false', resume('a', joint, 5))
+        self.assertEqual(request('a'), '')
+        self.assertIn('"resumed": true', resume('b', joint, 5))
+        self.assertEqual(request('b'), '')
+        self.assertEqual(decide('b', self.space, original_vote), 'denied')
+        self.assertEqual(decide('b', new_space, original_vote), 'denied')
+        self.assertEqual(request('a'), 'none')
+        self.assertIn('"pendingConsent": true', decide('a', new_space))
+        vote = request('b')
+        self.assertNotEqual(vote, original_vote)
+        self.assertEqual(request('c'), '')
+        self.assertIn('"kept": true', decide('b', new_space, vote, False))
+        self.assertEqual(request('b'), '')
+        self.assertIn('"pendingConsent": true', decide('a', new_space))
+        self.assertEqual(decide('b', new_space, vote), 'denied')
+        current = request('b')
+        cmd = uuid.uuid4()
+        self.assertIn('"cancelled": true', decide('b', new_space, current, cmd=cmd))
+        self.assertIn('"replayed": true', decide('b', new_space, current, cmd=cmd))
+        self.assertEqual(self.q(f"""SELECT count(*) FROM app_internal.audit_events
+          WHERE resource_id='{joint}' AND action='capsule.cancel';"""), '1')
+        self.assertEqual(self.q(f"""SELECT count(*) FROM special_moments.time_capsules
+          WHERE id='{joint}' AND cancelled_at IS NOT NULL;"""), '1')
         with self.assertRaises(CalledProcessError):
             resume('c', capsule, revision)
         with self.assertRaises(CalledProcessError):
