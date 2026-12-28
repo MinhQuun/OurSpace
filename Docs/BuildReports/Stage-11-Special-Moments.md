@@ -76,9 +76,38 @@ Source `5e809b662d42cc2c3ff64cd915effa86c543578b` · Kiểm tra diff và audit_r
 
 ## 11.06 · Chuẩn bị, tiết lộ và lưu trữ Surprise
 
+Source `dbd39ddcf0e2f4e2c06422e171c616d3c6635fbb` · Kiểm tra diff và audit_repository không có phát hiện. Đã push fast-forward và xác minh HEAD trùng origin/master. [Quality #795](https://github.com/MinhQuun/OurSpace/actions/runs/52202623638) workflow_dispatch qua ego-browser, attempt 1, head_sha trùng source. PASS application 161427741383 (gồm E2E Calendar và M08 desktop/mobile), postgres 161427741167 (full integration và M08), verify 161438498806.
+
 - D10–11, SM-11–12, OS-AZA7YD và OS-03C1EG. 0385–88 tách ghi chú riêng khỏi nội dung trao, quản lý lịch theo version, giao dịch và outbox cho cả worker và request. Kiểm tra lại quyền khi đọc, hủy, đến hạn và trước khi thông báo. Chỉ người nhận chọn đánh dấu đã xem. R2 đã thử hai worker và một phiên hủy, retry, thu quyền, đếm và đọc thông báo M10. L có ảnh thật từ fixture M02, thư và Capsule, không xóa dây chuyền. z thử đồng hồ sau 31 ngày, Reconnect không tự gửi.
 - `npm run lint`, `npm run typecheck`, `npm run build` PASS. `npm test -- --maxWorkers=4` 403/403 (11,76 s), `npm run test:requirements` 18/18 (1,225 s). `python scripts/m08_reveal_integration.py` 4/4 (34,657 s), `python scripts/m08_workspace_integration.py` 11/11 (146,958 s) tại 0387. Đã nâng cấp 1101 đến 0388 và provision runtime. `python scripts/integration_db.py -k test_m05_sealed_capsule -k test_m05_cross_module` 2/2 (58,632 s).
-- Sau khi thêm liên kết riêng 0388, `python scripts/m08_browser_tests.py` DB mới 8/8 (42,0 s), mỗi thiết bị 4 ca. Các lượt cuối 0 lỗi, 0 bỏ qua. Chờ Quality checkpoint sáu commit source. Codex tự kiểm. 9 task và REV-0084–0089 đang mở, còn kiểm tra các kênh gián tiếp và trạng thái Closed/Archived. Tiếp theo Capsule Draft, Seal và Unlock.
+- Sau khi thêm liên kết riêng 0388, `python scripts/m08_browser_tests.py` DB mới 8/8 (42,0 s), mỗi thiết bị 4 ca. Các lượt cuối 0 lỗi, 0 bỏ qua. Quality #795 đã đạt tại mốc sáu commit source. Codex tự kiểm. 9 task và REV-0084–0089 đang mở, còn kiểm tra các kênh gián tiếp và trạng thái Closed/Archived. Tiếp theo Capsule Draft, Seal và Unlock.
+
+## 11.07 · Soạn và niêm phong hộp thời gian theo phiên bản
+
+Source `e6b4bdaf5e011328aac78e82e0c3d9ecf7240471` · Kiểm tra diff và audit_repository không có phát hiện. Đã push fast-forward và xác minh HEAD trùng origin/master.
+
+- D12–18, AC-M08-46–59, OS-MVDM0F và OS-T77RKF. 0389–0391, CapsulesPanel, SpecialMomentsService và capsule-builder. Lưu nháp thiếu giờ, phân biệt giờ lặp DST, chọn người nhận, mời cộng tác, thêm/sửa/bỏ mục, tìm ảnh hoặc video từ M02 theo ACL, khóa bản nháp khi ghi, chỉ chấp nhận chữ ký trên đúng phiên bản. C2 kiểm tra hai phiên sửa đồng thời Seal. C3 xác minh A ký v5, B thêm ảnh lên v6, thiếu tệp không ghi snapshot, thử lại với WebM đọc được, khóa nội dung và thu hồi quyền nguồn.
+- Đã sửa cảnh báo lint về hàm cũ không dùng. Lượt E2E M08 đầu 4 đạt, 4 lỗi (44,7 s). Đã giới hạn vùng chọn thông báo lỗi vào nội dung chính và tái hiện lỗi PostgreSQL ở biểu thức kiểm tra liên kết. 0391 tách giới hạn 500 ký tự thành kiểm tra độ dài. Sau khi sửa lỗi cú pháp lúc tạo migration, nâng cấp DB synthetic 1101 và provision runtime thành công.
+- `npm run lint`, `npm run typecheck`, `npm run build` PASS. `npm test -- --maxWorkers=4` 403/403 (15,13 s), `npm run test:requirements` 18/18 (1,914 s). `python scripts/m08_reveal_integration.py` 4/4 (38,195 s, tại 0390). `python scripts/m08_workspace_integration.py` 12/12 (174,866 s tại 0390 và 180,104 s tại 0391).
+- `python scripts/m08_browser_tests.py` 8/8 (52,5 s) DB mới tại 0391, mỗi thiết bị 4 ca. `npx playwright test --config playwright.media.config.ts e2e/couple-calendar/contracts.spec.ts e2e/couple-calendar/capsule.spec.ts --project=desktop --project=mobile` 4/4 (32,2 s, DB 1101). Các lượt cuối 0 lỗi, 0 bỏ qua.
+- Codex tự kiểm. Chưa có review độc lập. Quality #795 chỉ kiểm tra 11.06. 9 task và REV-0084–0089 còn mở. Tiếp theo hoàn thiện thứ tự mục, bìa, xem trước và đối chiếu phiên bản trước khi ký, sau đó xử lý lịch mở, thông báo và trạng thái từng người.
+
+## 11.08 · Bìa, thứ tự và kiểm tra bản nháp trước khi ký
+
+Source `687f7a0866c13b9742a5e3e8ca1f36ed88c3ac6a` · Kiểm tra diff và audit_repository không có phát hiện. Đã push fast-forward và xác minh HEAD trùng origin/master.
+
+- OS-MVDM0F · D12, D16, SM-14–15, UC-13–15, AC-57–59. 0392–93 và CapsulesPanel. Ba mẫu bìa độc lập với ảnh riêng. Đổi thứ tự hai mục trong giao dịch, bìa vào snapshot trước khi tính SHA-256. Ready được đánh giá lại khi xem trước và ký, dựa trên phiên bản đã lưu, quyền, hạn, người nhận và từng nguồn. Giao diện hiển thị nội dung theo thứ tự, giờ địa phương và UTC trước khi ký.
+- Nâng cấp 1101 và cấp quyền runtime tại 0393. `python scripts/m08_workspace_integration.py -k test_c_` 3/3 (36,378 s). `python scripts/integration_db.py -k test_m05_sealed_capsule -k test_m05_cross_module` 2/2 (63,319 s).
+- `python scripts/m08_browser_tests.py` lần đầu 6 đạt, 2 lỗi (1,3 phút) do thao tác đọc trước khi ký dùng giới hạn ghi của lịch. Đã chuyển sang GET không cache, giữ nguyên giới hạn và kiểm tra Restore. Lần cuối DB mới 8/8 (45,2 s), desktop và mobile mỗi loại 4. `npm run lint`, `npm run typecheck`, `npm run build` PASS, `npm test -- --maxWorkers=4` 403/403 (13,86 s). Lượt cuối 0 lỗi, 0 bỏ qua.
+- Codex tự kiểm, chờ review độc lập. 9 task và REV-0084–0089 còn mở. Quality #795 chỉ bao gồm đến 11.06. Tiếp theo đưa lịch Capsule vào outbox, triển khai thông báo M10 và xác minh hủy, thu hồi, D35.
+
+## 11.09 · Lịch mở và thông báo Capsule theo từng người nhận
+
+- OS-T77RKF, OS-03C1EG · D19–24, AC-50,60–64,73, QA-13–14, SM-18. 0394–95 tạo `capsule.due` trong giao dịch Seal. Worker kiểm tra Space, phiên bản, quyền, trạng thái mở, tùy chọn nhận tin. M10 kiểm tra lại khi đọc và đếm. Lỗi thông báo không ngăn người nhận mở đúng hạn. Không cấp thêm quyền đọc nguồn. Sau Reconnect, chỉ ghi lại lịch khi đủ đồng thuận cho chính hộp đó.
+- DB 1101 nâng cấp 0395. `python scripts/m08_workspace_integration.py -k test_f_ -k test_z_` 2/2 (50,056 s), lỗi ghi lịch rollback toàn bộ Seal, thử lỗi ghi thông báo rồi hai worker, Cancel/Open và revoke/Open. `-k test_g_capsule` 1/1 (10,931 s), −1 µs, đúng giờ, +1 µs, Frozen, 30 ngày, Archived và Closed. `python scripts/m08_workspace_integration.py` 14/14 (201,549 s) trên DB mới, chạy trước khi thêm riêng ca G.
+- `python scripts/m08_reveal_integration.py` 4/4 (37,552 s). `python scripts/integration_db.py -k test_notification_list_and_count_hide_unreadable_sources -k test_m05_sealed_capsule -k test_m05_cross_module` 3/3 (75,035 s). `npm run lint`, `npm run typecheck`, `npm run build` PASS. `npm test -- --maxWorkers=4` 403/403 (16,36 s).
+- `python scripts/m08_browser_tests.py` 8/8 (56,5 s, DB mới). Mở từ thông báo M10 chưa ghi nhận Opened. `npx playwright test --config playwright.media.config.ts e2e/couple-calendar/contracts.spec.ts e2e/couple-calendar/capsule.spec.ts --project=desktop --project=mobile` 4/4 (32,1 s). Hai loại thiết bị, 0 lỗi và 0 bỏ qua.
+- Codex tự kiểm, chưa có review độc lập. 9 task và REV-0084–0089 còn mở. Quality #795 cho 11.06. Tiếp theo kiểm tra tệp khi mở, Countdown, quyền hủy trên Space mới và lưu trữ riêng.
 
 ## Quyết định còn cần PO
 

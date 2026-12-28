@@ -13,7 +13,7 @@ def tick(database):
     # Commit delivery before attempting any notification. Only emit counts.
     return (
         int(sql("SELECT (app_internal.m08_run_letters()->>'delivered_count')::int + app_internal.m08_run_surprises();", database)),
-        int(sql("SELECT app_internal.m08_letter_notices() + app_internal.m08_surprise_notices();", database)),
+        int(sql("SELECT app_internal.m08_letter_notices() + app_internal.m08_surprise_notices() + app_internal.m08_capsule_notices();", database)),
     )
 
 

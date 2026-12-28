@@ -29,8 +29,10 @@ test("sealed photo keeps its M02 version and rechecks the source ACL at byte del
   const headers = { origin };
   const cleanup: string[] = [];
   const mutate = async (action: string, params: Record<string, unknown> = {}) => {
+    const expectedVersion = action === "create" ? undefined :
+      Number((await (await context.request.get(builder+"?id="+id)).json()).capsule.version);
     const response = await context.request.post(builder, { headers, data: {
-      id, action, commandId: randomUUID(), ...params,
+      id, action, expectedVersion, commandId: randomUUID(), ...params,
     }});
     expect(response.ok(), await response.text()).toBeTruthy();
   };
@@ -116,11 +118,69 @@ test("sealed photo keeps its M02 version and rechecks the source ACL at byte del
     expect((await readStory()).moments[0].sources).toMatchObject([{kind:"media",id:mediaId,label:"Synthetic rose"}]);
     expect((await read()).sources).toMatchObject([{kind:"media",id:mediaId,label:"Synthetic rose"}]);
     await mutate("create",{ title:"Sealed rose", unlockAt:new Date(Date.now()+3600000).toISOString(), timezone:"UTC" });
-    await mutate("item",{ position:0,kind:"photo",mediaResourceId:mediaId });
+    const choices = builder+"?id="+id+"&media=rose";
+    expect((await (await context.request.get(choices)).json()).sources).toContainEqual({id:mediaId,kind:"photo",label:"Synthetic rose"});
+    expect((await (await partner.request.get(choices)).json()).sources).toEqual([]);
+    const tryLink=async (linkUrl:string)=>context.request.post(builder,{headers,data:{
+      action:"item",commandId:randomUUID(),id,position:2,kind:"link",linkUrl,expectedVersion:1,
+    }});
+    for(const bad of ["javascript:void(0)","https:///","http://"+"x".repeat(501)]) {
+      expect((await tryLink(bad)).status()).toBe(400);
+    }
+    const video=Buffer.from(await page.evaluate(async()=>{
+      const canvas=document.createElement("canvas");
+      canvas.width=96;
+      canvas.height=64;
+      const ctx=canvas.getContext("2d")!;
+      const stream=canvas.captureStream(12);
+      const recorder=new MediaRecorder(stream,{mimeType:"video/webm"});
+      const chunks:Blob[]=[];
+      recorder.ondataavailable=e=>chunks.push(e.data);
+      const done=new Promise<void>(resolve=>{recorder.onstop=()=>resolve();});
+      recorder.start();
+      for(const color of ["maroon","gold","olive","coral","pink","violet"]) {
+        ctx.fillStyle=color;
+        ctx.fillRect(0,0,96,64);
+        await new Promise(resolve=>setTimeout(resolve,100));
+      }
+      recorder.stop();
+      await done;
+      stream.getTracks().forEach(track=>track.stop());
+      return Array.from(new Uint8Array(await new Blob(chunks).arrayBuffer()));
+    }));
+    expect(video.length).toBeGreaterThan(100);
+    const videoKey=randomUUID();
+    const videoId=(await db.query("SELECT app_internal.register_media($1,gen_random_uuid(),'Synthetic clip','video/webm','media',$2,$3,$4) AS id",
+      [hashes[0],videoKey,video.length,createHash("sha256").update(video).digest("hex")])).rows[0].id;
+    await db.query("INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role) VALUES ($1,$2,$3,$4,$5,'viewer')",
+      [randomUUID(),videoId,accounts[0],accounts[1],space]);
+    await mutate("item",{ position:1,kind:"video",mediaResourceId:videoId });
+    await mutate("item",{ position:2,kind:"link",linkUrl:"https://example.org/synthetic" });
     await mutate("recipients",{ recipientIds:[accounts[1]] });
+    await mutate("collaborator",{collaboratorId:accounts[1]});
+    await mutate("confirm",{revision:5});
+    const coedit=await partner.request.post(builder,{headers,data:{
+      action:"item",id,commandId:randomUUID(),kind:"photo",mediaResourceId:mediaId,position:0,expectedVersion:5,
+    }});
+    expect(coedit.ok(),await coedit.text()).toBeTruthy();
+    const changed=(await (await partner.request.get(builder+"?id="+id)).json()).capsule;
+    expect(changed).toMatchObject({version:6,confirmed_by:[]});
+    const approval=await partner.request.post(builder,{headers,data:{
+      id,action:"confirm",commandId:randomUUID(),revision:6,
+    }});
+    expect(approval.ok(),await approval.text()).toBeTruthy();
     const revision = Number((await db.query("SELECT version FROM special_moments.time_capsules WHERE id=$1",[id])).rows[0].version);
     await mutate("confirm",{ revision });
     const seal = { revision, commandId:randomUUID(), confirmed:true };
+    const missing=await context.request.post(builder,{headers,data:{id,action:"seal",...seal}});
+    expect(missing.ok()).toBe(false);
+    expect((await db.query("SELECT state FROM special_moments.time_capsules WHERE id=$1",[id])).rows[0].state).toBe("draft");
+    expect((await db.query("SELECT capsule_id FROM special_moments.time_capsule_snapshots WHERE capsule_id=$1",[id])).rowCount).toBe(0);
+    const stored=await context.request.post(storage+"/object/media/"+videoKey,{
+      headers:{...storageHeaders,"Content-Type":"application/octet-stream"},data:video,
+    });
+    expect(stored.ok(),await stored.text()).toBeTruthy();
+    cleanup.push(videoKey);
     await mutate("seal",seal);
     await mutate("seal",seal);
     const snapshot = async () => (await db.query("SELECT sha256,original_unlock_at,manifest FROM special_moments.time_capsule_snapshots WHERE capsule_id=$1",[id])).rows;
@@ -137,6 +197,7 @@ test("sealed photo keeps its M02 version and rechecks the source ACL at byte del
     expect(await snapshot()).toEqual(before);
     await partnerPage.clock.setFixedTime(new Date("2100-01-01T00:00:00Z"));
     for (const actor of [context,partner]) {
+      expect((await actor.request.get(url+"/items/1")).status()).toBe(403);
       expect((await actor.request.get(file)).status()).toBe(403);
       expect((await actor.request.get(file + "?signature=invalid")).status()).toBe(403);
       expect((await actor.request.post(url,{headers,data:{action:"open",confirmed:true}})).status()).toBe(403);
@@ -153,7 +214,11 @@ test("sealed photo keeps its M02 version and rechecks the source ACL at byte del
     expect((await partner.request.get(file)).status()).toBe(403);
     const opened = await partner.request.post(url,{headers,data:{action:"open",confirmed:true}});
     expect(opened.status(),await opened.text()).toBe(200);
-    expect(await opened.json()).toMatchObject({opened:true,items:[{kind:"photo",position:0}]});
+    expect(await opened.json()).toMatchObject({opened:true,items:[{kind:"photo",position:0},{kind:"video",position:1},{kind:"link",position:2,link_url:"https://example.org/synthetic"}]});
+    const playback = await partner.request.get(url+"/items/1");
+    expect(playback.headers()["cache-control"]).toContain("no-store");
+    expect(playback.headers()["content-type"]).toContain("video/webm");
+    expect(await playback.body()).toEqual(video);
     const preview = await partner.request.get(file);
     expect(preview.status()).toBe(200);
     expect(preview.headers()["cache-control"]).toContain("no-store");
@@ -166,7 +231,7 @@ test("sealed photo keeps its M02 version and rechecks the source ACL at byte del
     expect(JSON.stringify(await inbox())).not.toContain(mediaId);
     expect((await partner.request.get(origin+"/api/media/preview/"+mediaId)).ok()).toBe(false);
     const redacted = await partner.request.post(url,{headers,data:{action:"open",confirmed:true}});
-    expect(await redacted.json()).toMatchObject({items:[{kind:"unavailable",position:0}]});
+    expect(await redacted.json()).toMatchObject({items:[{kind:"unavailable",position:0},{kind:"video",position:1},{kind:"link",position:2,link_url:"https://example.org/synthetic"}]});
     expect(await redacted.text()).not.toContain(mediaId);
     expect(await snapshot()).toEqual(before);
   } finally {

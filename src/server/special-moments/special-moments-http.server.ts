@@ -162,6 +162,10 @@ export function specialMomentsHttpHandler(deps: {
           if (kind === "letters") return json({ letters: await service.listLetters(access.session) });
           if (kind === "capsule-builder") {
             const id = query.get("id");
+            const search = query.get("media");
+            const revision = query.get("review");
+            if (id && revision !== null) return json({ capsule: await service.reviewCapsule(access.session, {id,revision:Number(revision)}) });
+            if (id && search !== null) return json({ sources: await service.capsuleChoices(access.session, id, search) });
             if (id) return json({ capsule: await service.readMyCapsule(access.session, id) });
             return json({ capsules: await service.listMyCapsules(access.session) });
           }
@@ -208,10 +212,9 @@ export function specialMomentsHttpHandler(deps: {
         if (kind === "capsule-builder") {
           if (action === "create") return json({ capsule: await service.createCapsuleDraft(access.session, value) }, 201);
           if (action === "update") return json({ capsule: await service.updateCapsuleDraft(access.session, value) });
-          if (action === "item") return json({ capsule: await service.setCapsuleItem(access.session, value) });
-          if (action === "removeItem") return json({ capsule: await service.removeCapsuleItem(access.session, value) });
-          if (action === "recipients") return json({ capsule: await service.setCapsuleRecipients(access.session, value) });
-          if (action === "collaborator") return json({ capsule: await service.addCapsuleCollaborator(access.session, value) });
+          if (action === "item" || action === "removeItem" || action === "recipients" || action === "collaborator")
+            return json({ capsule: await service.changeCapsule(access.session, action, value) });
+          if (action === "cover" || action === "swap") return json({ capsule: await service.layoutCapsule(access.session, action, value) });
           if (action === "confirm") return json(await service.confirmCapsule(access.session, value));
           if (action === "seal") return json({ capsule: await service.sealCapsuleFull(access.session, value) });
         }

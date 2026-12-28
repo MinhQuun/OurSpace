@@ -8,7 +8,7 @@ labels:
   - M08
   - p0
 createdAt: '2026-12-27T09:48:27.756Z'
-updatedAt: '2026-12-28T01:27:03.715Z'
+updatedAt: '2026-12-28T06:40:09.704Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 ---
@@ -41,5 +41,9 @@ Rà soát WIP tại f7201bea. Disconnect, hết 30 ngày, Closed, Reconnect khô
 11.01 · 0373 m08_resume_item. test_z và workspace.spec.ts trên desktop/mobile xác minh Space mới không tự giao, cần consent từng mục. Còn hạn 30 ngày, M09 và các biên thời gian. Chi tiết trong Docs/BuildReports/Stage-11-Special-Moments.md. Chờ review độc lập.
 
 11.06 · test_z_d35_pause_and_reconnect_requires_both_consents qua 31 ngày trên m08_now DB dùng một lần. Thư, Surprise và Capsule vẫn bị chặn. Người nhận không thay chủ sở hữu xác nhận gửi lại. Reconnect sang Space mới chưa cấp lại quyền. Cần kiểm thêm giai đoạn Closed/Archived, sát giờ và hợp đồng M09.
+
+11.09 · D19–20, AC-50,60–64,73, SM-18. Lập lịch mở nguyên tử cho Capsule M05 và M08. Kiểm tra tại đúng hạn và trên từng thông báo M10, D35, tránh phát trùng sau lỗi, hủy, thu quyền, tác vụ cũ, phiên độc lập. Không cấp grant nội dung mới. Sau đó hoàn thiện Gallery, Countdown và Open.
+
+11.09 · test_g_capsule_disconnect_boundary_and_closed_space PASS tại −1, 0, +1 microsecond, Frozen, 30 ngày, Archived và Closed. test_z và workspace.spec.ts kiểm tra worker và liên kết thông báo M10 trước, sau xác nhận trên Space mới. Còn kiểm tra quyền M09 và vòng đời hủy chung, chưa có review độc lập.
 <!-- SECTION:NOTES:END -->
 

@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { CapsulesPanel } from "./capsules";
 import { LettersPanel } from "./letters";
 import { SurprisesPanel } from "./surprises";
 import { MomentsPanel, MilestonesPanel } from "./stories";
@@ -38,10 +39,6 @@ const tabs: { id: Tab; label: string }[] = [
   { id: "backup", label: "Xuất / Sao lưu" },
 ];
 
-function laterIso(hours = 24) {
-  return new Date(Date.now() + hours * 3600_000).toISOString();
-}
-
 export function SpecialMomentsWorkspace() {
   const [tab, setTab] = useState<Tab>("moments");
   const [workspace, setWorkspace] = useState<Workspace>();
@@ -74,6 +71,7 @@ export function SpecialMomentsWorkspace() {
             "milestones",
             "letters",
             "surprises",
+            "capsules",
           ].includes(tab)
         ) {
           const data = await call("/api/special-moments/workspace");
@@ -127,6 +125,7 @@ export function SpecialMomentsWorkspace() {
         if (signal?.aborted) return;
         setLetters([]);
         setSurprises([]);
+        setCapsule(null);
         setCapsules([]);
         setPending([]);
         setTrash([]);
@@ -167,7 +166,10 @@ export function SpecialMomentsWorkspace() {
       return true;
     } catch (e) {
       const key = e instanceof Error ? e.message : "unavailable";
-      if (key === "conflict" || key === "denied") await reload();
+      if (key === "conflict" || key === "denied" || key === "unauthenticated") {
+        setCapsule(null);
+        await reload();
+      }
       setError(errorText[key] ?? errorText.unavailable);
       return false;
     } finally {
@@ -183,10 +185,8 @@ export function SpecialMomentsWorkspace() {
       );
       setCapsule((data.capsule as Row) ?? null);
     } catch (e) {
-      setError(
-        errorText[e instanceof Error ? e.message : "unavailable"] ??
-          "Không tải được hộp thời gian.",
-      );
+      setCapsule(null);
+      throw e;
     }
   }
 
@@ -279,6 +279,7 @@ export function SpecialMomentsWorkspace() {
           "milestones",
           "letters",
           "surprises",
+          "capsules",
         ].includes(tab) && <p role="status">Đang tải…</p>}
       {tab === "moments" && workspace && (
         <Suspense fallback={<p>Đang tải…</p>}>
@@ -343,12 +344,13 @@ export function SpecialMomentsWorkspace() {
           act={act}
         />
       )}
-      {tab === "capsules" && (
+      {tab === "capsules" && workspace && (
         <CapsulesPanel
+          workspace={workspace}
           capsules={capsules}
           capsule={capsule}
           busy={busy}
-          reload={reload}
+          close={() => setCapsule(null)}
           act={act}
           openCapsule={openCapsule}
         />
@@ -641,350 +643,6 @@ function CollectionsPanel({
   );
 }
 
-function CapsulesPanel({
-  capsules,
-  capsule,
-  busy,
-  act,
-  openCapsule,
-}: {
-  capsules: Row[];
-  capsule: Row | null;
-  busy: boolean;
-  reload: Reload;
-  act: Act;
-  openCapsule: (id: string) => Promise<void>;
-}) {
-  const [title, setTitle] = useState("");
-  const [unlockAt, setUnlockAt] = useState(laterIso(48));
-  const [timezone, setTimezone] = useState("UTC");
-  const [revealMode, setRevealMode] = useState("secret");
-  const [kind, setKind] = useState("text");
-  const [audience, setAudience] = useState("both");
-  const [itemText, setItemText] = useState("");
-  const [recipientId, setRecipientId] = useState("");
-  const [collaboratorId, setCollaboratorId] = useState("");
-  return (
-    <section className="grid gap-5 lg:grid-cols-[1fr_1.2fr]">
-      <div className="space-y-4">
-        <form
-          className="space-y-3 rounded-xl border p-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void act(
-              () =>
-                call("/api/special-moments/capsule-builder", {
-                  action: "create",
-                  commandId: crypto.randomUUID(),
-                  id: crypto.randomUUID(),
-                  title,
-                  unlockAt,
-                  timezone,
-                  revealMode,
-                  anniversaryId: null,
-                }),
-              "Đã tạo bản nháp hộp thời gian.",
-            ).then((ok) => {
-              if (ok) setTitle("");
-            });
-          }}
-        >
-          <h2 className="font-semibold">Tạo hộp thời gian</h2>
-          <label className="block text-sm">
-            Tiêu đề
-            <input
-              className="mt-1 w-full rounded border px-3 py-2"
-              value={title}
-              required
-              maxLength={160}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </label>
-          <label className="block text-sm">
-            Mở lúc
-            <input
-              className="mt-1 w-full rounded border px-3 py-2"
-              value={unlockAt}
-              required
-              onChange={(e) => setUnlockAt(e.target.value)}
-            />
-          </label>
-          <label className="block text-sm">
-            Múi giờ
-            <input
-              className="mt-1 w-full rounded border px-3 py-2"
-              value={timezone}
-              required
-              onChange={(e) => setTimezone(e.target.value)}
-            />
-          </label>
-          <label className="block text-sm">
-            Chế độ mở
-            <select
-              className="mt-1 w-full rounded border px-3 py-2"
-              value={revealMode}
-              onChange={(e) => setRevealMode(e.target.value)}
-            >
-              <option value="secret">Bí mật</option>
-              <option value="countdown">Đếm ngược</option>
-            </select>
-          </label>
-          <button
-            disabled={busy}
-            className="rounded-full bg-rose-800 px-4 py-2 text-sm text-white"
-          >
-            Tạo bản nháp
-          </button>
-        </form>
-        <div className="space-y-2">
-          {capsules.map((c) => (
-            <article key={String(c.id)} className="rounded-xl border p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="font-semibold">{String(c.title)}</h3>
-                  <p className="text-xs text-neutral-600">
-                    {String(c.state)} · {String(c.item_count)} mục ·{" "}
-                    {String(c.recipient_count)} người nhận · v
-                    {String(c.version)}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="rounded border px-2 py-1 text-xs"
-                  onClick={() => void openCapsule(String(c.id))}
-                >
-                  Quản lý
-                </button>
-              </div>
-            </article>
-          ))}
-        </div>
-      </div>
-      <div className="space-y-3">
-        {!capsule ? (
-          <p className="text-sm text-neutral-600">
-            Chọn một hộp thời gian để thêm nội dung, người nhận và xác nhận niêm
-            phong.
-          </p>
-        ) : (
-          <div className="space-y-4 rounded-xl border p-4">
-            <h2 className="font-semibold">
-              {String(capsule.title)}{" "}
-              <span className="text-sm font-normal">
-                ({String(capsule.state)}, v{String(capsule.version)})
-              </span>
-            </h2>
-            {capsule.state === "draft" || capsule.state === "ready" ? (
-              <>
-                <div className="space-y-2 rounded bg-neutral-50 p-3">
-                  <h3 className="text-sm font-semibold">Thêm mục văn bản</h3>
-                  <label className="block text-sm">
-                    Loại nội dung
-                    <select
-                      value={kind}
-                      onChange={(e) => {
-                        setKind(e.target.value);
-                        setItemText("");
-                      }}
-                      className="block rounded border p-2"
-                    >
-                      <option value="text">Lời nhắn</option>
-                      <option value="photo">Ảnh</option>
-                      <option value="video">Video</option>
-                      <option value="link">Liên kết</option>
-                    </select>
-                  </label>
-                  <textarea
-                    placeholder={
-                      kind === "text"
-                        ? "Lời nhắn"
-                        : kind === "link"
-                          ? "https://"
-                          : "Mã tệp trong thư viện"
-                    }
-                    aria-label="Nội dung mục hộp thời gian"
-                    className="w-full rounded border p-2 text-sm"
-                    value={itemText}
-                    maxLength={20000}
-                    onChange={(e) => setItemText(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    disabled={busy || !itemText.trim()}
-                    className="rounded border px-2 py-1 text-xs"
-                    onClick={() =>
-                      void act(async () => {
-                        await call("/api/special-moments/capsule-builder", {
-                          action: "item",
-                          commandId: crypto.randomUUID(),
-                          id: capsule.id,
-                          position: ListCount(capsule.items),
-                          kind,
-                          text: kind === "text" ? itemText : null,
-                          linkUrl: kind === "link" ? itemText : null,
-                          mediaResourceId: ["photo", "video"].includes(kind)
-                            ? itemText.trim()
-                            : null,
-                        });
-                        setItemText("");
-                        await openCapsule(String(capsule.id));
-                      }, "Đã thêm mục.")
-                    }
-                  >
-                    Thêm mục
-                  </button>
-                  {list(capsule.items).map((i) => (
-                    <p key={String(i.position)} className="text-sm">
-                      {String(i.position)}.{" "}
-                      {String(i.text ?? i.link_url ?? i.media_resource_id)}
-                    </p>
-                  ))}
-                </div>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <label className="block text-sm">
-                    Gửi cho
-                    <select
-                      className="block rounded border p-2"
-                      value={audience}
-                      onChange={(e) => setAudience(e.target.value)}
-                    >
-                      <option value="both">Cả hai</option>
-                      <option value="partner">Người ấy</option>
-                      <option value="me">Chỉ mình tôi</option>
-                    </select>
-                  </label>
-                  <label className="block text-sm">
-                    Mã người nhận
-                    <input
-                      className="mt-1 w-full rounded border px-3 py-2"
-                      value={recipientId}
-                      onChange={(e) => setRecipientId(e.target.value)}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    disabled={busy || (audience !== "me" && !recipientId)}
-                    className="self-end rounded border px-2 py-2 text-xs"
-                    onClick={() =>
-                      void act(async () => {
-                        await call("/api/special-moments/capsule-builder", {
-                          action: "recipients",
-                          commandId: crypto.randomUUID(),
-                          id: capsule.id,
-                          recipientIds:
-                            audience === "both"
-                              ? [capsule.owner_id, recipientId]
-                              : [
-                                  audience === "me"
-                                    ? capsule.owner_id
-                                    : recipientId,
-                                ],
-                        });
-                        await openCapsule(String(capsule.id));
-                      }, "Đã đặt người nhận.")
-                    }
-                  >
-                    Đặt người nhận (kèm tôi nếu là người nhận)
-                  </button>
-                  <label className="block text-sm">
-                    Mã cộng tác viên
-                    <input
-                      className="mt-1 w-full rounded border px-3 py-2"
-                      value={collaboratorId}
-                      onChange={(e) => setCollaboratorId(e.target.value)}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    disabled={busy || !collaboratorId}
-                    className="self-end rounded border px-2 py-2 text-xs"
-                    onClick={() =>
-                      void act(async () => {
-                        await call("/api/special-moments/capsule-builder", {
-                          action: "collaborator",
-                          commandId: crypto.randomUUID(),
-                          id: capsule.id,
-                          collaboratorId,
-                        });
-                        await openCapsule(String(capsule.id));
-                      }, "Đã thêm cộng tác viên.")
-                    }
-                  >
-                    Thêm cộng tác viên
-                  </button>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className="rounded border px-3 py-2 text-xs"
-                    onClick={() =>
-                      void act(async () => {
-                        await call("/api/special-moments/capsule-builder", {
-                          action: "confirm",
-                          commandId: crypto.randomUUID(),
-                          id: capsule.id,
-                          revision: capsule.version,
-                        });
-                        await openCapsule(String(capsule.id));
-                      }, "Đã xác nhận phiên bản hiện tại.")
-                    }
-                  >
-                    Xác nhận phiên bản
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className="rounded bg-rose-800 px-3 py-2 text-xs text-white"
-                    onClick={() =>
-                      void act(async () => {
-                        await call("/api/special-moments/capsule-builder", {
-                          action: "seal",
-                          revision: Number(capsule.version),
-                          commandId: crypto.randomUUID(),
-                          id: capsule.id,
-                          confirmed: true,
-                        });
-                        await openCapsule(String(capsule.id));
-                      }, "Đã niêm phong hộp thời gian.")
-                    }
-                  >
-                    Niêm phong
-                  </button>
-                </div>
-              </>
-            ) : (
-              <div className="space-y-2 text-sm">
-                <p>Trạng thái: {String(capsule.state)}</p>
-                <p>
-                  Người nhận:{" "}
-                  {Array.isArray(capsule.recipients)
-                    ? capsule.recipients.length
-                    : 0}{" "}
-                  · Cộng tác viên:{" "}
-                  {Array.isArray(capsule.collaborators)
-                    ? capsule.collaborators.length
-                    : 0}
-                </p>
-                <p>
-                  Hộp đã niêm phong chỉ mở được bởi người nhận khi đến hạn và
-                  chính sách cho phép.
-                </p>
-              </div>
-            )}
-            <a className="block text-sm underline" href="/calendar">
-              Về lịch để xem hộp đến hạn
-            </a>
-          </div>
-        )}
-      </div>
-    </section>
-  );
-}
-
-function ListCount(value: unknown) {
-  return Array.isArray(value) ? value.length : 0;
-}
 
 function TrashPanel({
   trash,

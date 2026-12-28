@@ -332,6 +332,121 @@ COMMIT;""", cls.database)
         with self.assertRaises(CalledProcessError):
             self.q(f"UPDATE special_moments.letter_revisions SET body='tampered' WHERE letter_id='{letter}';")
 
+    def test_c_builder_revision_race_and_incomplete_seal(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        import json
+
+        capsule = str(uuid.uuid4())
+        def change(actor, revision, op, **data):
+            return f"""SELECT app_internal.m08_change_capsule(repeat('{actor}',64),'{uuid.uuid4()}',
+              '{capsule}',{revision},'{op}','{json.dumps(data)}');"""
+
+        def confirm(actor, version):
+            return f"SELECT app_internal.confirm_capsule(repeat('{actor}',64),'{uuid.uuid4()}','{capsule}',{version});"
+
+        def seal(version):
+            return f"SELECT app_internal.m08_seal_verified(repeat('a',64),'{uuid.uuid4()}','{capsule}',true,{version},'[]');"
+
+        def denied(statement):
+            with self.assertRaises(CalledProcessError):
+                self.q(statement)
+
+        self.q(f"""SELECT app_internal.create_capsule_draft(repeat('a',64),'{uuid.uuid4()}','{capsule}',
+          'Draft',NULL,NULL,'secret',NULL);""")
+        self.assertEqual(self.q(f"""SELECT count(*) FROM special_moments.time_capsules
+          WHERE id='{capsule}' AND sealed_at IS NULL AND unlock_at IS NULL AND timezone IS NULL;"""), '1')
+        denied(change('b', 1, 'item', position=0, kind='text', text='not invited'))
+        denied(change('a', 1, 'item', position=0, kind='video', mediaResourceId=str(uuid.uuid4())))
+        self.q(confirm('a', 1))
+        denied(seal(1))
+        self.q(f"""SELECT app_internal.update_capsule_draft(repeat('a',64),'{uuid.uuid4()}','{capsule}',
+          'Countdown',clock_timestamp()+interval '3 hours','UTC','countdown',1);""" + confirm('a', 2))
+        denied(seal(2))
+        self.q(change('a', 2, 'recipients', recipientIds=[self.owner,self.recipient]) + confirm('a', 3))
+        denied(seal(3))
+        insert = change('a', 3, 'item', position=0, kind='text', text='before')
+        self.q(insert + insert)
+        self.q(change('a', 4, 'collaborator', collaboratorId=self.recipient) + confirm('a', 5))
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.list_my_capsules(repeat('b',64)) WHERE id='{capsule}';"), '1')
+        self.q(change('b', 5, 'item', position=0, kind='text', text='after'))
+        self.assertEqual(self.q(f"SELECT app_internal.read_my_capsule(repeat('a',64),'{capsule}')->'confirmed_by';"), '[]')
+        denied(change('a', 5, 'removeItem', position=0))
+        denied(confirm('b', 5))
+        self.q(confirm('b', 6))
+        denied(seal(6))
+        self.assertEqual(self.q(f"SELECT count(*) FROM special_moments.time_capsule_snapshots WHERE capsule_id='{capsule}';"), '0')
+        self.q(confirm('a', 6))
+        start = Barrier(2)
+        def compete(statement):
+            start.wait(timeout=10)
+            try:
+                self.q(statement)
+                return True
+            except CalledProcessError:
+                return False
+
+        command = seal(6)
+        edit = change('b', 6, 'item', position=0, kind='text', text='last change')
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            sealed, changed = pool.map(compete, [command, edit])
+        self.assertNotEqual(sealed, changed)
+        if changed:
+            denied(seal(7))
+            command = seal(7)
+            self.q(confirm('a', 7) + confirm('b', 7) + command)
+        self.q(command)
+        self.assertEqual(self.q(f"""SELECT manifest->0->>'text' FROM special_moments.time_capsule_snapshots
+          WHERE capsule_id='{capsule}';"""), 'last change' if changed else 'after')
+        self.assertEqual(self.q(f"""SELECT count(*) FROM app_internal.outbox
+          WHERE source_id='{capsule}' AND event_type='capsule.sealed';"""), '1')
+        self.assertEqual(self.q(f"SELECT app_internal.read_my_capsule(repeat('b',64),'{capsule}') IS NULL;"), 't')
+        denied(change('a', 7, 'recipients', recipientIds=[]))
+        denied(change('b', 7, 'removeItem', position=0))
+
+    def test_c_layout_and_review_follow_the_exact_revision(self):
+        self.addCleanup(self.advance, 0)
+        capsule = str(uuid.uuid4())
+        def layout(version, args):
+            return f"SELECT app_internal.m08_capsule_layout(repeat('a',64),'{uuid.uuid4()}','{capsule}',{version},{args});"
+
+        def review(version, who='a', sign=False):
+            signature = f"'{uuid.uuid4()}'" if sign else "NULL"
+            return f"SELECT app_internal.m08_review_capsule(repeat('{who}',64),'{capsule}',{version},{signature});"
+
+        def deny(statement):
+            with self.assertRaises(CalledProcessError):
+                self.q(statement)
+
+        self.q(f"""SELECT app_internal.create_capsule_draft(repeat('a',64),'{uuid.uuid4()}','{capsule}',
+          'Review',clock_timestamp()+interval '1 hour','UTC','secret',NULL);""")
+        deny(review(1))
+        self.q(f"""SELECT app_internal.set_capsule_recipients(repeat('a',64),'{uuid.uuid4()}','{capsule}',
+          ARRAY['{self.recipient}']::uuid[]);
+          SELECT app_internal.set_capsule_item(repeat('a',64),'{uuid.uuid4()}','{capsule}',0,'text','First',NULL,NULL);
+          SELECT app_internal.set_capsule_item(repeat('a',64),'{uuid.uuid4()}','{capsule}',9,'text','Second',NULL,NULL);""")
+        deny(review(4, 'b'))
+        deny(layout(4, 'NULL,0,8'))
+        deny(layout(4, "'unknown',NULL,NULL"))
+        swap = layout(4, 'NULL,0,9')
+        self.q(swap + swap)
+        deny(review(4, sign=True))
+        self.assertIn('"state": "ready"', self.q(review(5)))
+        self.q(review(5, sign=True))
+        self.q(layout(5, "'night',NULL,NULL"))
+        self.assertIn('"confirmed_by": []', self.q(review(6)))
+        self.advance(7200)
+        deny(review(6, sign=True))
+        self.advance(0)
+        self.q(review(6, sign=True) + f"""SELECT app_internal.m08_seal_verified(repeat('a',64),
+          '{uuid.uuid4()}','{capsule}',true,6,'[]');""")
+        self.assertEqual(self.q(f"""SELECT (snapshot->>'cover')||':'||(manifest->0->>'text')||':'||(manifest->1->>'text')
+          FROM special_moments.time_capsule_snapshots WHERE capsule_id='{capsule}'
+          AND sha256=encode(sha256(convert_to(snapshot::text,'UTF8')),'hex');"""), 'night:Second:First')
+        deny(layout(7, 'NULL,0,9'))
+        deny(review(7))
+        deny(f"UPDATE special_moments.time_capsules SET cover='paper' WHERE id='{capsule}';")
+
     def test_c_capsule_builder_seal_per_recipient_open(self):
         self.addCleanup(self.advance, 0)
         capsule = str(uuid.uuid4())
@@ -665,6 +780,161 @@ COMMIT;""", cls.database)
         self.assertEqual(self.q(f"SELECT count(*) FROM special_moments.letter_recipient_state WHERE letter_id='{race}';"),
                          '1' if expected == 'delivered' else '0')
 
+    def test_f_capsule_due_boundary_notices_and_races(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from m08_delivery_worker import tick
+
+        self.addCleanup(self.advance, 0)
+        due = self.q("SELECT (clock_timestamp()+interval '8 hours')::text;")
+        def at(offset):
+            assert self.database.startswith('ourspace_m08ws_')
+            self.q(f"""CREATE OR REPLACE FUNCTION app_internal.m08_now() RETURNS timestamptz
+              LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
+                SELECT '{due}'::timestamptz + interval '{offset} microseconds'
+              $$;""")
+
+        def legacy():
+            return self.q(f"""SELECT app_internal.register_time_capsule(repeat('a',64),'{uuid.uuid4()}',
+              '{self.recipient}',NULL,'Hidden title','Only at due','{due}','UTC');""")
+
+        def act(target, op):
+            token = 'b' if op == 'open' else 'a'
+            return f"SELECT coalesce(app_internal.act_on_time_capsule(repeat('{token}',64),'{target}','{op}')::text,'denied');"
+
+        def compete(left, right):
+            barrier = Barrier(2)
+            def run(statement):
+                barrier.wait(timeout=10)
+                return self.q(statement)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                return list(pool.map(run, [left, right]))
+
+        def available(target):
+            return self.q(f"SELECT count(*) FROM app_internal.available_time_capsules(repeat('b',64),'{target}');")
+
+        def messages(target):
+            return self.q(f"SELECT count(*) FROM account_platform.notifications WHERE source_id='{target}';")
+
+        # Both recipients, no legacy content. Failure to enqueue rolls back Seal itself.
+        capsule = uuid.uuid4()
+        self.q(f"""SELECT app_internal.create_capsule_draft(repeat('a',64),'{uuid.uuid4()}','{capsule}',
+          'Hidden title','{due}','UTC','countdown',NULL);
+          SELECT app_internal.set_capsule_recipients(repeat('a',64),'{uuid.uuid4()}','{capsule}',
+          ARRAY['{self.owner}','{self.recipient}']::uuid[]);
+          SELECT app_internal.set_capsule_item(repeat('a',64),'{uuid.uuid4()}','{capsule}',0,'text','Only at due',NULL,NULL);
+          SELECT app_internal.confirm_capsule(repeat('a',64),'{uuid.uuid4()}','{capsule}',3);""")
+        seal = f"SELECT app_internal.m08_seal_verified(repeat('a',64),'{uuid.uuid4()}','{capsule}',true,3,'[]');"
+        with self.assertRaises(CalledProcessError):
+            self.q(f"""BEGIN;
+              ALTER TABLE app_internal.outbox ADD CONSTRAINT reject_schedule
+                CHECK(source_id<>'{capsule}' OR event_type<>'capsule.due') NOT VALID;
+              {seal} COMMIT;""")
+        self.assertEqual(self.q(f"""SELECT state FROM special_moments.time_capsules
+          WHERE id='{capsule}' AND NOT EXISTS (SELECT FROM special_moments.time_capsule_snapshots
+          WHERE capsule_id='{capsule}');"""), 'draft')
+        self.q(seal + seal)
+        self.assertEqual(self.q(f"""SELECT count(*) FROM app_internal.outbox WHERE source_id='{capsule}'
+          AND source_revision=4 AND event_type='capsule.due' AND available_at='{due}';"""), '1')
+        cancelled, racing, revoked = legacy(), legacy(), legacy()
+        at(-1)
+        self.assertEqual(available(capsule), '0')
+        self.assertEqual(self.q(act(capsule, 'open')), 'denied')
+        self.assertIn('"cancelled": true', self.q(act(cancelled, 'cancel')))
+        tick(self.database)
+        self.assertEqual(messages(capsule), '0')
+        at(0)
+        self.assertEqual(available(capsule), '1')
+        self.assertEqual(available(cancelled), '0')
+        self.assertEqual(self.q(act(cancelled, 'open')), 'denied')
+        cancelled_result, opened = compete(act(racing, 'cancel'), act(racing, 'open'))
+        self.assertEqual(cancelled_result, 'denied')
+        self.assertIn('Only at due', opened)
+        revoked_result, opened = compete(act(revoked, 'revoke'), act(revoked, 'open'))
+        self.assertIn('"revoked": true', revoked_result)
+        self.assertEqual(self.q(f"SELECT (opened_at IS NULL)::int FROM special_moments.time_capsules WHERE id='{revoked}';"),
+                         '1' if opened == 'denied' else '0')
+        self.assertEqual(self.q(act(revoked, 'open')), 'denied')
+        self.q(f"""ALTER TABLE account_platform.notifications ADD CONSTRAINT reject_notice
+          CHECK(source_id<>'{capsule}') NOT VALID;""")
+        try:
+            tick(self.database)
+            self.assertEqual(messages(capsule), '0')
+            self.assertEqual(available(capsule), '1')
+            self.assertEqual(self.q(f"""SELECT count(*) FROM app_internal.outbox WHERE source_id='{capsule}'
+              AND event_type='capsule.due' AND attempts=1 AND completed_at IS NULL;"""), '1')
+        finally:
+            self.q("ALTER TABLE account_platform.notifications DROP CONSTRAINT reject_notice;")
+        at(60000000)
+        unread = "SELECT app_internal.unread_notification_count(repeat('b',64));"
+        before = int(self.q(unread))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(tick, [self.database, self.database]))
+        self.assertEqual(messages(capsule), '2')
+        for item in (cancelled, racing, revoked):
+            self.assertEqual(messages(item), '0')
+        self.assertEqual(int(self.q(unread)), before + 1)
+        for token in ('a', 'b'):
+            notice = self.q(f"""SELECT row_to_json(n)::text FROM app_internal.read_notifications(repeat('{token}',64)) n
+              WHERE n.source_id='{capsule}';""")
+            self.assertIn('/special-moments/capsules/'+str(capsule), notice)
+            self.assertNotIn('Hidden title', notice)
+            self.assertNotIn('Only at due', notice)
+            self.assertEqual(self.q(f"SELECT opened FROM app_internal.available_time_capsules(repeat('{token}',64),'{capsule}');"), 'f')
+            self.assertEqual(self.q(f"SELECT app_internal.can_read_resource(repeat('{token}',64),'{capsule}');"), 'f')
+        self.q(f"""UPDATE app_internal.outbox SET completed_at=NULL
+          WHERE source_id='{capsule}' AND event_type='capsule.due';""")
+        self.assertEqual(self.q("SELECT app_internal.m08_capsule_notices();"), '0')
+        self.assertEqual(messages(capsule), '2')
+        self.assertIn('"revoked": true', self.q(act(capsule, 'revoke')))
+        self.assertEqual(int(self.q(unread)), before)
+        self.assertEqual(self.q(f"""SELECT count(*) FROM app_internal.read_notifications(repeat('b',64))
+          WHERE source_id='{capsule}';"""), '0')
+
+    def test_g_capsule_disconnect_boundary_and_closed_space(self):
+        self.addCleanup(self.advance, 0)
+        assert self.database.startswith('ourspace_m08ws_')
+        # At each boundary, use actual M10 transitions in an isolated transaction.
+        # The synthetic clock and relationship are rolled back together.
+        for offset in (-1, 0, 1):
+            with self.subTest(microseconds=offset):
+                due = self.q("SELECT (clock_timestamp()+interval '2 days')::text;")
+                capsule = self.q(f"""SELECT app_internal.register_time_capsule(repeat('a',64),
+                  '{uuid.uuid4()}','{self.recipient}',NULL,'Boundary','Do not reveal','{due}','UTC');""")
+                def clock(delta):
+                    return f"""CREATE OR REPLACE FUNCTION app_internal.m08_now() RETURNS timestamptz
+                        LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $$
+                        SELECT '{due}'::timestamptz + interval '{delta} microseconds'
+                      $$;"""
+                visible = f"""SELECT count(*) FROM app_internal.available_time_capsules(repeat('b',64),'{capsule}');"""
+                check = f"""DO $$ BEGIN PERFORM app_internal.m08_capsule_notices(); END $$;
+                  {visible}
+                  SELECT count(*) FROM app_internal.read_notifications(repeat('b',64)) WHERE source_id='{capsule}';
+                  SELECT app_internal.act_on_time_capsule(repeat('b',64),'{capsule}','open') IS NULL;"""
+                output = self.q(f"""BEGIN;
+                  {clock(offset)}
+                  {visible}
+                  UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{self.space}';
+                  INSERT INTO account_platform.space_disconnects(space_id,initiated_by)
+                    VALUES ('{self.space}','{self.owner}');
+                  {check}
+                  UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{self.space}';
+                  {clock(1)}
+                  {check}
+                  {clock(30*86400*1000000)}
+                  {check}
+                  UPDATE account_platform.couple_spaces SET state='archived' WHERE id='{self.space}';
+                  {check}
+                  UPDATE account_platform.couple_spaces SET state='closed' WHERE id='{self.space}';
+                  {clock(31*86400*1000000)}
+                  {check}
+                  SELECT count(*) FROM account_platform.notifications WHERE source_id='{capsule}';
+                  SELECT count(*) FROM special_moments.time_capsules WHERE id='{capsule}'
+                    AND unlock_at='{due}' AND opened_at IS NULL;
+                  ROLLBACK;""").splitlines()
+                self.assertEqual(output, [str(int(offset >= 0))] + ['0','0','t']*5 + ['0','1'])
+                self.q(f"SELECT app_internal.act_on_time_capsule(repeat('a',64),'{capsule}','cancel');")
+
     def test_z_d35_pause_and_reconnect_requires_both_consents(self):
         surprise = uuid.uuid4()
         self.q(f"""SELECT app_internal.m08_plan_surprise(repeat('a',64),'{uuid.uuid4()}','{surprise}',0,
@@ -708,6 +978,9 @@ COMMIT;""", cls.database)
         self.assertEqual(self.q(available), '0')
         surprise_read = f"SELECT count(*) FROM app_internal.read_secret_surprise(repeat('b',64),'{surprise}');"
         self.assertEqual(self.q(surprise_read), '0')
+        notice_count = f"SELECT count(*) FROM account_platform.notifications WHERE source_id='{capsule}';"
+        self.q("SELECT app_internal.m08_capsule_notices();")
+        self.assertEqual(self.q(notice_count), '0')
         self.advance(31*86400)
         self.assertEqual(self.q("SELECT app_internal.m08_run_surprises();"), '0')
         self.assertEqual(self.q(surprise_read), '0')
@@ -740,7 +1013,13 @@ COMMIT;""", cls.database)
         self.assertIn('"resumed": false', resume('a', capsule, revision))
         self.assertEqual(self.q(available), '0')
         self.assertEqual(self.q(process), '0')
+        self.q("SELECT app_internal.m08_capsule_notices();")
+        self.assertEqual(self.q(notice_count), '0')
         self.assertIn('"resumed": true', resume('b', capsule, revision))
+        self.q("SELECT app_internal.m08_capsule_notices();")
+        self.assertEqual(self.q(notice_count), '1')
+        self.assertEqual(self.q(f"""SELECT count(*) FROM app_internal.read_notifications(repeat('b',64))
+          WHERE source_id='{capsule}' AND space_id='{new_space}';"""), '1')
         self.assertEqual(self.q(available), '1')
         self.assertEqual(self.q(f"SELECT opened::text FROM app_internal.available_time_capsules(repeat('b',64),'{capsule}');"), 'false')
         self.assertEqual(original, self.q(f"SELECT sha256||original_unlock_at::text FROM special_moments.time_capsule_snapshots WHERE capsule_id='{capsule}';"))
