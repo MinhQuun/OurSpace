@@ -12,6 +12,7 @@ import {
 
 import { renderDiaryInlinePreview } from "./diary-inline-preview";
 import styles from "./diary-reader.module.css";
+import InteractionPanel from "@/modules/couple-interaction/features/panel/interaction-panel";
 
 type Note = {
   title: string | null;
@@ -452,6 +453,15 @@ function DiaryDetail({
           )}
           {entry.status !== "trashed" && <DiaryHistory entryId={entry.id} />}
         </>
+      )}
+      {entry.status !== "trashed" && (
+        <InteractionPanel
+          key={`m09-diary-${entry.id}`}
+          sourceModule="M01"
+          targetType="diary"
+          targetId={entry.id}
+          defaultExpanded={false}
+        />
       )}
     </article>
   );

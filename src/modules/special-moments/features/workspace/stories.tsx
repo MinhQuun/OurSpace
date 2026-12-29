@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { StoryLinks } from "./story-links";
+import InteractionPanel from "@/modules/couple-interaction/features/panel/interaction-panel";
 import { useEffect, useRef, useState } from "react";
 import {
   call,
@@ -444,6 +445,15 @@ function MomentCard({
           </button>
         </details>
       )}
+      {item.state === "published" && (
+        <InteractionPanel
+          key={`m09-moment-${id}`}
+          sourceModule="M08"
+          targetType="moment"
+          targetId={id}
+          defaultExpanded={false}
+        />
+      )}
     </article>
   );
 }
@@ -665,6 +675,13 @@ export function MomentsPanel({
                       {String(row.title)}
                     </h3>
                     <p>{String(row.description)}</p>
+                    <InteractionPanel
+                      key={`m09-tl-milestone-${String(row.id)}`}
+                      sourceModule="M08"
+                      targetType="milestone"
+                      targetId={String(row.id)}
+                      defaultExpanded={false}
+                    />
                   </article>
                 ) : (
                   <MomentCard
@@ -904,6 +921,15 @@ export function MilestonesPanel({
                 >
                   Sửa dấu mốc
                 </button>
+              )}
+              {item.state === "published" && (
+                <InteractionPanel
+                  key={`m09-milestone-${String(item.id)}`}
+                  sourceModule="M08"
+                  targetType="milestone"
+                  targetId={String(item.id)}
+                  defaultExpanded={false}
+                />
               )}
             </article>
           );

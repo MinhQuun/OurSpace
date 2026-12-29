@@ -19,6 +19,7 @@ import {
   type ItineraryData,
 } from "./model";
 import styles from "../travel.module.css";
+import InteractionPanel from "@/modules/couple-interaction/features/panel/interaction-panel";
 
 type Props = {
   trip: TripDetail;
@@ -332,6 +333,13 @@ export function ItineraryPlanner({
             </button>
           </div>
         )}
+        <InteractionPanel
+          key={`m09-activity-${act.id}`}
+          sourceModule="M04"
+          targetType="activity"
+          targetId={act.id}
+          defaultExpanded={false}
+        />
       </article>
     );
   }

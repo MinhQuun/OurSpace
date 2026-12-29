@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import { displayAmount, states, type MoneySpace } from "../model";
 import { computeExactSplit, type SplitMethod } from "./split";
 import styles from "../workspace.module.css";
+import InteractionPanel from "@/modules/couple-interaction/features/panel/interaction-panel";
 
 export type MoneyContext = {
   actorId: string;
@@ -746,6 +747,14 @@ export function ExpensesPanel({
               </p>
             ))}
           </details>
+          <InteractionPanel
+            key={`m09-expense-${e.id}`}
+            sourceModule="M07"
+            targetType="expense"
+            targetId={e.id}
+            defaultExpanded={false}
+            disclaimer='Bình luận "đồng ý" không phải phê duyệt chi tiêu, đối soát hay giao dịch quỹ.'
+          />
         </article>
       ))}
     </section>

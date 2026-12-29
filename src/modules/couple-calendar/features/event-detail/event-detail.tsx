@@ -18,6 +18,7 @@ import EventMedia from "./event-media";
 import EventDiaryReferences from "./event-diary-references";
 import EventHistory from "./event-history";
 import styles from "./event-detail.module.css";
+import InteractionPanel from "@/modules/couple-interaction/features/panel/interaction-panel";
 
 const responses = [
   ["going", "Sẽ tham gia"],
@@ -1135,6 +1136,14 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
               </p>
             </div>
           </section>
+          <InteractionPanel
+            key={`m09-event-${eventId}`}
+            sourceModule="M05"
+            targetType="event"
+            targetId={eventId}
+            defaultExpanded={false}
+            disclaimer="Bình luận không thay đổi phản hồi RSVP hay thêm người tham gia."
+          />
         </article>
       ) : null}
     </main>

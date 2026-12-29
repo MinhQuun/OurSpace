@@ -9,6 +9,7 @@ import type {
   MoneyContext,
 } from "../expenses/expenses-panel";
 import styles from "../workspace.module.css";
+import InteractionPanel from "@/modules/couple-interaction/features/panel/interaction-panel";
 
 export type BudgetItem = {
   shared: boolean;
@@ -476,6 +477,14 @@ export function PlanningPanel({
               Lưu trữ ngân sách
             </button>
           )}
+          <InteractionPanel
+            key={`m09-budget-${b.id}`}
+            sourceModule="M07"
+            targetType="budget"
+            targetId={b.id}
+            defaultExpanded={false}
+            disclaimer="Bình luận không thay đổi hạn mức hay giao dịch ngân sách."
+          />
         </article>
       ))}
 

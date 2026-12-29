@@ -40,6 +40,33 @@ Source `1a36dcebdde5ceb1dc68e20bbcc58d2ccb15b387` · Đã push fast-forward và 
 - Cổng kiểm tra local: `npm run lint` PASS (0 warning), `npm run typecheck` PASS, `npm test -- --maxWorkers=4` **70/70 tệp, 409/409 test PASS (10,57 s)**, `npm run test:recovery:artifact` **5/5 PASS (130,5812 ms)**, `npm run test:m09:recovery` **PASS (196 bảng, 0 asset, 413 migration, 8,453 s)**, `python scripts/m09_interaction_integration.py` **9/9 PASS** (`test_h` xác minh lại **1/1 PASS 13,996 s**), `python scripts/integration_db.py -k test_notification_list_and_count_hide_unreadable_sources -k test_m05_event_trash_restore` **2/2 PASS (25,588 s)**.
 - Tiếp theo: `12.04` (Shared UI `CI-01..15`, `/interactions` hub, `/interactions/open/[notificationId]`, liên kết trang chủ, unit test cô lập lỗi thông báo).
 
+## 12.04 · Giao diện dùng chung `CI-01..15`, trung tâm `/interactions` và deep-link an toàn
+
+Source `d338bbbd33a80067faf70459e34795c126baefa8` · Đã push fast-forward và xác minh `git rev-parse HEAD` trùng `git ls-remote --heads origin master`.
+
+- `OS-7F21X1` · Bộ component dùng chung tại `src/modules/couple-interaction/features/panel/` (`InteractionPanel`, `ReactionPicker`, `CommentComposer`, `CommentThread`, `InteractionPermissions`) và `features/hub/` (`InteractionsHub`, `NotificationOpen`), CSS Module co-located, zero `dangerouslySetInnerHTML`, touch target `>= 44px`, keyboard + ARIA, giữ nháp `sessionStorage` theo `(module, type, id, reply)` và tái dùng `commandId` khi retry mạng lỗi.
+- Route tĩnh `/interactions` (hỗ trợ `?sourceModule&targetType&targetId` mở trực tiếp đích), `/interactions/open/[notificationId]` (recheck ACL khi mở, không đánh dấu M08 Letter/Capsule Opened), liên kết từ trang chủ `src/app/page.tsx`.
+- Unit test mới `src/modules/couple-interaction/service.test.ts` chứng minh lỗi `m09_dispatch_notifications` không rollback hay làm lỗi `mutateComment` (`BR-M09-42`).
+- Đã sửa 2 lỗi `react-hooks/set-state-in-effect` trong `interactions-hub.tsx` / `interaction-panel.tsx` và mock `server-only` + `ConstructorParameters` trong `service.test.ts`.
+- Cổng kiểm tra local: `npm run lint` PASS (0 warning), `npm run typecheck` PASS, `npm test -- --maxWorkers=4` **71/71 tệp, 410/410 test PASS**, `npm run build` PASS.
+- Tiếp theo: `12.05` (nhúng `<InteractionPanel defaultExpanded={false} />` vào các bề mặt M01–M08 và kiểm thử hồi quy M08 desktop/mobile).
+
+## 12.05 · Nhúng `InteractionPanel` dùng chung vào 20 bề mặt M01–M08
+
+Commit `PENDING_PUSH` (sẽ cập nhật SHA thực sau khi push).
+
+- `OS-7F21X1` · Nhúng duy nhất `<InteractionPanel defaultExpanded={false} />` (mặc định thu gọn để không tạo fetch sớm và không ảnh hưởng E2E hiện có) vào cả 20 target allowlist:
+  - M01: `photobooks/features/books/editor/detail.tsx` (`photobook`, `page` theo `displayPage.id`), `photobooks/features/diary/diary-reader.tsx` (`diary`, ẩn khi `trashed`).
+  - M02: `media-library/features/media/viewer/viewer.tsx` (`media`), `media-library/features/media/albums/editor.tsx` (`album`).
+  - M03: `food-places/places.tsx` (`place`), `visits/visits.tsx` (`visit` + ghi chú không tạo Review/chấm sao), `plans/plans.tsx` (`date_plan` + ghi chú không tạo Visit/RSVP).
+  - M04: `travel-planner/trip/trip-workspace.tsx` (`trip`), `itinerary/itinerary-planner.tsx` (`activity`).
+  - M05: `couple-calendar/features/event-detail/event-detail.tsx` (`event` + ghi chú không đổi RSVP), `anniversary/anniversary-panel.tsx` (`anniversary`).
+  - M06: `bucket-list/goals/goals.tsx` (`goal`, `achievement` + ghi chú không đổi tiến độ/xác nhận), `bucket-list/workspace.tsx` (`wish`).
+  - M07: `budget-savings/expenses/expenses-panel.tsx` (`expense`), `planning/planning-panel.tsx` (`budget`), `workspace.tsx` (`fund`) — kèm ghi chú rõ bình luận không phải phê duyệt chi tiêu/đối soát/giao dịch quỹ.
+  - M08: `special-moments/features/workspace/stories.tsx` (`moment` & `milestone` khi `published`), `letter-reader.tsx` (`letter` CHỈ sau khi mở thư `item !== null`), `surprise-detail.tsx` (`surprise` CHỈ khi `state === "revealed"`), `capsule-detail.tsx` (`time_capsule` CHỈ sau khi người xem mở thành công `letter !== null`).
+- Cổng kiểm tra local: `npm run lint` PASS (0 warning), `npm run typecheck` PASS, `npm test -- --maxWorkers=4` **71/71 tệp, 410/410 test PASS (9,10 s)**, `npm run build` PASS (tổng chuỗi 1m35s), `python scripts/m08_browser_tests.py` **12/12 PASS (desktop + mobile, 1m20s)**.
+- Tiếp theo: `12.06` (E2E M09 desktop/mobile `QA-01..25`, gắn gate vào `quality.yml` và chạy checkpoint tích hợp lớn).
+
 ## Quyết định còn cần PO
 
 - `OP-07` · `POLICY_BLOCKED` cho ngưỡng phút gộp reactions/mentions sau khi đã đọc, ngưỡng stale tự ẩn/hạ hiệu lực, kênh Push/Email (P1) và chính sách hiển thị lock screen. Stage 12 dùng gộp theo bản ghi chưa đọc `(recipient, target, actor)` và chống trùng theo `event_id` theo `DEC-07.A3`, không tự chốt số phút tùy tiện.

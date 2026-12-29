@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import AlbumTrash from "./trash";
 import Link from "next/link";
 import MediaExportJobs from "../exports/jobs";
+import InteractionPanel from "@/modules/couple-interaction/features/panel/interaction-panel";
 
 type Detail = {
   id: string;
@@ -431,6 +432,15 @@ export default function AlbumEditor({
       >
         Tải lại thông tin album
       </button>
+      {detail && (
+        <InteractionPanel
+          key={`m09-album-${detail.id}`}
+          sourceModule="M02"
+          targetType="album"
+          targetId={detail.id}
+          defaultExpanded={false}
+        />
+      )}
       {error && <p role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
     </section>

@@ -4,6 +4,7 @@ import { StoryLinks } from "./story-links";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { type Row, useCommand } from "./workspace-client";
+import InteractionPanel from "@/modules/couple-interaction/features/panel/interaction-panel";
 
 // Following a notice, loading a preview or prefetching the page must not mark it read.
 export function LetterReader({ letterId }: { letterId: string }) {
@@ -65,6 +66,13 @@ export function LetterReader({ letterId }: { letterId: string }) {
             >
               Đóng thư
             </button>
+            <InteractionPanel
+              key={`m09-letter-${letterId}`}
+              sourceModule="M08"
+              targetType="letter"
+              targetId={letterId}
+              defaultExpanded={false}
+            />
           </>
         ) : (
           <button

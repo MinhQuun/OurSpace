@@ -6,6 +6,7 @@ import FavoriteControl from "./favorite-control";
 import AlbumMembership from "../albums/membership";
 import MetadataEditor, { type MediaDetail } from "./metadata-editor";
 import ImageEditor from "./image-editor";
+import InteractionPanel from "@/modules/couple-interaction/features/panel/interaction-panel";
 
 export type ViewerItem = {
   id: string;
@@ -291,6 +292,13 @@ function ImageView({
             initialSharingVersion={detail.sharingVersion}
             dirtyChanged={albumDirty}
             denied={denied}
+          />
+          <InteractionPanel
+            key={`m09-media-${detail.id}`}
+            sourceModule="M02"
+            targetType="media"
+            targetId={detail.id}
+            defaultExpanded={false}
           />
           <details>
             <summary>{isVideo ? "Thông tin video" : "Thông tin ảnh"}</summary>

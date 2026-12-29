@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import InteractionPanel from "@/modules/couple-interaction/features/panel/interaction-panel";
 
 type Capsule = {
   title: string;
@@ -174,6 +175,13 @@ export function CapsuleDetailView({ capsuleId }: { capsuleId: string }) {
               ))}
             </ol>
           )}
+          <InteractionPanel
+            key={`m09-capsule-${capsuleId}`}
+            sourceModule="M08"
+            targetType="time_capsule"
+            targetId={capsuleId}
+            defaultExpanded={false}
+          />
         </div>
       ) : state === "ready" || state === "opening" ? (
         <button

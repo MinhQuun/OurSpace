@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { call, useCommand, type Row } from "../workspace/workspace-client";
+import InteractionPanel from "@/modules/couple-interaction/features/panel/interaction-panel";
 
 export function SurpriseDetailView({ surpriseId }: { surpriseId: string }) {
   const [item, setItem] = useState<Row | null>(null);
@@ -107,6 +108,15 @@ export function SurpriseDetailView({ surpriseId }: { surpriseId: string }) {
             ))}
           {failed && (
             <p role="alert">Chưa xác nhận được kết quả. Vui lòng thử lại.</p>
+          )}
+          {item.state === "revealed" && (
+            <InteractionPanel
+              key={`m09-surprise-${surpriseId}`}
+              sourceModule="M08"
+              targetType="surprise"
+              targetId={surpriseId}
+              defaultExpanded={false}
+            />
           )}
         </>
       )}

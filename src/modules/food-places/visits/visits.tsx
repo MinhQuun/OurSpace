@@ -11,6 +11,7 @@ import { TrashAction } from "../references/trash-action";
 import { Reviews } from "../reviews/reviews";
 import { FoodMenu } from "../menu/menu";
 import styles from "../places.module.css";
+import InteractionPanel from "@/modules/couple-interaction/features/panel/interaction-panel";
 
 type Ref =
   | { id: string; name: string; branch?: string; status?: string }
@@ -253,6 +254,14 @@ function VisitScreen({
                   }
                 />
               )}
+              <InteractionPanel
+                key={`m09-visit-${visit.id}`}
+                sourceModule="M03"
+                targetType="visit"
+                targetId={visit.id}
+                defaultExpanded={false}
+                disclaimer="Bình luận tại đây không tạo đánh giá (Review), chấm sao hay xác nhận tham gia."
+              />
             </article>
           )
         ) : (

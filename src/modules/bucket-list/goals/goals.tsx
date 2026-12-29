@@ -5,6 +5,7 @@ import { LinkedFields, linkedLabel } from "./linked";
 import { useState, type FormEvent } from "react";
 import { canEdit, type Item, type Save } from "../model";
 import styles from "../workspace.module.css";
+import InteractionPanel from "@/modules/couple-interaction/features/panel/interaction-panel";
 import {
   canConfirmGoal,
   checklistSummary,
@@ -1244,6 +1245,13 @@ export function GoalPanel({
                 Xóa thành tựu {achievement.title}
               </button>
             )}
+            <InteractionPanel
+              key={`m09-achievement-${achievement.id}`}
+              sourceModule="M06"
+              targetType="achievement"
+              targetId={achievement.id}
+              defaultExpanded={false}
+            />
           </div>
         ))}
         {canEdit(item) && goal.state === "completed" && (
@@ -1295,6 +1303,14 @@ export function GoalPanel({
           </button>
         ) : null;
       })}
+      <InteractionPanel
+        key={`m09-goal-${item.id}`}
+        sourceModule="M06"
+        targetType="goal"
+        targetId={item.id}
+        defaultExpanded={false}
+        disclaimer="Cảm xúc và bình luận không thay đổi tiến độ, không tạo công việc hay xác nhận hoàn thành mục tiêu."
+      />
     </section>
   );
 }
@@ -1342,6 +1358,13 @@ export function AchievementsSection({
               Xóa thành tựu {achievement.title}
             </button>
           )}
+          <InteractionPanel
+            key={`m09-wish-achievement-${achievement.id}`}
+            sourceModule="M06"
+            targetType="achievement"
+            targetId={achievement.id}
+            defaultExpanded={false}
+          />
         </div>
       ))}
       {canEdit(item) && item.status === "fulfilled" && (

@@ -26,6 +26,7 @@ import {
 } from "./model";
 import { WishForm } from "./wishes/wish-form";
 import styles from "./workspace.module.css";
+import InteractionPanel from "@/modules/couple-interaction/features/panel/interaction-panel";
 
 const pageSize = 12;
 const api = "/api/bucket-list";
@@ -895,6 +896,15 @@ function Detail({
             </button>
           )}
         </>
+      )}
+      {!item.deleted && item.kind === "wish" && (
+        <InteractionPanel
+          key={`m09-wish-${item.id}`}
+          sourceModule="M06"
+          targetType="wish"
+          targetId={item.id}
+          defaultExpanded={false}
+        />
       )}
       <details>
         <summary>Lịch sử</summary>

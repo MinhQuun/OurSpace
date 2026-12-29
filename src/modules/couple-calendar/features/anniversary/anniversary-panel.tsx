@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { anniversaryCounter, anniversaryOccurrence, anniversaryYears } from "./anniversary-date";
 import styles from "./anniversary-panel.module.css";
+import InteractionPanel from "@/modules/couple-interaction/features/panel/interaction-panel";
 
 type Anniversary = {
   id: string;
@@ -247,6 +248,13 @@ export default function AnniversaryPanel({ showCounter = true }: { showCounter?:
             <p>Ngày mới sẽ tính lại bộ đếm và các lần lặp. Hãy kiểm tra lịch nhắc sau khi lưu nếu bạn đã thiết lập nhắc ngày này.</p>
             <button className={styles.action} disabled={saving}>{saving ? "Đang lưu…" : "Lưu ngày nguồn"}</button>
           </form>}
+          <InteractionPanel
+            key={`m09-anniversary-${item.id}`}
+            sourceModule="M05"
+            targetType="anniversary"
+            targetId={item.id}
+            defaultExpanded={false}
+          />
         </li>;
       })}</ul>}
     </section>

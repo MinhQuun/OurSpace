@@ -6,6 +6,7 @@ import { PlaceError, request, type Write } from "../client";
 import type { Place } from "../directory";
 import { Permissions } from "../permissions";
 import styles from "../places.module.css";
+import InteractionPanel from "@/modules/couple-interaction/features/panel/interaction-panel";
 import {
   cancelChoices,
   formatPlanEventTime,
@@ -839,6 +840,14 @@ function PlanView({
       )}
 
       <Permissions item={plan} save={savePermissions} />
+      <InteractionPanel
+        key={`m09-plan-${plan.id}`}
+        sourceModule="M03"
+        targetType="date_plan"
+        targetId={plan.id}
+        defaultExpanded={false}
+        disclaimer="Bình luận không tự tạo lượt ghé (Visit), đánh giá hay xác nhận tham dự."
+      />
     </>
   );
 }

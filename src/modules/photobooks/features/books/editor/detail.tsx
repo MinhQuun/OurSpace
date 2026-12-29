@@ -18,6 +18,7 @@ import PhotobookPublishPermissionManager from "../permissions/publish-permission
 import PhotobookPermissionHistory from "../permissions/permission-history";
 import PhotobookOrientationManager from "./orientation-manager";
 import { photobookBackgroundStyle } from "../page-layout";
+import InteractionPanel from "@/modules/couple-interaction/features/panel/interaction-panel";
 
 type TextElement = {
   id: string;
@@ -1583,6 +1584,15 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           <p className={styles.meta}>
             ID trang {displayPage?.id ?? "đang cập nhật"}
           </p>
+          {displayPage && (
+            <InteractionPanel
+              key={`m09-page-${displayPage.id}`}
+              sourceModule="M01"
+              targetType="page"
+              targetId={displayPage.id}
+              defaultExpanded={false}
+            />
+          )}
         </section>
         {companionPage && (
           <section
@@ -1646,6 +1656,13 @@ export default function PhotobookDetail({ bookId }: { bookId: string }) {
           onChanged={loadBook}
         />
       )}
+      <InteractionPanel
+        key={`m09-book-${book.id}`}
+        sourceModule="M01"
+        targetType="photobook"
+        targetId={book.id}
+        defaultExpanded={false}
+      />
       <PhotobookPdfExport
         key={`${book.id}:${book.source}:${book.publicationId}:${book.version}:${JSON.stringify(book.pages)}`}
         book={book}

@@ -35,6 +35,7 @@ import { ReportsPanel, type RecoveryData } from "./reports/reports-panel";
 import type { LinkOptions } from "./expenses/expense-links";
 import { ProgressSummary } from "./progress";
 import styles from "./workspace.module.css";
+import InteractionPanel from "@/modules/couple-interaction/features/panel/interaction-panel";
 
 export function MoneyWorkspace() {
   const [targetCurrency, setTargetCurrency] = useState("VND");
@@ -639,6 +640,14 @@ function FundCard({
           </p>
         ))}
       </details>
+      <InteractionPanel
+        key={`m09-fund-${f.id}`}
+        sourceModule="M07"
+        targetType="fund"
+        targetId={f.id}
+        defaultExpanded={false}
+        disclaimer="Bình luận không phải phê duyệt góp/rút tiền hay thay đổi số dư quỹ."
+      />
     </article>
   );
 }

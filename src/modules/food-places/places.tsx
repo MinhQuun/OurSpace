@@ -18,6 +18,7 @@ import { TrashAction } from "./references/trash-action";
 import { Reviews } from "./reviews/reviews";
 import { FoodMenu, FoodPreferences } from "./menu/menu";
 import styles from "./places.module.css";
+import InteractionPanel from "@/modules/couple-interaction/features/panel/interaction-panel";
 
 function Facts({ place: p }: { place: Place }) {
   const d = p.details,
@@ -302,6 +303,13 @@ export function Places() {
             key={place.id}
             place={place.id}
             categories={place.categories}
+          />
+          <InteractionPanel
+            key={`m09-place-${place.id}`}
+            sourceModule="M03"
+            targetType="place"
+            targetId={place.id}
+            defaultExpanded={false}
           />
         </article>
       ) : (

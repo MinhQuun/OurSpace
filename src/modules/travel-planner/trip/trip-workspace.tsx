@@ -27,6 +27,7 @@ import { PermissionsPanel } from "./permissions-panel";
 import { RescheduleDialog } from "./reschedule-dialog";
 import { TripEditor } from "./trip-editor";
 import styles from "../travel.module.css";
+import InteractionPanel from "@/modules/couple-interaction/features/panel/interaction-panel";
 
 type Props = {
   tripId: string;
@@ -716,6 +717,14 @@ export function TripWorkspace({ tripId }: Props) {
           editable={editable && !trip.isArchived && trip.status !== "cancelled"}
         />
       )}
+      <InteractionPanel
+        key={`m09-trip-${trip.id}`}
+        sourceModule="M04"
+        targetType="trip"
+        targetId={trip.id}
+        defaultExpanded={false}
+        disclaimer="Bình luận không đổi trạng thái chuyến đi, không tạo Booking hay lộ tài liệu riêng."
+      />
     </main>
   );
 }
