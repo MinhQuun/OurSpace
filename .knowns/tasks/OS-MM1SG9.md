@@ -8,7 +8,7 @@ labels:
   - m10
   - p0
 createdAt: '2026-12-29T06:30:36.591Z'
-updatedAt: '2026-12-29T08:00:35.433Z'
+updatedAt: '2026-12-29T13:46:49.784Z'
 completedAt: '2026-12-29T08:00:35.433Z'
 timeSpent: 0
 ---
@@ -22,8 +22,8 @@ P0-M10-04 / D07–08,19–24 / AC13–15,44–53 / QA04–05,16–18. Source n�
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Hồ sơ theo trường, media và Couple Theme có kiểm quyền, lịch sử, version
-- [ ] #2 Độc lập locale/theme, ngày gốc bất biến, keyboard, focus, reduced motion
+- [x] #1 Hồ sơ theo trường, media và Couple Theme có kiểm quyền, lịch sử, version
+- [x] #2 Độc lập locale/theme, ngày gốc bất biến, keyboard, focus, reduced motion
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -36,5 +36,7 @@ P0-M10-04 / D07–08,19–24 / AC13–15,44–53 / QA04–05,16–18. Source n�
 
 <!-- SECTION:NOTES:BEGIN -->
 13.05 DONE: 0418 avatar/couple media & live M05 anniversary link (Feb 29 & tz preserved), profile-panel & couple-panel hardened (retryRef, 429/403, AbortController, seqRef, formKey decoupled). M10ProfileHomeTests 2/2 (27.121s), E2E 10/10 desktop+mobile (22.5s), lint/typecheck/build (174 routes, 1m27s). Stage13 Profile Home Reviewer Pass 2 ACCEPT.
+
+Đối chiếu Quality #807, da1f0ae662ff3c6bfb6de7d1d9ef938b74ab00f0, 29/12/2026. 0418, M10ProfileHomeTests, e2e profile/couple-profile và preferences. QA-17 bổ sung phím Enter, ArrowRight với reduced motion trên 3 project, mất ACK sau commit và retry chỉ một version.
 <!-- SECTION:NOTES:END -->
 

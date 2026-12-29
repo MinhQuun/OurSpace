@@ -11,6 +11,14 @@ from seed_local import seed
 
 
 def main():
+    args = [
+        'node', str(ROOT / 'node_modules/@playwright/test/cli.js'),
+        'test', '--config', 'playwright.media.config.ts',
+        'e2e/couple-interaction/', '--project=desktop', '--project=mobile',
+    ]
+    if '--list' in sys.argv[1:]:
+        return subprocess.run(args + sys.argv[1:], cwd=ROOT, check=False).returncode
+
     database = 'ourspace_m09_e2e_' + uuid.uuid4().hex[:12]
     compose('exec', '-T', 'db', 'createdb', '-U', 'ourspace_owner', database)
     try:
@@ -19,11 +27,6 @@ def main():
         provision(database)
         env = {**os.environ, 'OURSPACE_E2E_DATABASE': database}
         env.pop('OURSPACE_E2E_DATABASE_URL', None)
-        args = [
-            'node', str(ROOT / 'node_modules/@playwright/test/cli.js'),
-            'test', '--config', 'playwright.media.config.ts',
-            'e2e/couple-interaction/', '--project=desktop', '--project=mobile',
-        ]
         return subprocess.run(args + sys.argv[1:], env=env, cwd=ROOT, check=False).returncode
     finally:
         compose('exec', '-T', 'db', 'dropdb', '-U', 'ourspace_owner', database)
