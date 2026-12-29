@@ -1,0 +1,113 @@
+export const REACTION_TYPES = [
+  { id: "love", label: "Love", labelVi: "Yêu thích", symbol: "❤️" },
+  { id: "adore", label: "Adore", labelVi: "Trân quý", symbol: "🥰" },
+  { id: "haha", label: "Haha", labelVi: "Vui vẻ", symbol: "😄" },
+  { id: "touched", label: "Touched", labelVi: "Xúc động", symbol: "🥹" },
+  { id: "celebrate", label: "Celebrate", labelVi: "Chúc mừng", symbol: "🎉" },
+  { id: "special", label: "Special", labelVi: "Đặc biệt", symbol: "✨" },
+] as const;
+
+export type ReactionTypeId = (typeof REACTION_TYPES)[number]["id"];
+
+export const INTERACTION_MODES = [
+  { id: "both", label: "Cả cảm xúc và bình luận" },
+  { id: "reactions_only", label: "Chỉ thả cảm xúc" },
+  { id: "comments_only", label: "Chỉ bình luận" },
+  { id: "read_only", label: "Chỉ đọc" },
+] as const;
+
+export type InteractionMode = (typeof INTERACTION_MODES)[number]["id"];
+
+export const SOURCE_MODULE_TARGETS = {
+  M01: ["photobook", "page", "diary"],
+  M02: ["media", "album"],
+  M03: ["place", "visit", "date_plan"],
+  M04: ["trip", "activity"],
+  M05: ["event", "anniversary"],
+  M06: ["wish", "goal", "achievement"],
+  M07: ["expense", "budget", "fund"],
+  M08: ["moment", "milestone", "letter", "surprise", "time_capsule"],
+} as const;
+
+export type InteractionSourceModule = keyof typeof SOURCE_MODULE_TARGETS;
+
+export type InteractionTargetRef = {
+  sourceModule: InteractionSourceModule;
+  targetType: string;
+  targetId: string;
+};
+
+export type PartnerCapabilityView = {
+  granteeId: string;
+  canReact: boolean;
+  canComment: boolean;
+  grantRole: string | null;
+  hasExplicitCapability: boolean;
+  version: number;
+};
+
+export type TargetPolicyView = {
+  allowedView: boolean;
+  sourceModule?: InteractionSourceModule;
+  targetType?: string;
+  targetId?: string;
+  safeLabel?: string;
+  targetState?: string;
+  linkHref?: string | null;
+  mode?: InteractionMode;
+  modeVersion?: number;
+  sourceCanReact?: boolean;
+  sourceCanComment?: boolean;
+  canReact?: boolean;
+  canComment?: boolean;
+  canManageSettings?: boolean;
+  grantRole?: string | null;
+  hasExplicitCapability?: boolean;
+  spaceActive?: boolean;
+  partnerCapability?: PartnerCapabilityView | null;
+};
+
+export type ReactionActorEntry = {
+  actorId: string;
+  reactionType: ReactionTypeId;
+  updatedAt: string;
+  isSelf: boolean;
+};
+
+export type ReactionSummary = {
+  counts: Record<ReactionTypeId, number>;
+  total: number;
+  myReaction: ReactionTypeId | null;
+  actors: ReactionActorEntry[];
+};
+
+export type CommentItem = {
+  id: string;
+  sourceModule: InteractionSourceModule;
+  targetType: string;
+  targetId: string;
+  rootId: string;
+  replyToCommentId: string | null;
+  authorId: string;
+  authorLabel: string;
+  isSelf: boolean;
+  body: string | null;
+  state: "active" | "deleted" | "purged";
+  isTombstone: boolean;
+  tombstoneLabel: string | null;
+  isEdited: boolean;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+  replyToAuthorLabel: string | null;
+  mentions: string[];
+  replies?: CommentItem[];
+};
+
+export type PanelPayload = {
+  policy: TargetPolicyView;
+  reactions: ReactionSummary | null;
+  comments?: CommentItem[];
+  nextCursor?: { createdAt: string; id: string } | null;
+};

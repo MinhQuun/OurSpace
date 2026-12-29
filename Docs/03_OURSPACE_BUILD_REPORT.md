@@ -40,7 +40,7 @@ Xem [báo cáo Stage 06](BuildReports/Stage-06-Couple-Calendar.md) để tra l�
 | 09 | DONE | M06 · 15/15 task done, 8/8 P0, S01–S08 PASS. `OS-6B1VD9` **`ACCEPT`** + [Quality #792](https://github.com/MinhQuun/OurSpace/actions/runs/52050660507) PASS (`43ef16ac`) | [Stage 09](BuildReports/Stage-09-Bucket-List-Goals.md) |
 | 10 | DONE | M07 · **11/11 task done, 10/10 P0, 12/12 GS PASS.** `REV-0083` + `M07-NEW-03/04` `VERIFIED_FIXED`. Review **`ACCEPT`** + [Quality #793](https://github.com/MinhQuun/OurSpace/actions/runs/52064710207) PASS (`6beba65c`) | [Stage 10](BuildReports/Stage-10-Budget-Savings.md) |
 | 11 | DONE | M08 · **9/9 task done, 8/8 P0, 20/20 QA PASS.** `REV-0084..0090` `VERIFIED_FIXED`. Review **`ACCEPT`** + [Quality #798](https://github.com/MinhQuun/OurSpace/actions/runs/52432153019) PASS (`33fbf17c`). `OP-01`/`OP-02` `POLICY_BLOCKED` chờ PO; M09 runtime thuộc Stage 12. [Ma trận](ReviewFindings/Stage-11-P0-Gap-Audit.md) | [Stage 11](BuildReports/Stage-11-Special-Moments.md) |
-| 12 | NOT_STARTED | M09  | Tạo file khi bắt đầu |
+| 12 | IN_PROGRESS | M09 Couple Interaction · Khởi tạo mốc `12.00` (8 task Knowns `OS-CWGQ09`, `OS-1NMWCX`, `OS-HNH2MY`, `OS-J38DC6`, `OS-37NHGF`, `OS-4FFT4B`, `OS-7F21X1`, `OS-4XK0ZX`). [Ma trận P0](ReviewFindings/Stage-12-P0-Gap-Audit.md) | [Stage 12](BuildReports/Stage-12-Couple-Interaction.md) |
 | 13 | NOT_STARTED | Cross-module M10  | Tạo file khi bắt đầu |
 | 14 | NOT_STARTED | Full P0, hardening, restore  | Tạo file khi bắt đầu |
 | 15 | NOT_STARTED | Deployment preparation and handoff  | Tạo file khi bắt đầu |
