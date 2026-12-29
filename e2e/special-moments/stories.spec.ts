@@ -76,6 +76,31 @@ test("Private drafts, timeline pages, revoked edits and a live M05 date", async 
     const api = origin + "/api/special-moments/moments";
     const path = "/special-moments";
     const title = "Ánh đèn sân ga";
+    // AC-M08-02 / EX-M08-01: API rejects missing or whitespace-only title with 400.
+    for (const badTitle of ["", "   "]) {
+      const bad = await context.request.post(api, {
+        headers: { origin },
+        data: {
+          action: "create",
+          commandId: randomUUID(),
+          id: randomUUID(),
+          title: badTitle,
+          body: "Không hợp lệ",
+          occurredOn: "2024-05-01",
+          state: "published",
+          shared: false,
+        },
+      });
+      expect(bad.status()).toBe(400);
+    }
+    expect(
+      (
+        await db.query(
+          "SELECT count(*)::int AS n FROM special_moments.moments WHERE owner_id=$1",
+          [accounts[0]],
+        )
+      ).rows[0].n,
+    ).toBe(0);
     await page.goto(path);
     await page.getByLabel("Tiêu đề").fill(title);
     await page.getByLabel("Ngày diễn ra").fill("2024-05-01");
@@ -126,7 +151,46 @@ test("Private drafts, timeline pages, revoked edits and a live M05 date", async 
     await expect(entry).toContainText("Chia sẻ");
     await partnerPage.reload();
     await partnerPage.getByRole("button", { name: "Sửa", exact: true }).click();
+    // UC-M08-22 / EX-M08-04: concurrent edit conflict when A saves newer version first.
+    const currentVersion = Number(
+      (
+        await db.query(
+          "SELECT version FROM special_moments.moments WHERE id=$1",
+          [id],
+        )
+      ).rows[0].version,
+    );
+    const ownerUpdate = await context.request.post(api, {
+      headers: { origin },
+      data: {
+        action: "update",
+        commandId: randomUUID(),
+        id,
+        title,
+        body: "Bản mới của A",
+        occurredOn: "2024-05-01",
+        state: "published",
+        expectedVersion: currentVersion,
+      },
+    });
+    expect(ownerUpdate.status()).toBe(200);
+    await partnerPage.getByLabel("Nội dung").fill("Bản cũ của B");
+    await partnerPage.getByRole("button", { name: "Lưu khoảnh khắc" }).click();
+    await expect(
+      partnerPage.getByRole("main").getByRole("alert"),
+    ).toContainText("Dữ liệu đã thay đổi");
+    expect(
+      (
+        await db.query("SELECT body FROM special_moments.moments WHERE id=$1", [
+          id,
+        ])
+      ).rows[0].body,
+    ).toBe("Bản mới của A");
+    await partnerPage.reload();
+    await partnerPage.getByRole("button", { name: "Sửa", exact: true }).click();
     await partnerPage.getByLabel("Nội dung").fill("Ghi từ thẻ cũ");
+    await page.reload();
+    await entry.getByText("Quyền xem và chỉnh sửa", { exact: true }).click();
     await entry.getByLabel("Quyền của người ấy").selectOption("private");
     await share.click();
     await expect(entry).toContainText("Riêng tư");
@@ -140,7 +204,7 @@ test("Private drafts, timeline pages, revoked edits and a live M05 date", async 
           id,
         ])
       ).rows[0].body,
-    ).toBe("");
+    ).toBe("Bản mới của A");
     expect(await (await partner.request.get(api + "?id=" + id)).json()).toEqual(
       { moments: [], next: null },
     );

@@ -149,6 +149,43 @@ test("Joint cancellation needs a current proposal and both signatures", async ({
       .getByRole("button", { name: "Không đồng ý, giữ hộp" })
       .click();
     await expect(partnerPage.getByText("Đã giữ nguyên hộp.")).toBeVisible();
+    // A personal claim after declining a joint cancellation cannot break the seal.
+    const claims = origin + "/api/special-moments/deletion-requests";
+    await partnerPage
+      .getByRole("button", { name: "Yêu cầu xóa", exact: true })
+      .click();
+    const submit = partnerPage.getByRole("button", {
+      name: "Gửi yêu cầu xem xét",
+    });
+    await expect(submit).toBeDisabled();
+    await partnerPage.getByLabel(/Tôi hiểu đây là yêu cầu/).check();
+    await submit.press("Enter");
+    await expect(partnerPage.getByRole("status")).toContainText(
+      "Dữ liệu chưa được xóa.",
+    );
+    await expect(partnerPage.getByRole("article")).toContainText(
+      "Đã tiếp nhận",
+    );
+    expect((await (await context.request.get(claims)).json()).requests).toEqual(
+      [],
+    );
+    const response = await partner.request.get(claims);
+    expect(response.headers()["cache-control"]).toContain("no-store");
+    expect(await response.text()).not.toContain(title);
+    expect(await response.text()).not.toContain(id);
+    const fakeApproval = await partner.request.post(claims, {
+      headers: { origin },
+      data: {
+        action: "request",
+        scope: "personal",
+        mediaId: null,
+        commandId: randomUUID(),
+        confirmed: true,
+        state: "approved",
+      },
+    });
+    expect(fakeApproval.status()).toBe(400);
+    await manage(partnerPage);
     expect(
       (
         await db.query(

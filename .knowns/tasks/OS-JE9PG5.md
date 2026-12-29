@@ -1,14 +1,15 @@
 ---
 id: OS-JE9PG5
 title: Stage11.08 — M08 Lịch sử, thùng rác, xuất và phục hồi
-status: in-progress
+status: done
 priority: high
 labels:
   - stage11
   - M08
   - p0
 createdAt: '2026-12-27T09:48:32.552Z'
-updatedAt: '2026-12-28T23:55:15.093Z'
+updatedAt: '2026-12-29T02:55:39.253Z'
+completedAt: '2026-12-29T02:55:39.253Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 ---
@@ -23,8 +24,8 @@ P0-M08-08 · AC-M08-78–83 · Docs/01 §M08, Docs/ReviewFindings/Stage-11-P0-Ga
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Audit an toàn, Trash ≥30 ngày, quyền khi tạo và giao export. QA 16
-- [ ] #2 Backup/restore bảo toàn snapshot và trạng thái, DEC-01, OP-01/02. QA 15,19
-- [ ] #3 Đối chiếu từng AC với test synthetic, quyền allow/deny, E2E hai thiết bị và review.
+- [x] #2 Backup/restore bảo toàn snapshot và trạng thái, DEC-01, OP-01/02. QA 15,19
+- [x] #3 Đối chiếu từng AC với test synthetic, quyền allow/deny, E2E hai thiết bị và review.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -47,5 +48,9 @@ Rà soát WIP tại f7201bea. Audit an toàn, Trash ≥30 ngày, quyền khi t�
 11.15 · 0403. Kiểm chứng điểm khôi phục cá nhân, chia sẻ, hết hạn, v1, chống lặp và giữ Seal. Ca d và K, Reveal 4/4, W và I2 trong 12/12 Playwright M08, M05 4/4. Không dùng kết quả này để kết luận phục hồi sau mất toàn bộ hệ thống. 11.16 · G8, AC-83, QA-15 và §11.2. Tái sử dụng phần cô lập và kiểm chứng của diễn tập M01. Tạo cặp DB nguồn/đích và bucket private mới mỗi lượt, lưu gói mã hóa trong bộ nhớ. Thử mất DB và tệp, gói lỗi, phục hồi, so sánh mọi bảng và byte, kiểm tra khóa, từng recipient, hủy, D35, revoked, Letter và worker. Thêm vào Quality, kiểm tra lại M01.
 
 11.16 · R, test:m08:recovery đạt 183 bảng, 404 migration, 2 tệp, 7 Capsule, 3 thư (6,336 s). Dùng DB và Storage riêng, thử hỏng gói, mất nguồn, phát lại, xác nhận hash, ACL và trạng thái từng người sau phục hồi. M01 2/2, gói 5/5. Còn #2 do QA-19, OP-01/02 và review. 11.17 · G8, G6. AC-70,81 và QA-19, DEC-01.A2–5. Tách yêu cầu xóa dữ liệu cá nhân khỏi hủy Capsule chung, nhận và theo dõi yêu cầu của chính chủ hoặc người góp phần. Không trao cho ứng dụng quyền phê duyệt hay xóa. Kiểm tra quyền M02 khi tệp vào Thùng rác và khôi phục, kiểm tra ACL, snapshot, file và export trước/sau thu hồi. OP-01/02 tiếp tục chờ PO.
+
+11.17 · X, J, snapshot đạt trên desktop/mobile (12/12). Chỉ ghi nhận yêu cầu cá nhân và cho chủ yêu cầu xem tiến độ, không cấp quyền quyết định cho runtime. Người được chia sẻ ảnh không thể yêu cầu thay chủ ảnh. Thu quyền khi ảnh trong Thùng rác rồi Restore không làm lộ byte hay đưa ảnh trở lại bản xuất. #2 vẫn chờ OP-01, OP-02. Thử phục hồi mới 184 bảng, 405 migration đạt.
+
+11.19 (33fbf17cf6dcf53887a021344e45337817500c94) · M08 Independent Reviewer = ACCEPT (0 CRITICAL/HIGH/MEDIUM, 7 LOW M08-LOW-01..07 khong chan P0). REV-0084..0090 = VERIFIED_FIXED. Quality #798 (52432153019, attempt 1, head_sha 33fbf17cf6dcf53887a021344e45337817500c94) PASS ca 3 job (postgres 29m 43s, application 20m 32s, verify 2s, tong 29m 51s). Ghi chu OP-01/OP-02: POLICY_BLOCKED cho retention/purge moi ban sao/backup va ngoai le huy hop chung; 0404 da tach rieng yeu cau xoa ca nhan.
 <!-- SECTION:NOTES:END -->
 

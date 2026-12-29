@@ -259,10 +259,16 @@ test("sealed photo keeps its M02 version and rechecks the source ACL at byte del
     expect(await recipientStatus()).toBe(false);
     expect((await partner.request.get(file)).status()).toBe(403);
     expect((await download(await makeExport())).capsules).toEqual([]);
+    const visible=async(index:number)=> (await db.query(
+      "SELECT app_internal.m08_interaction_source_visible($1,$2) AS allowed",[hashes[index],id])).rows[0].allowed;
+    expect(await visible(0)).toBe(false);
+    expect(await visible(1)).toBe(false);
     const opened = await partner.request.post(url,{headers,data:{action:"open",confirmed:true}});
     expect(opened.status(),await opened.text()).toBe(200);
     expect(await opened.json()).toMatchObject({opened:true,items:[{kind:"photo",position:0},{kind:"video",position:1},{kind:"link",position:2,link_url:"https://example.org/synthetic"}]});
     expect((await download(lockedJob)).capsules).toEqual([]);
+    expect(await visible(1)).toBe(true);
+    expect(await visible(0)).toBe(false);
     const sharedJob=await makeExport();
     expect((await download(sharedJob)).capsules).toMatchObject([{id,title:"Sealed rose",items:[
       {kind:"photo"},{kind:"video"},{kind:"link",link_url:"https://example.org/synthetic"}]}]);
@@ -275,8 +281,35 @@ test("sealed photo keeps its M02 version and rechecks the source ACL at byte del
     expect(preview.headers()["cache-control"]).toContain("no-store");
     expect(await sharp(await preview.body()).metadata()).toMatchObject({width:64,height:43,format:"webp"});
     expect((await context.request.get(file)).status()).toBe(403);
-    await db.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1",[grantId]);
+    const claimUrl = origin+"/api/special-moments/deletion-requests";
+    const forbiddenClaim=await partner.request.post(claimUrl,{headers,data:{
+      action:"request",scope:"media",mediaId,confirmed:true,commandId:randomUUID(),
+    }});
+    expect(forbiddenClaim.status()).toBe(403);
+    await page.goto("/special-moments");
+    await page.getByRole("button",{name:"Yêu cầu xóa",exact:true}).click();
+    await page.getByLabel("Một ảnh hoặc video của tôi").check();
+    await page.getByLabel("Tên ảnh hoặc video").fill("rose");
+    await page.getByRole("button",{name:"Tìm tệp"}).click();
+    await page.getByLabel("Chọn tệp").selectOption(mediaId);
+    await page.getByLabel(/Tôi hiểu đây là yêu cầu/).check();
+    await page.getByRole("button",{name:"Gửi yêu cầu xem xét"}).click();
+    await expect(page.getByRole("article")).toContainText("Đã tiếp nhận");
+    expect((await (await partner.request.get(claimUrl)).json()).requests).toEqual([]);
+    expect((await partner.request.get(file)).status()).toBe(200);
+    const trashId=(await db.query(
+      "SELECT app_internal.trash_media($1,gen_random_uuid(),$2,(SELECT version FROM media_library.media WHERE id=$2),true) AS id",
+      [hashes[0],mediaId])).rows[0].id;
     expect((await partner.request.get(file)).status()).toBe(403);
+    expect(await visible(1)).toBe(false);
+    expect((await partner.request.get(sharedJob)).status()).toBe(403);
+    expect(await snapshot()).toEqual(before);
+    await db.query("UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp() WHERE id=$1",[grantId]);
+    await db.query("SELECT app_internal.restore_trashed_item($1,gen_random_uuid(),$2)",[hashes[0],trashId]);
+    expect((await context.request.get(origin+"/api/media/preview/"+mediaId)).ok()).toBe(true);
+    expect((await db.query("SELECT revoked_at IS NOT NULL AS revoked FROM account_platform.resource_grants WHERE id=$1",[grantId])).rows[0].revoked).toBe(true);
+    expect((await partner.request.get(file)).status()).toBe(403);
+    expect(await visible(1)).toBe(false);
     const staleDownload=await partner.request.get(sharedJob);
     expect(staleDownload.status()).toBe(403);
     expect(await staleDownload.text()).not.toContain("Sealed rose");

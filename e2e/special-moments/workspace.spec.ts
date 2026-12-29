@@ -364,6 +364,19 @@ test("Special Moments workspace supports shared moments, letters, sealed capsule
     expect((await (await partner.request.get(origin+"/api/special-moments/capsules/"+capsuleId)).json()).capsule.opened).toBe(false);
     const openingUrl=origin+"/api/special-moments/capsules/"+capsuleId;
     const isOpened=async()=> (await (await partner.request.get(openingUrl)).json()).capsule.opened;
+    // BR-M08-46 / EX-M08-50: a 503 state-load failure fails closed and never unlocks or marks Opened.
+    await partnerPage.route(openingUrl, async route => {
+      if (route.request().method() !== "GET") return route.continue();
+      return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "unavailable" }) });
+    });
+    await partnerPage.reload();
+    await expect(partnerPage.getByRole("heading", { name: "Chưa tải được nội dung" })).toBeVisible();
+    await expect(partnerPage.getByRole("button", { name: "Mở hộp thời gian" })).toHaveCount(0);
+    await expect(partnerPage.getByText(capsuleItem, { exact: true })).toHaveCount(0);
+    expect(await isOpened()).toBe(false);
+    await partnerPage.unroute(openingUrl);
+    await partnerPage.getByRole("button", { name: "Thử tải lại" }).click();
+    await expect(partnerPage.getByRole("button", { name: "Mở hộp thời gian" })).toBeVisible();
     for(const interrupted of ["prepare","open"]){
       await partnerPage.route(openingUrl,async route=>{
         if(route.request().method()!=="POST"||route.request().postDataJSON().action!==interrupted)

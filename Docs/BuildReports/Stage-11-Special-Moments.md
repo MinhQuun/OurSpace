@@ -1,6 +1,6 @@
 # Stage 11 · M08 Special Moments
 
-**IN_PROGRESS** · [Ma trận 317 yêu cầu](../ReviewFindings/Stage-11-P0-Gap-Audit.md) · 0/8 nhóm và 0/20 QA được nghiệm thu độc lập. Chỉ thực hiện Stage 11.
+**DONE** (29/12/2026) · [Ma trận 317 yêu cầu](../ReviewFindings/Stage-11-P0-Gap-Audit.md) · [Hồ sơ review 29/12](../ReviewFindings/History/2026-12-29.md) · **9/9 task Knowns `done`, 8/8 nhóm P0, 20/20 QA PASS.** `M08 Independent Reviewer` kết luận **`ACCEPT`** (0 `CRITICAL`/`HIGH`/`MEDIUM`, 7 `LOW` không chặn `M08-LOW-01..07`). **`REV-0084..0090` = `VERIFIED_FIXED`.** **[Quality #798](https://github.com/MinhQuun/OurSpace/actions/runs/52432153019) PASS cả 3 job** trên `33fbf17cf6dcf53887a021344e45337817500c94`. Dừng tại Stage 11, không chuyển sang Stage 12.
 
 ## 11.00 · Kiểm kê ban đầu
 
@@ -166,11 +166,65 @@ Source `b552a25b468d1c727ca189e3ae79b05394c22c56` · Kiểm tra diff và audit_r
 
 ## 11.16 · Phục hồi PostgreSQL và kho tệp riêng sau sự cố
 
+Source `ea0b45edd9800f8620f7a8f436e67a7f18582274` · Kiểm tra diff và audit_repository không có phát hiện. Đã push fast-forward và xác minh HEAD trùng origin/master.
+
 - OS-JE9PG5 · D28, AC-81,83, QA-15, §11.2. Tách phần cô lập dùng chung với diễn tập M01. M08 dùng hai DB mới và bucket riêng, giữ khóa và gói trong bộ nhớ, thử gói hỏng, gỡ nguồn, phục hồi đích chưa tồn tại, chặn ghi đè. Đối chiếu SHA-256 từng bảng và tệp, lịch sử migration, trạng thái trước và sau khôi phục. Không kết luận về thời hạn lưu, RPO/RTO sản xuất hay E2EE.
 - `npm run test:recovery:artifact` 5/5 (95,523 ms). `npm run test:m08:recovery` lần đầu lỗi truy vấn trường status do hàm hộp thư trả JSON. Dùng toán tử JSON đúng hợp đồng, lượt mới PASS 6,336 s, 183 bảng, 404 migration, 2 tệp, 7 Capsule và 3 thư. Xác nhận A lưu trữ, B chưa mở, chặn sớm, đúng hạn, ngắt kết nối, thu quyền nguồn, hủy, không tạo lại quyền hay phát lại worker. Thêm bước này vào Quality sau M01.
 - `npm run lint` lần đầu lỗi một import thừa sau khi tách hàm M01. Đã bỏ import. `npm run typecheck` PASS, `npm test -- --maxWorkers=4` 403/403 (9,51 s), `npm run test:requirements` 18/18 (1,226 s), `python scripts/m08_reveal_integration.py` 4/4 (30,172 s). `python scripts/m08_workspace_integration.py` 18/18 (168,985 s).
 - Lượt cuối lint, `npm run build` PASS. `npm run test:m01:recovery` 183 bảng, 404 migration, 8 tệp, E2E 2/2 (6,7 s). `python scripts/m08_browser_tests.py` 12/12 (45,9 s) trên DB mới, Playwright M05 như 11.09 đạt 4/4 (24,4 s), desktop và mobile. Không lỗi hoặc bỏ qua.
-- Codex tự kiểm, chờ review độc lập. Còn 9 task và REV-0084–0090. Quality #796 đã PASS cho 11.12. Chờ checkpoint 11.16. Tiếp theo QA-19, xử lý riêng yêu cầu xóa cá nhân.
+- Codex tự kiểm, chờ review độc lập. Còn 9 task và REV-0084–0090. Quality #796 đã PASS cho 11.12. [Quality #797](https://github.com/MinhQuun/OurSpace/actions/runs/52412650621) · attempt 1, head_sha trùng source 11.16, PASS cả 3 job (application 21m 08s, postgres 35m 16s, verify 2s). Tiếp theo QA-19, xử lý riêng yêu cầu xóa cá nhân.
+
+## 11.17 · Quyền với tệp bị xóa và yêu cầu xem xét dữ liệu cá nhân
+
+Source `15fe44cc3f2709fdf7ca633bee7534b8aa105e59` · Kiểm tra diff và audit_repository không có phát hiện. Đã push fast-forward và xác minh HEAD trùng origin/master.
+
+- OS-JE9PG5 · DEC-01.A2–A5, BR-44, AC-70, EX-36, QA-19. 0404, API deletion-requests, tab Yêu cầu xóa. Phạm vi dữ liệu cá nhân hoặc một ảnh/video thuộc chủ sở hữu, bao gồm xem xét bản sao và bản đã niêm phong. Không truy vấn ngược liên kết Capsule, không lưu lý do dạng văn bản hoặc tên tệp trong phiếu. Chỉ chủ yêu cầu xem trạng thái. Chặn chuyển trạng thái sai, không cấp quyền phê duyệt hay purge cho runtime. OP-01 và OP-02 chưa chốt, chưa có quy trình vận hành phê duyệt và xóa mọi bản sao.
+- DB 1101 nâng cấp 0404. `python scripts/m08_workspace_integration.py -k test_k_private` 1/1 (7,788 s), `python scripts/m08_reveal_integration.py` 4/4 (32,729 s). `python scripts/integration_db.py -k test_m05_cross_module_contracts -k test_m02_media_trash_source_lifecycle` 2/2 (31,492 s). `npm run test:m08:recovery` đạt 184 bảng, 405 migration, 2 tệp, 7 hộp, 3 thư (10,551 s).
+- `npm run lint`, `npm run typecheck`, `npm run build` PASS. `npm test -- --maxWorkers=4` 403/403 (10,85 s), `npm run test:requirements` 18/18 (1,511 s). `python scripts/m08_workspace_integration.py` 19/19 (184,814 s). `python scripts/m08_browser_tests.py` 12/12 (53,2 s), M05 Playwright như 11.09 đạt 4/4 (27,4 s) desktop và mobile. Không lỗi hoặc bỏ qua.
+- Codex tự kiểm, chờ review độc lập. Còn 9 task, REV-0084–0090. Quality #797 đã PASS cho 11.16. Tiếp theo OS-03C1EG, điều kiện truy cập nguồn M08 của M09 theo DEC-02.A4.
+
+## 11.18 · Cổng tương tác M09 theo nguồn và trạng thái mở M08
+
+Source `66b85061589f21069450233d349e5ecc9164839e` · Kiểm tra diff và audit_repository không có phát hiện. Đã push fast-forward và xác minh HEAD trùng origin/master.
+
+- OS-03C1EG · G7, BR-78, AC-72, DEC-02.A4. 0405 thêm `app_internal.m08_interaction_source_visible(phiên, đích)` chỉ trả boolean theo phiên hiện hành, không tạo comment/reaction, thông báo, grant hay audit. Capsule chỉ hiện cho người thực sự đã Opened qua `available_time_capsules`, còn đủ quyền nguồn/media theo `m08_open_plan`, chưa hủy/thu hồi và đang Allowed theo D35; thư chỉ cho người nhận khi đã Delivered trong Space active; Surprise chỉ cho người nhận khi đã Revealed; Moment/Milestone chỉ khi còn grant trong Space active và state published. M09 chưa có runtime nên tích hợp end-to-end vẫn `BLOCKED_BY_DEPENDENCY`; không tạo tính năng Stage 12.
+- DB 1101 xác nhận migration 0405 và quyền execute cho `ourspace_runtime`. `python scripts/m08_workspace_integration.py -k test_l_source -k test_d_trash -k test_f_capsule -k test_h_inbox -k test_j_backup -k test_z_ -k test_g_capsule` 7/7 (112,382 s), gồm L trước/sau giao, thu quyền, outsider, D35 và capsule từng người mở. `python scripts/m08_reveal_integration.py` 4/4 (41,996 s). `python scripts/integration_db.py -k test_m05_sealed_capsule -k test_m05_cross_module -k test_m02_media_trash_source_lifecycle -k test_notification_list_and_count_hide_unreadable_sources` 4/4 (86,590 s). `npm run test:m08:recovery` PASS 184 bảng, 406 migration, 2 tệp, 7 Capsule và 3 thư (14,457 s, tổng 16,3 s).
+- `npm run lint`, `npm run typecheck`, `npm run build` PASS. `npm test -- --maxWorkers=4` 403/403 (12,33 s), `npm run test:requirements` 18/18 (1,452 s). `python scripts/m08_browser_tests.py` DB mới 12/12 (1,1 phút), snapshot kiểm tra `m08_interaction_source_visible` trước/sau mở, sau thu hồi ảnh và sau khi xóa/khôi phục nguồn; Playwright M05 4/4 (31,2 s) trên desktop và mobile. Không lỗi hoặc bỏ qua.
+- Codex tự kiểm, chờ review độc lập. Còn 9 task, REV-0084–0090. Quality #797 PASS cho 11.16; chưa có Quality cho 11.17–11.18. Còn thiếu M09 runtime/comment, review độc lập, QA đầy đủ và Quality cuối Stage 11.
+
+## 11.19 · Khép kín ma trận P0, kênh gián tiếp và nghiệm thu độc lập
+
+Source/test `33fbf17cf6dcf53887a021344e45337817500c94` · 5 tệp (`scripts/m08_workspace_integration.py`, `e2e/special-moments/stories.spec.ts`, `e2e/special-moments/reveal.spec.ts`, `e2e/special-moments/workspace.spec.ts`, `Docs/BuildReports/Stage-11-Special-Moments.md`). Không đổi code production hay migration. Quét secrets diff sạch, `git diff --check` sạch. Đã push fast-forward và xác minh `git rev-parse HEAD` trùng `git ls-remote --heads origin master`.
+
+- Bổ sung kiểm thử trực tiếp cho các mục còn `OPEN`/`PARTIAL`: `AC-M08-02`/`EX-M08-01` (title rỗng/toàn khoảng trắng bị chặn 400 ở API và `22023` ở SQL), `BR-M08-04`/`BR-M08-13` (tạo Moment quá khứ 2 năm không tự tạo bản ghi M01/M03/M04/M05/M07), `AC-M08-68`/`BR-M08-15`/`BR-M08-76` (hoàn tất Trip M04 không tự tạo Moment/Milestone/Letter), `BR-M08-62`/`BR-M08-74`/`BR-M08-80` (chia sẻ Moment không cấp grant nguồn, gắn lặp link không trùng), `BR-M08-73` (schema `special_moments` không có cột `recurrence`/`rrule`), `BR-M08-79`/`EX-M08-10`/`EX-M08-49` (Trash Diary liên kết giữ nguyên Moment và che metadata), `UC-M08-22`/`EX-M08-04` (xung đột phiên bản 409 khi A/B cùng sửa Moment Shared — sửa 1 kỳ vọng alert trong `stories.spec.ts` khớp thông báo thực tế `"Dữ liệu đã thay đổi"` và thêm `page.reload()` trước khi thu hồi quyền vì tab cũ giữ version cũ đúng thiết kế), `D17`/`AC-M08-52`/`EX-M08-34`/`BR-M08-63` (creator/collaborator `read_my_capsule` trả `items: []` và bị chặn mở trước giờ), `BR-M08-46`/`EX-M08-50` (lỗi 503 khi tải `CapsuleDetailView` fail-closed, thử lại thành công sau khi hết lỗi), và `AC-M08-32`/`AC-M08-35`/`BR-M08-47`/`BR-M08-60` (kênh gián tiếp `/`, `/special-moments`, `/account/notifications`, `/api/notifications/list`, `/api/notifications/count`, `/api/special-moments/export?history=1`, `/api/special-moments/moments?search=...` không rò rỉ Secret Surprise và nguồn M06/M07).
+
+## Gate cuối & Nghiệm thu Stage 11
+
+| Cổng trên `33fbf17cf6dcf53887a021344e45337817500c94` | Kết quả | Thời lượng từ log |
+|---|---|---|
+| `npm run lint` (`eslint . --max-warnings 0`) | PASS | — |
+| `npm run typecheck` (`next typegen && tsc --noEmit`) | PASS | — |
+| `npm test -- --maxWorkers=4` (Vitest) | **69/69 tệp, 403/403 test, 0 fail, 0 skip** | `9,56 s` |
+| `npm run test:requirements` | **18/18, 0 fail, 0 skip** | `0,832 s` |
+| `npm run test:recovery:artifact` | **5/5, 0 fail, 0 skip** | `121,6116 ms` |
+| `npm run test:m08:recovery` | **PASS** (184 bảng, 406 migration, 2 ảnh, 7 hộp, 3 thư) | `9,427 s` |
+| `python scripts/m08_reveal_integration.py` | **4/4, 0 fail, 0 skip** | `25,837 s` |
+| `python scripts/m08_workspace_integration.py` | **20/20, 0 fail, 0 skip** | `233,607 s` |
+| `python scripts/integration_db.py` (6 ca chọn lọc M02/M05/M06/M07/M10) | **6/6, 0 fail, 0 skip** | `139,936 s` |
+| `npm run build` | PASS (`151/151` static pages) | Compile `3,1 s`, TS `5,0 s` |
+| `python scripts/m08_browser_tests.py` (DB synthetic mới, desktop + mobile) | **12/12, 0 fail, 0 skip** | `1,1 m` |
+| Playwright M05 `contracts.spec.ts` + `capsule.spec.ts` (DB synthetic mới, desktop + mobile) | **4/4, 0 fail, 0 skip** | `31,7 s` |
+| `M08 Independent Reviewer` (subagent chỉ đọc `research`) | **`ACCEPT`** (0 `CRITICAL`/`HIGH`/`MEDIUM`; 7 `LOW` không chặn `M08-LOW-01..07`) | — |
+| [Quality #798](https://github.com/MinhQuun/OurSpace/actions/runs/52432153019) (attempt 1, `head_sha = 33fbf17cf6dcf53887a021344e45337817500c94`) | **PASS cả 3 job** | Tổng **`29m 51s`** |
+
+- **Chi tiết Quality #798:**
+  - [postgres](https://github.com/MinhQuun/OurSpace/actions/runs/52432153019/job/162194138110): **SUCCESS** (`29m 43s`, `15/15` bước gồm toàn bộ `npm run test:db` và 2 script M08).
+  - [application](https://github.com/MinhQuun/OurSpace/actions/runs/52432153019/job/162194138526): **SUCCESS** (`20m 32s`, `43/43` bước gồm Vitest 69/69 tệp 403/403, `database` 8/8, `auth` 17/17, `python scripts/audit_repository.py`, `npm audit --omit=dev --audit-level=high`, `npm run build`, `test:m01:recovery`, `test:m08:recovery`, Calendar + Special Moments desktop/mobile E2E). *(Lưu ý: `audit_repository.py` chạy chậm trên Windows do gọi `git cat-file` từng blob nên đã hủy lượt local và xác minh PASS trên Ubuntu runner của Quality #798.)*
+  - [verify](https://github.com/MinhQuun/OurSpace/actions/runs/52432153019/job/162207240425): **SUCCESS** (`2s`).
+- **Findings:** `REV-0084..0090` = **`VERIFIED_FIXED`**. 7 lưu ý mới mức `LOW` (`M08-LOW-01..07`) không chặn P0 được ghi nhận tại [hồ sơ review 29/12](../ReviewFindings/History/2026-12-29.md).
+- **Knowns:** **9/9 task Stage 11 = `done`** (`OS-25VM7V`, `OS-F7B3TM`, `OS-3J6RZ6`, `OS-AZA7YD`, `OS-MVDM0F`, `OS-T77RKF`, `OS-03C1EG`, `OS-JE9PG5`, `OS-BKCN70` — đã dừng timer `OS-BKCN70`).
+- **Ranh giới rõ ràng:** M09 comment/reaction runtime end-to-end thuộc **Stage 12** (`BLOCKED_BY_DEPENDENCY`); phía M08 đã hoàn tất và xác minh cổng `app_internal.m08_interaction_source_visible` (`0405`). Không tự cam kết E2EE; `Sealed` là kiểm soát quyền ở tầng ứng dụng và cơ sở dữ liệu.
+- **Trạng thái cuối:** **Stage 11 = `DONE`**. Commit tổng kết tài liệu/Knowns `Stage: 11.20` nằm sau SHA source/CI `33fbf17cf6dcf53887a021344e45337817500c94`. Dừng tại Stage 11.
 
 ## Quyết định còn cần PO
 

@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { CapsulesPanel } from "./capsules";
+import { DeletionRequests } from "./deletion-requests";
 import { ExportActions } from "./export-actions";
 import { LettersPanel } from "./letters";
 import { SurprisesPanel } from "./surprises";
@@ -24,6 +25,7 @@ type Tab =
   | "letters"
   | "surprises"
   | "capsules"
+  | "deletion"
   | "trash"
   | "backup"
   | "resume";
@@ -38,6 +40,7 @@ const tabs: { id: Tab; label: string }[] = [
   { id: "resume", label: "Đang tạm dừng" },
   { id: "trash", label: "Thùng rác" },
   { id: "backup", label: "Xuất / Sao lưu" },
+  { id: "deletion", label: "Yêu cầu xóa" },
 ];
 
 export function SpecialMomentsWorkspace() {
@@ -55,6 +58,7 @@ export function SpecialMomentsWorkspace() {
   const [capsules, setCapsules] = useState<Row[]>([]);
   const [capsule, setCapsule] = useState<Row | null>(null);
   const [pending, setPending] = useState<Row[]>([]);
+  const [requests, setRequests] = useState<Row[]>([]);
   const [trash, setTrash] = useState<Row[]>([]);
   const [exports, setExports] = useState<Row[]>([]);
   const [backups, setBackups] = useState<Row[]>([]);
@@ -109,6 +113,10 @@ export function SpecialMomentsWorkspace() {
           const data = await call("/api/special-moments/reconnect");
           if (signal?.aborted) return;
           setPending(list(data.pending));
+        } else if (tab === "deletion") {
+          const result = await call("/api/special-moments/deletion-requests");
+          if (signal?.aborted) return;
+          setRequests(list(result.requests));
         } else if (tab === "trash") {
           const tr = await call("/api/special-moments/trash");
           if (signal?.aborted) return;
@@ -130,6 +138,7 @@ export function SpecialMomentsWorkspace() {
         setCapsules([]);
         setPending([]);
         setTrash([]);
+        setRequests([]);
         setExports([]);
         setBackups([]);
         setWorkspace(undefined);
@@ -414,6 +423,9 @@ export function SpecialMomentsWorkspace() {
             </article>
           ))}
         </section>
+      )}
+      {tab === "deletion" && (
+        <DeletionRequests requests={requests} busy={busy} act={act} />
       )}
       {tab === "trash" && (
         <TrashPanel trash={trash} busy={busy} reload={reload} act={act} />

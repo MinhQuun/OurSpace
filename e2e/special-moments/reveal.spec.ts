@@ -86,11 +86,32 @@ test("Secret Surprise stays hidden in M05 views until reveal and follows current
     await expect(recipientPage.getByRole("heading", { name: "Khoảnh khắc hiện không khả dụng" })).toBeVisible();
     await expect(recipientPage.locator("body")).not.toContainText("Private M08 Secret Surprise");
     await expect(recipientPage.locator("body")).not.toContainText("M08 protected reveal content");
-    for (const path of ["/calendar", "/calendar/week", "/calendar/day", "/calendar/agenda", "/calendar/upcoming"]) {
+    for (const path of ["/", "/special-moments", "/account/notifications", "/calendar", "/calendar/week", "/calendar/day", "/calendar/agenda", "/calendar/upcoming"]) {
       await recipientPage.goto(path);
       await expect(recipientPage.locator("body")).not.toContainText("Private M08 Secret Surprise");
       await expect(recipientPage.locator("body")).not.toContainText("M08 protected reveal content");
       await expect(recipientPage.locator("body")).not.toContainText("2099");
+      await expect(recipientPage.locator("body")).not.toContainText(taskTitle);
+      await expect(recipientPage.locator("body")).not.toContainText("Private ticket");
+      await expect(recipientPage.locator("body")).not.toContainText("765432");
+    }
+    // AC-M08-32 / AC-M08-35 / BR-M08-47 / BR-M08-60: indirect channels leak nothing before reveal.
+    const noticeList = await partner.request.get(`${origin}/api/notifications/list?limit=50`);
+    expect(noticeList.status()).toBe(200);
+    const noticeBody = await noticeList.text();
+    const noticeCount = await partner.request.get(`${origin}/api/notifications/count`);
+    expect(noticeCount.status()).toBe(200);
+    const historyResp = await partner.request.get(`${origin}/api/special-moments/export?history=1`);
+    expect(historyResp.status()).toBe(200);
+    const historyBody = await historyResp.text();
+    const m08Search = await partner.request.get(`${origin}/api/special-moments/moments?search=${encodeURIComponent("Private M08 Secret Surprise")}`);
+    expect(m08Search.status()).toBe(200);
+    const m08SearchBody = await m08Search.text();
+    expect(JSON.parse(m08SearchBody)).toEqual({ moments: [], next: null });
+    for (const body of [noticeBody, historyBody, m08SearchBody]) {
+      for (const secret of [surpriseId, "Private M08 Secret Surprise", "M08 protected reveal content", taskTitle, "Private ticket", "765432"]) {
+        expect(body).not.toContain(secret);
+      }
     }
     const calendarSearch = await partner.request.post(`${origin}/api/calendar/search`, {
       headers: { origin },

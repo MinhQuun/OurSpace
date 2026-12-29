@@ -185,6 +185,7 @@ export function specialMomentsHttpHandler(deps: {
             if (query.get("history") === "1") return json({ history: await service.personalHistory(access.session) });
             return json({ jobs: await service.listExports(access.session) });
           }
+          if (kind === "deletion-requests") return json(await service.deletionRequests(access.session,null));
           if (kind === "backup") return json({ snapshots: await service.listBackups(access.session) });
           return json({ error: "invalid_input" }, 400);
         }
@@ -193,6 +194,9 @@ export function specialMomentsHttpHandler(deps: {
         const value = input as Record<string, unknown>;
         const action = typeof value.action === "string" ? value.action : "";
         if (kind === "sources") return json({ story: await service.changeSource(access.session,value) });
+        if (kind === "deletion-requests" && action === "search" && typeof value.media === "string")
+          return json(await service.deletionRequests(access.session,value.media));
+        if (kind === "deletion-requests" && action === "request") return json({ ticket: await service.requestDeletion(access.session,value) }, 201);
         if (kind === "moments") {
           if (action === "create") return json({ moment: await service.createMoment(access.session, value) }, 201);
           if (action === "update") return json({ moment: await service.updateMoment(access.session, value) });

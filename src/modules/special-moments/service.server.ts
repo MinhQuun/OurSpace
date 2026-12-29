@@ -682,6 +682,25 @@ export class SpecialMomentsService {
     return rows[0].result;
   }
 
+  async deletionRequests(session: string, term: string | null) {
+    const hash = sessionDigest(session);
+    if (term !== null) {
+      if (!term.trim() || term.length > 100) throw new AuthProviderError("invalid_input");
+      return { sources: await this.run("SELECT id,title FROM app_internal.m08_deletion_media($1,$2)", [hash,term]) };
+    }
+    return { requests: await this.run("SELECT id,scope,state,requested_at,updated_at FROM app_internal.m08_deletion_status($1)", [hash]) };
+  }
+
+  async requestDeletion(session: string, input: unknown) {
+    if (!record(input) || !uuid(input.commandId) || input.confirmed !== true ||
+        !(input.scope === "media" ? uuid(input.mediaId) : input.scope === "personal" && input.mediaId === null) ||
+        Object.keys(input).some(key => !["action","commandId","confirmed","scope","mediaId"].includes(key)))
+      throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{id:string}>("SELECT app_internal.m08_request_deletion($1,$2,$3,true) AS id",
+      [sessionDigest(session),input.commandId,input.mediaId]);
+    return rows[0];
+  }
+
   async listTrash(session: string) {
     return this.run("SELECT id,source_type,source_id,title_key,trashed_at,expires_at FROM app_internal.m08_list_trash($1)", [sessionDigest(session)]);
   }

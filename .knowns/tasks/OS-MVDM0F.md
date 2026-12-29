@@ -1,14 +1,15 @@
 ---
 id: OS-MVDM0F
 title: Stage11.05 — M08 Capsule Builder, snapshot và Seal
-status: in-progress
+status: done
 priority: high
 labels:
   - stage11
   - M08
   - p0
 createdAt: '2026-12-27T09:48:17.347Z'
-updatedAt: '2026-12-28T06:28:56.298Z'
+updatedAt: '2026-12-29T02:55:38.476Z'
+completedAt: '2026-12-29T02:55:38.476Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 ---
@@ -24,7 +25,7 @@ P0-M08-05 · AC-M08-46–51,56–59 · Docs/01 §M08, Docs/ReviewFindings/Stage-
 <!-- AC:BEGIN -->
 - [x] #1 Text, ảnh, video, reference, quyền M02, timezone/DST, preflight. QA 09–10
 - [x] #2 Seal nguyên tử, chữ ký đúng phiên bản, tranh chấp sửa và retry. QA 12
-- [ ] #3 Đối chiếu từng AC với test synthetic, quyền allow/deny, E2E hai thiết bị và review.
+- [x] #3 Đối chiếu từng AC với test synthetic, quyền allow/deny, E2E hai thiết bị và review.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -47,5 +48,7 @@ Rà soát WIP tại f7201bea. Text, ảnh, video, reference, quyền M02, timezo
 11.08 · UC-13–15, SM-14–15 et AC-57–59. Cho chọn bìa không chứa nội dung riêng và sắp xếp mục theo phiên bản. Tạo bước xem lại từ DB có kiểm tra quyền, giờ, tệp và người nhận trước khi ký, ràng buộc đúng phiên bản. Thử lại khi lỗi, thử thay đổi giữa xem lại và ký. Phối hợp OS-T77RKF để chỉ chiếu bìa đếm ngược khi được phép.
 
 11.08 · 0392–0393, m08_capsule_layout và m08_review_capsule; kiểm tra trước khi ký, đổi bìa làm mất hiệu lực chữ ký, đổi thứ tự bảo toàn nội dung và SHA-256. C4 và hai ca c trước đó 3/3 PostgreSQL, M05 2/2. Tiếp tục kiểm tra tác vụ đúng hạn, review độc lập và recovery.
+
+11.19 (33fbf17cf6dcf53887a021344e45337817500c94) · M08 Independent Reviewer = ACCEPT (0 CRITICAL/HIGH/MEDIUM, 7 LOW M08-LOW-01..07 khong chan P0). REV-0084..0090 = VERIFIED_FIXED. Quality #798 (52432153019, attempt 1, head_sha 33fbf17cf6dcf53887a021344e45337817500c94) PASS ca 3 job (postgres 29m 43s, application 20m 32s, verify 2s, tong 29m 51s).
 <!-- SECTION:NOTES:END -->
 

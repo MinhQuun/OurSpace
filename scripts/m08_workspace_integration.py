@@ -174,6 +174,21 @@ COMMIT;""", cls.database)
               'Timeline target','Denied','2024-04-15',NULL,NULL,'published',4);""")
         self.assertEqual(feed('b'), '')
         self.assertEqual(self.q(f"SELECT body FROM special_moments.moments WHERE id='{moment}';"), 'Edited')
+        # BR-M08-73: M08 stores no recurrence/rrule columns; M05 owns recurrence.
+        self.assertEqual(self.q("""SELECT count(*) FROM information_schema.columns
+          WHERE table_schema='special_moments' AND (column_name ILIKE '%recurrence%' OR column_name ILIKE '%rrule%');"""), '0')
+        # UC-M08-22 / EX-M08-04: concurrent Moment edits enforce optimistic version check.
+        self.q(f"SELECT app_internal.m08_share_moment(repeat('a',64),'{uuid.uuid4()}','{moment}',4,'editor');")
+        self.q(f"""SELECT app_internal.update_moment(repeat('a',64),'{uuid.uuid4()}','{moment}',
+          'Timeline target','Owner v6','2024-04-15',NULL,NULL,'published',5);""")
+        with self.assertRaises(CalledProcessError):
+            self.q(f"""SELECT app_internal.update_moment(repeat('b',64),'{uuid.uuid4()}','{moment}',
+              'Timeline target','Stale partner v5','2024-04-15',NULL,NULL,'published',5);""")
+        self.assertEqual(self.q(f"SELECT body FROM special_moments.moments WHERE id='{moment}';"), 'Owner v6')
+        self.q(f"""SELECT app_internal.update_moment(repeat('b',64),'{uuid.uuid4()}','{moment}',
+          'Timeline target','Merged partner v7','2024-04-15',NULL,NULL,'published',6);""")
+        self.assertEqual(self.q(f"SELECT body FROM special_moments.moments WHERE id='{moment}';"), 'Merged partner v7')
+        self.q(f"SELECT app_internal.m08_share_moment(repeat('a',64),'{uuid.uuid4()}','{moment}',7,'private');")
         collection = uuid.uuid4()
         self.q(f"""SELECT app_internal.create_collection(repeat('a',64),'{uuid.uuid4()}','{collection}','Test','',true);
             SELECT app_internal.add_collection_moment(repeat('a',64),'{uuid.uuid4()}','{collection}','{moment}');
@@ -227,12 +242,46 @@ COMMIT;""", cls.database)
             self.assertEqual(self.q(query), str(story))
             self.assertEqual(self.q(query), str(story))
 
+        # AC-M08-02 / EX-M08-01: blank title rejected without creating a record.
+        for bad_title in ('', '   '):
+            with self.assertRaises(CalledProcessError):
+                self.q(f"""SELECT app_internal.create_moment(repeat('a',64),'{uuid.uuid4()}','{uuid.uuid4()}',
+                  '{bad_title}','Body','2024-02-01',NULL,NULL,'published',false);""")
+        # BR-M08-04 / BR-M08-13: creating a past Moment never auto-creates M01/M03/M04/M05/M07 rows.
+        before_counts = self.q("""SELECT jsonb_build_object(
+          'visits',(SELECT count(*) FROM food_places.visits),
+          'expenses',(SELECT count(*) FROM budget_savings.expenses),
+          'trips',(SELECT count(*) FROM travel_planner.trips),
+          'diary',(SELECT count(*) FROM photobooks.diary_entries),
+          'anniversaries',(SELECT count(*) FROM couple_calendar.anniversaries))::text;""")
+        past_moment = uuid.uuid4()
+        self.q(f"""SELECT app_internal.create_moment(repeat('a',64),'{uuid.uuid4()}','{past_moment}',
+          'Two years ago','No side effects','2024-01-01',NULL,NULL,'published',false);""")
+        after_counts = self.q("""SELECT jsonb_build_object(
+          'visits',(SELECT count(*) FROM food_places.visits),
+          'expenses',(SELECT count(*) FROM budget_savings.expenses),
+          'trips',(SELECT count(*) FROM travel_planner.trips),
+          'diary',(SELECT count(*) FROM photobooks.diary_entries),
+          'anniversaries',(SELECT count(*) FROM couple_calendar.anniversaries))::text;""")
+        self.assertEqual(after_counts, before_counts)
         diary = self.q(f"SELECT app_internal.create_diary_entry(repeat('a',64),'{uuid.uuid4()}','2026-01-01','Alone','Private diary');")
         book = self.q(f"SELECT app_internal.register_photobook(repeat('a',64),'{uuid.uuid4()}','Book A','','portrait');")
         place = write('food_places', 'place', name='Small cafe', categories=['cafe'], tags=[], details={})
         visit = write('food_places', 'visit', place=place, date='2026-12-01')
         trip = write('travel_planner', 'trip.save', title='Trip A', planningMode='quick', timeZone='Asia/Ho_Chi_Minh')
         activity = write('travel_planner', 'activity.save', tripId=trip, title='Coffee break')
+        # AC-M08-68 / BR-M08-15 / BR-M08-76: completing M04 Trip does not auto-create Moment/Milestone/Letter.
+        m08_before_trip = self.q("""SELECT jsonb_build_object(
+          'moments',(SELECT count(*) FROM special_moments.moments),
+          'milestones',(SELECT count(*) FROM special_moments.milestones),
+          'letters',(SELECT count(*) FROM special_moments.love_letters))::text;""")
+        trip_ver = int(self.q(f"SELECT version FROM account_platform.resources WHERE id='{trip}';"))
+        write('travel_planner', 'trip.status', id=trip, version=trip_ver, status='completed', confirmed=True)
+        m08_after_trip = self.q("""SELECT jsonb_build_object(
+          'moments',(SELECT count(*) FROM special_moments.moments),
+          'milestones',(SELECT count(*) FROM special_moments.milestones),
+          'letters',(SELECT count(*) FROM special_moments.love_letters))::text;""")
+        self.assertEqual(m08_after_trip, m08_before_trip)
         goal = write('bucket_list', 'goal.create', title='Plan A', method='checklist')
         write('bucket_list', 'task.create', id=goal, version=1, title='Secret rehearsal', notes='Do not disclose')
         task = self.q(f"SELECT id FROM bucket_list.tasks WHERE goal_id='{goal}';")
@@ -264,13 +313,29 @@ COMMIT;""", cls.database)
         sources['achievement'] = achievement
         for kind, source in sources.items():
             attach(moment, kind, source)
+        # BR-M08-80: re-attaching with a new commandId does not duplicate story_links.
+        attach(moment, 'diary', diary)
+        self.assertEqual(self.q(f"""SELECT count(*) FROM special_moments.story_links
+          WHERE story_id='{moment}' AND kind='diary' AND source_id='{diary}';"""), '1')
         visible = json.loads(links('a', moment))
         self.assertEqual({i['kind']:i['id'] for i in visible}, sources)
         self.assertEqual(len(visible), len(sources))
         self.assertEqual(links('b', moment), '[]')
+        # BR-M08-62 / BR-M08-74: sharing Moment does not grant access to linked M01/M03/M04 sources.
+        self.assertEqual(self.q(f"""SELECT count(*) FROM account_platform.resource_grants
+          WHERE resource_id IN ('{diary}','{book}','{place}','{visit}','{trip}','{activity}') AND revoked_at IS NULL;"""), '0')
         with self.assertRaises(CalledProcessError):
             attach(moment, 'diary', diary, 'b')
         self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.list_diary_entries(repeat('a',64)) WHERE id='{diary}';"), '1')
+        # BR-M08-79 / EX-M08-10 / EX-M08-49: trashing linked Diary keeps Moment intact and redacts the link.
+        self.q(f"UPDATE account_platform.resources SET deleted_at=clock_timestamp() WHERE id='{diary}';")
+        after_diary_trash = json.loads(links('a', moment))
+        diary_row = next(row for row in after_diary_trash if row['kind'] == 'diary')
+        self.assertIsNone(diary_row['id'])
+        self.assertIsNone(diary_row['label'])
+        self.assertEqual(links('b', moment), '[]')
+        self.assertEqual(self.q(f"SELECT count(*) FROM special_moments.moments WHERE id='{moment}';"), '1')
+        self.q(f"UPDATE account_platform.resources SET deleted_at=NULL WHERE id='{diary}';")
         for kind, source in dict(task=task, goal=goal, expense=expense).items():
             attach(surprise, kind, source)
             with self.assertRaises(CalledProcessError):
@@ -400,6 +465,11 @@ COMMIT;""", cls.database)
           WHERE capsule_id='{capsule}';"""), 'last change' if changed else 'after')
         self.assertEqual(self.q(f"""SELECT count(*) FROM app_internal.outbox
           WHERE source_id='{capsule}' AND event_type='capsule.sealed';"""), '1')
+        # D17 / AC-M08-52 / EX-M08-34 / BR-M08-63: creator and collaborator cannot read sealed items before unlock.
+        self.assertEqual(self.q(f"SELECT app_internal.read_my_capsule(repeat('a',64),'{capsule}')->'items';"), '[]')
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.available_time_capsules(repeat('a',64),'{capsule}');"), '0')
+        self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.available_time_capsules(repeat('b',64),'{capsule}');"), '0')
+        self.assertEqual(self.q(f"SELECT coalesce(app_internal.act_on_time_capsule(repeat('a',64),'{capsule}','open')::text,'denied');"), 'denied')
         self.assertEqual(self.q(f"SELECT app_internal.read_my_capsule(repeat('b',64),'{capsule}') IS NULL;"), 't')
         denied(change('a', 7, 'recipients', recipientIds=[]))
         denied(change('b', 7, 'removeItem', position=0))
@@ -539,8 +609,13 @@ COMMIT;""", cls.database)
             self.q(f"""INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
               VALUES ('{uuid.uuid4()}','{surprise}','{self.owner}','{self.recipient}','{self.space}','viewer');""")
         owner_private = str(uuid.uuid4())
+        backup_collection = str(uuid.uuid4())
         self.q(f"""SELECT app_internal.create_moment(repeat('a',64),'{uuid.uuid4()}','{owner_private}',
-          'Owner only export','Private text','2026-05-06',NULL,NULL,'published',false);""")
+          'Owner only export','Private text','2026-05-06',NULL,NULL,'published',false);
+          SELECT app_internal.create_collection(repeat('a',64),'{uuid.uuid4()}','{backup_collection}',
+            'Backup collection','Saved membership',true);
+          SELECT app_internal.add_collection_moment(repeat('a',64),'{uuid.uuid4()}','{backup_collection}',
+            '{owner_private}');""")
         shared = str(uuid.uuid4())
         self.q(f"""SELECT app_internal.create_moment(repeat('a',64),'{uuid.uuid4()}','{shared}',
           'Shared export','Shared text','2026-05-07',NULL,NULL,'published',true);""")
@@ -581,6 +656,8 @@ COMMIT;""", cls.database)
         self.assertEqual(self.q(f"SELECT count(*) FROM account_platform.resources WHERE id='{shared}' AND deleted_at IS NULL;"), '1')
         self.assertEqual(self.q(f"SELECT count(*) FROM account_platform.resource_grants WHERE resource_id='{shared}' AND revoked_at IS NULL;"), '0')
         self.assertEqual(self.q(f"SELECT count(*) FROM app_internal.list_moments(repeat('b',64),true) WHERE id='{shared}';"), '0')
+        self.assertEqual(self.q(f"""SELECT count(*) FROM special_moments.collection_memberships
+          WHERE collection_id='{backup_collection}' AND moment_id='{owner_private}';"""), '1')
         self.assertEqual(self.q(f"SELECT app_internal.m08_read_export(repeat('b',64),'{job}') IS NULL;"), 't')
         replay = self.q(f"SELECT app_internal.m08_restore_backup(repeat('a',64),'{restore_cmd}','{snapshot}')::text;")
         self.assertIn('"already_applied": true', replay)
@@ -1040,11 +1117,70 @@ COMMIT;""", cls.database)
         self.assertEqual((expired['total'],expired['unavailable']),(0,1))
         self.assertEqual(self.q(f"SELECT state FROM account_platform.trashed_items WHERE id='{last}';"), 'trashed')
 
+    def test_k_private_deletion_intake_is_not_cancellation(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        import json
+        media = self.q(f"""SELECT app_internal.register_media(repeat('a',64),'{uuid.uuid4()}','Private request fixture',
+          'image/png','media','{uuid.uuid4()}',24,repeat('4',64));""")
+        self.q(f"""INSERT INTO account_platform.resource_grants(id,resource_id,granted_by,grantee_id,space_id,role)
+          VALUES(gen_random_uuid(),'{media}','{self.owner}','{self.recipient}','{self.space}','viewer');""")
+        def submit(token,cmd,source,confirmed=True):
+            return self.q(f"SELECT app_internal.m08_request_deletion(repeat('{token}',64),'{cmd}',{source},{confirmed});")
+        def status(token):
+            return json.loads(self.q(f"""SELECT coalesce(jsonb_agg(x),'[]') FROM
+              app_internal.m08_deletion_status(repeat('{token}',64)) x;"""))
+        ref = f"'{media}'"
+        self.assertEqual(self.q(f"SELECT app_internal.can_read_resource(repeat('b',64),'{media}');"),'t')
+        for token,count in [('a',1),('b',0),('c',0)]:
+            self.assertEqual(self.q(f"""SELECT count(*) FROM app_internal.m08_deletion_media(
+              repeat('{token}',64),'Private request fixture') WHERE id='{media}';"""),str(count))
+        for token in ('b','c'):
+            with self.assertRaises(CalledProcessError):
+                submit(token,uuid.uuid4(),ref)
+        with self.assertRaises(CalledProcessError):
+            submit('a',uuid.uuid4(),ref,False)
+        barrier = Barrier(2)
+        def concurrent(cmd):
+            barrier.wait(timeout=10)
+            return submit('a',cmd,ref)
+        first,other = uuid.uuid4(),uuid.uuid4()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            tickets=list(pool.map(concurrent,[first,other]))
+        self.assertEqual(tickets[0],tickets[1])
+        self.assertEqual(submit('a',first,ref),tickets[0])
+        with self.assertRaises(CalledProcessError):
+            submit('a',first,'NULL')
+        self.assertEqual(len(status('a')),1)
+        self.assertEqual(status('b'),[])
+        self.assertNotIn(media,str(status('a')))
+        self.assertEqual(status('a')[0]['state'],'requested')
+        self.assertEqual(self.q(f"""SELECT count(*) FROM app_internal.audit_events
+          WHERE command_id='{first}' AND resource_id='{tickets[0]}' AND action='deletion.request';"""),'1')
+        self.assertEqual(self.q(f"SELECT app_internal.can_read_resource(repeat('b',64),'{media}');"),'t')
+        personal=submit('b',uuid.uuid4(),'NULL')
+        self.assertEqual(status('b')[0]['id'],personal)
+        self.assertEqual(status('c'),[])
+        with self.assertRaises(CalledProcessError):
+            self.q(f"UPDATE special_moments.deletion_requests SET state='completed' WHERE id='{personal}';")
+        # Only the disposable database owner exercises review transitions.
+        self.q(f"""BEGIN;
+          UPDATE special_moments.deletion_requests SET state='under_review' WHERE id='{personal}';
+          UPDATE special_moments.deletion_requests SET state='partially_approved' WHERE id='{personal}';
+          UPDATE special_moments.deletion_requests SET state='processing' WHERE id='{personal}';
+          UPDATE special_moments.deletion_requests SET state='failed' WHERE id='{personal}';
+          ROLLBACK;""")
+        self.assertEqual(status('b')[0]['state'],'requested')
+
     def test_h_inbox_metadata_and_personal_archive(self):
         import json
         self.addCleanup(self.advance, 0)
         due = self.q("SELECT (clock_timestamp()+interval '45 days')::text;")
         cap = uuid.uuid4()
+        def gates(target):
+            return self.q(f"""SELECT app_internal.m08_interaction_source_visible(repeat('a',64),'{target}'),
+                app_internal.m08_interaction_source_visible(repeat('b',64),'{target}'),
+                app_internal.m08_interaction_source_visible(repeat('c',64),'{target}');""")
         def inbox(token):
             return json.loads(self.q(f"""SELECT coalesce(jsonb_agg(card),'[]') FROM
                 app_internal.m08_capsule_inbox(repeat('{token}',64)) card;"""))
@@ -1079,13 +1215,22 @@ COMMIT;""", cls.database)
         self.assertGreater(locked[-1]['seconds'], 0)
         self.assertEqual(inbox('c'), [])
         self.assertEqual(archive('b', cap), 'f')
+        self.assertEqual(gates(cap),'f|f|f')
         self.advance(46*86400)
+        self.assertEqual(gates(cap),'f|f|f')
         for token in ('a','b'):
             self.assertEqual(card(token, cap)['status'], 'available')
             self.assertNotIn('title', card(token, cap))
         self.assertEqual(archive('b', cap), 'f')
         self.assertEqual(open_one('b', cap), 'true')
+        self.assertEqual(gates(cap),'f|t|f')
         self.assertEqual(card('b', cap)['status'], 'opened')
+        frozen = self.q(f"""BEGIN;
+          UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{self.space}';
+          INSERT INTO account_platform.space_disconnects(space_id,initiated_by) VALUES ('{self.space}','{self.owner}');
+          SELECT app_internal.m08_interaction_source_visible(repeat('b',64),'{cap}');
+          ROLLBACK;""")
+        self.assertEqual(frozen,'f')
         self.assertEqual(archive('b', cap), 't')
         self.assertEqual(archive('b', cap), 't')
         self.assertEqual(card('b', cap)['status'], 'archived')
@@ -1116,10 +1261,41 @@ COMMIT;""", cls.database)
         self.assertEqual(self.q(f"SELECT version FROM special_moments.time_capsules WHERE id='{secret}';"), '1')
         for target in (cap, secret):
             self.q(f"SELECT app_internal.act_on_time_capsule(repeat('a',64),'{target}','revoke');")
+            self.assertEqual(gates(target),'f|f|f')
             self.assertIsNone(card('b', target))
             self.assertEqual(archive('b', target), 'f')
             self.assertEqual(self.q(f"""SELECT app_internal.m08_read_export(
               repeat('b',64),'{job}') IS NULL;"""), 't')
+
+    def test_l_source_visibility_before_counts_without_opening(self):
+        self.addCleanup(self.advance,0)
+        moment,milestone,letter,surprise=[uuid.uuid4() for _ in range(4)]
+        self.q(f"""SELECT app_internal.create_moment(repeat('a',64),gen_random_uuid(),'{moment}',
+            'Shared','Body','2026-04-06',NULL,NULL,'published',true);
+          SELECT app_internal.create_milestone(repeat('a',64),gen_random_uuid(),'{milestone}',
+            'Shared date','Body','2026-04-06',NULL,true);
+          SELECT app_internal.create_letter(repeat('a',64),gen_random_uuid(),'{letter}','Title','Body');
+          SELECT app_internal.schedule_letter(repeat('a',64),gen_random_uuid(),'{letter}',
+            '{self.recipient}',clock_timestamp()+interval '1 hour','UTC');
+          SELECT app_internal.m08_plan_surprise(repeat('a',64),gen_random_uuid(),'{surprise}',0,
+            'scheduled','Hidden','Hidden','Owner only','{self.recipient}',NULL,
+            clock_timestamp()+interval '1 hour','UTC','secret',NULL);""")
+        def visible(token):
+            return self.q(f"""SELECT count(*) FROM unnest(ARRAY['{moment}','{milestone}','{letter}',
+                '{surprise}',NULL,gen_random_uuid()]::uuid[]) target
+              WHERE app_internal.m08_interaction_source_visible(repeat('{token}',64),target);""")
+        self.assertEqual(visible('b'),'2')
+        self.assertEqual(visible('c'),'0')
+        self.advance(7200)
+        self.assertEqual(visible('b'),'2')
+        self.q("SELECT app_internal.m08_run_letters(); SELECT app_internal.m08_run_surprises();")
+        self.assertEqual(visible('b'),'4')
+        self.assertEqual(self.q(f"""SELECT opened_at IS NULL FROM special_moments.letter_recipient_state
+          WHERE letter_id='{letter}' AND recipient_id='{self.recipient}';"""),'t')
+        self.assertEqual(self.q(f"SELECT NOT opened FROM app_internal.read_secret_surprise(repeat('b',64),'{surprise}');"),'t')
+        self.q(f"""UPDATE account_platform.resource_grants SET revoked_at=clock_timestamp()
+          WHERE resource_id IN ('{moment}','{milestone}','{letter}','{surprise}') AND revoked_at IS NULL;""")
+        self.assertEqual(visible('b'),'0')
 
     def test_g_capsule_disconnect_boundary_and_closed_space(self):
         self.addCleanup(self.advance, 0)

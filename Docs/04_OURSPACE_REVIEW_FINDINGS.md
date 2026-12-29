@@ -1,8 +1,8 @@
 # OUR SPACE — INDEPENDENT REVIEW FINDINGS
 
-## Stage 11 · Đang kiểm tra
+## Stage 11 · **DONE** (29/12/2026)
 
-[REV-0084–0090](ReviewFindings/History/2026-12-27.md#stage-11--kiểm-kê-trước-khi-tích-hợp) · OPEN sau kiểm thử local đến mốc 11.16, gồm lỗi hàng đợi, thu hồi quyền, D35, sao lưu và Thùng rác M10. Xem [ma trận](ReviewFindings/Stage-11-P0-Gap-Audit.md). Chưa review độc lập.
+[Hồ sơ 29/12](ReviewFindings/History/2026-12-29.md) · [Ma trận M08](ReviewFindings/Stage-11-P0-Gap-Audit.md). `M08 Independent Reviewer` đã rà độc lập toàn bộ `0321`, `0322`, `0327`, `0368..0405`, `src/modules/special-moments/**`, `src/server/special-moments/**`, `src/app/special-moments/**`, `src/app/api/special-moments/**`, worker, recovery drill và test `11.19` (`33fbf17cf6dcf53887a021344e45337817500c94`), kết luận **`ACCEPT`** (0 `CRITICAL`, 0 `HIGH`, 0 `MEDIUM` chặn P0; 7 lưu ý `LOW` không chặn `M08-LOW-01..07`). **`REV-0084..0090` đều `VERIFIED_FIXED`.** **[Quality #798](https://github.com/MinhQuun/OurSpace/actions/runs/52432153019) PASS cả 3 job** trên `33fbf17cf6dcf53887a021344e45337817500c94` (`postgres` 29m 43s / 15 bước, `application` 20m 32s / 43 bước, `verify` 2s, tổng 29m 51s). **Stage 11 = `DONE` (9/9 task `done`, 8/8 P0, 20/20 QA).** Ghi rõ ranh giới: `OP-01`/`OP-02` giữ `POLICY_BLOCKED` chờ PO; M09 comment/reaction runtime thuộc Stage 12 (`BLOCKED_BY_DEPENDENCY`).
 
 ## 27/12/2026 · Stage 10.11 · **DONE**
 

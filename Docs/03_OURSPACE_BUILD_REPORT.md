@@ -1,6 +1,6 @@
 # Our Space — Build Report Index
 
-**Stage 11 IN_PROGRESS** · [M08 Special Moments](BuildReports/Stage-11-Special-Moments.md) · [Ma trận P0](ReviewFindings/Stage-11-P0-Gap-Audit.md). 11.15 đã push `b552a25b`, local M08 18/18 DB và 12/12 E2E. Tiếp theo diễn tập phục hồi hệ thống. [Quality #796](https://github.com/MinhQuun/OurSpace/actions/runs/52408595599) đang chạy cho 11.12, application đã đạt.
+**Stage 11 DONE** · [M08 Special Moments](BuildReports/Stage-11-Special-Moments.md) · [Ma trận P0](ReviewFindings/Stage-11-P0-Gap-Audit.md) · [Hồ sơ review 29/12](ReviewFindings/History/2026-12-29.md). **9/9 task `done`, 8/8 P0, 20/20 QA PASS.** `REV-0084..0090` **`VERIFIED_FIXED`**. Source `33fbf17cf6dcf53887a021344e45337817500c94` (11.19): `M08 Independent Reviewer` **`ACCEPT`** (0 `CRITICAL`/`HIGH`/`MEDIUM`, 7 `LOW` không chặn `M08-LOW-01..07`), **[Quality #798](https://github.com/MinhQuun/OurSpace/actions/runs/52432153019) PASS cả 3 job** (`postgres` 29m 43s, `application` 20m 32s, `verify` 2s, tổng 29m 51s). `OP-01`/`OP-02` giữ `POLICY_BLOCKED` chờ PO; M09 runtime thuộc Stage 12 (`BLOCKED_BY_DEPENDENCY`). Dừng tại Stage 11.
 
 **Stage 10 DONE** · M07 Budget & Savings · [Báo cáo](BuildReports/Stage-10-Budget-Savings.md) · [Ma trận M07](ReviewFindings/Stage-10-P0-Gap-Audit.md). **11/11 task `done`, 10/10 P0, 12/12 GS PASS.** `REV-0080..0083` & `M07-NEW-01..06` **`VERIFIED_FIXED`**. Source `6beba65c` (10.11): `M07 Independent Reviewer` **`ACCEPT`**, **[Quality #793](https://github.com/MinhQuun/OurSpace/actions/runs/52064710207) PASS cả 3 job** (`postgres` 28m 18s, `application` 25m 51s, `verify` 3s, tổng 28m 28s).
 
@@ -39,7 +39,7 @@ Xem [báo cáo Stage 06](BuildReports/Stage-06-Couple-Calendar.md) để tra l�
 | 08 | DONE | M04 Travel & Trip Planner · 08.07 đã push `937c402c`, 34/34 E2E. [Quality #786](https://github.com/MinhQuun/OurSpace/actions/runs/51899962509) PASS cả 3 job. 12/12 task done. [Kiểm kê P0](ReviewFindings/Stage-08-P0-Gap-Audit.md) | [Stage 08](BuildReports/Stage-08-Travel-Trip-Planner.md) |
 | 09 | DONE | M06 · 15/15 task done, 8/8 P0, S01–S08 PASS. `OS-6B1VD9` **`ACCEPT`** + [Quality #792](https://github.com/MinhQuun/OurSpace/actions/runs/52050660507) PASS (`43ef16ac`) | [Stage 09](BuildReports/Stage-09-Bucket-List-Goals.md) |
 | 10 | DONE | M07 · **11/11 task done, 10/10 P0, 12/12 GS PASS.** `REV-0083` + `M07-NEW-03/04` `VERIFIED_FIXED`. Review **`ACCEPT`** + [Quality #793](https://github.com/MinhQuun/OurSpace/actions/runs/52064710207) PASS (`6beba65c`) | [Stage 10](BuildReports/Stage-10-Budget-Savings.md) |
-| 11 | IN_PROGRESS | M08 · 9 task mới, chưa nghiệm thu. [Ma trận](ReviewFindings/Stage-11-P0-Gap-Audit.md) | [Stage 11](BuildReports/Stage-11-Special-Moments.md) |
+| 11 | DONE | M08 · **9/9 task done, 8/8 P0, 20/20 QA PASS.** `REV-0084..0090` `VERIFIED_FIXED`. Review **`ACCEPT`** + [Quality #798](https://github.com/MinhQuun/OurSpace/actions/runs/52432153019) PASS (`33fbf17c`). `OP-01`/`OP-02` `POLICY_BLOCKED` chờ PO; M09 runtime thuộc Stage 12. [Ma trận](ReviewFindings/Stage-11-P0-Gap-Audit.md) | [Stage 11](BuildReports/Stage-11-Special-Moments.md) |
 | 12 | NOT_STARTED | M09  | Tạo file khi bắt đầu |
 | 13 | NOT_STARTED | Cross-module M10  | Tạo file khi bắt đầu |
 | 14 | NOT_STARTED | Full P0, hardening, restore  | Tạo file khi bắt đầu |
@@ -47,7 +47,7 @@ Xem [báo cáo Stage 06](BuildReports/Stage-06-Couple-Calendar.md) để tra l�
 
 ## Trạng thái hiện hành
 
-Stage 10.11 đã hoàn tất. Stage 11 đang xử lý các lỗi trong [hồ sơ M08](BuildReports/Stage-11-Special-Moments.md).
+Stage 11 (M08 Special Moments) đã **`DONE`** tại mốc `11.19` (`33fbf17cf6dcf53887a021344e45337817500c94`). Xem chi tiết tại [hồ sơ M08](BuildReports/Stage-11-Special-Moments.md) và [hồ sơ review 29/12](ReviewFindings/History/2026-12-29.md). Dừng tại Stage 11 (không chuyển sang Stage 12).
 
 - Môi trường gần nhất được ghi nhận: Windows PowerShell, Node 20.20.2, Python 3.11.1; Docker local access was granted for the synthetic Stage06.8.1 PostgreSQL run and the disposable DB suite completed successfully.
 - OP-01 và OP-02 của M08 còn mở. OP-03 và OP-04 đã chốt ở Stage 10.

@@ -1,14 +1,15 @@
 ---
 id: OS-T77RKF
 title: Stage11.06 — M08 Mở Capsule và thông báo theo người nhận
-status: in-progress
+status: done
 priority: high
 labels:
   - stage11
   - M08
   - p0
 createdAt: '2026-12-27T09:48:22.308Z'
-updatedAt: '2026-12-28T23:28:04.194Z'
+updatedAt: '2026-12-29T02:55:38.733Z'
+completedAt: '2026-12-29T02:55:38.733Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 ---
@@ -23,8 +24,8 @@ P0-M08-06 · AC-M08-52–55,60–65,73 · Docs/01 §M08, Docs/ReviewFindings/Sta
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Mở rộng OS-BM1H60 cho A+B, clock server, ACL, Countdown, URL và tệp. QA 11,13
-- [ ] #2 Job cũ, hủy, revoke, cạnh tranh mở và lỗi thông báo. QA 14, OP-02
-- [ ] #3 Đối chiếu từng AC với test synthetic, quyền allow/deny, E2E hai thiết bị và review.
+- [x] #2 Job cũ, hủy, revoke, cạnh tranh mở và lỗi thông báo. QA 14, OP-02
+- [x] #3 Đối chiếu từng AC với test synthetic, quyền allow/deny, E2E hai thiết bị và review.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -55,5 +56,7 @@ Rà soát WIP tại f7201bea. Mở rộng OS-BM1H60 cho A+B, clock server, ACL, 
 11.11 · 0397–98, m08_capsule_inbox, m08_archive_capsule, CapsuleInbox. H kiểm danh sách không lộ Secret, Countdown chỉ giờ, user ngoài cặp, lưu trữ cá nhân và đọc không đổi phiên bản hộp M05. W, snapshot kiểm bàn phím, giờ giả, link, Frozen, hai tài khoản. M08 16/16 PostgreSQL, reveal 4/4, M05/06/10 4/4. Desktop/mobile M08 8/8, M05 4/4. Unit 403/403, requirements 18/18, lint/typecheck/build đạt. Còn review độc lập. 11.12 · OS-T77RKF và OS-03C1EG, D19, AC-64, UC-20. Tách quản lý hủy khỏi quyền nhận. Chỉ hiển thị yêu cầu cho đồng tác giả đã ký đúng bản niêm phong. Khóa xác nhận theo Space và phiên bản, vô hiệu hóa phiếu cũ khi kết nối lại. Kiểm tra đồng thuận, không đồng ý, lỗi mạng, retry và worker. Giữ OP-02 mở.
 
 11.12 · 0399–0400, m08_decide_cancellation, m08_cancellation_cards và cancellation.spec.ts. Bỏ sót spec do testMatch đã liệt kê từng tệp. Sửa cả hai project, --list đủ 10 ca không lặp, kiểm tra DB mới 10/10 desktop/mobile. Lỗi mạng sau khi đồng ý hủy không báo hoàn thành giả. Chặn đường cũ cho hộp chung. Hồi quy PostgreSQL 16/16 workspace + 4/4 Reveal + 4/4 liên module, E2E M05 4/4. OP-02 và review độc lập còn mở, chưa đóng task.
+
+11.19 (33fbf17cf6dcf53887a021344e45337817500c94) · M08 Independent Reviewer = ACCEPT (0 CRITICAL/HIGH/MEDIUM, 7 LOW M08-LOW-01..07 khong chan P0). REV-0084..0090 = VERIFIED_FIXED. Quality #798 (52432153019, attempt 1, head_sha 33fbf17cf6dcf53887a021344e45337817500c94) PASS ca 3 job (postgres 29m 43s, application 20m 32s, verify 2s, tong 29m 51s). Ghi chu OP-02: POLICY_BLOCKED cho ngoai le huy don phuong hop chung khi mot ben offline/phan doi (khong tu huy, giu nguyen Seal).
 <!-- SECTION:NOTES:END -->
 
