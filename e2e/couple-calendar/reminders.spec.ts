@@ -203,7 +203,16 @@ test("M05 per-account reminders, quiet hours, dedupe and revocation", async ({ b
       "SELECT state FROM couple_calendar.event_reminder_configs WHERE event_id=$1 AND recipient_id=$2",
       [spaceEventId, accounts[1]],
     )).rows.map(row => row.state)).toEqual(["cancelled"]);
-    expect((await (await partner.request.get(list)).json()).notifications).toEqual([]);
+    // Stage 13.06 (0419) emits 1 essential M10 'space.frozen' alert when the Space transitions to frozen;
+    // zero M05 reminder notifications may appear for the cancelled config.
+    const frozenNotices = (await (await partner.request.get(list)).json()).notifications as Array<{
+      source_module: string | null;
+      title_key: string;
+    }>;
+    expect(frozenNotices.filter((row) => row.source_module === "M05")).toEqual([]);
+    expect(frozenNotices).toEqual([
+      expect.objectContaining({ source_module: "M10", title_key: "space.frozen" }),
+    ]);
   } finally {
     await db.query("ROLLBACK");
     await db.query("UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[])", [sessions]);

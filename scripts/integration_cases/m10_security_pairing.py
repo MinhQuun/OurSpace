@@ -1,8 +1,12 @@
 """Stage 13.03 integration tests: Pairing/Space name masking, idempotent
 pairing creation, hashed-subject auth rate limiting, and redacted ST-24 activity."""
+import base64
 import hashlib
+import hmac
 import json
+import secrets
 import subprocess
+import time
 import unittest
 import uuid
 
@@ -203,3 +207,86 @@ COMMIT;""")
             self.rt(f"SELECT app_internal.record_my_security_event('{self.tok_a}','logout','allowed');")
         revoked_list = self.rt_json(f"SELECT coalesce(json_agg(row_to_json(t)),'[]'::json) FROM app_internal.list_my_security_activity('{self.tok_a}',50) t;")
         self.assertEqual(revoked_list, [])
+
+    def test_mfa_removal_receipt_renewal_preserves_state_and_logs_event(self):
+        key = secrets.token_urlsafe(48)
+        self.q(f"INSERT INTO app_internal.auth_verifier VALUES (true, 'https://auth.ourspace.test', '{key}');")
+
+        def make_jwt(sub, aal='aal2'):
+            def encode(value):
+                return base64.urlsafe_b64encode(json.dumps(value).encode()).decode().rstrip('=')
+            now = int(time.time())
+            payload = dict(iss='https://auth.ourspace.test', aud='authenticated', role='authenticated',
+                           sub=sub, email='synthetic@ourspace.test', is_anonymous=False,
+                           aal=aal, iat=now - 5, exp=now + 300)
+            body = encode({'alg': 'HS256', 'typ': 'JWT'}) + '.' + encode(payload)
+            sig = base64.urlsafe_b64encode(hmac.new(key.encode(), body.encode(), hashlib.sha256).digest()).decode().rstrip('=')
+            return body + '.' + sig
+
+        def new_session(sub):
+            tok = secrets.token_hex(32)
+            self.q(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{sub}','{tok}',clock_timestamp()+interval '1 hour');")
+            return tok
+
+        # Case 1: verified -> cancelling -> renew receipt stays 'cancelling'.
+        enr_cancel = str(uuid.uuid4())
+        fac_cancel = str(uuid.uuid4())
+        self.q(f"INSERT INTO account_platform.mfa_enrollments(id,account_id) VALUES ('{enr_cancel}','{self.a}');")
+        self.q(f"UPDATE account_platform.mfa_enrollments SET provider_factor_id='{fac_cancel}', verified_at=clock_timestamp(), state='verified' WHERE id='{enr_cancel}';")
+        ver = int(self.q(f"SELECT version FROM account_platform.mfa_enrollments WHERE id='{enr_cancel}';"))
+        tok1 = new_session(self.a)
+        jwt_aal2 = make_jwt(self.a, 'aal2')
+        r1 = hashlib.sha256(b'receipt-c-1').hexdigest()
+        r2 = hashlib.sha256(b'receipt-c-2').hexdigest()
+
+        # Negative: AAL1 must be rejected.
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.rt(f"SELECT app_internal.authorize_mfa_removal('{tok1}','{make_jwt(self.a, 'aal1')}','{enr_cancel}',{ver},'{r1}');")
+
+        self.assertEqual(
+            self.rt(f"SELECT app_internal.authorize_mfa_removal('{tok1}','{jwt_aal2}','{enr_cancel}',{ver},'{r1}');"),
+            'cancelling',
+        )
+        # Negative: stale version rejected.
+        tok2 = new_session(self.a)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.rt(f"SELECT app_internal.authorize_mfa_removal('{tok2}','{jwt_aal2}','{enr_cancel}',{ver},'{r2}');")
+        # Renew from 'cancelling' must succeed and preserve 'cancelling'.
+        ver2 = int(self.q(f"SELECT version FROM account_platform.mfa_enrollments WHERE id='{enr_cancel}';"))
+        self.assertEqual(
+            self.rt(f"SELECT app_internal.authorize_mfa_removal('{tok2}','{jwt_aal2}','{enr_cancel}',{ver2},'{r2}');"),
+            'cancelling',
+        )
+        self.assertEqual(self.q(f"SELECT removal_receipt_hash FROM account_platform.mfa_enrollments WHERE id='{enr_cancel}';"), r2)
+        self.q(f"UPDATE account_platform.mfa_enrollments SET state='cancelled' WHERE id='{enr_cancel}';")
+        ver_done = int(self.q(f"SELECT version FROM account_platform.mfa_enrollments WHERE id='{enr_cancel}';"))
+        tok_done = new_session(self.a)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.rt(f"SELECT app_internal.authorize_mfa_removal('{tok_done}','{jwt_aal2}','{enr_cancel}',{ver_done},'{r1}');")
+
+        # Case 2: enabled -> disabling -> renew receipt stays 'disabling'.
+        enr_dis = str(uuid.uuid4())
+        fac_dis = str(uuid.uuid4())
+        self.q(f"INSERT INTO account_platform.mfa_enrollments(id,account_id) VALUES ('{enr_dis}','{self.a}');")
+        self.q(f"UPDATE account_platform.mfa_enrollments SET provider_factor_id='{fac_dis}', verified_at=clock_timestamp(), state='verified' WHERE id='{enr_dis}';")
+        self.q(f"UPDATE account_platform.mfa_enrollments SET recovery_issued_at=clock_timestamp() WHERE id='{enr_dis}';")
+        self.q(f"UPDATE account_platform.mfa_enrollments SET recovery_acknowledged_at=clock_timestamp(), enabled_at=clock_timestamp(), state='enabled' WHERE id='{enr_dis}';")
+        ver_d = int(self.q(f"SELECT version FROM account_platform.mfa_enrollments WHERE id='{enr_dis}';"))
+        tok_d1 = new_session(self.a)
+        rd1 = hashlib.sha256(b'receipt-d-1').hexdigest()
+        rd2 = hashlib.sha256(b'receipt-d-2').hexdigest()
+        self.assertEqual(
+            self.rt(f"SELECT app_internal.authorize_mfa_removal('{tok_d1}','{jwt_aal2}','{enr_dis}',{ver_d},'{rd1}');"),
+            'disabling',
+        )
+        tok_d2 = new_session(self.a)
+        ver_d2 = int(self.q(f"SELECT version FROM account_platform.mfa_enrollments WHERE id='{enr_dis}';"))
+        self.assertEqual(
+            self.rt(f"SELECT app_internal.authorize_mfa_removal('{tok_d2}','{jwt_aal2}','{enr_dis}',{ver_d2},'{rd2}');"),
+            'disabling',
+        )
+        self.assertEqual(self.q(f"SELECT removal_receipt_hash FROM account_platform.mfa_enrollments WHERE id='{enr_dis}';"), rd2)
+        self.assertEqual(
+            int(self.q(f"SELECT count(*) FROM account_platform.security_events WHERE account_id='{self.a}' AND event_type='mfa_removal_started';")),
+            4,
+        )

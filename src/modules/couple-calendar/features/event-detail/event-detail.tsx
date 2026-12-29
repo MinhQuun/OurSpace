@@ -915,7 +915,7 @@ export default function EventDetail({ eventId, occurrenceDate }: { eventId: stri
               eventId={eventId} date={occurrenceDate ?? event.start_date} />}
           {event.status !== "cancelled" && event.status !== "completed" && (event.is_all_day || event.end_at) && (
             <ReminderSettings onChanged={refreshImpact}
-              key={eventId + (occurrenceDate ?? event.start_date) + calendarPreferences.default_reminder_offsets.join(",") + (event.occurrence_impact?.this_occurrence.seriesVersion ?? "")}
+              key={eventId + (occurrenceDate ?? event.start_date) + (event.occurrence_impact?.this_occurrence.seriesVersion ?? "")}
               eventId={eventId} date={occurrenceDate ?? event.start_date} allDay={event.is_all_day}
               defaultOffsets={calendarPreferences.default_reminder_offsets} />
           )}

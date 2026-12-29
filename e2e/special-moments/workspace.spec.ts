@@ -359,7 +359,11 @@ test("Special Moments workspace supports shared moments, letters, sealed capsule
     expect(JSON.stringify(deliveredNotices)).not.toContain(capsuleTitle);
     await partnerPage.goto("/account/notifications");
     await expect(partnerPage.getByText("Có hộp thời gian đến hẹn",{exact:true})).toBeVisible();
-    await partnerPage.locator('a[href="/special-moments/capsules/'+capsuleId+'"]').click();
+    await partnerPage
+      .locator("li", { hasText: "Có hộp thời gian đến hẹn" })
+      .getByRole("button", { name: "Mở", exact: true })
+      .click();
+    await expect(partnerPage).toHaveURL(`/special-moments/capsules/${capsuleId}`);
     await expect(partnerPage.getByRole("button", { name: "Mở hộp thời gian" })).toBeVisible();
     expect((await (await partner.request.get(origin+"/api/special-moments/capsules/"+capsuleId)).json()).capsule.opened).toBe(false);
     const openingUrl=origin+"/api/special-moments/capsules/"+capsuleId;
@@ -466,9 +470,9 @@ test("Special Moments workspace supports shared moments, letters, sealed capsule
     await page.getByRole("button", { name: "Khôi phục" }).first().click();
     await expect(page.getByRole("status")).toContainText("Không có mục nào đủ điều kiện khôi phục.");
   } finally {
-    await partnerPage.close();
-    await partner.close();
-    await moveClock(db, "reset");
-    await db.end();
+    await moveClock(db, "reset").catch(() => {});
+    await partnerPage.close().catch(() => {});
+    await partner.close().catch(() => {});
+    await db.end().catch(() => {});
   }
 });

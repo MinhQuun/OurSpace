@@ -142,16 +142,24 @@ class PlatformCases:
         migrate(database=self.database)
         for table, identifier in [('export_jobs',export),('backup_jobs',backup),('restore_jobs',restore)]:
             self.assertEqual(sql(f"SELECT status||':'||(result_ref IS NULL)::text||':'||(completed_at IS NULL)::text FROM account_platform.{table} WHERE id='{identifier}';", self.database), 'failed:true:true')
-        before = sql("SELECT count(*) FROM app_internal.command_receipts;", self.database)
+        # After Stage 13.07 (0420), personal export/backup/restore jobs are implemented with real manifests;
+        # invalid scope requests (no Space for shared, scope mismatch on restore) must still fail closed.
         role = 'jobs_probe_' + uuid.uuid4().hex
         sql(f"CREATE ROLE {role} NOLOGIN; GRANT USAGE ON SCHEMA app_internal TO {role}; GRANT EXECUTE ON FUNCTION app_internal.create_export_job(text,uuid,text),app_internal.create_backup_job(text,uuid,text),app_internal.create_restore_job(text,uuid,text,uuid) TO {role};", self.database)
         self.addCleanup(lambda: sql(f'DROP ROLE {role};'))
-        for function in ['create_export_job','create_backup_job','create_restore_job']:
-            extra = f",'{backup}'" if function == 'create_restore_job' else ''
-            with self.assertRaises(subprocess.CalledProcessError) as failure:
-                sql(f"SET ROLE {role}; SELECT app_internal.{function}(repeat('a',64),'{uuid.uuid4()}','personal'{extra});", self.database)
-            self.assertIn('not implemented', failure.exception.stderr)
-        self.assertEqual(sql("SELECT count(*) FROM app_internal.command_receipts;", self.database), before)
+        real_export = sql(f"SET ROLE {role}; SELECT app_internal.create_export_job(repeat('a',64),'{uuid.uuid4()}','personal');", self.database)
+        real_backup = sql(f"SET ROLE {role}; SELECT app_internal.create_backup_job(repeat('a',64),'{uuid.uuid4()}','personal');", self.database)
+        real_restore = sql(f"SET ROLE {role}; SELECT app_internal.create_restore_job(repeat('a',64),'{uuid.uuid4()}','personal','{real_backup}');", self.database)
+        self.assertEqual(sql(f"SELECT status||':'||(result_ref IS NOT NULL)::text FROM account_platform.export_jobs WHERE id='{real_export}';", self.database), 'completed:true')
+        self.assertEqual(sql(f"SELECT status||':'||(result_ref IS NOT NULL)::text FROM account_platform.backup_jobs WHERE id='{real_backup}';", self.database), 'completed:true')
+        self.assertEqual(sql(f"SELECT status||':'||integrity_verified::text FROM account_platform.restore_jobs WHERE id='{real_restore}';", self.database), 'completed:true')
+        for bad_stmt in [
+            f"SELECT app_internal.create_export_job(repeat('a',64),'{uuid.uuid4()}','shared');",
+            f"SELECT app_internal.create_backup_job(repeat('a',64),'{uuid.uuid4()}','shared');",
+            f"SELECT app_internal.create_restore_job(repeat('a',64),'{uuid.uuid4()}','full_system','{real_backup}');",
+        ]:
+            with self.assertRaises(subprocess.CalledProcessError):
+                sql(f"SET ROLE {role}; {bad_stmt}", self.database)
 
     def test_object_registry_private_default_and_immutable_identity(self):
         migrate(database=self.database)
@@ -763,12 +771,16 @@ SET LOCAL ROLE {role}; SELECT count(*) FROM account_platform.mfa_enrollments; RO
         self.assertEqual(len(list_notifications(token='a')),1)
         self.assertEqual(count_unread(token='a'),1)
         sql(f"UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id='{space}'; UPDATE account_platform.couple_spaces SET state='frozen' WHERE id='{space}';",self.database)
-        self.assertEqual(len(list_notifications(token='b')),1)
-        self.assertEqual(count_unread(token='b'),1)
+        # Stage 13.06 (0419) emits 1 essential 'space' alert on transition to frozen.
+        frozen_notes = list_notifications(token='b')
+        self.assertEqual(len(frozen_notes),2)
+        self.assertEqual({n['notification_type'] for n in frozen_notes},{'account','space'})
+        self.assertEqual(count_unread(token='b'),2)
         sql(f"INSERT INTO account_platform.space_disconnects(space_id,initiated_by,initiated_at) VALUES ('{space}','{a}',clock_timestamp()-interval '31 days');",self.database)
-        self.assertEqual(len(list_notifications(token='b')),1)
-        self.assertEqual(count_unread(token='b'),1)
-        self.assertEqual(list_notifications(token='b')[0]['id'],account_note)
+        after_31d = list_notifications(token='b')
+        self.assertEqual(len(after_31d),2)
+        self.assertEqual(count_unread(token='b'),2)
+        self.assertIn(account_note,{n['id'] for n in after_31d})
 
     def test_repeatable_and_concurrent(self):
         with ThreadPoolExecutor(max_workers=2) as pool:

@@ -1742,6 +1742,7 @@ test("disconnect guard and atomic command accept real password TOTP and recovery
     expect(activeSpaces).toHaveLength(1);
     expect(Object.keys(activeSpaces[0]).sort()).toEqual(
       [
+        "can_finalize",
         "id",
         "state",
         "version",
@@ -1753,6 +1754,7 @@ test("disconnect guard and atomic command accept real password TOTP and recovery
       ].sort(),
     );
     expect(activeSpaces[0]).toMatchObject({
+      can_finalize: false,
       id: space.spaceId,
       state: "active",
       partner_id: partnerId,

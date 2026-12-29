@@ -114,7 +114,13 @@ test("PB-12 Book owner grants and revokes sharing from the Photobook editor", as
     );
     await editorGrant.getByRole("button", { name: "Cấp quyền", exact: true }).click();
     expect((await grantResponse).status()).toBe(200);
-    await expect(page.getByText(/Partner.*Người chỉnh sửa|Tài khoản đã được cấp quyền — Người chỉnh sửa/)).toBeVisible();
+    await expect(
+      page
+        .getByText(
+          /Partner.*Người chỉnh sửa|Tài khoản đã được cấp quyền — Người chỉnh sửa/,
+        )
+        .first(),
+    ).toBeVisible();
 
     const grant = await db.query(
       "SELECT id FROM account_platform.resource_grants WHERE resource_id=$1 AND grantee_id=$2 AND role='editor' AND revoked_at IS NULL",

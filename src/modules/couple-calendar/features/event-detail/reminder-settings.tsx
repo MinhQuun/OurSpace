@@ -20,7 +20,8 @@ export default function ReminderSettings({eventId, date, allDay, defaultOffsets 
   const { formatDateTime, preferences } = usePreferences();
   const url = `/api/calendar/events/${eventId}/reminders?date=${encodeURIComponent(date)}`;
   const [items, setItems] = useState<Reminder[] | null>(null);
-  const [offsets, setOffsets] = useState<number[]>(defaultOffsets);
+  const [customOffsets, setCustomOffsets] = useState<number[] | null>(null);
+  const offsets = customOffsets ?? defaultOffsets;
   const [custom, setCustom] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -42,7 +43,7 @@ export default function ReminderSettings({eventId, date, allDay, defaultOffsets 
       if (!response.ok) {
         if (response.status === 403 || response.status === 401) {
           setItems(null);
-          setOffsets([]);
+          setCustomOffsets([]);
         }
         setMessage(response.status === 400 ? "Kiểm tra mốc nhắc và thời gian sự kiện." :
           "Không thể cập nhật lời nhắc. Hãy kiểm tra quyền và thử lại.");
@@ -51,7 +52,7 @@ export default function ReminderSettings({eventId, date, allDay, defaultOffsets 
       const data: {reminders: Reminder[]} = await response.json();
       setItems(data.reminders);
       const configured = data.reminders.filter((r) => r.enabled).map((r) => r.offset_minutes);
-      setOffsets(data.reminders.length ? configured : defaultOffsets);
+      setCustomOffsets(data.reminders.length ? configured : null);
       retry.current.payload = "";
       if (save) onChanged?.();
       if (save) setMessage(config.enabled ? "Đã lưu lời nhắc của bạn." : "Đã tắt lời nhắc.");
@@ -64,7 +65,10 @@ export default function ReminderSettings({eventId, date, allDay, defaultOffsets 
 
   function toggle(n: number) {
     setMessage("");
-    setOffsets((values) => values.includes(n) ? values.filter((x) => x !== n) : [...values, n]);
+    setCustomOffsets((values) => {
+      const current = values ?? defaultOffsets;
+      return current.includes(n) ? current.filter((x) => x !== n) : [...current, n];
+    });
   }
   return (
     <section className={styles.attendance} aria-label="Lời nhắc cá nhân">
