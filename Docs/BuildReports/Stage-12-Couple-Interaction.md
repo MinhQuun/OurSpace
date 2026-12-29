@@ -30,6 +30,16 @@ Source `218cbc1c32f0e3017f29b090ee49971e8bada797` · Đã push fast-forward và 
 - Cổng kiểm tra local: `npm run lint` PASS (0 warning), `npm run typecheck` PASS, `npm test -- --maxWorkers=4` **70/70 tệp, 409/409 test PASS (10,89 s)**, `npm run test:requirements` **18/18 PASS (1,232 s)**, `python scripts/m09_interaction_integration.py` **7/7 PASS** (`test_a..test_f` 6/6 trong lượt 52,485 s, sửa assertion `response='going'` rồi chạy `test_g` **1/1 PASS 11,574 s**).
 - Tiếp theo: `12.03` (Notifications M10/DEC-07/OP-07, History, Trash 30 ngày đồng bộ M09/M10, Export recheck, Backup/Restore + diễn tập `m09_recovery_drill.mjs`).
 
+## 12.03 · Thông báo M10/DEC-07, Trash 30 ngày, History, Export và diễn tập Recovery
+
+Source `1a36dcebdde5ceb1dc68e20bbcc58d2ccb15b387` · Đã push fast-forward và xác minh `git rev-parse HEAD` trùng `git ls-remote --heads origin master`.
+
+- `OS-37NHGF`, `OS-4FFT4B` · Migrations `0411_m09_notifications_integration.sql`, `0412_m09_history_trash_export_backup.sql`, mở rộng `notifications-panel.tsx` (4 loại `m09_comment`, `m09_reply`, `m09_mention`, `m09_reaction`), 5 route tĩnh `/api/couple-interaction/{open,history,trash,export,backup}`, `scripts/m09_recovery_drill.mjs` và script `test:m09:recovery`.
+- Đảm bảo `0395`'s exact M08 `m08_capsule_ready` branch không đổi; lỗi `m09_dispatch_notifications` được cô lập trong `try/catch` sau commit nên không rollback Comment/Reaction (`BR-M09-42`); không tự chốt ngưỡng phút `OP-07`.
+- Đã sửa hỗ trợ `m09` (prefix `ourspace_m09_recovery` và điều kiện `storageKeys.length`) trong `local_recovery_drill.mjs`/`local_recovery_artifact.mjs`, lọc đúng `source_id` và `p_enabled=true` trong `test_h`.
+- Cổng kiểm tra local: `npm run lint` PASS (0 warning), `npm run typecheck` PASS, `npm test -- --maxWorkers=4` **70/70 tệp, 409/409 test PASS (10,57 s)**, `npm run test:recovery:artifact` **5/5 PASS (130,5812 ms)**, `npm run test:m09:recovery` **PASS (196 bảng, 0 asset, 413 migration, 8,453 s)**, `python scripts/m09_interaction_integration.py` **9/9 PASS** (`test_h` xác minh lại **1/1 PASS 13,996 s**), `python scripts/integration_db.py -k test_notification_list_and_count_hide_unreadable_sources -k test_m05_event_trash_restore` **2/2 PASS (25,588 s)**.
+- Tiếp theo: `12.04` (Shared UI `CI-01..15`, `/interactions` hub, `/interactions/open/[notificationId]`, liên kết trang chủ, unit test cô lập lỗi thông báo).
+
 ## Quyết định còn cần PO
 
 - `OP-07` · `POLICY_BLOCKED` cho ngưỡng phút gộp reactions/mentions sau khi đã đọc, ngưỡng stale tự ẩn/hạ hiệu lực, kênh Push/Email (P1) và chính sách hiển thị lock screen. Stage 12 dùng gộp theo bản ghi chưa đọc `(recipient, target, actor)` và chống trùng theo `event_id` theo `DEC-07.A3`, không tự chốt số phút tùy tiện.

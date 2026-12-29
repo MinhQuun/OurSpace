@@ -1,0 +1,124 @@
+.page {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+  display: grid;
+  gap: 1rem;
+}
+
+.header {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.tabButton {
+  min-height: 44px;
+  padding: 0.45rem 0.85rem;
+  border: 1px solid var(--border, #d8d4cf);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tabActive {
+  background: var(--accent, #9b4d5a);
+  border-color: var(--accent, #9b4d5a);
+  color: #fff;
+  font-weight: 600;
+}
+
+.tabButton:focus-visible {
+  outline: 2px solid var(--accent, #9b4d5a);
+  outline-offset: 2px;
+}
+
+.card {
+  border: 1px solid var(--border, #d8d4cf);
+  border-radius: 0.75rem;
+  padding: 0.85rem 1rem;
+  background: var(--surface, #fffdfb);
+  display: grid;
+  gap: 0.6rem;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.65rem;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.input {
+  min-height: 44px;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border, #d8d4cf);
+  border-radius: 0.5rem;
+  font: inherit;
+  color: inherit;
+  background: var(--surface, #fff);
+  flex: 1 1 200px;
+}
+
+.select {
+  min-height: 44px;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border, #d8d4cf);
+  border-radius: 0.5rem;
+  font: inherit;
+  color: inherit;
+  background: var(--surface, #fff);
+}
+
+.button {
+  min-height: 44px;
+  padding: 0.45rem 0.85rem;
+  border: 1px solid var(--border, #d8d4cf);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.buttonPrimary {
+  background: var(--accent, #9b4d5a);
+  border-color: var(--accent, #9b4d5a);
+  color: #fff;
+  font-weight: 600;
+}
+
+.error {
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid #b42318;
+  color: #912018;
+  background: #fef3f2;
+}
+
+.status {
+  margin: 0;
+  font-size: 0.9rem;
+  opacity: 0.85;
+}
+
+.link {
+  color: var(--accent, #9b4d5a);
+  text-decoration: underline;
+}

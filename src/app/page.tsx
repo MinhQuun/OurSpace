@@ -74,6 +74,7 @@ function SignedInHome({
         <div className="session-actions">
           <Link href="/account">Tài khoản &amp; cài đặt</Link>
           <Link href="/account/notifications">Thông báo</Link>
+          <Link href="/interactions">Tương tác của chúng mình</Link>
           <Link href="/account/spaces">Space và ngừng liên kết</Link>
           <Link href="/account/couple">Hồ sơ chung</Link>
           <Link href="/photobooks">Photobook</Link>
