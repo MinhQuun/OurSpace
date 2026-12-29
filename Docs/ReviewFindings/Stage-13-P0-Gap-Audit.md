@@ -13,10 +13,10 @@ Nguồn chuẩn là BRD M10 và Approved Policy Supplement trong [Master Spec](.
 | T05 | OS-HJ4YMX | 01 | M10 | 0029–32,0416 | pairing/{create,accept,confirm,revoke} | PairingPanel | hạn mời, che tên, idempotent create | m10_security_pairing.py, pairing-ui.spec.ts | **ĐẠT (13.03, `REV-0107` `VERIFIED_FIXED`)** |
 | T06 | OS-K5FBQX | 02 | M10 | 0002,0008,0416 | auth/{login,sessions,mfa-*,password-*,security-activity} | AccountForm, SessionPanel, ResetForm, security/settings, SecurityActivityPanel | HMAC rate limit, transactional security_events | m10_security_pairing.py, auth-http/mfa/recovery/security-activity | **ĐẠT (13.03, `REV-0107` `VERIFIED_FIXED`)** |
 | T07 | OS-M82S63 | 03 | M01–10 | 0046,0367,0413,0417 | permissions/{inspect,effective,grants,privacy-overview} | PrivacyCenterPanel, PermissionPanel | ACL từng nguồn, lateral grant | m10_privacy_inspector.py, permissions/privacy-center.spec.ts | **ĐẠT (13.04, `REV-0108` `VERIFIED_FIXED`)** |
-| T08 | OS-MM1SG9 | 04 | M02,05,10 | 0057, profile/preferences | profile/{partner,couple,preferences} | ProfilePanel, CouplePanel, PreferencesPanel | không | account_platform.py, preferences.spec.ts, couple-profile.spec.ts | avatar và bìa |
-| T09 | OS-8YZ97W | 05 | M01–10 | thiếu widget | profile/preferences | SignedInHome | không | preferences.spec.ts, thiếu widget | khối Home |
-| T10 | OS-QPGKAQ | 06 | M01–10 | 0071,0395,0411 | notifications/{list,read,hide,count} | NotificationsPanel | m09_dispatch_notifications | platform.py, m09_interaction_integration.py | producer và ACL |
-| T11 | OS-Z88V4F | 06 | M05,06,08,09,10 | 0291,0323,0357,0383,0386,0394,0411 | notifications/preferences_update | NotificationsPanel | reminder, M08 delivery | calendar_scheduling.py, m08_workspace_integration.py | mất record quiet |
+| T08 | OS-MM1SG9 | 04 | M02,05,10 | 0057,0418, profile/preferences | profile/{partner,couple,couple_links,avatar,preferences} | ProfilePanel, CouplePanel, PreferencesPanel | M02 ACL avatar/cover, live M05 anniversary | m10_profile_home.py, profile/partner/couple/preferences.spec.ts | **ĐẠT (13.05, `REV-0109` `VERIFIED_FIXED`)** |
+| T09 | OS-8YZ97W | 05 | M01–10 | 0418 | home/{dashboard,widgets} | HomeDashboard (SignedInHome) | ACL+standard+M01 published/diary/M06 linked_progress | m10_profile_home.py, home-personalization.spec.ts | **ĐẠT (13.05, `REV-0109` `VERIFIED_FIXED`)** |
+| T10 | OS-QPGKAQ | 06 | M01–10 | 0071,0395,0411,0419 | notifications/{list,read,read_all,hide,count,open} | NotificationsPanel | notification_row_visible, open_notification_target, m09_dispatch_notifications | m10_notifications.py, m09_interaction_integration.py, notifications.spec.ts | **ĐẠT (13.06, `REV-0105` `VERIFIED_FIXED`)** |
+| T11 | OS-Z88V4F | 06 | M05,06,08,09,10 | 0291,0323,0357,0383,0386,0394,0411,0419 | notifications/preferences_update | NotificationsPanel | DEC-07 dedup, Quiet Hours `quiet.recorded`, M05 defer/skip exemption | m10_notifications.py, calendar_scheduling.py, m08, bucket_list.py | **ĐẠT (13.06, `REV-0106` `VERIFIED_FIXED`)** |
 | T12 | OS-ZCWA61 | 07 | M01–10 | 0075,0079,0081,0158 | export/{account_create,account_download} | ExportPanel, /media/storage | cleanup | account_platform.py, export.spec.ts | thiếu My/Shared |
 | T13 | OS-QRPPZZ | 08 | M01–10 | 0077,0079 | backup/{backups_create,restores_create} | BackupPanel | chưa có full job | local_recovery_artifact.test.mjs, drill M01/05/08/09 | chưa có D31 |
 | T14 | OS-TTZ6VJ | 09 | M01–10 | 0002,0008 | thiếu luồng ST-23 | thiếu ST-23 | thiếu xử lý yêu cầu | account_platform.py, thiếu QA30 | vòng đời tài khoản |
@@ -29,9 +29,9 @@ Nguồn chuẩn là BRD M10 và Approved Policy Supplement trong [Master Spec](.
 | P0-M10-01 | 2 Accounts & Pairing | T05 | PASS (13.03) | `0416` + `m10_security_pairing.py` + E2E `pairing-ui` 6/6 + `auth-http` pairing |
 | P0-M10-02 | Security sessions/MFA | T06 | PASS (13.03) | `0416` + `SecurityActivityPanel` + E2E 32/32 + `Stage13 Security Reviewer` `ACCEPT` |
 | P0-M10-03 | Permissions/Inspector | T07 | PASS (13.04) | `0417` + ST-11/ST-12 + `M10PrivacyInspectorTests` + E2E 7/7 + `Stage13 Privacy Reviewer` `ACCEPT` |
-| P0-M10-04 | Profile/theme/locale | T08 | THIẾU / CHỜ | T07 |
-| P0-M10-05 | Home customization | T09 | THIẾU / CHỜ | T07 |
-| P0-M10-06 | Notification Center | T10 | THIẾU / CHỜ | T11 |
+| P0-M10-04 | Profile/theme/locale | T08 | PASS (13.05) | `0418` + avatar/cover/live M05 `2024-02-29` + E2E 10/10 + `Stage13 Profile Home Reviewer` `ACCEPT` |
+| P0-M10-05 | Home customization | T09 | PASS (13.05) | `0418` + `HomeDashboard` + `M10ProfileHomeTests` 2/2 + E2E `home-personalization` 2/2 + `ACCEPT` |
+| P0-M10-06 | Notification Center | T10 | PASS (13.06) | `0419` + `open_notification_target` + Quiet Hours `quiet.recorded` + `M10NotificationsTests` 2/2 + E2E 4/4 + `ACCEPT` (M05 defer/skip exemption) |
 | P0-M10-07 | Export & Trash Center | T12 | THIẾU / CHỜ | T01, T02 |
 | P0-M10-08 | Automated backup & recovery | T13 | THIẾU / CHỜ | T02 |
 | P0-M10-09 | Disconnect/Space lifecycle | T03 | THIẾU / CHỜ | T04, T14 |
@@ -47,8 +47,8 @@ Nguồn chuẩn là BRD M10 và Approved Policy Supplement trong [Master Spec](.
 | D04 | Pairing Invitation bằng link/mã ngẫu nhiên; mặc định hết hạn sau 48 giờ; thu hồi được. | T05 | PASS (13.03) | `0416` + `m10_security_pairing.py` (masking revoked/rejected/expired) |
 | D05 | Pairing cần cả hai xác nhận và kiểm tra đúng danh tính người ghép đôi. | T05 | PASS (13.03) | `pairing-ui.spec.ts` 6/6 + `auth-http.spec.ts` |
 | D06 | Hai thành viên bình đẳng; không có super-admin của Space được đọc toàn bộ Private. | T05 | PASS (13.03) | `m10_security_pairing.py` + `auth-http.spec.ts` |
-| D07 | My Profile: Display Name bắt buộc; Avatar, Nickname, Birthday, Bio tùy chọn. | T08 | THIẾU / CHỜ | ST-02–04 · BR-M10-11–18 · UC-M10-06–07 · AC-M10-13–16 |
-| D08 | Couple Profile: hai người chỉnh những trường chung được phép, có lịch sử và xử lý xung đột. | T08 | THIẾU / CHỜ | ST-02–04 · BR-M10-11–18 · UC-M10-06–07 · AC-M10-13–16 |
+| D07 | My Profile: Display Name bắt buộc; Avatar, Nickname, Birthday, Bio tùy chọn. | T08 | PASS (13.05) | `0418` `update_my_profile_avatar`/`read_my_avatar_status` + `profile.spec.ts` |
+| D08 | Couple Profile: hai người chỉnh những trường chung được phép, có lịch sử và xử lý xung đột. | T08 | PASS (13.05) | `0418` `couple_profiles` links + `couple-profile.spec.ts` + `M10ProfileHomeTests` |
 | D09 | P0: email/mật khẩu/xác minh email; OAuth Google/Apple ở P1. | T06 | PASS (13.03) | E2E 32/32 (`auth-http`, `recovery-ui`, `mfa-ui`) |
 | D10 | MFA TOTP tùy chọn P0, có quy trình mã khôi phục an toàn. | T06 | PASS (13.03) | `0416` + `mfa-ui.spec.ts` 2/2 + `auth-http.spec.ts` |
 | D11 | Xem Sessions; thu hồi phiên hoặc đăng xuất các thiết bị khác. | T06 | PASS (13.03) | `0416` transactional `session_revoked` + `auth-http.spec.ts` |
@@ -59,17 +59,17 @@ Nguồn chuẩn là BRD M10 và Approved Policy Supplement trong [Master Spec](.
 | D16 | Có Permission Inspector hiển thị effective access ngay P0. | T07 | PASS (13.04) | ST-12 `PermissionPanel` + `/api/permissions/effective` + E2E 7/7 |
 | D17 | Conditional Access phục vụ M08 Secret/Recipient/Scheduled Reveal và các trạng thái nguồn. | T07 | PASS (13.04) | `0417` conditional returns 0 rows/false base view |
 | D18 | RSVP, Approval, Seal, Completion... không tự suy ra từ Editor/Owner chung. | T07 | PASS (13.04) | `requires_domain_policy=true` for M01/M05–09/conditional |
-| D19 | Light, Dark và System Theme thuộc P0. | T08 | THIẾU / CHỜ | ST-13–15, ST-01 · BR-M10-49–58 · UC-M10-14–16 · AC-M10-44–54 |
-| D20 | Couple Theme có tên, ảnh bìa, màu nhấn và trang trí cơ bản. | T08 | THIẾU / CHỜ | ST-13–15, ST-01 · BR-M10-49–58 · UC-M10-14–16 · AC-M10-44–54 |
-| D21 | Scrapbook chuyên sâu giới hạn trong M01; không áp dụng mặc định toàn ứng dụng. | T08 | THIẾU / CHỜ | ST-13–15, ST-01 · BR-M10-49–58 · UC-M10-14–16 · AC-M10-44–54 |
-| D22 | Tiếng Việt P0, tiếng Anh P1; cấu trúc hỗ trợ quốc tế hóa. | T08 | THIẾU / CHỜ | ST-13–15, ST-01 · BR-M10-49–58 · UC-M10-14–16 · AC-M10-44–54 |
-| D23 | Timezone và date/time format độc lập cho mỗi người; không đổi dữ liệu nguồn. | T08 | THIẾU / CHỜ | ST-13–15, ST-01 · BR-M10-49–58 · UC-M10-14–16 · AC-M10-44–54 |
-| D24 | Keyboard, labels, contrast, font scaling, reduced motion là yêu cầu P0. | T08 | THIẾU / CHỜ | ST-13–15, ST-01 · BR-M10-49–58 · UC-M10-14–16 · AC-M10-44–54 |
-| D25 | Homepage có các khối tùy chọn, chỉ hiển thị dữ liệu đúng quyền. | T09 | THIẾU / CHỜ | ST-13–15, ST-01 · BR-M10-49–58 · UC-M10-14–16 · AC-M10-44–54 |
-| D26 | Một Notification Center dùng chung cho các phân hệ M01–M10. | T10 | THIẾU / CHỜ | ST-16–17 · BR-M10-59–71 · UC-M10-17–18 · AC-M10-55–66 |
-| D27 | In-app notification P0; email và push P1. | T10 | THIẾU / CHỜ | ST-16–17 · BR-M10-59–71 · UC-M10-17–18 · AC-M10-55–66 |
-| D28 | Preferences và Quiet Hours độc lập theo tài khoản. | T11 | THIẾU / CHỜ | ST-16–17 · BR-M10-59–71 · UC-M10-17–18 · AC-M10-55–66 |
-| D29 | Trạng thái nghiệp vụ và quyền mở nội dung không phụ thuộc gửi notification thành công. | T11 | THIẾU / CHỜ | ST-16–17 · BR-M10-59–71 · UC-M10-17–18 · AC-M10-55–66 |
+| D19 | Light, Dark và System Theme thuộc P0. | T08 | PASS (13.05) | `preferences.spec.ts` desktop/mobile |
+| D20 | Couple Theme có tên, ảnh bìa, màu nhấn và trang trí cơ bản. | T08 | PASS (13.05) | `0418` + `CouplePanel` + `couple-profile.spec.ts` |
+| D21 | Scrapbook chuyên sâu giới hạn trong M01; không áp dụng mặc định toàn ứng dụng. | T08 | PASS (13.05) | `HomeDashboard` + `ProfilePanel`/`CouplePanel` |
+| D22 | Tiếng Việt P0, tiếng Anh P1; cấu trúc hỗ trợ quốc tế hóa. | T08 | PASS (13.05) | `vi-VN` verified `preferences.spec.ts` |
+| D23 | Timezone và date/time format độc lập cho mỗi người; không đổi dữ liệu nguồn. | T08 | PASS (13.05) | `0418` `2024-02-29` `Asia/Ho_Chi_Minh` + `preferences.spec.ts` |
+| D24 | Keyboard, labels, contrast, font scaling, reduced motion là yêu cầu P0. | T08 | PASS (13.05) | `preferences.spec.ts` + `HomeDashboard` keyboard labels |
+| D25 | Homepage có các khối tùy chọn, chỉ hiển thị dữ liệu đúng quyền. | T09 | PASS (13.05) | `0418` + `HomeDashboard` + `home-personalization.spec.ts` |
+| D26 | Một Notification Center dùng chung cho các phân hệ M01–M10. | T10 | PASS (13.06) | `0419` `notification_row_visible` + `NotificationsPanel` |
+| D27 | In-app notification P0; email và push P1. | T10 | PASS (13.06) | `NotificationsPanel` + `/api/notifications/*` |
+| D28 | Preferences và Quiet Hours độc lập theo tài khoản. | T11 | PASS (13.06) | `0419` + `m10_notifications.py` + `notifications.spec.ts` |
+| D29 | Trạng thái nghiệp vụ và quyền mở nội dung không phụ thuộc gửi notification thành công. | T11 | PASS (13.06) | `0419` `EXCEPTION WHEN OTHERS` + M08 `opened_at IS NULL` |
 | D30 | My Data/Shared Data Export theo quyền; không đọc được Sealed Content trước unlock. | T12 | THIẾU / CHỜ | ST-18–21 · BR-M10-72–84 · UC-M10-19–21 · AC-M10-67–78 |
 | D31 | Backup tự động P0, System Restore có kiểm soát không thể một người đơn phương ghi đè chung. | T13 | THIẾU / CHỜ | ST-18–21 · BR-M10-72–84 · UC-M10-19–21 · AC-M10-67–78 |
 | D32 | Trash 30 ngày; ngoại lệ domain theo M01–M09 không bị xóa bỏ. | T01 | PASS (13.01) | ST-18–21 · BR-M10-72–84 · UC-M10-19–21 · AC-M10-67–78 · `0414` + `platform.py` + `library/recovery.spec.ts` |
@@ -126,9 +126,9 @@ Nguồn chuẩn là BRD M10 và Approved Policy Supplement trong [Master Spec](.
 | Mã | Nội dung | T | B | Đối chiếu |
 |---|---|---|---|---|
 | ST-01 | Settings Home | T15 | THIẾU / CHỜ | /account · AccountForm · L/E/F/D/R và desktop/mobile chưa kiểm |
-| ST-02 | My Profile | T08 | THIẾU / CHỜ | /account · ProfilePanel · L/E/F/D/R và desktop/mobile chưa kiểm |
-| ST-03 | Partner Profile | T08 | THIẾU / CHỜ | /account/partner · PartnerPanel · L/E/F/D/R và desktop/mobile chưa kiểm |
-| ST-04 | Couple Space Profile | T08 | THIẾU / CHỜ | /account/couple · CouplePanel · L/E/F/D/R và desktop/mobile chưa kiểm |
+| ST-02 | My Profile | T08 | PASS (13.05) | /account · ProfilePanel · avatar M02 ACL, retryRef, formKey decoupled, `profile.spec.ts` desktop/mobile |
+| ST-03 | Partner Profile | T08 | PASS (13.05) | /account/partner · PartnerPanel · `partner-profile.spec.ts` desktop/mobile |
+| ST-04 | Couple Space Profile | T08 | PASS (13.05) | /account/couple · CouplePanel · cover M02 & live M05 anniversary, `couple-profile.spec.ts` + `home-personalization.spec.ts` |
 | ST-05 | Invite Partner | T05 | PASS (13.03) | /account/pairing · PairingPanel · idempotent `useRef`, che tên sau hủy/hết hạn, `pairing-ui.spec.ts` 6/6 |
 | ST-06 | Pairing Confirmation | T05 | PASS (13.03) | /account/pairing · PairingPanel · dual consent, `pairing-ui.spec.ts` 6/6 desktop/mobile |
 | ST-07 | Account & Login | T06 | PASS (13.03) | /account · AccountForm · HMAC rate limit + `auth_ip`, E2E 32/32 |
@@ -137,11 +137,11 @@ Nguồn chuẩn là BRD M10 và Approved Policy Supplement trong [Master Spec](.
 | ST-10 | MFA Settings | T06 | PASS (13.03) | /account/security · settings · transactional 6 MFA funcs, `mfa-ui.spec.ts` 2/2 |
 | ST-11 | Privacy Center | T07 | PASS (13.04) | /account/privacy · PrivacyCenterPanel · `list_my_privacy_overview` + `hasMore`, `privacy-center.spec.ts` 2/2 |
 | ST-12 | Permission Inspector | T07 | PASS (13.04) | /account/permissions/[id] · PermissionPanel · effective matrix, abort/seqRef, `permissions.spec.ts` 4/4 |
-| ST-13 | Appearance & Theme | T08 | THIẾU / CHỜ | /account/settings · PreferencesPanel · L/E/F/D/R và desktop/mobile chưa kiểm |
-| ST-14 | Language & Regional | T08 | THIẾU / CHỜ | /account/settings · PreferencesPanel · L/E/F/D/R và desktop/mobile chưa kiểm |
-| ST-15 | Accessibility Preferences | T08 | THIẾU / CHỜ | /account/settings · PreferencesPanel · L/E/F/D/R và desktop/mobile chưa kiểm |
-| ST-16 | Notification Center | T10 | THIẾU / CHỜ | /account/notifications · NotificationsPanel · L/E/F/D/R và desktop/mobile chưa kiểm |
-| ST-17 | Notification Preferences | T11 | THIẾU / CHỜ | /account/notifications · NotificationsPanel · L/E/F/D/R và desktop/mobile chưa kiểm |
+| ST-13 | Appearance & Theme | T08 | PASS (13.05) | /account/settings · PreferencesPanel · `preferences.spec.ts` desktop/mobile |
+| ST-14 | Language & Regional | T08 | PASS (13.05) | /account/settings · PreferencesPanel · `preferences.spec.ts` desktop/mobile |
+| ST-15 | Accessibility Preferences | T08 | PASS (13.05) | /account/settings · PreferencesPanel · `preferences.spec.ts` desktop/mobile |
+| ST-16 | Notification Center | T10 | PASS (13.06) | /account/notifications · NotificationsPanel · `open_notification_target`, `notifications.spec.ts` desktop/mobile |
+| ST-17 | Notification Preferences | T11 | PASS (13.06) | /account/notifications · NotificationsPanel · strict validation, locked security, Quiet Hours, `notifications.spec.ts` |
 | ST-18 | Storage Overview | T12 | THIẾU / CHỜ | /media/storage · chỉ M02 · L/E/F/D/R và desktop/mobile chưa kiểm |
 | ST-19 | Export My Data | T12 | THIẾU / CHỜ | /account/export · ExportPanel · L/E/F/D/R và desktop/mobile chưa kiểm |
 | ST-20 | Backup & Recovery Center | T13 | THIẾU / CHỜ | /account/backup · BackupPanel · L/E/F/D/R và desktop/mobile chưa kiểm |

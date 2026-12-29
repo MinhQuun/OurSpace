@@ -84,7 +84,7 @@ Các điểm PO còn cần chốt nếu mở rộng hành vi dưới đây đư�
   - `M10SecurityPairingTests` (3/3) + MFA DB regressions (2/2): **5/5 PASS (60,402 s)**; hồi quy đầy đủ pairing/session/MFA trước vòng 3: **8/8 PASS (68,550 s)**.
   - Authenticated E2E (`auth-http` 12, `mfa-ui` 2, `pairing-ui` 6, `recovery-ui` 10, `security-activity` 2) trên DB synthetic mới `ourspace_m10_1303_32pass` (đã seed `app_internal.auth_verifier`, tự xóa sau chạy): **32/32 PASS (2,3 m)**.
 - **Lưu ý nhỏ (không chặn):** `resetRateLimit("mfa_fail")` sau commit MFA chưa bọc `.catch`; `issue_verified_session` khi xoay session MFA có thể ghi thêm 1 dòng `login_succeeded`. Ghi nhận kiểm thêm ở gate 13.09 nếu cần.
-- **Trạng thái push / Quality CI:** Commit local `95a7b27dd0f4684919187cfb4dc9c82f16799250` — **`GIT_PUSH_BLOCKED`** (`fatal: unable to access 'https://github.com/MinhQuun/OurSpace.git/': Could not resolve host: github.com` sau 2 lần thử). Remote SHA xác minh gần nhất vẫn là `760aff826021eade03a96034d28fb2499bffff11`. Sẽ thử đẩy lại khi mạng/DNS phục hồi. Không dispatch Quality CI cho mốc đơn lẻ theo quy tắc tối ưu tầng 1.
+- **Trạng thái push / Quality CI:** Commit `95a7b27dd0f4684919187cfb4dc9c82f16799250` **PUSHED** (đã đẩy cùng `58c0c9708ea97d72ae9f7d64d2e5a81b67f3ab21`). Không dispatch Quality CI cho mốc đơn lẻ theo quy tắc tối ưu tầng 1.
 - **Bước tiếp theo:** Mốc **13.04** (`OS-M82S63` T07 — `REV-0108`, Privacy Center ST-11 & Effective Permission Inspector ST-12).
 
 ## 13.04 · Privacy Center (ST-11) và Effective Permission Inspector (ST-12)
@@ -104,5 +104,54 @@ Các điểm PO còn cần chốt nếu mở rộng hành vi dưới đây đư�
   - `npm run lint` PASS (0 warning), `npm run typecheck` PASS, `npm run build` **PASS (170 route, `1m 6s`)**.
   - `M10PrivacyInspectorTests`: **1/1 PASS (13,589 s)** (gồm 2-Space `frozen` editor + `active` viewer trả đúng `viewer`/`active`/`can_edit=false`, `deleted_at`, `conditional` `can_share=false`, `can_export=false` cho non-owner, inactive masking, invalid token, `ourspace_runtime` denial).
   - Authenticated E2E (`auth-http` Inspector 1, `permissions.spec.ts` 4, `privacy-center.spec.ts` 2) trên DB synthetic mới `ourspace_m10_1304_final` (tự xóa): **7/7 PASS (15,5 s)**.
-- **Trạng thái push / Quality CI:** Sẽ commit mốc **13.04** và thử đẩy lại `master` (gồm **13.03** `95a7b27d...` đang kẹt `GIT_PUSH_BLOCKED`).
+- **Trạng thái push / Quality CI:** Commit `58c0c9708ea97d72ae9f7d64d2e5a81b67f3ab21` **PUSHED** (`git rev-parse HEAD` = `git ls-remote --heads origin master`). Không dispatch Quality CI cho mốc đơn lẻ theo quy tắc tối ưu tầng 1.
 - **Bước tiếp theo:** Mốc **13.05** (`OS-MM1SG9` T08, `OS-8YZ97W` T09 — `REV-0109`, Profile/Media/Theme/Locale/A11y & real-data Home widgets).
+
+## 13.05 · Profile avatar M02, Couple Profile liên kết M05 live và Home cá nhân hóa
+
+- **Task:** `OS-MM1SG9` (T08) và `OS-8YZ97W` (T09) = **`done`** (`9/15` task Stage 13 `done`; `OS-QPGKAQ` T10 và `OS-Z88V4F` T11 đang `in-progress`).
+- **Finding:** `REV-0109` = **`VERIFIED_FIXED`** (`Stage13 Profile Home Reviewer` vòng 2 **`ACCEPT`**, 0 `CRITICAL`/`HIGH`/`MEDIUM` mở sau khi sửa 3 `HIGH` + 4 `MEDIUM` ở vòng 1).
+- **Thay đổi chính:**
+  - Migration `db/migrations/0418_platform_profile_media_and_home_widgets.sql`:
+    - Mở rộng `account_platform.couple_profiles` và `couple_profile_revisions` thêm `cover_media_ref`, `anniversary_id` (nullable); cập nhật `record_couple_profile_revision()`. Không nhân bản tên/ngày kỷ niệm.
+    - Thêm `read_my_avatar_status(text)`, `update_my_profile_avatar(text, uuid, bigint, uuid)` (ràng buộc `M02`/`media`/`deleted_at IS NULL`/`access_mode = 'standard'`/`can_read_resource`).
+    - Thêm `read_couple_profile_extended(text, uuid)` (join live `couple_calendar.anniversaries`, che `NULL` khi mất quyền/xóa/conditional) và `update_couple_profile_links(text, uuid, uuid, bigint, uuid, uuid)` (khóa advisory + `lock_active_space_write` + optimistic concurrency + idempotency).
+    - Tạo `account_platform.home_widget_preferences` (RLS forced, validator allowlist `valid_home_widgets` 5 khối), `update_home_widgets` và `read_home_dashboard` (`VOLATILE` do gọi `read_notifications`; lọc `access_mode = 'standard'`, `deleted_at IS NULL`, `can_read_resource` trước mọi phép đếm/projection; `ORDER BY` trong `jsonb_agg`).
+    - Bản sửa sau review vòng 1: lọc bản nháp/chưa xuất bản M01 **Photobook** (`photobook_publications` snapshot cho `viewer`/`commenter`), lọc bản nháp M01 **Diary** (khớp `browse_diary`), thêm `r.kind = 'moment'` M08, gọi `bucket_list.linked_progress` cho M06 `linked` goal (gồm `unavailable`), loại sự kiện `completed` & giữ multi-day đang diễn ra ở `upcoming_events`, thêm `hasCoverMedia` cho `couple_summary`.
+    - Mở rộng `pairing_request_policies_action_check` an toàn qua `pg_get_constraintdef` cho `profile_avatar`, `profile_couple_links`, `home_dashboard`, `home_widgets`; cấp `EXECUTE` tối thiểu cho `ourspace_runtime`.
+  - `scripts/provision_runtime.py`: thêm 4 policy rate-limit mới.
+  - Service & API: `src/modules/account-platform/home/service.server.ts`, `src/modules/account-platform/profile/service.server.ts`, `src/server/account-platform/auth-runtime.server.ts`, `/api/profile/avatar`, `/api/profile/couple_links`, `/api/home/dashboard`, `/api/home/widgets` (case-insensitive `Content-Type`, header `no-store`/`Vary: Cookie`/`nosniff`/`no-referrer`, rate limit, CSRF/Origin).
+  - UI: `src/modules/account-platform/features/home/home-dashboard.tsx`, `src/app/page.tsx`, `profile-panel.tsx`, `couple-panel.tsx` (giữ tương thích selector E2E cũ, `safeHref` chặn `//`, `AbortController`/`seqRef`, payload-keyed `commandId` retry, tách `formKey` khỏi avatar, hiển thị lỗi reload sau save trung thực, thông báo `disconnecting`/`frozen`, ghi chú chính sách `29/02`).
+  - Kiểm thử mới: `scripts/integration_cases/m10_profile_home.py` (2 test, nối vào `scripts/integration_db.py`) và `e2e/account-platform/home/home-personalization.spec.ts` (nối vào `playwright.auth.config.ts` desktop + mobile).
+- **Bằng chứng kiểm thử (trên source 13.05 cuối):**
+  - `npm run lint` PASS (0 warning), `npm run typecheck` PASS, `git diff --check` sạch, `npm run build` **PASS (174 route, `1m 27s`)**.
+  - `python scripts/integration_db.py M10ProfileHomeTests`: **2/2 PASS (`27,121 s`)** (avatar M02 ACL/soft-delete, Couple Profile live M05 `2024-02-29` `Asia/Ho_Chi_Minh`, Frozen Space guard, Home ACL-before-count, Photobook published snapshot vs working copy, Diary draft exclusion, completed event exclusion, ongoing multi-day event inclusion, linked M03 missing source `unavailable: true`).
+  - Authenticated E2E (`home-personalization`, `preferences`, `couple-profile`, `partner-profile`, `profile` × desktop + mobile) trên DB synthetic mới `ourspace_e2e_1305b_c8256af6` (tự xóa): **10/10 PASS (`22,5 s`)**.
+- **Lưu ý tồn dư nhỏ (`LOW`, không chặn):** `read_home_dashboard` Photobook check tương đồng `0177` (chưa join active space trong 2-Space edge case); `profile-panel.tsx` có thể trả cờ `avatarOk` riêng nếu `/api/profile/avatar` lỗi cục bộ sau save; `home-dashboard.tsx` định dạng date-only cố định `dd/MM/yyyy` (không lệch ngày).
+- **Trạng thái push / Quality CI:** Commit `1fce2201c070d563de8fcdab0550d458c49fbc6a` **PUSHED** (`git rev-parse HEAD` = `git ls-remote --heads origin master`). Không dispatch Quality CI cho mốc đơn lẻ theo quy tắc tối ưu tầng 1.
+- **Bước tiếp theo:** Mốc **13.06** (`OS-QPGKAQ` T10, `OS-Z88V4F` T11 — `REV-0105`, `REV-0106`, Unified Notification Center, `read_all` ACL, DEC-07 dedup & Quiet Hours).
+
+## 13.06 · Notification Center hợp nhất, ACL xuyên module, Quiet Hours và cảnh báo thiết yếu
+
+- **Task:** `OS-QPGKAQ` (T10) và `OS-Z88V4F` (T11) = **`done`** (`11/15` task Stage 13 `done`; `OS-ZCWA61` T12 và `OS-QRPPZZ` T13 đang `in-progress`).
+- **Finding:** `REV-0105`, `REV-0106` = **`VERIFIED_FIXED`** (`Stage13 Notification Reviewer` vòng 2 **`ACCEPT`**, 0 `CRITICAL`/`HIGH`/`MEDIUM` mở sau khi sửa `HIGH-1`, `MEDIUM-1..3`, `LOW-1..4`).
+- **Ngoại lệ miền đã xác minh (M05):** Giữ nguyên `0291`/`0323` (`calendar_defer`/`skip` trong `process_due_calendar_reminders` và `process_anniversary_reminders`) vì test Stage 06 (`scripts/integration_cases/calendar_scheduling.py:167-175, 421-428`) và dropdown UI hiện hành khẳng định rõ hai chế độ này cho nhắc lịch M05.
+- **Thay đổi chính:**
+  - Migration `db/migrations/0419_platform_notifications_unified_acl_and_quiet_hours.sql`:
+    - Predicate `app_internal.notification_row_visible` dùng chung cho `read_notifications`, `unread_notification_count`, `mark_notification_read`, `mark_all_notifications_read` (`ORDER BY n.id FOR UPDATE`), `hide_notification`, và `open_notification_target`: phủ M01–M10, buộc canonical `dedup_key`/`link_href`/`space_id`/`recipient_id`/active `couple_spaces`/`m08_reveal_policy = 'Allowed'` cho M08 letter & surprise, giữ nguyên nhánh M08 capsule `0395`, kiểm `m09_notification_visible` cho M09, chặn `source_id IS NOT NULL` cho M10.
+    - `open_notification_target(text, uuid)` kiểm lại ACL thời điểm bấm mở deep link; không bao giờ đánh dấu `opened_at` M08 hay sửa RSVP/Approval.
+    - `update_notification_preferences` kiểm JSON object, max 32 key, regex key, giá trị strictly boolean, cấm `security: false`, `actor IS NULL` trả `42501`, thứ tự khóa chuẩn `accounts -> sessions -> notification_preferences`.
+    - `enqueue_platform_notification` (nội bộ, không cấp `ourspace_runtime`): dedup theo `(recipient_id, dedup_key)` (không tự đặt ngưỡng phút `OP-07`), dùng `IS DISTINCT FROM 'false'::jsonb` an toàn với dữ liệu cũ, đặt `body_key = 'quiet.recorded'` & `priority = 'low'` khi Quiet Hours, bypass `enabled=false`/Quiet Hours cho cảnh báo thiết yếu (`is_essential = true`, `priority = 'high'`), bọc `EXCEPTION WHEN OTHERS` chống rollback nghiệp vụ.
+    - Cập nhật `m08_capsule_notices`, `m08_letter_notices`, `m08_surprise_notices` (giữ worker-only, `REVOKE ALL FROM PUBLIC`) và `bucket_list.sync_assignment_notices`: vẫn ghi nhận inbox ưu tiên thấp (`quiet.recorded`) khi Quiet Hours bằng một lần đánh giá `LATERAL m09_is_quiet_hours`.
+    - Trigger cảnh báo thiết yếu không làm rollback: `security_events_notify_essential` (4 sự kiện trọng yếu) và `couple_spaces_notify_frozen` (`dedup_key` kèm `NEW.version`).
+    - Policy rate-limit `notifications_open` (`60/60s`) trong `0419` và `scripts/provision_runtime.py`.
+  - Service, API & UI: `notifications/service.server.ts`, `src/app/api/notifications/open/route.ts`, `notifications-panel.tsx` (`safeHref` cho phép query/hash an toàn của 7 deep link M09 trong khi chặn `//`, `seqRef` cho list/count/prefs, gỡ `conflict` khi reload prefs, kiểm `data.updated === false` ở `markRead`/`hide`, bỏ `markRead` thừa khi đã đọc, khóa checkbox bảo mật thiết yếu, tiêu đề riêng cho 4 cảnh báo bảo mật, ghi chú `space` gồm cả M08, xử lý `429`).
+  - Kiểm thử mới: `scripts/integration_cases/m10_notifications.py` (2 test, nối vào `scripts/integration_db.py`) và `e2e/account-platform/notifications/notifications.spec.ts` (nối vào `playwright.auth.config.ts` desktop + mobile).
+- **Bằng chứng kiểm thử (Tier 1 + Tier 2 checkpoint):**
+  - `npm run lint` PASS (0 warning), `npm run typecheck` PASS, `git diff --check` sạch, `npm run build` **PASS (175 route, `1m 4s`)**.
+  - Full Vitest (chạy ở lượt Tier 2 trước tinh chỉnh nhỏ JS/SQL): **72/72 file, 417/417 PASS (`3,70 s`)**; `npm run test:requirements`: **18/18 PASS (`1,157 s`)**.
+  - DB sau sửa Pass 2: `M10NotificationsTests` **2/2 PASS (`18,720 s`)** (gồm chặn Frozen M08 letter & legacy non-boolean `type_preferences`); `SpecialMomentsWorkspaceTests` (`test_e`, `test_f`) **2/2 PASS (`32,929 s`)**.
+  - Hồi quy cùng mốc: `m09_interaction_integration.py` **10/10 PASS (`78,658 s`)**; `SpecialMomentsWorkspaceTests` (`test_e/f/g/z_d35`) **4/4 PASS (`64,932 s`)**; M05 reminders **2/2 PASS**; `BucketListTests.test_m06_assignment_notifications_acl_and_preferences` **1/1 PASS (`19,094 s`)**.
+  - Authenticated E2E (`home-personalization` + `notifications` × desktop + mobile) trên DB synthetic mới `ourspace_e2e_1306c_a7c42890` (tự xóa): **4/4 PASS (`11,3 s`)**.
+- **Trạng thái push / Quality CI:** Chờ commit & push `Stage: 13.06`.
+- **Bước tiếp theo:** Mốc **13.07** (`OS-ZCWA61` T12, `OS-QRPPZZ` T13 — `REV-0101`, Storage Overview ST-18, My/Shared Export ST-19 & Automated Backup / Controlled System Restore ST-20 cô lập).

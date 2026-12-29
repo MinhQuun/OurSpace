@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
+import HomeDashboard from "@/modules/account-platform/features/home/home-dashboard";
 
 type SessionState = {
   session: { accountId: string } | null;
@@ -66,8 +67,9 @@ function SignedInHome({
         Trang chủ của bạn. Dữ liệu hiển thị chỉ những gì tài khoản này có quyền
         xem; nội dung cá nhân của Partner không bị hiển thị qua inference.
       </p>
+      <HomeDashboard accountId={session.accountId} />
       <section className="account-card" aria-busy={false}>
-        <h2>Tài khoản của bạn</h2>
+        <h2>Lối tắt nhanh</h2>
         <p>
           Mã tài khoản: <code>{shortId(session.accountId)}</code>
         </p>
@@ -87,13 +89,6 @@ function SignedInHome({
           <Link href="/calendar">Lịch của chúng mình</Link>
         </div>
       </section>
-      <aside role="status">
-        <h2>Không gian đang được chuẩn bị</h2>
-        <p>
-          Các tính năng không gian chung, ảnh ảnh và capsule đang được hoàn
-          thiện trong các giai đoạn tiếp theo.
-        </p>
-      </aside>
     </>
   );
 }

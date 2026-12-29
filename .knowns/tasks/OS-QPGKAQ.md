@@ -1,14 +1,15 @@
 ---
 id: OS-QPGKAQ
 title: Stage13.10 — M10 Inbox hợp nhất và quyền nguồn
-status: todo
+status: done
 priority: high
 labels:
   - stage13
   - m10
   - p0
 createdAt: '2026-12-29T06:30:46.573Z'
-updatedAt: '2026-12-29T06:30:48.901Z'
+updatedAt: '2026-12-29T08:40:48.388Z'
+completedAt: '2026-12-29T08:40:48.388Z'
 timeSpent: 0
 ---
 # Stage13.10 — M10 Inbox hợp nhất và quyền nguồn
@@ -30,4 +31,10 @@ P0-M10-06 / D26–29 / AC55–66 / QA15,19–20. Source nền 8c8b56da. Đối c
 <!-- SECTION:PLAN:BEGIN -->
 Đối chiếu BRD và test hiện có. Producer M01–10, deep link kiểm lại ACL, stale và read tách domain. Định danh retry không gộp Approval/Settlement/security, không preview Private. Kiểm chứng âm/dương trên dữ liệu synthetic, review và ghi bằng chứng trước khi đóng.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+13.06 DONE: 0419 notification_row_visible unifying list/count/read/read_all/hide/open across M01-M10 (incl. M08 active/reveal_policy + canonical fields, M09 notification_visible), /api/notifications/open, NotificationsPanel safeHref (allows M09 query/hash, blocks //), 409 recovery, data.updated===false handling. Stage13 Notification Reviewer Pass 2 ACCEPT. M10NotificationsTests 2/2 (18.720s), m09 10/10 (78.658s), M08 4/4 (64.932s) + 2/2 (32.929s), M05 2/2, M06 1/1 (19.094s), Vitest 72/72 417/417 (3.70s), requirements 18/18 (1.157s), E2E 4/4 desktop+mobile (11.3s), build 175 routes (1m4s).
+<!-- SECTION:NOTES:END -->
 

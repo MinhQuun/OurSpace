@@ -2,7 +2,7 @@
 
 ## Stage 13 · IN_PROGRESS
 
-`REV-0100` **`VERIFIED_FIXED`** (13.01). `REV-0102..0104` **`VERIFIED_FIXED`** và phần Space của `REV-0110` **`ACCEPT`** (13.02). `REV-0107` **`VERIFIED_FIXED`** (13.03). `REV-0108` **`VERIFIED_FIXED`** (13.04, `Stage13 Privacy Reviewer` **`ACCEPT`**). Các mục còn lại [REV-0101, REV-0105..0106, REV-0109, REV-0110 (ST-23), REV-0111](ReviewFindings/Stage-13-P0-Gap-Audit.md) OPEN theo [review đầu kỳ](ReviewFindings/History/2026-12-29.md) trên 8c8b56da. Tiếp theo: T08–09 xử lý `REV-0109` (Profile/Theme/Home).
+`REV-0100` **`VERIFIED_FIXED`** (13.01). `REV-0102..0104` **`VERIFIED_FIXED`** và phần Space của `REV-0110` **`ACCEPT`** (13.02). `REV-0107` **`VERIFIED_FIXED`** (13.03). `REV-0108` **`VERIFIED_FIXED`** (13.04, `Stage13 Privacy Reviewer` **`ACCEPT`**). `REV-0109` **`VERIFIED_FIXED`** (13.05, `Stage13 Profile Home Reviewer` Pass 2 **`ACCEPT`**). `REV-0105..0106` **`VERIFIED_FIXED`** (13.06, `Stage13 Notification Reviewer` Pass 2 **`ACCEPT`**, ghi nhận ngoại lệ M05 `calendar_defer`/`skip`). Các mục còn lại [REV-0101, REV-0110 (ST-23), REV-0111](ReviewFindings/Stage-13-P0-Gap-Audit.md) OPEN theo [review đầu kỳ](ReviewFindings/History/2026-12-29.md) trên 8c8b56da. Tiếp theo: T12–13 xử lý `REV-0101` (Storage/Export/Backup & Restore cô lập).
 
 ## Stage 12 · **DONE** (29/12/2026)
 

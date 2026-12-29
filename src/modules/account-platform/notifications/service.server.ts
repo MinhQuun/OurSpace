@@ -96,6 +96,31 @@ export class NotificationService {
     return Number(result.rows[0]?.mark_all_notifications_read ?? "0");
   }
 
+  async openTarget(
+    session: string,
+    notificationId: string,
+  ): Promise<{
+    available: boolean;
+    href?: string;
+    sourceModule?: string | null;
+    notificationType?: string;
+  }> {
+    const hash = digest(session);
+    if (!uuid(notificationId)) throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<{
+      target: {
+        available: boolean;
+        href?: string;
+        sourceModule?: string | null;
+        notificationType?: string;
+      };
+    }>(
+      "SELECT app_internal.open_notification_target($1,$2) AS target",
+      [hash, notificationId],
+    );
+    return result.rows[0]?.target ?? { available: false };
+  }
+
   async hide(session: string, notificationId: string): Promise<boolean> {
     const hash = digest(session);
     if (!uuid(notificationId)) throw new AuthProviderError("invalid_input");
@@ -152,6 +177,17 @@ export class NotificationService {
       Array.isArray(input.typePreferences)
     )
       throw new AuthProviderError("invalid_input");
+
+    const entries = Object.entries(input.typePreferences);
+    if (entries.length > 32) throw new AuthProviderError("invalid_input");
+    for (const [key, val] of entries) {
+      if (
+        !/^[a-z][a-z0-9_]{0,63}$/.test(key) ||
+        typeof val !== "boolean" ||
+        (key === "security" && val === false)
+      )
+        throw new AuthProviderError("invalid_input");
+    }
     const result = await this.db.query<{
       update_notification_preferences: string;
     }>(

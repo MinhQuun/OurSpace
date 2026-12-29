@@ -8,6 +8,7 @@ import {
   type FormEvent,
 } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 
 type NotificationItem = {
   id: string;
@@ -39,13 +40,21 @@ const formatTime = (minutes: number) => {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 };
 
+const safeHref = (href: string | null | undefined): string | null =>
+  href && /^\/(?!\/)[a-zA-Z0-9/_-]+(\?[a-zA-Z0-9_=&-]+)?(#[a-zA-Z0-9_=-]+)?$/.test(href)
+    ? href
+    : null;
+
 const notificationTypes = [
   { key: "pairing", label: "Ghép đôi" },
-  { key: "space", label: "Không gian chung" },
+  { key: "space", label: "Không gian chung (gồm thư, hộp thời gian & bất ngờ M08)" },
   { key: "profile", label: "Hồ sơ" },
-  { key: "security", label: "Bảo mật" },
+  { key: "security", label: "Bảo mật (thiết yếu, không thể tắt)", locked: true },
   { key: "system", label: "Hệ thống" },
   { key: "calendar_reminder", label: "Nhắc lịch" },
+  { key: "m08_letter_delivered", label: "Thư tình mới (M08)" },
+  { key: "m08_surprise_revealed", label: "Bất ngờ đến hẹn (M08)" },
+  { key: "m08_capsule_ready", label: "Hộp thời gian đến hẹn (M08)" },
   { key: "m09_comment", label: "Bình luận mới" },
   { key: "m09_reply", label: "Phản hồi bình luận" },
   { key: "m09_mention", label: "Nhắc tên (@mention)" },
@@ -56,6 +65,12 @@ const notificationTitle = (item: NotificationItem) => {
   switch (item.notification_type) {
     case "calendar_reminder":
       return "Nhắc lịch";
+    case "m08_letter_delivered":
+      return "Bạn có thư mới";
+    case "m08_surprise_revealed":
+      return "Một bất ngờ đã sẵn sàng";
+    case "m08_capsule_ready":
+      return "Có hộp thời gian đến hẹn";
     case "m09_comment":
       return "Bình luận mới";
     case "m09_reply":
@@ -65,23 +80,41 @@ const notificationTitle = (item: NotificationItem) => {
     case "m09_reaction":
       return "Cảm xúc mới";
     default:
+      if (item.title_key === "space.frozen") return "Không gian chung đã đóng băng";
+      if (item.title_key === "security.password_changed")
+        return "Cảnh báo bảo mật: Mật khẩu đã thay đổi";
+      if (item.title_key === "security.mfa_enabled")
+        return "Cảnh báo bảo mật: Đã bật xác thực hai bước";
+      if (item.title_key === "security.mfa_removed")
+        return "Cảnh báo bảo mật: Đã gỡ xác thực hai bước";
+      if (item.title_key === "security.login_rate_limited")
+        return "Cảnh báo bảo mật: Phát hiện giới hạn đăng nhập";
+      if (item.title_key?.startsWith("security.")) return "Cảnh báo bảo mật tài khoản";
       return item.title_key || item.notification_type;
   }
 };
 
 const notificationBody = (item: NotificationItem) => {
+  if (item.body_key === "quiet.recorded" || item.body_key === "m09.quiet") {
+    return "Ghi nhận trong giờ yên tĩnh. Mở để kiểm tra quyền truy cập.";
+  }
   if (item.notification_type === "calendar_reminder") {
     return "Mở lịch để xem sự kiện.";
   }
+  if (item.notification_type.startsWith("m08_")) {
+    return "Mở để kiểm tra và xem nội dung nếu bạn còn quyền truy cập.";
+  }
   if (item.notification_type.startsWith("m09_")) {
-    return item.body_key === "m09.quiet"
-      ? "Ghi nhận trong giờ yên tĩnh. Mở để kiểm tra quyền truy cập."
-      : "Mở để xem tương tác nếu bạn còn quyền truy cập.";
+    return "Mở để xem tương tác nếu bạn còn quyền truy cập.";
+  }
+  if (item.is_essential) {
+    return "Sự kiện bảo mật hoặc vòng đời quan trọng.";
   }
   return item.body_key || "Không có nội dung xem trước.";
 };
 
 export default function NotificationsPanel() {
+  const router = useRouter();
   const [tab, setTab] = useState<"center" | "preferences">("center");
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unread, setUnread] = useState(0);
@@ -93,74 +126,115 @@ export default function NotificationsPanel() {
   const [failed, setFailed] = useState(false);
   const [conflict, setConflict] = useState(false);
   const retry = useRef({ payload: "", commandId: "" });
+  const seqRef = useRef(0);
+  const countSeqRef = useRef(0);
+  const prefsSeqRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
-  const loadList = useCallback(async () => {
+  const loadList = useCallback(async (signal?: AbortSignal) => {
+    const seq = ++seqRef.current;
     try {
       const response = await fetch("/api/notifications/list?limit=50", {
         cache: "no-store",
+        signal,
       });
+      if (seq !== seqRef.current) return;
       if (response.status === 401) {
         setExpired(true);
         return;
       }
+      if (response.status === 429) {
+        setFailed(true);
+        setMessage("Quá nhiều yêu cầu. Vui lòng chờ rồi thử lại.");
+        return;
+      }
       if (!response.ok) throw new Error();
       const data = await response.json();
+      if (seq !== seqRef.current) return;
       setNotifications(data.notifications ?? []);
     } catch {
+      if (signal?.aborted || seq !== seqRef.current) return;
       setFailed(true);
       setMessage("Không thể tải thông báo.");
     }
   }, []);
 
-  const loadCount = useCallback(async () => {
+  const loadCount = useCallback(async (signal?: AbortSignal) => {
+    const seq = ++countSeqRef.current;
     try {
       const response = await fetch("/api/notifications/count", {
         cache: "no-store",
+        signal,
       });
+      if (signal?.aborted || seq !== countSeqRef.current) return;
       if (response.status === 401) {
         setExpired(true);
         return;
       }
-      if (!response.ok) throw new Error();
+      if (!response.ok) return;
       const data = await response.json();
-      setUnread(data.unread ?? 0);
+      if (!signal?.aborted && seq === countSeqRef.current) {
+        setUnread(data.unread ?? 0);
+      }
     } catch {
-      // ignore count errors
+      // keep previous count on transient failure
     }
   }, []);
 
-  const loadPrefs = useCallback(async () => {
+  const loadPrefs = useCallback(async (signal?: AbortSignal) => {
+    const seq = ++prefsSeqRef.current;
     try {
       const response = await fetch("/api/notifications/preferences", {
         cache: "no-store",
+        signal,
       });
+      if (signal?.aborted || seq !== prefsSeqRef.current) return;
       if (response.status === 401) {
         setExpired(true);
         return;
       }
+      if (response.status === 429) {
+        setFailed(true);
+        setMessage("Quá nhiều yêu cầu. Vui lòng chờ rồi thử lại.");
+        return;
+      }
       if (!response.ok) throw new Error();
       const data = await response.json();
+      if (signal?.aborted || seq !== prefsSeqRef.current) return;
       setPrefs(data.preferences);
       setDraft(data.preferences);
+      setConflict(false);
+      setFailed(false);
+      setMessage((prev) =>
+        prev === "Cài đặt đã thay đổi ở phiên khác. Tải lại trước khi lưu."
+          ? ""
+          : prev,
+      );
     } catch {
+      if (signal?.aborted || seq !== prefsSeqRef.current) return;
       setFailed(true);
       setMessage("Không thể tải cài đặt thông báo.");
     }
   }, []);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    abortRef.current = controller;
     const run = async () => {
       setBusy(true);
       setMessage("");
       setFailed(false);
       setConflict(false);
-      await Promise.all([loadList(), loadCount(), loadPrefs()]);
-      if (active) setBusy(false);
+      await Promise.all([
+        loadList(controller.signal),
+        loadCount(controller.signal),
+        loadPrefs(controller.signal),
+      ]);
+      if (!controller.signal.aborted) setBusy(false);
     };
     void run();
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [loadList, loadCount, loadPrefs]);
 
@@ -182,7 +256,53 @@ export default function NotificationsPanel() {
     };
   }, [expired, tab, loadList, loadCount]);
 
-  async function markRead(id: string) {
+  async function openNotification(item: NotificationItem) {
+    setMessage("");
+    setFailed(false);
+    try {
+      const response = await fetch(
+        `/api/notifications/open?notificationId=${encodeURIComponent(item.id)}`,
+        { cache: "no-store" },
+      );
+      if (response.status === 401) {
+        setExpired(true);
+        return;
+      }
+      if (response.status === 429) {
+        setFailed(true);
+        setMessage("Quá nhiều yêu cầu. Vui lòng chờ rồi thử lại.");
+        return;
+      }
+      if (!response.ok) {
+        setFailed(true);
+        setMessage("Không thể kiểm tra quyền mở thông báo này.");
+        return;
+      }
+      const data = (await response.json()) as {
+        target?: { available?: boolean; href?: string };
+      };
+      const targetHref = safeHref(data.target?.href);
+      if (!data.target?.available || !targetHref) {
+        setFailed(true);
+        setMessage(
+          "Nội dung liên quan không còn khả dụng hoặc bạn đã bị thu hồi quyền.",
+        );
+        void loadList();
+        void loadCount();
+        return;
+      }
+      if (!item.read_at) {
+        const ok = await markRead(item.id);
+        if (!ok) return;
+      }
+      router.push(targetHref);
+    } catch {
+      setFailed(true);
+      setMessage("Không thể kết nối khi mở thông báo.");
+    }
+  }
+
+  async function markRead(id: string): Promise<boolean> {
     try {
       const response = await fetch("/api/notifications/read", {
         method: "POST",
@@ -194,20 +314,43 @@ export default function NotificationsPanel() {
       });
       if (response.status === 401) {
         setExpired(true);
-        return;
+        return false;
       }
-      if (response.ok) {
-        setNotifications((items) =>
-          items.map((item) =>
-            item.id === id
-              ? { ...item, read_at: new Date().toISOString() }
-              : item,
-          ),
+      if (response.status === 429) {
+        setFailed(true);
+        setMessage("Quá nhiều yêu cầu. Vui lòng chờ rồi thử lại.");
+        return false;
+      }
+      if (!response.ok) {
+        setFailed(true);
+        setMessage("Không thể đánh dấu đã đọc. Hãy thử lại.");
+        return false;
+      }
+      const data = (await response.json().catch(() => ({}))) as {
+        updated?: boolean;
+      };
+      if (data.updated === false) {
+        setFailed(true);
+        setMessage(
+          "Thông báo không còn khả dụng hoặc bạn đã bị thu hồi quyền.",
         );
+        void loadList();
         void loadCount();
+        return false;
       }
+      setNotifications((items) =>
+        items.map((item) =>
+          item.id === id
+            ? { ...item, read_at: item.read_at ?? new Date().toISOString() }
+            : item,
+        ),
+      );
+      void loadCount();
+      return true;
     } catch {
-      // ignore
+      setFailed(true);
+      setMessage("Không thể kết nối khi đánh dấu đã đọc.");
+      return false;
     }
   }
 
@@ -225,17 +368,20 @@ export default function NotificationsPanel() {
         setExpired(true);
         return;
       }
-      if (response.ok) {
-        setNotifications((items) =>
-          items.map((item) => ({
-            ...item,
-            read_at: item.read_at ?? new Date().toISOString(),
-          })),
-        );
-        setUnread(0);
+      if (response.status === 429) {
+        setFailed(true);
+        setMessage("Quá nhiều yêu cầu. Vui lòng chờ rồi thử lại.");
+        return;
       }
+      if (!response.ok) {
+        setFailed(true);
+        setMessage("Không thể đánh dấu tất cả đã đọc. Hãy thử lại.");
+        return;
+      }
+      await Promise.all([loadList(), loadCount()]);
     } catch {
-      // ignore
+      setFailed(true);
+      setMessage("Không thể kết nối khi đánh dấu tất cả đã đọc.");
     }
   }
 
@@ -253,12 +399,33 @@ export default function NotificationsPanel() {
         setExpired(true);
         return;
       }
-      if (response.ok) {
-        setNotifications((items) => items.filter((item) => item.id !== id));
-        void loadCount();
+      if (response.status === 429) {
+        setFailed(true);
+        setMessage("Quá nhiều yêu cầu. Vui lòng chờ rồi thử lại.");
+        return;
       }
+      if (!response.ok) {
+        setFailed(true);
+        setMessage("Không thể ẩn thông báo. Hãy thử lại.");
+        return;
+      }
+      const data = (await response.json().catch(() => ({}))) as {
+        updated?: boolean;
+      };
+      if (data.updated === false) {
+        setFailed(true);
+        setMessage(
+          "Thông báo không còn khả dụng hoặc bạn đã bị thu hồi quyền.",
+        );
+        void loadList();
+        void loadCount();
+        return;
+      }
+      setNotifications((items) => items.filter((item) => item.id !== id));
+      void loadCount();
     } catch {
-      // ignore
+      setFailed(true);
+      setMessage("Không thể kết nối khi ẩn thông báo.");
     }
   }
 
@@ -268,7 +435,7 @@ export default function NotificationsPanel() {
   }
 
   function toggleType(key: string) {
-    if (!draft) return;
+    if (!draft || key === "security") return;
     setDraft({
       ...draft,
       type_preferences: {
@@ -467,14 +634,14 @@ export default function NotificationsPanel() {
                               Đánh dấu đã đọc
                             </button>
                           )}
-                          {item.link_href && (
-                            <Link
+                          {safeHref(item.link_href) && (
+                            <button
+                              type="button"
                               className="button"
-                              href={item.link_href}
-                              onClick={() => void markRead(item.id)}
+                              onClick={() => void openNotification(item)}
                             >
                               Mở
-                            </Link>
+                            </button>
                           )}
                           <button
                             type="button"
@@ -525,7 +692,7 @@ export default function NotificationsPanel() {
                   <legend>Quiet Hours</legend>
                   <label className="field">
                     Nhắc lịch trong giờ yên tĩnh (theo múi giờ tài khoản)
-                    <select value={draft.type_preferences.calendar_defer ? "defer" : "skip"}
+                    <select value={draft.type_preferences?.calendar_defer ? "defer" : "skip"}
                       onChange={(ev) => updatePref({ type_preferences: {
                         ...draft.type_preferences, calendar_defer: ev.target.value === "defer",
                       } })}>
@@ -607,7 +774,12 @@ export default function NotificationsPanel() {
                     >
                       <input
                         type="checkbox"
-                        checked={draft.type_preferences?.[type.key] ?? true}
+                        checked={
+                          type.locked
+                            ? true
+                            : (draft.type_preferences?.[type.key] ?? true)
+                        }
+                        disabled={Boolean(type.locked)}
                         onChange={() => toggleType(type.key)}
                       />
                       {type.label}

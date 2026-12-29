@@ -1,14 +1,14 @@
 ---
 id: OS-QRPPZZ
 title: Stage13.13 — M10 Backup tự động và System Restore cô lập
-status: todo
+status: in-progress
 priority: high
 labels:
   - stage13
   - m10
   - p0
 createdAt: '2026-12-29T06:31:01.001Z'
-updatedAt: '2026-12-29T06:31:03.152Z'
+updatedAt: '2026-12-29T08:40:49.446Z'
 timeSpent: 0
 ---
 # Stage13.13 — M10 Backup tự động và System Restore cô lập

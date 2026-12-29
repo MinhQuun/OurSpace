@@ -11,6 +11,7 @@ import { DiaryService } from "@/modules/photobooks/diary.service.server";
 import { AlbumService } from "@/modules/media-library/albums/service.server";
 import { PermissionService } from "@/modules/account-platform/permissions/service.server";
 import { ProfileService } from "@/modules/account-platform/profile/service.server";
+import { HomeService } from "@/modules/account-platform/home/service.server";
 import { SpaceService } from "@/modules/account-platform/spaces/service.server";
 import "server-only";
 import { PairingService } from "@/modules/account-platform/pairing/service.server";
@@ -39,6 +40,7 @@ let instance:
       spaces: SpaceService;
       permissions: PermissionService;
       profile: ProfileService;
+      home: HomeService;
       notifications: NotificationService;
       trash: TrashService;
       export: ExportService;
@@ -88,6 +90,7 @@ export function authRuntime() {
     spaces: new SpaceService(db, provider),
     permissions: new PermissionService(db),
     profile: new ProfileService(db),
+    home: new HomeService(db),
     notifications: new NotificationService(db),
     trash: new TrashService(db),
     export: new ExportService(db),

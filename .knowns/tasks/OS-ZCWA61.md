@@ -1,14 +1,14 @@
 ---
 id: OS-ZCWA61
 title: Stage13.12 — M10 Storage và xuất dữ liệu theo quyền
-status: todo
+status: in-progress
 priority: high
 labels:
   - stage13
   - m10
   - p0
 createdAt: '2026-12-29T06:30:55.931Z'
-updatedAt: '2026-12-29T06:30:58.456Z'
+updatedAt: '2026-12-29T08:40:49.098Z'
 timeSpent: 0
 ---
 # Stage13.12 — M10 Storage và xuất dữ liệu theo quyền

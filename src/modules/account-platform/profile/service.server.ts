@@ -55,6 +55,35 @@ export type CoupleProfileUpdate = {
   title: string | null;
   accent: string | null;
 };
+export type AvatarStatus = {
+  has_avatar_ref: boolean;
+  avatar_ref: string | null;
+  avatar_accessible: boolean;
+};
+export type AvatarUpdate = {
+  commandId: string;
+  version: number;
+  avatarRef: string | null;
+};
+export type CoupleProfileExtended = CoupleProfile & {
+  has_cover_media: boolean;
+  cover_media_ref: string | null;
+  cover_media_accessible: boolean;
+  has_anniversary_link: boolean;
+  anniversary_id: string | null;
+  anniversary_accessible: boolean;
+  anniversary_name: string | null;
+  anniversary_date: string | null;
+  anniversary_timezone: string | null;
+  anniversary_feb_29_policy: string | null;
+};
+export type CoupleProfileLinksUpdate = {
+  commandId: string;
+  spaceId: string;
+  version: number;
+  coverMediaRef: string | null;
+  anniversaryId: string | null;
+};
 export type ProfileUpdate = {
   commandId: string;
   version: number;
@@ -275,6 +304,89 @@ export class ProfileService {
     );
     if (!result.rows[0]?.id) throw new AuthProviderError("denied");
     return { spaceId: result.rows[0].id };
+  }
+  async coupleExtended(
+    session: string,
+    spaceId: string,
+  ): Promise<CoupleProfileExtended | null> {
+    const hash = digest(session);
+    if (!uuid(spaceId)) throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<CoupleProfileExtended>(
+      `SELECT space_id,title,accent,version,updated_by,updated_at,
+              has_cover_media,cover_media_ref,cover_media_accessible,
+              has_anniversary_link,anniversary_id,anniversary_accessible,
+              anniversary_name,anniversary_date,anniversary_timezone,anniversary_feb_29_policy
+       FROM app_internal.read_couple_profile_extended($1,$2)`,
+      [hash, spaceId],
+    );
+    return result.rows[0] ?? null;
+  }
+  async updateCoupleLinks(session: string, input: CoupleProfileLinksUpdate) {
+    const hash = digest(session);
+    if (
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input) ||
+      Object.keys(input).some(
+        (key) =>
+          ![
+            "commandId",
+            "spaceId",
+            "version",
+            "coverMediaRef",
+            "anniversaryId",
+          ].includes(key),
+      ) ||
+      !uuid(input.commandId) ||
+      !uuid(input.spaceId) ||
+      !Number.isSafeInteger(input.version) ||
+      input.version < 0 ||
+      (input.coverMediaRef !== null && !uuid(input.coverMediaRef)) ||
+      (input.anniversaryId !== null && !uuid(input.anniversaryId))
+    )
+      throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<{ id: string }>(
+      "SELECT app_internal.update_couple_profile_links($1,$2,$3,$4,$5::uuid,$6::uuid) AS id",
+      [
+        hash,
+        input.commandId,
+        input.spaceId,
+        input.version,
+        input.coverMediaRef,
+        input.anniversaryId,
+      ],
+    );
+    if (!result.rows[0]?.id) throw new AuthProviderError("denied");
+    return { spaceId: result.rows[0].id };
+  }
+  async avatarStatus(session: string): Promise<AvatarStatus | null> {
+    const result = await this.db.query<AvatarStatus>(
+      "SELECT has_avatar_ref,avatar_ref,avatar_accessible FROM app_internal.read_my_avatar_status($1)",
+      [digest(session)],
+    );
+    return result.rows[0] ?? null;
+  }
+  async updateAvatar(session: string, input: AvatarUpdate) {
+    const hash = digest(session);
+    if (
+      !input ||
+      typeof input !== "object" ||
+      Array.isArray(input) ||
+      Object.keys(input).some(
+        (key) => !["commandId", "version", "avatarRef"].includes(key),
+      ) ||
+      !uuid(input.commandId) ||
+      !Number.isSafeInteger(input.version) ||
+      input.version < 1 ||
+      (input.avatarRef !== null && !uuid(input.avatarRef))
+    )
+      throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<{ id: string }>(
+      "SELECT app_internal.update_my_profile_avatar($1,$2,$3,$4::uuid) AS id",
+      [hash, input.commandId, input.version, input.avatarRef],
+    );
+    if (!result.rows[0]?.id) throw new AuthProviderError("denied");
+    return { userId: result.rows[0].id };
   }
   async read(session: string): Promise<OwnProfile | null> {
     const result = await this.db.query<OwnProfile>(

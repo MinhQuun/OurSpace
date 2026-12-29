@@ -4,6 +4,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { usePreferences } from "../../preference-runtime";
 type Space = { id: string; state: string };
 type Profile = { title: string | null; accent: string | null; version: string };
+type ExtendedLinks = {
+  has_cover_media: boolean;
+  cover_media_ref: string | null;
+  cover_media_accessible: boolean;
+  has_anniversary_link: boolean;
+  anniversary_id: string | null;
+  anniversary_accessible: boolean;
+  anniversary_name: string | null;
+  anniversary_date: string | null;
+  anniversary_timezone: string | null;
+  anniversary_feb_29_policy: string | null;
+};
 type Revision = {
   title: string | null;
   accent: string | null;
@@ -16,6 +28,11 @@ export default function CouplePanel() {
   const [spaces, setSpaces] = useState<Space[]>([]);
   const [selected, setSelected] = useState("");
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [links, setLinks] = useState<ExtendedLinks | null>(null);
+  const [coverInput, setCoverInput] = useState("");
+  const [annivInput, setAnnivInput] = useState("");
+  const [linkMessage, setLinkMessage] = useState("");
+  const [linkError, setLinkError] = useState(false);
   const [revisions, setRevisions] = useState<Revision[]>([]);
   const [more, setMore] = useState(false);
   const [title, setTitle] = useState("");
@@ -26,7 +43,9 @@ export default function CouplePanel() {
   const [message, setMessage] = useState("");
   const [conflict, setConflict] = useState(false);
   const retry = useRef({ payload: "", commandId: "" });
+  const linksRetry = useRef({ payload: "", commandId: "" });
   const generation = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
   const fail = useCallback((status: number) => {
     if (status === 401) {
       setExpired(true);
@@ -47,54 +66,97 @@ export default function CouplePanel() {
     );
   }, []);
   const refresh = useCallback(
-    async (id: string) => {
+    async (id: string, preserveDraft = false): Promise<boolean> => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
       const current = ++generation.current;
       setBusy(true);
-      setProfile(null);
-      setRevisions([]);
+      if (!preserveDraft) {
+        setProfile(null);
+        setRevisions([]);
+      }
       setMessage("");
       setConflict(false);
       try {
-        const list = await fetch("/api/spaces/list", { cache: "no-store" });
-        if (current !== generation.current) return;
+        const list = await fetch("/api/spaces/list", {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (current !== generation.current) return false;
         if (!list.ok) {
           fail(list.status);
-          return;
+          return false;
         }
         const available: Space[] = (await list.json()).spaces;
         const chosen =
           available.find((s) => s.id === id) ??
           available.find((s) => s.state === "active") ??
           available[0];
-        if (current !== generation.current) return;
+        if (current !== generation.current) return false;
         setSpaces(available);
         setSelected(chosen?.id ?? "");
-        if (!chosen) return;
-        const [read, history] = await Promise.all([
+        if (!chosen) return true;
+        const [read, history, ext] = await Promise.all([
           fetch(`/api/profile/couple?spaceId=${chosen.id}`, {
             cache: "no-store",
+            signal: controller.signal,
           }),
           fetch(`/api/profile/couple_history?spaceId=${chosen.id}`, {
             cache: "no-store",
+            signal: controller.signal,
+          }),
+          fetch(`/api/profile/couple_links?spaceId=${chosen.id}`, {
+            cache: "no-store",
+            signal: controller.signal,
           }),
         ]);
-        if (current !== generation.current) return;
+        if (current !== generation.current) return false;
         if (!read.ok || !history.ok) {
           fail(!read.ok ? read.status : history.status);
-          return;
+          return false;
         }
         const data = await read.json(),
           past = await history.json();
-        if (current !== generation.current) return;
+        if (current !== generation.current) return false;
         setProfile(data.profile);
-        setTitle(data.profile?.title ?? "");
-        setAccent(data.profile?.accent ?? "#643c50");
-        setUseAccent(Boolean(data.profile?.accent));
+        if (!preserveDraft) {
+          setTitle(data.profile?.title ?? "");
+          setAccent(data.profile?.accent ?? "#643c50");
+          setUseAccent(Boolean(data.profile?.accent));
+        }
         setRevisions(past.revisions);
         setMore(past.revisions.length === 50);
+        if (ext.status === 401) {
+          fail(401);
+          return false;
+        }
+        if (ext.ok) {
+          const extData = await ext.json();
+          if (current !== generation.current) return false;
+          setLinks(extData?.profile ?? null);
+          setCoverInput(extData?.profile?.cover_media_ref ?? "");
+          setAnnivInput(extData?.profile?.anniversary_id ?? "");
+          setLinkMessage("");
+          setLinkError(false);
+        } else {
+          setLinks(null);
+          setLinkError(true);
+          setLinkMessage(
+            ext.status === 429
+              ? "Quá nhiều yêu cầu khi tải liên kết. Hãy chờ rồi thử lại."
+              : "Không thể tải trạng thái ảnh bìa và ngày kỷ niệm.",
+          );
+          return false;
+        }
         retry.current = { payload: "", commandId: "" };
+        linksRetry.current = { payload: "", commandId: "" };
+        return true;
       } catch {
-        if (current === generation.current) fail(503);
+        if (!controller.signal.aborted && current === generation.current) {
+          fail(503);
+        }
+        return false;
       } finally {
         if (current === generation.current) setBusy(false);
       }
@@ -103,6 +165,7 @@ export default function CouplePanel() {
   );
   const invalidate = useCallback(() => {
     generation.current++;
+    abortRef.current?.abort();
   }, []);
   useEffect(() => {
     void Promise.resolve().then(() => refresh(""));
@@ -140,25 +203,105 @@ export default function CouplePanel() {
       setBusy(false);
     }
   }
+  async function saveLinks() {
+    if (!profile || busy || conflict) return;
+    const payloadObj = {
+      spaceId: selected,
+      version: Number(profile.version),
+      coverMediaRef: coverInput.trim() || null,
+      anniversaryId: annivInput.trim() || null,
+    };
+    const serialized = JSON.stringify(payloadObj);
+    if (linksRetry.current.payload !== serialized) {
+      linksRetry.current = {
+        payload: serialized,
+        commandId: crypto.randomUUID(),
+      };
+    }
+    setBusy(true);
+    setLinkMessage("");
+    setLinkError(false);
+    let committed = false;
+    try {
+      const response = await fetch("/api/profile/couple_links", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: window.location.origin,
+        },
+        body: JSON.stringify({
+          commandId: linksRetry.current.commandId,
+          ...payloadObj,
+        }),
+      });
+      if (response.status === 401) {
+        fail(401);
+        return;
+      }
+      if (response.status === 409) {
+        setLinkError(true);
+        setLinkMessage("Hồ sơ chung đã thay đổi. Hãy tải lại trước khi lưu.");
+        setConflict(true);
+        return;
+      }
+      if (response.status === 429) {
+        setLinkError(true);
+        setLinkMessage("Quá nhiều yêu cầu. Hãy chờ rồi thử lại.");
+        return;
+      }
+      if (!response.ok) {
+        setLinkError(true);
+        setLinkMessage(
+          response.status === 403
+            ? "Ảnh bìa hoặc kỷ niệm không thuộc quyền truy cập hợp lệ."
+            : "Không thể cập nhật liên kết hồ sơ chung.",
+        );
+        return;
+      }
+      committed = true;
+      linksRetry.current = { payload: "", commandId: "" };
+      const ok = await refresh(selected, true);
+      setLinkError(!ok);
+      setLinkMessage(
+        ok
+          ? "Đã cập nhật liên kết ảnh bìa và kỷ niệm."
+          : "Đã cập nhật liên kết nhưng không thể tải lại trạng thái mới nhất.",
+      );
+    } catch {
+      setLinkError(true);
+      setLinkMessage(
+        committed
+          ? "Đã cập nhật liên kết nhưng mất kết nối khi tải lại."
+          : "Không thể kết nối. Hãy thử lại.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
   async function older() {
+    const current = generation.current;
+    const last = revisions.at(-1);
+    if (!last) return;
     setBusy(true);
     setMessage("");
     try {
       const response = await fetch(
-        `/api/profile/couple_history?spaceId=${selected}&before=${revisions.at(-1)!.version}`,
+        `/api/profile/couple_history?spaceId=${selected}&before=${last.version}`,
         { cache: "no-store" },
       );
+      if (current !== generation.current) return;
       if (!response.ok) {
         fail(response.status);
         return;
       }
       const data = await response.json();
+      if (current !== generation.current) return;
       setRevisions((previous) => [...previous, ...data.revisions]);
       setMore(data.revisions.length === 50);
     } catch {
-      fail(503);
+      if (current === generation.current) fail(503);
     } finally {
-      setBusy(false);
+      if (current === generation.current) setBusy(false);
     }
   }
   return (
@@ -252,6 +395,82 @@ export default function CouplePanel() {
                   {profile.title ?? "Chưa đặt tên"}
                 </p>
               )}
+              <section aria-label="Ảnh bìa và ngày kỷ niệm liên kết">
+                <h2>Ảnh bìa và ngày kỷ niệm</h2>
+                {links?.has_cover_media && !links.cover_media_accessible ? (
+                  <p role="status">
+                    Ảnh bìa hiện không khả dụng hoặc bạn không có quyền xem.
+                  </p>
+                ) : links?.cover_media_ref ? (
+                  <p>
+                    Ảnh bìa (M02): <code>{links.cover_media_ref}</code>
+                  </p>
+                ) : (
+                  <p>Chưa liên kết ảnh bìa.</p>
+                )}
+                {links?.has_anniversary_link &&
+                !links.anniversary_accessible ? (
+                  <p role="status">
+                    Ngày kỷ niệm liên kết hiện không khả dụng hoặc bạn không có
+                    quyền xem.
+                  </p>
+                ) : links?.anniversary_name && links?.anniversary_date ? (
+                  <p>
+                    Ngày kỷ niệm (M05): <strong>{links.anniversary_name}</strong>{" "}
+                    · {links.anniversary_date} ({links.anniversary_timezone})
+                    {links.anniversary_date.endsWith("-02-29") &&
+                      links.anniversary_feb_29_policy && (
+                        <>
+                          {" "}
+                          · Năm thường:{" "}
+                          {links.anniversary_feb_29_policy === "mar_1"
+                            ? "01/03"
+                            : "28/02"}
+                        </>
+                      )}
+                  </p>
+                ) : (
+                  <p>Chưa liên kết ngày kỷ niệm.</p>
+                )}
+                {linkMessage && (
+                  <p
+                    className={
+                      linkError ? "form-message form-error" : "form-message"
+                    }
+                    role={linkError ? "alert" : "status"}
+                  >
+                    {linkMessage}
+                  </p>
+                )}
+                {spaces.find((s) => s.id === selected)?.state === "active" && (
+                  <div>
+                    <label className="field">
+                      Mã ảnh bìa M02 (UUID)
+                      <input
+                        value={coverInput}
+                        onChange={(e) => setCoverInput(e.target.value)}
+                        disabled={busy || conflict}
+                      />
+                    </label>
+                    <label className="field">
+                      Mã ngày kỷ niệm M05 (UUID)
+                      <input
+                        value={annivInput}
+                        onChange={(e) => setAnnivInput(e.target.value)}
+                        disabled={busy || conflict}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={busy || conflict}
+                      onClick={() => void saveLinks()}
+                    >
+                      Lưu liên kết hồ sơ chung
+                    </button>
+                  </div>
+                )}
+              </section>
               <h2>Lịch sử chỉnh sửa</h2>
               {revisions.length === 0 && <p>Chưa có chỉnh sửa.</p>}
               <ol>
