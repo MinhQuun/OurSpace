@@ -196,5 +196,24 @@ Các điểm PO còn cần chốt nếu mở rộng hành vi dưới đây đư�
   - `npm run lint` PASS (0 warning), `npm run typecheck` PASS, `git diff --check` sạch, `npm run build` **PASS (183 route, `122,87 s`)**.
   - `python scripts/integration_db.py M10AccountLifecycleTests`: **1/1 PASS (`15,435 s`)** (gồm `confirmedObligationsPreserved >= 1`, chặn runtime truy cập trực tiếp `account_lifecycle_requests`, step-up/confirm negative, `session_revocations` `'account_inactive'`, `pairing_invitations` revoked, bảo toàn Published Photobook / M08 delivered letter / confirmed M07 expense / sách Partner B, `reportedDeleted = false`, và UUID đăng ký mới không kế thừa quyền cũ).
   - Authenticated E2E (`account-lifecycle.spec.ts` × desktop + mobile) trên DB synthetic mới `ourspace_e2e_1308_r2` (tự xóa): **2/2 PASS (`6,6 s`, tổng `14,67 s`)**.
-- **Trạng thái push / Quality CI:** Đang chuẩn bị commit `Stage: 13.08` và push `origin/master` (chưa dispatch Quality CI cho mốc đơn lẻ theo quy tắc tối ưu tầng 1).
+- **Trạng thái push / Quality CI:** Commit `ceb2c08d31e7c5c5af6dd10c803b1ba7bf6f25b4` **PUSHED** (`git rev-parse HEAD` = `git ls-remote --heads origin master`). Không dispatch Quality CI cho mốc đơn lẻ theo quy tắc tối ưu tầng 1.
 - **Bước tiếp theo:** Mốc **13.09** (`OS-QFT7ZP` T15 — `REV-0111`, `m10_contracts_ct01_ct08.py`, trình duyệt mobile thứ 2 `QA-31`, Tier 3 full gate, Quality CI trên source SHA cuối, ma trận traceability đầy đủ và closeout Stage 13 `DONE`).
+
+## 13.09 · Hợp đồng CT-01..08, trình duyệt mobile thứ 2 (WebKit `QA-31`) và Gate cuối Stage 13
+
+- **Task:** `OS-QFT7ZP` (T15) = `in-progress` (chờ **Quality CI** trên source SHA cuối).
+- **Finding:** `REV-0111` chờ xác nhận Quality CI (code & local đa trình duyệt đã được `Stage13 Final Gate Reviewer` Pass 2 **`ACCEPT`**).
+- **Thay đổi chính:**
+  - Tạo `scripts/integration_cases/m10_contracts_ct01_ct08.py` (đăng ký trong `scripts/integration_db.py`) phủ `CT-01..08` và `QA-11`, `QA-12`, `QA-14`, `QA-18`, `QA-26`, `QA-27`, `QA-28`, `QA-29` với baseline dương trước thao tác và assert lỗi tường minh (`forbidden`, `diary entry denied`, `denied`, `space frozen`, `pairing denied`).
+  - Cài **WebKit 27.2** (`webkit-2370`), thêm project `mobile-webkit` (`devices["iPhone 14"]`, 11 spec P0 gồm `preferences.spec.ts` không tốn email GoTrue) trong `playwright.auth.config.ts`.
+  - Cập nhật `.github/workflows/quality.yml`: `npx playwright install --with-deps chromium webkit` và thêm bước `npm run test:m10:recovery` cạnh `npm run test:m09:recovery`.
+- **Bằng chứng kiểm thử local (trên source 13.09 cuối):**
+  - `python scripts/integration_db.py M10CrossModuleContractsTests`: **2/2 PASS (`24,412 s`)**.
+  - `npm run lint`: **PASS (`0` warning, `45,49 s`)**; `npm run typecheck`: **PASS (`6,51 s`)**; `git diff --check`: **PASS (`0,1 s`)**.
+  - Full `vitest run`: **72/72 tệp, 417/417 PASS (`7,2 s`)**.
+  - `npm run test:requirements`: **18/18 PASS (`1,001 s`)**.
+  - `npm run test:recovery:artifact`: **5/5 PASS (`103,5 ms`)**.
+  - `npm run test:m10:recovery`: **`M10_RECOVERY_DRILL_PASS {"tables":203,"assets":1,"migrations":422}` (`11,8 s`)**.
+  - Full `playwright.auth.config.ts` (`http`, `desktop`, `mobile`, `mobile-webkit`) trên DB synthetic `ourspace_e2e_1309` (tự xóa): **72/72 PASS (`3,9 m`, tổng `248,48 s`)** + `preferences.spec.ts --project=mobile-webkit` trên `ourspace_e2e_1309_pref` (tự xóa): **1/1 PASS (`5,8 s`, tổng `21,72 s`)** → **73/73 PASS**.
+  - Giới hạn môi trường: `Desktop Chrome`, `Pixel 7` và `iPhone 14 WebKit` là **trình duyệt mô phỏng**, **khác thiết bị vật lý thật**. `audit_repository.py` trên Windows chậm do spawn `git cat-file` từng blob; chạy đầy đủ trong job `application` của Quality CI `ubuntu-24.04`.
+- **Trạng thái push / Quality CI:** Đang chuẩn bị commit `Stage: 13.09`, push `origin/master` và dispatch **Quality CI**.
