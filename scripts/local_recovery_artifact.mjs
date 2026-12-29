@@ -31,7 +31,9 @@ function validate(payload) {
   const correctScope = (payload?.scope === "synthetic-m01-system-recovery" &&
       /^ourspace_recovery_source_[a-f0-9]{16}$/.test(payload.sourceDatabase)) ||
     (payload?.scope === "synthetic-m08-system-recovery" &&
-      /^ourspace_m08_recovery_source_[a-f0-9]{16}$/.test(payload.sourceDatabase));
+      /^ourspace_m08_recovery_source_[a-f0-9]{16}$/.test(payload.sourceDatabase)) ||
+    (payload?.scope === "synthetic-m09-system-recovery" &&
+      /^ourspace_m09_recovery_source_[a-f0-9]{16}$/.test(payload.sourceDatabase));
   if (payload?.format !== 1 || !correctScope ||
       !/^[a-f0-9]{40}$/.test(payload.sourceCommit) ||
       !Array.isArray(payload.assets) || payload.assets.length > 1000 ||

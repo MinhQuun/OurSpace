@@ -209,5 +209,121 @@ export function coupleInteractionHttpHandler(deps: {
         return failure(error);
       }
     },
+    async OPEN_GET(request: NextRequest) {
+      try {
+        const access = await authorize(request, false);
+        if ("response" in access) return access.response;
+        const notificationId =
+          request.nextUrl.searchParams.get("notificationId") ?? "";
+        return json(
+          await deps.service.resolveNotificationLink(
+            access.session,
+            notificationId,
+          ),
+        );
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async HISTORY_GET(request: NextRequest) {
+      try {
+        const access = await authorize(request, false);
+        if ("response" in access) return access.response;
+        return json(
+          await deps.service.readHistory(
+            access.session,
+            request.nextUrl.searchParams,
+          ),
+        );
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async TRASH_GET(request: NextRequest) {
+      try {
+        const access = await authorize(request, false);
+        if ("response" in access) return access.response;
+        return json(await deps.service.listTrash(access.session));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async TRASH_POST(request: NextRequest) {
+      try {
+        const access = await authorize(request, true);
+        if ("response" in access) return access.response;
+        const input = await readJsonBody(request);
+        return json(await deps.service.restoreTrash(access.session, input));
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async EXPORT_GET(request: NextRequest) {
+      try {
+        const access = await authorize(request, false);
+        if ("response" in access) return access.response;
+        const jobId = request.nextUrl.searchParams.get("job");
+        if (jobId) {
+          const payload = await deps.service.readExport(access.session, jobId);
+          const response = json(payload);
+          if (request.nextUrl.searchParams.get("download") === "1") {
+            response.headers.set(
+              "Content-Disposition",
+              'attachment; filename="ourspace-interactions.json"',
+            );
+          }
+          return response;
+        }
+        return json({ jobs: await deps.service.listExports(access.session) });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async EXPORT_POST(request: NextRequest) {
+      try {
+        const access = await authorize(request, true);
+        if ("response" in access) return access.response;
+        const input = await readJsonBody(request);
+        return json(
+          { job: await deps.service.createExport(access.session, input) },
+          201,
+        );
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async BACKUP_GET(request: NextRequest) {
+      try {
+        const access = await authorize(request, false);
+        if ("response" in access) return access.response;
+        return json({
+          snapshots: await deps.service.listBackups(access.session),
+        });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async BACKUP_POST(request: NextRequest) {
+      try {
+        const access = await authorize(request, true);
+        if ("response" in access) return access.response;
+        const input = await readJsonBody(request);
+        const body =
+          input && typeof input === "object"
+            ? (input as Record<string, unknown>)
+            : {};
+        if (body.action === "restore") {
+          return json({
+            restored: await deps.service.restoreBackup(access.session, input),
+          });
+        }
+        return json(
+          { snapshot: await deps.service.createBackup(access.session, input) },
+          201,
+        );
+      } catch (error) {
+        return failure(error);
+      }
+    },
   };
 }

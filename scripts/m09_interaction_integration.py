@@ -549,6 +549,109 @@ COMMIT;""")
         self.assertEqual(self.q(f"SELECT status FROM budget_savings.expenses WHERE id='{exp}';"), 'pending')
         self.assertEqual(self.q(f"SELECT count(*) FROM budget_savings.expense_approvals WHERE expense_id='{exp}';"), '0')
 
+    def test_h_notifications_quiet_hours_coalescing_and_revocation(self):
+        mid = self.make_shared_moment('Notify Moment')
+        self.q(f"SELECT app_internal.m09_set_source_capability('{self.tok_a}','{uuid.uuid4()}','M08','moment','{mid}','{self.partner}',true,true,0);")
+
+        # Turn ON Quiet Hours covering full 23h window (00:00 -> 23:59) for partner B so test is deterministic.
+        self.q(f"""SELECT app_internal.update_notification_preferences(
+          '{self.tok_b}','{uuid.uuid4()}',0,true,true,0,1439,'{{}}'::jsonb);""")
+
+        # QA-11: Rapid reaction changes A: love -> adore -> haha -> only 1 unread notification row for B!
+        self.q(f"SELECT app_internal.m09_set_reaction('{self.tok_a}','{uuid.uuid4()}','M08','moment','{mid}','love');")
+        self.q(f"SELECT app_internal.m09_set_reaction('{self.tok_a}','{uuid.uuid4()}','M08','moment','{mid}','adore');")
+        self.q(f"SELECT app_internal.m09_set_reaction('{self.tok_a}','{uuid.uuid4()}','M08','moment','{mid}','haha');")
+        self.q("SELECT app_internal.m09_dispatch_notifications(50);")
+        react_notifs = self.qjson(f"""SELECT coalesce(jsonb_agg(n),'[]') FROM app_internal.read_notifications('{self.tok_b}',50,true) n
+          WHERE n.source_module='M09' AND n.notification_type='m09_reaction' AND n.source_id='{mid}';""")
+        self.assertEqual(len(react_notifs), 1)
+        self.assertEqual(react_notifs[0]['body_key'], 'm09.quiet')
+        self.assertEqual(react_notifs[0]['priority'], 'low')
+
+        # Turning off m09_comment preference suppresses comment alert while preserving saved comment!
+        self.q(f"""SELECT app_internal.update_notification_preferences(
+          '{self.tok_b}','{uuid.uuid4()}',1,true,false,1320,360,'{{"m09_comment":false}}'::jsonb);""")
+        c_saved = self.qjson(f"SELECT app_internal.m09_create_comment('{self.tok_a}','{uuid.uuid4()}','M08','moment','{mid}','Still saved!',NULL,'{{}}');")
+        self.q("SELECT app_internal.m09_dispatch_notifications(50);")
+        self.assertEqual(self.q(f"SELECT state FROM couple_interaction.comments WHERE id='{c_saved['id']}';"), 'active')
+        self.assertEqual(self.q(f"SELECT count(*) FROM couple_interaction.notification_refs WHERE comment_id='{c_saved['id']}' AND recipient_id='{self.partner}';"), '0')
+
+        # QA-12: Reading M09 notification on Delivered Love Letter NEVER marks Letter Opened!
+        letter = str(uuid.uuid4())
+        self.q(f"""SELECT app_internal.create_letter('{self.tok_a}','{uuid.uuid4()}','{letter}','Letter QA12','Body QA12');
+SELECT app_internal.m08_letter_action('{self.tok_a}','{uuid.uuid4()}','{letter}','send','{self.partner}',1);""")
+        self.q(f"SELECT app_internal.m09_create_comment('{self.tok_a}','{uuid.uuid4()}','M08','letter','{letter}','Nice letter',NULL,ARRAY['{self.partner}']::uuid[]);")
+        self.q("SELECT app_internal.m09_dispatch_notifications(50);")
+        letter_notifs = self.qjson(f"""SELECT coalesce(jsonb_agg(n),'[]') FROM app_internal.read_notifications('{self.tok_b}',50,true) n
+          WHERE n.source_module='M09' AND n.notification_type='m09_mention';""")
+        self.assertEqual(len(letter_notifs), 1)
+        nid = letter_notifs[0]['id']
+        # Mark notification read & resolve link -> opened_at MUST remain NULL!
+        self.q(f"SELECT app_internal.mark_notification_read('{self.tok_b}','{nid}');")
+        link_ok = self.qjson(f"SELECT app_internal.m09_resolve_notification_link('{self.tok_b}','{nid}');")
+        self.assertTrue(link_ok['available'])
+        self.assertEqual(self.q(f"SELECT opened_at IS NULL FROM special_moments.letter_recipient_state WHERE letter_id='{letter}' AND recipient_id='{self.partner}';"), 't')
+
+        # QA-13: Revoke source access -> old reaction notification disappears from list, count, and open link!
+        self.revoke_grant(mid)
+        self.assertEqual(self.q(f"""SELECT count(*) FROM app_internal.read_notifications('{self.tok_b}',50,true) n
+          WHERE n.id='{react_notifs[0]['id']}';"""), '0')
+        link_rev = self.qjson(f"SELECT app_internal.m09_resolve_notification_link('{self.tok_b}','{react_notifs[0]['id']}');")
+        self.assertFalse(link_rev['available'])
+
+    def test_i_history_trash_30day_export_and_backup_restore(self):
+        mid = self.make_shared_moment('Recovery Moment')
+        self.q(f"SELECT app_internal.m09_set_source_capability('{self.tok_a}','{uuid.uuid4()}','M08','moment','{mid}','{self.partner}',true,true,0);")
+
+        # Create root comment, edit once -> revision history visible ONLY to author while active!
+        root = self.qjson(f"SELECT app_internal.m09_create_comment('{self.tok_a}','{uuid.uuid4()}','M08','moment','{mid}','Rev 1 secret',NULL,'{{}}');")
+        self.q(f"SELECT app_internal.m09_edit_comment('{self.tok_a}','{uuid.uuid4()}','{root['id']}',1,'Rev 2 active','{{}}');")
+        ha = self.qjson(f"SELECT app_internal.m09_read_history('{self.tok_a}','M08','moment','{mid}','{root['id']}');")
+        hb = self.qjson(f"SELECT app_internal.m09_read_history('{self.tok_b}','M08','moment','{mid}','{root['id']}');")
+        self.assertEqual(len(ha['revisions']), 2)
+        self.assertEqual(hb['revisions'], [])
+
+        # Export created for B -> download OK while authorized; fails closed after revoke!
+        exp_b = self.qjson(f"SELECT app_internal.m09_create_export('{self.tok_b}','{uuid.uuid4()}');")
+        dl_b = self.qjson(f"SELECT app_internal.m09_read_export('{self.tok_b}','{exp_b['id']}');")
+        self.assertGreaterEqual(len(dl_b['comments']), 1)
+
+        # Backup snapshot for A before deleting root.
+        snap = self.qjson(f"SELECT app_internal.m09_backup_create('{self.tok_a}','{uuid.uuid4()}');")
+
+        # Soft delete root -> Trash 30d sync between M09 and M10.
+        self.q(f"SELECT app_internal.m09_delete_comment('{self.tok_a}','{uuid.uuid4()}','{root['id']}',2);")
+        trash_id = self.q(f"SELECT trash_item_id FROM couple_interaction.comments WHERE id='{root['id']}';")
+        # Author cannot read deleted revision body either!
+        ha_del = self.qjson(f"SELECT app_internal.m09_read_history('{self.tok_a}','M08','moment','{mid}','{root['id']}');")
+        self.assertEqual(ha_del['revisions'], [])
+        # Premature purge BEFORE 30 days MUST fail!
+        with self.assertRaises(CalledProcessError):
+            self.q(f"UPDATE account_platform.trashed_items SET state='purged' WHERE id='{trash_id}';")
+
+        # B's old export MUST fail closed because scope changed (comment deleted)!
+        with self.assertRaises(CalledProcessError):
+            self.q(f"SELECT app_internal.m09_read_export('{self.tok_b}','{exp_b['id']}');")
+
+        # Revoke B, restore root via backup snapshot -> B does NOT regain access & NO New Comment outbox emitted!
+        self.revoke_grant(mid)
+        outbox_before = int(self.q(f"SELECT count(*) FROM app_internal.outbox WHERE source_module='M09' AND source_id='{root['id']}' AND event_type='m09.comment.created';"))
+        restored = self.qjson(f"SELECT app_internal.m09_restore_backup('{self.tok_a}','{uuid.uuid4()}','{snap['id']}');")
+        self.assertGreaterEqual(restored['restoredCount'], 1)
+        self.assertEqual(self.q(f"SELECT state FROM couple_interaction.comments WHERE id='{root['id']}';"), 'active')
+        outbox_after = int(self.q(f"SELECT count(*) FROM app_internal.outbox WHERE source_module='M09' AND source_id='{root['id']}' AND event_type='m09.comment.created';"))
+        self.assertEqual(outbox_before, outbox_after)
+        self.assertFalse(self.qjson(f"SELECT app_internal.m09_read_target_policy('{self.tok_b}','M08','moment','{mid}');")['allowedView'])
+
+        # Delete again and test purge AFTER 30 days scrubs body while keeping row ID!
+        self.q(f"SELECT app_internal.m09_delete_comment('{self.tok_a}','{uuid.uuid4()}','{root['id']}',4);")
+        trash_id2 = self.q(f"SELECT trash_item_id FROM couple_interaction.comments WHERE id='{root['id']}';")
+        self.advance_m09(31 * 86400)
+        self.q(f"UPDATE account_platform.trashed_items SET state='purged' WHERE id='{trash_id2}';")
+        self.assertEqual(self.q(f"SELECT state || ':' || length(body)::text FROM couple_interaction.comments WHERE id='{root['id']}';"), 'purged:0')
+        self.assertEqual(self.q(f"SELECT count(*) FROM couple_interaction.comment_revisions WHERE comment_id='{root['id']}' AND body <> '';"), '0')
+        self.advance_m09(0)
+
 
 if __name__ == '__main__':
     unittest.main()

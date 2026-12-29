@@ -20,9 +20,15 @@ export async function runLocalRecovery({
   verify,
   directory,
 }) {
-  assert.ok(moduleName === "m01" || moduleName === "m08");
+  assert.ok(
+    moduleName === "m01" || moduleName === "m08" || moduleName === "m09",
+  );
   const prefix =
-    moduleName === "m01" ? "ourspace_recovery" : "ourspace_m08_recovery";
+    moduleName === "m01"
+      ? "ourspace_recovery"
+      : moduleName === "m09"
+        ? "ourspace_m09_recovery"
+        : "ourspace_m08_recovery";
   const scope = `synthetic-${moduleName}-system-recovery`;
   const runId = randomBytes(8).toString("hex");
   const source = `${prefix}_source_${runId}`;
@@ -336,15 +342,17 @@ export async function runLocalRecovery({
     );
     // Simulate loss of both database and bytes, confined to fixtures created here.
     await dropDatabase(source);
-    assert.ok(
-      (await storage(`object/${bucket}`, "DELETE", { prefixes: storageKeys }))
-        .ok,
-    );
-    for (const objectKey of storageKeys)
-      assert.notEqual(
-        (await storage(`object/${bucket}/${objectKey}`)).status,
-        200,
+    if (storageKeys.length) {
+      assert.ok(
+        (await storage(`object/${bucket}`, "DELETE", { prefixes: storageKeys }))
+          .ok,
       );
+      for (const objectKey of storageKeys)
+        assert.notEqual(
+          (await storage(`object/${bucket}/${objectKey}`)).status,
+          200,
+        );
+    }
     const result = await restore(
       directory ? readFileSync(resolve(directory, "backup.enc")) : artifact,
     );

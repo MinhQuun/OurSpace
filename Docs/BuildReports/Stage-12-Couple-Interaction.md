@@ -21,6 +21,15 @@ Source `60626ef7fe7a8797c1a55d8af375a1ff94a46451` · Đã push fast-forward và 
 - Cổng kiểm tra local: `npm run lint` PASS (0 warning), `npm run typecheck` PASS, `npm test -- --maxWorkers=4` **70/70 tệp, 409/409 test PASS (11,24 s)**, `npm run test:requirements` **18/18 PASS (1,200 s)**, `python scripts/m09_interaction_integration.py` **4/4 PASS (37,722 s)** trên DB synthetic mới (đã chạy `provision_runtime.py`).
 - Tiếp theo: `12.02` (comments, replies 2 cấp, edit revisions, soft delete, mentions, activity feed, comment search).
 
+## 12.02 · Bình luận, phản hồi 2 cấp, revision, xóa mềm, mentions, Feed và Search ACL
+
+Source `218cbc1c32f0e3017f29b090ee49971e8bada797` · Đã push fast-forward và xác minh `git rev-parse HEAD` trùng `git ls-remote --heads origin master`.
+
+- `OS-HNH2MY`, `OS-J38DC6` · Migrations `0409_m09_comments_and_replies.sql`, `0410_m09_feed_and_search.sql`, mở rộng `types.ts`, `service.server.ts`, `couple-interaction-http.server.ts`, 4 route tĩnh `/api/couple-interaction/{comments,mentions,feed,search}`.
+- Đã sửa lỗi thật phát hiện từ PostgreSQL: `btrim()` không loại `\t`/`\n` nên chuyển sang kiểm regex `[^[:space:]]`; sửa cột `profile_field_grants` (`profile_id`, `field`); ghi `command_receipts` trước `outbox` để thỏa khóa ngoại.
+- Cổng kiểm tra local: `npm run lint` PASS (0 warning), `npm run typecheck` PASS, `npm test -- --maxWorkers=4` **70/70 tệp, 409/409 test PASS (10,89 s)**, `npm run test:requirements` **18/18 PASS (1,232 s)**, `python scripts/m09_interaction_integration.py` **7/7 PASS** (`test_a..test_f` 6/6 trong lượt 52,485 s, sửa assertion `response='going'` rồi chạy `test_g` **1/1 PASS 11,574 s**).
+- Tiếp theo: `12.03` (Notifications M10/DEC-07/OP-07, History, Trash 30 ngày đồng bộ M09/M10, Export recheck, Backup/Restore + diễn tập `m09_recovery_drill.mjs`).
+
 ## Quyết định còn cần PO
 
 - `OP-07` · `POLICY_BLOCKED` cho ngưỡng phút gộp reactions/mentions sau khi đã đọc, ngưỡng stale tự ẩn/hạ hiệu lực, kênh Push/Email (P1) và chính sách hiển thị lock screen. Stage 12 dùng gộp theo bản ghi chưa đọc `(recipient, target, actor)` và chống trùng theo `event_id` theo `DEC-07.A3`, không tự chốt số phút tùy tiện.

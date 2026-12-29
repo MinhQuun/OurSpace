@@ -14,12 +14,17 @@ import {
 } from "./sanitize";
 import type {
   ActivityFeedPayload,
+  BackupSnapshotItem,
   CommentItem,
+  ExportJobItem,
+  HistoryPayload,
   MentionCandidate,
   PanelPayload,
   ReactionSummary,
+  ResolvedNotificationLink,
   SearchCommentsPayload,
   TargetPolicyView,
+  TrashCommentItem,
 } from "./types";
 
 function sessionDigest(session: string) {
@@ -69,6 +74,21 @@ export class CoupleInteractionService {
 
   protected digest(session: string): string {
     return sessionDigest(session);
+  }
+
+  /**
+   * Dispatch pending M09 notifications AFTER the interaction mutation has committed.
+   * Failures are intentionally isolated so notification errors NEVER roll back a saved Comment/Reaction (BR-M09-42).
+   */
+  async dispatchNotificationsQuietly(limit = 20): Promise<void> {
+    try {
+      await this.db.query(
+        "SELECT app_internal.m09_dispatch_notifications($1)",
+        [Math.max(1, Math.min(limit, 100))],
+      );
+    } catch {
+      // Decoupled channel: outbox entry remains pending for retry without failing the interaction.
+    }
   }
 
   async readPolicy(
@@ -213,6 +233,7 @@ export class CoupleInteractionService {
           mentions,
         ],
       );
+      await this.dispatchNotificationsQuietly(20);
       return rows[0].comment;
     }
 
@@ -238,6 +259,7 @@ export class CoupleInteractionService {
           mentions,
         ],
       );
+      await this.dispatchNotificationsQuietly(20);
       return rows[0].comment;
     }
 
@@ -373,6 +395,125 @@ export class CoupleInteractionService {
     );
   }
 
+  async resolveNotificationLink(
+    session: string,
+    notificationId: string,
+  ): Promise<ResolvedNotificationLink> {
+    if (!isUuid(notificationId)) return { available: false };
+    const rows = await this.run<{ link: ResolvedNotificationLink }>(
+      "SELECT app_internal.m09_resolve_notification_link($1,$2::uuid) AS link",
+      [sessionDigest(session), notificationId],
+    );
+    return rows[0]?.link ?? { available: false };
+  }
+
+  async readHistory(
+    session: string,
+    query: URLSearchParams,
+  ): Promise<HistoryPayload> {
+    const mod = query.get("sourceModule");
+    const targetType = query.get("targetType");
+    const targetId = query.get("targetId");
+    const commentId = query.get("commentId");
+    if (mod && !/^M0[1-8]$/.test(mod)) {
+      throw new AuthProviderError("invalid_input");
+    }
+    if (targetId && !isUuid(targetId)) {
+      throw new AuthProviderError("invalid_input");
+    }
+    if (commentId && !isUuid(commentId)) {
+      throw new AuthProviderError("invalid_input");
+    }
+    const rows = await this.run<{ history: HistoryPayload }>(
+      "SELECT app_internal.m09_read_history($1,$2,$3,$4::uuid,$5::uuid) AS history",
+      [
+        sessionDigest(session),
+        mod || null,
+        targetType || null,
+        targetId || null,
+        commentId || null,
+      ],
+    );
+    return rows[0]?.history ?? { events: [], revisions: [] };
+  }
+
+  async listTrash(session: string): Promise<{ items: TrashCommentItem[] }> {
+    const rows = await this.run<{ trash: { items: TrashCommentItem[] } }>(
+      "SELECT app_internal.m09_list_trash($1) AS trash",
+      [sessionDigest(session)],
+    );
+    return rows[0]?.trash ?? { items: [] };
+  }
+
+  async restoreTrash(session: string, input: unknown): Promise<{ commentId: string }> {
+    const body = asRecord(input);
+    if (!isUuid(body.commandId) || !isUuid(body.trashId)) {
+      throw new AuthProviderError("invalid_input");
+    }
+    const rows = await this.run<{ id: string }>(
+      "SELECT app_internal.m09_restore_comment($1,$2,$3) AS id",
+      [sessionDigest(session), body.commandId, body.trashId],
+    );
+    return { commentId: rows[0].id };
+  }
+
+  async listExports(session: string): Promise<ExportJobItem[]> {
+    const rows = await this.run<{ jobs: ExportJobItem[] }>(
+      "SELECT app_internal.m09_list_exports($1) AS jobs",
+      [sessionDigest(session)],
+    );
+    return rows[0]?.jobs ?? [];
+  }
+
+  async createExport(session: string, input: unknown) {
+    const body = asRecord(input);
+    if (!isUuid(body.commandId)) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ job: Record<string, unknown> }>(
+      "SELECT app_internal.m09_create_export($1,$2) AS job",
+      [sessionDigest(session), body.commandId],
+    );
+    return rows[0].job;
+  }
+
+  async readExport(session: string, jobId: string) {
+    if (!isUuid(jobId)) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ payload: Record<string, unknown> }>(
+      "SELECT app_internal.m09_read_export($1,$2::uuid) AS payload",
+      [sessionDigest(session), jobId],
+    );
+    return rows[0].payload;
+  }
+
+  async listBackups(session: string): Promise<BackupSnapshotItem[]> {
+    const rows = await this.run<{ snapshots: BackupSnapshotItem[] }>(
+      "SELECT app_internal.m09_list_backups($1) AS snapshots",
+      [sessionDigest(session)],
+    );
+    return rows[0]?.snapshots ?? [];
+  }
+
+  async createBackup(session: string, input: unknown) {
+    const body = asRecord(input);
+    if (!isUuid(body.commandId)) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ snapshot: Record<string, unknown> }>(
+      "SELECT app_internal.m09_backup_create($1,$2) AS snapshot",
+      [sessionDigest(session), body.commandId],
+    );
+    return rows[0].snapshot;
+  }
+
+  async restoreBackup(session: string, input: unknown) {
+    const body = asRecord(input);
+    if (!isUuid(body.commandId) || !isUuid(body.snapshotId)) {
+      throw new AuthProviderError("invalid_input");
+    }
+    const rows = await this.run<{ restored: Record<string, unknown> }>(
+      "SELECT app_internal.m09_restore_backup($1,$2,$3) AS restored",
+      [sessionDigest(session), body.commandId, body.snapshotId],
+    );
+    return rows[0].restored;
+  }
+
   async setReaction(session: string, input: unknown): Promise<ReactionSummary> {
     const body = asRecord(input);
     const target = parseTargetRef(
@@ -398,6 +539,7 @@ export class CoupleInteractionService {
         rawType,
       ],
     );
+    await this.dispatchNotificationsQuietly(20);
     return rows[0].summary;
   }
 

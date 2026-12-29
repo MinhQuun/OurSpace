@@ -159,3 +159,69 @@ export type SearchCommentsPayload = {
   facets: Record<string, number>;
   nextCursor: { createdAt: string; id: string } | null;
 };
+
+export type HistoryEventItem = {
+  id: string;
+  sourceModule: InteractionSourceModule;
+  targetType: string;
+  targetId: string;
+  safeLabel: string;
+  entityId: string | null;
+  actorLabel: string;
+  action: string;
+  previousVersion: number | null;
+  currentVersion: number | null;
+  occurredAt: string;
+};
+
+export type CommentRevisionItem = {
+  revision: number;
+  body: string;
+  createdAt: string;
+};
+
+export type HistoryPayload = {
+  events: HistoryEventItem[];
+  revisions: CommentRevisionItem[];
+};
+
+export type TrashCommentItem = {
+  trashId: string;
+  commentId: string;
+  sourceModule: InteractionSourceModule;
+  targetType: string;
+  targetId: string;
+  safeLabel: string;
+  canRestore: boolean;
+  trashedAt: string;
+  expiresAt: string;
+};
+
+export type ExportJobItem = {
+  id: string;
+  state: string;
+  manifest: { commentCount: number; reactionCount: number };
+  createdAt: string;
+};
+
+export type BackupSnapshotItem = {
+  id: string;
+  contentHash: string;
+  commentCount: number;
+  reactionCount: number;
+  settingCount: number;
+  createdAt: string;
+};
+
+export type ResolvedNotificationLink =
+  | { available: false }
+  | {
+      available: true;
+      href: string;
+      safeLabel: string;
+      sourceModule: InteractionSourceModule;
+      targetType: string;
+      targetId: string;
+      commentId: string | null;
+      category: string;
+    };

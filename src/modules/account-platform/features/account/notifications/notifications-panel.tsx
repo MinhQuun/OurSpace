@@ -46,7 +46,40 @@ const notificationTypes = [
   { key: "security", label: "Bảo mật" },
   { key: "system", label: "Hệ thống" },
   { key: "calendar_reminder", label: "Nhắc lịch" },
+  { key: "m09_comment", label: "Bình luận mới" },
+  { key: "m09_reply", label: "Phản hồi bình luận" },
+  { key: "m09_mention", label: "Nhắc tên (@mention)" },
+  { key: "m09_reaction", label: "Cảm xúc (reaction)" },
 ];
+
+const notificationTitle = (item: NotificationItem) => {
+  switch (item.notification_type) {
+    case "calendar_reminder":
+      return "Nhắc lịch";
+    case "m09_comment":
+      return "Bình luận mới";
+    case "m09_reply":
+      return "Phản hồi mới";
+    case "m09_mention":
+      return "Bạn được nhắc tên";
+    case "m09_reaction":
+      return "Cảm xúc mới";
+    default:
+      return item.title_key || item.notification_type;
+  }
+};
+
+const notificationBody = (item: NotificationItem) => {
+  if (item.notification_type === "calendar_reminder") {
+    return "Mở lịch để xem sự kiện.";
+  }
+  if (item.notification_type.startsWith("m09_")) {
+    return item.body_key === "m09.quiet"
+      ? "Ghi nhận trong giờ yên tĩnh. Mở để kiểm tra quyền truy cập."
+      : "Mở để xem tương tác nếu bạn còn quyền truy cập.";
+  }
+  return item.body_key || "Không có nội dung xem trước.";
+};
 
 export default function NotificationsPanel() {
   const [tab, setTab] = useState<"center" | "preferences">("center");
@@ -399,15 +432,13 @@ export default function NotificationsPanel() {
                         }}
                       >
                         <div>
-                          <strong>
-                            {item.notification_type === "calendar_reminder" ? "Nhắc lịch" : item.title_key || item.notification_type}
-                          </strong>
+                          <strong>{notificationTitle(item)}</strong>
                           {item.is_essential && (
                             <span> • Bảo mật thiết yếu</span>
                           )}
                           {!item.read_at && <span> • Chưa đọc</span>}
                           <p style={{ margin: "0.25rem 0 0 0", opacity: 0.8 }}>
-                            {item.notification_type === "calendar_reminder" ? "Mở lịch để xem sự kiện." : item.body_key || "Không có nội dung xem trước."}
+                            {notificationBody(item)}
                           </p>
                           <p
                             style={{
