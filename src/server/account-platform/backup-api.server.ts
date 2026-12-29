@@ -14,7 +14,7 @@ const json = (value: unknown, status = 200) =>
   });
 async function body(request: NextRequest): Promise<unknown> {
   if (
-    request.headers.get("content-type")?.split(";")[0].trim() !==
+    request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !==
     "application/json"
   )
     throw new AuthProviderError("invalid_input");
@@ -94,7 +94,7 @@ async function handle(request: NextRequest, context: Context, write: boolean) {
     if (action === "backups_list")
       return json({ jobs: await auth.backup.listBackups(match[1]) });
     if (action === "restores_list")
-      return json({ jobs: await auth.backup.listRestores(match[1]) });
+      return json({ jobs: await auth.backup.listRestoresDetailed(match[1]) });
     if (request.nextUrl.search) return json({ error: "invalid_input" }, 400);
     const input = await body(request);
     const record = input as Record<string, unknown>;

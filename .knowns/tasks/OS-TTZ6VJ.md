@@ -1,14 +1,15 @@
 ---
 id: OS-TTZ6VJ
 title: Stage13.14 — M10 Tạm ngừng và yêu cầu xóa tài khoản
-status: todo
+status: done
 priority: high
 labels:
   - stage13
   - m10
   - p0
 createdAt: '2026-12-29T06:31:05.494Z'
-updatedAt: '2026-12-29T06:31:08.066Z'
+updatedAt: '2026-12-29T09:09:21.604Z'
+completedAt: '2026-12-29T09:09:21.604Z'
 timeSpent: 0
 ---
 # Stage13.14 — M10 Tạm ngừng và yêu cầu xóa tài khoản

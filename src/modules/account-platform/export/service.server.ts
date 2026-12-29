@@ -65,6 +65,22 @@ export class ExportService {
     return artifact;
   }
 
+  async downloadJob(session: string, jobId: unknown) {
+    const hash = digest(session);
+    if (!uuid(jobId)) throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<{ bundle: Record<string, unknown> | null }>(
+      "SELECT app_internal.download_export_job($1,$2) AS bundle",
+      [hash, jobId],
+    );
+    const bundle = result.rows[0]?.bundle ?? null;
+    if (!bundle) return null;
+    const payload = Buffer.from(JSON.stringify(bundle, null, 2), "utf8");
+    return {
+      payload,
+      sha256: createHash("sha256").update(payload).digest("hex"),
+    };
+  }
+
   async list(session: string): Promise<ExportJob[]> {
     const hash = digest(session);
     const result = await this.db.query<ExportJob>(

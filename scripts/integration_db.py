@@ -26,6 +26,8 @@ from integration_cases.m10_security_pairing import M10SecurityPairingTests
 from integration_cases.m10_privacy_inspector import M10PrivacyInspectorTests
 from integration_cases.m10_profile_home import M10ProfileHomeTests
 from integration_cases.m10_notifications import M10NotificationsTests
+from integration_cases.m10_storage_export_backup import M10StorageExportBackupTests
+from integration_cases.m10_account_lifecycle import M10AccountLifecycleTests
 
 
 class MigrationIntegrationTests(

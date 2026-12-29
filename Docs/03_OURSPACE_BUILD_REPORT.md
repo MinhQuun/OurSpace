@@ -43,13 +43,13 @@ Xem [báo cáo Stage 06](BuildReports/Stage-06-Couple-Calendar.md) để tra l�
 | 10 | DONE | M07 · **11/11 task done, 10/10 P0, 12/12 GS PASS.** `REV-0083` + `M07-NEW-03/04` `VERIFIED_FIXED`. Review **`ACCEPT`** + [Quality #793](https://github.com/MinhQuun/OurSpace/actions/runs/52064710207) PASS (`6beba65c`) | [Stage 10](BuildReports/Stage-10-Budget-Savings.md) |
 | 11 | DONE | M08 · **9/9 task done, 8/8 P0, 20/20 QA PASS.** `REV-0084..0090` `VERIFIED_FIXED`. Review **`ACCEPT`** + [Quality #798](https://github.com/MinhQuun/OurSpace/actions/runs/52432153019) PASS (`33fbf17c`). `OP-01`/`OP-02` `POLICY_BLOCKED` chờ PO; M09 runtime thuộc Stage 12. [Ma trận](ReviewFindings/Stage-11-P0-Gap-Audit.md) | [Stage 11](BuildReports/Stage-11-Special-Moments.md) |
 | 12 | DONE | M09 Couple Interaction · **8/8 task done, 8/8 P0, 25/25 QA PASS.** `REV-0091..0099` `VERIFIED_FIXED`. Review **`ACCEPT`** + [Quality #801](https://github.com/MinhQuun/OurSpace/actions/runs/52455323207) PASS (`8c8b56da`, 27m 05s). `OP-07` và `OP-01`/`OI-M09-08`/`OI-M09-13` giữ `POLICY_BLOCKED` chờ PO. [Ma trận P0](ReviewFindings/Stage-12-P0-Gap-Audit.md) | [Stage 12](BuildReports/Stage-12-Couple-Interaction.md) |
-| 13 | IN_PROGRESS | M10 · **11/15 task `done`**, `REV-0100/0102–0109` `VERIFIED_FIXED` (13.01–13.06) · tiếp theo T12–13 (`REV-0101`) · [Ma trận](ReviewFindings/Stage-13-P0-Gap-Audit.md) | [Stage 13](BuildReports/Stage-13-M10-Cross-Module.md) |
+| 13 | IN_PROGRESS | M10 · **14/15 task `done`**, `REV-0100..0110` `VERIFIED_FIXED` (13.01–13.08) · tiếp theo T15 (`REV-0111` gate cuối & QA-31) · [Ma trận](ReviewFindings/Stage-13-P0-Gap-Audit.md) | [Stage 13](BuildReports/Stage-13-M10-Cross-Module.md) |
 | 14 | NOT_STARTED | Full P0, hardening, restore  | Tạo file khi bắt đầu |
 | 15 | NOT_STARTED | Deployment preparation and handoff  | Tạo file khi bắt đầu |
 
 ## Trạng thái hiện hành
 
-Stage 13 **IN_PROGRESS**. Đã hoàn thành mốc 13.01–13.06 (`11/15` task `done`: `OS-S09MDF`, `OS-Z0TRAG`, `OS-259526`, `OS-V5T57E`, `OS-HJ4YMX`, `OS-K5FBQX`, `OS-M82S63`, `OS-MM1SG9`, `OS-8YZ97W`, `OS-QPGKAQ`, `OS-Z88V4F`; `REV-0100`, `REV-0102..0109` `VERIFIED_FIXED`). `origin/master` đã xác minh tại `1fce2201` (mốc 13.05); 13.06 đang chuẩn bị commit & push. Tiếp theo: mốc 13.07 (`OS-ZCWA61`, `OS-QRPPZZ` — Storage Overview ST-18, My/Shared Export ST-19 & Backup/Controlled Restore ST-20 cô lập). [Báo cáo M10](BuildReports/Stage-13-M10-Cross-Module.md).
+Stage 13 **IN_PROGRESS**. Đã hoàn thành mốc 13.01–13.08 (`14/15` task `done`; `REV-0100..0110` `VERIFIED_FIXED`). `origin/master` đã xác minh tại `a18694b7` (mốc 13.07); 13.08 đang chuẩn bị commit & push. Tiếp theo: mốc 13.09 (`OS-QFT7ZP` — CT-01..08, trình duyệt mobile thứ 2 `QA-31`, Tier 3 gate, Quality CI và closeout Stage 13 `DONE`). [Báo cáo M10](BuildReports/Stage-13-M10-Cross-Module.md).
 
 - Môi trường gần nhất được ghi nhận: Windows PowerShell, Node 20.20.2, Python 3.11.1; Docker local access was granted for the synthetic Stage06.8.1 PostgreSQL run and the disposable DB suite completed successfully.
 - OP-01 và OP-02 của M08 còn mở. OP-03 và OP-04 đã chốt ở Stage 10.

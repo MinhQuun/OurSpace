@@ -17,9 +17,9 @@ Nguồn chuẩn là BRD M10 và Approved Policy Supplement trong [Master Spec](.
 | T09 | OS-8YZ97W | 05 | M01–10 | 0418 | home/{dashboard,widgets} | HomeDashboard (SignedInHome) | ACL+standard+M01 published/diary/M06 linked_progress | m10_profile_home.py, home-personalization.spec.ts | **ĐẠT (13.05, `REV-0109` `VERIFIED_FIXED`)** |
 | T10 | OS-QPGKAQ | 06 | M01–10 | 0071,0395,0411,0419 | notifications/{list,read,read_all,hide,count,open} | NotificationsPanel | notification_row_visible, open_notification_target, m09_dispatch_notifications | m10_notifications.py, m09_interaction_integration.py, notifications.spec.ts | **ĐẠT (13.06, `REV-0105` `VERIFIED_FIXED`)** |
 | T11 | OS-Z88V4F | 06 | M05,06,08,09,10 | 0291,0323,0357,0383,0386,0394,0411,0419 | notifications/preferences_update | NotificationsPanel | DEC-07 dedup, Quiet Hours `quiet.recorded`, M05 defer/skip exemption | m10_notifications.py, calendar_scheduling.py, m08, bucket_list.py | **ĐẠT (13.06, `REV-0106` `VERIFIED_FIXED`)** |
-| T12 | OS-ZCWA61 | 07 | M01–10 | 0075,0079,0081,0158 | export/{account_create,account_download} | ExportPanel, /media/storage | cleanup | account_platform.py, export.spec.ts | thiếu My/Shared |
-| T13 | OS-QRPPZZ | 08 | M01–10 | 0077,0079 | backup/{backups_create,restores_create} | BackupPanel | chưa có full job | local_recovery_artifact.test.mjs, drill M01/05/08/09 | chưa có D31 |
-| T14 | OS-TTZ6VJ | 09 | M01–10 | 0002,0008 | thiếu luồng ST-23 | thiếu ST-23 | thiếu xử lý yêu cầu | account_platform.py, thiếu QA30 | vòng đời tài khoản |
+| T12 | OS-ZCWA61 | 07 | M01–10 | 0075,0079,0081,0158,0420 | storage/overview, export/{account_create,account_download,create,download,list} | StoragePanel, ExportPanel, /media/storage | read_storage_overview, build_live_export_bundle, download_export_job | m10_storage_export_backup.py, export.spec.ts, storage-backup.spec.ts | **ĐẠT (13.07, `REV-0101` `VERIFIED_FIXED`)** |
+| T13 | OS-QRPPZZ | 08 | M01–10 | 0077,0079,0420 | backup/{backups_create,restores_create,restores_approve,backups_list,restores_list} | BackupPanel | create_backup_job, create_restore_job, approve_restore_job, m10_recovery_drill | local_recovery_artifact.test.mjs, m10_recovery_drill.mjs, m10_storage_export_backup.py, storage-backup.spec.ts | **ĐẠT (13.07, `REV-0101` `VERIFIED_FIXED`)** |
+| T14 | OS-TTZ6VJ | 09 | M01–10 | 0002,0008,0421 | account/{lifecycle,deactivate,delete} | AccountLifecyclePanel | read_account_lifecycle_status, deactivate_my_account, request_account_deletion | m10_account_lifecycle.py, account-lifecycle.spec.ts | **ĐẠT (13.08, `REV-0110` `VERIFIED_FIXED`)** |
 | T15 | OS-QFT7ZP | 10 | M01–10 | 0001–0413 | theo ST | /account | Quality | playwright.auth.config.ts, playwright.media.config.ts | thiếu browser thứ hai |
 
 ## P0
@@ -32,9 +32,9 @@ Nguồn chuẩn là BRD M10 và Approved Policy Supplement trong [Master Spec](.
 | P0-M10-04 | Profile/theme/locale | T08 | PASS (13.05) | `0418` + avatar/cover/live M05 `2024-02-29` + E2E 10/10 + `Stage13 Profile Home Reviewer` `ACCEPT` |
 | P0-M10-05 | Home customization | T09 | PASS (13.05) | `0418` + `HomeDashboard` + `M10ProfileHomeTests` 2/2 + E2E `home-personalization` 2/2 + `ACCEPT` |
 | P0-M10-06 | Notification Center | T10 | PASS (13.06) | `0419` + `open_notification_target` + Quiet Hours `quiet.recorded` + `M10NotificationsTests` 2/2 + E2E 4/4 + `ACCEPT` (M05 defer/skip exemption) |
-| P0-M10-07 | Export & Trash Center | T12 | THIẾU / CHỜ | T01, T02 |
-| P0-M10-08 | Automated backup & recovery | T13 | THIẾU / CHỜ | T02 |
-| P0-M10-09 | Disconnect/Space lifecycle | T03 | THIẾU / CHỜ | T04, T14 |
+| P0-M10-07 | Export & Trash Center | T12 | PASS (13.07) | `0414` + `0420` + ST-18/ST-19/ST-21 + `M10StorageExportBackupTests` + E2E `export`/`storage-backup` 4/4 + `ACCEPT` |
+| P0-M10-08 | Automated backup & recovery | T13 | PASS (13.07) | `0420` D31 dual-control + `M10_RECOVERY_DRILL_PASS` (`tables:202,assets:1,migrations:421`) + `ACCEPT` |
+| P0-M10-09 | Disconnect/Space lifecycle | T03 | PASS (13.08) | `0415` + `0421` + ST-22/ST-23 + `M10LifecycleTests` + `M10AccountLifecycleTests` + E2E + `ACCEPT` |
 | P0-M10-10 | Mobile + Desktop parity | T15 | THIẾU / CHỜ | T01–14 |
 
 ## Quyết định
@@ -70,13 +70,13 @@ Nguồn chuẩn là BRD M10 và Approved Policy Supplement trong [Master Spec](.
 | D27 | In-app notification P0; email và push P1. | T10 | PASS (13.06) | `NotificationsPanel` + `/api/notifications/*` |
 | D28 | Preferences và Quiet Hours độc lập theo tài khoản. | T11 | PASS (13.06) | `0419` + `m10_notifications.py` + `notifications.spec.ts` |
 | D29 | Trạng thái nghiệp vụ và quyền mở nội dung không phụ thuộc gửi notification thành công. | T11 | PASS (13.06) | `0419` `EXCEPTION WHEN OTHERS` + M08 `opened_at IS NULL` |
-| D30 | My Data/Shared Data Export theo quyền; không đọc được Sealed Content trước unlock. | T12 | THIẾU / CHỜ | ST-18–21 · BR-M10-72–84 · UC-M10-19–21 · AC-M10-67–78 |
-| D31 | Backup tự động P0, System Restore có kiểm soát không thể một người đơn phương ghi đè chung. | T13 | THIẾU / CHỜ | ST-18–21 · BR-M10-72–84 · UC-M10-19–21 · AC-M10-67–78 |
+| D30 | My Data/Shared Data Export theo quyền; không đọc được Sealed Content trước unlock. | T12 | PASS (13.07) | `0420` live ACL recheck + `m10_storage_export_backup.py` + `export.spec.ts` |
+| D31 | Backup tự động P0, System Restore có kiểm soát không thể một người đơn phương ghi đè chung. | T13 | PASS (13.07) | `0420` dual-control + `m10_recovery_drill.mjs` (`assets:1`) + `storage-backup.spec.ts` |
 | D32 | Trash 30 ngày; ngoại lệ domain theo M01–M09 không bị xóa bỏ. | T01 | PASS (13.01) | ST-18–21 · BR-M10-72–84 · UC-M10-19–21 · AC-M10-67–78 · `0414` + `platform.py` + `library/recovery.spec.ts` |
 | D33 | Một thành viên có thể Disconnect không cần thành viên kia đồng ý. | T03 | PASS (13.02) | ST-22 · `0415` + `pairing-ui.spec.ts` 6/6 (desktop/mobile) |
 | D34 | Sau Disconnect ngừng cộng tác chung mới; giai đoạn xử lý dữ liệu 30 ngày, read-only khi phù hợp | T03 | PASS (13.02) | ST-22 · `0415` + `M10LifecycleTests` 4/4 + `M01/M05/M07/M08/M09` PASS |
 | D35 | Mặc định tạm dừng nội dung hẹn gửi/chưa reveal sau Disconnect, có chính sách ngoại lệ rõ ràng. | T03 | PASS (13.02) | ST-22 · `0415` + `m08_workspace_integration.py` 3/3 + copy §14.6 |
-| D36 | Delete Account yêu cầu xác thực tăng cường, không cascade xóa dữ liệu hợp lệ của Partner. | T14 | THIẾU / CHỜ | ST-22–23 · BR-M10-85–95 · UC-M10-22–24 · AC-M10-79–89 |
+| D36 | Delete Account yêu cầu xác thực tăng cường, không cascade xóa dữ liệu hợp lệ của Partner. | T14 | PASS (13.08) | `0421` ST-23 + `m10_account_lifecycle.py` + `account-lifecycle.spec.ts` (`OP-01/02 POLICY_BLOCKED`) |
 | D37 | Reconnect cần cả hai đồng ý; không tự mở lại quyền/đường dẫn/notification cũ. | T03 | PASS (13.02) | ST-22 · `0415` + `M10LifecycleTests` 4/4 + `m08` `z_d35` PASS |
 | D38 | Capsule Sealed là product-level access control; không tự quảng cáo mã hóa đầu cuối. | T07 | THIẾU / CHỜ | ST-12, ST-19–23 · BR-M10-45, 75, 79, 90 · UC-M10-13, 19, 22 · AC-M10-39, 69, 73, 84 |
 | D39 | Security Activity/Audit ghi sự kiện quan trọng, không lưu thông tin xác thực bí mật. | T06 | PASS (13.03) | ST-24 `/account/security-activity` + `0416` + `security-activity.spec.ts` 2/2 |
@@ -113,10 +113,10 @@ Nguồn chuẩn là BRD M10 và Approved Policy Supplement trong [Master Spec](.
 | ENT-M10-25 | Notification Preference | T11 | THIẾU / CHỜ |
 | ENT-M10-26 | Notification Delivery | T11 | THIẾU / CHỜ |
 | ENT-M10-27 | Notification Read State | T10 | THIẾU / CHỜ |
-| ENT-M10-28 | Storage Summary | T12 | THIẾU / CHỜ |
-| ENT-M10-29 | Data Export Request | T12 | THIẾU / CHỜ |
-| ENT-M10-30 | Backup Manifest | T13 | THIẾU / CHỜ |
-| ENT-M10-31 | Restore Operation | T13 | THIẾU / CHỜ |
+| ENT-M10-28 | Storage Summary | T12 | PASS (13.07) |
+| ENT-M10-29 | Data Export Request | T12 | PASS (13.07) |
+| ENT-M10-30 | Backup Manifest | T13 | PASS (13.07) |
+| ENT-M10-31 | Restore Operation | T13 | PASS (13.07) |
 | ENT-M10-32 | Trash Reference | T01 | PASS (13.01) |
 | ENT-M10-33 | Disconnect / Closure Request | T03 | THIẾU / CHỜ |
 | ENT-M10-34 | Account Deletion Request | T14 | THIẾU / CHỜ |

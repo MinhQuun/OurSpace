@@ -48,9 +48,7 @@ test("Account export downloads own JSON and rejects revoked session", async ({
       await context.addCookies([cookie(i)]);
       await page.goto("/account/export");
       await expect(
-        page.getByText(
-          "Xuất toàn bộ dữ liệu cá nhân và dữ liệu chia sẻ chưa khả dụng.",
-        ),
+        page.getByText("Xuất dữ liệu M01–M09 theo quyền"),
       ).toBeVisible();
       const pending = page.waitForEvent("download");
       await page
@@ -81,6 +79,24 @@ test("Account export downloads own JSON and rejects revoked session", async ({
           () => document.documentElement.scrollWidth <= window.innerWidth,
         ),
       ).toBe(true);
+      if (i === 0) {
+        await page
+          .getByRole("button", { name: "Tạo bản xuất dữ liệu cá nhân" })
+          .click();
+        await expect(page.getByRole("status")).toContainText(
+          "Đã tạo gói xuất dữ liệu cá nhân",
+        );
+        const scopeDownloadPending = page.waitForEvent("download");
+        await page.getByRole("button", { name: "Tải gói JSON" }).first().click();
+        const scopeDownload = await scopeDownloadPending;
+        expect(scopeDownload.suggestedFilename()).toBe(
+          "ourspace-export-personal.json",
+        );
+        const scopePath = await scopeDownload.path();
+        const scopeJson = JSON.parse(readFileSync(scopePath!, "utf8"));
+        expect(scopeJson.manifest.scope).toBe("personal");
+        expect(JSON.stringify(scopeJson)).not.toContain("Private 1");
+      }
     }
     await owner.query(
       "UPDATE account_platform.sessions SET revoked_at=clock_timestamp() WHERE id=$1",

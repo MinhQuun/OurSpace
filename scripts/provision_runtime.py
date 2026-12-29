@@ -388,7 +388,14 @@ app_internal.list_export_jobs(text),
     app_internal.list_backup_jobs(text),
     app_internal.create_backup_job(text,uuid,text),
     app_internal.list_restore_jobs(text),
-    app_internal.create_restore_job(text,uuid,text,uuid) TO ourspace_runtime;''', database)
+    app_internal.create_restore_job(text,uuid,text,uuid),
+    app_internal.read_storage_overview(text),
+    app_internal.download_export_job(text,uuid),
+    app_internal.approve_restore_job(text,uuid,uuid),
+    app_internal.list_restore_jobs_detailed(text),
+    app_internal.read_account_lifecycle_status(text),
+    app_internal.deactivate_my_account(text,text,uuid,boolean),
+    app_internal.request_account_deletion(text,text,uuid,boolean) TO ourspace_runtime;''', database)
     # Support both deployed profile command signatures during the avatar migration.
     # Resolve only this fixed allowlist; never grant all schema functions.
     sql("""DO $$ DECLARE signature text; target regprocedure; BEGIN
@@ -419,8 +426,10 @@ VALUES ('create',10,60),('inspect',30,60),('list',60,60),
 ('export_account_create',10,60),('export_account_download',30,60),
 ('media_share',20,60),('media_album_create',20,60),('media_album_list',60,60),('media_album_add',30,60),('media_album_remove',30,60),('media_album_update',30,60),
 ('media_preview',120,60),('media_variant_save',20,60),('media_variant_list',120,60),('media_variant_read',60,60),('media_variant_source_dimensions',30,60),('media_original_download',20,60),('media_storage_dashboard',60,60),('media_picker_list',120,60),('media_album_export_metadata',60,60),('media_export_request',10,60),('media_export_list',60,60),('media_register',30,60),('media_list',120,60),('media_upload_reuse',30,60),('media_upload_cancel',30,60),('media_upload_begin',30,60),('media_upload_status',120,60),('media_upload_bytes',30,60),
-('export_jobs_create',20,60),('export_jobs_list',60,60),
-('backup_jobs_create',20,60),('backup_jobs_list',60,60),('restore_jobs_create',20,60),('restore_jobs_list',60,60)
+('export_jobs_create',20,60),('export_jobs_list',60,60),('export_job_download',30,60),
+('backup_jobs_create',20,60),('backup_jobs_list',60,60),('restore_jobs_create',20,60),('restore_jobs_list',60,60),('restore_jobs_approve',20,60),
+('storage_overview',60,60),
+('account_lifecycle_read',60,60),('account_deactivate',5,60),('account_delete_request',5,60)
 ON CONFLICT(action) DO NOTHING;""", database)
     print('Local runtime login provisioned; explicit auth functions only, no table grants.')
 

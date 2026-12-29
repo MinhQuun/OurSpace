@@ -22,6 +22,15 @@ export type RestoreJob = {
   completed_at: string | null;
 };
 
+export type RestoreJobDetailed = RestoreJob & {
+  requested_by: string;
+  space_id: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  integrity_verified: boolean;
+  can_approve: boolean;
+};
+
 const uuid = (value: unknown): value is string =>
   typeof value === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
@@ -72,6 +81,30 @@ export class BackupService {
       [hash],
     );
     return result.rows;
+  }
+
+  async listRestoresDetailed(session: string): Promise<RestoreJobDetailed[]> {
+    const hash = digest(session);
+    const result = await this.db.query<RestoreJobDetailed>(
+      "SELECT id,scope,source_job_id,status,result_ref,created_at,completed_at,requested_by,space_id,approved_by,approved_at,integrity_verified,can_approve FROM app_internal.list_restore_jobs_detailed($1)",
+      [hash],
+    );
+    return result.rows;
+  }
+
+  async approveRestore(
+    session: string,
+    commandId: string,
+    restoreJobId: string,
+  ): Promise<string> {
+    const hash = digest(session);
+    if (!uuid(commandId) || !uuid(restoreJobId))
+      throw new AuthProviderError("invalid_input");
+    const result = await this.db.query<{ approve_restore_job: string }>(
+      "SELECT app_internal.approve_restore_job($1,$2,$3) AS approve_restore_job",
+      [hash, commandId, restoreJobId],
+    );
+    return result.rows[0]?.approve_restore_job;
   }
 
   async createRestore(

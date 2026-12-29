@@ -21,14 +21,19 @@ export async function runLocalRecovery({
   directory,
 }) {
   assert.ok(
-    moduleName === "m01" || moduleName === "m08" || moduleName === "m09",
+    moduleName === "m01" ||
+      moduleName === "m08" ||
+      moduleName === "m09" ||
+      moduleName === "m10",
   );
   const prefix =
     moduleName === "m01"
       ? "ourspace_recovery"
       : moduleName === "m09"
         ? "ourspace_m09_recovery"
-        : "ourspace_m08_recovery";
+        : moduleName === "m10"
+          ? "ourspace_m10_recovery"
+          : "ourspace_m08_recovery";
   const scope = `synthetic-${moduleName}-system-recovery`;
   const runId = randomBytes(8).toString("hex");
   const source = `${prefix}_source_${runId}`;

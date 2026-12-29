@@ -26,6 +26,8 @@ import { NotificationService } from "@/modules/account-platform/notifications/se
 import { TrashService } from "@/modules/account-platform/trash/service.server";
 import { ExportService } from "@/modules/account-platform/export/service.server";
 import { BackupService } from "@/modules/account-platform/backup/service.server";
+import { StorageOverviewService } from "@/modules/account-platform/storage/service.server";
+import { AccountLifecycleService } from "@/modules/account-platform/lifecycle/service.server";
 
 let instance:
   | {
@@ -45,6 +47,8 @@ let instance:
       trash: TrashService;
       export: ExportService;
       backup: BackupService;
+      storageOverview: StorageOverviewService;
+      accountLifecycle: AccountLifecycleService;
       media: MediaService;
       album: AlbumService;
       photobook: PhotobookService;
@@ -95,6 +99,8 @@ export function authRuntime() {
     trash: new TrashService(db),
     export: new ExportService(db),
     backup: new BackupService(db),
+    storageOverview: new StorageOverviewService(db),
+    accountLifecycle: new AccountLifecycleService(db, provider),
     media: new MediaService(db),
     album: new AlbumService(db),
     photobook: new PhotobookService(db),

@@ -19,6 +19,7 @@
     "test:m05:recovery": "node scripts/m05_recovery_drill.mjs",
     "test:m08:recovery": "node scripts/m08_recovery_drill.mjs",
     "test:m09:recovery": "node scripts/m09_recovery_drill.mjs",
+    "test:m10:recovery": "node scripts/m10_recovery_drill.mjs",
     "test:e2e": "playwright test",
     "test:m01:collaboration:poc": "node scripts/photobook_collaboration_poc.mjs",
     "test:auth-http": "playwright test --config playwright.auth.config.ts",
