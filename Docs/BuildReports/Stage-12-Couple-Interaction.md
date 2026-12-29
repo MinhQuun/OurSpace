@@ -11,6 +11,16 @@
 - **Kiểm tra `.github/workflows/quality.yml`:** Hiện có 3 job `postgres`, `application`, `verify`. Sẽ bổ sung `scripts/m09_interaction_integration.py` vào `postgres`, `npm run test:m09:recovery` và `scripts/m09_browser_tests.py` (desktop + mobile) vào `application` ở mốc tích hợp `12.06`.
 - **Kế hoạch các mốc:** `12.01` SQL core + resolver + modes + reactions → `12.02` Comments + replies 2 cấp + mentions + feed + search → `12.03` Notifications + Trash 30 ngày + history + export + backup/restore → `12.04` Shared UI `CI-01..15` + `/interactions` hub → `12.05` Nhúng `InteractionPanel` vào M01–M08 → `12.06` E2E `QA-01..25` desktop/mobile + Quality CI → `12.07` Review độc lập, sửa lỗi, Quality final gate & chốt `DONE`.
 
+## 12.01 · Lược đồ lõi, bộ phân giải nguồn M01–M08, chế độ tương tác và cảm xúc
+
+Source `60626ef7fe7a8797c1a55d8af375a1ff94a46451` · Đã push fast-forward và xác minh `git rev-parse HEAD` trùng `git ls-remote --heads origin master`.
+
+- `OS-CWGQ09`, `OS-1NMWCX` · Migrations `0406_m09_couple_interaction_core.sql`, `0407_m09_source_resolver_and_modes.sql`, `0408_m09_reactions.sql`.
+- Đủ 12 bảng trong schema `couple_interaction` (`ENABLE` + `FORCE ROW LEVEL SECURITY`, `REVOKE ALL FROM PUBLIC`), 6 loại cảm xúc bất biến (`love`, `adore`, `haha`, `touched`, `celebrate`, `special`), policy giới hạn tốc độ riêng `couple_interaction_read`/`couple_interaction_write`.
+- Đã kiểm tra bắt buộc `resources.kind = 'diary_entry'` cho M01 Diary và `outbox.source_id = v_event_id` tránh đụng khóa duy nhất khi A/B cùng thả cảm xúc revision 1.
+- Cổng kiểm tra local: `npm run lint` PASS (0 warning), `npm run typecheck` PASS, `npm test -- --maxWorkers=4` **70/70 tệp, 409/409 test PASS (11,24 s)**, `npm run test:requirements` **18/18 PASS (1,200 s)**, `python scripts/m09_interaction_integration.py` **4/4 PASS (37,722 s)** trên DB synthetic mới (đã chạy `provision_runtime.py`).
+- Tiếp theo: `12.02` (comments, replies 2 cấp, edit revisions, soft delete, mentions, activity feed, comment search).
+
 ## Quyết định còn cần PO
 
 - `OP-07` · `POLICY_BLOCKED` cho ngưỡng phút gộp reactions/mentions sau khi đã đọc, ngưỡng stale tự ẩn/hạ hiệu lực, kênh Push/Email (P1) và chính sách hiển thị lock screen. Stage 12 dùng gộp theo bản ghi chưa đọc `(recipient, target, actor)` và chống trùng theo `event_id` theo `DEC-07.A3`, không tự chốt số phút tùy tiện.

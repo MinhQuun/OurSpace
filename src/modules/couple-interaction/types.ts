@@ -111,3 +111,51 @@ export type PanelPayload = {
   comments?: CommentItem[];
   nextCursor?: { createdAt: string; id: string } | null;
 };
+
+export type MentionCandidate = {
+  accountId: string;
+  displayName: string;
+};
+
+export type ActivityFeedItem = {
+  id: string;
+  sourceModule: InteractionSourceModule;
+  targetType: string;
+  targetId: string;
+  safeLabel: string;
+  linkHref: string;
+  actorId: string;
+  actorLabel: string;
+  isSelf: boolean;
+  eventType: string;
+  commentId: string | null;
+  reactionType: ReactionTypeId | null;
+  snippet: string | null;
+  occurredAt: string;
+};
+
+export type ActivityFeedPayload = {
+  items: ActivityFeedItem[];
+  nextCursor: { occurredAt: string; id: string } | null;
+};
+
+export type SearchCommentItem = {
+  id: string;
+  sourceModule: InteractionSourceModule;
+  targetType: string;
+  targetId: string;
+  safeLabel: string;
+  linkHref: string;
+  authorId: string;
+  authorLabel: string;
+  snippet: string;
+  isEdited: boolean;
+  createdAt: string;
+};
+
+export type SearchCommentsPayload = {
+  items: SearchCommentItem[];
+  total: number;
+  facets: Record<string, number>;
+  nextCursor: { createdAt: string; id: string } | null;
+};

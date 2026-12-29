@@ -9,9 +9,18 @@ import {
   isInteractionMode,
   isReactionType,
   isUuid,
+  normalizeCommentBody,
   parseTargetRef,
 } from "./sanitize";
-import type { PanelPayload, ReactionSummary, TargetPolicyView } from "./types";
+import type {
+  ActivityFeedPayload,
+  CommentItem,
+  MentionCandidate,
+  PanelPayload,
+  ReactionSummary,
+  SearchCommentsPayload,
+  TargetPolicyView,
+} from "./types";
 
 function sessionDigest(session: string) {
   if (
@@ -102,10 +111,266 @@ export class CoupleInteractionService {
       "SELECT app_internal.m09_list_reactions($1,$2,$3,$4) AS summary",
       [h, target.sourceModule, target.targetType, target.targetId],
     );
+    const commentRows = await this.run<{
+      page: {
+        comments: CommentItem[];
+        nextCursor: { createdAt: string; id: string } | null;
+      };
+    }>(
+      "SELECT app_internal.m09_list_comments($1,$2,$3,$4,NULL,NULL,20) AS page",
+      [h, target.sourceModule, target.targetType, target.targetId],
+    );
     return {
       policy,
       reactions: reactionRows[0]?.summary ?? null,
+      comments: commentRows[0]?.page.comments ?? [],
+      nextCursor: commentRows[0]?.page.nextCursor ?? null,
     };
+  }
+
+  async listComments(session: string, query: URLSearchParams) {
+    const target = parseTargetRef(
+      query.get("sourceModule"),
+      query.get("targetType"),
+      query.get("targetId"),
+    );
+    if (!target) throw new AuthProviderError("invalid_input");
+    const cursorAt = query.get("cursorCreatedAt");
+    const cursorId = query.get("cursorId");
+    if ((cursorAt && !cursorId) || (!cursorAt && cursorId)) {
+      throw new AuthProviderError("invalid_input");
+    }
+    if (cursorId && !isUuid(cursorId)) {
+      throw new AuthProviderError("invalid_input");
+    }
+    if (cursorAt && !Number.isFinite(Date.parse(cursorAt))) {
+      throw new AuthProviderError("invalid_input");
+    }
+    const rawLimit = query.get("limit");
+    const limit =
+      rawLimit && /^[0-9]+$/.test(rawLimit)
+        ? Math.max(1, Math.min(Number(rawLimit), 100))
+        : 20;
+    const rows = await this.run<{
+      page: {
+        comments: CommentItem[];
+        nextCursor: { createdAt: string; id: string } | null;
+      };
+    }>(
+      "SELECT app_internal.m09_list_comments($1,$2,$3,$4,$5::timestamptz,$6::uuid,$7) AS page",
+      [
+        sessionDigest(session),
+        target.sourceModule,
+        target.targetType,
+        target.targetId,
+        cursorAt || null,
+        cursorId || null,
+        limit,
+      ],
+    );
+    return rows[0]?.page ?? { comments: [], nextCursor: null };
+  }
+
+  async mutateComment(session: string, input: unknown): Promise<CommentItem> {
+    const body = asRecord(input);
+    if (!isUuid(body.commandId)) throw new AuthProviderError("invalid_input");
+    const h = sessionDigest(session);
+
+    const parseMentions = (raw: unknown): string[] => {
+      if (raw == null) return [];
+      if (!Array.isArray(raw) || raw.length > 5) {
+        throw new AuthProviderError("invalid_input");
+      }
+      for (const item of raw) {
+        if (!isUuid(item)) throw new AuthProviderError("invalid_input");
+      }
+      return raw;
+    };
+
+    if (body.action === "create") {
+      const target = parseTargetRef(
+        body.sourceModule,
+        body.targetType,
+        body.targetId,
+      );
+      const text = normalizeCommentBody(body.body);
+      if (!target || !text) throw new AuthProviderError("invalid_input");
+      const replyTo = body.replyToCommentId ?? null;
+      if (replyTo !== null && !isUuid(replyTo)) {
+        throw new AuthProviderError("invalid_input");
+      }
+      const mentions = parseMentions(body.mentionedAccountIds);
+      const rows = await this.run<{ comment: CommentItem }>(
+        "SELECT app_internal.m09_create_comment($1,$2,$3,$4,$5,$6,$7::uuid,$8::uuid[]) AS comment",
+        [
+          h,
+          body.commandId,
+          target.sourceModule,
+          target.targetType,
+          target.targetId,
+          text,
+          replyTo,
+          mentions,
+        ],
+      );
+      return rows[0].comment;
+    }
+
+    if (body.action === "edit") {
+      const text = normalizeCommentBody(body.body);
+      if (
+        !isUuid(body.commentId) ||
+        !text ||
+        !Number.isSafeInteger(body.expectedVersion) ||
+        Number(body.expectedVersion) < 1
+      ) {
+        throw new AuthProviderError("invalid_input");
+      }
+      const mentions = parseMentions(body.mentionedAccountIds);
+      const rows = await this.run<{ comment: CommentItem }>(
+        "SELECT app_internal.m09_edit_comment($1,$2,$3,$4,$5,$6::uuid[]) AS comment",
+        [
+          h,
+          body.commandId,
+          body.commentId,
+          body.expectedVersion,
+          text,
+          mentions,
+        ],
+      );
+      return rows[0].comment;
+    }
+
+    if (body.action === "delete") {
+      if (
+        !isUuid(body.commentId) ||
+        !Number.isSafeInteger(body.expectedVersion) ||
+        Number(body.expectedVersion) < 1
+      ) {
+        throw new AuthProviderError("invalid_input");
+      }
+      const rows = await this.run<{ comment: CommentItem }>(
+        "SELECT app_internal.m09_delete_comment($1,$2,$3,$4) AS comment",
+        [h, body.commandId, body.commentId, body.expectedVersion],
+      );
+      return rows[0].comment;
+    }
+
+    throw new AuthProviderError("invalid_input");
+  }
+
+  async mentionCandidates(
+    session: string,
+    query: URLSearchParams,
+  ): Promise<MentionCandidate[]> {
+    const target = parseTargetRef(
+      query.get("sourceModule"),
+      query.get("targetType"),
+      query.get("targetId"),
+    );
+    if (!target) throw new AuthProviderError("invalid_input");
+    const rows = await this.run<{ candidates: MentionCandidate[] }>(
+      "SELECT app_internal.m09_mention_candidates($1,$2,$3,$4) AS candidates",
+      [
+        sessionDigest(session),
+        target.sourceModule,
+        target.targetType,
+        target.targetId,
+      ],
+    );
+    return rows[0]?.candidates ?? [];
+  }
+
+  async activityFeed(
+    session: string,
+    query: URLSearchParams,
+  ): Promise<ActivityFeedPayload> {
+    const mod = query.get("sourceModule");
+    if (mod && !/^M0[1-8]$/.test(mod)) {
+      throw new AuthProviderError("invalid_input");
+    }
+    const cursorAt = query.get("cursorOccurredAt");
+    const cursorId = query.get("cursorId");
+    if ((cursorAt && !cursorId) || (!cursorAt && cursorId)) {
+      throw new AuthProviderError("invalid_input");
+    }
+    if (cursorId && !isUuid(cursorId)) {
+      throw new AuthProviderError("invalid_input");
+    }
+    if (cursorAt && !Number.isFinite(Date.parse(cursorAt))) {
+      throw new AuthProviderError("invalid_input");
+    }
+    const rawLimit = query.get("limit");
+    const limit =
+      rawLimit && /^[0-9]+$/.test(rawLimit)
+        ? Math.max(1, Math.min(Number(rawLimit), 50))
+        : 20;
+    const rows = await this.run<{ feed: ActivityFeedPayload }>(
+      "SELECT app_internal.m09_activity_feed($1,$2::timestamptz,$3::uuid,$4,$5) AS feed",
+      [
+        sessionDigest(session),
+        cursorAt || null,
+        cursorId || null,
+        limit,
+        mod || null,
+      ],
+    );
+    return rows[0]?.feed ?? { items: [], nextCursor: null };
+  }
+
+  async searchComments(
+    session: string,
+    query: URLSearchParams,
+  ): Promise<SearchCommentsPayload> {
+    const q = query.get("q") ?? "";
+    if (q.length > 200) throw new AuthProviderError("invalid_input");
+    const mod = query.get("sourceModule");
+    if (mod && !/^M0[1-8]$/.test(mod)) {
+      throw new AuthProviderError("invalid_input");
+    }
+    const authorId = query.get("authorId");
+    if (authorId && !isUuid(authorId)) {
+      throw new AuthProviderError("invalid_input");
+    }
+    const dateFrom = query.get("dateFrom");
+    const dateTo = query.get("dateTo");
+    const isoDate = /^\d{4}-\d{2}-\d{2}$/;
+    if ((dateFrom && !isoDate.test(dateFrom)) || (dateTo && !isoDate.test(dateTo))) {
+      throw new AuthProviderError("invalid_input");
+    }
+    const cursorAt = query.get("cursorCreatedAt");
+    const cursorId = query.get("cursorId");
+    if ((cursorAt && !cursorId) || (!cursorAt && cursorId)) {
+      throw new AuthProviderError("invalid_input");
+    }
+    if (cursorId && !isUuid(cursorId)) {
+      throw new AuthProviderError("invalid_input");
+    }
+    if (cursorAt && !Number.isFinite(Date.parse(cursorAt))) {
+      throw new AuthProviderError("invalid_input");
+    }
+    const rawLimit = query.get("limit");
+    const limit =
+      rawLimit && /^[0-9]+$/.test(rawLimit)
+        ? Math.max(1, Math.min(Number(rawLimit), 50))
+        : 20;
+    const rows = await this.run<{ result: SearchCommentsPayload }>(
+      "SELECT app_internal.m09_search_comments($1,$2,$3,$4::uuid,$5::date,$6::date,$7::timestamptz,$8::uuid,$9) AS result",
+      [
+        sessionDigest(session),
+        q,
+        mod || null,
+        authorId || null,
+        dateFrom || null,
+        dateTo || null,
+        cursorAt || null,
+        cursorId || null,
+        limit,
+      ],
+    );
+    return (
+      rows[0]?.result ?? { items: [], total: 0, facets: {}, nextCursor: null }
+    );
   }
 
   async setReaction(session: string, input: unknown): Promise<ReactionSummary> {

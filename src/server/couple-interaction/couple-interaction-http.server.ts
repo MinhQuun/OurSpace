@@ -139,5 +139,75 @@ export function coupleInteractionHttpHandler(deps: {
         return failure(error);
       }
     },
+    async COMMENTS_GET(request: NextRequest) {
+      try {
+        const access = await authorize(request, false);
+        if ("response" in access) return access.response;
+        return json(
+          await deps.service.listComments(
+            access.session,
+            request.nextUrl.searchParams,
+          ),
+        );
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async COMMENTS_POST(request: NextRequest) {
+      try {
+        const access = await authorize(request, true);
+        if ("response" in access) return access.response;
+        const input = await readJsonBody(request);
+        const comment = await deps.service.mutateComment(access.session, input);
+        const isCreate =
+          input &&
+          typeof input === "object" &&
+          (input as { action?: unknown }).action === "create";
+        return json({ comment }, isCreate ? 201 : 200);
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async MENTIONS_GET(request: NextRequest) {
+      try {
+        const access = await authorize(request, false);
+        if ("response" in access) return access.response;
+        const candidates = await deps.service.mentionCandidates(
+          access.session,
+          request.nextUrl.searchParams,
+        );
+        return json({ candidates });
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async FEED_GET(request: NextRequest) {
+      try {
+        const access = await authorize(request, false);
+        if ("response" in access) return access.response;
+        return json(
+          await deps.service.activityFeed(
+            access.session,
+            request.nextUrl.searchParams,
+          ),
+        );
+      } catch (error) {
+        return failure(error);
+      }
+    },
+    async SEARCH_GET(request: NextRequest) {
+      try {
+        const access = await authorize(request, false);
+        if ("response" in access) return access.response;
+        return json(
+          await deps.service.searchComments(
+            access.session,
+            request.nextUrl.searchParams,
+          ),
+        );
+      } catch (error) {
+        return failure(error);
+      }
+    },
   };
 }
