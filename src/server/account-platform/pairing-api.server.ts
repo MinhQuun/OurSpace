@@ -128,8 +128,11 @@ export async function POST(request: NextRequest, context: Context) {
     const pairing = auth.pairing;
     if (action === "create") {
       if (input.confirmed !== true) throw new PairingError("invalid_input");
-      // Server-generated proposal; list/revoke remains available if response is lost.
-      return json(await pairing.create(session.token), 201);
+      const proposal =
+        input.id !== undefined || input.token !== undefined
+          ? { id: string(input, "id"), token: string(input, "token") }
+          : undefined;
+      return json(await pairing.create(session.token, proposal), 201);
     }
     const id = string(input, "id");
     const capability =

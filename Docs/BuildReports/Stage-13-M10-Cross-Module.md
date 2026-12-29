@@ -61,5 +61,48 @@ Các điểm PO còn cần chốt nếu mở rộng hành vi dưới đây đư�
   - Hồi quy DB sau bản sửa `0415` cuối (`task-404`): `m09_interaction_integration.py` **10/10 PASS (70,410 s)**; `m08_workspace_integration.py` (3 test: `moments_perspectives_collections_milestones`, `g_capsule_disconnect_boundary_and_closed_space`, `z_d35_pause_and_reconnect_requires_both_consents`) **3/3 PASS (51,671 s)**; `integration_db.py` (`m01_photobook_archive_trash_and_restore_lifecycle`, `m05_event_trash_restore_preserves_identity_and_future_reminders`, `m07_outstanding_and_frozen_cutoff`) **3/3 PASS (54,006 s)**.
   - Authenticated E2E `e2e/account-platform/identity/pairing-ui.spec.ts` (desktop + mobile) trên DB synthetic mới `ourspace_m10_1302_auth` (đã seed `app_internal.auth_verifier` không log secret, tự xóa DB sau khi chạy): **6/6 PASS (37,7 s)** (password, TOTP, recovery trên cả `Desktop Chrome` và `Pixel 7`).
 - **Lưu ý tồn dư nhỏ (không chặn):** `trash_calendar_event` chưa kiểm replay `command_receipts` trước khóa Frozen (fail-closed an toàn); kiểm thử nâng cấp DB thật có sẵn grant cũ trước khi chạy `0415` và deadlock đồng thời nhiều connection sẽ rà thêm ở gate cuối 13.09.
-- **Trạng thái push / Quality CI:** Đang chuẩn bị commit & push mốc **13.02**.
+- **Trạng thái push / Quality CI:** Commit `760aff826021eade03a96034d28fb2499bffff11` **PUSHED** (`git rev-parse HEAD` = `git ls-remote --heads origin master`). Không dispatch Quality CI cho mốc đơn lẻ theo quy tắc tối ưu tầng 1.
 - **Bước tiếp theo:** Mốc **13.03** (`OS-HJ4YMX` T05, `OS-K5FBQX` T06 — `REV-0107`).
+
+## 13.03 · Che tên Pairing khi hết hiệu lực, idempotent create, rate limit HMAC và ST-24
+
+- **Task:** `OS-HJ4YMX` (T05) và `OS-K5FBQX` (T06) = **`done`** (`6/15` task Stage 13 `done`; `OS-M82S63` T07 đang `in-progress`).
+- **Finding:** `REV-0107` = **`VERIFIED_FIXED`** (`Stage13 Security Reviewer` vòng 3 **`ACCEPT`**, 0 `CRITICAL`/`HIGH`/`MEDIUM` mở sau 2 vòng sửa `H1–H3`, `M1–M5`, `H-NEW-1`, `H-NEW-2`).
+- **Thay đổi chính:**
+  - Migration `db/migrations/0416_platform_pairing_privacy_and_security_activity.sql`:
+    - Che `display_name` (`NULL`) trong `inspect_pairing_invitation` / `list_pairing_invitations` khi lời mời `revoked`/`rejected`/`expired` hoặc Space `closed`/`archived` hoặc tài khoản không `active`; che `partner_name` trong `list_my_spaces` khi Space `closed`/`archived` hoặc đối tác không `active`.
+    - Rate limiting bằng hash HMAC-SHA-256 (`app_internal.auth_rate_policies`, `app_internal.auth_rate_buckets` có index `window_start`, `check`/`consume`/`reset_auth_rate_limit`, cột `notified` / `just_blocked` chống spam log, dọn TTL có giới hạn 100 dòng, `auth_ip = 500/900s`, `login_fail = 10/900s`, `mfa_fail = 10/900s`, `password_recovery = 5/900s`, `signup = 10/900s`, `password_prepare = 10/900s`, `password_complete = 10/900s`, `mfa_reauth = 10/900s`, `mfa_resume_removal = 10/900s`, `security_activity_list = 60/60s`). RLS forced, `REVOKE ALL FROM PUBLIC`, không cấp bảng trực tiếp cho `ourspace_runtime`.
+    - ST-24 (`account_platform.security_events`, `security_event_summary`, `record_my_security_event`, `list_my_security_activity`): strict allowlist 18 loại sự kiện, không có cột secret/payload tự do, cô lập tuyệt đối theo `session_actor`, ghép `app_internal.audit_events` (`module = 'M10'`).
+    - Ghi `security_events` nguyên tử trong cùng transaction DB cho `finish_credential_change` (`password_changed`), `finish_mfa_removal` (`mfa_removed`/`mfa_cancelled`), `revoke_session` (`session_revoked`), `revoke_other_sessions` (`other_sessions_revoked`), `issue_verified_session` (`login_succeeded`), và toàn bộ 6 hàm MFA (`begin_mfa_enrollment`, `record_mfa_factor`, `record_mfa_recovery`, `replace_mfa_recovery_receipt`, `cancel_pending_mfa`, `authorize_mfa_removal`).
+  - `scripts/provision_runtime.py`: thêm grant thực thi cho 5 hàm rate-limit & ST-24.
+  - `src/modules/account-platform/auth/security-activity.server.ts`, `session.server.ts` (`AuthSecondFactorError`), `src/server/account-platform/auth-runtime.server.ts`, `auth-api.server.ts`: HMAC-SHA-256 domain-separated (`fail-closed` ở production non-loopback), `sourceIpKey` mặc định `"local"` (chỉ tin header proxy khi `TRUSTED_PROXY=true`, đọc hop cuối bên phải), atomic `consumeRateLimit` trước provider call, header `Referrer-Policy: no-referrer`, không để lỗi ghi `mfa_failed` che `401`.
+  - ST-24 UI & API: `src/app/api/auth/security-activity/route.ts`, `src/modules/account-platform/features/account/security-activity/security-activity-panel.tsx`, `src/app/account/security-activity/page.tsx`, liên kết từ `src/app/account/page.tsx`.
+  - Idempotent Pairing Create: `src/modules/account-platform/pairing/service.server.ts`, `src/server/account-platform/pairing-api.server.ts` (nhận tùy chọn `{ id, token }` đã kiểm tra), `src/modules/account-platform/features/account/pairing/pairing-panel.tsx` (giữ proposal duy nhất trong `useRef` RAM, không dùng Web Storage).
+  - Kiểm thử mới: `scripts/integration_cases/m10_security_pairing.py` (3 test, nối vào `scripts/integration_db.py`) và `e2e/account-platform/identity/security-activity.spec.ts` (nối vào `playwright.auth.config.ts` desktop + mobile).
+- **Bằng chứng kiểm thử:**
+  - `npm run lint` PASS (0 warning), `npm run typecheck` PASS, `npm run build` **PASS (167 route, `1m 19s`)**.
+  - `M10SecurityPairingTests` (3/3) + MFA DB regressions (2/2): **5/5 PASS (60,402 s)**; hồi quy đầy đủ pairing/session/MFA trước vòng 3: **8/8 PASS (68,550 s)**.
+  - Authenticated E2E (`auth-http` 12, `mfa-ui` 2, `pairing-ui` 6, `recovery-ui` 10, `security-activity` 2) trên DB synthetic mới `ourspace_m10_1303_32pass` (đã seed `app_internal.auth_verifier`, tự xóa sau chạy): **32/32 PASS (2,3 m)**.
+- **Lưu ý nhỏ (không chặn):** `resetRateLimit("mfa_fail")` sau commit MFA chưa bọc `.catch`; `issue_verified_session` khi xoay session MFA có thể ghi thêm 1 dòng `login_succeeded`. Ghi nhận kiểm thêm ở gate 13.09 nếu cần.
+- **Trạng thái push / Quality CI:** Commit local `95a7b27dd0f4684919187cfb4dc9c82f16799250` — **`GIT_PUSH_BLOCKED`** (`fatal: unable to access 'https://github.com/MinhQuun/OurSpace.git/': Could not resolve host: github.com` sau 2 lần thử). Remote SHA xác minh gần nhất vẫn là `760aff826021eade03a96034d28fb2499bffff11`. Sẽ thử đẩy lại khi mạng/DNS phục hồi. Không dispatch Quality CI cho mốc đơn lẻ theo quy tắc tối ưu tầng 1.
+- **Bước tiếp theo:** Mốc **13.04** (`OS-M82S63` T07 — `REV-0108`, Privacy Center ST-11 & Effective Permission Inspector ST-12).
+
+## 13.04 · Privacy Center (ST-11) và Effective Permission Inspector (ST-12)
+
+- **Task:** `OS-M82S63` (T07) = **`done`** (`7/15` task Stage 13 `done`; `OS-MM1SG9` T08 và `OS-8YZ97W` T09 đang `in-progress`).
+- **Finding:** `REV-0108` = **`VERIFIED_FIXED`** (`Stage13 Privacy Reviewer` vòng 2 **`ACCEPT`**, 0 `CRITICAL`/`HIGH`/`MEDIUM` mở).
+- **Thay đổi chính:**
+  - Migration `db/migrations/0417_platform_privacy_center_and_effective_inspector.sql`: giữ nguyên `inspect_resource_access` / `list_owned_resource_grants` tương thích ngược; thêm:
+    - `inspect_effective_resource_access(text, uuid)` dùng `LEFT JOIN LATERAL` chọn `role` và `space_state` từ **cùng một hàng grant thắng** (ưu tiên `(s.state='active') DESC` rồi bậc role), `can_share` yêu cầu `access_mode = 'standard'`, `can_download`/`can_export` fail-closed `owner`, `requires_domain_policy` phủ `M01/M05/M06/M07/M08/M09`/conditional, `linked_resources_independent = true`, trả 0 dòng khi không có quyền/Secret.
+    - `list_owned_resource_grants_detailed(text, uuid)` trả đủ `grantee_id`, `recipient_id`, `recipient_name` (che `NULL` khi account không active hoặc Space `closed`/`archived`), `space_state`.
+    - `list_my_privacy_overview(text)` (`LIMIT 101` + `ORDER BY` tường minh + `has_more`), chỉ trả tài nguyên caller sở hữu đang chia sẻ across M01–M10.
+  - `scripts/provision_runtime.py`: cấp `EXECUTE` 3 hàm mới cho `ourspace_runtime`.
+  - `src/modules/account-platform/permissions/service.server.ts`, `src/app/api/permissions/effective/route.ts`, `src/app/api/permissions/privacy-overview/route.ts`: danh sách cột tường minh, rate limit, `sec-fetch-site`, `no-store`/`Vary: Cookie`/`nosniff`/`no-referrer`, từ chối query param lạ.
+  - `src/modules/account-platform/features/account/permissions/permission-panel.tsx` (ST-12) & `src/modules/account-platform/features/account/privacy/privacy-center-panel.tsx` + `src/app/account/privacy/page.tsx` (ST-11, liên kết từ `/account`): dùng `seqRef` + `AbortController` chống race sau revoke, sửa `grantee_id`/`recipient_id` (fallback nhãn trung tính thay UUID thô), xử lý `429`/lỗi/empty/hasMore, hiển thị ma trận quyền hiệu lực và chỉ báo độc lập tài nguyên liên kết.
+  - Kiểm thử mới: `scripts/integration_cases/m10_privacy_inspector.py` (1 test tổng hợp, nối vào `scripts/integration_db.py`) và `e2e/account-platform/permissions/privacy-center.spec.ts` (nối vào `playwright.auth.config.ts` desktop + mobile).
+- **Bằng chứng kiểm thử:**
+  - `npm run lint` PASS (0 warning), `npm run typecheck` PASS, `npm run build` **PASS (170 route, `1m 6s`)**.
+  - `M10PrivacyInspectorTests`: **1/1 PASS (13,589 s)** (gồm 2-Space `frozen` editor + `active` viewer trả đúng `viewer`/`active`/`can_edit=false`, `deleted_at`, `conditional` `can_share=false`, `can_export=false` cho non-owner, inactive masking, invalid token, `ourspace_runtime` denial).
+  - Authenticated E2E (`auth-http` Inspector 1, `permissions.spec.ts` 4, `privacy-center.spec.ts` 2) trên DB synthetic mới `ourspace_m10_1304_final` (tự xóa): **7/7 PASS (15,5 s)**.
+- **Trạng thái push / Quality CI:** Sẽ commit mốc **13.04** và thử đẩy lại `master` (gồm **13.03** `95a7b27d...` đang kẹt `GIT_PUSH_BLOCKED`).
+- **Bước tiếp theo:** Mốc **13.05** (`OS-MM1SG9` T08, `OS-8YZ97W` T09 — `REV-0109`, Profile/Media/Theme/Locale/A11y & real-data Home widgets).

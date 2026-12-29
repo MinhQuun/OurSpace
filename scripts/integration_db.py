@@ -22,6 +22,8 @@ from integration_cases.bucket_list import BucketListTests
 from integration_cases.budget_savings import BudgetSavingsTests
 from integration_cases.budget_savings_recovery import MoneyRecoveryTests
 from integration_cases.m10_lifecycle import M10LifecycleTests
+from integration_cases.m10_security_pairing import M10SecurityPairingTests
+from integration_cases.m10_privacy_inspector import M10PrivacyInspectorTests
 
 
 class MigrationIntegrationTests(

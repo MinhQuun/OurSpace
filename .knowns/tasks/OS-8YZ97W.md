@@ -1,14 +1,14 @@
 ---
 id: OS-8YZ97W
 title: Stage13.09 — M10 Cá nhân hóa Home với nguồn thật
-status: todo
+status: in-progress
 priority: high
 labels:
   - stage13
   - m10
   - p0
 createdAt: '2026-12-29T06:30:41.704Z'
-updatedAt: '2026-12-29T06:30:43.966Z'
+updatedAt: '2026-12-29T07:45:18.412Z'
 timeSpent: 0
 ---
 # Stage13.09 — M10 Cá nhân hóa Home với nguồn thật

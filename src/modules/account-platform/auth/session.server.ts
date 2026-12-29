@@ -4,6 +4,12 @@ import type { createDatabase } from "@/server/shared/database.server";
 import { AuthProvider, AuthProviderError } from "./provider.server";
 
 type Database = ReturnType<typeof createDatabase>;
+export class AuthSecondFactorError extends AuthProviderError {
+  constructor() {
+    super("denied");
+    this.name = "AuthSecondFactorError";
+  }
+}
 export type SecondFactor = {
   method: "totp" | "recovery";
   code: string;
@@ -46,25 +52,35 @@ export class SessionService {
     const identity = await this.provider.identity(providerSession.accessToken);
     if (identity.mfaRequired) {
       if (!secondFactor) throw new AuthProviderError("mfa_required");
-      if (secondFactor.method === "recovery") {
-        providerSession = await this.provider.verifyRecoveryCode(
-          providerSession.accessToken,
-          secondFactor.code,
-        );
-      } else {
-        const factorId = secondFactor.factorId ?? identity.totpFactorIds[0];
-        if (!factorId || !identity.totpFactorIds.includes(factorId))
-          throw new AuthProviderError("denied");
-        const challenge = await this.provider.challengeTotp(
-          providerSession.accessToken,
-          factorId,
-        );
-        providerSession = await this.provider.verifyTotp(
-          providerSession.accessToken,
-          factorId,
-          challenge,
-          secondFactor.code,
-        );
+      try {
+        if (secondFactor.method === "recovery") {
+          providerSession = await this.provider.verifyRecoveryCode(
+            providerSession.accessToken,
+            secondFactor.code,
+          );
+        } else {
+          const factorId = secondFactor.factorId ?? identity.totpFactorIds[0];
+          if (!factorId || !identity.totpFactorIds.includes(factorId))
+            throw new AuthSecondFactorError();
+          const challenge = await this.provider.challengeTotp(
+            providerSession.accessToken,
+            factorId,
+          );
+          providerSession = await this.provider.verifyTotp(
+            providerSession.accessToken,
+            factorId,
+            challenge,
+            secondFactor.code,
+          );
+        }
+      } catch (error) {
+        if (
+          error instanceof AuthSecondFactorError ||
+          (error instanceof AuthProviderError && error.kind === "denied")
+        ) {
+          throw new AuthSecondFactorError();
+        }
+        throw error;
       }
     }
     const expiresAt = new Date(startedAt + providerSession.expiresIn * 1000);

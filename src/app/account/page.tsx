@@ -11,6 +11,7 @@ export default function AccountPage() {
       <Link href="/account/couple">Hồ sơ chung</Link>
       <Link href="/account/partner">Hồ sơ Partner</Link>
       <Link href="/account/profile-sharing">Chia sẻ hồ sơ cá nhân</Link>
+      <Link href="/account/privacy">Trung tâm quyền riêng tư</Link>
       <Link href="/account/settings">Cài đặt hiển thị</Link>
       <Link href="/account/notifications">Thông báo</Link>
       <Link href="/account/trash">Thùng rác</Link>
@@ -20,6 +21,7 @@ export default function AccountPage() {
       <Link href="/account/pairing">Ghép đôi</Link>
       <Link href="/account/reset">Quên mật khẩu?</Link>
       <Link href="/account/security">Cài đặt xác thực hai bước</Link>
+      <Link href="/account/security-activity">Hoạt động bảo mật</Link>
     </main>
   );
 }

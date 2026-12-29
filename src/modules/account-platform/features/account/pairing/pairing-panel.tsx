@@ -28,6 +28,18 @@ const labels: Record<string, string> = {
   expired: "Đã hết hạn",
 };
 class RequestLimitError extends Error {}
+class PermanentPairingError extends Error {}
+function makeCreateProposal() {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  const token = btoa(binary)
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
+  return { id: crypto.randomUUID(), token };
+}
 function checkRequestLimit(response: Response) {
   if (response.status !== 429) return;
   const seconds = Number(response.headers.get("Retry-After"));
@@ -44,6 +56,10 @@ async function post(action: string, data: object) {
     body: JSON.stringify(data),
   });
   checkRequestLimit(response);
+  if (response.status === 400 || response.status === 403 || response.status === 409)
+    throw new PermanentPairingError(
+      "Không thể thực hiện. Hãy làm mới trạng thái; lời mời có thể hết hạn, bị thu hồi hoặc tài khoản chưa đủ điều kiện.",
+    );
   if (!response.ok)
     throw new Error(
       "Không thể thực hiện. Hãy làm mới trạng thái; lời mời có thể hết hạn, bị thu hồi hoặc tài khoản chưa đủ điều kiện.",
@@ -53,6 +69,7 @@ async function post(action: string, data: object) {
 export default function PairingPanel() {
   const { formatDateTime } = usePreferences();
   const capability = useRef<{ id: string; token: string } | null>(null);
+  const createProposal = useRef<{ id: string; token: string } | null>(null);
   const commands = useRef(new Map<string, string>());
   const [actor, setActor] = useState("");
   const [items, setItems] = useState<Invite[]>([]);
@@ -128,7 +145,23 @@ export default function PairingPanel() {
         return;
       }
       if (action === "create") {
-        const result = await post("create", { confirmed: true });
+        // Keep proposal strictly in memory so retrying a lost ACK replays idempotently.
+        if (!createProposal.current)
+          createProposal.current = makeCreateProposal();
+        let result;
+        try {
+          result = await post("create", {
+            confirmed: true,
+            id: createProposal.current.id,
+            token: createProposal.current.token,
+          });
+        } catch (error) {
+          if (error instanceof PermanentPairingError) {
+            createProposal.current = null;
+          }
+          throw error;
+        }
+        createProposal.current = null;
         const hash = new URLSearchParams({
           id: result.id,
           token: result.token,

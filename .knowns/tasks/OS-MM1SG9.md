@@ -1,14 +1,14 @@
 ---
 id: OS-MM1SG9
 title: Stage13.08 — M10 Hồ sơ, giao diện, múi giờ và trợ năng
-status: todo
+status: in-progress
 priority: high
 labels:
   - stage13
   - m10
   - p0
 createdAt: '2026-12-29T06:30:36.591Z'
-updatedAt: '2026-12-29T06:30:39.405Z'
+updatedAt: '2026-12-29T07:45:18.118Z'
 timeSpent: 0
 ---
 # Stage13.08 — M10 Hồ sơ, giao diện, múi giờ và trợ năng

@@ -10,9 +10,9 @@ Nguồn chuẩn là BRD M10 và Approved Policy Supplement trong [Master Spec](.
 | T02 | OS-Z0TRAG | 07 | M01–09 | 0073,0299,0337,0347,0355,0402,0412,0414 | trash/restore | TrashPanel | trip_trash_manifest_valid, trigger domain | platform.py, bucket_list.py, travel_planner_recovery.py | **ĐẠT (13.01, `REV-0100` `VERIFIED_FIXED`)** |
 | T03 | OS-259526 | 09 | M01–10 | 0031,0034,0039,0373,0377,0407–13,0415 | spaces/{disconnect,finalize}, pairing/confirm | SpacePanel | D35, finalize_expired_space, khóa Frozen M01/M05/M08/M09 | m10_lifecycle.py, m08/m09, pairing-ui.spec.ts | **ĐẠT (13.02, `REV-0102/0103` `VERIFIED_FIXED`, `REV-0110` Space `ACCEPT`)** |
 | T04 | OS-V5T57E | 09 | M07,10 | 0360,0363,0367,0415 | spaces/{disconnect,finalize} | SpacePanel, M07 | compute_balances_for_space, M07-NEW-05 | m10_lifecycle.py, budget_savings.py | **ĐẠT (13.02, `REV-0104` `VERIFIED_FIXED`)** |
-| T05 | OS-HJ4YMX | 01 | M10 | 0029–32 | pairing/{create,accept,confirm,revoke} | PairingPanel | hạn mời | account_platform.py, platform.py, pairing-ui.spec.ts | retry ACK |
-| T06 | OS-K5FBQX | 02 | M10 | 0002,0008 | auth/{login,sessions,mfa-verify,password-complete} | AccountForm, SessionPanel, ResetForm, security/settings | Auth | auth-http.spec.ts, mfa-ui.spec.ts, auth-provider.test.ts | audit và giới hạn |
-| T07 | OS-M82S63 | 03 | M01–10 | 0046,0367,0413 | permissions/{inspect,grants} | PermissionPanel | ACL từng nguồn | permissions.spec.ts, platform.py | field, link, hành động |
+| T05 | OS-HJ4YMX | 01 | M10 | 0029–32,0416 | pairing/{create,accept,confirm,revoke} | PairingPanel | hạn mời, che tên, idempotent create | m10_security_pairing.py, pairing-ui.spec.ts | **ĐẠT (13.03, `REV-0107` `VERIFIED_FIXED`)** |
+| T06 | OS-K5FBQX | 02 | M10 | 0002,0008,0416 | auth/{login,sessions,mfa-*,password-*,security-activity} | AccountForm, SessionPanel, ResetForm, security/settings, SecurityActivityPanel | HMAC rate limit, transactional security_events | m10_security_pairing.py, auth-http/mfa/recovery/security-activity | **ĐẠT (13.03, `REV-0107` `VERIFIED_FIXED`)** |
+| T07 | OS-M82S63 | 03 | M01–10 | 0046,0367,0413,0417 | permissions/{inspect,effective,grants,privacy-overview} | PrivacyCenterPanel, PermissionPanel | ACL từng nguồn, lateral grant | m10_privacy_inspector.py, permissions/privacy-center.spec.ts | **ĐẠT (13.04, `REV-0108` `VERIFIED_FIXED`)** |
 | T08 | OS-MM1SG9 | 04 | M02,05,10 | 0057, profile/preferences | profile/{partner,couple,preferences} | ProfilePanel, CouplePanel, PreferencesPanel | không | account_platform.py, preferences.spec.ts, couple-profile.spec.ts | avatar và bìa |
 | T09 | OS-8YZ97W | 05 | M01–10 | thiếu widget | profile/preferences | SignedInHome | không | preferences.spec.ts, thiếu widget | khối Home |
 | T10 | OS-QPGKAQ | 06 | M01–10 | 0071,0395,0411 | notifications/{list,read,hide,count} | NotificationsPanel | m09_dispatch_notifications | platform.py, m09_interaction_integration.py | producer và ACL |
@@ -26,9 +26,9 @@ Nguồn chuẩn là BRD M10 và Approved Policy Supplement trong [Master Spec](.
 
 | Mã | Nội dung | T | B | Đối chiếu |
 |---|---|---|---|---|
-| P0-M10-01 | 2 Accounts & Pairing | T05 | THIẾU / CHỜ | T06 |
-| P0-M10-02 | Security sessions/MFA | T06 | THIẾU / CHỜ | T14 |
-| P0-M10-03 | Permissions/Inspector | T07 | THIẾU / CHỜ | T03 |
+| P0-M10-01 | 2 Accounts & Pairing | T05 | PASS (13.03) | `0416` + `m10_security_pairing.py` + E2E `pairing-ui` 6/6 + `auth-http` pairing |
+| P0-M10-02 | Security sessions/MFA | T06 | PASS (13.03) | `0416` + `SecurityActivityPanel` + E2E 32/32 + `Stage13 Security Reviewer` `ACCEPT` |
+| P0-M10-03 | Permissions/Inspector | T07 | PASS (13.04) | `0417` + ST-11/ST-12 + `M10PrivacyInspectorTests` + E2E 7/7 + `Stage13 Privacy Reviewer` `ACCEPT` |
 | P0-M10-04 | Profile/theme/locale | T08 | THIẾU / CHỜ | T07 |
 | P0-M10-05 | Home customization | T09 | THIẾU / CHỜ | T07 |
 | P0-M10-06 | Notification Center | T10 | THIẾU / CHỜ | T11 |
@@ -41,24 +41,24 @@ Nguồn chuẩn là BRD M10 và Approved Policy Supplement trong [Master Spec](.
 
 | Mã | Nội dung | T | B | Đối chiếu |
 |---|---|---|---|---|
-| D01 | Hai User Accounts độc lập và một Couple Space; không chia sẻ mật khẩu. | T05 | THIẾU / CHỜ | ST-05, ST-06 · BR-M10-01–10 · UC-M10-01–05 · AC-M10-01–12 |
-| D02 | Mỗi User tối đa một Couple Space Active trong V1.0. | T05 | THIẾU / CHỜ | ST-05, ST-06 · BR-M10-01–10 · UC-M10-01–05 · AC-M10-01–12 |
-| D03 | Có thể dùng chức năng cá nhân trước khi Pairing; nội dung cũ vẫn Private sau Pairing. | T05 | THIẾU / CHỜ | ST-05, ST-06 · BR-M10-01–10 · UC-M10-01–05 · AC-M10-01–12 |
-| D04 | Pairing Invitation bằng link/mã ngẫu nhiên; mặc định hết hạn sau 48 giờ; thu hồi được. | T05 | THIẾU / CHỜ | ST-05, ST-06 · BR-M10-01–10 · UC-M10-01–05 · AC-M10-01–12 |
-| D05 | Pairing cần cả hai xác nhận và kiểm tra đúng danh tính người ghép đôi. | T05 | THIẾU / CHỜ | ST-05, ST-06 · BR-M10-01–10 · UC-M10-01–05 · AC-M10-01–12 |
-| D06 | Hai thành viên bình đẳng; không có super-admin của Space được đọc toàn bộ Private. | T05 | THIẾU / CHỜ | ST-05, ST-06 · BR-M10-01–10 · UC-M10-01–05 · AC-M10-01–12 |
+| D01 | Hai User Accounts độc lập và một Couple Space; không chia sẻ mật khẩu. | T05 | PASS (13.03) | `0416` + `pairing-ui.spec.ts` 6/6 |
+| D02 | Mỗi User tối đa một Couple Space Active trong V1.0. | T05 | PASS (13.03) | `m10_security_pairing.py` + `auth-http.spec.ts` |
+| D03 | Có thể dùng chức năng cá nhân trước khi Pairing; nội dung cũ vẫn Private sau Pairing. | T05 | PASS (13.03) | `pairing-ui.spec.ts` + `platform.py` |
+| D04 | Pairing Invitation bằng link/mã ngẫu nhiên; mặc định hết hạn sau 48 giờ; thu hồi được. | T05 | PASS (13.03) | `0416` + `m10_security_pairing.py` (masking revoked/rejected/expired) |
+| D05 | Pairing cần cả hai xác nhận và kiểm tra đúng danh tính người ghép đôi. | T05 | PASS (13.03) | `pairing-ui.spec.ts` 6/6 + `auth-http.spec.ts` |
+| D06 | Hai thành viên bình đẳng; không có super-admin của Space được đọc toàn bộ Private. | T05 | PASS (13.03) | `m10_security_pairing.py` + `auth-http.spec.ts` |
 | D07 | My Profile: Display Name bắt buộc; Avatar, Nickname, Birthday, Bio tùy chọn. | T08 | THIẾU / CHỜ | ST-02–04 · BR-M10-11–18 · UC-M10-06–07 · AC-M10-13–16 |
 | D08 | Couple Profile: hai người chỉnh những trường chung được phép, có lịch sử và xử lý xung đột. | T08 | THIẾU / CHỜ | ST-02–04 · BR-M10-11–18 · UC-M10-06–07 · AC-M10-13–16 |
-| D09 | P0: email/mật khẩu/xác minh email; OAuth Google/Apple ở P1. | T06 | THIẾU / CHỜ | ST-07–10, ST-24 · BR-M10-19–33 · UC-M10-08–11 · AC-M10-17–27 |
-| D10 | MFA TOTP tùy chọn P0, có quy trình mã khôi phục an toàn. | T06 | THIẾU / CHỜ | ST-07–10, ST-24 · BR-M10-19–33 · UC-M10-08–11 · AC-M10-17–27 |
-| D11 | Xem Sessions; thu hồi phiên hoặc đăng xuất các thiết bị khác. | T06 | THIẾU / CHỜ | ST-07–10, ST-24 · BR-M10-19–33 · UC-M10-08–11 · AC-M10-17–27 |
-| D12 | Khôi phục tài khoản có xác thực; Partner không thể chiếm quyền tài khoản còn lại. | T06 | THIẾU / CHỜ | ST-07–10, ST-24 · BR-M10-19–33 · UC-M10-08–11 · AC-M10-17–27 |
-| D13 | Private mặc định cho mọi phân hệ; Shared chỉ khi có hành động rõ ràng. | T07 | THIẾU / CHỜ | ST-11–12 · BR-M10-34–48 · UC-M10-12–13 · AC-M10-28–43 |
-| D14 | Các năng lực Owner/Editor/Contributor/Commenter/Viewer theo từng nội dung và quy tắc phân hệ. | T07 | THIẾU / CHỜ | ST-11–12 · BR-M10-34–48 · UC-M10-12–13 · AC-M10-28–43 |
-| D15 | Quyền tài nguyên liên kết độc lập; quyền cha không tự mở đối tượng Private. | T07 | THIẾU / CHỜ | ST-11–12 · BR-M10-34–48 · UC-M10-12–13 · AC-M10-28–43 |
-| D16 | Có Permission Inspector hiển thị effective access ngay P0. | T07 | THIẾU / CHỜ | ST-11–12 · BR-M10-34–48 · UC-M10-12–13 · AC-M10-28–43 |
-| D17 | Conditional Access phục vụ M08 Secret/Recipient/Scheduled Reveal và các trạng thái nguồn. | T07 | THIẾU / CHỜ | ST-11–12 · BR-M10-34–48 · UC-M10-12–13 · AC-M10-28–43 |
-| D18 | RSVP, Approval, Seal, Completion... không tự suy ra từ Editor/Owner chung. | T07 | THIẾU / CHỜ | ST-11–12 · BR-M10-34–48 · UC-M10-12–13 · AC-M10-28–43 |
+| D09 | P0: email/mật khẩu/xác minh email; OAuth Google/Apple ở P1. | T06 | PASS (13.03) | E2E 32/32 (`auth-http`, `recovery-ui`, `mfa-ui`) |
+| D10 | MFA TOTP tùy chọn P0, có quy trình mã khôi phục an toàn. | T06 | PASS (13.03) | `0416` + `mfa-ui.spec.ts` 2/2 + `auth-http.spec.ts` |
+| D11 | Xem Sessions; thu hồi phiên hoặc đăng xuất các thiết bị khác. | T06 | PASS (13.03) | `0416` transactional `session_revoked` + `auth-http.spec.ts` |
+| D12 | Khôi phục tài khoản có xác thực; Partner không thể chiếm quyền tài khoản còn lại. | T06 | PASS (13.03) | `recovery-ui.spec.ts` 10/10 + `0416` `finish_credential_change` |
+| D13 | Private mặc định cho mọi phân hệ; Shared chỉ khi có hành động rõ ràng. | T07 | PASS (13.04) | `0417` + ST-11 `/account/privacy` + `M10PrivacyInspectorTests` |
+| D14 | Các năng lực Owner/Editor/Contributor/Commenter/Viewer theo từng nội dung và quy tắc phân hệ. | T07 | PASS (13.04) | `inspect_effective_resource_access` lateral grant + E2E 7/7 |
+| D15 | Quyền tài nguyên liên kết độc lập; quyền cha không tự mở đối tượng Private. | T07 | PASS (13.04) | `linked_resources_independent=true` + QA-10 test |
+| D16 | Có Permission Inspector hiển thị effective access ngay P0. | T07 | PASS (13.04) | ST-12 `PermissionPanel` + `/api/permissions/effective` + E2E 7/7 |
+| D17 | Conditional Access phục vụ M08 Secret/Recipient/Scheduled Reveal và các trạng thái nguồn. | T07 | PASS (13.04) | `0417` conditional returns 0 rows/false base view |
+| D18 | RSVP, Approval, Seal, Completion... không tự suy ra từ Editor/Owner chung. | T07 | PASS (13.04) | `requires_domain_policy=true` for M01/M05–09/conditional |
 | D19 | Light, Dark và System Theme thuộc P0. | T08 | THIẾU / CHỜ | ST-13–15, ST-01 · BR-M10-49–58 · UC-M10-14–16 · AC-M10-44–54 |
 | D20 | Couple Theme có tên, ảnh bìa, màu nhấn và trang trí cơ bản. | T08 | THIẾU / CHỜ | ST-13–15, ST-01 · BR-M10-49–58 · UC-M10-14–16 · AC-M10-44–54 |
 | D21 | Scrapbook chuyên sâu giới hạn trong M01; không áp dụng mặc định toàn ứng dụng. | T08 | THIẾU / CHỜ | ST-13–15, ST-01 · BR-M10-49–58 · UC-M10-14–16 · AC-M10-44–54 |
@@ -79,7 +79,7 @@ Nguồn chuẩn là BRD M10 và Approved Policy Supplement trong [Master Spec](.
 | D36 | Delete Account yêu cầu xác thực tăng cường, không cascade xóa dữ liệu hợp lệ của Partner. | T14 | THIẾU / CHỜ | ST-22–23 · BR-M10-85–95 · UC-M10-22–24 · AC-M10-79–89 |
 | D37 | Reconnect cần cả hai đồng ý; không tự mở lại quyền/đường dẫn/notification cũ. | T03 | PASS (13.02) | ST-22 · `0415` + `M10LifecycleTests` 4/4 + `m08` `z_d35` PASS |
 | D38 | Capsule Sealed là product-level access control; không tự quảng cáo mã hóa đầu cuối. | T07 | THIẾU / CHỜ | ST-12, ST-19–23 · BR-M10-45, 75, 79, 90 · UC-M10-13, 19, 22 · AC-M10-39, 69, 73, 84 |
-| D39 | Security Activity/Audit ghi sự kiện quan trọng, không lưu thông tin xác thực bí mật. | T06 | THIẾU / CHỜ | ST-24 · BR-M10-10, 30–31, 47, 95 · UC-M10-08–11, 23 · AC-M10-26–27 |
+| D39 | Security Activity/Audit ghi sự kiện quan trọng, không lưu thông tin xác thực bí mật. | T06 | PASS (13.03) | ST-24 `/account/security-activity` + `0416` + `security-activity.spec.ts` 2/2 |
 | D40 | Mọi P0 đầy đủ trên desktop/mobile. | T15 | THIẾU / CHỜ | ST-01–24 · All BR-M10 · All UC-M10 · AC-M10-90 |
 
 ## Thực thể
@@ -129,14 +129,14 @@ Nguồn chuẩn là BRD M10 và Approved Policy Supplement trong [Master Spec](.
 | ST-02 | My Profile | T08 | THIẾU / CHỜ | /account · ProfilePanel · L/E/F/D/R và desktop/mobile chưa kiểm |
 | ST-03 | Partner Profile | T08 | THIẾU / CHỜ | /account/partner · PartnerPanel · L/E/F/D/R và desktop/mobile chưa kiểm |
 | ST-04 | Couple Space Profile | T08 | THIẾU / CHỜ | /account/couple · CouplePanel · L/E/F/D/R và desktop/mobile chưa kiểm |
-| ST-05 | Invite Partner | T05 | THIẾU / CHỜ | /account/pairing · PairingPanel · L/E/F/D/R và desktop/mobile chưa kiểm |
-| ST-06 | Pairing Confirmation | T05 | THIẾU / CHỜ | /account/pairing · PairingPanel · L/E/F/D/R và desktop/mobile chưa kiểm |
-| ST-07 | Account & Login | T06 | THIẾU / CHỜ | /account · AccountForm · L/E/F/D/R và desktop/mobile chưa kiểm |
-| ST-08 | Account Recovery | T06 | THIẾU / CHỜ | /account/reset · ResetForm · L/E/F/D/R và desktop/mobile chưa kiểm |
-| ST-09 | Active Sessions | T06 | THIẾU / CHỜ | /account · SessionPanel · L/E/F/D/R và desktop/mobile chưa kiểm |
-| ST-10 | MFA Settings | T06 | THIẾU / CHỜ | /account/security · settings · L/E/F/D/R và desktop/mobile chưa kiểm |
-| ST-11 | Privacy Center | T07 | THIẾU / CHỜ | /account/profile-sharing · SharingPanel, thiếu tổng hợp · L/E/F/D/R và desktop/mobile chưa kiểm |
-| ST-12 | Permission Inspector | T07 | THIẾU / CHỜ | PermissionPanel trong đối tượng · L/E/F/D/R và desktop/mobile chưa kiểm |
+| ST-05 | Invite Partner | T05 | PASS (13.03) | /account/pairing · PairingPanel · idempotent `useRef`, che tên sau hủy/hết hạn, `pairing-ui.spec.ts` 6/6 |
+| ST-06 | Pairing Confirmation | T05 | PASS (13.03) | /account/pairing · PairingPanel · dual consent, `pairing-ui.spec.ts` 6/6 desktop/mobile |
+| ST-07 | Account & Login | T06 | PASS (13.03) | /account · AccountForm · HMAC rate limit + `auth_ip`, E2E 32/32 |
+| ST-08 | Account Recovery | T06 | PASS (13.03) | /account/reset · ResetForm · `recovery-ui.spec.ts` 10/10 |
+| ST-09 | Active Sessions | T06 | PASS (13.03) | /account · SessionPanel · transactional `session_revoked`, `auth-http.spec.ts` |
+| ST-10 | MFA Settings | T06 | PASS (13.03) | /account/security · settings · transactional 6 MFA funcs, `mfa-ui.spec.ts` 2/2 |
+| ST-11 | Privacy Center | T07 | PASS (13.04) | /account/privacy · PrivacyCenterPanel · `list_my_privacy_overview` + `hasMore`, `privacy-center.spec.ts` 2/2 |
+| ST-12 | Permission Inspector | T07 | PASS (13.04) | /account/permissions/[id] · PermissionPanel · effective matrix, abort/seqRef, `permissions.spec.ts` 4/4 |
 | ST-13 | Appearance & Theme | T08 | THIẾU / CHỜ | /account/settings · PreferencesPanel · L/E/F/D/R và desktop/mobile chưa kiểm |
 | ST-14 | Language & Regional | T08 | THIẾU / CHỜ | /account/settings · PreferencesPanel · L/E/F/D/R và desktop/mobile chưa kiểm |
 | ST-15 | Accessibility Preferences | T08 | THIẾU / CHỜ | /account/settings · PreferencesPanel · L/E/F/D/R và desktop/mobile chưa kiểm |
@@ -148,7 +148,7 @@ Nguồn chuẩn là BRD M10 và Approved Policy Supplement trong [Master Spec](.
 | ST-21 | Trash Center | T01 | PASS (13.01) | /account/trash · TrashPanel · L/E/F/D/R và desktop/mobile PASS (`library.spec.ts`, `recovery.spec.ts`, `0414`) |
 | ST-22 | Couple Space Disconnect | T03 | PASS (13.02) | /account/spaces · SpacePanel · §14.6 copy, 9 groups, `finalize_expired_space`, `pairing-ui.spec.ts` 6/6 desktop/mobile |
 | ST-23 | Deactivate / Delete Account | T14 | THIẾU / CHỜ | thiếu route và component · L/E/F/D/R và desktop/mobile chưa kiểm |
-| ST-24 | Security & Audit Activity | T06 | THIẾU / CHỜ | thiếu route và component · L/E/F/D/R và desktop/mobile chưa kiểm |
+| ST-24 | Security & Audit Activity | T06 | PASS (13.03) | /account/security-activity · SecurityActivityPanel · redacted allowlist, `security-activity.spec.ts` 2/2 desktop/mobile |
 
 L/E/F/D/R lần lượt là tải, rỗng, lỗi, từ chối và thử lại. ST-01..24 kiểm session hiện tại, owner với thao tác cá nhân, membership và ACL nguồn cho thao tác chung.
 
@@ -596,8 +596,8 @@ Kết luận cần sửa. Đây là review tĩnh, chưa thay thế test. Mỗi n
 | REV-0104 | review_lifecycle | HIGH | T04 | 0360/0363/0415: `compute_balances_for_space`, settlement theo `s.space_id`, `M07-NEW-05` lock order, `legacySpaceBalances`, revoke `read_budget_savings_0363`. AC83 (`Stage13 Lifecycle Reviewer` **`ACCEPT`**) | **VERIFIED_FIXED** |
 | REV-0105 | review_lifecycle | HIGH | T10 | 0071 read_all có thể đếm cả nguồn revoked, 0411 chưa khớp module. Thiếu producer, deep link và xóa preview lỗi. AC55–66 | OPEN |
 | REV-0106 | review_lifecycle | HIGH | T11 | 0291/0323/0357/0394 bỏ/ẩn record quiet, 0383/0386 bỏ qua preference, 0071 thiếu validate boolean, nguy cơ rollback. AC59–62 | OPEN |
-| REV-0107 | review_security | HIGH | T05–06 | 0032/0039 hiển thị tên sau hết quyền, PairingPanel retry tạo mới, thiếu kiểm rate limit và ST-24. AC04/10/19/26/27 | OPEN |
-| REV-0108 | review_security | HIGH | T07 | 0046 thiếu quyền hiệu lực, PermissionPanel đọc sai grantee_id. AC32/43 | OPEN |
+| REV-0107 | review_security | HIGH | T05–06 | `0416`: che tên `inspect`/`list_my_spaces`, idempotent create (`useRef`), HMAC rate limits + `TRUSTED_PROXY`, transactional `security_events`, ST-24 `/account/security-activity`. (`Stage13 Security Reviewer` vòng 3 **`ACCEPT`**, 32/32 E2E) | **VERIFIED_FIXED** |
+| REV-0108 | review_security | HIGH | T07 | `0417`: `inspect_effective_resource_access` lateral grant, `can_share`/`can_export` chặt, `list_my_privacy_overview` + `hasMore`, sửa `grantee_id`/`recipient_id`, `AbortController`/`seqRef` (`Stage13 Privacy Reviewer` **`ACCEPT`**, E2E 7/7) | **VERIFIED_FIXED** |
 | REV-0109 | review_security | HIGH | T08–09 | ProfilePanel, CouplePanel thiếu media, Anniversary, SignedInHome thiếu tùy chọn. AC14/48/54 | OPEN |
 | REV-0110 | review_security | HIGH | T03/14 | Phần Space (`finalize_expired_space` + SpacePanel §14.6): **`ACCEPT`** (13.02). Còn mở phần Account **ST-23** ở T14 (mốc 13.08). AC79–89 | OPEN (chỉ ST-23) |
 | REV-0111 | review_security | HIGH | T15 | playwright.auth.config.ts và Quality chỉ dùng Chromium. AC90, QA31 | OPEN |

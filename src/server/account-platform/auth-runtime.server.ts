@@ -20,6 +20,7 @@ import { SessionService } from "@/modules/account-platform/auth/session.server";
 import { MfaService } from "@/modules/account-platform/auth/mfa.server";
 
 import { RecoveryService } from "@/modules/account-platform/auth/recovery.server";
+import { SecurityActivityService } from "@/modules/account-platform/auth/security-activity.server";
 import { NotificationService } from "@/modules/account-platform/notifications/service.server";
 import { TrashService } from "@/modules/account-platform/trash/service.server";
 import { ExportService } from "@/modules/account-platform/export/service.server";
@@ -33,6 +34,7 @@ let instance:
       sessions: SessionService;
       mfa: MfaService;
       recovery: RecoveryService;
+      security: SecurityActivityService;
       pairing: PairingService;
       spaces: SpaceService;
       permissions: PermissionService;
@@ -81,6 +83,7 @@ export function authRuntime() {
     sessions: new SessionService(db, provider),
     mfa: new MfaService(db, provider),
     recovery: new RecoveryService(db, provider),
+    security: new SecurityActivityService(db),
     pairing: new PairingService(db),
     spaces: new SpaceService(db, provider),
     permissions: new PermissionService(db),

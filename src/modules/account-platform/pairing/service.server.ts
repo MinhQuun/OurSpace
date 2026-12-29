@@ -56,7 +56,10 @@ export class PairingService {
   proposal() {
     return { id: randomUUID(), token: randomBytes(32).toString("base64url") };
   }
-  async create(session: string, proposal = this.proposal()) {
+  async create(
+    session: string,
+    proposal: { id: string; token: string } = this.proposal(),
+  ) {
     const result = await this.db.query<{
       id: string;
       state: string;

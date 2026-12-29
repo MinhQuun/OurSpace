@@ -15,6 +15,24 @@ export type BasePermissionInspection = {
     | "denied";
 };
 
+export type EffectivePermissionInspection = BasePermissionInspection & {
+  module: string;
+  kind: string;
+  access_mode: string;
+  space_state: string | null;
+  is_frozen: boolean;
+  can_view: boolean;
+  can_edit: boolean;
+  can_comment: boolean;
+  can_react: boolean;
+  can_download: boolean;
+  can_share: boolean;
+  can_export: boolean;
+  can_restore: boolean;
+  requires_domain_policy: boolean;
+  linked_resources_independent: boolean;
+};
+
 export type SharingOption = {
   resource_version: string;
   space_id: string;
@@ -26,9 +44,27 @@ export type ResourceGrant = {
   grant_id: string;
   resource_version: string;
   grantee_id: string;
+  recipient_id: string;
+  recipient_name: string | null;
   space_id: string;
+  space_state: string;
   role: string;
   granted_at: Date;
+};
+export type PrivacyOverviewItem = {
+  resource_id: string;
+  module: string;
+  kind: string;
+  access_mode: string;
+  grant_id: string;
+  grantee_id: string;
+  recipient_id: string;
+  recipient_name: string | null;
+  role: string;
+  space_id: string;
+  space_state: string;
+  granted_at: Date;
+  has_more: boolean;
 };
 type Mutation = {
   commandId: string;
@@ -82,14 +118,50 @@ export class PermissionService {
     );
     return result.rows[0] ?? null;
   }
+  async inspectEffective(
+    token: string,
+    resourceId: string,
+  ): Promise<EffectivePermissionInspection | null> {
+    const sessionHash = hash(token);
+    ids(resourceId);
+    const result = await this.db.query<EffectivePermissionInspection>(
+      `SELECT resource_id,resource_version,module,kind,access_mode,role,space_state,
+        is_frozen,base_read_allowed,read_reason,can_view,can_edit,can_comment,
+        can_react,can_download,can_share,can_export,can_restore,
+        requires_domain_policy,linked_resources_independent
+       FROM app_internal.inspect_effective_resource_access($1,$2)`,
+      [sessionHash, resourceId],
+    );
+    return result.rows[0] ?? null;
+  }
   async grants(token: string, resourceId: string) {
     ids(resourceId);
     return (
       await this.db.query<ResourceGrant>(
-        "SELECT grant_id,resource_version,grantee_id,space_id,role,granted_at FROM app_internal.list_owned_resource_grants($1,$2)",
+        "SELECT grant_id,resource_version,grantee_id,recipient_id,recipient_name,space_id,space_state,role,granted_at FROM app_internal.list_owned_resource_grants_detailed($1,$2)",
         [hash(token), resourceId],
       )
     ).rows;
+  }
+  async privacyOverview(token: string): Promise<{
+    items: Omit<PrivacyOverviewItem, "has_more">[];
+    hasMore: boolean;
+  }> {
+    const rows = (
+      await this.db.query<PrivacyOverviewItem>(
+        `SELECT resource_id,module,kind,access_mode,grant_id,grantee_id,
+          recipient_id,recipient_name,role,space_id,space_state,granted_at,has_more
+         FROM app_internal.list_my_privacy_overview($1)`,
+        [hash(token)],
+      )
+    ).rows;
+    const hasMore = rows.some((row) => row.has_more === true);
+    const items = rows.map((row) => {
+      const { has_more: _ignored, ...rest } = row;
+      void _ignored;
+      return rest;
+    });
+    return { items, hasMore };
   }
   async grant(
     token: string,

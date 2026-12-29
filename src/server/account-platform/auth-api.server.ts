@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { authRuntime } from "@/server/account-platform/auth-runtime.server";
 import { AuthProviderError } from "@/modules/account-platform/auth/provider.server";
 import type { SecondFactor } from "@/modules/account-platform/auth/session.server";
+import { AuthSecondFactorError } from "@/modules/account-platform/auth/session.server";
 
 import {
   RecoveryEnvelopeCodec,
@@ -34,8 +35,25 @@ const json = (value: unknown, status = 200) =>
       "Cache-Control": "no-store",
       Vary: "Cookie",
       "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
     },
   });
+function sourceIpKey(request: NextRequest) {
+  // Never trust client-supplied forwarding headers unless explicitly behind a trusted proxy.
+  if (process.env.TRUSTED_PROXY !== "true") return "local";
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp.slice(0, 64);
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const hops = forwarded
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    const trustedHop = hops.at(-1);
+    if (trustedHop) return trustedHop.slice(0, 64);
+  }
+  return "local";
+}
 type Context = { params: Promise<{ action: string }> };
 
 function sessionCookie(request: NextRequest) {
@@ -76,12 +94,19 @@ async function body(request: NextRequest): Promise<Record<string, unknown>> {
   }
 }
 
+function rateLimited(retryAfter: number) {
+  const response = json({ error: "rate_limited", retryAfter }, 429);
+  response.headers.set("Retry-After", String(Math.max(1, retryAfter)));
+  return response;
+}
+
 export async function GET(request: NextRequest, context: Context) {
   const { action } = await context.params;
   if (
     ![
       "session",
       "sessions",
+      "security-activity",
       "mfa-status",
       "mfa-removal-state",
       "password-state",
@@ -114,6 +139,21 @@ export async function GET(request: NextRequest, context: Context) {
     if (!actor || !cookie) return json({ error: "unauthenticated" }, 401);
     if (action === "mfa-status")
       return json({ enrollment: await authRuntime().mfa.status(cookie.token) });
+    if (action === "security-activity") {
+      const limit = await authRuntime().security.consumeRateLimit(
+        "security_activity_list",
+        actor,
+      );
+      if (!limit.allowed) return rateLimited(limit.retry_after);
+      const rawLimit = Number(request.nextUrl.searchParams.get("limit") ?? "50");
+      const pageSize =
+        Number.isSafeInteger(rawLimit) && rawLimit >= 1 && rawLimit <= 100
+          ? rawLimit
+          : 50;
+      return json({
+        events: await authRuntime().security.list(cookie.token, pageSize),
+      });
+    }
     return action === "sessions"
       ? json({ sessions: await authRuntime().sessions.list(cookie.token) })
       : json({ accountId: actor });
@@ -148,7 +188,9 @@ export async function POST(request: NextRequest, context: Context) {
     }
     if (action === "logout") {
       const cookie = sessionCookie(request);
-      if (cookie) await auth.sessions.revoke(cookie.token, cookie.id);
+      if (cookie) {
+        await auth.sessions.revoke(cookie.token, cookie.id);
+      }
       const response = json({ ok: true });
       response.cookies.set(cookieName, "", {
         httpOnly: true,
@@ -163,16 +205,17 @@ export async function POST(request: NextRequest, context: Context) {
       const cookie = sessionCookie(request);
       if (!cookie || !(await auth.sessions.actor(cookie.token)))
         return json({ error: "unauthenticated" }, 401);
-      if (action === "revoke-other-sessions")
-        return json({
-          revoked: await auth.sessions.revokeOthers(cookie.token),
-        });
+      if (action === "revoke-other-sessions") {
+        // revoke_other_sessions logs other_sessions_revoked atomically inside Postgres.
+        const revoked = await auth.sessions.revokeOthers(cookie.token);
+        return json({ revoked });
+      }
       const input = await body(request);
       if (typeof input.sessionId !== "string")
         throw new AuthProviderError("invalid_input");
-      return json({
-        revoked: await auth.sessions.revoke(cookie.token, input.sessionId),
-      });
+      // revoke_session logs session_revoked atomically inside Postgres when changed.
+      const revoked = await auth.sessions.revoke(cookie.token, input.sessionId);
+      return json({ revoked });
     }
     const input = await body(request);
     if (
@@ -192,9 +235,17 @@ export async function POST(request: NextRequest, context: Context) {
         path: "/api/auth",
       };
       const name = "ourspace_password_recovery";
+      const ipKey = sourceIpKey(request);
       if (action === "password-recovery") {
         if (typeof input.email !== "string")
           throw new AuthProviderError("invalid_input");
+        const ipLimit = await auth.security.consumeRateLimit("auth_ip", ipKey);
+        if (!ipLimit.allowed) return rateLimited(ipLimit.retry_after);
+        const limit = await auth.security.consumeRateLimit(
+          "password_recovery",
+          `${ipKey}:${input.email}`,
+        );
+        if (!limit.allowed) return rateLimited(limit.retry_after);
         try {
           await auth.provider.requestPasswordRecovery(input.email);
         } catch (error) {
@@ -207,6 +258,13 @@ export async function POST(request: NextRequest, context: Context) {
       if (action === "password-prepare") {
         if (typeof input.tokenHash !== "string")
           throw new AuthProviderError("invalid_input");
+        const ipLimit = await auth.security.consumeRateLimit("auth_ip", ipKey);
+        if (!ipLimit.allowed) return rateLimited(ipLimit.retry_after);
+        const prepLimit = await auth.security.consumeRateLimit(
+          "password_prepare",
+          input.tokenHash,
+        );
+        if (!prepLimit.allowed) return rateLimited(prepLimit.retry_after);
         const factor = input.secondFactor as Partial<SecondFactor> | undefined;
         if (
           factor !== undefined &&
@@ -259,6 +317,11 @@ export async function POST(request: NextRequest, context: Context) {
         response.cookies.set(name, "", { ...options, maxAge: 0 });
         return response;
       }
+      const limit = await auth.security.consumeRateLimit(
+        "password_complete",
+        proof.id,
+      );
+      if (!limit.allowed) return rateLimited(limit.retry_after);
       await auth.recovery.complete(
         proof.accessToken,
         proof.id,
@@ -276,9 +339,17 @@ export async function POST(request: NextRequest, context: Context) {
     }
     if (typeof input.email !== "string" || typeof input.password !== "string")
       throw new AuthProviderError("invalid_input");
+    const ipKey = sourceIpKey(request);
     if (action === "signup") {
       if (typeof input.displayName !== "string" || !input.displayName.trim())
         throw new AuthProviderError("invalid_input");
+      const ipLimit = await auth.security.consumeRateLimit("auth_ip", ipKey);
+      if (!ipLimit.allowed) return rateLimited(ipLimit.retry_after);
+      const limit = await auth.security.consumeRateLimit(
+        "signup",
+        `${ipKey}:${input.email}`,
+      );
+      if (!limit.allowed) return rateLimited(limit.retry_after);
       await auth.provider.signUp(
         input.email,
         input.password,
@@ -311,11 +382,22 @@ export async function POST(request: NextRequest, context: Context) {
       if (action === "mfa-resume-removal") {
         const pending = receiptCookie(request, removalCookie);
         if (!pending) return json({ error: "unauthenticated" }, 401);
+        const ipLimit = await auth.security.consumeRateLimit("auth_ip", ipKey);
+        if (!ipLimit.allowed) return rateLimited(ipLimit.retry_after);
+        const resumeLimit = await auth.security.consumeRateLimit(
+          "mfa_resume_removal",
+          `${ipKey}:${pending.enrollmentId}`,
+        );
+        if (!resumeLimit.allowed) return rateLimited(resumeLimit.retry_after);
         const result = await auth.mfa.resumeRemoval(
           credentials,
           pending.enrollmentId,
           pending.receipt,
           secondFactor,
+        );
+        await auth.security.resetRateLimit(
+          "mfa_resume_removal",
+          `${ipKey}:${pending.enrollmentId}`,
         );
         const response = json(result);
         response.cookies.set(removalCookie, "", {
@@ -330,7 +412,8 @@ export async function POST(request: NextRequest, context: Context) {
         return response;
       }
       const cookie = sessionCookie(request);
-      if (!cookie || !(await auth.sessions.actor(cookie.token)))
+      const actorId = cookie ? await auth.sessions.actor(cookie.token) : null;
+      if (!cookie || !actorId)
         return json({ error: "unauthenticated" }, 401);
       const { enrollmentId, version, code } = input;
       if (
@@ -340,127 +423,213 @@ export async function POST(request: NextRequest, context: Context) {
         )
       )
         throw new AuthProviderError("invalid_input");
-      if (action === "mfa-start")
-        return json(
-          await auth.mfa.start(cookie.token, credentials, enrollmentId),
+      // Rate-limit password reauthentication for mfa-start and mfa-cancel atomically before provider call.
+      if (action === "mfa-start" || action === "mfa-cancel") {
+        const reauthLimit = await auth.security.consumeRateLimit(
+          "mfa_reauth",
+          actorId,
         );
-      if (typeof version !== "string" || !/^[1-9][0-9]{0,17}$/.test(version))
-        throw new AuthProviderError("invalid_input");
-      if (action === "mfa-prepare-removal") {
-        if (!secondFactor || input.confirmed !== true)
-          throw new AuthProviderError("invalid_input");
-        const result = await auth.mfa.prepareRemoval(
+        if (!reauthLimit.allowed) {
+          if (reauthLimit.just_blocked) {
+            await auth.security.record(
+              cookie.token,
+              "mfa_rate_limited",
+              "rate_limited",
+            );
+          }
+          return rateLimited(reauthLimit.retry_after);
+        }
+      }
+      if (action === "mfa-start") {
+        const started = await auth.mfa.start(
           cookie.token,
           credentials,
           enrollmentId,
-          version,
-          secondFactor,
         );
-        const response = json({ enrollmentId, state: result.state });
-        response.cookies.set(
-          removalCookie,
-          `${enrollmentId}:${result.receipt}`,
-          cookieOptions,
-        );
-        response.cookies.set(cookieName, "", {
-          ...cookieOptions,
-          path: "/",
-          maxAge: 0,
-        });
-        return response;
+        await auth.security.resetRateLimit("mfa_reauth", actorId);
+        // mfa_setup_started is recorded atomically inside app_internal.begin_mfa_enrollment.
+        return json(started);
       }
-      if (
-        action !== "mfa-cancel" &&
-        (typeof code !== "string" || !/^\d{6}$/.test(code))
-      )
+      if (typeof version !== "string" || !/^[1-9][0-9]{0,17}$/.test(version))
         throw new AuthProviderError("invalid_input");
-      if (action === "mfa-recovery" || action === "mfa-replace-recovery") {
+      if (action !== "mfa-cancel") {
+        // Atomic consume BEFORE calling provider eliminates check-then-act burst bypass.
+        const limit = await auth.security.consumeRateLimit("mfa_fail", actorId);
+        if (!limit.allowed) {
+          if (limit.just_blocked) {
+            await auth.security.record(
+              cookie.token,
+              "mfa_rate_limited",
+              "rate_limited",
+            );
+          }
+          return rateLimited(limit.retry_after);
+        }
+      }
+      try {
+        if (action === "mfa-prepare-removal") {
+          if (!secondFactor || input.confirmed !== true)
+            throw new AuthProviderError("invalid_input");
+          const result = await auth.mfa.prepareRemoval(
+            cookie.token,
+            credentials,
+            enrollmentId,
+            version,
+            secondFactor,
+          );
+          await auth.security.resetRateLimit("mfa_fail", actorId);
+          // mfa_removal_started is recorded atomically inside app_internal.authorize_mfa_removal.
+          const response = json({ enrollmentId, state: result.state });
+          response.cookies.set(
+            removalCookie,
+            `${enrollmentId}:${result.receipt}`,
+            cookieOptions,
+          );
+          response.cookies.set(cookieName, "", {
+            ...cookieOptions,
+            path: "/",
+            maxAge: 0,
+          });
+          return response;
+        }
+        if (
+          action !== "mfa-cancel" &&
+          (typeof code !== "string" || !/^\d{6}$/.test(code))
+        )
+          throw new AuthProviderError("invalid_input");
+        if (action === "mfa-recovery" || action === "mfa-replace-recovery") {
+          const result =
+            action === "mfa-recovery"
+              ? await auth.mfa.issueRecovery(
+                  cookie.token,
+                  credentials,
+                  enrollmentId,
+                  version,
+                  code as string,
+                )
+              : await auth.mfa.replaceRecovery(
+                  cookie.token,
+                  credentials,
+                  enrollmentId,
+                  version,
+                  code as string,
+                );
+          await auth.security.resetRateLimit("mfa_fail", actorId);
+          // mfa_recovery_issued/replaced is recorded atomically inside Postgres.
+          const response = json({
+            enrollmentId,
+            version: result.version,
+            codes: result.codes,
+          });
+          response.cookies.set(
+            recoveryCookie,
+            `${enrollmentId}:${result.receipt}`,
+            cookieOptions,
+          );
+          return response;
+        }
+        const pending = receiptCookie(request, recoveryCookie);
+        if (
+          action === "mfa-acknowledge" &&
+          (!pending ||
+            pending.enrollmentId !== enrollmentId ||
+            input.confirmed !== true)
+        )
+          throw new AuthProviderError("invalid_input");
+        if (action === "mfa-cancel" && input.confirmed !== true)
+          throw new AuthProviderError("invalid_input");
         const result =
-          action === "mfa-recovery"
-            ? await auth.mfa.issueRecovery(
+          action === "mfa-verify"
+            ? await auth.mfa.verify(
                 cookie.token,
                 credentials,
                 enrollmentId,
                 version,
                 code as string,
               )
-            : await auth.mfa.replaceRecovery(
-                cookie.token,
-                credentials,
-                enrollmentId,
-                version,
-                code as string,
-              );
+            : action === "mfa-cancel"
+              ? await auth.mfa.cancelPending(
+                  cookie.token,
+                  credentials,
+                  enrollmentId,
+                  version,
+                )
+              : await auth.mfa.acknowledgeRecovery(
+                  cookie.token,
+                  credentials,
+                  enrollmentId,
+                  version,
+                  code as string,
+                  pending!.receipt,
+                );
+        if (action === "mfa-cancel") {
+          await auth.security.resetRateLimit("mfa_reauth", actorId);
+        } else {
+          await auth.security.resetRateLimit("mfa_fail", actorId);
+        }
+        // mfa_verified/cancelled/enabled are recorded atomically inside Postgres.
         const response = json({
           enrollmentId,
-          version: result.version,
-          codes: result.codes,
+          ...("version" in result
+            ? { version: result.version }
+            : { state: result.state }),
         });
         response.cookies.set(
-          recoveryCookie,
-          `${enrollmentId}:${result.receipt}`,
-          cookieOptions,
+          cookieName,
+          `${result.session.id}:${result.session.token}`,
+          { ...cookieOptions, path: "/", expires: result.session.expiresAt },
         );
+        if (action !== "mfa-verify")
+          response.cookies.set(recoveryCookie, "", {
+            ...cookieOptions,
+            maxAge: 0,
+          });
         return response;
+      } catch (error) {
+        if (
+          error instanceof AuthProviderError &&
+          error.kind === "denied" &&
+          action !== "mfa-cancel"
+        ) {
+          await auth.security
+            .record(cookie.token, "mfa_failed", "denied")
+            .catch(() => undefined);
+        }
+        throw error;
       }
-      const pending = receiptCookie(request, recoveryCookie);
-      if (
-        action === "mfa-acknowledge" &&
-        (!pending ||
-          pending.enrollmentId !== enrollmentId ||
-          input.confirmed !== true)
-      )
-        throw new AuthProviderError("invalid_input");
-      if (action === "mfa-cancel" && input.confirmed !== true)
-        throw new AuthProviderError("invalid_input");
-      const result =
-        action === "mfa-verify"
-          ? await auth.mfa.verify(
-              cookie.token,
-              credentials,
-              enrollmentId,
-              version,
-              code as string,
-            )
-          : action === "mfa-cancel"
-            ? await auth.mfa.cancelPending(
-                cookie.token,
-                credentials,
-                enrollmentId,
-                version,
-              )
-            : await auth.mfa.acknowledgeRecovery(
-                cookie.token,
-                credentials,
-                enrollmentId,
-                version,
-                code as string,
-                pending!.receipt,
-              );
-      const response = json({
-        enrollmentId,
-        ...("version" in result
-          ? { version: result.version }
-          : { state: result.state }),
-      });
-      response.cookies.set(
-        cookieName,
-        `${result.session.id}:${result.session.token}`,
-        { ...cookieOptions, path: "/", expires: result.session.expiresAt },
-      );
-      if (action !== "mfa-verify")
-        response.cookies.set(recoveryCookie, "", {
-          ...cookieOptions,
-          maxAge: 0,
-        });
-      return response;
     }
-    const session = await auth.sessions.login(
-      input.email,
-      input.password,
-      undefined,
-      secondFactor,
+    const loginCompositeKey = `${ipKey}:${input.email}`;
+    // Atomic consume BEFORE provider call prevents concurrent burst bypass; reset on success.
+    const ipLimit = await auth.security.consumeRateLimit("auth_ip", ipKey);
+    if (!ipLimit.allowed) return rateLimited(ipLimit.retry_after);
+    const loginLimit = await auth.security.consumeRateLimit(
+      "login_fail",
+      loginCompositeKey,
     );
+    if (!loginLimit.allowed) return rateLimited(loginLimit.retry_after);
+    let session;
+    try {
+      session = await auth.sessions.login(
+        input.email,
+        input.password,
+        undefined,
+        secondFactor,
+      );
+    } catch (error) {
+      if (error instanceof AuthSecondFactorError) {
+        const mfaLimit = await auth.security.consumeRateLimit(
+          "mfa_fail",
+          loginCompositeKey,
+        );
+        if (!mfaLimit.allowed) return rateLimited(mfaLimit.retry_after);
+      }
+      throw error;
+    }
+    await auth.security.resetRateLimit("login_fail", loginCompositeKey);
+    if (secondFactor) {
+      await auth.security.resetRateLimit("mfa_fail", loginCompositeKey);
+    }
+    // login_succeeded is recorded atomically inside app_internal.issue_verified_session.
     const response = json({ ok: true });
     response.cookies.set(cookieName, `${session.id}:${session.token}`, {
       httpOnly: true,
