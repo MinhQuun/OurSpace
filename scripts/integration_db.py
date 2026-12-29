@@ -21,6 +21,7 @@ from travel_integration import TravelIntegrationTests
 from integration_cases.bucket_list import BucketListTests
 from integration_cases.budget_savings import BudgetSavingsTests
 from integration_cases.budget_savings_recovery import MoneyRecoveryTests
+from integration_cases.m10_lifecycle import M10LifecycleTests
 
 
 class MigrationIntegrationTests(

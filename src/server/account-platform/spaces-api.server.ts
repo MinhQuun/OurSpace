@@ -106,7 +106,8 @@ export async function GET(request: NextRequest, context: Context) {
   }
 }
 export async function POST(request: NextRequest, context: Context) {
-  if ((await context.params).action !== "disconnect")
+  const { action } = await context.params;
+  if (action !== "disconnect" && action !== "finalize")
     return json({ error: "not_found" }, 404);
   try {
     const auth = authRuntime();
@@ -117,9 +118,23 @@ export async function POST(request: NextRequest, context: Context) {
       return json({ error: "forbidden" }, 403);
     const session = await actor(request);
     if (!session) return json({ error: "unauthenticated" }, 401);
-    const limited = await budget(session, "disconnect");
+    const limited = await budget(
+      session,
+      action === "finalize" ? "space_finalize" : "disconnect",
+    );
     if (limited) return limited;
     const input = await body(request);
+    if (action === "finalize") {
+      if (input.confirmed !== true)
+        throw new AuthProviderError("invalid_input");
+      return json(
+        await auth.spaces.finalize(
+          session.token,
+          string(input, "commandId"),
+          string(input, "spaceId"),
+        ),
+      );
+    }
     if (typeof input.version !== "number")
       throw new AuthProviderError("invalid_input");
     let factor: SecondFactor | undefined;

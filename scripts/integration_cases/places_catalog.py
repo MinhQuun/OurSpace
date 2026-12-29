@@ -216,7 +216,7 @@ class PlacesCatalogCases:
         self.assertEqual(self.read(view='visits',visit=visit)['id'],visit)
         self.write('place.trash',id=place,version=self.read(id=place)['version'],confirmed=True)
         item=self.query(f"SELECT id FROM account_platform.trashed_items WHERE source_id='{place}' AND state='trashed'")
-        self.query(f"UPDATE account_platform.trashed_items SET expires_at=now()-interval '1 second' WHERE id='{item}'")
+        self.query(f"UPDATE account_platform.trashed_items SET trashed_at=now()-interval '32 days', expires_at=now()-interval '1 second' WHERE id='{item}'")
         with self.assertRaises(subprocess.CalledProcessError):
             self.query(f"SELECT app_internal.restore_trashed_item(repeat('a',64),gen_random_uuid(),'{item}')")
         self.query(f"SELECT app_internal.purge_trashed_item(repeat('a',64),gen_random_uuid(),'{item}')")

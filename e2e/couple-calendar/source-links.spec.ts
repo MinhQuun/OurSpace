@@ -610,6 +610,7 @@ test("M05 Diary references use the live M01 projection and hide revoked links", 
     const nextId = replacement.rows[0].id;
     const choices = await page.request.get(`${origin}/api/calendar/events/${nextId}/diary-references`);
     expect((await choices.json()).entries).toHaveLength(0);
+    await db.query("UPDATE account_platform.trashed_items SET trashed_at=now()-interval '32 days', expires_at=now()-interval '2 days' WHERE id=$1", [item.rows[0].id]);
     await db.query("SELECT app_internal.purge_trashed_item($1,$2,$3)", [hashes[0], randomUUID(), item.rows[0].id]);
     await page.goto(`/calendar/events/${nextId}`);
     await page.getByLabel("Liên kết mục Nhật ký").selectOption(entryId);

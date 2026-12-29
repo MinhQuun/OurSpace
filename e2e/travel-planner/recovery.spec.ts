@@ -124,6 +124,13 @@ test("Export, archive, restore privately after loss of Place, purge only the tri
     place: { unavailable: true },
   });
   await trash();
+  await expect(row.getByRole("button", { name: "Xóa vĩnh viễn" })).toBeDisabled();
+  await pair.db.query(
+    "UPDATE account_platform.trashed_items SET trashed_at=now()-interval '32 days', expires_at=now()-interval '2 days' WHERE source_id=$1 AND state='trashed'",
+    [tripId],
+  );
+  await page.reload();
+  await expect(row.getByRole("button", { name: "Khôi phục" })).toBeDisabled();
   page.once("dialog", (d) => d.accept());
   await row.getByRole("button", { name: "Xóa vĩnh viễn" }).click();
   await expect(row).toHaveCount(0);

@@ -59,7 +59,7 @@ test("expired album cleanup retains restorable albums",async({page,context})=>{
    const album=(await db.query("SELECT app_internal.register_album($1,gen_random_uuid(),$2,NULL) id",[hash,title])).rows[0].id;albums.push(album);
    await db.query("SELECT app_internal.trash_album($1,gen_random_uuid(),$2,1,true)",[hash,album]);
   }
-  await db.query("UPDATE account_platform.trashed_items SET expires_at=now()-interval '1 day' WHERE source_id=$1",[albums[0]]);
+  await db.query("UPDATE account_platform.trashed_items SET trashed_at=now()-interval '32 days', expires_at=now()-interval '1 day' WHERE source_id=$1",[albums[0]]);
   const other=randomUUID();
   await db.query("INSERT INTO account_platform.accounts(id,state) VALUES ($1,'active')",[other]);
   await db.query("INSERT INTO account_platform.trashed_items(owner_id,source_module,source_type,source_id,title_key,expires_at) VALUES ($1,'M02','media',gen_random_uuid(),'Foreign expired fixture',now()-interval '1 day')",[other]);
@@ -244,8 +244,7 @@ test("viewer manages album membership and retries uncertain changes",async({page
   await page.getByRole("link",{name:"Mở thùng rác để khôi phục",exact:true}).click();
   const purgeRequests:string[]=[];
   page.on("request",request=>{if(new URL(request.url()).pathname==="/api/trash/purge")purgeRequests.push(request.postData()??"");});
-  page.once("dialog",async dialog=>{expect(dialog.message()).toContain("không thể khôi phục");await dialog.dismiss();});
-  await page.getByRole("button",{name:"Xóa vĩnh viễn",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Xóa vĩnh viễn",exact:true})).toBeDisabled();
   await expect(page.getByRole("button",{name:"Khôi phục",exact:true})).toBeEnabled();
   expect(purgeRequests).toHaveLength(0);
   const restoreBodies:string[]=[];let loseRestore=true;
@@ -268,6 +267,12 @@ test("viewer manages album membership and retries uncertain changes",async({page
   await page.getByLabel("Tôi xác nhận đưa album vào thùng rác và giữ nguyên ảnh/video gốc.",{exact:true}).check();
   await page.getByRole("button",{name:"Xóa album",exact:true}).click();
   await page.getByRole("link",{name:"Mở thùng rác để khôi phục",exact:true}).click();
+  await db.query("UPDATE account_platform.trashed_items SET trashed_at=now()-interval '32 days', expires_at=now()-interval '2 days' WHERE source_id=$1 AND state='trashed'",[albums[1].id]);
+  await page.reload();
+  await expect(page.getByRole("button",{name:"Khôi phục",exact:true})).toBeDisabled();
+  page.once("dialog",async dialog=>{expect(dialog.message()).toContain("không thể khôi phục");await dialog.dismiss();});
+  await page.getByRole("button",{name:"Xóa vĩnh viễn",exact:true}).click();
+  expect(purgeRequests).toHaveLength(0);
   const purgeBodies:string[]=[];let losePurge=true;
   await page.route("**/api/trash/purge",async route=>{
    purgeBodies.push(route.request().postData()!);const response=await route.fetch();

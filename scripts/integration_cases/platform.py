@@ -818,3 +818,91 @@ SET LOCAL ROLE {role}; SELECT count(*) FROM account_platform.mfa_enrollments; RO
             with self.assertRaises(subprocess.CalledProcessError):
                 migrate(directory, self.database)
         self.assertEqual(sql("SELECT count(*) FROM pg_namespace WHERE nspname IN ('rollback_probe', 'app_migrations');", self.database), '0')
+
+    def test_trash_retention_boundary_and_manifest_guard(self):
+        from provision_runtime import provision
+        migrate(database=self.database)
+        seed(self.database)
+        provision(self.database)
+        a = '10000000-0000-4000-8000-000000000001'
+        b = '10000000-0000-4000-8000-000000000002'
+        sql("UPDATE account_platform.accounts SET state='active';", self.database)
+        for actor, token in [(a, 'a'), (b, 'b')]:
+            sql(f"INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at) VALUES ('{uuid.uuid4()}','{actor}',repeat('{token}',64),now()+interval '1 hour');", self.database)
+        def as_runtime(stmt):
+            return sql(f"SET ROLE ourspace_runtime; {stmt}", self.database)
+
+        # 1. Early expiry (720h - 1s since trashed_at) must block manual and batch purge and leave no receipt.
+        real_album = as_runtime(f"SELECT app_internal.register_album(repeat('a',64),'{uuid.uuid4()}','Near boundary album',NULL);")
+        early_item = as_runtime(f"SELECT app_internal.trash_album(repeat('a',64),'{uuid.uuid4()}','{real_album}',1,true);")
+        sql(f"""UPDATE account_platform.trashed_items
+          SET trashed_at=clock_timestamp()-interval '719 hours 59 minutes 30 seconds', expires_at=clock_timestamp()-interval '1 second'
+          WHERE id='{early_item}';""", self.database)
+        early_cmd = str(uuid.uuid4())
+        with self.assertRaises(subprocess.CalledProcessError):
+            as_runtime(f"SELECT app_internal.purge_trashed_item(repeat('a',64),'{early_cmd}','{early_item}');")
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{early_cmd}';", self.database), '0')
+        early_rows = json.loads(as_runtime(f"SELECT coalesce(json_agg(row_to_json(t)),'[]'::json) FROM app_internal.list_trashed_items_with_status(repeat('a',64)) t WHERE t.id='{early_item}';"))
+        self.assertEqual(len(early_rows), 1)
+        self.assertTrue(early_rows[0]['is_expired'])
+        self.assertFalse(early_rows[0]['is_purgeable'])
+        self.assertEqual(as_runtime("SELECT app_internal.purge_expired_trashed_items(repeat('a',64));"), '0')
+        self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{early_item}';", self.database), 'trashed')
+
+        # 2. Restored ticket cannot be purged; replay is idempotent; non-owner is denied; changed replay fails.
+        restore_item = str(uuid.uuid4())
+        sql(f"""INSERT INTO account_platform.trashed_items(id,owner_id,source_module,source_type,source_id,title_key,trashed_at,expires_at)
+          VALUES ('{restore_item}','{a}','M10','note','{uuid.uuid4()}','Restorable note',now()-interval '1 day',now()+interval '29 days');""", self.database)
+        with self.assertRaises(subprocess.CalledProcessError):
+            as_runtime(f"SELECT app_internal.restore_trashed_item(repeat('b',64),'{uuid.uuid4()}','{restore_item}');")
+        with self.assertRaises(subprocess.CalledProcessError):
+            as_runtime(f"SELECT app_internal.purge_trashed_item(repeat('b',64),'{uuid.uuid4()}','{restore_item}');")
+        cmd_restore = str(uuid.uuid4())
+        self.assertEqual(as_runtime(f"SELECT app_internal.restore_trashed_item(repeat('a',64),'{cmd_restore}','{restore_item}');"), restore_item)
+        self.assertEqual(as_runtime(f"SELECT app_internal.restore_trashed_item(repeat('a',64),'{cmd_restore}','{restore_item}');"), restore_item)
+        with self.assertRaises(subprocess.CalledProcessError):
+            as_runtime(f"SELECT app_internal.restore_trashed_item(repeat('a',64),'{cmd_restore}','{early_item}');")
+        purge_restored_cmd = str(uuid.uuid4())
+        with self.assertRaises(subprocess.CalledProcessError):
+            as_runtime(f"SELECT app_internal.purge_trashed_item(repeat('a',64),'{purge_restored_cmd}','{restore_item}');")
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{purge_restored_cmd}';", self.database), '0')
+        self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{restore_item}';", self.database), 'restored')
+
+        # 3. Past 720h boundary, restore is denied (no receipt) and purge succeeds.
+        due_item = str(uuid.uuid4())
+        sql(f"""INSERT INTO account_platform.trashed_items(id,owner_id,source_module,source_type,source_id,title_key,trashed_at,expires_at)
+          VALUES ('{due_item}','{a}','M10','note','{uuid.uuid4()}','Due boundary note',clock_timestamp()-interval '720 hours 2 seconds',clock_timestamp()-interval '2 seconds');""", self.database)
+        expired_restore_cmd = str(uuid.uuid4())
+        with self.assertRaises(subprocess.CalledProcessError):
+            as_runtime(f"SELECT app_internal.restore_trashed_item(repeat('a',64),'{expired_restore_cmd}','{due_item}');")
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{expired_restore_cmd}';", self.database), '0')
+        self.assertEqual(as_runtime(f"SELECT app_internal.purge_trashed_item(repeat('a',64),'{uuid.uuid4()}','{due_item}');"), due_item)
+        self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{due_item}';", self.database), 'purged')
+
+        # 4. Damaged M04/trip (missing trash_contents) is marked is_purgeable=false, leaves no receipt on rejection,
+        #    and is skipped in batch purge while valid expired rows still purge.
+        bad_trip_id = str(uuid.uuid4())
+        bad_trip_trash = str(uuid.uuid4())
+        valid_expired = str(uuid.uuid4())
+        sql(f"""BEGIN;
+          INSERT INTO account_platform.trashed_items(id,owner_id,source_module,source_type,source_id,title_key,trashed_at,expires_at)
+            VALUES ('{bad_trip_trash}','{a}','M04','trip','{bad_trip_id}','Damaged trip',now()-interval '32 days',now()-interval '2 days');
+          INSERT INTO account_platform.trashed_items(id,owner_id,source_module,source_type,source_id,title_key,trashed_at,expires_at)
+            VALUES ('{valid_expired}','{a}','M10','note','{uuid.uuid4()}','Expired valid note',now()-interval '32 days',now()-interval '2 days');
+          COMMIT;""", self.database)
+        status_rows = json.loads(as_runtime(f"SELECT coalesce(json_agg(row_to_json(t)),'[]'::json) FROM app_internal.list_trashed_items_with_status(repeat('a',64)) t;"))
+        status_by_id = {row['id']: row for row in status_rows}
+        self.assertIn(bad_trip_trash, status_by_id)
+        self.assertTrue(status_by_id[bad_trip_trash]['is_expired'])
+        self.assertFalse(status_by_id[bad_trip_trash]['is_purgeable'])
+        self.assertNotIn(valid_expired, status_by_id)
+        bad_trip_cmd = str(uuid.uuid4())
+        with self.assertRaises(subprocess.CalledProcessError):
+            as_runtime(f"SELECT app_internal.purge_trashed_item(repeat('a',64),'{bad_trip_cmd}','{bad_trip_trash}');")
+        self.assertEqual(sql(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{bad_trip_cmd}';", self.database), '0')
+        # Push early_item past 720h too and ensure batch purges valid_expired + early_item while skipping bad_trip_trash.
+        sql(f"UPDATE account_platform.trashed_items SET trashed_at=now()-interval '32 days', expires_at=now()-interval '2 days' WHERE id='{early_item}';", self.database)
+        self.assertEqual(as_runtime("SELECT app_internal.purge_expired_trashed_items(repeat('a',64));"), '2')
+        self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{valid_expired}';", self.database), 'purged')
+        self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{early_item}';", self.database), 'purged')
+        self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{bad_trip_trash}';", self.database), 'trashed')

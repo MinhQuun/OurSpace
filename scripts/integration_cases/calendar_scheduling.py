@@ -372,12 +372,17 @@ COMMIT;""",self.database)
         manual_event=sql(f"SET ROLE {role}; SELECT app_internal.register_calendar_event(repeat('a',64),'{uuid.uuid4()}','Purge me manually','appointment',NULL,'confirmed',true,'2028-06-02'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);",self.database)
         manual_item=sql(f"SET ROLE {role}; SELECT app_internal.trash_calendar_event(repeat('a',64),'{uuid.uuid4()}','{manual_event}',1,'event',true);",self.database)
         manual_purge=f"SET ROLE {role}; SELECT app_internal.purge_trashed_item(repeat('a',64),'{uuid.uuid4()}','{manual_item}');"
+        with self.assertRaises(subprocess.CalledProcessError):
+            sql(manual_purge, self.database)
+        sql(f"""UPDATE account_platform.trashed_items
+            SET trashed_at=now()-interval '720 hours', expires_at=now()
+            WHERE id='{manual_item}'""", self.database)
         self.assertEqual(sql(manual_purge,self.database),manual_item)
         self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{manual_item}';",self.database),'purged')
         self.assertEqual(sql(f"SELECT deleted_at IS NOT NULL FROM account_platform.resources WHERE id='{manual_event}';",self.database),'t')
         expired_event=sql(f"SET ROLE {role}; SELECT app_internal.register_calendar_event(repeat('a',64),'{uuid.uuid4()}','Purge me after expiry','appointment',NULL,'confirmed',true,'2028-06-03'::date,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);",self.database)
         expired_item=sql(f"SET ROLE {role}; SELECT app_internal.trash_calendar_event(repeat('a',64),'{uuid.uuid4()}','{expired_event}',1,'event',true);",self.database)
-        sql(f"UPDATE account_platform.trashed_items SET expires_at=clock_timestamp()-interval '1 second' WHERE id='{expired_item}';",self.database)
+        sql(f"UPDATE account_platform.trashed_items SET trashed_at=now()-interval '32 days', expires_at=clock_timestamp()-interval '1 second' WHERE id='{expired_item}';",self.database)
         self.assertEqual(sql(f"SET ROLE {role}; SELECT app_internal.purge_expired_trashed_items(repeat('a',64));",self.database),'1')
         self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{expired_item}';",self.database),'purged')
         self.assertEqual(sql(f"SELECT deleted_at IS NOT NULL FROM account_platform.resources WHERE id='{expired_event}';",self.database),'t')

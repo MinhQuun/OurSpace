@@ -873,7 +873,7 @@ class PhotobooksLibraryCases:
 
         next_version=int(sql(f"SELECT version FROM photobooks.photobooks WHERE id='{book}';",self.database))
         expired_item=call('a','trash_photobook',[f"'{uuid.uuid4()}'",f"'{book}'",str(next_version),'true'])
-        sql(f"UPDATE account_platform.trashed_items SET expires_at=now()-interval '1 second' WHERE id='{expired_item}';",self.database)
+        sql(f"UPDATE account_platform.trashed_items SET trashed_at=now()-interval '32 days', expires_at=now()-interval '1 second' WHERE id='{expired_item}';",self.database)
         with self.assertRaises(subprocess.CalledProcessError):
             call('a','restore_trashed_item',[f"'{uuid.uuid4()}'",f"'{expired_item}'"])
         self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{expired_item}';",self.database),'trashed')
@@ -899,7 +899,7 @@ class PhotobooksLibraryCases:
         blocked_resource=str(uuid.uuid4())
         sql(f"INSERT INTO app_internal.binary_objects(id,resource_id,purpose,bucket,object_key,byte_size,sha256) VALUES ('{blocked_resource}','{blocked_book}','document','ourspace-test','{uuid.uuid4()}',4,repeat('a',64));",self.database)
         blocked_item=call('a','trash_photobook',[f"'{uuid.uuid4()}'",f"'{blocked_book}'",'1','true'])
-        sql(f"UPDATE account_platform.trashed_items SET expires_at=now()-interval '1 second' WHERE id='{blocked_item}';",self.database)
+        sql(f"UPDATE account_platform.trashed_items SET trashed_at=now()-interval '32 days', expires_at=now()-interval '1 second' WHERE id='{blocked_item}';",self.database)
         self.assertEqual(call('a','purge_expired_trashed_items',[]),'0')
         blocked_listing=json.loads(sql(f"SET ROLE {role}; SELECT coalesce(json_agg(row_to_json(t)),'[]'::json) FROM app_internal.list_trashed_items(repeat('a',64)) t;",self.database))
         self.assertIn(blocked_item,{entry['id'] for entry in blocked_listing})

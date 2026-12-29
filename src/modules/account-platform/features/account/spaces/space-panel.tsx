@@ -16,6 +16,7 @@ type Space = {
   partner_name: string | null;
   disconnected_at: string | null;
   processing_until: string | null;
+  can_finalize: boolean;
 };
 const labels: Record<string, string> = {
   active: "Đang liên kết",
@@ -142,6 +143,44 @@ export default function SpacePanel() {
       setBusy(false);
     }
   }
+  async function finalizeSpace(space: Space) {
+    if (busy) return;
+    if (
+      !window.confirm(
+        "Đóng Space sau hạn xử lý 30 ngày? Quyền chia sẻ cũ và nội dung đang tạm dừng sẽ không tự khôi phục.",
+      )
+    )
+      return;
+    setBusy(true);
+    setMessage("");
+    setFailed(false);
+    const key = `finalize:${space.id}:${space.version}`;
+    if (!commands.current.has(key))
+      commands.current.set(key, crypto.randomUUID());
+    try {
+      const response = await fetch("/api/spaces/finalize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          spaceId: space.id,
+          commandId: commands.current.get(key),
+          confirmed: true,
+        }),
+      });
+      if (!response.ok) await failure(response);
+      await refresh();
+      setMessage("Đã đóng Space sau khi kết thúc thời hạn xử lý 30 ngày.");
+    } catch (error) {
+      setFailed(true);
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "Chưa thể đóng Space. Hãy làm mới để kiểm tra trạng thái.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <section
       className="account-card mfa-settings space-panel"
@@ -149,10 +188,28 @@ export default function SpacePanel() {
     >
       <h1>Space của bạn</h1>
       <p>
-        Ngừng liên kết không xóa tài khoản hoặc dữ liệu cá nhân của người còn
-        lại. Một người có thể ngừng liên kết sau khi xác thực lại, không cần
-        người kia chấp thuận.
+        Bạn có thể ngừng liên kết ngay. Dữ liệu cá nhân của người còn lại không
+        bị xóa. Nội dung chung sẽ chuyển sang chế độ xử lý theo chính sách; thư
+        và bất ngờ chưa được trao có thể tạm dừng.
       </p>
+      <p>
+        Ghép đôi lại cần cả hai xác nhận. Quyền chia sẻ cũ và nội dung đã bị tạm
+        dừng không tự khôi phục.
+      </p>
+      <ul aria-label="Nhóm dữ liệu chung bị ảnh hưởng khi ngừng liên kết">
+        <li>Photobook & Nhật ký (khóa chỉnh sửa chung, giữ bản Published)</li>
+        <li>Thư viện phương tiện (giữ quyền sở hữu gốc và bản sao hợp lệ)</li>
+        <li>Địa điểm, lượt ghé & kế hoạch hẹn hò (giữ tác giả)</li>
+        <li>Chuyến đi & lịch trình (chỉ đọc theo quyền hiện hành)</li>
+        <li>Lịch đôi & ngày kỷ niệm (dừng lời mời và nhắc chung)</li>
+        <li>Danh sách mong muốn & mục tiêu (chặn hoàn tất chung mới)</li>
+        <li>Chi tiêu & tiết kiệm (giữ nghĩa vụ đã xác nhận và lịch sử)</li>
+        <li>
+          Khoảnh khắc đặc biệt & Capsule (D35: tạm dừng giao/mở nội dung chưa
+          trao, giữ nguyên thời điểm mở gốc)
+        </li>
+        <li>Tương tác đôi (ngừng bình luận, cảm xúc và nhắc tên mới)</li>
+      </ul>
       {message && (
         <p role={failed ? "alert" : "status"} className="form-message">
           {message}
@@ -189,6 +246,15 @@ export default function SpacePanel() {
                   Thời hạn xử lý: {formatDateTime(space.processing_until)}. Nội
                   dung chung chỉ được truy cập theo quyền của từng đối tượng.
                 </p>
+              )}
+              {space.can_finalize === true && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void finalizeSpace(space)}
+                >
+                  Đóng Space sau hạn 30 ngày
+                </button>
               )}
               {space.state === "active" && (
                 <form onSubmit={(event) => void disconnect(event, space)}>

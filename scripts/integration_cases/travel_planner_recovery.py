@@ -113,7 +113,17 @@ class TravelRecoveryCases(TravelCase):
         self.deny(self.read, 'b', view='itinerary', id=trip)
         with self.assertRaises(subprocess.CalledProcessError):
             restore(item, 'b')
+        self.deny(self.query, f"SELECT app_internal.purge_trashed_item(repeat('a',64),'{key()}','{item}')")
+        # Simulate an incomplete restore without manual rollback: trigger must reject and leave no receipt.
+        saved_manifest = self.query(f"SELECT row_to_json(c)::text FROM travel_planner.trash_contents c WHERE item_id='{item}'")
+        missing_manifest_cmd = key()
+        self.query(f"DELETE FROM travel_planner.trash_contents WHERE item_id='{item}'")
+        self.deny(self.query, f"SELECT app_internal.restore_trashed_item(repeat('a',64),'{missing_manifest_cmd}','{item}')")
+        self.assertEqual(self.query(f"SELECT count(*) FROM app_internal.command_receipts WHERE command_id='{missing_manifest_cmd}'"), '0')
+        self.assertEqual(self.query(f"SELECT state FROM account_platform.trashed_items WHERE id='{item}'"), 'trashed')
+        self.query(f"INSERT INTO travel_planner.trash_contents SELECT * FROM json_populate_record(NULL::travel_planner.trash_contents, '{saved_manifest}'::json)")
         self.assertEqual(restore(item), item)
+        self.deny(self.query, f"SELECT app_internal.purge_trashed_item(repeat('a',64),'{key()}','{item}')")
         self.assertFalse(detail()['missingAfterRestore'])
         self.assertFalse(detail()['isShared'])
         self.deny(self.read, 'b', view='detail', id=trip)
@@ -127,7 +137,7 @@ class TravelRecoveryCases(TravelCase):
         self.assertTrue(detail()['missingAfterRestore'])
         self.assertNotIn(visit, str(self.read(view='recap', id=trip)))
         item = trash(version=detail()['version'])
-        self.query(f"UPDATE account_platform.trashed_items SET expires_at=now()-interval '1 day' WHERE id='{item}'")
+        self.query(f"UPDATE account_platform.trashed_items SET trashed_at=now()-interval '32 days', expires_at=now()-interval '1 day' WHERE id='{item}'")
         with self.assertRaises(subprocess.CalledProcessError):
             restore(item)
         self.assertEqual(self.query("SELECT app_internal.purge_expired_trashed_items(repeat('a',64))"), '1')

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { canRequestPurge } from "@/modules/account-platform/trash/eligibility";
 
 type TrashedItem = {
   id: string;
@@ -11,6 +12,8 @@ type TrashedItem = {
   title_key: string;
   trashed_at: string;
   expires_at: string;
+  is_expired: boolean;
+  is_purgeable: boolean;
 };
 
 const moduleLabel = (
@@ -61,33 +64,48 @@ export default function TrashPanel() {
     commandId: string;
   } | null>(null);
   const running = useRef(false);
+  const loadSeqRef = useRef(0);
 
-  const load = useCallback(() => {
-    let active = true;
-    fetch("/api/trash/list", { cache: "no-store" })
-      .then((response) => {
-        if (!active) return null;
-        if (!response.ok) {
-          setFailed(true);
-          setMessage("Không thể tải thùng rác.");
-          return null;
-        }
-        return response.json();
-      })
-      .then((data) => {
-        if (!active) return;
-        setItems((data?.items ?? []) as TrashedItem[]);
-      })
-      .catch(() => {
-        if (!active) return;
+  const load = useCallback(async (preserveMessage = false) => {
+    const seq = ++loadSeqRef.current;
+    try {
+      const response = await fetch("/api/trash/list", { cache: "no-store" });
+      if (seq !== loadSeqRef.current) return;
+      if (response.status === 401) {
+        setExpired(true);
+        setItems([]);
+        setFailed(false);
+        return;
+      }
+      if (!response.ok) {
         setFailed(true);
-        setMessage("Không thể kết nối. Vui lòng thử lại.");
-      });
-    return () => {
-      active = false;
-    };
+        setMessage("Không thể tải thùng rác.");
+        return;
+      }
+      const data = await response.json();
+      if (seq !== loadSeqRef.current) return;
+      if (!Array.isArray(data?.items)) {
+        setFailed(true);
+        setMessage("Dữ liệu thùng rác không hợp lệ.");
+        return;
+      }
+      setItems(data.items as TrashedItem[]);
+      if (!preserveMessage) {
+        setFailed(false);
+        setMessage("");
+      }
+    } catch {
+      if (seq !== loadSeqRef.current) return;
+      setFailed(true);
+      setMessage("Không thể kết nối. Vui lòng thử lại.");
+    }
   }, []);
-  useEffect(() => load(), [load]);
+  useEffect(() => {
+    void Promise.resolve().then(() => load());
+    return () => {
+      loadSeqRef.current += 1;
+    };
+  }, [load]);
   useEffect(() => {
     const unload = (event: BeforeUnloadEvent) => {
       if (pending) {
@@ -154,7 +172,7 @@ export default function TrashPanel() {
       if (response.status === 409 || response.status === 403) {
         setPending(null);
         setFailed(true);
-        setMessage("Thao tác đã được xử lý ở phiên khác. Tải lại.");
+        setMessage("Mục đã thay đổi, hết hạn hoặc không đủ điều kiện xử lý. Hãy tải lại.");
         return;
       }
       if (response.status === 429) {
@@ -213,8 +231,8 @@ export default function TrashPanel() {
       const data = await response.json();
       if (!Number.isSafeInteger(data.purged) || data.purged < 0)
         throw new Error("invalid cleanup result");
-      load();
       setMessage(`Đã dọn ${data.purged} mục đã hết hạn.`);
+      await load(true);
     } catch {
       setFailed(true);
       setMessage("Không thể kết nối. Vui lòng thử lại.");
@@ -225,7 +243,9 @@ export default function TrashPanel() {
   }
 
   const expiredCount = items.filter(
-    (item) => new Date(item.expires_at) <= new Date(),
+    (item) =>
+      item.is_purgeable === true &&
+      !(item.source_module === "M02" && item.source_type === "media"),
   ).length;
 
   return (
@@ -343,7 +363,7 @@ export default function TrashPanel() {
                       disabled={
                         busy ||
                         !!pending ||
-                        new Date(item.expires_at) <= new Date()
+                        item.is_expired !== false
                       }
                       onClick={() => mutate("restore", item.id)}
                     >
@@ -352,13 +372,7 @@ export default function TrashPanel() {
                     <button
                       type="button"
                       className="button"
-                      disabled={
-                        busy ||
-                        !!pending ||
-                        (item.source_module === "M01" &&
-                          item.source_type === "photobook" &&
-                          new Date(item.expires_at) > new Date())
-                      }
+                      disabled={busy || !!pending || !canRequestPurge(item)}
                       onClick={() => mutate("purge", item.id)}
                     >
                       Xóa vĩnh viễn

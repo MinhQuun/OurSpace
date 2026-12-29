@@ -12,6 +12,7 @@ export type SpaceStatus = {
   partner_name: string | null;
   disconnected_at: Date | null;
   processing_until: Date | null;
+  can_finalize: boolean;
 };
 function digest(token: string) {
   if (
@@ -34,7 +35,7 @@ export class SpaceService {
       throw new AuthProviderError("denied");
     return (
       await this.db.query<SpaceStatus>(
-        "SELECT * FROM app_internal.list_my_spaces($1)",
+        "SELECT *, (state = 'frozen' AND processing_until IS NOT NULL AND processing_until <= clock_timestamp()) AS can_finalize FROM app_internal.list_my_spaces($1)",
         [digest(token)],
       )
     ).rows;
@@ -100,6 +101,20 @@ export class SpaceService {
         version,
         confirmed,
       ],
+    );
+    if (!result.rows[0]?.id) throw new AuthProviderError("denied");
+    return { spaceId: result.rows[0].id };
+  }
+  async finalize(token: string, commandId: string, spaceId: string) {
+    const uuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuid.test(commandId) || !uuid.test(spaceId))
+      throw new AuthProviderError("invalid_input");
+    if (!(await this.sessions.actor(token)))
+      throw new AuthProviderError("denied");
+    const result = await this.db.query<{ id: string }>(
+      "SELECT app_internal.finalize_expired_space($1,$2,$3) AS id",
+      [digest(token), commandId, spaceId],
     );
     if (!result.rows[0]?.id) throw new AuthProviderError("denied");
     return { spaceId: result.rows[0].id };

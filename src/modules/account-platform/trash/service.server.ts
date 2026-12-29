@@ -11,6 +11,8 @@ export type TrashedItem = {
   title_key: string;
   trashed_at: string;
   expires_at: string;
+  is_expired: boolean;
+  is_purgeable: boolean;
 };
 
 const uuid = (value: unknown): value is string =>
@@ -32,7 +34,7 @@ export class TrashService {
   async list(session: string): Promise<TrashedItem[]> {
     const hash = digest(session);
     const result = await this.db.query<TrashedItem>(
-      "SELECT id,source_module,source_type,source_id,title_key,trashed_at,expires_at FROM app_internal.list_trashed_items($1)",
+      "SELECT id,source_module,source_type,source_id,title_key,trashed_at,expires_at,is_expired,is_purgeable FROM app_internal.list_trashed_items_with_status($1)",
       [hash],
     );
     return result.rows;

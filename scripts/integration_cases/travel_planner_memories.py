@@ -77,7 +77,7 @@ class TravelMemoriesCases(TravelCase):
         self.deny(memory, 'attach', source=media)
         trash = self.query(f"""SELECT app_internal.trash_photobook(repeat('a',64),'{key()}','{book}',
             (SELECT version FROM photobooks.photobooks WHERE id='{book}'),true)""")
-        self.query(f"UPDATE account_platform.trashed_items SET expires_at=now()-interval '1 second' WHERE id='{trash}'")
+        self.query(f"UPDATE account_platform.trashed_items SET trashed_at=now()-interval '32 days', expires_at=now()-interval '1 second' WHERE id='{trash}'")
         self.query(f"SELECT app_internal.purge_trashed_item(repeat('a',64),'{key()}','{trash}')")
         self.assertTrue(recap()['missing'])
         self.assertFalse(recap('b')['missing'])
