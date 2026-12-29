@@ -420,3 +420,10 @@ L · test_l_source_visibility_before_counts_without_opening, snapshot.spec.ts v�
 | QA-M08-18 | M05 Anniversary được dời sau Capsule sealed | 2 | VERIFIED · A2, S + ACCEPT + CI #798 |
 | QA-M08-19 | M02 source media bị xóa/xin xóa mọi phiên bản | 8 | VERIFIED · X, snapshot, J · POLICY_BLOCKED OP-01 về purge + ACCEPT + CI #798 |
 | QA-M08-20 | Send/Seal/Unlock/Restore bị mất mạng giữa các bước | 9 | VERIFIED · W mất phản hồi Send, Seal, Unlock, I2 mất phản hồi Restore Thùng rác và Backup, J, d, C3 + ACCEPT + CI #798 |
+
+## Đối chiếu chéo runtime Stage 12 (M09 Couple Interaction)
+
+*(Ghi nhận bổ sung sau khi hoàn tất Stage 12, không ghi đè lịch sử nghiệm thu Stage 11 ở trên.)*
+
+- **`BR-M08-78`, `AC-M08-72`, `OS-03C1EG`:** Cổng `app_internal.m08_interaction_source_visible(h, target)` (`0405_m08_interaction_source.sql`) đã được tích hợp và kiểm chứng end-to-end với M09 runtime (`0407`/`0413`, `InteractionPanel` nhúng vào Moment/Milestone/Letter/Surprise/Capsule) qua `scripts/m09_interaction_integration.py` (`test_d`, 10/10 PASS), `e2e/couple-interaction/domain-integrations.spec.ts` (`QA-15..17`, `DEC-02.A4` A-opened/B-unopened, desktop+mobile PASS), `e2e/couple-interaction/modes-mentions-feed.spec.ts` (`QA-12` đọc thông báo không đánh dấu Letter Opened), `scripts/m08_browser_tests.py` (12/12 PASS) và **[Quality #801](https://github.com/MinhQuun/OurSpace/actions/runs/52455323207)** (`8c8b56daf575257800d85824c5bdafadb414ada2`, PASS 3/3 job).
+- **`OP-01` / `OP-02`:** Tiếp tục giữ `POLICY_BLOCKED` chờ quyết định PO (Stage 12 không tự chốt các ngưỡng retention/purge/ngoại lệ hủy).

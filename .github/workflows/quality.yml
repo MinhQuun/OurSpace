@@ -40,6 +40,8 @@ jobs:
         run: |
           python scripts/m08_reveal_integration.py
           python scripts/m08_workspace_integration.py
+      - name: Test Couple Interaction M09 ACL, modes, concurrency and recovery transactions
+        run: python scripts/m09_interaction_integration.py
       - name: Stop isolated PostgreSQL
         if: always()
         run: docker compose stop db || true
@@ -98,6 +100,8 @@ jobs:
         run: npm run test:m01:recovery
       - name: Verify isolated M08 database and sealed asset recovery
         run: npm run test:m08:recovery
+      - name: Verify isolated M09 database recovery
+        run: npm run test:m09:recovery
       - name: Run Photobook sharing E2E
         run: npx playwright test --config playwright.media.config.ts e2e/photobooks/books/book-sharing.spec.ts
       - name: Run Couple Calendar and Special Moments authenticated desktop and mobile E2E
@@ -110,6 +114,8 @@ jobs:
         run: npx playwright test --config playwright.media.config.ts e2e/travel-planner/ --project=desktop --project=mobile
       - name: Run Bucket List and Goals authenticated desktop and mobile E2E
         run: npx playwright test --config playwright.media.config.ts e2e/bucket-list/ e2e/budget-savings/ --project=desktop --project=mobile
+      - name: Run Couple Interaction M09 authenticated desktop and mobile E2E
+        run: python scripts/m09_browser_tests.py
       - run: npm run test:database
       - run: npm run auth:start
       - run: npm run test:auth-env

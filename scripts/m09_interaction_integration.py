@@ -583,7 +583,7 @@ SELECT app_internal.m08_letter_action('{self.tok_a}','{uuid.uuid4()}','{letter}'
         self.q(f"SELECT app_internal.m09_create_comment('{self.tok_a}','{uuid.uuid4()}','M08','letter','{letter}','Nice letter',NULL,ARRAY['{self.partner}']::uuid[]);")
         self.q("SELECT app_internal.m09_dispatch_notifications(50);")
         letter_notifs = self.qjson(f"""SELECT coalesce(jsonb_agg(n),'[]') FROM app_internal.read_notifications('{self.tok_b}',50,true) n
-          WHERE n.source_module='M09' AND n.notification_type='m09_mention';""")
+          WHERE n.source_module='M09' AND n.notification_type='m09_mention' AND n.source_id='{letter}';""")
         self.assertEqual(len(letter_notifs), 1)
         nid = letter_notifs[0]['id']
         # Mark notification read & resolve link -> opened_at MUST remain NULL!
@@ -651,6 +651,69 @@ SELECT app_internal.m08_letter_action('{self.tok_a}','{uuid.uuid4()}','{letter}'
         self.assertEqual(self.q(f"SELECT state || ':' || length(body)::text FROM couple_interaction.comments WHERE id='{root['id']}';"), 'purged:0')
         self.assertEqual(self.q(f"SELECT count(*) FROM couple_interaction.comment_revisions WHERE comment_id='{root['id']}' AND body <> '';"), '0')
         self.advance_m09(0)
+
+    def test_j_hardening_fund_budget_links_pagination_and_replay(self):
+        # REV-0091: M07 fund.space_id & budget.space_id / trip_id enforced directly in resolver.
+        priv_space = str(uuid.uuid4())
+        fund_id = str(uuid.uuid4())
+        budget_id = str(uuid.uuid4())
+        priv_trip = str(uuid.uuid4())
+        budget_trip_id = str(uuid.uuid4())
+        self.q(f"""BEGIN;
+INSERT INTO account_platform.resources(id,module,kind,owner_id) VALUES
+  ('{priv_space}','M07','space','{self.owner}'),
+  ('{fund_id}','M07','fund','{self.owner}'),
+  ('{budget_id}','M07','budget','{self.owner}'),
+  ('{priv_trip}','M04','trip','{self.owner}'),
+  ('{budget_trip_id}','M07','budget','{self.owner}');
+INSERT INTO budget_savings.spaces(id,title,default_currency) VALUES ('{priv_space}','Private Money Space','VND');
+INSERT INTO budget_savings.funds(id,space_id,title,currency,opening,target,state) VALUES ('{fund_id}','{priv_space}','Space Fund','VND',0,1000,'active');
+INSERT INTO budget_savings.budgets(id,title,scope,currency,limit_amount,period_start,period_end,space_id) VALUES ('{budget_id}','Space Budget','monthly','VND',5000,'2026-05-01','2026-05-31','{priv_space}');
+INSERT INTO travel_planner.trips(id,title,status) VALUES ('{priv_trip}','Private Budget Trip','planning');
+INSERT INTO budget_savings.budgets(id,title,scope,currency,limit_amount,period_start,period_end,trip_id) VALUES ('{budget_trip_id}','Trip Budget','trip','VND',5000,'2026-05-01','2026-05-31','{priv_trip}');
+COMMIT;""")
+        # Even if partner B holds a direct resource grant on fund/budget, unreadable space/trip MUST deny!
+        self.grant(fund_id)
+        self.grant(budget_id)
+        self.grant(budget_trip_id)
+        for kind, tid in [('fund', fund_id), ('budget', budget_id), ('budget', budget_trip_id)]:
+            pb = self.qjson(f"SELECT app_internal.m09_read_target_policy('{self.tok_b}','M07','{kind}','{tid}');")
+            self.assertFalse(pb['allowedView'], f'{kind} {tid} must be blocked when parent space/trip is unreadable')
+        pa_fund = self.qjson(f"SELECT app_internal.m09_read_target_policy('{self.tok_a}','M07','fund','{fund_id}');")
+        self.assertTrue(pa_fund['allowedView'])
+        self.assertEqual(pa_fund['viewerAccountId'], self.owner)
+
+        # REV-0092: Accurate deep link v_href for M01/diary, M01/page, M03/*, M06/*, M08/moment.
+        diary_id = self.make_private_diary('Link Diary')
+        self.assertEqual(
+            self.qjson(f"SELECT app_internal.m09_read_target_policy('{self.tok_a}','M01','diary','{diary_id}');")['linkHref'],
+            f'/diary/read?entry={diary_id}',
+        )
+        mid = self.make_shared_moment('Link Moment')
+        self.assertEqual(
+            self.qjson(f"SELECT app_internal.m09_read_target_policy('{self.tok_a}','M08','moment','{mid}');")['linkHref'],
+            f'/special-moments?moment={mid}',
+        )
+
+        # REV-0095: Keyset pagination in m09_search_comments advances cleanly to page 2.
+        for i in range(3):
+            self.q(f"SELECT app_internal.m09_create_comment('{self.tok_a}','{uuid.uuid4()}','M08','moment','{mid}','PAGETEST_{i}',NULL,'{{}}');")
+        sp1 = self.qjson(f"SELECT app_internal.m09_search_comments('{self.tok_a}','PAGETEST_',NULL,NULL,NULL,NULL,NULL,NULL,2);")
+        self.assertEqual(sp1['total'], 3)
+        self.assertEqual(len(sp1['items']), 2)
+        self.assertIsNotNone(sp1['nextCursor'])
+        cur = sp1['nextCursor']
+        sp2 = self.qjson(f"SELECT app_internal.m09_search_comments('{self.tok_a}','PAGETEST_',NULL,NULL,NULL,NULL,'{cur['createdAt']}','{cur['id']}',2);")
+        self.assertEqual(len(sp2['items']), 1)
+        self.assertNotIn(sp2['items'][0]['id'], [x['id'] for x in sp1['items']])
+
+        # REV-0096: m09_restore_backup rejects replaying same commandId with a different snapshotId.
+        snap1 = self.qjson(f"SELECT app_internal.m09_backup_create('{self.tok_a}','{uuid.uuid4()}');")
+        snap2 = self.qjson(f"SELECT app_internal.m09_backup_create('{self.tok_a}','{uuid.uuid4()}');")
+        cmd_r = str(uuid.uuid4())
+        self.q(f"SELECT app_internal.m09_restore_backup('{self.tok_a}','{cmd_r}','{snap1['id']}');")
+        with self.assertRaises(CalledProcessError):
+            self.q(f"SELECT app_internal.m09_restore_backup('{self.tok_a}','{cmd_r}','{snap2['id']}');")
 
 
 if __name__ == '__main__':

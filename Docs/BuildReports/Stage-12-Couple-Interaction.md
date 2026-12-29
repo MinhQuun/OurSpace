@@ -1,6 +1,6 @@
 # Stage 12 · M09 Couple Interaction
 
-**IN_PROGRESS** (29/12/2026) · [Ma trận P0 & 270 yêu cầu](../ReviewFindings/Stage-12-P0-Gap-Audit.md) · **0/8 task Knowns `done`, 8 task đang triển khai.** Dừng tại Stage 12, không chuyển sang Stage 13.
+**DONE** (29/12/2026) · [Ma trận P0 & 270 yêu cầu](../ReviewFindings/Stage-12-P0-Gap-Audit.md) · [Hồ sơ review 29/12](../ReviewFindings/History/2026-12-29.md) · **8/8 task Knowns `done`, 8/8 P0, 25/25 QA PASS.** `REV-0091..0099` **`VERIFIED_FIXED`**, `M09 Independent Reviewer` **`ACCEPT`**, **[Quality #801](https://github.com/MinhQuun/OurSpace/actions/runs/52455323207)** PASS cả 3 job trên SHA nguồn cuối `8c8b56daf575257800d85824c5bdafadb414ada2` (`application` 26m 57s / 45 bước, `postgres` 23m 03s / 16 bước, `verify` 3s, tổng 27m 05s). Dừng tại Stage 12, không chuyển sang Stage 13.
 
 ## 12.00 · Kiểm kê ban đầu
 
@@ -53,7 +53,7 @@ Source `d338bbbd33a80067faf70459e34795c126baefa8` · Đã push fast-forward và 
 
 ## 12.05 · Nhúng `InteractionPanel` dùng chung vào 20 bề mặt M01–M08
 
-Commit `PENDING_PUSH` (sẽ cập nhật SHA thực sau khi push).
+Commit `5c4c9939b9b95cedebe1f26a6341e3da36294f0b` · Đã push fast-forward và xác minh `git rev-parse HEAD` trùng `git ls-remote --heads origin master`.
 
 - `OS-7F21X1` · Nhúng duy nhất `<InteractionPanel defaultExpanded={false} />` (mặc định thu gọn để không tạo fetch sớm và không ảnh hưởng E2E hiện có) vào cả 20 target allowlist:
   - M01: `photobooks/features/books/editor/detail.tsx` (`photobook`, `page` theo `displayPage.id`), `photobooks/features/diary/diary-reader.tsx` (`diary`, ẩn khi `trashed`).
@@ -66,6 +66,58 @@ Commit `PENDING_PUSH` (sẽ cập nhật SHA thực sau khi push).
   - M08: `special-moments/features/workspace/stories.tsx` (`moment` & `milestone` khi `published`), `letter-reader.tsx` (`letter` CHỈ sau khi mở thư `item !== null`), `surprise-detail.tsx` (`surprise` CHỈ khi `state === "revealed"`), `capsule-detail.tsx` (`time_capsule` CHỈ sau khi người xem mở thành công `letter !== null`).
 - Cổng kiểm tra local: `npm run lint` PASS (0 warning), `npm run typecheck` PASS, `npm test -- --maxWorkers=4` **71/71 tệp, 410/410 test PASS (9,10 s)**, `npm run build` PASS (tổng chuỗi 1m35s), `python scripts/m08_browser_tests.py` **12/12 PASS (desktop + mobile, 1m20s)**.
 - Tiếp theo: `12.06` (E2E M09 desktop/mobile `QA-01..25`, gắn gate vào `quality.yml` và chạy checkpoint tích hợp lớn).
+
+## 12.06 · Bộ E2E M09 desktop/mobile (`QA-01..25`) và gắn cổng Quality CI
+
+Commit `3087bb3f99bab537ad657d2b4e8d86b0fa70c616` · Đã push fast-forward và xác minh `git rev-parse HEAD` trùng `git ls-remote --heads origin master`.
+
+- `OS-4XK0ZX` · Tạo bộ E2E xác thực hai tài khoản A/B trên DB synthetic mới cho cả `Desktop Chrome` và `Pixel 7` mobile tại `e2e/couple-interaction/` (`fixture.ts`, `reactions-comments.spec.ts`, `modes-mentions-feed.spec.ts`, `domain-integrations.spec.ts`, `recovery-portability.spec.ts`), bao phủ `QA-01..25` gồm retry mất mạng sau khi server đã ghi (`commandId` dùng lại không tạo trùng), 2 cấp reply, edit/delete đồng thời, 4 mode, mention ACL, reaction coalescing, không mở thư khi đọc thông báo, thu hồi quyền giữa trang Feed, `DEC-02.A4` A-opened/B-unopened, không đột biến M03/M05/M06/M07, Trash 30 ngày, Export fail-closed và Backup/Restore.
+- Tạo `scripts/m09_browser_tests.py`, đăng ký `"couple-interaction/**/*.spec.ts"` trong cả `desktop` và `mobile` của `playwright.media.config.ts`.
+- Gắn gate M09 vào `.github/workflows/quality.yml` (không chạy trùng spec): `postgres` chạy `python scripts/m09_interaction_integration.py`; `application` chạy `npm run test:m09:recovery` và `python scripts/m09_browser_tests.py`.
+- Cổng kiểm tra local: `python scripts/m09_browser_tests.py` **8/8 PASS (desktop + mobile, 20,9 s)**, `python scripts/m08_browser_tests.py` **12/12 PASS (desktop + mobile, 1,2 m)**.
+- Checkpoint DB/recovery liên phân hệ: `m08_workspace_integration.py` **20/20 PASS (254,751 s)**, `m08_reveal_integration.py` **4/4 PASS (37,719 s)**, `test:m08:recovery` **PASS (196 bảng, 2 asset, 414 migration, 9,939 s)**, `integration_db.py` (`test_notification_list_and_count_hide_unreadable_sources`, `test_m05_event_trash_restore`) **2/2 PASS (26,675 s)**.
+- Tiếp theo: `12.07` (migration hardening `0413`, sửa `REV-0091..0099` theo review độc lập `ACCEPT`, chạy Quality CI trên SHA nguồn cuối).
+
+## 12.07 · Siết bảo mật ACL, đồng bộ deep link, phân trang keyset và vá `REV-0091..0099`
+
+Commit `983749fe0bc17bab135f4603d709afa8c3edc79d` · Đã push fast-forward và xác minh `git rev-parse HEAD` trùng `git ls-remote --heads origin master`.
+
+- Migration `db/migrations/0413_m09_acl_and_links_hardening.sql`:
+  - `REV-0091`: kiểm tra trực tiếp `M07/fund.space_id` và `M07/budget.space_id` + `budget.trip_id` bên trong `app_internal.m09_resolve_target_for_account`.
+  - `REV-0092`: đồng bộ `v_href` với đúng query param/hash thực tế của trang M01–M08 (`/photobooks/{id}#page={id}`, `/diary/read?entry={id}`, `/places?id={id}`, `/places/visits?id={id}`, `/places/plans?id={id}`, `/bucket-list?id={id}`, `/special-moments?moment={id}`).
+  - `REV-0094`: trả `viewerAccountId` trong `m09_read_target_policy`.
+  - `REV-0095`: bỏ `LIMIT` toàn cục trước ACL trong `m09_activity_feed`, `m09_search_comments`, `m09_read_history`; đưa điều kiện keyset cursor vào `WHERE` của `m09_search_comments`.
+  - `REV-0096`: kiểm `request_hash` theo `snapshot_id` khi replay `m09_restore_backup`.
+  - `REV-0098`: kiểm tra lại `m09_resolve_target` khi replay `m09_delete_comment` và giữ guard `p_expected_version IS NULL OR p_expected_version < 1`.
+  - `REV-0099`: kiểm tra active membership của `p_actor` trong `v_space` và kiểm regex UUID an toàn trong `m09_m08_capsule_visible_for_account`.
+- TS/UI (`REV-0094`, `REV-0097`): `types.ts`, `comment-composer.tsx`, `comment-thread.tsx`, `interaction-panel.tsx` (cô lập nháp `sessionStorage` theo `viewerAccountId` cả gốc lẫn reply, xóa `m09_draft:*` khi `401`, hiển thị lỗi khi xóa thất bại) và `interactions-hub.tsx` (guard `loadSeqRef` chống race khi đổi tab).
+- Tests: bổ sung `test_j_hardening_fund_budget_links_pagination_and_replay` trong `scripts/m09_interaction_integration.py` (lọc `source_id='{letter}'` trong `test_h`).
+- Review độc lập: **`M09 Independent Reviewer` kết luận `ACCEPT`** (`0 CRITICAL`, `0 HIGH`, `0 MEDIUM`).
+- Cổng kiểm tra local: `npm run lint` PASS (0 warning), `npm run typecheck` PASS, `npm test -- --maxWorkers=4` **71/71 tệp, 410/410 test PASS (12,09 s)**, `npm run test:requirements` **18/18 PASS (1,488 s)**, `npm run test:recovery:artifact` **5/5 PASS (144,5676 ms)**, `npm run build` PASS, `python scripts/m09_interaction_integration.py` **10/10 PASS (89,053 s)**, `npm run test:m09:recovery` **PASS (196 bảng, 0 asset, 414 migration, 8,438 s)**, `python scripts/m09_browser_tests.py` **8/8 PASS (desktop + mobile, 20,9 s)**, `python scripts/m08_browser_tests.py` **12/12 PASS (desktop + mobile, 1,2 m)**.
+- **Quality [#799](https://github.com/MinhQuun/OurSpace/actions/runs/52445443022)** (`attempt 1`, `head_sha = 983749fe0bc17bab135f4603d709afa8c3edc79d`): không có lỗi sản phẩm; cả 2 lỗi đều là allowlist cũ của M05 kỳ vọng `couple_interaction` có `0` bảng (`application` step 29 `40/42 PASS`, `postgres` step 9 `220/221 PASS` sau 1702,140 s).
+
+## 12.08 · Cập nhật allowlist bảng `couple_interaction` trong kiểm thử hợp đồng M05
+
+Commit `d2b8e01ac6b61f71f119053327f9cc65e344b182` · Đã push fast-forward và xác minh `git rev-parse HEAD` trùng `git ls-remote --heads origin master`.
+
+- Cập nhật tường minh 12 bảng M09 đã duyệt (`reaction_types`, `target_settings`, `source_capabilities`, `reactions`, `comments`, `comment_revisions`, `comment_mentions`, `activity_events`, `notification_refs`, `audit_events`, `export_requests`, `backup_snapshots`) trong `e2e/couple-calendar/contracts.spec.ts` (dòng 64) và `scripts/integration_cases/calendar_sources.py` (dòng 417 và 570).
+- Xác minh local: `test_m05_cross_module_contracts_ownership_roles_and_disconnect` **1/1 PASS (39,852 s)**, `e2e/couple-calendar/contracts.spec.ts` **2/2 PASS (desktop + mobile, 11,6 s)**.
+- **Quality [#800](https://github.com/MinhQuun/OurSpace/actions/runs/52450785179)** (`attempt 1`, `head_sha = d2b8e01ac6b61f71f119053327f9cc65e344b182`):
+  - **`postgres`: `SUCCESS`** (16/16 bước, gồm `npm run test:db` đầy đủ, M08 scripts và `python scripts/m09_interaction_integration.py` 10/10).
+  - **`application`: `FAILURE`** ở bước 32 (`Bucket List + Budget Savings E2E`, 66/72 PASS; các bước 1–31 gồm `test:m09:recovery`, Photobook sharing, Calendar & Special Moments E2E, Food & Places E2E, Travel & Trip Planner E2E đều `SUCCESS`). Cả 6 ca lỗi đều ở `e2e/budget-savings/savings.spec.ts` (dòng 93, 142, 186 desktop/mobile) do selector `article section` đếm luôn `<section data-m09-target="...">` của `InteractionPanel` (`+1`).
+
+## 12.09 · Loại trừ `InteractionPanel` khỏi bộ đếm movement `<section>` trong E2E M07
+
+Commit `8c8b56daf575257800d85824c5bdafadb414ada2` (**FINAL SOURCE/CI SHA**) · Đã push fast-forward và xác minh `git rev-parse HEAD` trùng `git ls-remote --heads origin master`.
+
+- Cập nhật 3 selector `article section` → `article section:not([data-m09-target])` trong `e2e/budget-savings/savings.spec.ts` (dòng 93, 142, 186) — đã quét toàn bộ `e2e/**/*.spec.ts` xác nhận không còn tệp nào khác dùng `article section`.
+- Xác minh local: `e2e/budget-savings/savings.spec.ts` desktop `4/4 PASS`, mobile `3/4` lượt đầu + chạy lại ca `M06 S04` **`1/1 PASS (10,4 s)`**.
+- **[Quality #801](https://github.com/MinhQuun/OurSpace/actions/runs/52455323207)** (`workflow_dispatch`, `master`, attempt `1`, `head_sha = 8c8b56daf575257800d85824c5bdafadb414ada2`): **PASS cả 3/3 job** (tổng **`27m 05s / 1625 s`**):
+  - [`application`](https://github.com/MinhQuun/OurSpace/actions/runs/52455323207/job/162271014926): **`SUCCESS`** (`26m 57s / 1617 s`, 45/45 bước — gồm `lint`, `typecheck`, `vitest`, `test:requirements`, `test:recovery:artifact`, `audit_repository.py`, `npm audit`, `build`, `test:e2e`, `test:m05/m01/m08/m09:recovery`, Photobooks, Diary, Calendar & Special Moments, Food & Places, Travel, Bucket List & Budget Savings, M09 Couple Interaction desktop+mobile, `test:database`, `auth`, `auth-http`).
+  - [`postgres`](https://github.com/MinhQuun/OurSpace/actions/runs/52455323207/job/162271015277): **`SUCCESS`** (`23m 03s / 1383 s`, 16/16 bước — gồm `npm run test:db` 221/221, M08 scripts và `m09_interaction_integration.py` 10/10).
+  - [`verify`](https://github.com/MinhQuun/OurSpace/actions/runs/52455323207/job/162282519997): **`SUCCESS`** (`3 s`, 3/3 bước).
+- **Knowns:** Đã đóng `8/8` task (`OS-CWGQ09`, `OS-1NMWCX`, `OS-HNH2MY`, `OS-J38DC6`, `OS-37NHGF`, `OS-4FFT4B`, `OS-7F21X1`, `OS-4XK0ZX` = `done`).
+- **Stage 12 (M09 Couple Interaction) = `DONE`**, dừng tại Stage 12.
 
 ## Quyết định còn cần PO
 

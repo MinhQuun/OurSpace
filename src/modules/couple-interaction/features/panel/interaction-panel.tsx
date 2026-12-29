@@ -47,6 +47,20 @@ export default function InteractionPanel({
     setNextCursor(null);
   }, []);
 
+  const clearAccountDrafts = useCallback(() => {
+    if (typeof window === "undefined") return;
+    try {
+      for (let i = window.sessionStorage.length - 1; i >= 0; i--) {
+        const key = window.sessionStorage.key(i);
+        if (key && key.startsWith("m09_draft:")) {
+          window.sessionStorage.removeItem(key);
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
   const loadPanel = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -61,6 +75,7 @@ export default function InteractionPanel({
         { cache: "no-store" },
       );
       if (response.status === 401 || response.status === 403) {
+        if (response.status === 401) clearAccountDrafts();
         clearInaccessible();
         return;
       }
@@ -82,7 +97,7 @@ export default function InteractionPanel({
     } finally {
       setLoading(false);
     }
-  }, [sourceModule, targetType, targetId, clearInaccessible]);
+  }, [sourceModule, targetType, targetId, clearInaccessible, clearAccountDrafts]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -94,6 +109,7 @@ export default function InteractionPanel({
       .then(async (response) => {
         if (!active) return;
         if (response.status === 401 || response.status === 403) {
+          if (response.status === 401) clearAccountDrafts();
           clearInaccessible();
           return;
         }
@@ -122,7 +138,7 @@ export default function InteractionPanel({
     return () => {
       active = false;
     };
-  }, [expanded, sourceModule, targetType, targetId, clearInaccessible]);
+  }, [expanded, sourceModule, targetType, targetId, clearInaccessible, clearAccountDrafts]);
 
   async function handleReaction(reactionType: ReactionTypeId) {
     setError("");
@@ -143,6 +159,7 @@ export default function InteractionPanel({
         }),
       });
       if (response.status === 403 || response.status === 401) {
+        if (response.status === 401) clearAccountDrafts();
         clearInaccessible();
         return;
       }
@@ -206,6 +223,7 @@ export default function InteractionPanel({
         { cache: "no-store" },
       );
       if (response.status === 401 || response.status === 403) {
+        if (response.status === 401) clearAccountDrafts();
         clearInaccessible();
         return;
       }
@@ -248,6 +266,7 @@ export default function InteractionPanel({
         }),
       });
       if (response.status === 403 || response.status === 401) {
+        if (response.status === 401) clearAccountDrafts();
         clearInaccessible();
         return;
       }
@@ -287,6 +306,7 @@ export default function InteractionPanel({
         }),
       });
       if (response.status === 403 || response.status === 401) {
+        if (response.status === 401) clearAccountDrafts();
         clearInaccessible();
         return;
       }
@@ -363,6 +383,7 @@ export default function InteractionPanel({
               />
               {policy.canComment ? (
                 <CommentComposer
+                  viewerAccountId={policy.viewerAccountId}
                   sourceModule={sourceModule}
                   targetType={targetType}
                   targetId={targetId}
@@ -388,6 +409,7 @@ export default function InteractionPanel({
                 </p>
               )}
               <CommentThread
+                viewerAccountId={policy.viewerAccountId}
                 sourceModule={sourceModule}
                 targetType={targetType}
                 targetId={targetId}
@@ -430,12 +452,17 @@ export default function InteractionPanel({
                   })
                 }
                 onDelete={async ({ commentId, expectedVersion, commandId }) => {
-                  await mutateComment({
+                  const outcome = await mutateComment({
                     action: "delete",
                     commandId,
                     commentId,
                     expectedVersion,
                   });
+                  if (outcome === "conflict") {
+                    setError("Bình luận đã thay đổi ở phiên khác. Vui lòng tải lại.");
+                  } else if (outcome === "network") {
+                    setError("Không thể xóa bình luận do lỗi mạng. Vui lòng thử lại.");
+                  }
                 }}
               />
             </>

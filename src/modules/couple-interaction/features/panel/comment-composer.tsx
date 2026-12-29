@@ -6,15 +6,17 @@ import type { InteractionSourceModule, MentionCandidate } from "../../types";
 import styles from "./interaction-panel.module.css";
 
 function draftStorageKey(
+  viewerAccountId: string | undefined,
   sourceModule: InteractionSourceModule,
   targetType: string,
   targetId: string,
   replyToCommentId: string | null,
 ) {
-  return `m09_draft:${sourceModule}:${targetType}:${targetId}:${replyToCommentId ?? "root"}`;
+  return `m09_draft:${viewerAccountId ?? "anon"}:${sourceModule}:${targetType}:${targetId}:${replyToCommentId ?? "root"}`;
 }
 
 export default function CommentComposer({
+  viewerAccountId,
   sourceModule,
   targetType,
   targetId,
@@ -26,6 +28,7 @@ export default function CommentComposer({
   onSubmit,
   onCancel,
 }: {
+  viewerAccountId?: string;
   sourceModule: InteractionSourceModule;
   targetType: string;
   targetId: string;
@@ -42,6 +45,7 @@ export default function CommentComposer({
   onCancel?: () => void;
 }) {
   const storageKey = draftStorageKey(
+    viewerAccountId,
     sourceModule,
     targetType,
     targetId,

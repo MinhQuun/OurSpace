@@ -90,7 +90,7 @@ test("M06 S04 và S08 · duyệt, rút, thu hồi và khôi phục liên kết",
   ).not.toBeVisible();
   await page.goto("/budget-savings");
   await expect(page.locator("article")).toHaveCount(1);
-  await expect(page.locator("article section")).toHaveCount(2);
+  await expect(page.locator("article section:not([data-m09-target])")).toHaveCount(2);
 });
 
 test("M07 · không gian tiền riêng không lộ quỹ khi chia sẻ space", async ({
@@ -139,7 +139,7 @@ test("M07 · mất phản hồi khi ghi và retry chỉ có một đề xuất",
   await page.unroute(endpoint);
   await click(page, "Gửi đề xuất");
   await page.reload();
-  await expect(page.locator("article section")).toHaveCount(1);
+  await expect(page.locator("article section:not([data-m09-target])")).toHaveCount(1);
   await expect(page.getByText("2.000.000 / 5.000.000 VND")).toBeVisible();
   await expect(
     pair.other.request.get(endpoint).then((r) => r.json()),
@@ -183,7 +183,7 @@ test("M07 · vượt mục tiêu, góp A/B, đổi mục tiêu và lưu trữ c�
   await click(page, "Lưu trữ quỹ");
   await other.reload();
   await expect(other.getByText(/80% · Đã lưu trữ/)).toBeVisible();
-  await expect(other.locator("article section")).toHaveCount(3);
+  await expect(other.locator("article section:not([data-m09-target])")).toHaveCount(3);
   await expect(other.getByRole("button", { name: "Gửi đề xuất" })).toHaveCount(
     0,
   );

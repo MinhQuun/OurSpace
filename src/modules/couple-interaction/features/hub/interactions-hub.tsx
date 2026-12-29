@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { isSafeInternalHref, parseTargetRef } from "../../sanitize";
 import type {
   ActivityFeedItem,
@@ -80,9 +80,11 @@ export default function InteractionsHub() {
   // Export & Backup
   const [exports, setExports] = useState<ExportJobItem[]>([]);
   const [backups, setBackups] = useState<BackupSnapshotItem[]>([]);
+  const loadSeqRef = useRef(0);
 
   const loadFeed = useCallback(
     async (cursor?: { occurredAt: string; id: string } | null) => {
+      const seq = ++loadSeqRef.current;
       setBusy(true);
       setError("");
       try {
@@ -96,11 +98,13 @@ export default function InteractionsHub() {
           `/api/couple-interaction/feed?${qs.toString()}`,
           { cache: "no-store" },
         );
+        if (seq !== loadSeqRef.current) return;
         if (!response.ok) {
           setError("Không thể tải dòng hoạt động.");
           return;
         }
         const data = await response.json();
+        if (seq !== loadSeqRef.current) return;
         const items: ActivityFeedItem[] = Array.isArray(data.items)
           ? data.items
           : [];
@@ -111,7 +115,7 @@ export default function InteractionsHub() {
         );
         setFeedCursor(data.nextCursor ?? null);
       } finally {
-        setBusy(false);
+        if (seq === loadSeqRef.current) setBusy(false);
       }
     },
     [feedModule],
@@ -145,43 +149,50 @@ export default function InteractionsHub() {
   );
 
   const loadHistory = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setBusy(true);
     setError("");
     try {
       const response = await fetch("/api/couple-interaction/history", {
         cache: "no-store",
       });
+      if (seq !== loadSeqRef.current) return;
       if (!response.ok) {
         setError("Không thể tải lịch sử tương tác.");
         return;
       }
       const data = await response.json();
+      if (seq !== loadSeqRef.current) return;
       setHistoryEvents(Array.isArray(data.events) ? data.events : []);
       setHistoryRevisions(Array.isArray(data.revisions) ? data.revisions : []);
     } finally {
-      setBusy(false);
+      if (seq === loadSeqRef.current) setBusy(false);
     }
   }, []);
 
   const loadTrash = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setBusy(true);
     setError("");
     try {
       const response = await fetch("/api/couple-interaction/trash", {
         cache: "no-store",
       });
+      if (seq !== loadSeqRef.current) return;
       if (!response.ok) {
         setError("Không thể tải thùng rác bình luận.");
         return;
       }
       const data = await response.json();
+      if (seq !== loadSeqRef.current) return;
       setTrashItems(Array.isArray(data.items) ? data.items : []);
     } finally {
-      setBusy(false);
+      if (seq === loadSeqRef.current) setBusy(false);
     }
   }, []);
 
   const loadPortability = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setBusy(true);
     setError("");
     try {
@@ -189,16 +200,19 @@ export default function InteractionsHub() {
         fetch("/api/couple-interaction/export", { cache: "no-store" }),
         fetch("/api/couple-interaction/backup", { cache: "no-store" }),
       ]);
+      if (seq !== loadSeqRef.current) return;
       if (expRes.ok) {
         const data = await expRes.json();
+        if (seq !== loadSeqRef.current) return;
         setExports(Array.isArray(data.jobs) ? data.jobs : []);
       }
       if (bakRes.ok) {
         const data = await bakRes.json();
+        if (seq !== loadSeqRef.current) return;
         setBackups(Array.isArray(data.snapshots) ? data.snapshots : []);
       }
     } finally {
-      setBusy(false);
+      if (seq === loadSeqRef.current) setBusy(false);
     }
   }, []);
 

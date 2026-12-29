@@ -1,12 +1,13 @@
 ---
 id: OS-4FFT4B
 title: Stage12.06 — M09 History, 30-day Trash, Export và Backup/Restore
-status: todo
+status: done
 priority: high
 labels:
   - stage12,m09,p0
 createdAt: '2026-12-29T03:04:50.431Z'
-updatedAt: '2026-12-29T03:04:50.431Z'
+updatedAt: '2026-12-29T05:48:33.062Z'
+completedAt: '2026-12-29T05:48:33.062Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:

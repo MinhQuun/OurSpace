@@ -1,12 +1,13 @@
 ---
 id: OS-4XK0ZX
 title: Stage12.08 — M09 Concurrency, Offline Retry, QA-01..25 và Gate cuối Stage 12
-status: todo
+status: done
 priority: high
 labels:
   - stage12,m09,p0
 createdAt: '2026-12-29T03:04:51.063Z'
-updatedAt: '2026-12-29T03:04:51.063Z'
+updatedAt: '2026-12-29T05:48:33.867Z'
+completedAt: '2026-12-29T05:48:33.867Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:

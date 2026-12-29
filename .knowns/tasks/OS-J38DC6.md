@@ -1,12 +1,13 @@
 ---
 id: OS-J38DC6
 title: Stage12.04 — M09 Mentions, Activity Feed và Comment Search theo ACL
-status: todo
+status: done
 priority: high
 labels:
   - stage12,m09,p0
 createdAt: '2026-12-29T03:04:49.825Z'
-updatedAt: '2026-12-29T03:04:49.825Z'
+updatedAt: '2026-12-29T05:48:32.308Z'
+completedAt: '2026-12-29T05:48:32.308Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:

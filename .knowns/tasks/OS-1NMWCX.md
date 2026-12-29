@@ -1,12 +1,13 @@
 ---
 id: OS-1NMWCX
 title: Stage12.02 — M09 Reactions 6 loại và tính duy nhất
-status: todo
+status: done
 priority: high
 labels:
   - stage12,m09,p0
 createdAt: '2026-12-29T03:04:49.183Z'
-updatedAt: '2026-12-29T03:04:49.183Z'
+updatedAt: '2026-12-29T05:48:31.522Z'
+completedAt: '2026-12-29T05:48:31.522Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:

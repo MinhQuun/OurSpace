@@ -1,12 +1,13 @@
 ---
 id: OS-CWGQ09
 title: Stage12.01 — M09 Source Resolver và Interaction Modes M01–M08
-status: todo
+status: done
 priority: high
 labels:
   - stage12,m09,p0
 createdAt: '2026-12-29T03:04:48.783Z'
-updatedAt: '2026-12-29T03:04:48.783Z'
+updatedAt: '2026-12-29T05:48:30.796Z'
+completedAt: '2026-12-29T05:48:30.796Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:

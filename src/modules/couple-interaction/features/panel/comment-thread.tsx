@@ -30,6 +30,7 @@ function SafeBody({ text }: { text: string }) {
 }
 
 export default function CommentThread({
+  viewerAccountId,
   sourceModule,
   targetType,
   targetId,
@@ -42,6 +43,7 @@ export default function CommentThread({
   onEdit,
   onDelete,
 }: {
+  viewerAccountId?: string;
   sourceModule: InteractionSourceModule;
   targetType: string;
   targetId: string;
@@ -226,6 +228,7 @@ export default function CommentThread({
                 replyTarget.rootId === root.id) && (
                 <div style={{ marginTop: "0.5rem", marginLeft: "0.75rem" }}>
                   <CommentComposer
+                    viewerAccountId={viewerAccountId}
                     sourceModule={sourceModule}
                     targetType={targetType}
                     targetId={targetId}

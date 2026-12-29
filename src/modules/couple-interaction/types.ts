@@ -48,6 +48,7 @@ export type PartnerCapabilityView = {
 
 export type TargetPolicyView = {
   allowedView: boolean;
+  viewerAccountId?: string;
   sourceModule?: InteractionSourceModule;
   targetType?: string;
   targetId?: string;

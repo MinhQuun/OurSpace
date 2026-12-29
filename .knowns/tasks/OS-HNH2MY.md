@@ -1,12 +1,13 @@
 ---
 id: OS-HNH2MY
 title: Stage12.03 — M09 Comments, Replies 2 cấp, Edit Revisions và Soft Delete
-status: todo
+status: done
 priority: high
 labels:
   - stage12,m09,p0
 createdAt: '2026-12-29T03:04:49.512Z'
-updatedAt: '2026-12-29T03:04:49.512Z'
+updatedAt: '2026-12-29T05:48:31.911Z'
+completedAt: '2026-12-29T05:48:31.911Z'
 timeSpent: 0
 spec: Docs/01_OURSPACE_MASTER_SPEC_APPROVED.md
 fulfills:
