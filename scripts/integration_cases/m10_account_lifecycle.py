@@ -170,3 +170,77 @@ COMMIT;""")
         self.assertIsNone(new_status['activeSpace'])
         self.assertEqual(new_status['impact']['ownedResources'], 0)
         self.assertEqual(self.q(f"SELECT app_internal.can_read_resource('{new_tok}','{pb}');").strip(), 'f')
+
+    def test_op03_account_deletion_preserves_unsettled_debt_history_fail_closed(self):
+        # Create shared confirmed M07 expense 200000 VND (A paid, split equally -> B owes 100000 VND)
+        exp_payload = json.dumps({
+            'op': 'expense.create',
+            'title': 'OP03 Unsettled Debt',
+            'amount': '200000',
+            'currency': 'VND',
+            'spentOn': '2026-12-30',
+            'splitMethod': 'equal',
+            'payments': [{'accountId': self.a, 'amount': '200000'}],
+            'participants': [{'accountId': self.a}, {'accountId': self.b}],
+            'draft': False,
+        })
+        exp_id = self.rt(f"SELECT app_internal.write_budget_savings('{self.tok_a}','{uuid.uuid4()}','{exp_payload}'::jsonb);").strip()
+        grant_payload = json.dumps({
+            'op': 'expense.grant',
+            'id': exp_id,
+            'version': 1,
+            'recipient': self.b,
+            'space': self.space,
+            'role': 'viewer',
+        })
+        self.rt(f"SELECT app_internal.write_budget_savings('{self.tok_a}','{uuid.uuid4()}','{grant_payload}'::jsonb);")
+        self.rt(f"SELECT app_internal.write_budget_savings('{self.tok_b}','{uuid.uuid4()}','{json.dumps({'op': 'expense.approve', 'id': exp_id, 'version': 2})}'::jsonb);")
+
+        # B records pending settlement of 40000 VND (not yet confirmed)
+        s_payload = json.dumps({
+            'op': 'settlement.create',
+            'receiverId': self.a,
+            'amount': '40000',
+            'currency': 'VND',
+            'settledOn': '2026-12-30',
+            'method': 'transfer',
+            'expenseId': exp_id,
+        })
+        s_id = self.rt(f"SELECT app_internal.write_budget_savings('{self.tok_b}','{uuid.uuid4()}','{s_payload}'::jsonb);").strip()
+
+        # A requests account deletion with valid step-up
+        self._stub_stepup()
+        dele = json.loads(self.rt(f"SELECT app_internal.request_account_deletion('{self.tok_a}','VALID_STEPUP','{uuid.uuid4()}',true);"))
+        self.assertEqual(dele['accountState'], 'deletion_requested')
+        self.assertFalse(dele['reportedDeleted'])
+        self.assertEqual(self.q(f"SELECT state FROM account_platform.couple_spaces WHERE id='{self.space}';").strip(), 'frozen')
+
+        # Unsettled debt and pending settlement history preserved verbatim (no auto-confirm, no debt wipe)
+        self.assertEqual(
+            self.q(f"SELECT amount::bigint||'|'||status FROM budget_savings.expenses WHERE id='{exp_id}';").strip(),
+            '200000|confirmed',
+        )
+        self.assertEqual(
+            self.q(f"SELECT amount::bigint||'|'||status FROM budget_savings.settlements WHERE id='{s_id}';").strip(),
+            '40000|pending',
+        )
+
+        # Fail-closed: B cannot create new settlement, confirm pending settlement, or void/edit expense
+        for bad_op in [
+            {'op': 'settlement.create', 'receiverId': self.a, 'amount': '60000', 'currency': 'VND',
+             'settledOn': '2026-12-30', 'method': 'transfer', 'expenseId': exp_id},
+            {'op': 'settlement.confirm', 'id': s_id, 'version': 1},
+            {'op': 'expense.void', 'id': exp_id, 'version': 3, 'reason': 'Attempt wipe'},
+        ]:
+            self.rt_fails(f"SELECT app_internal.write_budget_savings('{self.tok_b}','{uuid.uuid4()}','{json.dumps(bad_op)}'::jsonb);")
+
+        # Verify zero mutations occurred in budget_savings
+        self.assertEqual(self.q(f"SELECT count(*) FROM budget_savings.settlements WHERE space_id='{self.space}';").strip(), '1')
+        self.assertEqual(
+            self.q(f"SELECT amount::bigint||'|'||status FROM budget_savings.settlements WHERE id='{s_id}';").strip(),
+            '40000|pending',
+        )
+        self.assertEqual(
+            self.q(f"SELECT amount::bigint||'|'||status FROM budget_savings.expenses WHERE id='{exp_id}';").strip(),
+            '200000|confirmed',
+        )

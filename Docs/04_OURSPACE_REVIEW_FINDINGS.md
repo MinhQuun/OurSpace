@@ -1,6 +1,6 @@
 # OUR SPACE — INDEPENDENT REVIEW FINDINGS
 
-**Stage 14 · IN_PROGRESS · 14.06 (source `991db11a`, `REV-0114/0115/0116` `VERIFIED_FIXED`)** · [Kiểm thử](BuildReports/Stage-14-Backup-Restore-Hardening.md) · [Release](BuildReports/Stage-14-Release-Report.md) · [Audit](ReviewFindings/Stage-14-P0-Gap-Audit.md). Đã hoàn tất 4 CSV ma trận (0 lỗi kiểm tự động). Tiếp theo Quality CI 9/9 và 2 reviewer độc lập cuối (`14.07`).
+**Stage 14 · `DONE` · 14.08 (`116 mục`: 112 `VERIFIED_FIXED`, 4 `FIXED_PENDING_REVIEW`, 0 `OPEN`)** · [PO V1.0](PO_V1_POLICY_DECISIONS_APPROVED.md) · [Kiểm thử](BuildReports/Stage-14-Backup-Restore-Hardening.md) · [Release](BuildReports/Stage-14-Release-Report.md) · [Audit](ReviewFindings/Stage-14-P0-Gap-Audit.md). [Quality #814](https://github.com/MinhQuun/OurSpace/actions/runs/52719892337) PASS 9/9 (`dc6df75f`, 11m 52s, **282/282 PG**). `RELEASE_READY: NO (EXTERNAL_BLOCKED — 5 nghĩa vụ M02 Stage 15 & host RSS OS-VA3EQ0)`.
 
 **Stage 04 · DONE · 04.148** · Source 04.147 đã push và đối chiếu với origin/master tại `6d67fe34ed31efb4d74e4f8399be08deb45d7413`. [Quality #810](https://github.com/MinhQuun/OurSpace/actions/runs/52659498702) lần 1 đạt 9/9 trong 12 phút 04 giây. Ba reviewer chấp nhận implementation M02. Export production vẫn bị chặn.
 
@@ -257,7 +257,7 @@ Quality [#718](https://github.com/MinhQuun/OurSpace/actions/runs/50267199371) pa
 
 ## Hồ sơ finding hiện hành
 
-Sau bản sửa `OS-JNGNWX`, **114 mục** gồm 110 VERIFIED_FIXED, 4 FIXED_PENDING_REVIEW và 0 OPEN. Bốn mục Stage 04 (REV-0004, REV-0007, REV-0008, REV-0015) giữ nguyên trạng thái. Hai mục Stage 07 đã xác minh. REV-0114 thuộc Stage 14.
+Sau bản sửa `REV-0114/0115/0116`, **116 mục** gồm 112 `VERIFIED_FIXED`, 4 `FIXED_PENDING_REVIEW` và 0 `OPEN`. Bốn mục Stage 04 (`REV-0004`, `REV-0007`, `REV-0008`, `REV-0015`) giữ nguyên trạng thái bàn giao Stage 15. Hai mục Stage 07 (`REV-0112`, `REV-0113`) đã xác minh. Ba mục Stage 14 (`REV-0114`, `REV-0115`, `REV-0116`) đã xác minh `VERIFIED_FIXED`.
 
 | ID | Finding | Stage | Mức độ | Trạng thái | Hồ sơ |
 |---|---|---:|---|---|---|
@@ -375,6 +375,8 @@ Sau bản sửa `OS-JNGNWX`, **114 mục** gồm 110 VERIFIED_FIXED, 4 FIXED_PEN
 | REV-0112 | Kế hoạch sắp tới có thể bỏ mất cuộc hẹn gần nhất khi khác múi giờ | Stage 07 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-07-P0-Gap-Audit.md#rev-0112) |
 | REV-0113 | Lỗi từ lần chọn ngẫu nhiên cũ xóa kết quả của bộ lọc mới trên Discover | Stage 07 | LOW | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-07-P0-Gap-Audit.md#rev-0113) |
 | REV-0114 | Báo phục hồi thành công khi mới xác minh manifest | Stage 14 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-14-P0-Gap-Audit.md#rev-0114) |
+| REV-0115 | Ẩn khoản tất toán FX trước Disconnect khi `expense_id IS NULL` | Stage 14 | HIGH | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-14-P0-Gap-Audit.md#rev-0115) |
+| REV-0116 | Race condition phản hồi cũ ghi đè bản gốc trong `ImageEditor.loadVariant` | Stage 14 | MEDIUM | VERIFIED_FIXED | [Hồ sơ](ReviewFindings/Stage-14-P0-Gap-Audit.md#rev-0116) |
 
 ## Nhật ký review
 

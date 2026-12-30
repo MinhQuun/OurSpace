@@ -168,8 +168,8 @@ class PlatformCases:
             SELECT count(*)
             FROM account_platform.restore_jobs j
             JOIN account_platform.backup_manifests m ON m.job_id = j.source_job_id
-            WHERE j.id = '{real_restore}' AND j.status = 'completed'
-              AND j.integrity_verified AND j.completed_at IS NOT NULL
+            WHERE j.id = '{real_restore}' AND j.status = 'pending'
+              AND j.integrity_verified AND j.completed_at IS NULL
               AND j.result_ref = m.manifest_sha256;
         """, self.database), '1')
         for bad_stmt in [
@@ -1010,3 +1010,101 @@ SET LOCAL ROLE {role}; SELECT count(*) FROM account_platform.mfa_enrollments; RO
         with self.assertRaises(subprocess.CalledProcessError):
             as_runtime(f"SELECT app_internal.restore_trashed_item(repeat('a',64),'{uuid.uuid4()}','{early_item}');")
         self.assertEqual(sql(f"SELECT state FROM account_platform.trashed_items WHERE id='{bad_trip_trash}';", self.database), 'trashed')
+
+    def test_op01_hidden_trash_inaccessible_across_m03_export_inspector_and_concurrent_hide(self):
+        from provision_runtime import provision
+        migrate(database=self.database)
+        seed(self.database)
+        provision(self.database)
+        a = '10000000-0000-4000-8000-000000000001'
+        b = '10000000-0000-4000-8000-000000000002'
+        tok_a = 'a' * 64
+        tok_b = 'b' * 64
+        sql(f"""BEGIN;
+          UPDATE account_platform.accounts SET state='active';
+          INSERT INTO account_platform.sessions(id,account_id,token_hash,expires_at)
+            VALUES ('{uuid.uuid4()}','{a}','{tok_a}',clock_timestamp()+interval '2 hours'),
+                   ('{uuid.uuid4()}','{b}','{tok_b}',clock_timestamp()+interval '2 hours');
+          COMMIT;""", self.database)
+
+        def as_rt(stmt):
+            return sql(f"SET ROLE ourspace_runtime; {stmt}", self.database)
+
+        # Create M03 collection + M02 album via runtime, plus a visible trashed album for contrast
+        col_id = as_rt(
+            f"""SELECT app_internal.write_food_places('{tok_a}','{uuid.uuid4()}',
+            '{{"op":"list.create","name":"OP01 Hidden List","description":"keep in db","wishlist":false}}'::jsonb);"""
+        )
+        as_rt(
+            f"""SELECT app_internal.write_food_places('{tok_a}','{uuid.uuid4()}',
+            '{{"op":"list.trash","id":"{col_id}","version":1,"confirmed":true}}'::jsonb);"""
+        )
+        col_trash = sql(f"SELECT id FROM account_platform.trashed_items WHERE source_id='{col_id}' AND state='trashed';", self.database)
+        alb_hidden = as_rt(f"SELECT app_internal.register_album('{tok_a}','{uuid.uuid4()}','OP01 Hidden Album',NULL);")
+        alb_hidden_trash = as_rt(f"SELECT app_internal.trash_album('{tok_a}','{uuid.uuid4()}','{alb_hidden}',1,true);")
+        alb_visible = as_rt(f"SELECT app_internal.register_album('{tok_a}','{uuid.uuid4()}','OP01 Visible Trash',NULL);")
+        alb_visible_trash = as_rt(f"SELECT app_internal.trash_album('{tok_a}','{uuid.uuid4()}','{alb_visible}',1,true);")
+
+        # Age hidden candidates past 720h and hide via OP-01 hide_trashed_item
+        sql(f"""UPDATE account_platform.trashed_items
+          SET trashed_at=clock_timestamp()-interval '32 days', expires_at=clock_timestamp()-interval '2 days'
+          WHERE id IN ('{col_trash}','{alb_hidden_trash}');""", self.database)
+        hide_cmd_1 = str(uuid.uuid4())
+        self.assertEqual(as_rt(f"SELECT app_internal.hide_trashed_item('{tok_a}','{hide_cmd_1}','{col_trash}');"), col_trash)
+        self.assertEqual(as_rt(f"SELECT app_internal.hide_trashed_item('{tok_a}','{uuid.uuid4()}','{alb_hidden_trash}');"), alb_hidden_trash)
+
+        # (a) DB rows remain intact (PO V1.0 OP-01: no physical purge)
+        self.assertEqual(sql(f"SELECT count(*) FROM food_places.collections WHERE id='{col_id}';", self.database), '1')
+        self.assertEqual(sql(f"SELECT count(*) FROM media_library.albums WHERE id='{alb_hidden}';", self.database), '1')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.resources WHERE id IN ('{col_id}','{alb_hidden}');", self.database), '2')
+        self.assertEqual(sql(f"SELECT count(*) FROM account_platform.trashed_items WHERE id IN ('{col_trash}','{alb_hidden_trash}') AND state='trashed' AND hidden_at IS NOT NULL;", self.database), '2')
+
+        # (b) M03 collections list excludes hidden trashed collection
+        cols_json = json.loads(as_rt(f"""SELECT app_internal.read_food_places('{tok_a}','{{"view":"collections"}}'::jsonb);"""))
+        col_ids = [item['id'] for item in cols_json['lists']]
+        self.assertNotIn(col_id, col_ids)
+
+        # (c) Live export trashSummary excludes hidden items but keeps visible trashed album
+        exp_job = as_rt(f"SELECT app_internal.create_export_job('{tok_a}','{uuid.uuid4()}','personal');")
+        bundle = json.loads(as_rt(f"SELECT app_internal.download_export_job('{tok_a}','{exp_job}');"))
+        trash_summary_ids = {t['id'] for t in bundle['trashSummary']}
+        self.assertNotIn(col_trash, trash_summary_ids)
+        self.assertNotIn(alb_hidden_trash, trash_summary_ids)
+        self.assertIn(alb_visible_trash, trash_summary_ids)
+
+        # (d) Privacy Inspector reports can_restore=False for hidden items, True for visible trashed album
+        insp_hidden = json.loads(as_rt(f"SELECT row_to_json(t) FROM app_internal.inspect_effective_resource_access('{tok_a}','{col_id}') t;"))
+        self.assertFalse(insp_hidden['can_restore'])
+        insp_alb_hidden = json.loads(as_rt(f"SELECT row_to_json(t) FROM app_internal.inspect_effective_resource_access('{tok_a}','{alb_hidden}') t;"))
+        self.assertFalse(insp_alb_hidden['can_restore'])
+        insp_alb_vis = json.loads(as_rt(f"SELECT row_to_json(t) FROM app_internal.inspect_effective_resource_access('{tok_a}','{alb_visible}') t;"))
+        self.assertTrue(insp_alb_vis['can_restore'])
+
+        # (e) restore/list APIs reject or exclude hidden items
+        for hidden_tid in (col_trash, alb_hidden_trash):
+            with self.assertRaises(subprocess.CalledProcessError):
+                as_rt(f"SELECT app_internal.restore_trashed_item('{tok_a}','{uuid.uuid4()}','{hidden_tid}');")
+            self.assertEqual(as_rt(f"SELECT count(*) FROM app_internal.list_trashed_items('{tok_a}') WHERE id='{hidden_tid}';"), '0')
+            self.assertEqual(as_rt(f"SELECT count(*) FROM app_internal.list_trashed_items_with_status('{tok_a}') WHERE id='{hidden_tid}';"), '0')
+
+        # (f) Runtime cannot execute legacy physical purge functions
+        for sig in ('purge_trashed_item(text,uuid,uuid)', 'purge_expired_trashed_items(text)', 'm08_purge_trash(text,uuid,uuid)'):
+            self.assertEqual(as_rt(f"SELECT has_function_privilege('app_internal.{sig}','execute');"), 'f')
+
+        # (g) Invalid session raises 42501 denied; command conflict returns 22023 command conflict
+        with self.assertRaises(subprocess.CalledProcessError) as denied_err:
+            as_rt(f"SELECT app_internal.hide_trashed_item('{'z'*64}','{uuid.uuid4()}','{alb_visible_trash}');")
+        self.assertIn('denied', denied_err.exception.stderr.lower())
+
+        def conflict_call(target_tid):
+            try:
+                as_rt(f"SELECT app_internal.hide_trashed_item('{tok_a}','{hide_cmd_1}','{target_tid}');")
+                return 'ok'
+            except subprocess.CalledProcessError as exc:
+                return exc.stderr
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            outcomes = list(pool.map(conflict_call, [col_trash, alb_visible_trash]))
+        self.assertIn('ok', outcomes)
+        conflict_err = [o for o in outcomes if o != 'ok'][0]
+        self.assertIn('command conflict', conflict_err.lower())

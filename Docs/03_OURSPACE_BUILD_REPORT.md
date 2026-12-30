@@ -1,6 +1,6 @@
 # Our Space — Build Report Index
 
-**Stage 14 · IN_PROGRESS · 14.06 (`OS-X1KFKD` done, source `991db11a`)** · [Kiểm thử](BuildReports/Stage-14-Backup-Restore-Hardening.md) · [Release](BuildReports/Stage-14-Release-Report.md) · [Audit](ReviewFindings/Stage-14-P0-Gap-Audit.md). `REV-0114/0115/0116` `VERIFIED_FIXED`. Đã điền và kiểm tra 4 CSV (`763 AC`: 760 PASS/3 BLOCKED; `247 Dxx`: 243 PASS/1 BLOCKED/3 N/A; `86 P0`: 83 PASS/3 BLOCKED; `40 E2E`: 39 PASS/1 BLOCKED). Tiếp theo Quality CI 9/9 và review độc lập cuối (`14.07`).
+**Stage 14 · `DONE` · 14.08 (`RELEASE_READY: NO — EXTERNAL_BLOCKED`, SHA `dc6df75f`)** · [Chính sách PO V1.0](PO_V1_POLICY_DECISIONS_APPROVED.md) · [Kiểm thử](BuildReports/Stage-14-Backup-Restore-Hardening.md) · [Release](BuildReports/Stage-14-Release-Report.md) · [Audit](ReviewFindings/Stage-14-P0-Gap-Audit.md). **7/7 task `done`**, `REV-0114/0115/0116` `VERIFIED_FIXED`. [Quality #814](https://github.com/MinhQuun/OurSpace/actions/runs/52719892337) đạt **9/9 PASS (11m 52s, 282/282 PG, 0 SKIP)**. Ma trận (`desktop` = `mobile`): **86/86 P0**, **763/763 AC**, **244 PASS + 3 N/A Dxx**, **40/40 E2E**. Giữ nguyên 5 nghĩa vụ M02 Stage 15 `todo` và `test:m02:rss*` `ENVIRONMENT_BLOCKED` (`OS-VA3EQ0`).
 
 **PostgreSQL · 30/12/2026** · [Mốc khởi tạo và kiểm tra tương đương](BuildReports/Stage-01-Platform-CI.md#sql-baseline) · [Tra 202 bảng theo phân hệ](../db/README.md). Database cũ trước triển khai cần được tách riêng khi dựng local mới.
 
@@ -60,15 +60,15 @@ Xem [báo cáo Stage 06](BuildReports/Stage-06-Couple-Calendar.md) để tra l�
 | 11 | DONE | M08 · **9/9 task done, 8/8 P0, 20/20 QA PASS.** `REV-0084..0090` `VERIFIED_FIXED`. Review **`ACCEPT`** + [Quality #798](https://github.com/MinhQuun/OurSpace/actions/runs/52432153019) PASS (`33fbf17c`). `OP-01`/`OP-02` `POLICY_BLOCKED` chờ PO; M09 runtime thuộc Stage 12. [Ma trận](ReviewFindings/Stage-11-P0-Gap-Audit.md) | [Stage 11](BuildReports/Stage-11-Special-Moments.md) |
 | 12 | DONE | M09 Couple Interaction · **8/8 task done, 8/8 P0, 25/25 QA PASS.** `REV-0091..0099` `VERIFIED_FIXED`. Review **`ACCEPT`** + [Quality #801](https://github.com/MinhQuun/OurSpace/actions/runs/52455323207) PASS (`8c8b56da`, 27m 05s). `OP-07` và `OP-01`/`OI-M09-08`/`OI-M09-13` giữ `POLICY_BLOCKED` chờ PO. [Ma trận P0](ReviewFindings/Stage-12-P0-Gap-Audit.md) | [Stage 12](BuildReports/Stage-12-Couple-Interaction.md) |
 | 13 | DONE | M10 · 15/15 task `done`, `REV-0100..0111` `VERIFIED_FIXED`, [Quality #807](https://github.com/MinhQuun/OurSpace/actions/runs/52528118466) PASS · [Ma trận](ReviewFindings/Stage-13-P0-Gap-Audit.md) | [Stage 13](BuildReports/Stage-13-M10-Cross-Module.md) |
-| 14 | NOT_STARTED | Full P0, hardening, restore  | Tạo file khi bắt đầu |
+| 14 | DONE | PO V1.0 chốt `OP-01/02/03/07` (`30/12/2026`). Migration `0004`, **7/7 task `done`**, `REV-0114/0115/0116` `VERIFIED_FIXED`, [Quality #814](https://github.com/MinhQuun/OurSpace/actions/runs/52719892337) PASS 9/9 (`dc6df75f`, 11m 52s, **282/282 PG**), recovery `d7d5db6e6fa5`, **86/86 P0, 763/763 AC, 244+3 N/A Dxx, 40/40 E2E**. **`RELEASE_READY: NO`** do 5 task Stage 15 `todo` & `test:m02:rss*` `ENVIRONMENT_BLOCKED` (`OS-VA3EQ0`). | [Stage 14](BuildReports/Stage-14-Backup-Restore-Hardening.md) · [Release](BuildReports/Stage-14-Release-Report.md) |
 | 15 | NOT_STARTED | Deployment preparation and handoff  | Tạo file khi bắt đầu |
 
 ## Trạng thái hiện hành
 
-Stage 13 **DONE**. [Quality #807](https://github.com/MinhQuun/OurSpace/actions/runs/52528118466) đạt trên `da1f0ae662ff3c6bfb6de7d1d9ef938b74ab00f0`. OP-01/02/07 còn chờ PO ngoài phạm vi đã nghiệm thu. Stage 14 chưa bắt đầu. [Chi tiết thời gian, phạm vi và bàn giao](BuildReports/Stage-13-M10-Cross-Module.md).
+Stage 14 **`DONE`** · **`RELEASE_READY: NO (EXTERNAL_BLOCKED — 5 nghĩa vụ M02 Stage 15 & host RSS OS-VA3EQ0)`**. [Quality #814](https://github.com/MinhQuun/OurSpace/actions/runs/52719892337) đạt **9/9 PASS (11m 52s, 282/282 PG, 0 SKIP)** trên `dc6df75f99b5691fa64f918c13b48db5eecf5cc7`. Dừng tại Stage 14; **không** triển khai Stage 15, không bật export production/cleanup/cloud/secrets/billing. [Chính sách PO V1.0](PO_V1_POLICY_DECISIONS_APPROVED.md) · [Đánh giá phát hành](BuildReports/Stage-14-Release-Report.md).
 
 - Môi trường gần nhất được ghi nhận: Windows PowerShell, Node 20.20.2, Python 3.11.1; Docker local access was granted for the synthetic Stage06.8.1 PostgreSQL run and the disposable DB suite completed successfully.
-- OP-01 và OP-02 của M08 còn mở. OP-03 và OP-04 đã chốt ở Stage 10.
+- `OP-01`, `OP-02`, `OP-07` và `OP-03` đã được PO phê duyệt phạm vi V1.0 ngày 30/12/2026 tại [PO_V1_POLICY_DECISIONS_APPROVED.md](PO_V1_POLICY_DECISIONS_APPROVED.md) (giữ `OP-04`, `DEC-05`, `DEC-06`).
 - Checkpoint đổi tên SQL theo nghiệp vụ và kết quả kiểm kê/nâng cấp cục bộ nằm trong [báo cáo Stage 01](BuildReports/Stage-01-Platform-CI.md); xem [quy tắc SQL](06_OURSPACE_SQL_RULES.md) khi viết migration hoặc truy vấn mới.
 - Nhánh `master`. Mốc 06.42 chỉ cập nhật báo cáo và Knowns. Tra cứu SHA mốc này bằng `git log -1 --format=%H --fixed-strings --grep="Stage: 06.42"`. Đối chiếu với [Quality trên master](https://github.com/MinhQuun/OurSpace/actions/workflows/quality.yml?query=branch%3Amaster).
 

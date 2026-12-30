@@ -277,11 +277,11 @@ test("E2E-31: 10/10 module write/read/deny parity and outsider isolation", async
   }
 });
 
-test("E2E-34 (bounded scope): sealed capsule immutability, consent, and runtime purge revocation (OP-01/OP-02 full purge stays POLICY_BLOCKED)", async ({
+test("E2E-34 (PO V1.0 OP-01/OP-02): co-owned sealed capsule consent/pause/no-replay and runtime physical purge revocation", async ({
   page,
   context,
 }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(90_000);
   const db = makePool();
   const a = await createActor(db);
   const b = await createActor(db);
@@ -312,8 +312,9 @@ test("E2E-34 (bounded scope): sealed capsule immutability, consent, and runtime 
     );
     await db.query("COMMIT");
 
+    // Create truly co-owned capsule (A owner + B collaborator), both confirm, then seal.
     await db.query(
-      "SELECT app_internal.create_capsule_draft($1,gen_random_uuid(),$2,'E2E34 Cap',clock_timestamp()+interval '30 days','UTC','secret',NULL)",
+      "SELECT app_internal.create_capsule_draft($1,gen_random_uuid(),$2,'E2E34 Co-owned Cap',clock_timestamp()+interval '30 days','UTC','secret',NULL)",
       [a.hash, capId],
     );
     await db.query(
@@ -325,21 +326,79 @@ test("E2E-34 (bounded scope): sealed capsule immutability, consent, and runtime 
       [a.hash, capId],
     );
     await db.query(
-      "SELECT app_internal.confirm_capsule($1,gen_random_uuid(),$2,3)",
-      [a.hash, capId],
+      "SELECT app_internal.add_capsule_collaborator($1,gen_random_uuid(),$2,$3)",
+      [a.hash, capId, b.id],
     );
-    await db.query(
-      "SELECT app_internal.m08_seal_verified($1,gen_random_uuid(),$2,true,3,'[]'::jsonb)",
-      [a.hash, capId],
-    );
-    const unlockBefore = (
+    const revBeforeSeal = (
       await db.query(
-        "SELECT unlock_at::text AS u FROM special_moments.time_capsules WHERE id=$1",
+        "SELECT version FROM special_moments.time_capsules WHERE id=$1",
         [capId],
       )
-    ).rows[0].u;
+    ).rows[0].version;
+    await db.query(
+      "SELECT app_internal.confirm_capsule($1,gen_random_uuid(),$2,$3)",
+      [a.hash, capId, revBeforeSeal],
+    );
+    await db.query(
+      "SELECT app_internal.confirm_capsule($1,gen_random_uuid(),$2,$3)",
+      [b.hash, capId, revBeforeSeal],
+    );
+    await db.query(
+      "SELECT app_internal.m08_seal_verified($1,gen_random_uuid(),$2,true,$3,'[]'::jsonb)",
+      [a.hash, capId, revBeforeSeal],
+    );
+    const snapBefore = (
+      await db.query(
+        `SELECT c.unlock_at::text AS unlock_at, c.version AS version,
+                s.original_unlock_at::text AS original_unlock_at, s.sha256 AS sha256
+         FROM special_moments.time_capsules c
+         JOIN special_moments.time_capsule_snapshots s ON s.capsule_id = c.id
+         WHERE c.id=$1`,
+        [capId],
+      )
+    ).rows[0];
 
-    // Physical purge functions MUST NOT be executable by ourspace_runtime (OP-01 PO 30/12).
+    // 1. Unilateral cancel by A yields pendingConsent only; silence is never consent (OP-02).
+    const cancelRes = (
+      await db.query(
+        "SELECT app_internal.act_on_time_capsule($1,$2,'cancel') AS res",
+        [a.hash, capId],
+      )
+    ).rows[0].res;
+    expect(cancelRes?.pendingConsent).toBe(true);
+    const oldVote = (
+      await db.query(
+        "SELECT request_id::text AS req FROM app_internal.m08_cancellation_cards($1) WHERE id=$2",
+        [b.hash, capId],
+      )
+    ).rows[0]?.req;
+    expect(oldVote).toBeTruthy();
+
+    const decideANull = (
+      await db.query(
+        "SELECT app_internal.m08_decide_cancellation($1,gen_random_uuid(),$2,$3,$4,NULL,true) AS res",
+        [a.hash, capId, space, snapBefore.version],
+      )
+    ).rows[0].res;
+    expect(decideANull).toBeNull();
+
+    const decideASelf = (
+      await db.query(
+        "SELECT app_internal.m08_decide_cancellation($1,gen_random_uuid(),$2,$3,$4,$5,true) AS res",
+        [a.hash, capId, space, snapBefore.version, oldVote],
+      )
+    ).rows[0].res;
+    expect(decideASelf).toBeNull();
+
+    const cancelledAfterUnilateral = (
+      await db.query(
+        "SELECT cancelled_at FROM special_moments.time_capsules WHERE id=$1",
+        [capId],
+      )
+    ).rows[0].cancelled_at;
+    expect(cancelledAfterUnilateral).toBeNull();
+
+    // 2. Physical purge functions MUST NOT be executable by ourspace_runtime (OP-01 PO V1.0).
     for (const fn of [
       "app_internal.purge_trashed_item(text,uuid,uuid)",
       "app_internal.purge_expired_trashed_items(text)",
@@ -354,7 +413,7 @@ test("E2E-34 (bounded scope): sealed capsule immutability, consent, and runtime 
       expect(priv, `Runtime must NOT execute ${fn}`).toBe(false);
     }
 
-    // Recipient B cannot open sealed capsule early or read plaintext via direct URL.
+    // 3. Recipient B cannot open sealed capsule early or read plaintext via direct URL (Desktop & Pixel 7).
     await context.addCookies([
       {
         name: "ourspace_session",
@@ -367,16 +426,83 @@ test("E2E-34 (bounded scope): sealed capsule immutability, consent, and runtime 
     await page.goto(`${appUrl}/special-moments/capsules/${capId}`);
     await expect(page.getByText("Protected sealed payload")).toHaveCount(0);
 
-    // Seal timestamp remains completely unchanged.
-    const unlockAfter = (
+    // 4. Disconnect -> Frozen pauses reveal & keeps hold/seal immutable (OP-02).
+    await db.query("BEGIN");
+    await db.query(
+      "UPDATE account_platform.couple_spaces SET state='disconnecting' WHERE id=$1",
+      [space],
+    );
+    await db.query(
+      "INSERT INTO account_platform.space_disconnects(space_id,initiated_by) VALUES ($1,$2)",
+      [space, a.id],
+    );
+    await db.query(
+      "UPDATE account_platform.couple_spaces SET state='frozen' WHERE id=$1",
+      [space],
+    );
+    await db.query("COMMIT");
+    const policyFrozen = (
+      await db.query("SELECT app_internal.m08_reveal_policy($1) AS p", [space])
+    ).rows[0].p;
+    expect(policyFrozen).toBe("PausedDueToDisconnect");
+
+    // 5. Reconnect into new Space, both resume, old cancel request_id replay MUST be denied (NULL).
+    const inv2 = randomUUID();
+    const space2 = randomUUID();
+    await db.query("BEGIN");
+    await db.query(
+      "INSERT INTO account_platform.pairing_invitations(id,creator_id,token_hash) VALUES ($1,$2,$3)",
+      [inv2, a.id, createHash("sha256").update(randomBytes(32)).digest("hex")],
+    );
+    await db.query(
+      "UPDATE account_platform.pairing_invitations SET state='awaiting_confirmation',accepted_by=$2,accepted_at=clock_timestamp() WHERE id=$1",
+      [inv2, b.id],
+    );
+    await db.query(
+      "UPDATE account_platform.pairing_invitations SET state='consumed',confirmed_at=clock_timestamp(),ended_at=clock_timestamp() WHERE id=$1",
+      [inv2],
+    );
+    await db.query(
+      "INSERT INTO account_platform.couple_spaces(id,invitation_id) VALUES ($1,$2)",
+      [space2, inv2],
+    );
+    await db.query(
+      "INSERT INTO account_platform.couple_memberships(space_id,account_id,slot) VALUES ($1,$2,1),($1,$3,2)",
+      [space2, a.id, b.id],
+    );
+    await db.query("COMMIT");
+
+    await db.query(
+      "SELECT app_internal.m08_resume_item($1,gen_random_uuid(),$2,$3,$4,true)",
+      [a.hash, capId, snapBefore.version, space2],
+    );
+    await db.query(
+      "SELECT app_internal.m08_resume_item($1,gen_random_uuid(),$2,$3,$4,true)",
+      [b.hash, capId, snapBefore.version, space2],
+    );
+    const replayOld = (
       await db.query(
-        "SELECT unlock_at::text AS u FROM special_moments.time_capsules WHERE id=$1",
+        "SELECT app_internal.m08_decide_cancellation($1,gen_random_uuid(),$2,$3,$4,$5,true) AS res",
+        [b.hash, capId, space2, snapBefore.version, oldVote],
+      )
+    ).rows[0].res;
+    expect(replayOld).toBeNull();
+
+    // 6. Seal timestamp, original_unlock_at, and snapshot SHA-256 remain strictly unchanged.
+    const snapAfter = (
+      await db.query(
+        `SELECT c.unlock_at::text AS unlock_at, c.cancelled_at,
+                s.original_unlock_at::text AS original_unlock_at, s.sha256 AS sha256
+         FROM special_moments.time_capsules c
+         JOIN special_moments.time_capsule_snapshots s ON s.capsule_id = c.id
+         WHERE c.id=$1`,
         [capId],
       )
-    ).rows[0].u;
-    expect(unlockAfter).toBe(unlockBefore);
-    // Note: full physical purge & unilateral co-owned cancel are NOT executed here;
-    // they remain explicitly POLICY_BLOCKED (OP-01 / OP-02) in Stage-14-E2E-Traceability.csv.
+    ).rows[0];
+    expect(snapAfter.unlock_at).toBe(snapBefore.unlock_at);
+    expect(snapAfter.original_unlock_at).toBe(snapBefore.original_unlock_at);
+    expect(snapAfter.sha256).toBe(snapBefore.sha256);
+    expect(snapAfter.cancelled_at).toBeNull();
   } finally {
     await db.end();
   }

@@ -1,6 +1,6 @@
 # Stage 14 · Sao lưu, phục hồi và kiểm thử M01–M10
 
-**IN_PROGRESS · 30/12/2026** · [Release](Stage-14-Release-Report.md) · [Audit](../ReviewFindings/Stage-14-P0-Gap-Audit.md) · [Kiểm thử nguồn](Stage-14-AC-Traceability.csv)
+**`DONE` · 30/12/2026** · [Chính sách PO V1.0](<../PO_V1_POLICY_DECISIONS_APPROVED.md>) · [Release](Stage-14-Release-Report.md) · [Audit](../ReviewFindings/Stage-14-P0-Gap-Audit.md) · [Kiểm thử nguồn](Stage-14-AC-Traceability.csv)
 
 ## Bàn giao và kế hoạch
 
@@ -89,3 +89,35 @@ Pre-commit gate trên working tree 14.03 (tổng 98,46 giây, 0 SKIP): `git diff
     - `E2E-34` (phạm vi kỹ thuật giới hạn): xác minh bất biến Seal/`unlock_at`, consent và thu hồi quyền `EXECUTE` của `ourspace_runtime` với 3 hàm purge vật lý (`0002`); phần full physical purge & hủy đơn phương giữ **`POLICY_BLOCKED: OP-01/OP-02`**.
   - `e2e/media-library/` (18 spec, HTTP API + desktop + Pixel 7 = **63 ca**): lượt chạy đầy đủ `task-346` đạt **62/63 PASS** (5,2 phút, 0 SKIP); ca duy nhất lỗi `[desktop] image-editor.spec.ts` phát hiện **race condition thật `REV-0116` (MEDIUM)** trong `src/modules/media-library/features/media/viewer/image-editor.tsx` (`loadVariant` không hủy fetch cũ khi bấm `"Xem bản gốc"` / chuyển bản / unmount). Tái hiện xác nhận 2/2 FAIL ở `task-360` trước sửa.
   - Sau vá bằng `variantRequestId` + `variantAbort` (`AbortController`) và rebuild (`task-376`): `image-editor.spec.ts` đạt **2/2 PASS** (desktop 4,9s, mobile 3,0s, tổng 11,9s). Tổng hợp M02 E2E = **63/63 PASS** (62/63 lượt đầy đủ + `image-editor` 2/2 sau sửa trên build mới).
+
+## 14.06 · Ma trận nghiệm thu (source `991db11a`)
+
+- Đã điền và kiểm tra 4 CSV trên `SOURCE_SHA = 991db11a4b29f87b7d44a55a7eae4451e8b6c24e` (`14.06` PUSHED `97380571ca4e2e32216435a697304aea7ce37eb9`, `OS-X1KFKD` `done`):
+  - `Stage-14-AC-Traceability.csv` (763): Desktop `760 PASS / 3 BLOCKED`, Mobile `760 PASS / 3 BLOCKED` (`AC-M02-53`, `AC-M10-87` `OP-01`; `AC-M08-64` `OP-02`).
+  - `Stage-14-Dxx-Traceability.csv` (247): Desktop `243 PASS / 1 BLOCKED / 3 N/A`, Mobile `243 PASS / 1 BLOCKED / 3 N/A` (`M10-D36` `OP-01`; N/A P1/P2: `M02-D18`, `M03-D19`, `M06-D23`).
+  - `Stage-14-P0-Traceability.csv` (86): Desktop `83 PASS / 3 BLOCKED`, Mobile `83 PASS / 3 BLOCKED` (`P0-M02-07`, `P0-M08-08`, `P0-M10-09`).
+  - `Stage-14-E2E-Traceability.csv` (40): Desktop `39 PASS / 1 BLOCKED`, Mobile `39 PASS / 1 BLOCKED` (`E2E-34`, `POLICY_BLOCKED: OP-01/OP-02`).
+- `python scripts/stage14_matrix.py` và `npm run test:requirements` (27/27 PASS, 1,426s) xác nhận toàn vẹn cấu trúc, không có PASS thiếu bằng chứng và không ngụy tạo PASS cho chính sách chưa duyệt.
+- Ghi chú `ENVIRONMENT_BLOCKED` (`test:m02:rss*` trên Windows host RAM trống ~653–702 MiB, theo dõi tại Stage 15 `OS-VA3EQ0` / `REV-0008`) và ranh giới `OP-01` (ẩn thay vì xóa vật lý theo `0002`, chưa duyệt SLA retention/RPO/RTO) đã được đồng bộ vào các dòng CSV liên quan.
+
+## 14.07 · Quality CI (`#812` → `#813` PASS 9/9) & đánh giá phát hành
+
+- **Quality `#812`** (`97380571`, [Run #52711942977](https://github.com/MinhQuun/OurSpace/actions/runs/52711942977), 14m 1s): 7/9 PASS (`static-checks` 3m0s, `postgres-1` 8m8s, `postgres-2` 5m8s, `postgres-3` 9m37s, `e2e-content` 12m29s, `e2e-business` 13m52s, `e2e-security` 6m49s). `postgres-4` (6m10s) FAIL 1/73 duy nhất tại `test_unimplemented_jobs_cannot_report_completion` (`scripts/integration_cases/platform.py:167-173`, `AssertionError: '0' != '1'`) vì test cũ khẳng định đúng hành vi lỗi `REV-0114` trước migration `0001_restore_request_status.sql`.
+- **Sửa test (`1437426986b48a6bc67f6d26b2ba0e48d31b1cf7`):** đổi đúng 2 dòng `j.status = 'pending'` và `j.completed_at IS NULL` trong `scripts/integration_cases/platform.py` (diff so với `991db11a` ngoài `Docs/`/`.knowns/` chỉ gồm duy nhất file này). Kiểm local PG17 tạm (`ourspace-s14-pgtest-2eeb24bb0c`) PASS 1/1 (4,670s); pre-commit gate (`check_quality`, `lint`, `typecheck`, `npm test` 426/426, `test:requirements` 27/27, `test:recovery:artifact` 5/5, `git diff --check`, secrets scan) PASS trong 1m39s.
+- **Quality `#813`** (`1437426986b48a6bc67f6d26b2ba0e48d31b1cf7`, [Run #52714694049](https://github.com/MinhQuun/OurSpace/actions/runs/52714694049), attempt 1, `workflow_dispatch` trên `master`, **11m 37s**): **9/9 JOB PASS, 0 FAIL, 0 SKIP**:
+  - `static-checks` 2m29s (Vitest 73/73 files, 426/426 tests)
+  - `postgres-1` 8m21s (77/77), `postgres-2` 6m31s (57/57), `postgres-3` 6m11s (73/73), `postgres-4` 4m51s (73/73) — tổng **280/280** duy nhất (0 skip theo `quality_postgres.py:52`)
+  - `e2e-content` 11m29s, `e2e-business` 10m17s, `e2e-security` 9m3s (Vitest 1/8 + 1/17), `verify` 2s.
+- Đã đồng bộ SHA `1437426986b48a6bc67f6d26b2ba0e48d31b1cf7` vào 4 CSV (`python scripts/stage14_matrix.py` PASS) và chốt [Release Report](Stage-14-Release-Report.md): **Stage 14 = `IMPLEMENTED_BUT_POLICY_BLOCKED`**, **`RELEASE_READY = NO (IMPLEMENTED_BUT_POLICY_BLOCKED)`**. `OS-JJSD17` đã đóng `done` (6/6 task Stage 14 `done`; 5 task Stage 15 giữ nguyên `todo`).
+
+## 14.08 · Quyết định PO V1.0, migration `0004`, Quality `#814` & Stage 14 `DONE`
+
+- Ghi nhận chính thức 4 quyết định PO ngày 30/12/2026 (`OP-01`, `OP-02`, `OP-07`, `OP-03` & giữ `DEC-05/06`) tại [PO_V1_POLICY_DECISIONS_APPROVED.md](../PO_V1_POLICY_DECISIONS_APPROVED.md) (giữ nguyên `Docs/01` và archive).
+- **Migration `db/migrations/0004_platform_enforce_hidden_trash_access.sql` (`dc6df75f99b5691fa64f918c13b48db5eecf5cc7`):** ẩn `hidden_at IS NOT NULL` khỏi `food_places.read_collections`, `app_internal.build_live_export_bundle` (`trashSummary`) và `app_internal.inspect_effective_resource_access` (`can_restore`); gia cố `app_internal.hide_trashed_item` (`denied` `42501`, `pg_advisory_xact_lock`, `FOR SHARE` trên `accounts`/`sessions`). Không cấp lại quyền 3 hàm purge cũ cho `ourspace_runtime`.
+- **Regression tests mới:** `platform.py::test_op01_hidden_trash_inaccessible_across_m03_export_inspector_and_concurrent_hide` (PASS `9,242s`), `m10_account_lifecycle.py::test_op03_account_deletion_preserves_unsettled_debt_history_fail_closed` (PASS trong lô 10/11 → 11/11 sau sửa lookup `col_trash`), nâng cấp `E2E-34` (Capsule đồng sở hữu từ chối hủy đơn phương, pause `PausedDueToDisconnect`, không replay `request_id` cũ sau reconnect, thu hồi purge runtime).
+- **Diễn tập phục hồi toàn hệ thống (`runId: d7d5db6e6fa5`):** **PASS** `26.334ms` (backup `1.066ms`, restore `3.155ms`, reconcile `110ms`, `203` bảng, **5 migration `0000..0004`**, dump `3.754.609 B`, envelope `5.036.957 B`, `6` objects / `521 B`, `7/7` failure drills, `10/10` invariants).
+- **Build & E2E cô lập:** `$env:CIRCLE_NODE_TOTAL='5'; npm run build` PASS 182/182 routes (`23s`); `node scripts/run_stage14_e2e.mjs cross` **8/8 PASS** (`19,5s`, 0 SKIP; `E2E-34` desktop `777ms` / mobile `586ms`; SSR desktop `28–82ms`, mobile `30–88ms`).
+- **Pre-commit gate (`task-700`, `1m43s`, 0 SKIP):** `git diff --check`, `check_quality`, `lint`, `typecheck`, unit `426/426`, `test:requirements` `27/27`, `test:recovery:artifact` `5/5`, secrets scan 4 file sạch.
+- **Quality `#814`** (`dc6df75f99b5691fa64f918c13b48db5eecf5cc7`, [Run #52719892337](https://github.com/MinhQuun/OurSpace/actions/runs/52719892337), **11m 52s**, attempt 1): **9/9 JOB PASS, 0 FAIL, 0 SKIP** — `static-checks` 3m0s (Vitest 73/426), `postgres-1` 9m52s (77/77), `postgres-2` 6m6s (57/57), `postgres-3` 8m20s (73/73), `postgres-4` 5m9s (75/75) → **282/282** PG duy nhất, `e2e-content` 9m7s, `e2e-business` 10m39s, `e2e-security` 11m43s, `verify` 3s.
+- **Ma trận 4 CSV (`dc6df75f`):** `python scripts/stage14_matrix.py` & `test:requirements` (27/27) PASS — **86/86 P0**, **763/763 AC**, **244 PASS + 3 N/A Dxx**, **40/40 E2E** cả desktop & mobile. `test:m02:rss*` vẫn `ENVIRONMENT_BLOCKED` (RAM trống `499 MiB` / `32.455 MiB`, theo dõi tại `OS-VA3EQ0`).
+- **Kết luận:** **Stage 14 = `DONE`**, **`RELEASE_READY = NO (EXTERNAL_BLOCKED — 5 nghĩa vụ M02 Stage 15 & host RSS OS-VA3EQ0)`**.
